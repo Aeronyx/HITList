@@ -327,6 +327,15 @@ final class NotificationPlanTests: XCTestCase {
             updated.pass([item], at: moment.addingTimeInterval(10 * 60), calendar: calendar)
             XCTAssertTrue(updated.banners.isEmpty, "\(form): nothing after an update from 0.9.19")
         }
+        // The same minute is the same moment, as a banner shows it: a moment 30 seconds into 5:00 ("!In 15 minutes" picked
+        // at 4:45:30) goes out as the 5 pm request, once.
+        let halfMinute = task("Call mom", due: wednesday5pm, offset: 0, remindAt: wednesday5pm.addingTimeInterval(30),
+                              typed: wednesday5pm.addingTimeInterval(-hour))
+        var centre = Centre()
+        centre.pass([halfMinute], at: wednesday5pm.addingTimeInterval(-15 * 60), calendar: calendar)
+        centre.pass([halfMinute], at: wednesday5pm.addingTimeInterval(10 * 60), calendar: calendar)
+        XCTAssertEqual(centre.banners.map(\.identifier), [halfMinute.id.uuidString], "one banner in the same minute")
+        XCTAssertEqual(centre.banners.map(\.at), [wednesday5pm])
     }
 
     /// Finding 1, the ledger's half: a moment a due-time request went out for is known to have gone out, even when the
