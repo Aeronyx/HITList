@@ -337,10 +337,26 @@ final class StreamInbox {
 
     /// A wake word chosen or not (George, 2026-11-23), written to the relay like the rule. The last one chosen stays:
     /// nil, nothing sent. A relay from before the wake words keeps "Task" and says nothing of them: `relayTooOld`.
+    ///
+    /// The list sent is built from the relay's own, asked for at the moment of the tap (round 37, brief 179), never from
+    /// this device's last copy of it: Jarvis switched on at the iPhone and TARS at the Mac within the Mac's next check
+    /// lost Jarvis. A relay that can't be asked changes nothing, and the page says why.
     func setWakeWord(_ word: WakeWord, on: Bool) async -> StreamInboxProblem? {
-        let words = WakeWord.allCases.filter { $0 == word ? on : chosenWakeWords.contains($0) }
-        guard !words.isEmpty, words != chosenWakeWords else { return nil }
         guard let link else { return .notALink }
+        let current: [WakeWord]
+        do {
+            let status = try await client.status(link: link)
+            relayStatus = status
+            statusAskedAt = clock()
+            adopt(status.settings)
+            // A relay from before the rule moved to it says nothing of its settings: this device's copy, and the write
+            // below finds it too old.
+            current = status.settings?.wakeWords ?? chosenWakeWords
+        } catch {
+            return StreamInboxProblem(error)
+        }
+        let words = WakeWord.allCases.filter { $0 == word ? on : current.contains($0) }
+        guard !words.isEmpty, words != current else { return nil }
         do {
             let relaySettings = try await client.setSettings(InboxSettingsChange(wakeWords: words), link: link)
             adopt(relaySettings)

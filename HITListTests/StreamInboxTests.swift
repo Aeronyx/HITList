@@ -670,6 +670,51 @@ final class StreamInboxTests: XCTestCase {
         XCTAssertEqual(try tasks().map(\.title), ["Water the ferns"])
     }
 
+    /// Round 37, brief 179 (finding 3): a wake word's switch never undoes another device's. Jarvis switched on at the
+    /// iPhone, then TARS at the Mac, whose last copy of the list is from before Jarvis: the relay keeps all three. The
+    /// list is built from what the relay says at the moment of the tap; a relay that can't be asked changes nothing,
+    /// and the page says why.
+    func testAWakeWordsSwitchNeverUndoesAnotherDevices() async throws {
+        let mac = try await connected()
+        let phoneDefaults = try XCTUnwrap(UserDefaults(suiteName: suite + ".phone"))
+        defer { phoneDefaults.removePersistentDomain(forName: suite + ".phone") }
+        let phone = StreamInbox(container: ModelContainerFactory.preview(), defaults: phoneDefaults, keyStore: MemoryInboxKey(),
+                                client: relay.client, storeIsReal: { true }, log: { _, _ in })
+        _ = await phone.connect(linkText: relay.link, checkAfter: false)
+        _ = await mac.setOnlyStartingWithTask(true)
+        await phone.check(.checkNow)
+        XCTAssertEqual(mac.chosenWakeWords, [.task])
+        XCTAssertEqual(phone.chosenWakeWords, [.task])
+
+        let jarvis = await phone.setWakeWord(.jarvis, on: true)
+        XCTAssertNil(jarvis)
+        XCTAssertEqual(mac.chosenWakeWords, [.task], "the Mac hasn't asked since")
+        let tars = await mac.setWakeWord(.tars, on: true)
+        XCTAssertNil(tars)
+        XCTAssertEqual(relay.settings.wakeWords, [.task, .jarvis, .tars], "the iPhone's Jarvis stays")
+        XCTAssertEqual(mac.chosenWakeWords, [.task, .jarvis, .tars])
+
+        // Off works the same way: the iPhone (still [Task, Jarvis] here) turns Task off and TARS stays.
+        let task = await phone.setWakeWord(.task, on: false)
+        XCTAssertNil(task)
+        XCTAssertEqual(relay.settings.wakeWords, [.jarvis, .tars])
+
+        // Already as asked on the relay: nothing is written.
+        let writes = relay.requests.filter { $0.path == InboxAPI.Endpoint.settings.rawValue }.count
+        let already = await mac.setWakeWord(.jarvis, on: true)
+        XCTAssertNil(already)
+        XCTAssertEqual(relay.requests.filter { $0.path == InboxAPI.Endpoint.settings.rawValue }.count, writes)
+        XCTAssertEqual(mac.chosenWakeWords, [.jarvis, .tars], "but this device now shows the relay's list")
+
+        // The relay can't be asked: the switch doesn't move, and the problem is said.
+        relay.isDown = true
+        let down = await mac.setWakeWord(.task, on: true)
+        XCTAssertEqual(down, .unreachable)
+        XCTAssertEqual(mac.chosenWakeWords, [.jarvis, .tars])
+        relay.isDown = false
+        XCTAssertEqual(relay.settings.wakeWords, [.jarvis, .tars])
+    }
+
     /// Finding 9: a Keychain that can't be read yet (before the first unlock after a restart) is not a missing key.
     func testALockedKeychainIsNotADisconnect() async throws {
         final class LockedOnce: StreamInboxKeyStore {
