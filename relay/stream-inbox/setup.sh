@@ -79,7 +79,7 @@ elif [ -z "$key" ] && has_secret INBOX_KEY; then
   say "Cloudflare never gives a key back."
   case "$(ask "Make a new key? Every device then connects again with the new link. [y/N]")" in
     [yY]*) ;;
-    *) say "Nothing changed. Run this on the Mac that made the key to print its link, or answer y next time."; exit 0 ;;
+    *) say "Nothing changed. Run this on the Mac that made the key to copy its link again, or answer y next time."; exit 0 ;;
   esac
 fi
 if [ -z "$key" ]; then

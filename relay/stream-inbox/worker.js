@@ -871,6 +871,27 @@ export class StreamInbox extends DurableObject {
     await this.armAlarm();
   }
 
+  /// Captures a relay before 0.9.20 left waiting unclaimed had one iPhone wake-up behind them: at the first tick, once,
+  /// each gets the later ones a new capture gets (about 5 and 20 minutes after its first), or one half a minute on if
+  /// both are past (round 2, item 7). Known by having no later wake-up queued.
+  async wakeWhatOlderRelaysLeft() {
+    if (this.getMeta("olderWaitingWoken", false)) return;
+    this.setMeta("olderWaitingWoken", true);
+    if (!this.pushConfigured()) return;
+    const now = this.now();
+    const waiting = this.sql.exec(
+      `SELECT id, received_at FROM captures c WHERE done_at IS NULL AND text IS NOT NULL AND claimed_at IS NULL
+         AND source != 'test' AND NOT EXISTS (SELECT 1 FROM timers t WHERE t.capture_id = c.id AND t.kind = 'phones'
+           AND t.due_at > c.received_at + ?)`, PHONE_WAIT_MAC_AWAKE_MS).toArray();
+    for (const row of waiting) {
+      const later = PHONE_AGAIN_MS.map((after) => row.received_at + PHONE_WAIT_MS + after).filter((at) => at > now);
+      for (const dueAt of later.length ? later : [now + PHONE_WAIT_MS]) {
+        this.sql.exec("INSERT INTO timers (due_at, kind, capture_id) VALUES (?, 'phones', ?)", dueAt, row.id);
+      }
+    }
+    if (waiting.length) await this.armAlarm();
+  }
+
   /// A wake-up Apple didn't take (no answer in time, no connection, 429 or 5xx) is tried once more a minute on, for
   /// each capture it was for, while no device has claimed it (an `again` timer, which never queues another).
   async tryAgain(results, captureIDs) {
@@ -1193,6 +1214,7 @@ export class StreamInbox extends DurableObject {
 
   async tick(mcpUrl) {
     this.sweep(this.now());
+    await this.wakeWhatOlderRelaysLeft();
     const conn = this.getMeta("stream", null);
     if (!conn || !conn.connected) return { polled: false };
     // One at a time: a slow poll and the next minute's never overlap.
