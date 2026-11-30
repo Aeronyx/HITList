@@ -739,13 +739,21 @@ final class StreamInbox {
 
     /// The device's push token from `SyncAppDelegate` (the same registration CloudKit's pushes use), kept in hex; each
     /// claim gives it to the relay, which wakes this device when a capture arrives.
-    static func pushTokenArrived(_ token: Data, defaults: UserDefaults = AppGroup.defaults) {
-        let hex = token.map { String(format: "%02x", $0) }.joined()
-        if let shared, defaults === AppGroup.defaults {
-            shared.pushTokenArrived(hex)
+    static func pushTokenArrived(_ token: Data) {
+        if let shared {
+            shared.pushTokenArrived(hex(token))
         } else {
-            StreamInboxSettings(defaults: defaults).pushToken = hex
+            pushTokenArrived(token, defaults: AppGroup.defaults)
         }
+    }
+
+    /// The token kept in these settings, for the next claim (the tests, and the app before its inbox has started).
+    static func pushTokenArrived(_ token: Data, defaults: UserDefaults) {
+        StreamInboxSettings(defaults: defaults).pushToken = hex(token)
+    }
+
+    private static func hex(_ token: Data) -> String {
+        token.map { String(format: "%02x", $0) }.joined()
     }
 
     /// A token this device hadn't goes to the relay at once (round 37, brief 179): with no clock ticking, the next check
