@@ -13,14 +13,23 @@ enum WidgetDebug {
     /// `HITListApp.init`. A launch that names a store of its own keeps it.
     static func adoptBakedSideStore(environment: [String: String] = ProcessInfo.processInfo.environment,
                                     info: Bundle = .main) {
-        guard environment["HITLIST_STORE_SUFFIX"]?.isEmpty ?? true,
-              let suffix = info.object(forInfoDictionaryKey: "HITListWidgetSuffix") as? String, !suffix.isEmpty
+        guard let suffix = bakedSuffix(environment: environment,
+                                       baked: info.object(forInfoDictionaryKey: "HITListWidgetSuffix") as? String)
         else { return }
-        setenv("HITLIST_STORE_SUFFIX", suffix, 1)
+        setenv(SyncStoreGuard.suffixVariable, suffix, 1)
         // The arguments' domain, in memory: this process only, as `-disableCloudKit YES` on the command line.
         var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         arguments["disableCloudKit"] = true
         UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+    }
+
+    /// The store this launch takes from the build: the baked suffix, unless the launcher named a store of its own. A
+    /// suffix counts, the launcher's and the baked one alike, only as every other reader takes it
+    /// (`SyncStoreGuard.validSuffix`, round 37): an unusable launcher's suffix is none, so the baked store is taken and
+    /// sync stays off; an unusable baked one is none, and the store guard gives the launch Development's.
+    static func bakedSuffix(environment: [String: String], baked: String?) -> String? {
+        guard SyncStoreGuard.validSuffix(environment[SyncStoreGuard.suffixVariable]) == nil else { return nil }
+        return SyncStoreGuard.validSuffix(baked)
     }
 
     /// `-widgetExportDelay <seconds>` on a side store: with sync off, the widgets' taps wait that long for a pretend
