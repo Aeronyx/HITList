@@ -923,4 +923,171 @@ final class StreamInboxTests: XCTestCase {
         await inbox.check(.checkNow)
         XCTAssertEqual(inbox.wakeWords(for: "iPhone"), StreamRingWords.wakeTrouble("iPhone", refused))
     }
+
+    // MARK: Round 37: no clock at rest (brief 179, finding 4)
+
+    /// A clock the test moves: the inbox's `clock` reads it, and its minute's look sleeps on it. Used on the main actor
+    /// only, as the inbox is.
+    private final class ManualTime: @unchecked Sendable {
+        var now = Date()
+        private var sleepers: [(until: Date, wake: CheckedContinuation<Void, Never>)] = []
+
+        @MainActor
+        func sleep(_ duration: Duration) async {
+            let until = now.addingTimeInterval(TimeInterval(duration.components.seconds))
+            await withCheckedContinuation { sleepers.append((until, $0)) }
+        }
+
+        /// Moves on by `seconds`, waking each sleeper as its time comes, and letting a look that was due finish its check.
+        @MainActor
+        func pass(_ seconds: TimeInterval, _ inbox: StreamInbox) async {
+            let end = now.addingTimeInterval(seconds)
+            while let next = sleepers.map(\.until).min(), next <= end {
+                now = next
+                let looks = inbox.nextLookAt.map { $0 <= next } ?? false
+                let due = sleepers.filter { $0.until <= next }
+                sleepers.removeAll { $0.until <= next }
+                due.forEach { $0.wake.resume() }
+                if looks {
+                    let end = Date().addingTimeInterval(5)
+                    while inbox.lastCheckedAt != next || inbox.isChecking, Date() < end {
+                        try? await Task.sleep(for: .milliseconds(10))
+                    }
+                }
+            }
+            now = end
+        }
+
+        /// Wakes whatever still sleeps, so no continuation is left behind.
+        @MainActor
+        func release() {
+            sleepers.forEach { $0.wake.resume() }
+            sleepers = []
+        }
+    }
+
+    private func timed(_ time: ManualTime) async throws -> StreamInbox {
+        let inbox = StreamInbox(container: container, defaults: defaults, keyStore: MemoryInboxKey(), client: relay.client,
+                                clock: { time.now }, storeIsReal: { true }, sleep: { await time.sleep($0) },
+                                log: { [weak self] line, _ in self?.logged.append(line) })
+        let problem = await inbox.connect(linkText: relay.link, checkAfter: false)
+        XCTAssertNil(problem)
+        return inbox
+    }
+
+    /// Wake-ups that work (the relay has a push key, a token of this device, and Apple took a push for it): a day of
+    /// nothing costs no request, and a capture comes by the wake-up.
+    func testWhileWakeUpsWorkADayOfNothingCostsNoRequest() async throws {
+        let time = ManualTime()
+        defer { time.release() }
+        relay.pushConfigured = true
+        StreamInbox.pushTokenArrived(Data(repeating: 0xAB, count: 32), defaults: defaults)
+        let inbox = try await timed(time)
+        relay.setWake(device: inbox.deviceID, okAt: time.now.addingTimeInterval(-120))
+        await inbox.check(.checkNow)
+        XCTAssertEqual(inbox.wakeState?.wakeUpsWork, true)
+        XCTAssertNil(inbox.nextLookAt, "nothing armed")
+        let before = relay.requests.count
+        await time.pass(86_400, inbox)
+        XCTAssertEqual(relay.requests.count, before, "a day of nothing: no request")
+        relay.add("a", "Buy milk")
+        let woken = await inbox.handleWakePush()
+        XCTAssertEqual(woken, .newData)
+        XCTAssertEqual(try tasks().map(\.title), ["Buy milk"])
+        XCTAssertNil(inbox.nextLookAt, "and still nothing armed after it")
+    }
+
+    /// Wake-ups not known to work (no push key at the relay, no token, never one taken, Apple refused it): one look a
+    /// minute, armed again by each check that ends, so a capture is taken within the minute; it stops the moment a claim
+    /// says wake-ups work, and starts again when they stop.
+    func testWhileWakeUpsAreNotKnownACaptureIsTakenWithinTheMinute() async throws {
+        let time = ManualTime()
+        defer { time.release() }
+        let inbox = try await timed(time)
+        await inbox.check(.checkNow)
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(60), "no push key at the relay: a minute's look")
+        relay.add("a", "Buy milk")
+        let before = claims
+        await time.pass(59, inbox)
+        XCTAssertEqual(claims, before, "not before its minute")
+        await time.pass(1, inbox)
+        XCTAssertEqual(claims, before + 1)
+        XCTAssertEqual(try tasks().map(\.title), ["Buy milk"], "taken within the minute")
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(60), "armed again by the check that ended")
+
+        // Another check meanwhile (Check now, 30 s on): the next look is a minute after it, not two looks.
+        await time.pass(30, inbox)
+        await inbox.check(.checkNow)
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(60))
+        await time.pass(60, inbox)
+        XCTAssertEqual(claims, before + 3, "one look, a minute after Check now")
+
+        // The relay has its key and a token, never a push taken: still looking.
+        relay.pushConfigured = true
+        StreamInbox.pushTokenArrived(Data(repeating: 0xCD, count: 32), defaults: defaults)
+        await time.pass(60, inbox)
+        XCTAssertNotNil(inbox.nextLookAt, "registered, not confirmed")
+        // Apple takes one: the next claim says so, and the look stops.
+        relay.setWake(device: inbox.deviceID, okAt: time.now)
+        await time.pass(60, inbox)
+        XCTAssertNil(inbox.nextLookAt, "stopped the moment a claim said wake-ups work")
+        let quiet = relay.requests.count
+        await time.pass(86_400, inbox)
+        XCTAssertEqual(relay.requests.count, quiet)
+
+        // Apple refuses the token: the next check (any event) starts the look again.
+        relay.setWake(device: inbox.deviceID, error: "Apple refused its push token (BadDeviceToken).", refused: true)
+        await inbox.check(.checkNow)
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(60))
+
+        // A check that finds this device not connected any more (its address gone) leaves nothing armed (item 4).
+        defaults.removeObject(forKey: StreamInboxSettings.originKey)
+        await inbox.check(.checkNow)
+        XCTAssertFalse(inbox.isConnected)
+        XCTAssertNil(inbox.nextLookAt, "nothing armed once it isn't connected")
+        _ = await inbox.connect(linkText: relay.link, checkAfter: false)
+        XCTAssertNotNil(inbox.nextLookAt, "connected again: wake-ups not known yet")
+        inbox.disconnect()
+        XCTAssertNil(inbox.nextLookAt, "nothing armed once disconnected")
+        let gone = relay.requests.count
+        await time.pass(3_600, inbox)
+        XCTAssertEqual(relay.requests.count, gone)
+    }
+
+    /// With no clock, each event asks: the network coming back, the Mac waking, a new push token from the system (at
+    /// once, so the relay never keeps a dead one; the same token again asks nothing).
+    func testEventsAskWhenNothingTicks() async throws {
+        let time = ManualTime()
+        defer { time.release() }
+        relay.pushConfigured = true
+        StreamInbox.pushTokenArrived(Data(repeating: 0xAB, count: 32), defaults: defaults)
+        let inbox = try await timed(time)
+        relay.setWake(device: inbox.deviceID, okAt: time.now)
+        await inbox.check(.checkNow)
+        XCTAssertNil(inbox.nextLookAt)
+
+        var before = claims
+        inbox.pushTokenArrived(String(repeating: "ab", count: 32))
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(claims, before, "the token it had: nothing to tell the relay")
+        inbox.pushTokenArrived(String(repeating: "ef", count: 32))
+        var asked = await eventually { self.claims == before + 1 && !inbox.isChecking }
+        XCTAssertTrue(asked, "a new token goes to the relay at once")
+        let claim = try XCTUnwrap(relay.requests.last { $0.path == InboxAPI.Endpoint.claim.rawValue })
+        XCTAssertEqual((claim.json["push"] as? [String: String])?["token"], String(repeating: "ef", count: 32))
+
+        time.now = time.now.addingTimeInterval(120)
+        before = claims
+        inbox.networkChanged(online: false)
+        inbox.networkChanged(online: true)
+        asked = await eventually { self.claims == before + 1 && !inbox.isChecking }
+        XCTAssertTrue(asked, "the network came back")
+
+        time.now = time.now.addingTimeInterval(120)
+        before = claims
+        inbox.wokeFromSleep(after: .zero)
+        asked = await eventually { self.claims == before + 1 && !inbox.isChecking }
+        XCTAssertTrue(asked, "the Mac woke from sleep")
+        XCTAssertNil(inbox.nextLookAt, "and nothing armed after any of them")
+    }
 }
