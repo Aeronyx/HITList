@@ -373,8 +373,7 @@ struct FlipboardView: View {
                                   onToggleFold: { fold(board.id, .toggle) },
                                   onSelectLight: { index in
                                       guard switches.indices.contains(index) else { return }
-                                      fold(board.id, .lightTapped)
-                                      scrollRow(board.id, to: switches[index].id)
+                                      reveal(switches[index].id, on: board.id, after: .lightTapped)
                                   })
                     .allowsHitTesting(!hasInlineCard)
             }
@@ -433,6 +432,20 @@ struct FlipboardView: View {
         if folded { rowScroll[board] = nil }
         withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
             foldedBoards = current.setting(board, folded: folded).stored
+        }
+    }
+
+    /// Brings `id` (a switch, or the board's own id for its Add switch outline) into view on its board's row, opening
+    /// the board first when `event` needs the row; a board that stays folded (a drop) is left as it is. A row that
+    /// appears with this change hears the request on the next turn, once it is there to scroll.
+    private func reveal(_ id: UUID, on board: UUID, after event: SwitchboardFolds.Event) {
+        let wasFolded = folds.isFolded(board)
+        fold(board, event)
+        guard !folds.isFolded(board) else { return }
+        if wasFolded {
+            Task { @MainActor in scrollRow(board, to: id) }
+        } else {
+            scrollRow(board, to: id)
         }
     }
 
@@ -516,13 +529,9 @@ struct FlipboardView: View {
         // board opens first (brief 182).
         switch request {
         case .addTo(let board):
-            fold(board.id, .switchCardOpened)
-            scrollRow(board.id, to: board.id)
+            reveal(board.id, on: board.id, after: .switchCardOpened)
         case .edit(let task), .duplicate(let task):
-            if let board = boardID(of: task) {
-                fold(board, .switchCardOpened)
-                scrollRow(board, to: task.id)
-            }
+            if let board = boardID(of: task) { reveal(task.id, on: board, after: .switchCardOpened) }
         case .add: break
         }
         if cardFloats {
@@ -636,8 +645,7 @@ struct FlipboardView: View {
         }
         // Its row scrolls to show it; a loose one folded away comes back into view.
         if let board = boardID(of: task) {
-            fold(board, event)
-            if !folds.isFolded(board) { scrollRow(board, to: task.id) }
+            reveal(task.id, on: board, after: event)
         } else {
             setFolded(false)
         }
@@ -1008,28 +1016,13 @@ struct SwitchRow<Content: View>: View {
         var trailing = false
     }
 
-    @State private var position: ScrollPosition
+    @State private var position = ScrollPosition(idType: UUID.self)
     @State private var edges = Edges()
     @State private var leadingIndex = 0
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static var traceWidth: CGFloat { 1.5 }
-
-    /// A row that appears with a request already made (a folded board opened by a tap on one of its lights, brief
-    /// 182) starts at that switch: `onChange` sees only the requests made while the row is there.
-    init(tileWidth: CGFloat, spacing: CGFloat, inset: CGFloat, ids: [UUID], trace: Bool?, request: Request?,
-         @ViewBuilder content: () -> Content) {
-        self.tileWidth = tileWidth
-        self.spacing = spacing
-        self.inset = inset
-        self.ids = ids
-        self.trace = trace
-        self.request = request
-        self.content = content()
-        _position = State(initialValue: request.map { ScrollPosition(id: $0.target, anchor: .leading) }
-                          ?? ScrollPosition(idType: UUID.self))
-    }
 
     var body: some View {
         ScrollView(.horizontal) {
