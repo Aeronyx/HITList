@@ -4,8 +4,9 @@ For the Claude Code session that runs HITList rounds in this folder: reads Georg
 briefs, starts Opus 5.5 sessions in worktrees, merges and tests their branches, checks the result in the
 iPhone simulator, writes the release notes and hands George the release command. Fable 5.1 did this for
 rounds 1–8 (2026-10-26 to 2026-11-04), an Opus 5.5 session for rounds 9–12 and 15, Fable for 13–14; from round 16
-(2026-11-10) a Fable 5.2 chat does it. Read this file first, then `dev/briefs/COMMON.md` (the facts every delegated
-session reads), then the newest round, `dev/briefs/ROUND-29.md` (and `ROUND-28.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
+(2026-11-10) a Fable 5.2 chat does it (round 36, 2026-11-23, was an Opus 5.5 session while George's Fable week was
+spent). Read this file first, then `dev/briefs/COMMON.md` (the facts every delegated session reads), then the newest
+round's record, `dev/briefs/ROUND-37.md` (and `ROUND-36.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
 The memory folder under `~/.claude/projects/<the repo path, each / as ->/memory/` is loaded into every
 session in this folder and holds the same rules in shorter form; keep both in step when something changes.
 
@@ -136,6 +137,28 @@ How George works with you:
   (`AppGroup.settingsSuffix`, "xctest"; round 35: the day George's Mac moved to the new sync a test read his
   store's preference and found "a move waiting"). Never open `UserDefaults(suiteName: AppGroup.id)` in a test to
   write, and give every test that sets a sync preference a suite of its own all the same.
+- **The settings suite follows the store, and a build before 0.9.20 is never launched here without a suffix**
+  (round 37, brief 177). `AppGroup.settingsSuffix` names the suite for the launcher's suffix, the tests' own, or the
+  suffix `SyncStoreGuard` gives the build, taken from the build itself. Until 0.9.20 a Development build launched
+  with no `HITLIST_STORE_SUFFIX` opened HITList-Development.store with the **real app's settings** (the suite, a
+  `static let`, was named one line before the guard's `setenv`), and from 0.9.18 the Stream ring's inbox then wrote
+  "not connected" into them: George's ring stopped reaching his real app without a word. So: anything read once and
+  kept must not depend on what a later line of the launch does (derive it; a Debug launch checks itself,
+  `AppGroup.suiteFollowsStore`); **a side worktree of 0.9.19 or earlier (the "before" of a comparison, an update
+  rehearsal) is launched on this Mac or his phone only with a suffix, or on a simulator**; and a suffix is letters,
+  digits and "-" (`SyncStoreGuard.validSuffix`: before, "s_1" kept the guard off while the store's name fell back to
+  HITList.store). What a plain Run from Xcode on a Mac still shares with the real app: `.standard` (one bundle id,
+  one sandbox container: window and UI state) and the extensions (its widgets read the real snapshot; its share
+  extension writes the real outbox). Reminders, the badge, Spotlight and backups are gated by
+  `ModelContainerFactory.isMainStoreOpen`; the Keychain's items are named for the store.
+- **The Stream ring's relay is George's own, and live** (round 36). `relay/stream-inbox/` is deployed by him with
+  `setup.sh` on his Cloudflare account; his Mac and iPhone take captures from it every day. A session never
+  deploys it, signs in anywhere, or sends a request to it, and its address (a `workers.dev` subdomain), his account
+  id and its keys appear in no tracked file and no commit message. Its key is in his login keychain: round 36's
+  supervisor read the relay's status with it during a live test, with him there; ask before doing so again.
+  Everything is proved on this Mac (`test.sh`: a pretend Stream, a pretend Apple). A change to the relay is live for
+  him the minute he redeploys, on the database the deployed version wrote: rehearse that upgrade and keep a way
+  back (round 37, brief 178).
 - **On the engine the bolt shows a session, not every status** (`SyncEngineSteadiness`, round 35; George's rule in
   section 7). Only what is shown is steadied: whatever decides anything reads the engine's status or
   `CloudSyncMonitor.rawState`, and a report quotes `stateForReports`. A change to these rules goes to a reviewer
@@ -730,8 +753,11 @@ files" is obeyed; one that does not produces merge conflicts.
 
 ## 5. Brief ownership map (where things live)
 
-- Quick add: `HITListCore/.../QuickAddParser.swift` (+ `+Disabled.swift`), `DateExpression.swift`,
-  `RecurrenceRule.swift`; `HITList/Views/Popouts/QuickAddPopout.swift` (card), `QuickAddDraft.swift`
+- Quick add: `HITListCore/.../QuickAddParser.swift` (+ `+Disabled.swift`, `+Reminders.swift` = reminders said in
+  words and the hour rule's cues), `DateExpression.swift`, `RecurrenceRule.swift`, `ReminderSuggestions.swift` (the
+  rows of the "!" list, how typing narrows them, which word the caret is in), `SpokenTask.swift` (a dictated line
+  from Siri or the ring: "Task, …"); `HITList/Views/Popouts/ReminderList.swift` (the list itself),
+  `HITList/Views/Popouts/QuickAddPopout.swift` (card), `QuickAddDraft.swift`
   (draft + sticky store), `QuickAddContext.swift`, `TokenHighlightField.swift` (highlights and tap targets),
   `QuickAddEntry.swift` (the "+" buttons), `PopoutHost.swift` (iPhone card placement, Discard bubble,
   toasts, sheets), `PopoutController.swift`.
@@ -748,7 +774,17 @@ files" is obeyed; one that does not produces merge conflicts.
   `SwitchboardRules.swift` (boards; `move`, `land`, `takeOffClock`, `update`), `SwitchDraft.swift` and
   `SwitchboardDraft.swift` (the cards as values), core `FlipboardSwitch` and `SwitchboardSchedule` (the board's
   clock, and `resets`: which switches keep it). `dev/briefs/ROUND-30.md` says how a board's reset became a default.
-- HITList's own sync engine (rounds 28 to 30, switched off; its own container since round 30; design
+- The Stream ring (round 36; hardened in round 37): `relay/stream-inbox/` is George's own relay on Cloudflare
+  (`worker.js` = one Worker with one SQLite Durable Object: Stream's signed webhook, the poll of Stream's MCP, claims
+  and acks, wake-up pushes; `setup.sh` = his to run, it deploys; `test.sh` and `test/` = everything proved on this
+  Mac against a pretend Stream and a pretend Apple; `README.md`). In the app: `HITList/Services/Inbox/`
+  (`StreamInbox` = claims, reads each capture as quick add does as of when it was said, saves, acks;
+  `StreamInboxClient`; `StreamInboxStore` = its settings and the key in the Keychain, named for the store),
+  `Views/Settings/StreamRingSettingsSection.swift` (listed only where in use: `StreamRingListing`), core
+  `InboxProtocol.swift` and `InboxLink.swift`, the push token and the wake-up's route in `SyncAppDelegate`, and
+  `NotificationPlan.Arrival` (a late capture's reminder).
+- HITList's own sync engine (rounds 28 to 35; live for George's own devices in iCloud's Production side since
+  0.9.16, on any other device only once the app has moved it; its own container since round 30; design
   `dev/SYNC-ENGINE.md`, what the review of round 29 changed and why in `dev/briefs/ROUND-29.md`): core
   `HITListCore/Sources/HITListCore/Sync/` (the contract: `SyncRecord`, `SyncSchema`, `SyncTransport`, `SyncStorage`,
   `SyncMemory`; `RecordMerge` = how one record is settled; `SyncCore*.swift` = the brain; `SyncStatus`, `SyncHost`;

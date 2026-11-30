@@ -179,6 +179,23 @@ the Flipboard's rows with lights) and round 23's (116 to 120) are in the same re
 
 Newest first; one line per release, details in `CHANGELOG.md`.
 
+- **0.9.19**, 2026-11-23: the ring's wake words (Task, Jarvis, TARS), chosen on Settings → Stream Ring; the relay
+  reads Stream's MCP as it really answers.
+- **0.9.18**, 2026-11-23: a list of reminders on "!", reminders and times in words; what George says to his Stream
+  ring becomes a task through a relay of his own, with wake-up pushes.
+- **0.9.17**, 2026-11-20: the bolt keeps still on the new sync; what waited offline goes at once; Settings → iCloud
+  & data is a friend's page, the rest behind seven taps.
+- **0.9.16**, 2026-11-20: HITList's own sync engine, live for George's devices that day and waiting for his word
+  for everyone else; Upcoming's Week layout; quick add's chips on one line; a sign-out keeps the tasks; six reviews
+  of the whole app (0.9.14 and 0.9.15 were prepared and never released).
+- **0.9.13**, 2026-11-16: a switch keeps its own timing on a Switchboard; the engine's own iCloud container.
+- **0.9.12**, 2026-11-15: a tapped reminder no longer crashes on iOS 26; the Theme menu put right; editors save
+  only what was changed; the sync engine on master, switched off.
+- **0.9.11**, 2026-11-15: the bolt fills only when the records were compared and found the same; creatures that
+  move every few seconds and cheer; Settings → Calendar and Add to Calendar; Import from Todoist (0.9.10 was never
+  uploaded).
+- **0.9.9**, 2026-11-12: a reminder typed in a title works on a task that has a time; Flint the gryphon cub; rain
+  as water on the creatures; Switchboards as sideways rows with lights (0.9.7 and 0.9.8 were never released).
 - **0.9.6**, 2026-11-12: creatures redrawn after two rounds of notes (Button as 0.9.4 drew him, Phase a cloth
   ghost, Gargle a small dragon, snow as blue-shaded powder), names under the themes, room around the words in every
   card, and the first full pass over the iPhone Duo (0.9.5 was prepared and never released).
