@@ -412,6 +412,25 @@ final class NotificationPlanTests: XCTestCase {
         let again = NotificationPlan.make(tasks: [ahead], now: at(15, 10), alreadyScheduled: Set(first.requests.compactMap(\.ledgerKey)),
                                           calendar: calendar, arrivals: aheadArrivals)
         XCTAssertTrue(again.requests.isEmpty, "it went off at 3:03; the arrival does not ring it again")
+
+        // A moment before the words is not one that fell between them and the arrival: "Call Sam at 3" said at 3:00:40 and
+        // taken at 3:10 is planned as if typed then (after its time: nothing).
+        let sam = NotificationPlan.Item(id: UUID(), title: "Call Sam", projectName: nil, priority: .p4, dueDate: at(15, 0),
+                                        hasDueTime: true, isCompleted: false, updatedAt: at(15, 10))
+        let samArrival = [sam.id: NotificationPlan.Arrival(taskID: sam.id, saidAt: at(15, 0).addingTimeInterval(40),
+                                                           arrivedAt: at(15, 10))]
+        XCTAssertTrue(NotificationPlan.make(tasks: [sam], now: at(15, 10), calendar: calendar, arrivals: samArrival).requests.isEmpty,
+                      "said after its time: as typed")
+
+        // Remembered under its arrival, not its moment: "remind me in an hour" said at noon and taken at 3:10 goes off on
+        // arrival and not again at 3:15, though its moment (1:00) is past the hour the ledger keeps moments for.
+        let pills = NotificationPlan.Item(id: UUID(), title: "Pills", projectName: nil, priority: .p4, dueDate: nil,
+                                          hasDueTime: false, isCompleted: false, updatedAt: at(15, 10), reminderDate: at(13, 0))
+        let pillsArrival = [pills.id: NotificationPlan.Arrival(taskID: pills.id, saidAt: at(12, 0), arrivedAt: at(15, 10))]
+        var centre = Centre()
+        centre.pass([pills], at: at(15, 10), calendar: calendar, arrivals: pillsArrival)
+        centre.pass([pills], at: at(15, 15), calendar: calendar, arrivals: pillsArrival)
+        XCTAssertEqual(centre.banners.map(\.at), [at(15, 10)], "once, on arrival")
     }
 
     func testTasksOwnOffsetWinsOverTheDefault() {

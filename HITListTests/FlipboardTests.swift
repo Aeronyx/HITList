@@ -927,6 +927,18 @@ final class FlipboardRowTests: XCTestCase {
         try context.save()
         Flipboard.markDone(floss, in: context, now: tenAM)
         XCTAssertNil(floss.reminderDate)
+
+        // Asked once, of the final date only: a weekly switch still green (due in four days), flipped early, lands a week
+        // from today; the roll-over alone would have landed a week after its old date. A moment on the day it now lands on
+        // stays for it.
+        let landing8am = cal.date(bySettingHour: 8, minute: 0, second: 0, of: daysFromToday(7))!
+        let bins = try Flipboard.createSwitch(title: "Bins", rule: .weekly, in: context)
+        bins.dueDate = daysFromToday(4)
+        bins.reminderDate = landing8am
+        try context.save()
+        XCTAssertEqual(Flipboard.flip(bins, in: context, now: tenAM), .charged)
+        XCTAssertEqual(bins.dueDate, daysFromToday(7))
+        XCTAssertEqual(bins.reminderDate, landing8am, "on the day it is due: kept, not cleared by the roll-over's date")
     }
 
     func testACounterCountsOneFlipAndUndoTakesItBack() throws {
