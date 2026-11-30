@@ -137,6 +137,28 @@ How George works with you:
   (`AppGroup.settingsSuffix`, "xctest"; round 35: the day George's Mac moved to the new sync a test read his
   store's preference and found "a move waiting"). Never open `UserDefaults(suiteName: AppGroup.id)` in a test to
   write, and give every test that sets a sync preference a suite of its own all the same.
+- **The settings suite follows the store, and a build before 0.9.20 is never launched here without a suffix**
+  (round 37, brief 177). `AppGroup.settingsSuffix` names the suite for the launcher's suffix, the tests' own, or the
+  suffix `SyncStoreGuard` gives the build, taken from the build itself. Until 0.9.20 a Development build launched
+  with no `HITLIST_STORE_SUFFIX` opened HITList-Development.store with the **real app's settings** (the suite, a
+  `static let`, was named one line before the guard's `setenv`), and from 0.9.18 the Stream ring's inbox then wrote
+  "not connected" into them: George's ring stopped reaching his real app without a word. So: anything read once and
+  kept must not depend on what a later line of the launch does (derive it; a Debug launch checks itself,
+  `AppGroup.suiteFollowsStore`); **a side worktree of 0.9.19 or earlier (the "before" of a comparison, an update
+  rehearsal) is launched on this Mac or his phone only with a suffix, or on a simulator**; and a suffix is letters,
+  digits and "-" (`SyncStoreGuard.validSuffix`: before, "s_1" kept the guard off while the store's name fell back to
+  HITList.store). What a plain Run from Xcode on a Mac still shares with the real app: `.standard` (one bundle id,
+  one sandbox container: window and UI state) and the extensions (its widgets read the real snapshot; its share
+  extension writes the real outbox). Reminders, the badge, Spotlight and backups are gated by
+  `ModelContainerFactory.isMainStoreOpen`; the Keychain's items are named for the store.
+- **The Stream ring's relay is George's own, and live** (round 36). `relay/stream-inbox/` is deployed by him with
+  `setup.sh` on his Cloudflare account; his Mac and iPhone take captures from it every day. A session never
+  deploys it, signs in anywhere, or sends a request to it, and its address (a `workers.dev` subdomain), his account
+  id and its keys appear in no tracked file and no commit message. Its key is in his login keychain: round 36's
+  supervisor read the relay's status with it during a live test, with him there; ask before doing so again.
+  Everything is proved on this Mac (`test.sh`: a pretend Stream, a pretend Apple). A change to the relay is live for
+  him the minute he redeploys, on the database the deployed version wrote: rehearse that upgrade and keep a way
+  back (round 37, brief 178).
 - **On the engine the bolt shows a session, not every status** (`SyncEngineSteadiness`, round 35; George's rule in
   section 7). Only what is shown is steadied: whatever decides anything reads the engine's status or
   `CloudSyncMonitor.rawState`, and a report quotes `stateForReports`. A change to these rules goes to a reviewer
