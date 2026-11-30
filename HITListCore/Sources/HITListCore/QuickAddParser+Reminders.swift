@@ -30,6 +30,9 @@ extension ReminderPhrase {
         var phrase: ReminderPhrase
         var length: Int
         var openHour = false
+        /// The clock's day was said as "tonight" (`.at`, day 0): from midnight to 4:59 it is the night to come, which the
+        /// parser settles from `now` (brief 180).
+        var tonight = false
     }
 
     /// The reminder phrase starting at `words[i]` (the parser's lowercased words, punctuation as typed): what it means
@@ -190,6 +193,7 @@ extension ReminderPhrase {
         func isPartOfDay(_ k: Int) -> Bool { ["morning", "afternoon", "evening", "night"].contains(word(words, k) ?? "") }
         var k = j
         var day = dayOffset(k)
+        var tonight = word(words, k) == "tonight"
         if day != nil {
             k += 1
             if isPartOfDay(k) { k += 1 }
@@ -198,11 +202,12 @@ extension ReminderPhrase {
         k += time.consumed
         if trailingDay, day == nil, let after = dayOffset(k) {
             day = after
+            tonight = word(words, k) == "tonight"
             k += 1
             if isPartOfDay(k) { k += 1 }
         }
         return Reading(phrase: .at(ReminderClock(hour: time.hour, minute: time.minute, day: day)),
-                       length: k - j, openHour: time.openHour)
+                       length: k - j, openHour: time.openHour, tonight: tonight)
     }
 }
 

@@ -1052,6 +1052,54 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(ReminderPhrase(token: "!at 9"), .at(ReminderClock(hour: 9, minute: 0)))
     }
 
+    /// Brief 180, item 2 (the review of round 36, finding 2): "tonight at 1" to "tonight at 4" is the night to come, 1:00
+    /// to 4:00 AM, the next one after now (tomorrow's date unless typed after midnight and before that hour), never the
+    /// afternoon; so is midnight, and an hour with am typed. "Tonight at 5" to "at 11" stay the evening, "every night at
+    /// 1" stays 1:00 AM, and a "tonight" another day overrides decides nothing. Monday 2026-11-23, Eastern.
+    func testTonightAtOneToFourIsTheNightToCome() throws {
+        var ny = Calendar(identifier: .gregorian)
+        ny.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        func at(_ d: Int, _ h: Int, _ min: Int = 0) -> Date {
+            ny.date(from: DateComponents(year: 2026, month: 11, day: d, hour: h, minute: min))!
+        }
+        func parse(_ text: String, _ h: Int, _ min: Int = 0) -> QuickAddResult {
+            QuickAddParser(now: at(23, h, min), calendar: ny).parse(text)
+        }
+        XCTAssertEqual(parse("Call mom tonight at 1", 21).dueDate, at(24, 1), "typed at 9 PM: 1 AM tomorrow")
+        XCTAssertEqual(parse("Call mom tonight at 1", 13).dueDate, at(24, 1), "never 13:00")
+        XCTAssertEqual(parse("Call mom tonight at 1", 0, 30).dueDate, at(23, 1), "typed after midnight, before 1: today's")
+        XCTAssertEqual(parse("Call mom tonight at 1", 2).dueDate, at(24, 1), "typed at 2 AM: the next one")
+        XCTAssertEqual(parse("Call mom tonight at 1", 21).hasDueTime, true)
+        XCTAssertEqual(parse("Call mom tonight at 1", 21).title, "Call mom")
+        XCTAssertEqual(parse("Feed the baby tonight at 2:30", 14).dueDate, at(24, 2, 30))
+        XCTAssertEqual(parse("Shift tonight at 3", 14).dueDate, at(24, 3))
+        XCTAssertEqual(parse("Check the oven tonight at 4", 23, 50).dueDate, at(24, 4))
+        XCTAssertEqual(parse("Call mom at 1 tonight", 21).dueDate, at(24, 1), "the day after the time")
+        XCTAssertEqual(parse("Call mom tonight at 1am", 21).dueDate, at(24, 1), "am typed")
+        XCTAssertEqual(parse("Call mom tonight 1am", 21).dueDate, at(24, 1))
+        XCTAssertEqual(parse("Call mom tonight at midnight", 21).dueDate, at(24, 0), "midnight is tonight's end")
+        XCTAssertEqual(parse("Call mom tonight at 12am", 21).dueDate, at(24, 0))
+        // Said with "remind me": the task's time, reminded at it, the title kept.
+        let sleep = parse("Remind me tonight at 1 to sleep", 13)
+        XCTAssertEqual(sleep.title, "Sleep", "not a line left as a title")
+        XCTAssertEqual(sleep.dueDate, at(24, 1))
+        XCTAssertEqual(sleep.reminderOffsetMinutes, 0)
+        XCTAssertEqual(parse("Take pills, remind me at 2 tonight", 20).dueDate, at(24, 2))
+        // A code: the reminder's own moment, the same night.
+        XCTAssertEqual(parse("Bins !tonight at 1", 21).reminderDate, at(24, 1))
+        XCTAssertEqual(parse("Bins !tonight at 1", 0, 30).reminderDate, at(23, 1))
+        XCTAssertEqual(parse("Movie tonight, remind me at 1", 21).reminderDate, at(24, 1), "beside a task due tonight")
+        // As before.
+        XCTAssertEqual(parse("Call mom tonight at 5", 14).dueDate, at(23, 17))
+        XCTAssertEqual(parse("Call mom tonight at 11", 14).dueDate, at(23, 23))
+        XCTAssertEqual(parse("Call mom tonight at 1pm", 9).dueDate, at(23, 13), "pm typed")
+        XCTAssertEqual(parse("Take pills every night at 1", 14).dueDate, at(24, 1))
+        XCTAssertEqual(parse("Remind me tonight at 9 to take out the trash", 14).dueDate, at(23, 21))
+        XCTAssertEqual(parse("Pack tonight, fly tomorrow at 3", 14).dueDate, at(24, 15), "tomorrow's day: the afternoon")
+        XCTAssertEqual(parse("Call mom tonight", 21).dueDate, at(23, 0), "tonight alone: today, no time")
+        XCTAssertEqual(parse("Call mom tonight", 21).hasDueTime, false)
+    }
+
     /// A title word just before a phrase loses a trailing ",", ";", ":" or dash, and a dash on its own goes: what joined
     /// the phrase to the sentence is not the title's (the second review of brief 175, finding 10). Elsewhere it stays.
     func testPunctuationLeftBeforeAPhraseLeavesTheTitle() {

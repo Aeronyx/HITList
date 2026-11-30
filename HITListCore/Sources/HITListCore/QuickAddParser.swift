@@ -163,6 +163,8 @@ public struct QuickAddParser: Sendable {
         var moment: Date? = nil
         /// The winning date came after "starting": the repeat's first day, not necessarily one it falls on.
         var dateIsStart = false
+        /// The winning date is "tonight": a time from midnight to 4:59 on it is the night to come (brief 180).
+        var dateIsTonight = false
         /// The winning token of each kind that holds one value, by index in `result.tokens`. A reminder has
         /// two places (brief 48): one "from now" and one "before the due time" may stand side by side.
         var winner: [Slot: Int] = [:]
@@ -245,7 +247,16 @@ public struct QuickAddParser: Sendable {
                 // stored draft's "!Today 6:00 PM" added after 6) is not read: its words stay text, unlit (the second
                 // review of brief 175). Without a day a clock rolls on to the next.
                 if case .at(var clock) = reading.phrase, clock.day != nil {
-                    if reading.openHour { clock.hour = hour(clock.hour, clock.minute, words: lowers, hasDay: true) }
+                    if reading.openHour {
+                        clock.hour = hour(clock.hour, clock.minute, words: lowers, hasDay: true, tonight: reading.tonight)
+                    }
+                    // "tonight at 1" to "at 4", midnight, "1am": the night to come, settled here (brief 180).
+                    if reading.tonight, clock.hour < 5 {
+                        let todays = dateParser.date(dateParser.today, hour: clock.hour, minute: clock.minute)
+                        clock.day = todays > dateParser.now ? 0 : 1
+                        reading.phrase = .at(clock)
+                        reading.openHour = false
+                    }
                     if clock.date(dueDay: nil, now: dateParser.now, calendar: dateParser.calendar) <= dateParser.now {
                         i += n; continue
                     }
@@ -279,7 +290,8 @@ public struct QuickAddParser: Sendable {
             }
             // "in 10 minutes", "in two hours": a date token that sets the time as well
             if let (at, n) = dateParser.matchRelativeTime(in: lowers, at: i) {
-                moment = at; date = dateParser.startOfDay(at); dateIsStart = false; win(i, n, .date); i += n; continue
+                moment = at; date = dateParser.startOfDay(at); dateIsStart = false; dateIsTonight = false; win(i, n, .date)
+                i += n; continue
             }
             // Time
             if let t = dateParser.matchTime(in: lowers, at: i, afternoonAfterAt: false) {
@@ -288,7 +300,7 @@ public struct QuickAddParser: Sendable {
             // Date (a plain day drops the moment of an earlier "in 2 hours"); "starting friday" too
             if let (pd, n, isStart) = matchDateOrStart(lowers, at: i) {
                 let isTonight = DateExpressionParser.normalize(lowers[i + n - 1]) == "tonight"
-                date = pd.date; moment = nil; dateIsStart = isStart; win(i, n, .date); i += n
+                date = pd.date; moment = nil; dateIsStart = isStart; dateIsTonight = isTonight; win(i, n, .date); i += n
                 // A bare hour right after a date word is its time, on a 24-hour clock: "tom 13", "friday 9".
                 // Only when no time is typed yet: a bare number is too weak to override "5pm". Not after "tonight",
                 // where "9" would read 09:00 (brief 127): it stays in the title.
@@ -309,7 +321,7 @@ public struct QuickAddParser: Sendable {
            !dueDayIsSet {
             time = (clock.hour, clock.minute)
             timeIsOpen = open
-            if let day = clock.day { date = dateParser.day(day) }
+            if let day = clock.day { date = dateParser.day(day); dateIsTonight = false }
             ownReminder = nil
             result.tokens[index].kind = clock.day == nil ? .time : .date
             if result.reminderOffsetMinutes == nil { result.reminderOffsetMinutes = 0 }
@@ -360,7 +372,9 @@ public struct QuickAddParser: Sendable {
         // Resolve date/time. A date the user typed is kept as typed, even in the past ("yesterday").
         let dateWasTyped = date != nil
         let hasDay = dateWasTyped || result.recurrence != nil || dueDayIsSet
-        if timeIsOpen, let typed = time { time = (hour(typed.0, typed.1, words: lowers, hasDay: hasDay), typed.1) }
+        if timeIsOpen, let typed = time {
+            time = (hour(typed.0, typed.1, words: lowers, hasDay: hasDay, tonight: dateIsTonight), typed.1)
+        }
         if date == nil, let rule = result.recurrence {
             date = rule.firstOccurrence(onOrAfter: dateParser.today, calendar: dateParser.calendar)
         } else if dateIsStart, let start = date, let rule = result.recurrence {
@@ -370,6 +384,11 @@ public struct QuickAddParser: Sendable {
         }
         if let time {
             var candidate = dateParser.date(date ?? dateParser.today, hour: time.0, minute: time.1)
+            // "tonight at 1" to "at 4", "tonight at midnight", "tonight 1am": the night to come, the next one after now,
+            // never the small hours already gone this morning (brief 180).
+            if dateIsTonight, time.0 < 5, candidate <= dateParser.now {
+                candidate = dateParser.date(dateParser.day(1), hour: time.0, minute: time.1)
+            }
             if !dateWasTyped, candidate < dateParser.now {
                 if let rule = result.recurrence {
                     // Typed after today's time: the rule's next occurrence ("every weekday 9am" at 2 pm is
@@ -401,7 +420,10 @@ public struct QuickAddParser: Sendable {
         case .span(let span)?:
             result.reminderDate = span.date(from: dateParser.now, calendar: dateParser.calendar)
         case .clock(var clock, let open)?:
-            if open { clock.hour = hour(clock.hour, clock.minute, words: lowers, hasDay: hasDay || clock.day != nil) }
+            if open {
+                clock.hour = hour(clock.hour, clock.minute, words: lowers, hasDay: hasDay || clock.day != nil,
+                                  tonight: clock.day == nil && dateIsTonight)
+            }
             result.reminderClock = clock
             result.reminderDate = clock.date(dueDay: result.dueDate, now: dateParser.now, calendar: dateParser.calendar)
         case nil:
@@ -430,16 +452,16 @@ public struct QuickAddParser: Sendable {
     /// - A morning cue among the words (wake, waking, wake up, get up, breakfast, sunrise, dawn, early, morning): as
     ///   typed ("Wake up at 6 tomorrow", "Breakfast at 6:30", "Early flight at 6", "Meditate every morning at 6").
     /// - An evening cue (night, tonight, evening, dinner, supper): 5 to 11 the evening ("Game night at 6", "Dinner at 8",
-    ///   "Remind me tonight at 9"); 1 to 4 as typed with "night" ("Take pills every night at 1"), else the afternoon
-    ///   ("Dinner at 4").
+    ///   "Remind me tonight at 9"); 1 to 4 as typed with "night" ("Take pills every night at 1") or on the day said as
+    ///   "tonight" (`tonight`: "Call mom tonight at 1", the night to come; brief 180), else the afternoon ("Dinner at 4").
     /// - No cue: 7 to 11 as typed. 1 to 6 beside a day (`hasDay`: typed, a repeat's, the task's own) the afternoon
     ///   ("tomorrow at 5"); with no day, 1 to 4 the afternoon, today's while it is still ahead and else tomorrow's
     ///   ("Lunch at 1"), and 5 or 6 the next one to come, as they can mean early morning: "at 6" is 6 pm at 2 pm, 6 am
     ///   tomorrow at 10 pm, 6 am today at 5 am.
-    func hour(_ hour: Int, _ minute: Int, words: [String], hasDay: Bool) -> Int {
+    func hour(_ hour: Int, _ minute: Int, words: [String], hasDay: Bool, tonight: Bool = false) -> Int {
         let cues = DayHalfCues(words)
         if cues.morning { return hour }
-        if cues.evening { return hour >= 5 || !cues.night ? hour + 12 : hour }
+        if cues.evening { return hour >= 5 || !(cues.night || tonight) ? hour + 12 : hour }
         guard hour <= 6 else { return hour }
         if hasDay || hour <= 4 { return hour + 12 }
         let today = dateParser.today, now = dateParser.now
