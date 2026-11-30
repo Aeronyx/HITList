@@ -243,23 +243,26 @@ struct QuickAddPopout: View {
         else { return nil }
         let all = ReminderSuggestions.rows(hasTime: chips.hasDueTime, dueDate: chips.dueDate, now: parser.dateParser.now,
                                            calendar: parser.dateParser.calendar)
-        let rows = ReminderSuggestions.narrowed(all, by: word.query)
+        let rows = ReminderSuggestions.narrowed(all, for: word)
         guard !rows.isEmpty else { return nil }
         let highlighted = min(max(listHighlight, 0), rows.count - 1)
         return ReminderListRequest(
-            rows: rows, highlighted: highlighted, word: word.range,
-            onPick: { pickReminder($0, word: word) },
+            rows: rows, highlighted: highlighted, word: word.range, wordIsWhole: word.typed != nil,
+            // The word as it stands at the tap (a caret that moved after the text was drawn from; brief 180).
+            onPick: { pickReminder($0, word: bangWord ?? word) },
             onHighlight: { listHighlight = $0 },
             onKey: { key in
                 switch key {
                 case .up: listHighlight = max(0, highlighted - 1)
                 case .down: listHighlight = min(rows.count - 1, highlighted + 1)
-                // Return picks: it never adds the task while the list is open. It acts on the list as the text and
+                // Return picks: it never adds the task while the list is open, save where the one row is the reminder
+                // the caret is in, whole as typed (brief 180: Return adds the task as typed). It acts on the list as the text and
                 // caret are now, not the one a keystroke still queued before it was drawn from (the second review of
                 // brief 175); none now, and Return is the title's.
                 case .pick:
                     guard let now = currentReminderList(),
-                          let row = ReminderSuggestions.rowForReturn(shown: rows, highlighted: highlighted, current: now.rows)
+                          let row = ReminderSuggestions.rowForReturn(shown: rows, highlighted: highlighted, current: now.rows,
+                                                                       for: now.word)
                     else { return false }
                     pickReminder(row, word: now.word)
                 case .dismiss: listClosedAt = word.range.location
@@ -276,7 +279,7 @@ struct QuickAddPopout: View {
         let chips = draft.chips(p)
         let all = ReminderSuggestions.rows(hasTime: chips.hasDueTime, dueDate: chips.dueDate, now: p.dateParser.now,
                                            calendar: p.dateParser.calendar)
-        return (word, ReminderSuggestions.narrowed(all, by: word.query))
+        return (word, ReminderSuggestions.narrowed(all, for: word))
     }
 
     /// A row picked: its words take the typed "!…"'s place with a space after them, lit at once; the keyboard stays and
@@ -286,7 +289,7 @@ struct QuickAddPopout: View {
         let p = parser
         let row = ReminderSuggestions.current(row, dueDate: draft.chips(p).dueDate, now: p.dateParser.now,
                                               calendar: p.dateParser.calendar)
-        let cursor = draft.pick(row, replacing: word.range)
+        let cursor = draft.pick(row, for: word)
         caretRequest = HighlightCaretRequest(offset: cursor, serial: (caretRequest?.serial ?? 0) + 1)
         caret = cursor
         listHighlight = 0

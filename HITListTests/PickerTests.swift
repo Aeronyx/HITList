@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import Observation
+import SwiftData
 import HITListCore
 @testable import HITList
 
@@ -366,6 +367,70 @@ final class PickerTests: XCTestCase {
         model.isOpen = true
         spin(0.5)
         XCTAssertTrue(shown(), "scrolled into sight as its card opened")
+    }
+
+    /// Brief 180, item 1, on the Mac: the real quick-add card in a window, its title the key view, and Return sent as the
+    /// key itself. With the caret moved back into "!1 hour before", Return (round 2) is the title's and adds the task as
+    /// typed (it wrote "!10 minutes before" before the brief); with the caret after a "!1" still being typed, the same
+    /// Return writes the first row.
+    func testReturnOnTheMacLeavesAWholeReminderAsTyped() throws {
+        // Kept for the process: SwiftUI may keep a query of this card past the window, and a later test's save reaches it.
+        let container = Self.returnTestContainer
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: QuickAddPopout(context: .inbox, onClose: {})
+            .frame(width: 600, height: 300).pickerOverlay().modelContainer(container))
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            // The card and its layer go first, then the window, and the store last: a store let go while a view still
+            // queried it trapped in the next test's save.
+            window.makeFirstResponder(nil)
+            window.contentView = nil
+            PickerLayerHost.host(in: window)?.removeFromSuperview()
+            spin(0.3)
+            window.close()
+            spin(0.2)
+            withExtendedLifetime(container) {}
+        }
+        spin(0.5)
+        let title = try XCTUnwrap(Self.textViews(in: try XCTUnwrap(window.contentView)).first)
+        window.makeFirstResponder(title)
+        spin(0.3)
+        func type(_ text: String, caret: Int) {
+            title.selectAll(nil)
+            title.insertText(text, replacementRange: title.selectedRange())
+            spin(0.3)
+            title.setSelectedRange(NSRange(location: caret, length: 0))
+            spin(0.4)
+        }
+        func pressReturn() {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                         windowNumber: window.windowNumber, context: nil, characters: "\r",
+                                         charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+            NSApp.sendEvent(event)
+            spin(0.5)
+        }
+        let host = try XCTUnwrap(PickerLayerHost.host(in: window))
+        type("Call mom 5pm !1", caret: 15)
+        XCTAssertTrue(host.model.isList)
+        pressReturn()
+        XCTAssertEqual(title.string, "Call mom 5pm !10 minutes before ", "being typed: Return writes the first row")
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<TaskItem>()), 0, "and adds nothing")
+
+        // Round 2: the caret moved back into a whole reminder, its own row alone: Return adds the task as typed.
+        type("Call mom 5pm !1 hour before", caret: 15)
+        XCTAssertTrue(host.model.isList, "the list is open for the reminder the caret is in")
+        pressReturn()
+        let added = try container.mainContext.fetch(FetchDescriptor<TaskItem>())
+        XCTAssertEqual(added.map(\.title), ["Call mom"], "added as typed, never \"!10 minutes before\" written")
+        XCTAssertEqual(added.first?.reminderOffsetMinutes, 60)
+    }
+
+    private static let returnTestContainer = ModelContainerFactory.preview()
+
+    private static func textViews(in view: NSView) -> [HighlightNSTextView] {
+        (view as? HighlightNSTextView).map { [$0] } ?? view.subviews.flatMap(textViews(in:))
     }
 
     @Observable final class RevealModel { var isOpen = false }

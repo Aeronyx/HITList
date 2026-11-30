@@ -31,7 +31,7 @@ final class QuickAddReminderListTests: XCTestCase {
         guard let word = ReminderSuggestions.bangWord(in: draft.text, cursor: (draft.text as NSString).length) else { return nil }
         let chips = draft.chips(p)
         let rows = ReminderSuggestions.rows(hasTime: chips.hasDueTime, dueDate: chips.dueDate, now: now, calendar: calendar)
-        return (ReminderSuggestions.narrowed(rows, by: word.query), word)
+        return (ReminderSuggestions.narrowed(rows, for: word), word)
     }
 
     private func reminders(_ parsed: QuickAddResult) -> [String] {
@@ -45,7 +45,7 @@ final class QuickAddReminderListTests: XCTestCase {
         var draft = QuickAddDraft(context: .inbox, text: "Call mom 9am !")
         let (rows, word) = try XCTUnwrap(list(draft, p))
         XCTAssertEqual(rows.first?.label, "At time of task", "the task has a time: At time of task first")
-        let cursor = draft.pick(try XCTUnwrap(rows.first), replacing: word.range)
+        let cursor = draft.pick(try XCTUnwrap(rows.first), for: word)
         XCTAssertEqual(draft.text, "Call mom 9am !At time of task ")
         XCTAssertEqual(cursor, (draft.text as NSString).length, "the caret after the space")
         XCTAssertEqual(reminders(draft.parsed(p)), ["!At time of task"], "lit in the live parse: no space to type")
@@ -64,7 +64,7 @@ final class QuickAddReminderListTests: XCTestCase {
         var draft = QuickAddDraft(context: .inbox, text: "Buy milk !1")
         let (rows, word) = try XCTUnwrap(list(draft, p))
         XCTAssertEqual(rows.map(\.label), ["In 15 minutes", "In 1 hour"])
-        draft.pick(rows[0], replacing: word.range)
+        draft.pick(rows[0], for: word)
         XCTAssertEqual(draft.text, "Buy milk !In 15 minutes ")
         XCTAssertEqual(draft.chips(p).reminderDate, minutes(15))
         XCTAssertEqual(draft.chips(p).reminderFromNow, ReminderSpan(minutes: 15))
@@ -77,7 +77,7 @@ final class QuickAddReminderListTests: XCTestCase {
         var draft = QuickAddDraft(context: .inbox, text: "Buy !1 milk")
         let word = ReminderSuggestions.BangWord(range: NSRange(location: 4, length: 2), query: "1")
         let row = ReminderSuggestions.rows(hasTime: false, now: now, calendar: calendar)[1]
-        let cursor = draft.pick(row, replacing: word.range)
+        let cursor = draft.pick(row, for: word)
         XCTAssertEqual(draft.text, "Buy !In 15 minutes milk")
         XCTAssertEqual(cursor, 19)
         XCTAssertEqual(draft.result(p).title, "Buy milk")
@@ -93,7 +93,7 @@ final class QuickAddReminderListTests: XCTestCase {
         XCTAssertNil(draft.result(p).reminderOffsetMinutes)
         draft.text = "Call 5pm !"
         let (rows, word) = try XCTUnwrap(list(draft, p))
-        draft.pick(try XCTUnwrap(rows.first { $0.label == "10 minutes before" }), replacing: word.range)
+        draft.pick(try XCTUnwrap(rows.first { $0.label == "10 minutes before" }), for: word)
         XCTAssertEqual(draft.result(p).reminderOffsetMinutes, 10)
     }
 
@@ -104,7 +104,7 @@ final class QuickAddReminderListTests: XCTestCase {
         let later = try XCTUnwrap(rows.last)
         XCTAssertEqual(later.label, "Later")
         XCTAssertEqual(later.detail, "5:00 PM", "three hours on from 2 pm")
-        draft.pick(later, replacing: word.range)
+        draft.pick(later, for: word)
         XCTAssertEqual(draft.text, "Water plants !5:00 PM ")
         XCTAssertEqual(draft.result(p).reminderDate, at(17))
         XCTAssertEqual(ReminderChipText.title(time: nil, offsetMinutes: nil, reminderDate: draft.chips(p).reminderDate,
@@ -464,5 +464,64 @@ final class QuickAddReminderListTests: XCTestCase {
         XCTAssertEqual(clock.reminderDate, calendar.date(bySettingHour: 16, minute: 0, second: 0, of: friday),
                        "on the task's own day")
         withExtendedLifetime(container) {}
+    }
+
+    /// Brief 180, item 1: the caret moved back into a reminder already whole as typed ("!1| hour before", "!|1 hour
+    /// before") offers only that reminder's row, and picking it, as Return on the Mac does or a tap, leaves the card's
+    /// text as typed; in the editor's title the same. Without the brief, "10 minutes before" came first and was written.
+    func testTheCaretInsideAWholeReminderKeepsItInTheCardAndTheEditor() throws {
+        let p = parser()
+        var draft = QuickAddDraft(context: .inbox, text: "Call mom 5pm !1 hour before")
+        let chips = draft.chips(p)
+        let all = ReminderSuggestions.rows(hasTime: chips.hasDueTime, dueDate: chips.dueDate, now: now, calendar: calendar)
+        for caret in [14, 15] {
+            draft.text = "Call mom 5pm !1 hour before"
+            let word = try XCTUnwrap(ReminderSuggestions.bangWord(in: draft.text, cursor: caret))
+            let rows = ReminderSuggestions.narrowed(all, for: word)
+            XCTAssertEqual(rows.map(\.label), ["1 hour before"], "caret \(caret)")
+            XCTAssertNil(ReminderSuggestions.rowForReturn(shown: rows, highlighted: 0, current: rows, for: word),
+                         "Return is the title's: it adds the task as typed (round 2)")
+            XCTAssertEqual(draft.pick(try XCTUnwrap(rows.first), for: word), 28)
+            XCTAssertEqual(draft.text, "Call mom 5pm !1 hour before ", "caret \(caret): as typed, and the one space")
+            XCTAssertEqual(draft.chips(p).reminderOffsetMinutes, 60, "lit at once: the chip shows it")
+            XCTAssertEqual(draft.result(p).reminderOffsetMinutes, 60)
+        }
+        // Switched off, then its own row picked: as typed, and on again.
+        var off = QuickAddDraft(context: .inbox, text: "Call 5pm !30mb now")
+        let token = try XCTUnwrap(off.parsed(p).tokens.first { $0.kind == .reminder })
+        off.disable(token)
+        XCTAssertNil(off.result(p).reminderOffsetMinutes)
+        let word = try XCTUnwrap(ReminderSuggestions.bangWord(in: off.text, cursor: 11))
+        let own = try XCTUnwrap(ReminderSuggestions.narrowed(all, for: word).first)
+        off.pick(own, for: word)
+        XCTAssertEqual(off.text, "Call 5pm !30mb now")
+        XCTAssertEqual(off.result(p).reminderOffsetMinutes, 30, "a pick means the words count")
+
+        let container = ModelContainerFactory.preview()
+        let context = container.mainContext
+        let task = TaskItem(title: "Call mom", dueDate: at(17, day: 1), hasDueTime: true)
+        context.insert(task)
+        try context.save()
+        var editor = TaskEditorDraft(task: task)
+        editor.title = "Call mom !In 15 minutes"
+        let inWord = try XCTUnwrap(ReminderSuggestions.bangWord(in: editor.title, cursor: 12))
+        let rows = ReminderSuggestions.narrowed(ReminderSuggestions.rows(hasTime: true, dueDate: task.dueDate, now: now,
+                                                                         calendar: calendar), for: inWord)
+        XCTAssertEqual(rows.map(\.label), ["In 15 minutes"], "!In| 15 minutes: never In 5 minutes")
+        editor.pick(try XCTUnwrap(rows.first), for: inWord)
+        XCTAssertEqual(editor.title, "Call mom !In 15 minutes ")
+        withExtendedLifetime(container) {}
+    }
+
+    /// Brief 180, round 2 (the review: only a timing-dependent UI test held it): the list's request tells one word from
+    /// the next by whether it is whole as typed too, so a caret reported a moment after the text, which changes only
+    /// that, still hands the list a new word, and a tap picks for the word as it stands.
+    func testTheListsSignatureHoldsWhetherTheWordIsWhole() {
+        let rows = Array(ReminderSuggestions.rows(hasTime: true, now: now, calendar: calendar).prefix(1))
+        let word = NSRange(location: 13, length: 3)
+        let typing = ReminderListRequest(rows: rows, highlighted: 0, word: word, wordIsWhole: false, onPick: { _ in })
+        let whole = ReminderListRequest(rows: rows, highlighted: 0, word: word, wordIsWhole: true, onPick: { _ in })
+        XCTAssertNotEqual(typing.signature, whole.signature)
+        XCTAssertEqual(typing.signature, ReminderListRequest(rows: rows, highlighted: 0, word: word, onPick: { _ in }).signature)
     }
 }

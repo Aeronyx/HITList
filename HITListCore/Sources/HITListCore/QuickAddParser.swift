@@ -142,8 +142,11 @@ public struct QuickAddParser: Sendable {
         guard result.title.isEmpty else { return false }
         let spoken = result.tokens.filter { $0.isSaidInWords && !$0.isSuperseded }
         guard !spoken.isEmpty else { return false }
+        let endsInTo = { (token: QuickAddToken) in
+            DateExpressionParser.normalize(String(token.text.split(separator: " ").last ?? "")) == "to"
+        }
         if mode == .live, input.last?.isWhitespace == true,
-           spoken.contains(where: { DateExpressionParser.normalize(String($0.text.split(separator: " ").last ?? "")) == "to" }) {
+           spoken.contains(where: endsInTo) || result.tokens.contains(where: { !$0.isSuperseded && $0.kind == .reminder && endsInTo($0) }) {
             return false
         }
         return true
@@ -163,13 +166,25 @@ public struct QuickAddParser: Sendable {
         var moment: Date? = nil
         /// The winning date came after "starting": the repeat's first day, not necessarily one it falls on.
         var dateIsStart = false
+        /// The winning date is "tonight": a time from midnight to 4:59 on it is the night to come (brief 180).
+        var dateIsTonight = false
+        /// The time is 12 typed with no am or pm ("at 12", "12:30"): with "tonight", midnight (brief 180, round 2).
+        var timeIsBareTwelve = false
+        /// The "to" after phrases that follow an opening "remind me" ("Remind me friday 5pm to call Sam"), by word index:
+        /// the phrase's, not the title's (brief 180, round 2).
+        var pendingTo: Int? = nil
         /// The winning token of each kind that holds one value, by index in `result.tokens`. A reminder has
         /// two places (brief 48): one "from now" and one "before the due time" may stand side by side.
         var winner: [Slot: Int] = [:]
         /// The task's own reminder moment, the latest typed: that long from now, or a clock time (brief 175).
         var ownReminder: OwnReminder? = nil
-        /// That clock time said with "remind me" (not a "!" code): its token, by index in `result.tokens`.
+        /// That clock time said with "remind me", or with the "!at" code (brief 180): its token, by index in
+        /// `result.tokens`.
         var spokenClock: Int? = nil
+        /// That clock time came with "!at" ("Call mom !at 5pm"), not with "remind me": a day typed beside it is its day.
+        var clockIsAtCode = false
+        /// That clock time is 12 with no am or pm ("!at 12"): with "tonight", midnight once it is the task's time.
+        var clockIsBareTwelve = false
         /// "Remind me to …" opens the text (brief 175): with a time and no other reminder, it reminds at the time.
         var remindMeTo = false
         /// Where a reminder said in words opens the text ("Remind me to call mom", "Remind me in 30 minutes to call
@@ -200,6 +215,7 @@ public struct QuickAddParser: Sendable {
         var i = 0
         while i < words.count {
             if consumed[i] { i += 1; continue }
+            if i == pendingTo { mark(i, 1, .reminder); i += 1; continue }
             let w = lowers[i]
             if mode == .live, w.hasPrefix("!"), words[i].range.upperBound == input.endIndex { i += 1; continue }
 
@@ -245,7 +261,18 @@ public struct QuickAddParser: Sendable {
                 // stored draft's "!Today 6:00 PM" added after 6) is not read: its words stay text, unlit (the second
                 // review of brief 175). Without a day a clock rolls on to the next.
                 if case .at(var clock) = reading.phrase, clock.day != nil {
-                    if reading.openHour { clock.hour = hour(clock.hour, clock.minute, words: lowers, hasDay: true) }
+                    if reading.openHour {
+                        clock.hour = hour(clock.hour, clock.minute, words: lowers, hasDay: true, tonight: reading.tonight)
+                    }
+                    // "tonight at 12" with no am or pm and no meal: midnight (brief 180, round 2).
+                    if reading.tonight, reading.bareTwelve, !DayHalfCues(lowers).afternoon { clock.hour = 0 }
+                    // "tonight at 1" to "at 4", midnight, "1am": the night to come, settled here (brief 180).
+                    if reading.tonight, clock.hour < 5 {
+                        let todays = dateParser.date(dateParser.today, hour: clock.hour, minute: clock.minute)
+                        clock.day = todays > dateParser.now ? 0 : 1
+                        reading.phrase = .at(clock)
+                        reading.openHour = false
+                    }
                     if clock.date(dueDay: nil, now: dateParser.now, calendar: dateParser.calendar) <= dateParser.now {
                         i += n; continue
                     }
@@ -260,7 +287,10 @@ public struct QuickAddParser: Sendable {
                 case .at(let clock):
                     ownReminder = .clock(clock, open: reading.openHour)
                     win(i + kept, n - kept, .reminder, slot: .reminderFromNow)
-                    spokenClock = spoken ? result.tokens.count - 1 : nil
+                    // "!at 5pm" is "remind me at 5pm" typed as a code (brief 180): 0.9.17 read it as the due time.
+                    clockIsAtCode = !spoken && DateExpressionParser.normalize(w) == "!at"
+                    spokenClock = spoken || clockIsAtCode ? result.tokens.count - 1 : nil
+                    clockIsBareTwelve = reading.bareTwelve
                 case .beforeDue(let minutes):
                     result.reminderOffsetMinutes = minutes; win(i + kept, n - kept, .reminder, slot: .reminderBeforeDue)
                 }
@@ -273,22 +303,51 @@ public struct QuickAddParser: Sendable {
                 if mode == .live, words[n - 1].range.upperBound == input.endIndex { i += n; continue }
                 mark(0, n, .reminder); remindMeTo = true; spokenStart = words[0].range.lowerBound; i += n; continue
             }
+            // "Remind me tomorrow to call Sam", "Call mom, remind me tonight": "remind me" with a day, which reads as
+            // "Remind me to call Sam tomorrow" does (brief 180): one date token, its lead the phrase's; with nothing else
+            // for a title the lead is the title and the day alone the token (`leadIsTitle`).
+            let toIsTyped = { (k: Int) in words[k].range.upperBound == input.endIndex && mode == .live }
+            let day = remindMeOnADay(lowers, at: i + lead, atStart: i == 0,
+                                     previous: i + lead > 0 ? words[i + lead - 1].text : nil, toIsTyped: toIsTyped)
+            // "Remind me friday 5pm to call Sam", "Remind me tomorrow p1 to …", "Remind me every day to stretch": whatever
+            // phrases stand between an opening "remind me" and "to", the "to" is the phrase's (brief 180, round 2).
+            if i == 0, !leadIsTitle, day.map({ $0.length != $0.dayLength + 3 }) ?? true,
+               let to = remindMeThenTo(lowers, at: lead, toIsTyped: toIsTyped) {
+                mark(0, lead + 2, .reminder); remindMeTo = true; spokenStart = words[0].range.lowerBound; pendingTo = to
+                i = lead + 2; continue
+            }
+            if let day {
+                let n = lead + day.length
+                let kept = leadIsTitle ? lead + 2 : 0
+                date = day.date.date; moment = nil; dateIsStart = false
+                dateIsTonight = DateExpressionParser.normalize(lowers[i + lead + 1 + day.dayLength]) == "tonight"
+                if leadIsTitle {
+                    win(i + kept, day.dayLength, .date)
+                } else {
+                    win(i, n, .date); remindMeTo = true
+                    if i == 0 { spokenStart = words[0].range.lowerBound }
+                }
+                i += kept > 0 ? kept + day.dayLength : n; continue
+            }
             // Recurrence
             if let (rule, n) = Self.matchRecurrence(lowers, at: i) {
                 result.recurrence = rule; win(i, n, .recurrence); i += n; continue
             }
             // "in 10 minutes", "in two hours": a date token that sets the time as well
             if let (at, n) = dateParser.matchRelativeTime(in: lowers, at: i) {
-                moment = at; date = dateParser.startOfDay(at); dateIsStart = false; win(i, n, .date); i += n; continue
+                moment = at; date = dateParser.startOfDay(at); dateIsStart = false; dateIsTonight = false; win(i, n, .date)
+                i += n; continue
             }
             // Time
             if let t = dateParser.matchTime(in: lowers, at: i, afternoonAfterAt: false) {
-                time = (t.hour, t.minute); timeIsOpen = t.openHour; win(i, t.consumed, .time); i += t.consumed; continue
+                time = (t.hour, t.minute); timeIsOpen = t.openHour
+                timeIsBareTwelve = t.hour == 12 && Self.isBareTwelve(Array(lowers[i..<(i + t.consumed)]))
+                win(i, t.consumed, .time); i += t.consumed; continue
             }
             // Date (a plain day drops the moment of an earlier "in 2 hours"); "starting friday" too
             if let (pd, n, isStart) = matchDateOrStart(lowers, at: i) {
                 let isTonight = DateExpressionParser.normalize(lowers[i + n - 1]) == "tonight"
-                date = pd.date; moment = nil; dateIsStart = isStart; win(i, n, .date); i += n
+                date = pd.date; moment = nil; dateIsStart = isStart; dateIsTonight = isTonight; win(i, n, .date); i += n
                 // A bare hour right after a date word is its time, on a 24-hour clock: "tom 13", "friday 9".
                 // Only when no time is typed yet: a bare number is too weak to override "5pm". Not after "tonight",
                 // where "9" would read 09:00 (brief 127): it stays in the title.
@@ -304,12 +363,16 @@ public struct QuickAddParser: Sendable {
         // "Remind me at 5pm to call mom", "Call mom, remind me tomorrow at 9": a clock time said with "remind me", and no
         // day or time of the task's own (typed, or the editor's task's), is when the task is due, reminded at the time
         // (the review of brief 175: it made an undated task). Its words are a time token, or a date token with their
-        // day. A repeat typed beside it gives the day. "!4pm" stays a reminder moment of its own.
-        if case .clock(let clock, let open)? = ownReminder, let index = spokenClock, date == nil, time == nil, moment == nil,
-           !dueDayIsSet {
+        // day. A repeat typed beside it gives the day. "!4pm" stays a reminder moment of its own. "!at 5pm" reads the
+        // same where the text gives the task no other time, a day typed beside it its day ("Pay rent !at 9am tomorrow";
+        // brief 180, the supervisor's ruling on the review of round 36): beside a time of the task's own it is the
+        // reminder's moment.
+        if case .clock(let clock, let open)? = ownReminder, let index = spokenClock, date == nil || clockIsAtCode, time == nil,
+           moment == nil, !dueDayIsSet, !(clockIsAtCode && dueTimeIsSet) {
             time = (clock.hour, clock.minute)
             timeIsOpen = open
-            if let day = clock.day { date = dateParser.day(day) }
+            timeIsBareTwelve = clockIsBareTwelve
+            if let day = clock.day { date = dateParser.day(day); dateIsTonight = false }
             ownReminder = nil
             result.tokens[index].kind = clock.day == nil ? .time : .date
             if result.reminderOffsetMinutes == nil { result.reminderOffsetMinutes = 0 }
@@ -337,11 +400,23 @@ public struct QuickAddParser: Sendable {
         // Title = whatever was not consumed or was superseded, with surrounding quotes stripped. A word just before a
         // phrase loses a trailing ",", ";", ":" or dash, and a dash on its own goes: they joined the phrase to the
         // sentence ("Stir the soup, reminder in 15 minutes", "Call mom - remind me at 4"; the second review of brief 175).
+        // Only where the phrase ends the text or its clause: inside a sentence that goes on after it, the mark is the
+        // sentence's ("Reminders: in 10 minutes check oven" keeps its colon; brief 180).
+        func isPhrase(_ k: Int) -> Bool { consumed[k] && !supersededWords.contains(k) }
+        func phraseEndsClause(from start: Int) -> Bool {
+            var end = start
+            while end < words.count, isPhrase(end) { end += 1 }
+            return end == words.count || ReminderPhrase.endsClause(words[end - 1].text)
+                || ["-", "–", "—"].contains(words[end].text)
+        }
         var titleWords: [String] = []
         for (k, word) in words.enumerated() where !consumed[k] || supersededWords.contains(k) {
             var t = word.text
             if t.count >= 2, t.hasPrefix("\""), t.hasSuffix("\"") { t = String(t.dropFirst().dropLast()) }
-            if k + 1 < words.count, consumed[k + 1], !supersededWords.contains(k + 1) {
+            // A dash, colon or comma left alone at the start, a phrase before it ("Remind me tomorrow - call Sam"), goes
+            // (brief 180, round 2). Typed first ("- buy milk"), it is the title's.
+            if titleWords.isEmpty, k > 0, !t.isEmpty, t.allSatisfy({ ",;:-–—".contains($0) }) { continue }
+            if k + 1 < words.count, isPhrase(k + 1), phraseEndsClause(from: k + 1) {
                 while let last = t.last, ",;:-–—".contains(last) { t.removeLast() }
                 if t.isEmpty { continue }
             }
@@ -360,7 +435,13 @@ public struct QuickAddParser: Sendable {
         // Resolve date/time. A date the user typed is kept as typed, even in the past ("yesterday").
         let dateWasTyped = date != nil
         let hasDay = dateWasTyped || result.recurrence != nil || dueDayIsSet
-        if timeIsOpen, let typed = time { time = (hour(typed.0, typed.1, words: lowers, hasDay: hasDay), typed.1) }
+        if timeIsOpen, let typed = time {
+            time = (hour(typed.0, typed.1, words: lowers, hasDay: hasDay, tonight: dateIsTonight), typed.1)
+        }
+        // "tonight at 12", "tonight at 12:30" with no am, pm, noon or meal: the midnight that ends today (round 2).
+        if dateIsTonight, timeIsBareTwelve, let typed = time, typed.0 == 12, !DayHalfCues(lowers).afternoon {
+            time = (0, typed.1)
+        }
         if date == nil, let rule = result.recurrence {
             date = rule.firstOccurrence(onOrAfter: dateParser.today, calendar: dateParser.calendar)
         } else if dateIsStart, let start = date, let rule = result.recurrence {
@@ -370,6 +451,11 @@ public struct QuickAddParser: Sendable {
         }
         if let time {
             var candidate = dateParser.date(date ?? dateParser.today, hour: time.0, minute: time.1)
+            // "tonight at 1" to "at 4", "tonight at midnight", "tonight 1am": the night to come, the next one after now,
+            // never the small hours already gone this morning (brief 180).
+            if dateIsTonight, time.0 < 5, candidate <= dateParser.now {
+                candidate = dateParser.date(dateParser.day(1), hour: time.0, minute: time.1)
+            }
             if !dateWasTyped, candidate < dateParser.now {
                 if let rule = result.recurrence {
                     // Typed after today's time: the rule's next occurrence ("every weekday 9am" at 2 pm is
@@ -401,7 +487,10 @@ public struct QuickAddParser: Sendable {
         case .span(let span)?:
             result.reminderDate = span.date(from: dateParser.now, calendar: dateParser.calendar)
         case .clock(var clock, let open)?:
-            if open { clock.hour = hour(clock.hour, clock.minute, words: lowers, hasDay: hasDay || clock.day != nil) }
+            if open {
+                clock.hour = hour(clock.hour, clock.minute, words: lowers, hasDay: hasDay || clock.day != nil,
+                                  tonight: clock.day == nil && dateIsTonight)
+            }
             result.reminderClock = clock
             result.reminderDate = clock.date(dueDay: result.dueDate, now: dateParser.now, calendar: dateParser.calendar)
         case nil:
@@ -430,16 +519,17 @@ public struct QuickAddParser: Sendable {
     /// - A morning cue among the words (wake, waking, wake up, get up, breakfast, sunrise, dawn, early, morning): as
     ///   typed ("Wake up at 6 tomorrow", "Breakfast at 6:30", "Early flight at 6", "Meditate every morning at 6").
     /// - An evening cue (night, tonight, evening, dinner, supper): 5 to 11 the evening ("Game night at 6", "Dinner at 8",
-    ///   "Remind me tonight at 9"); 1 to 4 as typed with "night" ("Take pills every night at 1"), else the afternoon
-    ///   ("Dinner at 4").
+    ///   "Remind me tonight at 9"); 1 to 4 as typed with "night" ("Take pills every night at 1") or on the day said as
+    ///   "tonight" (`tonight`: "Call mom tonight at 1", the night to come; brief 180) unless a meal or "evening" says the
+    ///   afternoon ("Dinner tonight at 4" stays 4 pm), else the afternoon ("Dinner at 4").
     /// - No cue: 7 to 11 as typed. 1 to 6 beside a day (`hasDay`: typed, a repeat's, the task's own) the afternoon
     ///   ("tomorrow at 5"); with no day, 1 to 4 the afternoon, today's while it is still ahead and else tomorrow's
     ///   ("Lunch at 1"), and 5 or 6 the next one to come, as they can mean early morning: "at 6" is 6 pm at 2 pm, 6 am
     ///   tomorrow at 10 pm, 6 am today at 5 am.
-    func hour(_ hour: Int, _ minute: Int, words: [String], hasDay: Bool) -> Int {
+    func hour(_ hour: Int, _ minute: Int, words: [String], hasDay: Bool, tonight: Bool = false) -> Int {
         let cues = DayHalfCues(words)
         if cues.morning { return hour }
-        if cues.evening { return hour >= 5 || !cues.night ? hour + 12 : hour }
+        if cues.evening { return hour >= 5 || !(cues.night || (tonight && !cues.afternoon)) ? hour + 12 : hour }
         guard hour <= 6 else { return hour }
         if hasDay || hour <= 4 { return hour + 12 }
         let today = dateParser.today, now = dateParser.now
@@ -454,6 +544,9 @@ public struct QuickAddParser: Sendable {
         var evening = false
         /// "night" itself, with which 1 to 4 stay in the small hours.
         var night = false
+        /// "dinner", "supper", "lunch", "brunch", "evening": with them 1 to 4 are the afternoon, "tonight" or not, and
+        /// "tonight at 12" is noon (brief 180).
+        var afternoon = false
 
         init(_ words: [String]) {
             let plain = words.map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ",.;:!?\"'()")) }
@@ -466,6 +559,7 @@ public struct QuickAddParser: Sendable {
                 if ["get", "gets", "getting"].contains(word), k + 1 < plain.count, plain[k + 1] == "up" { morning = true }
                 if evenings.contains(word) { evening = true }
                 if word == "night" || word == "nights" { night = true }
+                if ["dinner", "supper", "lunch", "brunch", "evening", "evenings"].contains(word) { afternoon = true }
             }
         }
     }
@@ -514,6 +608,79 @@ public struct QuickAddParser: Sendable {
         guard words.count >= k + 3 else { return false }
         return words[k..<(k + 3)].map(DateExpressionParser.normalize) == ["remind", "me", "to"]
     }
+
+    /// "remind me" and a day at `words[k]` (brief 180): opening the text with a "to" after the day ("Remind me tomorrow
+    /// to call Sam", "Remind me on Friday to"), the "to" the phrase's; anywhere, a day that ends the words ("Call mom,
+    /// remind me tonight", "… remind me friday, then"). Never right after "to" ("Ask Sam to remind me tomorrow") or, in
+    /// the middle, a subject or helping verb ("She will remind me tomorrow"), nor a
+    /// "starting" day. `toIsTyped`: the word at that index is still being typed (the card's live reading), so a "to"
+    /// there is not the phrase's yet and the day reads on its own. The day, the words from "remind" on, and the day's
+    /// own words.
+    func remindMeOnADay(_ words: [String], at k: Int, atStart: Bool, previous: String? = nil,
+                        toIsTyped: (Int) -> Bool) -> (date: ParsedDate, length: Int, dayLength: Int)? {
+        guard k + 2 < words.count, DateExpressionParser.normalize(words[k]) == "remind",
+              DateExpressionParser.normalize(words[k + 1]) == "me" else { return nil }
+        if k > 0, DateExpressionParser.normalize(words[k - 1]) == "to" { return nil }
+        // In the middle of the words, after a subject or a helping verb it is a sentence's ("She will remind me
+        // tomorrow", "Sam can remind me friday"), not said to the app.
+        if !atStart, let previous, Self.isSentence(before: previous) { return nil }
+        // "Have mom remind me tonight", "Let dad remind me friday": someone else asked to.
+        if !atStart, k >= 2, ["have", "has", "had", "let", "lets", "make", "makes"]
+            .contains(DateExpressionParser.normalize(words[k - 2])) { return nil }
+        guard let (date, n, isStart) = matchDateOrStart(words, at: k + 2), !isStart else { return nil }
+        let after = k + 2 + n
+        if atStart, after < words.count, DateExpressionParser.normalize(words[after]) == "to" {
+            return toIsTyped(after) ? nil : (date, n + 3, n)
+        }
+        let breaks = after == words.count || ReminderPhrase.endsClause(words[after - 1])
+            || [",", ":", ";", "-", "–", "—"].contains(words[after])
+        // Opening the words, the day ends them or its clause ("Remind me tomorrow - call Sam"); a phrase after it is
+        // for `remindMeThenTo`, or the sentence's ("Remind me friday !1 hour before to call Sam", as 0.9.19).
+        guard breaks || (!atStart && endsTheWords(words, at: after)) else { return nil }
+        return (date, n + 2, n)
+    }
+
+    /// "remind me" opening the words (at `k`, after any lead-in), then phrases and nothing else, then "to": the index of
+    /// that "to" ("Remind me friday 5pm to call Sam", "Remind me tomorrow p1 to", "Remind me every day to"; brief 180,
+    /// round 2). Nil when a word between them is not a phrase's, or the "to" is still being typed (`toIsTyped`).
+    func remindMeThenTo(_ words: [String], at k: Int, toIsTyped: (Int) -> Bool) -> Int? {
+        guard k + 3 < words.count, DateExpressionParser.normalize(words[k]) == "remind",
+              DateExpressionParser.normalize(words[k + 1]) == "me", DateExpressionParser.normalize(words[k + 2]) != "to",
+              startsPhrase(words, at: k + 2),
+              let to = words.indices.dropFirst(k + 3).first(where: { DateExpressionParser.normalize(words[$0]) == "to" }),
+              !toIsTyped(to) else { return nil }
+        var between = self
+        between.leadIsTitle = false
+        let read = between.scan(words[(k + 2)..<to].joined(separator: " "), mode: .final)
+        guard read.title.isEmpty, !read.tokens.isEmpty else { return nil }
+        return to
+    }
+
+    /// "at 12", "12", "12:30" with no am, pm or "noon": the words of a time that are only "at" and digits.
+    static func isBareTwelve(_ words: [String]) -> Bool {
+        words.allSatisfy { w in
+            let plain = DateExpressionParser.normalize(w)
+            return plain == "at" || (!plain.isEmpty && plain.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ":") })
+        }
+    }
+
+    /// The word before "remind me" makes it part of a sentence, not said to the app (`remindMeOnADay`): a subject, a
+    /// helping verb or "don't", "never", "why", "have", "let", "make" (`sentenceWords`); or, with no punctuation after
+    /// it, a plural ("Kids remind me tomorrow") or a name ("Have Sam remind me friday").
+    static func isSentence(before word: String) -> Bool {
+        if sentenceWords.contains(DateExpressionParser.normalize(word)) { return true }
+        guard let last = word.last, last.isLetter else { return false }
+        let lower = word.lowercased()
+        if lower.count > 3, lower.hasSuffix("s"), !lower.hasSuffix("ss") { return true }
+        return word.first?.isUppercase == true
+    }
+
+    /// Words before "remind me" that make it part of a sentence (`remindMeOnADay`).
+    static let sentenceWords: Set<String> = ["i", "you", "he", "she", "it", "we", "they", "who", "that", "which", "will",
+                                             "would", "should", "could", "can", "may", "might", "must", "shall", "did",
+                                             "does", "do", "don't", "didn't", "won't", "can't", "dont", "didnt", "wont",
+                                             "cant", "never", "not", "why", "have", "has", "let", "lets", "let's", "make",
+                                             "makes"]
 
     /// Resolves a `#`/`@`-prefixed name. Supports quoted names and multi-word known names.
     func matchName(words: [Word], at i: Int, prefix: Character, known: [String]) -> (String, Int) {

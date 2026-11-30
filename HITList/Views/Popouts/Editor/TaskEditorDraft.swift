@@ -334,12 +334,13 @@ struct TaskEditorDraft: Equatable {
         switchedOff.remove(phrase)
     }
 
-    /// A row picked from the reminder list on "!" (brief 175): its words take the typed "!…"'s place (`range`, the
-    /// word's UTF-16 stretch of the title) with a space after them, typed in this session, so read at once. Where the
-    /// caret goes: after that space.
+    /// A row picked from the reminder list on "!" (brief 175): its words take the typed "!…"'s place (`word`, the
+    /// word's UTF-16 stretch of the title) with a space after them, typed in this session, so read at once; the row of
+    /// a reminder already whole as typed leaves the title as it is (`ReminderSuggestions.picking`, brief 180). Where
+    /// the caret goes: after that space.
     @discardableResult
-    mutating func pick(_ suggestion: ReminderSuggestion, replacing range: NSRange) -> Int {
-        let picked = ReminderSuggestions.applying(suggestion.phrase, to: title, replacing: range)
+    mutating func pick(_ suggestion: ReminderSuggestion, for word: ReminderSuggestions.BangWord) -> Int {
+        let picked = ReminderSuggestions.picking(suggestion, for: word, in: title)
         title = picked.text
         return picked.cursor
     }

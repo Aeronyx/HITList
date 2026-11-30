@@ -257,7 +257,9 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(word("Buy milk !1"), .init(range: NSRange(location: 9, length: 2), query: "1"))
         XCTAssertEqual(word("!in"), .init(range: NSRange(location: 0, length: 3), query: "in"))
         // The caret inside the word: the query runs to the caret, a pick replaces the whole word.
-        XCTAssertEqual(word("Call !10mb about", 7), .init(range: NSRange(location: 5, length: 5), query: "1"))
+        XCTAssertEqual(word("Call !10mb about", 7), .init(range: NSRange(location: 5, length: 5), query: "1",
+                                                          typed: .beforeDue(minutes: 10)), "a whole code: its reminder (brief 180)")
+        XCTAssertEqual(word("Call !1xb about", 7), .init(range: NSRange(location: 5, length: 4), query: "1"), "not whole")
         XCTAssertNil(word("Call !15m "), "a space ends it")
         XCTAssertNil(word("Call !!1"), "a priority")
         XCTAssertNil(word("Call x!"), "not at the word's start")
@@ -294,7 +296,10 @@ final class ReminderWordsTests: XCTestCase {
 
     /// "!" typed in front of a word ("Call !|mom", "Call mom !|tomorrow 5pm"): with nothing typed after the "!" a pick
     /// replaces the "!" alone, never the word after the caret (the second review of brief 175, finding 6). With a query
-    /// the caret is inside a phrase being typed or lit, and the whole of it goes, as before.
+    /// the caret is inside a phrase being typed or lit, and the whole of it goes, as before. Brief 180, round 2 (the
+    /// supervisor's ruling): words the parser reads as a date or time of the task's own ("tomorrow 5pm", "5pm", "at 5",
+    /// "in 2 hours", "friday 5pm", and so the list's own "In 15 minutes") keep this rule; only words that can be nothing
+    /// but a reminder ("1 hour before", "At time of task", "30m") are whole right after the "!".
     func testAPickWithNothingTypedAfterTheBangKeepsTheWordsAfterIt() throws {
         let mom = try XCTUnwrap(ReminderSuggestions.bangWord(in: "Call !mom", cursor: 6))
         XCTAssertEqual(mom, .init(range: NSRange(location: 5, length: 1), query: ""))
@@ -302,17 +307,98 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(picked.text, "Call !In 15 minutes mom")
         XCTAssertEqual(parser.parse(picked.text).title, "Call mom")
         XCTAssertEqual(parser.parse(picked.text).reminderDate, minutes(15))
+        XCTAssertEqual(ReminderSuggestions.narrowed(rows(hasTime: false), for: mom).count, 5, "every row, as before")
 
         let text = "Call mom !tomorrow 5pm"
         let day = try XCTUnwrap(ReminderSuggestions.bangWord(in: text, cursor: 10))
-        XCTAssertEqual(day.range, NSRange(location: 9, length: 1))
+        XCTAssertEqual(day, .init(range: NSRange(location: 9, length: 1), query: ""))
+        XCTAssertEqual(ReminderSuggestions.narrowed(rows(hasTime: true), for: day).count, 12, "every row, as 0.9.19")
         let kept = ReminderSuggestions.applying("!In 15 minutes", to: text, replacing: day.range).text
         XCTAssertEqual(kept, "Call mom !In 15 minutes tomorrow 5pm")
         assertDate(parser.parse(kept).dueDate, 2026, 10, 22, 17, 0)
+        // The task's own date or time after the "!": the "!" alone, every row.
+        for (text, at) in [("Call !5pm", 6), ("Call !at 5", 6), ("Call !in 2 hours", 6), ("Call mom !friday 5pm", 10),
+                           ("Tea !In 15 minutes", 5), ("Pack !4:00 PM", 6), ("Bins !Tomorrow 9:00 AM", 6)] {
+            let word = try XCTUnwrap(ReminderSuggestions.bangWord(in: text, cursor: at), text)
+            XCTAssertEqual(word, .init(range: NSRange(location: at - 1, length: 1), query: ""), text)
+        }
+        // Words that can only be a reminder: whole right after the "!" (brief 180).
+        for (text, at, typed) in [("Call 5pm !1 hour before", 10, ReminderPhrase.beforeDue(minutes: 60)),
+                                  ("Call 5pm !At time of task", 10, .beforeDue(minutes: 0)),
+                                  ("Call !30m now", 6, .fromNow(ReminderSpan(minutes: 30))),
+                                  ("Call 5pm !1hb now", 10, .beforeDue(minutes: 60)),
+                                  ("Call 5pm !0mb now", 10, .beforeDue(minutes: 0))] {
+            XCTAssertEqual(ReminderSuggestions.bangWord(in: text, cursor: at)?.typed, typed, text)
+        }
         // A query: the word, or the lit phrase, whole.
         XCTAssertEqual(ReminderSuggestions.bangWord(in: "Call !1mom", cursor: 7)?.range, NSRange(location: 5, length: 5))
         XCTAssertEqual(ReminderSuggestions.bangWord(in: "Call 5pm !10 minutes before ", cursor: 11)?.range,
                        NSRange(location: 9, length: 18))
+    }
+
+    /// Brief 180, item 1 (the review of round 36, finding 1): with the caret moved back into a reminder that reads whole
+    /// as typed, or right after its "!", the list is that reminder's own row or none, and picking that row leaves the
+    /// words as typed; it never offers another ("!1| hour before" offered 10 minutes before first and Return wrote it;
+    /// "!|1 hour before" left "!At time of task 1 hour before"). A reminder being edited narrows by what is there; a
+    /// "!" typed in front of a word that is no reminder, and a word still being typed at the end, as before.
+    func testTheCaretInsideAWholeReminderNeverOffersAnother() throws {
+        let timed = rows(hasTime: true), untimed = rows(hasTime: false)
+        func list(_ text: String, _ cursor: Int, _ rows: [ReminderSuggestion]) -> [String]? {
+            ReminderSuggestions.bangWord(in: text, cursor: cursor).map { ReminderSuggestions.narrowed(rows, for: $0).map(\.label) }
+        }
+        /// The text after a tap on the first row.
+        func picked(_ text: String, _ cursor: Int, _ rows: [ReminderSuggestion]) throws -> (text: String, cursor: Int) {
+            let word = try XCTUnwrap(ReminderSuggestions.bangWord(in: text, cursor: cursor))
+            let row = try XCTUnwrap(ReminderSuggestions.narrowed(rows, for: word).first)
+            return ReminderSuggestions.picking(row, for: word, in: text)
+        }
+        /// The row Return on the Mac picks; nil when Return is the title's (adds the task as typed).
+        func returned(_ text: String, _ cursor: Int, _ rows: [ReminderSuggestion]) throws -> ReminderSuggestion? {
+            let word = try XCTUnwrap(ReminderSuggestions.bangWord(in: text, cursor: cursor))
+            let shown = ReminderSuggestions.narrowed(rows, for: word)
+            return ReminderSuggestions.rowForReturn(shown: shown, highlighted: 0, current: shown, for: word)
+        }
+        let hour = "Call mom 5pm !1 hour before"
+        XCTAssertEqual(list(hour, 15, timed), ["1 hour before"], "!1| hour before: its own row, not 10 minutes before")
+        XCTAssertEqual(try picked(hour, 15, timed).text, hour + " ", "a tap keeps the words and writes the one space")
+        XCTAssertEqual(try picked(hour, 15, timed).cursor, 28, "the caret after that space")
+        XCTAssertNil(try returned(hour, 15, timed), "Return on the Mac adds the task as typed")
+        XCTAssertEqual(list(hour, 14, timed), ["1 hour before"], "!| before its first letter: its own row, not every row")
+        XCTAssertEqual(try picked(hour, 14, timed).text, hour + " ", "never !At time of task 1 hour before")
+        let day = "Call mom 5pm !1 day before then pack"
+        XCTAssertEqual(list(day, 15, timed), ["1 day before"])
+        XCTAssertEqual(try picked(day, 15, timed).text, day, "a space already there")
+        XCTAssertEqual(try picked(day, 15, timed).cursor, 27, "past the phrase and its space")
+        let tea = "Tea !In 15 minutes"
+        XCTAssertEqual(list(tea, 7, untimed), ["In 15 minutes"], "!In| 15 minutes never becomes In 5 minutes")
+        XCTAssertEqual(try picked(tea, 7, untimed).text, tea + " ")
+        XCTAssertEqual(list(tea, 5, untimed), untimed.map(\.label), "!| In 15 minutes: as 0.9.19, the accepted cost")
+        XCTAssertEqual(try returned("Call 5pm !1", 11, timed)?.label, "10 minutes before", "being typed: Return picks")
+        XCTAssertEqual(list("Call 5pm !At time of task now", 12, timed), ["At time of task"])
+        XCTAssertEqual(list("Call 5pm !10 minutes before", 11, timed), ["10 minutes before"], "!1|0 minutes before")
+        XCTAssertEqual(list("Call 5pm !10 minutes before x", 11, timed), ["10 minutes before"])
+        // A code, whole, with words after it: its own row; the pick keeps the code.
+        XCTAssertEqual(list("Call !30m now", 9, timed), ["In 30 minutes"])
+        XCTAssertEqual(try picked("Call !30m now", 9, timed).text, "Call !30m now")
+        XCTAssertEqual(try picked("Call !30m now", 9, timed).cursor, 10)
+        XCTAssertEqual(list("Call 5pm !1hb now", 11, timed), ["1 hour before"])
+        // Whole, but no row of the list sets it: the list closes, and Return is the title's.
+        XCTAssertEqual(list("Call 5pm !4 hours before x", 11, timed), [])
+        XCTAssertEqual(list("Call 5pm !1 hour before", 11, untimed), [], "no time: no before rows")
+        XCTAssertEqual(list("Call mom !tomorrow 5pm", 10, timed), timed.map(\.label), "! in front of the task's day: every row")
+        XCTAssertEqual(list("Call mom !tomorrow 5pm", 13, timed), [], "further inside it: whole, and no row sets it")
+        // Being edited, no longer whole: narrowed by what is there, and a pick replaces it.
+        XCTAssertEqual(list("Call 5pm !1 hour befor", 11, timed),
+                       ["10 minutes before", "1 hour before", "1 day before", "In 15 minutes"])
+        XCTAssertEqual(try picked("Call 5pm !1 hour befor", 11, timed).text, "Call 5pm !10 minutes before hour befor")
+        // A "!" in front of a word that is no reminder: every row, the pick replaces the "!" alone (as before).
+        XCTAssertEqual(list("Call !mom", 6, untimed), untimed.map(\.label))
+        XCTAssertEqual(try picked("Call !mom", 6, untimed).text, "Call !In 5 minutes mom")
+        // Still being typed at the very end: as before (a whole code leaves its own row, which writes its words).
+        XCTAssertEqual(list("Call 5pm !30m", 13, timed), ["In 30 minutes"])
+        XCTAssertEqual(try picked("Call 5pm !30m", 13, timed).text, "Call 5pm !In 30 minutes ")
+        XCTAssertEqual(list("Call 5pm !1", 11, timed), ["10 minutes before", "1 hour before", "1 day before", "In 15 minutes"])
+        XCTAssertEqual(try picked("Call 5pm !1", 11, timed).text, "Call 5pm !10 minutes before ")
     }
 
     func testAPickReplacesTheTypedWordAndTheCaretSitsAfterASpace() {
@@ -386,8 +472,9 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertNil(tea.dueDate, "a reminder from now gives the task no date")
 
         // A clock time: today if still ahead, else tomorrow; on the due day when there is one and it is still to come.
-        // ("Bins remind me at 4pm" is a due time since the review of brief 175: `testRemindMeWithAClockTimeAndNoDayIsTheDueTime`.)
-        for text in ["Bins !4pm", "Bins !4:00 PM", "Bins !at 4pm", "Bins !4 p.m."] {
+        // ("Bins remind me at 4pm" is a due time since the review of brief 175: `testRemindMeWithAClockTimeAndNoDayIsTheDueTime`;
+        // "Bins !at 4pm" too since brief 180: `testAtATimeIsTheTasksTimeWhenNothingElseGivesOne`.)
+        for text in ["Bins !4pm", "Bins !4:00 PM", "Bins !4 p.m.", "Bins !16:00"] {
             let r = parser.parse(text)
             XCTAssertEqual(r.title, "Bins", text)
             assertDate(r.reminderDate, 2026, 10, 21, 16, 0)
@@ -484,8 +571,10 @@ final class ReminderWordsTests: XCTestCase {
     /// as "time" was typed, "remind me at 4" as "pm" was).
     func testAPhraseGrowingWordByWordNeverGoesDark() {
         func lit(_ text: String) -> [String] {
-            // Reminder tokens, and "remind me at 4" that became the due time (a time token said in words).
-            parser.parse(text, mode: .live).tokens.filter { !$0.isSuperseded && ($0.kind == .reminder || $0.isSaidInWords) }
+            // Reminder tokens, and "remind me at 4" or "!at 4" that became the due time (a time token said in words, or a
+            // code's: brief 180).
+            parser.parse(text, mode: .live).tokens
+                .filter { !$0.isSuperseded && ($0.kind == .reminder || $0.isSaidInWords || $0.text.hasPrefix("!")) }
                 .map(\.text)
         }
         // ("Remind me in an hour to call mom": once lit, it stays lit through "to " and the title's first letter.)
@@ -514,6 +603,112 @@ final class ReminderWordsTests: XCTestCase {
     }
 
     // MARK: Said in words (§3)
+
+    /// Brief 180, item 5 (the review of round 36, finding 5, an old gap Siri and the ring meet daily): a day between
+    /// "remind me" and "to" reads as the same words in the other order do, and "remind me" with a day that ends the words
+    /// leaves the rest as the title. The words never leave a task without a title. Wednesday 2026-10-21, 14:30 UTC.
+    func testRemindMeWithADayBeforeToReadsAsTheOtherOrder() {
+        func same(_ text: String, _ other: String, file: StaticString = #filePath, line: UInt = #line) {
+            let a = parser.parse(text), b = parser.parse(other)
+            XCTAssertEqual(a.title, b.title, text, file: file, line: line)
+            XCTAssertEqual(a.dueDate, b.dueDate, text, file: file, line: line)
+            XCTAssertEqual(a.hasDueTime, b.hasDueTime, text, file: file, line: line)
+            XCTAssertEqual(a.reminderOffsetMinutes, b.reminderOffsetMinutes, text, file: file, line: line)
+            XCTAssertEqual(a.recurrence, b.recurrence, text, file: file, line: line)
+        }
+        let sam = parser.parse("Remind me tomorrow to call Sam")
+        XCTAssertEqual(sam.title, "Call Sam")
+        assertDate(sam.dueDate, 2026, 10, 22)
+        XCTAssertFalse(sam.hasDueTime)
+        XCTAssertNil(sam.reminderOffsetMinutes, "no time: nothing to be at, as the other order")
+        XCTAssertEqual(sam.tokens.map(\.text), ["Remind me tomorrow to"])
+        same("Remind me tomorrow to call Sam", "Remind me to call Sam tomorrow")
+        same("Remind me on Friday to pay rent", "Remind me to pay rent on Friday")
+        same("Remind me friday to pay rent", "Remind me to pay rent friday")
+        same("Remind me next week to book flights", "Remind me to book flights next week")
+        same("Remind me Dec 3 to renew the passport", "Remind me to renew the passport Dec 3")
+        same("Remind me tonight to take the bins out", "Remind me to take the bins out tonight")
+        same("Remind me tomorrow to call Sam at 5", "Remind me to call Sam tomorrow at 5")
+        same("Can you remind me tomorrow to call Sam", "Can you remind me to call Sam tomorrow")
+        XCTAssertEqual(parser.parse("remind me tomorrow to call Sam.").title, "Call Sam.", "a capital, as \"Remind me to call Sam.\" has")
+        XCTAssertEqual(parser.parse("Remind me tomorrow to call Sam at 5").reminderOffsetMinutes, 0, "at the time")
+        // "remind me" and a day that ends the words, or its clause.
+        let mom = parser.parse("Call mom, remind me tonight")
+        XCTAssertEqual(mom.title, "Call mom")
+        assertDate(mom.dueDate, 2026, 10, 21)
+        XCTAssertEqual(parser.parse("Call mom remind me tomorrow").title, "Call mom")
+        XCTAssertEqual(parser.parse("Call mom - remind me friday, then dad").title, "Call mom then dad")
+        let timed = parser.parse("Call mom 5pm, remind me tomorrow")
+        assertDate(timed.dueDate, 2026, 10, 22, 17, 0)
+        XCTAssertEqual(timed.reminderOffsetMinutes, 0, "a time of its own: reminded at it")
+        // Never a task without a title.
+        XCTAssertFalse(parser.parse("Remind me tomorrow").title.isEmpty)
+        XCTAssertFalse(parser.parse("Remind me tomorrow to").title.isEmpty)
+        // Someone else's, and a day that does not end the words: as before.
+        XCTAssertEqual(parser.parse("Ask Sam to remind me tomorrow").title, "Ask Sam to remind me")
+        XCTAssertEqual(parser.parse("She will remind me tomorrow").title, "She will remind me")
+        XCTAssertEqual(parser.parse("Sam can remind me friday").title, "Sam can remind me")
+        XCTAssertEqual(parser.parse("Remind me tomorrow about the bill").title, "Remind me about the bill")
+        XCTAssertEqual(parser.parse("Call mom, remind me tomorrow about the bill").title, "Call mom, remind me about the bill")
+        // Typed live: the day stays lit while "to" is typed, and the phrase is whole once a space follows it.
+        let typing = parser.parse("Remind me tomorrow to", mode: .live)
+        XCTAssertEqual(typing.tokens.filter { !$0.isSuperseded }.map(\.text), ["tomorrow"])
+        let spaced = parser.parse("Remind me tomorrow to ", mode: .live)
+        XCTAssertEqual(spaced.tokens.filter { !$0.isSuperseded }.map(\.text), ["Remind me tomorrow to"])
+    }
+
+    /// Brief 180, round 2 (the review's findings 2 to 4, the supervisor's rulings): whatever phrases stand between "remind
+    /// me" and "to" (a day and a time, "at 5pm", a priority, a Group, a repeat), no "To" leads the title; a dash, colon or
+    /// comma left alone at the start goes; and more words make "remind me" part of a sentence.
+    func testPhrasesBetweenRemindMeAndToLeaveNoTo() {
+        let friday = parser.parse("Remind me friday 5pm to call Sam")
+        XCTAssertEqual(friday.title, "Call Sam")
+        assertDate(friday.dueDate, 2026, 10, 23, 17, 0)
+        XCTAssertEqual(friday.reminderOffsetMinutes, 0, "at the time, as \"Remind me to call Sam friday 5pm\"")
+        XCTAssertEqual(parser.parse("Remind me friday at 5pm to call Sam").title, "Call Sam")
+        let p1 = parser.parse("Remind me tomorrow p1 to call Sam")
+        XCTAssertEqual(p1.title, "Call Sam")
+        XCTAssertEqual(p1.priority, .p1)
+        assertDate(p1.dueDate, 2026, 10, 22)
+        let work = QuickAddParser(now: Fixed.now, calendar: Fixed.calendar, knownProjects: ["Work"])
+            .parse("Remind me tomorrow #Work to call Sam")
+        XCTAssertEqual(work.title, "Call Sam")
+        XCTAssertEqual(work.projectName, "Work")
+        let daily = parser.parse("Remind me every day to stretch")
+        XCTAssertEqual(daily.title, "Stretch")
+        XCTAssertEqual(daily.recurrence?.frequency, .daily)
+        XCTAssertEqual(parser.parse("Remind me tomorrow every day to call Sam").title, "Call Sam")
+        XCTAssertEqual(parser.parse("Can you remind me friday 5pm to call Sam").title, "Call Sam")
+        // Not phrases between them: as before.
+        XCTAssertEqual(parser.parse("Remind me Sam wants to talk").title, "Remind me Sam wants to talk")
+        XCTAssertEqual(parser.parse("Remind me tomorrow Sam wants to talk").title, "Remind me Sam wants to talk")
+        XCTAssertEqual(parser.parse("Remind me friday !1 hour before to call Sam").title, "Remind me !1 hour before to call Sam",
+                       "a reminder before a time there is none of: not a phrase, as 0.9.19")
+        // Typed live: the "to" lights once its space is typed, and the line never goes dark on the way.
+        let live = parser.parse("Remind me friday 5pm to ", mode: .live)
+        XCTAssertEqual(live.tokens.filter { !$0.isSuperseded }.map(\.text), ["Remind me", "friday", "5pm", "to"],
+                       "no title yet, and the words stay lit")
+
+        // A dash, colon or comma left alone at the start goes.
+        for text in ["Remind me tomorrow - call Sam", "Remind me tomorrow – call Sam", "Remind me tomorrow , call Sam",
+                     "Remind me tomorrow : call Sam", "Tomorrow - call Sam"] {
+            XCTAssertEqual(parser.parse(text).title.lowercased(), "call sam", text)
+        }
+        XCTAssertEqual(parser.parse("Remind me tomorrow - call Sam").title, "Call Sam")
+        XCTAssertEqual(parser.parse("- buy milk").title, "- buy milk", "typed first, it is the title's")
+
+        // More words that make it a sentence: as typed.
+        for (text, title) in [("Dont remind me tomorrow", "Dont remind me"), ("Don't remind me tomorrow", "Don't remind me"),
+                              ("Never remind me tomorrow", "Never remind me"), ("Why remind me tomorrow", "Why remind me"),
+                              ("Kids remind me tomorrow", "Kids remind me"), ("Have Sam remind me friday", "Have Sam remind me"),
+                              ("Let Sam remind me friday", "Let Sam remind me"), ("Make Sam remind me friday", "Make Sam remind me"),
+                              ("Not remind me tomorrow", "Not remind me"), ("Have mom remind me tonight", "Have mom remind me"),
+                              ("Let dad remind me friday", "Let dad remind me")] {
+            XCTAssertEqual(parser.parse(text).title, title, text)
+        }
+        XCTAssertEqual(parser.parse("Kim, remind me tomorrow").title, "Kim", "as 0.9.19 reads \"Kim, remind me at 5\"")
+        XCTAssertEqual(parser.parse("Call mom remind me tomorrow").title, "Call mom")
+    }
 
     func testRemindMeToOpensTheTask() {
         let r = parser.parse("Remind me to call mom in 30 minutes.")
@@ -914,15 +1109,22 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(p.parse("Gym tomorrow morning at 6 remind me at 5").reminderClock, ReminderClock(hour: 5, minute: 0))
         XCTAssertEqual(p.parse("Gym tomorrow morning at 6 remind me at 5").reminderDate, at(11, 24, 5, 0))
         XCTAssertEqual(p.parse("Bins !tomorrow at 4").reminderDate, at(11, 24, 16, 0))
-        XCTAssertEqual(p.parse("Bins every night !at 1").reminderClock, ReminderClock(hour: 1, minute: 0))
+        XCTAssertEqual(p.parse("Bins every night !1am").reminderClock, ReminderClock(hour: 1, minute: 0))
+        // "!at N" with nothing else for a time is the task's time since brief 180, read the same way; beside a time of
+        // the task's own it is the reminder's clock, read the same way too.
+        XCTAssertEqual(p.parse("Bins every night !at 1").dueDate, at(11, 24, 1, 0))
         func remind(_ text: String, _ h: Int, _ min: Int) -> Date? {
             QuickAddParser(now: at(11, 23, h, min), calendar: ny).parse(text).reminderDate
         }
-        XCTAssertEqual(remind("Bins !at 6", 22, 0), at(11, 24, 6, 0))
-        XCTAssertEqual(remind("Bins !at 1", 14, 30), at(11, 24, 13, 0))
-        XCTAssertEqual(remind("Bins !at 2", 9, 0), at(11, 23, 14, 0))
-        XCTAssertEqual(remind("Bins !at 5", 3, 0), at(11, 23, 5, 0))
-        XCTAssertEqual(remind("Bins !at 5", 14, 10), at(11, 23, 17, 0))
+        XCTAssertEqual(parse("Bins !at 6", 22, 0), at(11, 24, 6, 0))
+        XCTAssertEqual(parse("Bins !at 1", 14, 30), at(11, 24, 13, 0))
+        XCTAssertEqual(parse("Bins !at 2", 9, 0), at(11, 23, 14, 0))
+        XCTAssertEqual(parse("Bins !at 5", 3, 0), at(11, 23, 5, 0))
+        XCTAssertEqual(parse("Bins !at 5", 14, 10), at(11, 23, 17, 0))
+        XCTAssertEqual(remind("Bins at 11pm !at 6", 22, 0), at(11, 24, 6, 0))
+        XCTAssertEqual(remind("Bins at 11pm !at 1", 14, 30), at(11, 24, 13, 0), "1 pm gone: tomorrow's, as before")
+        XCTAssertEqual(remind("Bins at 11pm !at 5", 3, 0), at(11, 23, 5, 0))
+        XCTAssertEqual(remind("Bins at 11pm !at 5", 14, 10), at(11, 23, 17, 0))
         // Said with "remind me" and no day, the due time (finding 4), read the same way.
         XCTAssertEqual(parse("Remind me at 2 to call the bank", 9, 0), at(11, 23, 14, 0))
         XCTAssertEqual(parse("Remind me at 5 to run", 3, 0), at(11, 23, 5, 0))
@@ -982,13 +1184,147 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(due("Call #Dinner at 8"), at(11, 24, 8, 0))
         // Reminder clocks read the same way.
         func reminder(_ text: String) -> Date? { QuickAddParser(now: at(11, 23, 14, 10), calendar: ny).parse(text).reminderDate }
-        XCTAssertEqual(reminder("Dinner !at 7"), at(11, 23, 19, 0))
-        XCTAssertEqual(reminder("Breakfast !at 7"), at(11, 24, 7, 0))
-        XCTAssertEqual(reminder("Game night friday !at 6"), at(11, 27, 18, 0))
-        XCTAssertEqual(reminder("Pills every night !at 1"), at(11, 24, 1, 0))
+        XCTAssertEqual(reminder("Dinner 9pm !at 7"), at(11, 23, 19, 0))
+        XCTAssertEqual(reminder("Breakfast 9am !at 7"), at(11, 24, 7, 0))
+        XCTAssertEqual(reminder("Game night friday 9pm !at 6"), at(11, 27, 18, 0))
+        XCTAssertEqual(reminder("Pills every night 2am !at 1"), at(11, 24, 1, 0))
+        XCTAssertEqual(due("Dinner !at 7"), at(11, 23, 19, 0), "the task's time (brief 180), read the same way")
+        XCTAssertEqual(due("Game night friday !at 6"), at(11, 27, 18, 0))
         // Alone, a phrase reads 1 to 6 as the afternoon and 7 to 11 as typed.
         XCTAssertEqual(ReminderPhrase(token: "!at 4"), .at(ReminderClock(hour: 16, minute: 0)))
         XCTAssertEqual(ReminderPhrase(token: "!at 9"), .at(ReminderClock(hour: 9, minute: 0)))
+    }
+
+    /// Brief 180, item 3 (the review of round 36, finding 3; the supervisor's ruling): "!at <time>" in a text that gives
+    /// the task no other time reads as "remind me at <time>" does, as 0.9.17 read it: due at that time, reminded at the
+    /// time (an explicit 0). Beside a time of the task's own it is the reminder's own moment; a clock with no "at"
+    /// ("!4pm", what Later writes) stays a reminder moment on a task with no date.
+    func testAtATimeIsTheTasksTimeWhenNothingElseGivesOne() {
+        let call = parser.parse("Call mom !at 5pm")
+        XCTAssertEqual(call.title, "Call mom")
+        assertDate(call.dueDate, 2026, 10, 21, 17, 0)
+        XCTAssertTrue(call.hasDueTime)
+        XCTAssertEqual(call.reminderOffsetMinutes, 0, "reminded at the time")
+        XCTAssertNil(call.reminderClock)
+        XCTAssertNil(call.reminderDate)
+        XCTAssertEqual(call.tokens.map(\.kind), [.time], "lit as the task's time")
+        let rent = parser.parse("Pay rent !at 9am tomorrow")
+        XCTAssertEqual(rent.title, "Pay rent")
+        assertDate(rent.dueDate, 2026, 10, 22, 9, 0)
+        XCTAssertTrue(rent.hasDueTime, "not all-day")
+        XCTAssertEqual(rent.reminderOffsetMinutes, 0)
+        let standup = parser.parse("Standup !at 9:30 every weekday")
+        XCTAssertEqual(standup.title, "Standup")
+        assertDate(standup.dueDate, 2026, 10, 22, 9, 30)
+        XCTAssertEqual(standup.recurrence?.time?.hour, 9, "the repeat keeps 9:30")
+        XCTAssertEqual(standup.reminderOffsetMinutes, 0, "and reminds at each")
+        XCTAssertNil(standup.reminderClock, "never a one-off reminder")
+        assertDate(parser.parse("Bins !at 4").dueDate, 2026, 10, 21, 16, 0)
+        assertDate(parser.parse("Call mom !At 5:30 PM").dueDate, 2026, 10, 21, 17, 30)
+        let live = parser.parse("Call mom !at 5pm ", mode: .live)
+        assertDate(live.dueDate, 2026, 10, 21, 17, 0)
+        XCTAssertEqual(live.reminderOffsetMinutes, 0)
+        // A time of the task's own: "!at" is the reminder's moment, as now.
+        let dinner = parser.parse("Dinner 7pm !at 6:30pm")
+        assertDate(dinner.dueDate, 2026, 10, 21, 19, 0)
+        XCTAssertEqual(dinner.reminderClock, ReminderClock(hour: 18, minute: 30))
+        assertDate(dinner.reminderDate, 2026, 10, 21, 18, 30)
+        XCTAssertNil(dinner.reminderOffsetMinutes)
+        let after = parser.parse("Dinner !at 6:30pm 7pm")
+        assertDate(after.dueDate, 2026, 10, 21, 19, 0)
+        assertDate(after.reminderDate, 2026, 10, 21, 18, 30)
+        // The editor's task with a time of its own, or a day: the reminder's moment.
+        var editor = parser
+        editor.dueTimeIsSet = true
+        editor.dueDayIsSet = true
+        XCTAssertNil(editor.parse("Call mom !at 5pm").dueDate)
+        XCTAssertEqual(editor.parse("Call mom !at 5pm").reminderClock, ReminderClock(hour: 17, minute: 0))
+        var timeOnly = parser
+        timeOnly.dueTimeIsSet = true
+        XCTAssertNil(timeOnly.parse("Call mom !at 5pm").dueDate, "a time of the task's own: the reminder's moment")
+        assertDate(timeOnly.parse("Remind me at 5pm to call mom").dueDate, 2026, 10, 21, 17, 0)
+        // ("remind me at" reads as in 0.9.19 there: only "!at" looks at the task's own time.)
+        // No "at": a reminder moment on a task with no date, as now.
+        for text in ["Bins !4pm", "Bins !4:00 PM", "Bins !Today 4:00 PM"] {
+            let r = parser.parse(text)
+            XCTAssertNil(r.dueDate, text)
+            XCTAssertEqual(r.reminderClock?.hour, 16, text)
+            assertDate(r.reminderDate, 2026, 10, 21, 16, 0)
+        }
+    }
+
+    /// Brief 180, item 2 (the review of round 36, finding 2): "tonight at 1" to "tonight at 4" is the night to come, 1:00
+    /// to 4:00 AM, the next one after now (tomorrow's date unless typed after midnight and before that hour), never the
+    /// afternoon; so is midnight, and an hour with am typed. "Tonight at 5" to "at 11" stay the evening, "every night at
+    /// 1" stays 1:00 AM, and a "tonight" another day overrides decides nothing. Monday 2026-11-23, Eastern.
+    func testTonightAtOneToFourIsTheNightToCome() throws {
+        var ny = Calendar(identifier: .gregorian)
+        ny.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        func at(_ d: Int, _ h: Int, _ min: Int = 0) -> Date {
+            ny.date(from: DateComponents(year: 2026, month: 11, day: d, hour: h, minute: min))!
+        }
+        func parse(_ text: String, _ h: Int, _ min: Int = 0) -> QuickAddResult {
+            QuickAddParser(now: at(23, h, min), calendar: ny).parse(text)
+        }
+        XCTAssertEqual(parse("Call mom tonight at 1", 21).dueDate, at(24, 1), "typed at 9 PM: 1 AM tomorrow")
+        XCTAssertEqual(parse("Call mom tonight at 1", 13).dueDate, at(24, 1), "never 13:00")
+        XCTAssertEqual(parse("Call mom tonight at 1", 0, 30).dueDate, at(23, 1), "typed after midnight, before 1: today's")
+        XCTAssertEqual(parse("Call mom tonight at 1", 2).dueDate, at(24, 1), "typed at 2 AM: the next one")
+        XCTAssertEqual(parse("Call mom tonight at 1", 21).hasDueTime, true)
+        XCTAssertEqual(parse("Call mom tonight at 1", 21).title, "Call mom")
+        XCTAssertEqual(parse("Feed the baby tonight at 2:30", 14).dueDate, at(24, 2, 30))
+        XCTAssertEqual(parse("Shift tonight at 3", 14).dueDate, at(24, 3))
+        XCTAssertEqual(parse("Check the oven tonight at 4", 23, 50).dueDate, at(24, 4))
+        XCTAssertEqual(parse("Call mom at 1 tonight", 21).dueDate, at(24, 1), "the day after the time")
+        XCTAssertEqual(parse("Call mom tonight at 1am", 21).dueDate, at(24, 1), "am typed")
+        XCTAssertEqual(parse("Call mom tonight 1am", 21).dueDate, at(24, 1))
+        XCTAssertEqual(parse("Call mom tonight at midnight", 21).dueDate, at(24, 0), "midnight is tonight's end")
+        XCTAssertEqual(parse("Call mom tonight at 12am", 21).dueDate, at(24, 0))
+        // Said with "remind me": the task's time, reminded at it, the title kept.
+        let sleep = parse("Remind me tonight at 1 to sleep", 13)
+        XCTAssertEqual(sleep.title, "Sleep", "not a line left as a title")
+        XCTAssertEqual(sleep.dueDate, at(24, 1))
+        XCTAssertEqual(sleep.reminderOffsetMinutes, 0)
+        XCTAssertEqual(parse("Take pills, remind me at 2 tonight", 20).dueDate, at(24, 2))
+        // A code: the reminder's own moment, the same night.
+        XCTAssertEqual(parse("Bins !tonight at 1", 21).reminderDate, at(24, 1))
+        XCTAssertEqual(parse("Bins !tonight at 1", 0, 30).reminderDate, at(23, 1))
+        XCTAssertEqual(parse("Movie tonight, remind me at 1", 21).reminderDate, at(24, 1), "beside a task due tonight")
+        // As before.
+        XCTAssertEqual(parse("Call mom tonight at 5", 14).dueDate, at(23, 17))
+        XCTAssertEqual(parse("Call mom tonight at 11", 14).dueDate, at(23, 23))
+        XCTAssertEqual(parse("Call mom tonight at 1pm", 9).dueDate, at(23, 13), "pm typed")
+        XCTAssertEqual(parse("Take pills every night at 1", 14).dueDate, at(24, 1))
+        XCTAssertEqual(parse("Remind me tonight at 9 to take out the trash", 14).dueDate, at(23, 21))
+        XCTAssertEqual(parse("Pack tonight, fly tomorrow at 3", 14).dueDate, at(24, 15), "tomorrow's day: the afternoon")
+        XCTAssertEqual(parse("Dinner tonight at 4", 14).dueDate, at(23, 16), "a meal says the afternoon")
+        XCTAssertEqual(parse("Supper tonight at 3:30", 9).dueDate, at(23, 15, 30))
+        XCTAssertEqual(parse("Dinner tonight at 1am", 21).dueDate, at(24, 1), "am typed: the night to come")
+        // Round 2: lunch and brunch are meals; "evening" beside "tonight" says the afternoon too.
+        XCTAssertEqual(parse("Lunch tonight at 1", 9).dueDate, at(23, 13))
+        XCTAssertEqual(parse("Brunch tonight at 1", 9).dueDate, at(23, 13))
+        XCTAssertEqual(parse("Call mom tonight at 3 this evening", 9).dueDate, at(23, 15))
+        // Round 2: "tonight at 12" with no am, pm, noon or meal is the midnight that ends today.
+        XCTAssertEqual(parse("Call mom tonight at 12", 21).dueDate, at(24, 0))
+        XCTAssertEqual(parse("Call mom tonight at 12", 9).dueDate, at(24, 0), "never noon")
+        XCTAssertEqual(parse("Call mom tonight at 12:30", 21).dueDate, at(24, 0, 30))
+        XCTAssertEqual(parse("Call mom at 12 tonight", 21).dueDate, at(24, 0))
+        XCTAssertEqual(parse("Call mom tonight at 12pm", 9).dueDate, at(23, 12), "pm typed")
+        XCTAssertEqual(parse("Call mom tonight at noon", 9).dueDate, at(23, 12))
+        XCTAssertEqual(parse("Lunch tonight at 12", 9).dueDate, at(23, 12), "a meal: noon (the agent's choice)")
+        XCTAssertEqual(parse("Call mom at 12", 9).dueDate, at(23, 12), "no tonight: noon, as before")
+        let midnight = parse("Remind me tonight at 12 to sleep", 21)
+        XCTAssertEqual(midnight.title, "Sleep")
+        XCTAssertEqual(midnight.dueDate, at(24, 0))
+        XCTAssertEqual(parse("Bins !tonight at 12", 21).reminderDate, at(24, 0))
+        // "!at 12" that becomes the task's time on "tonight": midnight too (the second review of brief 180).
+        XCTAssertEqual(parse("Call mom tonight !at 12", 14).dueDate, at(24, 0), "never noon, overdue when added")
+        XCTAssertEqual(parse("Call mom tonight !at 12", 14).reminderOffsetMinutes, 0)
+        XCTAssertEqual(parse("Call mom tonight !at 12:30", 14).dueDate, at(24, 0, 30))
+        XCTAssertEqual(parse("Call mom tonight !at 1", 14).dueDate, at(24, 1), "as before")
+        XCTAssertEqual(parse("Lunch tonight !at 12", 9).dueDate, at(23, 12), "a meal: noon, as before")
+        XCTAssertEqual(parse("Call mom tonight", 21).dueDate, at(23, 0), "tonight alone: today, no time")
+        XCTAssertEqual(parse("Call mom tonight", 21).hasDueTime, false)
     }
 
     /// A title word just before a phrase loses a trailing ",", ";", ":" or dash, and a dash on its own goes: what joined
@@ -1011,6 +1347,31 @@ final class ReminderWordsTests: XCTestCase {
             XCTAssertEqual(parser.parse(text).title, title, text)
         }
         XCTAssertEqual(parser.parse("Stir the soup, reminder in 15 minutes").reminderDate, minutes(15))
+    }
+
+    /// Brief 180, item 4 (the review of round 36, finding 4): the punctuation goes only where the phrase after it ends the
+    /// text or its clause; a colon or a comma inside a sentence, with the sentence going on after the phrase, stays.
+    func testAColonOrACommaInsideASentenceStays() {
+        let cases: [(String, String)] = [
+            ("Reminders: in 10 minutes check oven", "Reminders: check oven"),
+            ("Note: tomorrow call Sam", "Note: call Sam"),
+            ("Plan: p1 finish the report", "Plan: finish the report"),
+            ("Call mom, at 5pm then dad", "Call mom, then dad"),
+            ("Groceries; friday milk and eggs", "Groceries; milk and eggs"),
+            ("Packing list - tomorrow socks and shirts", "Packing list - socks and shirts"),
+            ("To do: #Home fix the sink", "To do: fix the sink"),
+            // The phrase ends the text, or its clause (its last word's punctuation, or a dash after it): as before.
+            ("Agenda: friday 3pm", "Agenda"),
+            ("Call mom, tomorrow.", "Call mom"),
+            ("Lunch, tomorrow, with Sam", "Lunch with Sam"),
+            ("Call mom - tomorrow - about the trip", "Call mom - about the trip"),
+            ("Pay rent: tomorrow p1", "Pay rent"),
+            ("Call mom, remind me at 4", "Call mom"),
+        ]
+        for (text, title) in cases {
+            XCTAssertEqual(parser.parse(text).title, title, text)
+        }
+        XCTAssertEqual(parser.parse("Reminders: in 10 minutes check oven").dueDate, minutes(10), "the phrase still counts")
     }
 
     /// "reminder" with no "me" and no "!" is weak evidence: plenty of titles hold the word. It takes only the relative
