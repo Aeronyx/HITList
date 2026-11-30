@@ -374,7 +374,8 @@ final class PickerTests: XCTestCase {
     /// typed (it wrote "!10 minutes before" before the brief); with the caret after a "!1" still being typed, the same
     /// Return writes the first row.
     func testReturnOnTheMacLeavesAWholeReminderAsTyped() throws {
-        let container = ModelContainerFactory.preview()
+        // Kept for the process: SwiftUI may keep a query of this card past the window, and a later test's save reaches it.
+        let container = Self.returnTestContainer
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -382,9 +383,15 @@ final class PickerTests: XCTestCase {
             .frame(width: 600, height: 300).pickerOverlay().modelContainer(container))
         window.makeKeyAndOrderFront(nil)
         defer {
+            // The card and its layer go first, then the window, and the store last: a store let go while a view still
+            // queried it trapped in the next test's save.
+            window.makeFirstResponder(nil)
             window.contentView = nil
-            spin(0.2)
+            PickerLayerHost.host(in: window)?.removeFromSuperview()
+            spin(0.3)
             window.close()
+            spin(0.2)
+            withExtendedLifetime(container) {}
         }
         spin(0.5)
         let title = try XCTUnwrap(Self.textViews(in: try XCTUnwrap(window.contentView)).first)
@@ -419,6 +426,8 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(added.map(\.title), ["Call mom"], "added as typed, never \"!10 minutes before\" written")
         XCTAssertEqual(added.first?.reminderOffsetMinutes, 60)
     }
+
+    private static let returnTestContainer = ModelContainerFactory.preview()
 
     private static func textViews(in view: NSView) -> [HighlightNSTextView] {
         (view as? HighlightNSTextView).map { [$0] } ?? view.subviews.flatMap(textViews(in:))
