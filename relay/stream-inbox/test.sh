@@ -708,9 +708,11 @@ say s7-1 "Pick up the dry cleaning"
 wait_token "$MAC" $((macs + 1))
 check "a Mac is woken at once" "$(token_pushes "$MAC")" '.' "$((macs + 1))"
 check "an iPhone isn't, yet" "$(token_pushes "$PHONE")" '.' '0'
-clock $((B + 29000)); alarm
+# 20 s, not 29: the inbox's real alarm runs on the real clock, so a check 1 s before the wake-up raced the time this
+# Mac took between the capture and here (it failed under load, 2026-11-30).
+clock $((B + 20000)); alarm
 /bin/sleep 0.5
-check "29 s on: still not" "$(token_pushes "$PHONE")" '.' '0'
+check "20 s on: still not" "$(token_pushes "$PHONE")" '.' '0'
 clock $((B + 31000)); alarm
 wait_token "$PHONE" 1
 check "30 s on and no device took it: the iPhone is woken" "$(token_pushes "$PHONE")" '.' '1'
