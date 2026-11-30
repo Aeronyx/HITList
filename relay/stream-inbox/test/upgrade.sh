@@ -374,7 +374,52 @@ fake interactions "[$o2,$o1]"
 poll
 status
 check "the first good poll adds nothing the webhook brought, two hours ago or just now" "$BODY" '.pending' '0'
+check "status says what the line was: an hour back, as far as $OLD_REF remembered" "$BODY" \
+  '.stream.notice | test("an hour before now") and (test("last poll that read well") | not)' 'true'
 stop_relay
+
+echo "▸ brief 178 r3: $OLD_REF's seen copy of a webhook capture, filled in, is no capture the webhook's next can be"
+STATE="$WORK/state-seen-copy"
+mkdir -p "$STATE"
+OFFSET=0
+fake mode '{"mcpStatus":0}'
+fake interactions '[]'
+start_relay old
+connect_stream
+expect "Stream connected to $OLD_REF's relay" 200
+/bin/sleep 1.2
+poll
+cat_t=$(rnow)
+say fc-1 "Task, feed the cat"
+claim mac-up
+keyed POST /inbox/ack -d '{"ids":["fc-1"]}'
+expect "the webhook brings it; acked" 200 '.acked' '1'
+cat_seen=$(st "Task, feed the cat" "$cat_t")
+fake interactions "[$cat_seen]"
+poll
+status
+check "$OLD_REF's poll keeps its copy as seen" "$BODY" '.pending' '0'
+stop_relay
+start_relay new
+poll
+status
+check "redeployed: the first poll knows it" "$BODY" '.pending' '0'
+setclock 45000 >/dev/null
+say fc-2 "Task, feed the cat"
+expect "about a minute after the first, the same words under Stream's next id: a second capture" 202 '.status' '"accepted"'
+poll
+status
+check "the copy is still known by its key" "$BODY" '.pending' '1'
+claim mac-up
+keyed POST /inbox/ack -d '{"ids":["fc-2"]}'
+stop_relay
+check "the copy, only ever seen, is kept as its own key (rule 3 skips it)" \
+  "$(db "SELECT COUNT(*) FROM captures WHERE alias_of = id AND text_hash IS NOT NULL")" '.' '1'
+start_relay new
+setclock $((31 * 86400000)) >/dev/null
+status
+stop_relay
+check "and it is swept at 30 days with everything else" "$(db "SELECT COUNT(*) FROM captures")" '.' '0'
 
 echo "▸ brief 178 r2, 3: what $OLD_REF knew, this relay learns the first time it lists it again"
 STATE="$WORK/state-reshape"
