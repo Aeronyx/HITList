@@ -3,9 +3,11 @@
 HITList ("Human-in-the-List") is George's personal Todoist-style task app: SwiftUI multiplatform
 (iOS 18+, macOS 15+), SwiftData with CloudKit private database `iCloud.com.trammells.hitlist`,
 pure-Swift package `HITListCore` (filter query language, quick-add parser, autocomplete, recurrence,
-snapshot JSON; 43 XCTest tests) and app test bundle `HITListTests` (in-memory container, hosted in the
-app, runs on iOS simulator and macOS; 21 tests). Build 1 (0.1.0) is on TestFlight on George's iPhone 16
-and Mac. George uses it daily as their primary task app and will later share it with friends.
+snapshot JSON, the sync engine's rules; about 1,150 XCTest tests) and app test bundle `HITListTests`
+(in-memory container, hosted in the app, runs on iOS simulator and macOS; about 2,500 tests). George uses
+it daily as their primary task app on an iPhone 16 and a Mac, both on TestFlight, and so do a few friends
+(internal testers) and some external testers: every build reaches all of them. The numbers and the build
+on TestFlight are in the newest round's block below.
 `dev/ROADMAP.md` is the plan. Dark slate theme only, never light mode (`HITList/Support/Theme.swift`:
 `Theme.background/surface/elevated/separator/accent/secondaryText`, `slateList()`, `slateRow()`,
 `slateSheet()`; `HITList/Support/Formatting.swift` has priority colours and `DueFormatter`).
@@ -51,12 +53,12 @@ settings; `ModelContainerFactory.groupStoreURL`). `HITList/Support/Debouncer.swi
   it running (simulator and/or Mac), the branch name, and anything George must do.
 
 ## How sessions run (from 2026-11-04, round 9)
-Sessions are Claude Code sessions the desktop app starts from the supervisor's session (an Opus 5.5 session
-following `dev/SUPERVISOR.md`) on George's subscription: each in its own git worktree on a branch named after its
-brief, cut from master. The supervisor reads each final report, merges, tests and prepares the release; George
-runs `scripts/release.sh`. TestFlight build 14 (0.4.1) is live on George's devices and about to go to friends as
-external testers; the next upload is 0.5.0 (15). Production's CloudKit schema is V3 (deployed 2026-11-03);
-session 34 adds V4 (`Profile`), which George must deploy to Production before 0.5.0 uploads.
+Sessions are Claude Code sessions the desktop app starts from the supervisor's session (a session following
+`dev/SUPERVISOR.md`) on George's subscription, or, since round 28, agents the supervisor starts with the Agent
+tool: each in its own git worktree on a branch of its own. The supervisor reads each final report, merges, tests
+and prepares the release; George runs `scripts/release.sh`. Which build is on TestFlight, the round's version and
+any schema to deploy are in the newest round's block (round 37: 0.9.19, build 34, is released; the round is
+0.9.20; no schema changes).
 
 **Your own simulator.** Several sessions run at once and the shared "iPhone 17" simulator would get every
 session's build installed over the others'. Make your own at the start and delete it at the end:
