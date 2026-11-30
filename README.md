@@ -22,7 +22,8 @@ HITList is in beta on TestFlight.
   labelled task with a reminder an hour before. Recognised phrases are highlighted as you type, and
   tapping a highlight turns it back into plain text. Repeats read a place in the month or year too:
   `every month on the 28th`, `every 3 months on the 10th`, `quarterly`, `every last day of the month`,
-  `every first Monday`, `every year on Mar 3`.
+  `every first Monday`, `every year on Mar 3`. Typing `!` opens a list of reminders to pick from, and
+  reminders and times read as people say them: `remind me 30 minutes before`, `Remind me to call mom at 5`.
 - **Filters.** `(p1 | p2) & next 7 days & !@waiting`, `#Work & no date`, `due before: next mon`. A saved
   filter is a list like any other.
 - **Views.** Inbox, Today, Upcoming (a list on iPhone, a seven-day board on Mac and iPad), Browse, and
@@ -46,28 +47,36 @@ HITList is in beta on TestFlight.
 
 | Path | Contents |
 |------|----------|
-| `HITListCore/` | Swift package with no UI and no persistence: the quick-add parser, date expressions, recurrence, the filter language, list ordering, the backup format and the MCP wire types. About 4,000 lines, about 300 tests, runs in seconds. |
-| `HITList/` | The SwiftUI app (iOS 18, macOS 15). `Models/` holds the SwiftData models and schema versions, `Services/` sync monitoring, notifications, sharing, intents and the Claude connector, `Support/DesignSystem/` the components every screen is built from. |
+| `HITListCore/` | Swift package with no UI and no persistence: the quick-add parser, date expressions, recurrence, the filter language, list ordering, the backup format, the MCP wire types, and the sync engine's rules with a simulated iCloud to test them against. About 17,000 lines and 1,150 tests. |
+| `HITList/` | The SwiftUI app (iOS 18, macOS 15). `Models/` holds the SwiftData models and schema versions, `Services/` sync, notifications, sharing, intents and the Claude connector, `Support/DesignSystem/` the components every screen is built from. |
 | `HITListWidgets/` | The widget extension. It never opens the store: it reads a snapshot the app writes into the App Group, and a tap is written to an outbox the app works through. |
+| `HITListShare/` | The share extension: a small card that hands what was shared to the app through the same kind of outbox. |
 | `HITListMCP/` | `hitlist-mcp`, the command-line helper Claude launches. It forwards each tool call to the running app. |
-| `HITListTests/`, `HITListUITests/` | App tests, hosted in the app against an in-memory store, run on macOS and the iPhone simulator; a few XCUITest flows. |
+| `HITListTests/`, `HITListUITests/` | About 2,500 app tests, hosted in the app against an in-memory store, run on macOS and the iPhone simulator; and about 200 XCUITest flows. |
+| `relay/stream-inbox/` | Optional, and nobody's but its owner's: a Cloudflare Worker a person deploys on their own free account so that what they say to a Sandbar Stream ring becomes a task, with a silent push that wakes the app. Plain JavaScript, no packages, its own `test.sh`. |
+| `Config/` | Build settings. What belongs to one person (a feedback address, the App Store Connect key's ids) lives in an untracked `Local.xcconfig`. |
 | `scripts/` | `test.sh`, `release.sh`, and two helpers that screenshot and drive a Debug build on the Mac. |
 | `docs/` | The GitHub Pages site: privacy policy and the Claude setup guide. |
 | `dev/` | How the work is run: handbook, roadmap, the original design and the task briefs. |
 
 A few decisions shape most of the code.
 
-**Sync without a backend.** Tasks live in SwiftData and mirror to the user's private CloudKit database,
+**Sync without a backend.** Tasks live in SwiftData and sync through the user's private CloudKit database,
 so there is nothing to host and no user data to hold. The cost is that the production schema can only
 ever grow. Every model change is a new `VersionedSchema` with a lightweight migration, tests pin each
 shipped version's entity hashes, and `release.sh` refuses to upload while the Development and Production
 schemas differ.
 
-**Sync you can inspect.** CloudKit mirroring is opaque when it stalls, so the app keeps a bounded
-on-device sync log and a watchdog that records an error when an export or import has not followed a
-change within seconds. Settings shows the environment, the log and, when sync is stuck, a way out.
-Debug builds use their own store and the Development environment, so development never touches real
-data.
+**A sync engine of its own.** SwiftData's CloudKit mirror cannot say what it has sent or why it has
+stalled, so HITList is moving to its own engine on `CKSyncEngine`, in a container of its own. How one
+record is settled is pure code in the package, tested against a simulated iCloud over thousands of
+generated histories, and a deletion is only ever something a person deleted: an item that is merely
+missing comes back. The author's devices run it; every other device moves by itself, after a backup, when
+he gives the word. The design, and each time it was proven wrong, is in `dev/SYNC-ENGINE.md`.
+
+**Sync you can inspect.** The app keeps a bounded on-device sync log, and Settings can compare this device
+with iCloud record by record and hand the log to whoever is helping. Debug builds use their own store, their
+own settings and the Development environment, so development never touches real data.
 
 **Shared lists kept apart.** SwiftData cannot use CloudKit's shared database, so Shared Tasks has its own
 container, synced with `CKSyncEngine` and `CKShare` and merged field by field. A problem there cannot
@@ -90,7 +99,7 @@ open HITList.xcodeproj
 ```
 
 The Xcode project is generated from `project.yml`; edit that, not the project file. Signing, the bundle
-identifier and the two CloudKit containers are the author's. To run your own copy, change
+identifier and the three CloudKit containers are the author's. To run your own copy, change
 `DEVELOPMENT_TEAM` and `bundleIdPrefix` in `project.yml` and the container identifiers in the
 entitlements files. Xcode 26 or later.
 
@@ -103,11 +112,13 @@ A Debug build launched on a side store with `-seedDemoData` fills it with the we
 scripts/test.sh          # package, macOS app tests, iPhone simulator app tests
 scripts/test.sh core     # the package alone
 scripts/test.sh ui       # XCUITest flows on the simulator
+relay/stream-inbox/test.sh   # the relay, on this Mac, against a pretend Stream and a pretend Apple
 ```
 
 Each suite prints one summary line and the script exits non-zero on any failure. App tests run against
 an in-memory store and skip CloudKit, so they never touch real data. CI runs the package and the macOS
-suite, unsigned, on every push to `master`.
+suite, unsigned, on every push to `master`. The relay's tests need `wrangler`, `node`, `jq` and `openssl`
+and run nothing in the cloud.
 
 ## Releasing
 
@@ -115,9 +126,11 @@ suite, unsigned, on every push to `master`.
 scripts/release.sh --version X.Y.Z
 ```
 
-The script checks both CloudKit containers for schema drift before it changes anything, bumps the
-build number, runs the tests, archives and uploads the iOS and macOS builds to App Store Connect, then
-commits and tags. It needs a `## X.Y.Z` section in `CHANGELOG.md` first.
+The script checks the CloudKit schemas before it changes anything (the tasks' and Shared Tasks'
+containers for drift between Development and Production, the sync engine's against the schema file in
+`dev/cloudkit/`), bumps the build number, runs the tests, archives and uploads the iOS and macOS builds
+to App Store Connect, then commits and tags. It needs a `## X.Y.Z` section in `CHANGELOG.md` first, and
+the untracked `Config/Local.xcconfig`.
 
 ## How it is built
 
