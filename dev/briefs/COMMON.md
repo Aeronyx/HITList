@@ -822,6 +822,65 @@ holds (you are an agent; nobody answers a question; your final message is your r
 - **Changes in behaviour a person will notice** are listed in your report, each in one line: George asked to be
   told of every one.
 
+## Round 37 (2026-11-30; briefs 177 to 182, five Opus 5.5 agents at once beside the supervisor; `ROUND-37.md` says why)
+
+0.9.19 (build 34) was released on 2026-11-23. This round is 0.9.20: the fixes from a review of round 36's work by five
+read-only reviewers, each finding checked against the code by the supervisor (a Fable 5.2 session), and one thing
+George asked for (a Switchboard that folds away). The reviewers' reports are in the notes folder
+(`~/Library/Application Support/Claude/side-session-notes/local_8995b93d-4779-400a-855f-77db7b4e0b1d/`) under
+`round-37/review/`: `relay.md`, `client.md`, `parser.md`, `notifications.md`, `claims-and-docs.md`. George's own Mac
+and iPhone run the new sync in iCloud's Production side and take his ring's captures through his own relay, live; his
+friends' devices carry 0.9.18 or 0.9.19 on the earlier sync and have no ring. Everything in the Round 33 block holds
+except its clock (you are an agent; nobody answers a question; your final message is your report; commit each item the
+moment it is whole; a simulator and a derived-data folder of your own; never a system dialog; what is not yours; George
+judges a build by its pictures; changes a person will notice are listed in your report), and so does the Round 34
+block's "There is time". What is new:
+
+- **Your worktree was cut from `origin/master`, which is behind local master**: run `git merge --ff-only master` in it
+  before anything else (the briefs and this block are on local master only). If it refuses, stop and say so.
+- **Every app you launch on this Mac names a store of its own, every time**: `HITLIST_STORE_SUFFIX=r<brief number>`
+  (plus `-disableCloudKit YES`, and on the Mac `-ApplePersistenceIgnoreState YES`). This is no longer only about iCloud:
+  a Debug build launched on this Mac with no suffix writes George's real settings (the fault brief 177 mends, and your
+  worktree does not have the fix) and unplugs his ring from its relay without a word. Not once, not "just to look".
+  The hosted unit tests and a simulator of your own are safe as they are.
+- **Nothing a session does reaches George's relay, Stream, Cloudflare or Apple**: never `wrangler deploy`, `wrangler
+  login`, `setup.sh` against the real services, or a request to a `workers.dev` address. `relay/stream-inbox/test.sh`
+  and `test/setup-dry.sh` run everything on this Mac (`wrangler dev --local`, a pretend Stream, a pretend Apple) and
+  are the only way the relay is run.
+- **Who owns what** (touch nothing else; where your work needs a change elsewhere, write the diff in your notes
+  folder and say so in your report):
+  - **177 (the supervisor)**: `HITList/Support/AppGroup.swift`, `HITList/HITListApp.swift`,
+    `HITList/Services/Sync/SyncStoreGuard.swift`, `SyncRecovery.swift`, `HITListTests/AppGroupTests.swift`; and, as
+    every round, `dev/`, `CHANGELOG.md`, `WhatsNew.swift`, `README.md`, `project.yml` (you may run `xcodegen generate`
+    for a file you add; the generated project file is settled at the merge).
+  - **178**: `relay/stream-inbox/**`, nothing in Swift.
+  - **179**: `HITList/Services/Inbox/**`, `HITList/Views/Settings/StreamRingSettingsSection.swift`, core's
+    `InboxProtocol.swift` and `InboxLink.swift`, and their tests (`StreamInboxTests`, `StreamRingSettingsTests`,
+    `StreamRingUITests`, `InboxProtocolTests`, `InboxLinkTests`). Nothing under `relay/`.
+  - **180**: core's `QuickAddParser*.swift`, `DateExpression.swift`, `ReminderSuggestions.swift`, `SpokenTask.swift`,
+    `HITList/Views/Popouts/**`, `HITList/Views/Help/QuickAddGuide.swift`, and their tests (`QuickAddParserTests`,
+    `ReminderWordsTests`, `DateExpressionTests`, `TokenDisablingTests`, `SpokenTaskTests`,
+    `QuickAddReminderListTests`, `PopoutTests`, `PickerTests`, `ReviewTitleEditTests`, `ReminderListUITests`).
+  - **181**: `HITList/Services/NotificationScheduler.swift`, `HITList/Services/Notifications/**`,
+    `HITList/Services/TaskActions.swift`, `HITList/Views/Flipboard/FlipboardRules.swift`, and their tests
+    (`NotificationPlanTests`, `ReminderDateTests`, `FlipboardTests`).
+  - **182**: every other file under `HITList/Views/Flipboard/` (not `FlipboardRules.swift`), and its tests
+    (`FlipboardPhoneUITests`, `SwitchboardUITests`, and new files of its own: its unit tests do not go in
+    `FlipboardTests.swift`, which is 181's this round).
+- **A failing test first, wherever there is logic**: write the test, see it fail on the tree as it is, then mend.
+  Say in your report which tests failed first. End your report with a table: each rule you added or changed, and
+  whether a test would fail if it were broken.
+- **Five agents share this Mac**: derived data in `build.noindex/<brief number>` inside your worktree, a simulator
+  named `HITList-<brief number>` made by you and deleted by you, one simulator booted at a time, your first build
+  started early. `SIMULATOR=HITList-<brief number> scripts/test.sh ios`. All three suites green on your branch
+  before you report (`scripts/test.sh`), and the UI classes your brief names. `pmset -g batt` before a long run.
+- **Pictures** go in `round-37/<brief number>/` in the notes folder, an iPhone 16 simulator for anything George will
+  hold in his hand (393 × 852 pt), named in your report with a line each.
+- **Commits** end `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. The repository is public: no person's
+  address, surname, home folder, device id or real task in a file or a commit message.
+- **Read**: the two sections at the top of this file, the Round 33 block, this block, the Round 36 record, your
+  brief, then what it names. Not the older blocks.
+
 ## Round 36 (2026-11-23; briefs 175 and 176, two Opus 5.5 agents at once; `ROUND-36.md` says why)
 
 0.9.17 (build 32) was released on 2026-11-20. This round is 0.9.18. George's own Mac and iPhone run the new sync in
