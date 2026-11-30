@@ -372,6 +372,39 @@ final class NotificationPlanTests: XCTestCase {
         }
     }
 
+    /// Round 36's arrival rules that no test held (round 37's table, brief 181): a capture's late moment goes off on arrival
+    /// only while the task is as it arrived and within the hour after; and not when this device already scheduled that
+    /// moment the ordinary way (a reminder still ahead when the capture came, planned again after it went off).
+    func testACapturesArrivalCountsOnlyWhileItIsAsItArrivedForAnHour() {
+        func at(_ hour: Int, _ minute: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: hour, minute: minute))!
+        }
+        // "Move the car, remind me in 10 minutes", said 2:48, taken 3:00: its moment (2:58) fell in between.
+        let car = NotificationPlan.Item(id: UUID(), title: "Move the car", projectName: nil, priority: .p4, dueDate: nil,
+                                        hasDueTime: false, isCompleted: false, updatedAt: at(15, 0), reminderDate: at(14, 58))
+        let arrivals = [car.id: NotificationPlan.Arrival(taskID: car.id, saidAt: at(14, 48), arrivedAt: at(15, 0))]
+        func requests(_ item: NotificationPlan.Item, at time: Date, ledger: Set<String> = []) -> [NotificationPlan.Request.Kind] {
+            NotificationPlan.make(tasks: [item], now: time, alreadyScheduled: ledger, calendar: calendar, arrivals: arrivals)
+                .requests.map(\.kind)
+        }
+        XCTAssertEqual(requests(car, at: at(15, 0)), [.reminder], "on arrival")
+        var edited = car
+        edited.updatedAt = at(15, 1)
+        XCTAssertEqual(requests(edited, at: at(15, 2)), [], "edited since it arrived: planned as typed")
+        XCTAssertEqual(requests(car, at: at(16, 0)), [], "an hour after it arrived: planned as typed")
+
+        // Said 2:48 with "remind me in 15 minutes", taken 2:50: the moment (3:03) was still ahead and was scheduled.
+        var ahead = car
+        ahead.reminderDate = at(15, 3)
+        ahead.updatedAt = at(14, 50)
+        let aheadArrivals = [ahead.id: NotificationPlan.Arrival(taskID: ahead.id, saidAt: at(14, 48), arrivedAt: at(14, 50))]
+        let first = NotificationPlan.make(tasks: [ahead], now: at(14, 50), calendar: calendar, arrivals: aheadArrivals)
+        XCTAssertEqual(first.requests.map(\.triggerDate), [at(15, 3)])
+        let again = NotificationPlan.make(tasks: [ahead], now: at(15, 10), alreadyScheduled: Set(first.requests.compactMap(\.ledgerKey)),
+                                          calendar: calendar, arrivals: aheadArrivals)
+        XCTAssertTrue(again.requests.isEmpty, "it went off at 3:03; the arrival does not ring it again")
+    }
+
     func testTasksOwnOffsetWinsOverTheDefault() {
         let own = item("Flight", in: 5 * hour, remindMinutesBefore: 60)
         let explicitAtTime = item("Call", in: 6 * hour, remindMinutesBefore: 0)
