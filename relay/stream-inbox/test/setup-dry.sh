@@ -117,6 +117,26 @@ grep -q 'put APNS_KEY (.*a PEM)' "$DRY_LOG" && grep -q 'put APNS_KEY_ID' "$DRY_L
   && pass "the push key, its id and the team id are stored" || fail "the push key, its id and the team id are stored"
 grep -q 'connect-link' "$DRY_LOG" && grep -q 'put STREAM_SECRET' "$DRY_LOG" \
   && pass "Stream's sign-in and the webhook's secret" || fail "Stream's sign-in and the webhook's secret"
+# Brief 178, 7: the link with the key goes on the clipboard only; the screen (and an agent's terminal scrollback) shows it
+# masked.
+link_is_masked() {
+  local key
+  key="$(cat "$DRY_KEYCHAIN" 2>/dev/null)"
+  if [ -n "$key" ] && ! printf '%s' "$OUT" | grep -qF "$key" \
+     && printf '%s' "$OUT" | grep -qF 'https://stream-inbox.example.workers.dev/#…' \
+     && grep -q '^pbcopy https://stream-inbox.example.workers.dev/#<key>' "$DRY_LOG"; then
+    pass "$1: the inbox link is on the clipboard, and printed with its key masked"
+  else
+    fail "$1: the inbox link is on the clipboard, and printed with its key masked" "$(printf '%s' "$OUT" | grep -F 'workers.dev/#' | sed -E 's/[0-9a-f]{64}/<the key>/')"
+  fi
+}
+link_is_masked "a first setup"
+if printf '%s' "$OUT" | grep -q "the moment Stream sends a capture" || ! printf '%s' "$OUT" | grep -q "half a minute"; then
+  fail "the wake-up question says what the relay does (a Mac at once, an iPhone after half a minute)" \
+    "$(printf '%s' "$OUT" | grep -A2 '^Wake HITList')"
+else
+  pass "the wake-up question says what the relay does (a Mac at once, an iPhone after half a minute)"
+fi
 
 echo "▸ the relay's secrets can't be read (set up from another Mac, so this one's keychain has no key)"
 printf 'INBOX_KEY\nSTREAM_SECRET\n' > "$DRY_SECRETS"
@@ -136,6 +156,9 @@ run "n\n"
 [ "$CODE" = 0 ] && printf '%s' "$OUT" | grep -q "Nothing changed" && pass "it asks, and no changes nothing" \
   || fail "it asks, and no changes nothing" "exit $CODE: $(printf '%s' "$OUT" | tail -3)"
 grep -qE '^wrangler secret put|^security -i' "$DRY_LOG" && fail "no key is made" || pass "no key is made"
+printf '%s' "$OUT" | grep -qi "print its link\|print the link" \
+  && fail "and it promises to copy the link, never to print it (brief 178 r2, 7)" "$(printf '%s' "$OUT" | grep -i 'print')" \
+  || pass "and it promises to copy the link, never to print it (brief 178 r2, 7)"
 
 echo "▸ a second run once a source is set up"
 printf 'INBOX_KEY\nSTREAM_SECRET\nAPNS_KEY\nAPNS_KEY_ID\nAPNS_TEAM_ID\n' > "$DRY_SECRETS"
@@ -148,7 +171,8 @@ if grep -qE 'connect-link|put STREAM_SECRET|^open ' "$DRY_LOG"; then
   fail "Return takes the default, 4: no sign-in, no new webhook secret" "$(grep -E 'connect-link|put STREAM_SECRET|^open ' "$DRY_LOG")"
 else pass "Return takes the default, 4: no sign-in, no new webhook secret"; fi
 printf '%s' "$OUT" | grep -q "Your HITList inbox link" && grep -q '^pbcopy https://stream-inbox.example.workers.dev/#<key>' "$DRY_LOG" \
-  && pass "it prints the link and puts it on the clipboard" || fail "it prints the link and puts it on the clipboard" "$(grep pbcopy "$DRY_LOG")"
+  && pass "it puts the link on the clipboard again" || fail "it puts the link on the clipboard again" "$(grep pbcopy "$DRY_LOG")"
+link_is_masked "a second run"
 echo '{"pending":0,"stream":{"connected":false}}' > "$DRY_STATUS"
 printf 'INBOX_KEY\n' > "$DRY_SECRETS"
 run "\n\n\n\n"

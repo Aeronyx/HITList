@@ -6,9 +6,10 @@
 #
 # It deploys the relay, makes HITList's inbox key, then connects Stream: (1) Stream's MCP, free (the relay asks Stream
 # every minute), and/or (2) Stream's webhook, which needs Stream's paid plan (Stream sends each capture at once). Then,
-# optionally, wake-ups: with an Apple push key the relay wakes HITList on your iPhone the moment a capture arrives. It
-# ends with the inbox link for HITList on your clipboard. The key is kept in this Mac's login keychain too, so a second
-# run can print the link again. Keys never go on a command line.
+# optionally, wake-ups: with an Apple push key the relay wakes HITList on your Mac at once and on your iPhone when no
+# device has taken a capture half a minute on. It ends with the inbox link for HITList on your clipboard, never on the
+# screen (it holds the key). The key is kept in this Mac's login keychain too, so a second run copies the link again.
+# Keys never go on a command line.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -78,7 +79,7 @@ elif [ -z "$key" ] && has_secret INBOX_KEY; then
   say "Cloudflare never gives a key back."
   case "$(ask "Make a new key? Every device then connects again with the new link. [y/N]")" in
     [yY]*) ;;
-    *) say "Nothing changed. Run this on the Mac that made the key to print its link, or answer y next time."; exit 0 ;;
+    *) say "Nothing changed. Run this on the Mac that made the key to copy its link again, or answer y next time."; exit 0 ;;
   esac
 fi
 if [ -z "$key" ]; then
@@ -173,10 +174,11 @@ if [ "$choice" = 2 ] || [ "$choice" = 3 ]; then
   fi
 fi
 
-# 5. Wake-ups (optional): an Apple push key, so the relay wakes HITList the moment a capture arrives.
+# 5. Wake-ups (optional): an Apple push key, so the relay wakes HITList when a capture arrives.
 say ""
-say "Wake HITList when a capture arrives (optional): with an Apple push key, the relay wakes HITList on your iPhone"
-say "the moment Stream sends a capture, so the task is there with the phone asleep in your pocket."
+say "Wake HITList when a capture arrives (optional): with an Apple push key, the relay wakes HITList on your Mac at"
+say "once, and on your iPhone when no device has taken the capture half a minute on (again at about 5 and 20 minutes"
+say "while none has), so the task is there with the phone asleep in your pocket."
 wake="$(ask "Set up wake-ups now? [y/N]")"
 if has_secret APNS_KEY && [ "${wake:-n}" != n ] && [ "${wake:-n}" != N ]; then
   case "$(ask "The relay already has a push key. Replace it? [y/N]")" in
@@ -211,15 +213,16 @@ case "$wake" in
     ;;
 esac
 
-# 6. HITList's link.
-inbox_link="$url/#$key"
-printf '%s' "$inbox_link" | pbcopy
+# 6. HITList's link: on the clipboard only. It holds the key, so it is never printed (a terminal keeps what it shows,
+# and so does an agent's terminal panel); a run again copies it again.
+printf '%s' "$url/#$key" | pbcopy
 say ""
 say "Tip: in Stream, tap the chat bubble in the Stream tab to turn Chat off, so Stream doesn't answer each capture or"
 say "take a task for a question."
 say ""
-say "Your HITList inbox link (on your clipboard now; it holds the key, keep it to yourself):"
-say "  $inbox_link"
+say "Your HITList inbox link is on your clipboard now. It holds the key, so it isn't shown here; keep it to yourself:"
+say "  $url/#…"
+say "Run this again to copy it again."
 say "On the Mac: HITList → Settings → Stream Ring → Paste → Connect."
 say "On the iPhone: the same; Universal Clipboard pastes the link this Mac copied."
 say "Stream Ring isn't in Settings on a device that isn't connected yet? Settings → About, then tap Version seven times"

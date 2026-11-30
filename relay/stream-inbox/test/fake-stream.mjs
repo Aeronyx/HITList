@@ -183,6 +183,8 @@ const server = http.createServer(async (req, res) => {
     log.methods.push(message.method);
     log.accessGrants.push(access.get(auth));
     if (mode.mcpDelayMs) await wait(mode.mcpDelayMs);
+    // Stream's MCP down (brief 178, item 2): every call answered with this status, the sign-in still good.
+    if (mode.mcpStatus) return send(res, mode.mcpStatus, { error: "unavailable" });
     if (mode.session404 && req.headers["mcp-session-id"]) {
       session404s += 1;
       // A relay that keeps asking is slowed down, so a broken one can't flood this Mac.
@@ -236,11 +238,16 @@ const server = http.createServer(async (req, res) => {
     if (!payload || !payload.aps || payload.aps["content-available"] !== 1 || !payload.hitlist || payload.hitlist.inbox !== 1) {
       problems.push(`payload ${body}`);
     }
-    if (mode.apnsDelayMs) await wait(mode.apnsDelayMs);
+    // `jwt`: a fingerprint of the provider token it came with, never the token (brief 178, item 8: one at a time).
+    const jwt = crypto.createHash("sha256").update(req.headers.authorization || "").digest("hex").slice(0, 16);
+    // A delay for every push (apnsDelayMs) or for one device's (apnsDelayFor: {token: ms}).
+    const delay = ((mode.apnsDelayFor || {})[tokenHex]) || mode.apnsDelayMs;
+    if (delay) await wait(delay);
     const answer = (mode.apns || {})[tokenHex];
     const goodAt = (mode.apnsTokens || {})[tokenHex];
-    const expire = mode.apnsExpireOnce && !log.pushes.some((p) => p.expired);
-    log.pushes.push({ token: tokenHex, host: service, problems, at: Date.now(), expired: Boolean(expire) });
+    // apnsExpireOnce: the first push expires; expireJwt: every push carrying that provider token does (brief 178).
+    const expire = (mode.apnsExpireOnce && !log.pushes.some((p) => p.expired)) || (mode.expireJwt && mode.expireJwt === jwt);
+    log.pushes.push({ token: tokenHex, host: service, problems, at: Date.now(), expired: Boolean(expire), jwt });
     if (expire) return send(res, 403, { reason: "ExpiredProviderToken" });
     if (answer) return send(res, answer[0], { reason: answer[1] });
     if (problems.length) return send(res, 400, { reason: "BadRequest", problems });

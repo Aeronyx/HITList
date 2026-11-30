@@ -1,18 +1,21 @@
 // The Stream ring's inbox for HITList (brief 176): a Cloudflare Worker with one SQLite Durable Object.
 //
 // What George says to his Stream ring lands in the Stream app on his iPhone. This relay holds it until one of his
-// devices running HITList takes it, makes a task of it and says so. Two sources fill one inbox, deduplicated by
-// Stream's interaction id:
+// devices running HITList takes it, makes a task of it and says so. Two sources fill one inbox:
 //
 //   - Stream's webhook (POST /stream; Stream's paid plan): Stream sends each interaction, signed with a secret this
-//     relay checks before it reads a byte as JSON.
+//     relay checks before it reads a byte as JSON, with its interaction id.
 //   - Stream's MCP server (free): once connected (Stream's sign-in, read scope only), the cron trigger asks it every
-//     minute for what was said lately.
+//     minute for what was said lately. Its listing carries no id (2026-11-23).
+//
+// One capture is one task whichever route brings it, and however often: `sameCapture` decides when two sightings are
+// one (the same Stream id; else the same words, case and punctuation aside, said at the same moment by one route or
+// within three minutes by the two).
 //
 // HITList claims what waits (POST /inbox/claim), makes tasks, and acks what it handled (POST /inbox/ack): an acked
-// capture's words are deleted and only its id is kept, 30 days, to catch a redelivery. Nothing is kept longer. When a
-// capture is kept, each device that gave its push token with a claim is woken by an Apple background push (when the
-// APNS_* secrets are set), so it takes the capture at once.
+// capture's words are deleted; its ids and a one-way hash of its words are kept 30 days, to know it again. Nothing is
+// kept longer. When a capture is kept, the devices that gave their push tokens with a claim are woken by Apple
+// background pushes (when the APNS_* secrets are set): a Mac at once, an iPhone while no device has taken it.
 //
 // Plain JavaScript, no packages, no build step. Nothing here names an account, a subdomain or a secret: those live in
 // George's Cloudflare account (`wrangler secret put`).
@@ -37,10 +40,24 @@ const MAX_DEVICE = 128;
 const ONCE_MS = 10 * MINUTE_MS;
 const CONNECTION_MS = 90 * DAY_MS;
 // The same words from the other route, said within this time of each other, are the same capture, until the two
-// routes have shown they share ids (then never: matching ids say it). A one-way hash of the words is kept an hour, then
-// only the id.
+// routes have shown they share ids (then never: matching ids say it). A one-way hash of the words is kept as long as the
+// id (30 days), so a poll after any gap still knows what the webhook brought (brief 178, item 2: it was an hour).
 const TWIN_MS = 3 * MINUTE_MS;
-const HASH_KEPT_MS = 60 * MINUTE_MS;
+// The same words by the same route said this close together are one interaction listed again (brief 178, item 1): its
+// time may have changed its unit or field, never by more. Two things said to a ring are seconds apart at the least.
+const SAME_MOMENT_MS = 2_000;
+// A listing with at least this many interactions the relay doesn't know, and they more than half of it, is one it can't
+// read as before (brief 178, item 1): only what was said after its last poll that read well is taken from it.
+const CHANGED_AT_LEAST = 3;
+// "Said after the last poll that read well" reaches back this far before that poll, for a new reader and for a listing
+// the guard finds changed alike (round 2, finding 5, the supervisor's choice): Stream's times are whole seconds and its
+// listing can lag, so one said seconds before a poll may be listed only after it; the keys and the words catch the
+// overlap. A capture twice is an eyesore; a capture lost is a loss. The cost: when Stream changes its listing beyond
+// every rule, what it said in these ten minutes can come back once.
+const READ_LINE_EARLY_MS = 10 * MINUTE_MS;
+// On a state a relay before 0.9.20 polled last, that line reaches back no further than this (round 2, finding 2):
+// 0.9.19 forgot the words' hash of a capture an hour after it came, so a webhook capture older than that can't be known.
+const OLDER_RELAY_FORGOT_MS = 60 * MINUTE_MS;
 const REFRESH_EARLY_MS = 5 * MINUTE_MS;
 const OUTBOUND_TIMEOUT_MS = 15_000;
 const PUSH_GAP_MS = 30_000;
@@ -50,6 +67,12 @@ const PUSH_GAP_MS = 30_000;
 const PHONE_WAIT_MS = 30_000;
 const PHONE_WAIT_MAC_AWAKE_MS = 75_000;
 const MAC_AWAKE_MS = 2 * MINUTE_MS;
+// While no device has claimed a capture, the iPhones are woken again this long after their first wake-up (brief 178,
+// item 3: Apple may refuse or time out, and iOS drops background pushes it doesn't want to deliver), and a wake-up Apple
+// didn't take (no answer, 429, 5xx) is tried once more after AGAIN_MS. Three wake-ups and a retry each, at most, a
+// capture; never more often than PUSH_GAP_MS to one device.
+const PHONE_AGAIN_MS = [5 * MINUTE_MS, 20 * MINUTE_MS];
+const AGAIN_MS = MINUTE_MS;
 const PROVIDER_TOKEN_MS = 50 * MINUTE_MS;
 const TOKEN_TEXT = /^[A-Za-z0-9_-]{43}$/;
 // A capture's own time is believed only from 2020 on and up to five minutes after the relay got it (round 3, 6).
@@ -61,8 +84,9 @@ const CLIENT_NAME = "HITList inbox";
 const SCOPE = "stream";
 const TOOL = "get_recent_interactions";
 // The way Stream's answers are read. A new one starts the poller again from its first poll (`take`), so captures
-// the old reader couldn't read are never taken late as new ones.
-const READER = "2026-11-23.2";
+// the old reader couldn't read are never taken late as new ones. 2026-11-30 (brief 178): a time read from more field
+// names, and every key a capture was seen under kept beside it.
+const READER = "2026-11-30.1";
 const MCP_PROTOCOL = "2025-06-18";
 const DEFAULT_MCP_URL = "https://api.sandbar.com/mcp";
 const APNS_TOPIC = "com.trammells.hitlist";
@@ -194,6 +218,18 @@ const KEYED = {
     const body = await readJSON(request);
     return json(await inbox(env).setTestPushKey(body && typeof body.key === "string" ? body.key : null));
   },
+
+  /// test.sh only: a provider token waits this long before it is signed, so two sendings meet (brief 178, item 8).
+  async "POST /__test/sign-delay"(request, env) {
+    const body = await readJSON(request);
+    return json(await inbox(env).setTestSignDelay(body && Number.isFinite(body.ms) ? body.ms : 0));
+  },
+
+  /// test.sh only: a capture's row as the inbox keeps it, so what is kept is proved (brief 178, item 6).
+  async "POST /__test/row"(request, env) {
+    const body = await readJSON(request);
+    return json(await inbox(env).testRow(body && typeof body.id === "string" ? body.id : ""));
+  },
 };
 
 // MARK: - Stream's webhook
@@ -228,9 +264,9 @@ async function webhook(request, env) {
     : !id ? `interaction_id is missing or over ${MAX_ID} characters` : null;
   const words = problem ? "" : body.text;
   // The interaction's own time, when Stream sends one with its zone (the webhook is sent as the capture is saved).
-  const said = parseTime(first(body, TIME_FIELDS, (v) => parseTime(v, now) !== null), now);
+  const said = saidAt(body, now);
   const outcome = await inbox(env).receiveWebhook({
-    id, text: words, body: text, fields, problem, hash: problem ? null : await textHash(words), said,
+    id, text: words, fields, problem, hash: problem ? null : await textHash(words), said,
   });
   switch (outcome) {
     case "invalid": return json({ error: `The body's ${problem}.` }, 400);
@@ -376,6 +412,17 @@ export class StreamInbox extends DurableObject {
     const columns = this.sql.exec("PRAGMA table_info(captures)").toArray().map((c) => c.name);
     if (!columns.includes("captured_at")) this.sql.exec("ALTER TABLE captures ADD COLUMN captured_at INTEGER");
     this.sql.exec("CREATE INDEX IF NOT EXISTS captures_waiting ON captures (done_at, received_at)");
+    // Brief 178: the words' hash, kept 30 days now, is looked up without reading every row; and a key a capture was
+    // seen under is a row of its own naming the capture (`alias_of`, see `sameCapture`).
+    this.sql.exec("CREATE INDEX IF NOT EXISTS captures_words ON captures (text_hash)");
+    if (!columns.includes("alias_of")) this.sql.exec("ALTER TABLE captures ADD COLUMN alias_of TEXT");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS captures_alias ON captures (alias_of)");
+    // Brief 178, item 6: only his words and their time are kept, never Stream's body (its reply among it). What a relay
+    // before 0.9.20 kept of it goes the first time this one runs, and whenever it finds one again (an older relay run
+    // since): only a capture that still waits has one, as an ack and a seen row keep none, so this reads only those.
+    // `body` stays a column, NULL: 0.9.19's relay writes it if it runs again, and this database only ever gains
+    // columns, so either relay runs on what the other left.
+    this.sql.exec("UPDATE captures SET body = NULL WHERE done_at IS NULL AND body IS NOT NULL");
     this.sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS once (token TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, expires_at INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS devices (
@@ -408,6 +455,9 @@ export class StreamInbox extends DurableObject {
     // test.sh's clock is kept, so an inbox made again (an alarm after it went idle) runs on the same one.
     this.testOffset = env.RELAY_TEST_MODE === "1" ? this.getMeta("testOffset", 0) : 0;
     this.testPushKey = null;
+    this.testSignDelayMs = 0;
+    // The provider token being signed, while it is (`providerToken`: one at a time).
+    this.signing = null;
   }
 
   /// The inbox's clock: the real one, moved only by test.sh (`POST /__test/clock`, RELAY_TEST_MODE).
@@ -441,45 +491,133 @@ export class StreamInbox extends DurableObject {
     return { ok: true };
   }
 
+  setTestSignDelay(ms) {
+    if (this.env.RELAY_TEST_MODE !== "1") return { ok: false };
+    this.testSignDelayMs = ms;
+    return { ok: true };
+  }
+
+  testRow(id) {
+    if (this.env.RELAY_TEST_MODE !== "1") return { ok: false };
+    return { row: this.sql.exec("SELECT * FROM captures WHERE id = ? LIMIT 1", id).toArray()[0] || null };
+  }
+
   // MARK: What waits
 
-  /// A capture from either route. `duplicate` when its id was seen in the last 30 days, or the same words came by the
-  /// other route moments ago while the routes haven't shown they share ids; `skipped` when the rule leaves it out (it
-  /// starts with none of the chosen wake words: it is then kept as seen, never handed over).
-  keep({ id, text, body, hash, source, fields, said }) {
-    const now = this.now();
-    const existing = this.sql.exec("SELECT source FROM captures WHERE id = ? LIMIT 1", id).toArray()[0];
-    if (existing) {
-      // One id by both routes: they share ids, and matching words with other ids are two captures from now on.
-      if (existing.source !== source && existing.source !== "test" && !this.getMeta("idsMatch", false)) {
+  /// What makes two sightings of an interaction one capture (brief 178, item 1). This is the only place it is decided.
+  ///
+  /// A sighting is what one route says of one interaction: its `source` ("webhook" or "stream"), its `keys` (Stream's
+  /// own id when it sends one, `streamID`; for a poll, the id made from its words and its time, and the id 0.9.19 made
+  /// for it when that carried a time too), its words folded (`hash`: `textHash`, case, spaces and punctuation aside) and
+  /// when it was said (`said`, or null). Two sightings are one capture when:
+  ///
+  ///   1. they share a key. Every key a capture was seen under is kept beside it, 30 days (a row of its own, done, no
+  ///      words, `alias_of` naming the capture), and the ids 0.9.19's relay stored count as they are;
+  ///   2. else, by the same route, the words fold the same and were said within SAME_MOMENT_MS of each other: Stream's
+  ///      listing read again with its words trimmed or re-cased, its time in another field or unit, or an id added;
+  ///   3. else, by the other route, the words fold the same and were said within TWIN_MS of each other (the webhook's
+  ///      time is when it came, as Stream sends it on saving; the listing's is Stream's own), the nearest in time first,
+  ///      until the routes have shown they share ids (`idsMatch`: then rule 1 says it).
+  ///
+  /// No rule joins a sighting to a capture its route already brought under another of Stream's ids: Stream says they
+  /// are two (round 2, finding 1). So the same words twice a minute apart by the webhook alone are two tasks, as they
+  /// were said, and the poll's copy of each is that one (rule 3). By the poll alone, a minute apart, two too. With
+  /// neither an id nor a time from Stream, an interaction's only key is its words, as with 0.9.19: the same words again
+  /// are known. A listing whose interactions this can't know, most of them at once, is `take`'s to judge.
+  ///
+  /// The answer is `{id, found}`: the capture's own id and the keys of the sighting it was already kept under; or null.
+  sameCapture(sighting) {
+    const { keys, source, streamID, hash, said } = sighting;
+    const known = this.sql.exec(
+      `SELECT id, source, alias_of FROM captures WHERE id IN (${keys.map(() => "?").join(", ")})`, ...keys).toArray();
+    if (known.length) {
+      // One of Stream's ids by both routes: they share ids, and matching words with other ids are two captures from now
+      // on (round 36, review 6).
+      if (streamID && !this.getMeta("idsMatch", false)
+          && known.some((row) => row.id === streamID && row.source !== source && row.source !== "test")) {
         this.setMeta("idsMatch", true);
       }
-      return "duplicate";
+      const id = known[0].alias_of || known[0].id;
+      if (known.some((row) => row.id === streamID) || !this.seenUnderOtherID(id, sighting)) {
+        return { id, found: known.map((row) => row.id) };
+      }
     }
+    if (!hash) return null;
+    if (Number.isFinite(said)) {
+      const same = this.sql.exec(
+        `SELECT id, alias_of FROM captures WHERE text_hash = ? AND source = ? AND captured_at IS NOT NULL
+           AND ABS(captured_at - ?) <= ? ORDER BY ABS(captured_at - ?) LIMIT 8`,
+        hash, source, said, SAME_MOMENT_MS, said).toArray()
+        .find((row) => !this.seenUnderOtherID(row.alias_of || row.id, sighting));
+      if (same) return { id: same.alias_of || same.id, found: [] };
+    }
+    if (!this.getMeta("idsMatch", false)) {
+      const when = Number.isFinite(said) ? said : this.now();
+      // Only a capture as that route brought it, never another route's copy of one (round 2, finding 4: the webhook's
+      // second "Task, feed the cat" a minute after the first was taken for the poll's copy of the first).
+      const twin = this.sql.exec(
+        `SELECT id FROM captures WHERE text_hash = ? AND source != ? AND source != 'test' AND alias_of IS NULL
+           AND ABS(COALESCE(captured_at, received_at) - ?) <= ? ORDER BY ABS(COALESCE(captured_at, received_at) - ?) LIMIT 8`,
+        hash, source, when, TWIN_MS, when).toArray()
+        .find((row) => !this.seenUnderOtherID(row.id, sighting));
+      if (twin) return { id: twin.id, found: [] };
+    }
+    return null;
+  }
+
+  /// True when this sighting's route already brought the capture under one of Stream's ids other than the sighting's
+  /// own (`streamIDOf`): Stream says they are two, whatever else matches. Never for a sighting with no Stream id.
+  seenUnderOtherID(capture, sighting) {
+    if (!sighting.streamID) return false;
+    return this.sql.exec("SELECT id, source FROM captures WHERE (id = ? OR alias_of = ?) AND source = ?",
+      capture, capture, sighting.source).toArray()
+      .some((row) => streamIDOf(row) !== null && streamIDOf(row) !== sighting.streamID);
+  }
+
+  /// The keys of a sighting the capture wasn't kept under yet, kept beside it with the words' hash and the time
+  /// (`keptAs`), so the next listing in this shape is known by rule 1 and the one after a change of shape by rule 2. The
+  /// rows it was found under get the hash and the time they lack (round 2, finding 3: 0.9.19's rows keep neither after
+  /// an hour, so a change of Stream's shape in the week after the redeploy found them unknown). Nothing is written when
+  /// they have both, as on every ordinary poll.
+  remember(sighting, match) {
+    const now = this.now();
+    const { hash, said } = keptAs(sighting, now);
+    for (const key of sighting.keys) {
+      if (key === match.id || match.found.includes(key)) continue;
+      this.sql.exec(
+        `INSERT OR IGNORE INTO captures (id, source, text, body, text_hash, received_at, captured_at, done_at, alias_of)
+         VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
+        key, sighting.source, hash, now, said, now, match.id);
+    }
+    // A row that was only ever seen (no words, never claimed: 0.9.19's copy of a webhook capture by the poll, among
+    // others) is marked as its own key as it is filled, so rule 3, which skips keys, never takes it for a capture that
+    // route brought (round 3: the webhook's next "Task, feed the cat" a minute on was a duplicate of it). It is still
+    // found by its key, resolves to itself, and is swept at 30 days like any other.
+    if (hash && match.found.length) {
+      this.sql.exec(
+        `UPDATE captures SET text_hash = COALESCE(text_hash, ?), captured_at = COALESCE(captured_at, ?),
+           alias_of = CASE WHEN text IS NULL AND claimed_at IS NULL THEN COALESCE(alias_of, id) ELSE alias_of END
+         WHERE id IN (${match.found.map(() => "?").join(", ")}) AND (text_hash IS NULL OR captured_at IS NULL)`,
+        hash, said, ...match.found);
+    }
+  }
+
+  /// A sighting `sameCapture` didn't know: kept to be handed over (`accepted`), or kept as seen (`skipped`) when the rule
+  /// leaves it out (it starts with none of the chosen wake words).
+  admit(sighting, text, fields) {
     const settings = this.settings();
     const wake = wakeWordAt(text, settings.wakeWords);
     if (settings.onlyStartingWithTask && !wake) {
-      this.markSeen(id, source, now);
+      this.markSeen(sighting);
       return "skipped";
     }
-    // The same words by the other route, said within three minutes of these: by when each was said (Stream's own time
-    // for a poll's capture, the arrival for the webhook's, which Stream sends as it saves), so a poll that finds a
-    // capture late still knows the webhook brought it (2026-11-23: Stream's MCP sends no id, so this is the only match).
-    if (hash && !this.getMeta("idsMatch", false)) {
-      const when = Number.isFinite(said) ? said : now;
-      const twin = this.sql.exec(
-        `SELECT 1 FROM captures WHERE text_hash = ? AND source != ? AND source != 'test'
-           AND ABS(COALESCE(captured_at, received_at) - ?) <= ? LIMIT 1`,
-        hash, source, when, TWIN_MS).toArray();
-      if (twin.length) {
-        this.markSeen(id, source, now);
-        return "duplicate";
-      }
-    }
+    const now = this.now();
     this.sql.exec(
-      "INSERT INTO captures (id, source, text, body, text_hash, received_at, captured_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      id, source, handedText(text, wake), body, hash, now, Number.isFinite(said) ? said : now);
-    this.setMeta("last", { at: now, source, fields });
+      "INSERT INTO captures (id, source, text, body, text_hash, received_at, captured_at) VALUES (?, ?, ?, NULL, ?, ?, ?)",
+      sighting.id, sighting.source, handedText(text, wake), sighting.hash, now,
+      Number.isFinite(sighting.said) ? sighting.said : now);
+    this.remember(sighting, { id: sighting.id, found: [] });
+    this.setMeta("last", { at: now, source: sighting.source, fields });
     return "accepted";
   }
 
@@ -487,32 +625,39 @@ export class StreamInbox extends DurableObject {
   async keepTest(id, text, hash) {
     const now = this.now();
     this.sql.exec(
-      "INSERT INTO captures (id, source, text, body, text_hash, received_at, captured_at) VALUES (?, 'test', ?, ?, ?, ?, ?)",
-      id, text, JSON.stringify({ test: true }), hash, now, now);
+      "INSERT INTO captures (id, source, text, body, text_hash, received_at, captured_at) VALUES (?, 'test', ?, NULL, ?, ?, ?)",
+      id, text, hash, now, now);
     await this.capturesKept([id]);
     return { status: "accepted" };
   }
 
-  /// The webhook's body, signed and read: what it carried is noted for the status whatever came of it.
-  async receiveWebhook({ id, text, body, fields, problem, hash, said }) {
+  /// The webhook's body, signed and read: what it carried is noted for the status whatever came of it. `duplicate`
+  /// when `sameCapture` knows it (its id came before, or the poll brought it), `skipped` when the rule leaves it out.
+  async receiveWebhook({ id, text, fields, problem, hash, said }) {
     const now = this.now();
-    const outcome = problem ? "invalid"
-      : !text.trim() ? "empty"
-      : this.keep({ id, text, body, hash, source: "webhook", fields, said });
+    let outcome = problem ? "invalid" : !text.trim() ? "empty" : null;
+    if (!outcome) {
+      const sighting = { id, keys: [id], streamID: id, source: "webhook", hash, said };
+      const match = this.sameCapture(sighting);
+      if (match) this.remember(sighting, match);
+      outcome = match ? "duplicate" : this.admit(sighting, text, fields);
+    }
     this.setMeta("webhook", { at: now, result: outcome, fields });
     if (outcome === "accepted") await this.capturesKept([id]);
     return outcome;
   }
 
-  has(id) {
-    return this.sql.exec("SELECT 1 FROM captures WHERE id = ? LIMIT 1", id).toArray().length > 0;
-  }
-
-  /// An id kept with no words: never handed over, a duplicate if it comes again.
-  markSeen(id, source, now) {
+  /// A sighting kept as seen, never handed over (what the rule leaves out, what was said before the poller's line, what
+  /// was deleted in Stream): its keys, its words' hash and its time, so the other route's copy, or the same listing in
+  /// another shape, is known (`sameCapture`).
+  markSeen(sighting) {
+    const now = this.now();
+    const { hash, said } = keptAs(sighting, now);
     this.sql.exec(
-      "INSERT OR IGNORE INTO captures (id, source, text, body, received_at, done_at) VALUES (?, ?, NULL, NULL, ?, ?)",
-      id, source, now, now);
+      `INSERT OR IGNORE INTO captures (id, source, text, body, text_hash, received_at, captured_at, done_at)
+       VALUES (?, ?, NULL, NULL, ?, ?, ?, ?)`,
+      sighting.id, sighting.source, hash, now, said, now);
+    this.remember(sighting, { id: sighting.id, found: [] });
   }
 
   /// What waits and isn't held by another device (held an hour from its claim; a device re-takes its own at any time),
@@ -532,7 +677,8 @@ export class StreamInbox extends DurableObject {
     const rewakes = this.pushConfigured();
     for (const row of rows) {
       this.sql.exec("UPDATE captures SET claimed_by = ?, claimed_at = ? WHERE id = ?", device, now, row.id);
-      this.sql.exec("DELETE FROM timers WHERE kind = 'holder' AND capture_id = ?", row.id);
+      // Claimed: no iPhone is woken for it again (brief 178, item 3), and its holder's two start again.
+      this.sql.exec("DELETE FROM timers WHERE kind IN ('holder', 'phones', 'again') AND capture_id = ?", row.id);
       for (const after of rewakes ? REWAKE_AFTER_MS : []) {
         this.sql.exec("INSERT INTO timers (due_at, kind, capture_id, device, claimed_at) VALUES (?, 'holder', ?, ?, ?)",
           now + after, row.id, device, now);
@@ -625,14 +771,14 @@ export class StreamInbox extends DurableObject {
     };
   }
 
-  /// Captures and ids older than 30 days go; hashes after an hour; one-time links and sign-ins when they expire.
+  /// Captures and ids older than 30 days go, and the hash of their words with them (brief 178, item 2); one-time links
+  /// and sign-ins when they expire.
   sweep(now) {
     if (Math.abs(now - this.lastSweep) < MINUTE_MS) return;
     this.lastSweep = now;
     this.sql.exec(
       "DELETE FROM captures WHERE (done_at IS NOT NULL AND done_at < ?) OR (done_at IS NULL AND received_at < ?)",
       now - KEEP_MS, now - KEEP_MS);
-    this.sql.exec("UPDATE captures SET text_hash = NULL WHERE text_hash IS NOT NULL AND received_at < ?", now - HASH_KEPT_MS);
     this.sql.exec("DELETE FROM once WHERE expires_at < ?", Date.now());
   }
 
@@ -708,16 +854,60 @@ export class StreamInbox extends DurableObject {
 
   /// Captures were kept (round 3, finding 7): each Mac is woken now, in the background (`waitUntil`), so Stream's
   /// webhook is answered at once; an iPhone or iPad only by the inbox's alarm, if the capture is still unclaimed 30 s on
-  /// (75 s when a Mac claimed in the last two minutes). A device at most every 30 s until it has claimed since.
+  /// (75 s when a Mac claimed in the last two minutes), and again 5 and 20 minutes after that while it still is (brief
+  /// 178, item 3). A device at most every 30 s until it has claimed since; a wake-up Apple didn't take, once more a
+  /// minute on.
   async capturesKept(ids) {
     if (!ids.length || !this.pushConfigured()) return;
     const now = this.now();
     const lastMac = this.getMeta("lastMacClaimAt", null);
     const macAwake = lastMac !== null && now - lastMac <= MAC_AWAKE_MS;
     const sending = this.wakeNow(this.dueDevices(now, (device) => isMac(device.platform)), now);
-    if (sending && this.ctx.waitUntil) this.ctx.waitUntil(sending);
-    const dueAt = now + (macAwake ? PHONE_WAIT_MAC_AWAKE_MS : PHONE_WAIT_MS);
-    for (const id of ids) this.sql.exec("INSERT INTO timers (due_at, kind, capture_id) VALUES (?, 'phones', ?)", dueAt, id);
+    if (sending && this.ctx.waitUntil) {
+      this.ctx.waitUntil(sending.then((results) => this.tryAgain(results, ids))
+        .catch((error) => console.error("push:", error && error.message)));
+    }
+    const first = now + (macAwake ? PHONE_WAIT_MAC_AWAKE_MS : PHONE_WAIT_MS);
+    for (const id of ids) {
+      for (const dueAt of [first, ...PHONE_AGAIN_MS.map((after) => first + after)]) {
+        this.sql.exec("INSERT INTO timers (due_at, kind, capture_id) VALUES (?, 'phones', ?)", dueAt, id);
+      }
+    }
+    await this.armAlarm();
+  }
+
+  /// Captures a relay before 0.9.20 left waiting unclaimed had one iPhone wake-up behind them: at the first tick, once,
+  /// each gets the later ones a new capture gets (about 5 and 20 minutes after its first), or one half a minute on if
+  /// both are past (round 2, item 7). Known by having no later wake-up queued.
+  async wakeWhatOlderRelaysLeft() {
+    if (this.getMeta("olderWaitingWoken", false)) return;
+    this.setMeta("olderWaitingWoken", true);
+    if (!this.pushConfigured()) return;
+    const now = this.now();
+    const waiting = this.sql.exec(
+      `SELECT id, received_at FROM captures c WHERE done_at IS NULL AND text IS NOT NULL AND claimed_at IS NULL
+         AND source != 'test' AND NOT EXISTS (SELECT 1 FROM timers t WHERE t.capture_id = c.id AND t.kind = 'phones'
+           AND t.due_at > c.received_at + ?)`, PHONE_WAIT_MAC_AWAKE_MS).toArray();
+    for (const row of waiting) {
+      const later = PHONE_AGAIN_MS.map((after) => row.received_at + PHONE_WAIT_MS + after).filter((at) => at > now);
+      for (const dueAt of later.length ? later : [now + PHONE_WAIT_MS]) {
+        this.sql.exec("INSERT INTO timers (due_at, kind, capture_id) VALUES (?, 'phones', ?)", dueAt, row.id);
+      }
+    }
+    if (waiting.length) await this.armAlarm();
+  }
+
+  /// A wake-up Apple didn't take (no answer in time, no connection, 429 or 5xx) is tried once more a minute on, for
+  /// each capture it was for, while no device has claimed it (an `again` timer, which never queues another).
+  async tryAgain(results, captureIDs) {
+    const failed = (results || []).filter(({ answer }) => answer.status === 0 || answer.status === 429 || answer.status >= 500);
+    if (!failed.length || !captureIDs.length) return;
+    const dueAt = this.now() + AGAIN_MS;
+    for (const { device } of failed) {
+      for (const id of captureIDs) {
+        this.sql.exec("INSERT INTO timers (due_at, kind, capture_id, device) VALUES (?, 'again', ?, ?)", dueAt, id, device.device);
+      }
+    }
     await this.armAlarm();
   }
 
@@ -743,29 +933,38 @@ export class StreamInbox extends DurableObject {
     await this.runTimers();
   }
 
-  /// Every waiting wake-up that is due: an iPhone's for a capture no device has claimed since it was kept; a holder's
-  /// for a claim of its own still unacked (the same claim: a re-take starts its own two).
+  /// Every waiting wake-up that is due: an iPhone's for a capture no device has claimed since it was kept (three, at
+  /// 30 s and about 5 and 20 minutes after); a device's own retry when Apple didn't take its last one (`again`); a
+  /// holder's for a claim of its own still unacked (the same claim: a re-take starts its own two). An iPhone's wake-up
+  /// Apple didn't take is tried once more a minute on; a retry's isn't.
   async runTimers() {
     const now = this.now();
     const due = this.sql.exec(
       "SELECT kind, capture_id, device, claimed_at FROM timers WHERE due_at <= ? ORDER BY due_at, id", now).toArray();
     this.sql.exec("DELETE FROM timers WHERE due_at <= ?", now);
-    let phones = false;
+    const unclaimed = new Set();
+    const again = new Set();
     const holders = new Set();
     for (const timer of due) {
       const capture = this.sql.exec(
         "SELECT claimed_by, claimed_at, done_at, text FROM captures WHERE id = ? LIMIT 1", timer.capture_id).toArray()[0];
       if (!capture || capture.done_at !== null || capture.text === null) continue;
-      if (timer.kind === "phones" && capture.claimed_at === null) phones = true;
+      if (timer.kind === "phones" && capture.claimed_at === null) unclaimed.add(timer.capture_id);
+      if (timer.kind === "again" && capture.claimed_at === null && timer.device) again.add(timer.device);
       if (timer.kind === "holder" && capture.claimed_by === timer.device && capture.claimed_at === timer.claimed_at) {
         holders.add(timer.device);
       }
     }
+    const phones = unclaimed.size > 0;
     let woken = [];
-    if ((phones || holders.size) && this.pushConfigured()) {
-      woken = this.dueDevices(now, (device) => (phones && !isMac(device.platform)) || holders.has(device.device));
+    if ((phones || again.size || holders.size) && this.pushConfigured()) {
+      woken = this.dueDevices(now, (device) => (phones && !isMac(device.platform)) || again.has(device.device)
+        || holders.has(device.device));
       const sending = this.wakeNow(woken, now);
-      if (sending) await sending;
+      const results = sending ? await sending : null;
+      if (results && phones) {
+        await this.tryAgain(results.filter(({ device }) => !isMac(device.platform) && !again.has(device.device)), [...unclaimed]);
+      }
     }
     await this.armAlarm();
     return { ran: due.length, woken: woken.map((device) => device.device) };
@@ -784,20 +983,22 @@ export class StreamInbox extends DurableObject {
   /// Each device's push, at the service its token was last taken by (else the one its build named). BadDeviceToken
   /// is tried once at the other service, whose answer is remembered for that token: a Release build signed for
   /// development names the wrong one (round 3, finding 3). A key that can't sign is said, with the devices it was for.
+  /// The answer is each device's with Apple's answer (`{device, answer: {status, reason}}`), for `tryAgain`.
   async sendPushes(devices) {
+    const results = [];
     let providerToken;
     try {
-      providerToken = await this.providerToken(false);
+      providerToken = await this.providerToken();
     } catch (error) {
       this.noteKeyTrouble(`The relay's Apple push key couldn't be used (${words(error)}). Run setup.sh again with the .p8 file Apple gave you.`, devices);
-      return;
+      return results;
     }
     for (const device of devices) {
       const first = device.proven_environment || device.environment;
       let answer = await this.pushOne(device.token, first, providerToken);
       if (answer.status === 403 && answer.reason === "ExpiredProviderToken") {
         try {
-          providerToken = await this.providerToken(true);
+          providerToken = await this.providerToken(providerToken);
         } catch (error) {
           this.noteKeyTrouble(`The relay's Apple push key couldn't be used (${words(error)}). Run setup.sh again with the .p8 file Apple gave you.`, [device]);
           continue;
@@ -812,7 +1013,9 @@ export class StreamInbox extends DurableObject {
         answer = again.status === 400 && again.reason === "BadDeviceToken" ? { ...again, bothServices: true } : again;
       }
       this.notePush(device, answer, used);
+      results.push({ device, answer });
     }
+    return results;
   }
 
   async pushOne(token, environment, providerToken) {
@@ -882,18 +1085,28 @@ export class StreamInbox extends DurableObject {
   }
 
   /// The provider token: an ES256 JWT signed with the .p8 key, reused 50 minutes (Apple refuses one older than an
-  /// hour, and too many new ones), made again on ExpiredProviderToken.
-  async providerToken(force) {
-    const now = Date.now();
+  /// hour, and too many new ones), made again when Apple calls `refused` (the token it was sent) expired.
+  ///
+  /// One at a time (brief 178, item 8): two sendings that both find it due wait for one signing (the inbox runs other
+  /// requests while one awaits the signature), and a refused token another sending has already replaced isn't
+  /// replaced again. Apple answers TooManyProviderTokenUpdates to tokens that change too often.
+  async providerToken(refused = null) {
     const cached = this.getMeta("apnsJWT", null);
-    if (!force && cached && now - cached.issuedAt < PROVIDER_TOKEN_MS && cached.keyId === this.env.APNS_KEY_ID
-        && cached.teamId === this.env.APNS_TEAM_ID) {
+    if (cached && cached.token !== refused && Date.now() - cached.issuedAt < PROVIDER_TOKEN_MS
+        && cached.keyId === this.env.APNS_KEY_ID && cached.teamId === this.env.APNS_TEAM_ID) {
       return cached.token;
     }
-    const token = await signProviderToken(this.testPushKey || this.env.APNS_KEY, this.env.APNS_KEY_ID, this.env.APNS_TEAM_ID,
-      Math.floor(now / 1000));
-    this.setMeta("apnsJWT", { token, issuedAt: now, keyId: this.env.APNS_KEY_ID, teamId: this.env.APNS_TEAM_ID });
-    return token;
+    if (!this.signing) {
+      this.signing = (async () => {
+        if (this.testSignDelayMs) await new Promise((resolve) => setTimeout(resolve, this.testSignDelayMs));
+        const now = Date.now();
+        const token = await signProviderToken(this.testPushKey || this.env.APNS_KEY, this.env.APNS_KEY_ID,
+          this.env.APNS_TEAM_ID, Math.floor(now / 1000));
+        this.setMeta("apnsJWT", { token, issuedAt: now, keyId: this.env.APNS_KEY_ID, teamId: this.env.APNS_TEAM_ID });
+        return token;
+      })().finally(() => { this.signing = null; });
+    }
+    return this.signing;
   }
 
   // MARK: Connecting Stream (OAuth 2.1 with dynamic client registration and PKCE, as the MCP authorization spec asks)
@@ -957,7 +1170,9 @@ export class StreamInbox extends DurableObject {
     this.setMeta("stream", {
       connected: true, approvedAt: now, since: carries ? previous.since : now, baselineDone: Boolean(carries),
       reader: carries ? previous.reader || null : null, lastListed: null,
-      lastPollAt: carries ? previous.lastPollAt : null, lastError: null, protocolVersion: null, sessionId: null,
+      lastPollAt: carries ? previous.lastPollAt : null, lastReadAt: carries ? previous.lastReadAt ?? null : null,
+      notice: carries ? previous.notice ?? null : null, noticeAt: carries ? previous.noticeAt ?? null : null,
+      lastError: null, protocolVersion: null, sessionId: null,
       toolSchema: null, toolArguments: null, interactionFields: previous ? previous.interactionFields || null : null,
       refreshable: Boolean(tokens.refresh_token), answerShape: null,
     });
@@ -992,6 +1207,11 @@ export class StreamInbox extends DurableObject {
       // How many interactions Stream's last answer listed, read or not (null before the first poll of this reader).
       lastListed: Number.isInteger(conn.lastListed) ? conn.lastListed : null,
       answerShape: conn.answerShape || null,
+      // Brief 178: the last poll whose listing was read well (a redeploy and a changed listing take only what was said
+      // after it), and the last time a listing couldn't be read as before, in words (null until one).
+      lastReadAt: iso(conn.lastReadAt),
+      notice: conn.notice || null,
+      noticeAt: iso(conn.noticeAt),
     };
   }
 
@@ -999,6 +1219,7 @@ export class StreamInbox extends DurableObject {
 
   async tick(mcpUrl) {
     this.sweep(this.now());
+    await this.wakeWhatOlderRelaysLeft();
     const conn = this.getMeta("stream", null);
     if (!conn || !conn.connected) return { polled: false };
     // One at a time: a slow poll and the next minute's never overlap.
@@ -1162,6 +1383,12 @@ export class StreamInbox extends DurableObject {
   /// A relay whose reader changed (`READER`) starts again from this poll, as a new connection does: what Stream lists
   /// now is kept as seen. Without that, a reader that learned to read Stream's answer would take the past week's
   /// captures as new ones.
+  ///
+  /// Whether an interaction is one the relay has seen is `sameCapture`'s alone. A listing it can't read as before (at
+  /// least CHANGED_AT_LEAST unknown at once, and more than half of what Stream listed: Stream changed its answer in a way
+  /// no rule there knows) never brings the past back (brief 178, item 1): only what was said after the last poll that
+  /// read well is taken, the rest is kept as seen under its new keys (so the next listing is known), and status says
+  /// so in words (`lastError` for this poll, `notice` until a newer one).
   async take(result, conn, now) {
     const read = interactionsFrom(result, now);
     if (read.error) return { lastError: `Stream's tool said: ${read.error}` };
@@ -1179,30 +1406,60 @@ export class StreamInbox extends DurableObject {
       };
     }
     const items = read.items;
-    for (const item of items) item.hash = await textHash(item.text);
-    const kept = [];
-    const firstPoll = !conn.baselineDone || newReader;
-    const since = newReader ? now : conn.since;
+    const listed = [];
     for (const item of items) {
-      if (this.has(item.id)) {
-        if (this.getMeta("idsMatch", false) === false) {
-          const existing = this.sql.exec("SELECT source FROM captures WHERE id = ? LIMIT 1", item.id).toArray()[0];
-          if (existing && existing.source === "webhook") this.setMeta("idsMatch", true);
-        }
-        continue;
-      }
-      const old = firstPoll && (item.at === null || item.at < since);
-      if (old || item.deleted || !item.text.trim()) {
-        this.markSeen(item.id, "stream", this.now());
-        continue;
-      }
-      if (this.keep({ id: item.id, text: item.text, body: JSON.stringify(item.raw), hash: item.hash, source: "stream",
-        fields: item.fields, said: item.at }) === "accepted") kept.push(item.id);
+      listed.push({ item, sighting: {
+        id: item.id, keys: item.keys, streamID: item.streamID, source: "stream", hash: await textHash(item.text), said: item.at,
+      } });
     }
+    const unknown = listed.filter(({ item, sighting }) => !this.knownAgain(sighting, item.deleted));
+    const firstPoll = !conn.baselineDone || newReader;
+    const changed = !firstPoll && unknown.length >= CHANGED_AT_LEAST && unknown.length * 2 > read.listed;
+    // A new reader (a redeploy that reads Stream differently) and a listing read differently both start from the last
+    // poll that read well, READ_LINE_EARLY_MS short of it (`readLine`; brief 178, item 5: a new reader started from
+    // now, losing what was said in the minute before the deploy that only the poll would bring).
+    const line = newReader || changed ? readLine(conn, now) : null;
+    const since = line ? line.at : conn.since;
+    const kept = [];
+    let before = 0;
+    for (const { item, sighting } of unknown) {
+      // An earlier interaction of this same listing may be this one.
+      if (this.knownAgain(sighting, item.deleted)) continue;
+      const old = (firstPoll || changed) && (item.at === null || item.at < since);
+      if (old) before += 1;
+      if (old || item.deleted || !item.text.trim()) {
+        this.markSeen(sighting);
+        continue;
+      }
+      if (this.admit(sighting, item.text, item.fields) === "accepted") kept.push(item.id);
+    }
+    const notice = newReader && before ? `The relay's reader changed (${READER}): only what Stream listed said after ${iso(since)} (${line && line.why}) was taken (${kept.length}); ${before === 1 ? "the one it didn't know from before is" : `the ${before} it didn't know from before are`} kept as seen, never as tasks.`
+      : changed && before ? `Stream's listing changed: ${unknown.length} of ${read.listed} interactions weren't known by their ids or by their words and times, so only what was said after ${iso(since)} (${line && line.why}) was taken (${kept.length}); ${before === 1 ? "the one said before it is" : `the ${before} said before it are`} kept as seen, never as tasks.` : null;
     return {
-      ...counts, baselineDone: true, since, lastError: null, kept, answerShape: null,
+      ...counts, baselineDone: true, since: changed ? conn.since : since, lastReadAt: now, lastError: changed ? notice : null, kept,
+      answerShape: null, notice: notice || conn.notice || null, noticeAt: notice ? now : conn.noticeAt || null,
       interactionFields: items.length ? items[0].fields : read.listFields.length ? read.listFields : conn.interactionFields || null,
     };
+  }
+
+  /// True when `sameCapture` knows the sighting; its keys are then kept beside the capture, and a capture Stream now
+  /// lists as deleted no longer waits (brief 178, item 4).
+  knownAgain(sighting, deleted) {
+    const match = this.sameCapture(sighting);
+    if (match) this.remember(sighting, match);
+    if (match && deleted) this.dropDeleted(match.id);
+    return Boolean(match);
+  }
+
+  /// Deleted in Stream (brief 178, item 4): a capture that still waits goes as an acked one does, whichever route
+  /// brought it and whether or not a device holds it, so no device makes it a task from now on (one that already has
+  /// keeps it: the relay can't take a task back). Its wake-ups go with it.
+  dropDeleted(id) {
+    const dropped = this.sql.exec(
+      "UPDATE captures SET text = NULL, body = NULL, done_at = ? WHERE id = ? AND done_at IS NULL RETURNING id",
+      this.now(), id).toArray().length > 0;
+    if (dropped) this.sql.exec("DELETE FROM timers WHERE capture_id = ?", id);
+    return dropped;
   }
 }
 
@@ -1292,6 +1549,10 @@ const TIME_FIELDS = ["requestReceivedAtUnix", "requestReceivedAt", "created_at",
 const TEXT_FIELDS = ["inputText", "input_text", "text", "transcript", "transcription", "content", "body", "note",
   "message", "value", "utterance", "user_text", "userText", "said", "spoken", "input", "query", "prompt", "request"];
 
+/// An interaction as the relay reads it: its words, when it was said (`saidAt`), Stream's own id when it sends one
+/// (`streamID`), and its keys (`sameCapture`): `id`, which a device sees and acks (Stream's id, else one made from the
+/// words and the time), and the id 0.9.19's relay made for it (the words and a time read from TIME_FIELDS alone), so
+/// what that relay stored still counts.
 function interaction(raw, receivedAt) {
   let text = first(raw, TEXT_FIELDS, (v) => typeof v === "string");
   if (typeof text !== "string") {
@@ -1299,12 +1560,69 @@ function interaction(raw, receivedAt) {
     text = holder ? holder.text : undefined;
   }
   if (typeof text !== "string") return null;
-  const at = parseTime(first(raw, TIME_FIELDS, (v) => parseTime(v, receivedAt) !== null), receivedAt);
-  let id = interactionID(first(raw, ["interaction_id", "interactionId", "id", "uuid"], (v) => interactionID(v) !== null));
-  if (!id) id = `words-${simpleHash(`${text}|${at || ""}`)}`;
+  const at = saidAt(raw, receivedAt);
+  const streamID = interactionID(first(raw, ["interaction_id", "interactionId", "id", "uuid"], (v) => interactionID(v) !== null));
+  const id = streamID || `words-${simpleHash(`${text}|${at || ""}`)}`;
+  // 0.9.19's id counts only when it carries a time (round 2, finding 1): made of the words alone, it would be every
+  // capture of those words, and the same task said on Tuesday would be Monday's. 0.9.19 read no epoch as a string.
+  const legacyAt = parseTime(first(raw, TIME_FIELDS, (v) => parseTime(v, receivedAt, false) !== null), receivedAt, false);
+  const keys = legacyAt === null ? [id] : unique([id, `words-${simpleHash(`${text}|${legacyAt}`)}`]);
   // Deleted in Stream: never a task.
   const deleted = raw.deleted === true || raw.isDeleted === true;
-  return { id, text, at: at === undefined ? null : at, deleted, raw, fields: Object.keys(raw).slice(0, 64) };
+  return { id, keys, streamID, text, at, deleted, fields: Object.keys(raw).slice(0, 64) };
+}
+
+/// When an interaction was said: the first of TIME_FIELDS that reads as a time (`parseTime`), else the first other
+/// field whose name says it is one ("receivedAtMs", "timestampMs", "whenSaid") and whose value reads as one (brief 178,
+/// item 1: Stream may rename its field or change its unit). Null when none does.
+function saidAt(raw, receivedAt) {
+  const named = parseTime(first(raw, TIME_FIELDS, (v) => parseTime(v, receivedAt) !== null), receivedAt);
+  if (named !== null) return named;
+  for (const [name, value] of Object.entries(raw)) {
+    if (TIME_FIELDS.includes(name) || !TIME_WORDS.test(nameWords(name))) continue;
+    const ms = parseTime(value, receivedAt);
+    if (ms !== null) return ms;
+  }
+  return null;
+}
+
+const TIME_WORDS = /(?:^| )(?:at|time|timestamp|date|datetime|unix|epoch|when|ts)(?: |$)/;
+
+/// A field's name as words, lowered: "requestReceivedAtUnix" is "request received at unix", "said_at" is "said at".
+function nameWords(name) {
+  return String(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/// What a sighting that isn't handed over (seen, or a key of a capture) is kept under for `sameCapture`'s rules 2 and
+/// 3: its words' hash and when it was said; for the webhook's, when it came if Stream sent no time (Stream sends each
+/// as it is saved). A poll's with no time keeps neither: an interaction listed with no time is known by its keys alone,
+/// as its arrival here says nothing of when it was said, so a fresh webhook capture of the same words is never taken
+/// for it.
+function keptAs(sighting, now) {
+  const said = Number.isFinite(sighting.said) ? sighting.said : sighting.source === "webhook" ? now : null;
+  return { hash: said === null ? null : sighting.hash, said };
+}
+
+/// A kept row's own Stream id (`sameCapture`, rule 2): a webhook's always (its interaction_id); a poll's unless the
+/// relay made it from the words (`words-…`).
+function streamIDOf(row) {
+  return row.source === "webhook" || !String(row.id).startsWith("words-") ? row.id : null;
+}
+
+/// Where a new reader, or a listing read differently, starts taking from (`take`): READ_LINE_EARLY_MS before the last
+/// poll that read well. On a state a relay before 0.9.20 polled last (no `lastReadAt`; or, after a way back, an older
+/// reader has polled since this one last read), from that relay's last poll Stream answered, and never more than
+/// OLDER_RELAY_FORGOT_MS back (round 2, finding 2: with Stream's MCP down two hours at the redeploy, 0.9.19 had forgotten
+/// the words of the webhook's first captures of the outage, and they were handed over again).
+/// The answer is `{at, why}`: the line, and what it is, in words, for status (`notice`).
+function readLine(conn, now) {
+  const lastRead = Number.isFinite(conn.lastReadAt) ? conn.lastReadAt : null;
+  const lastPoll = Number.isFinite(conn.lastPollAt) ? conn.lastPollAt : null;
+  const olderRelay = lastRead === null || (conn.reader !== READER && lastPoll !== null && lastPoll > lastRead);
+  const line = Math.min(olderRelay ? lastPoll ?? now : lastRead, now) - READ_LINE_EARLY_MS;
+  if (!olderRelay) return { at: line, why: "ten minutes before its last poll that read well" };
+  if (line >= now - OLDER_RELAY_FORGOT_MS) return { at: line, why: "ten minutes before the older relay's last poll" };
+  return { at: now - OLDER_RELAY_FORGOT_MS, why: "an hour before now, as far back as the older relay remembered a capture's words" };
 }
 
 function first(object, keys, accept) {
@@ -1318,10 +1636,13 @@ function first(object, keys, accept) {
 /// time with its zone, after 2020 began and no later than five minutes after the relay got it (`receivedAt`). A date
 /// alone, or a time with no zone, would be read as UTC and could be hours off; `{"time": 12}` would be 1970 (round 3,
 /// finding 6): each counts as no time.
-function parseTime(value, receivedAt) {
+function parseTime(value, receivedAt, strings = true) {
   let ms = null;
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    ms = value > 100_000_000_000 ? value : value * 1000;
+  // An epoch sent as a string ("1764482400") is a time too (round 2, finding 1); `strings` false reads as 0.9.19 did.
+  const number = typeof value === "number" ? value
+    : strings && typeof value === "string" && /^\d{9,13}(\.\d+)?$/.test(value.trim()) ? Number(value.trim()) : null;
+  if (number !== null && Number.isFinite(number) && number > 0) {
+    ms = number > 100_000_000_000 ? number : number * 1000;
   } else if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(value.trim())) {
     const parsed = Date.parse(value.trim());
     ms = Number.isNaN(parsed) ? null : parsed;
