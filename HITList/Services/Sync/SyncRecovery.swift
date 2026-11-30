@@ -133,7 +133,8 @@ enum SyncRecovery {
         return Int32(pid)
     }
 
-    /// Called first thing in `HITListApp.init`: an instance relaunched by `relaunch` waits (up to 10 s)
+    /// Called in `HITListApp.init` once the store's suffix is settled (`SyncStoreGuard.isolateDevelopmentStore`; the
+    /// handoff is read from this store's settings): an instance relaunched by `relaunch` waits (up to 10 s)
     /// for the one that launched it to exit. Returns how long it waited, or nil when it wasn't relaunched.
     @discardableResult
     static func waitForPreviousInstance(defaults: UserDefaults = AppGroup.defaults) -> TimeInterval? {
