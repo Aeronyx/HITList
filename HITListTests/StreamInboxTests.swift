@@ -715,6 +715,21 @@ final class StreamInboxTests: XCTestCase {
         XCTAssertEqual(relay.settings.wakeWords, [.jarvis, .tars])
     }
 
+    /// Round 37, brief 179 (item 4): a check that finds this device isn't connected any more (its address gone from the
+    /// settings, as a Debug run on the real settings did to George's Mac in round 36's review) says so at once: the page
+    /// shows the link's field again and nothing stays armed, not "Connected" until the next launch.
+    func testACheckThatFindsThisDeviceNotConnectedSaysSoAtOnce() async throws {
+        let inbox = try await connected()
+        await inbox.check(.checkNow)
+        defaults.removeObject(forKey: StreamInboxSettings.originKey)
+        let result = await inbox.check(.checkNow)
+        XCTAssertFalse(result.ran)
+        XCTAssertFalse(inbox.isConnected, "the page shows the link's field again")
+        XCTAssertNil(inbox.origin)
+        XCTAssertNil(inbox.link)
+        XCTAssertNil(inbox.relayStatus)
+    }
+
     /// Finding 9: a Keychain that can't be read yet (before the first unlock after a restart) is not a missing key.
     func testALockedKeychainIsNotADisconnect() async throws {
         final class LockedOnce: StreamInboxKeyStore {

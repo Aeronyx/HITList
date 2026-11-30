@@ -315,11 +315,7 @@ final class StreamInbox {
         key = nil
         settings.origin = nil
         settings.unackedIDs = []
-        origin = nil
-        isConnected = false
-        relayStatus = nil
-        problem = nil
-        updateTimer()
+        forgetConnection()
         log("Stream ring: this device disconnected from its relay", .notice)
     }
 
@@ -384,7 +380,13 @@ final class StreamInbox {
     }
 
     private var linkState: LinkState {
-        guard isConnected, let origin = settings.origin else { return .notConnected }
+        guard isConnected else { return .notConnected }
+        guard let origin = settings.origin else {
+            // The address went from the settings while this device showed "Connected" (round 37, brief 179): the page
+            // and the minute's look follow now, not at the next launch. The key, if any, stays where it is.
+            forgetConnection()
+            return .notConnected
+        }
         if key == nil {
             switch keyStore.read() {
             case .found(let found): key = found
@@ -395,12 +397,19 @@ final class StreamInbox {
         guard let key, let link = InboxLink(origin: origin, key: key) else {
             // A restored or new device: the key is never backed up. The page shows the link's field again.
             settings.origin = nil
-            self.origin = nil
-            isConnected = false
-            updateTimer()
+            forgetConnection()
             return .notConnected
         }
         return .ready(link)
+    }
+
+    /// Not connected, as the page shows it: the link's field, nothing of the relay's, nothing armed.
+    private func forgetConnection() {
+        origin = nil
+        isConnected = false
+        relayStatus = nil
+        problem = nil
+        updateTimer()
     }
 
     /// The relay's address with this device's key, read from the Keychain the first time it is wanted.
