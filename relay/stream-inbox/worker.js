@@ -570,7 +570,10 @@ export class StreamInbox extends DurableObject {
   }
 
   /// The keys of a sighting the capture wasn't kept under yet, kept beside it with the words' hash and the time
-  /// (`keptAs`), so the next listing in this shape is known by rule 1 and the one after a change of shape by rule 2.
+  /// (`keptAs`), so the next listing in this shape is known by rule 1 and the one after a change of shape by rule 2. The
+  /// rows it was found under get the hash and the time they lack (round 2, finding 3: 0.9.19's rows keep neither after
+  /// an hour, so a change of Stream's shape in the week after the redeploy found them unknown). Nothing is written when
+  /// they have both, as on every ordinary poll.
   remember(sighting, match) {
     const now = this.now();
     const { hash, said } = keptAs(sighting, now);
@@ -580,6 +583,12 @@ export class StreamInbox extends DurableObject {
         `INSERT OR IGNORE INTO captures (id, source, text, body, text_hash, received_at, captured_at, done_at, alias_of)
          VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
         key, sighting.source, hash, now, said, now, match.id);
+    }
+    if (hash && match.found.length) {
+      this.sql.exec(
+        `UPDATE captures SET text_hash = COALESCE(text_hash, ?), captured_at = COALESCE(captured_at, ?)
+         WHERE id IN (${match.found.map(() => "?").join(", ")}) AND (text_hash IS NULL OR captured_at IS NULL)`,
+        hash, said, ...match.found);
     }
   }
 
