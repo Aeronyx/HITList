@@ -284,9 +284,12 @@ enum Flipboard {
         case .charged:
             // Without a due date toggleCompletion would mark a recurring task done instead of rolling it.
             if task.dueDate == nil { task.dueDate = Calendar.current.startOfDay(for: now) }
-            TaskActions.toggleCompletion(task, in: context)
+            TaskActions.toggleCompletion(task, in: context, now: now, settlingReminder: false)
             // toggleCompletion continues the old schedule; a flip restarts it from today (see dueAfterFlip).
             if task.dueDate != next.due { TaskActions.reschedule(task, to: next.due, keepTime: false, in: context) }
+            // The roll-over's reminder rule, asked once of the date the switch really has now (round 37, brief 181): asked
+            // of the roll-over's date, an overdue switch kept tonight's reminder for a day the flip moved it past.
+            TaskActions.settleReminder(of: task, now: now)
         }
         task.flipCount = next.count
         task.flipPeriodStart = next.periodStart
