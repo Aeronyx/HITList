@@ -1347,4 +1347,51 @@ final class StreamInboxTests: XCTestCase {
         let skipped = await inbox.check(.cameForward)
         XCTAssertFalse(skipped.ran)
     }
+
+    /// Review, tests that would not fail: the key-gone branch clears the look. The Keychain locked at launch (a look,
+    /// wake-ups not known yet), then the key found missing: nothing stays armed.
+    func testAKeyFoundMissingClearsTheLook() async throws {
+        final class LockedThenGone: StreamInboxKeyStore {
+            var locked = true
+            func read() -> StreamInboxKeyRead { locked ? .unavailable(errSecInteractionNotAllowed) : .notFound }
+            func save(_ key: String) throws {}
+            func remove() {}
+            func readDeviceID() -> StreamInboxKeyRead { locked ? .unavailable(errSecInteractionNotAllowed) : .notFound }
+            func saveDeviceID(_ id: String) throws {}
+        }
+        let time = ManualTime()
+        defer { time.release() }
+        let keys = LockedThenGone()
+        defaults.set("https://\(relay.host)", forKey: StreamInboxSettings.originKey)
+        let inbox = StreamInbox(container: container, defaults: defaults, keyStore: keys, client: relay.client,
+                                clock: { time.now }, storeIsReal: { true }, sleep: { await time.sleep($0) }, log: { _, _ in })
+        let locked = await inbox.check(.checkNow)
+        XCTAssertEqual(locked.problem, .keyUnavailable)
+        XCTAssertNotNil(inbox.nextLookAt, "a look while the Keychain is locked")
+        keys.locked = false
+        let gone = await inbox.check(.checkNow)
+        XCTAssertFalse(gone.ran)
+        XCTAssertFalse(inbox.isConnected)
+        XCTAssertNil(inbox.nextLookAt, "the key's gone: nothing armed")
+    }
+
+    /// Review, tests that would not fail: a new token's check comes after a check already under way (that one claimed
+    /// with the old token), never joined to it.
+    func testANewTokensCheckComesAfterOneUnderWay() async throws {
+        let inbox = try await connected()
+        StreamInbox.pushTokenArrived(Data(repeating: 0x11, count: 32), defaults: defaults)
+        relay.delay = 0.4
+        let before = claims
+        let first = Task { await inbox.check(.checkNow) }
+        let underWay = await eventually { self.claims == before + 1 }
+        XCTAssertTrue(underWay)
+        let fresh = String(repeating: "22", count: 32)
+        inbox.pushTokenArrived(fresh)
+        _ = await first.value
+        relay.delay = 0
+        let own = await eventually(5) { self.claims == before + 2 && !inbox.isChecking }
+        XCTAssertTrue(own, "its own claim, after the one under way")
+        let claim = try XCTUnwrap(relay.requests.last { $0.path == InboxAPI.Endpoint.claim.rawValue })
+        XCTAssertEqual((claim.json["push"] as? [String: String])?["token"], fresh)
+    }
 }
