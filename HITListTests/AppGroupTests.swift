@@ -257,6 +257,43 @@ final class AppGroupTests: XCTestCase {
         XCTAssertEqual(SyncStoreGuard.validSuffix("uitest-1A2B3C4D"), "uitest-1A2B3C4D")
     }
 
+    /// The launch does to the variable what `settling` says: the readers that take it as it stands (the sync log, the
+    /// widgets' snapshot and outbox, the share sheet's outbox) depend on it.
+    func testTheLaunchSetsClearsOrLeavesTheVariable() {
+        let variable = SyncStoreGuard.suffixVariable
+        XCTAssertNil(ProcessInfo.processInfo.environment[variable], "the test host runs without a suffix")
+        defer { unsetenv(variable) }
+        setenv(variable, "s_1", 1)
+        XCTAssertNil(SyncStoreGuard.isolateDevelopmentStore(environment: build(.production, .testFlight),
+                                                            processEnvironment: ProcessInfo.processInfo.environment))
+        XCTAssertNil(ProcessInfo.processInfo.environment[variable], "a suffix no reader can use is taken away")
+        setenv(variable, "s_1", 1)
+        XCTAssertEqual(SyncStoreGuard.isolateDevelopmentStore(environment: build(.development, .debug),
+                                                              processEnvironment: ProcessInfo.processInfo.environment), "Development")
+        XCTAssertEqual(ProcessInfo.processInfo.environment[variable], "Development", "and a Development build gets its own")
+        setenv(variable, "r37", 1)
+        XCTAssertNil(SyncStoreGuard.isolateDevelopmentStore(environment: build(.development, .debug),
+                                                            processEnvironment: ProcessInfo.processInfo.environment))
+        XCTAssertEqual(ProcessInfo.processInfo.environment[variable], "r37", "a store its launcher named is left")
+    }
+
+    #if DEBUG
+    /// The baked side store (a Debug build made with HITLIST_WIDGET_SUFFIX) reads a suffix by the same rule: it is
+    /// taken unless the launcher named a store a reader can use, and an unusable baked one is none.
+    func testTheBakedSideStoreReadsASuffixAsEveryReaderDoes() {
+        let variable = SyncStoreGuard.suffixVariable
+        XCTAssertEqual(WidgetDebug.bakedSuffix(environment: [:], baked: "widgets"), "widgets")
+        XCTAssertEqual(WidgetDebug.bakedSuffix(environment: [variable: ""], baked: "widgets"), "widgets")
+        XCTAssertEqual(WidgetDebug.bakedSuffix(environment: [variable: "s_1"], baked: "widgets"), "widgets",
+                       "an unusable launcher's suffix is none: the baked store, with sync off, not Development's with sync on")
+        XCTAssertNil(WidgetDebug.bakedSuffix(environment: [variable: "r37"], baked: "widgets"),
+                     "a launch that names a store of its own keeps it")
+        XCTAssertNil(WidgetDebug.bakedSuffix(environment: [:], baked: nil))
+        XCTAssertNil(WidgetDebug.bakedSuffix(environment: [:], baked: ""))
+        XCTAssertNil(WidgetDebug.bakedSuffix(environment: [:], baked: "w_1"), "an unusable baked suffix is none")
+    }
+    #endif
+
     /// The check `HITListApp.init` makes of every Debug launch once the store's suffix is settled: the suite in use
     /// was named for this launch's store. It is false for the fault of 0.9.19, and for a suite named before the baked
     /// side store was adopted.
