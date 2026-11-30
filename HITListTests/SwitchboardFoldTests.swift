@@ -153,19 +153,33 @@ final class SwitchboardFoldTests: XCTestCase {
         XCTAssertEqual(a.size, CGSize(width: 300, height: 19))
     }
 
-    /// A name that wraps leaves the fold a width worth hitting, and the fold is the name's full height.
-    func testANameThatWrapsLeavesTheFoldAWidthWorthHitting() {
+    /// A name that wraps does so exactly where it did in 0.9.19 but for the chevron and its gap (review 182, second
+    /// review): the name is offered the line less the fold's own width, nothing more; the header behind the chevron
+    /// folds too, so the fold needs no reserve of its own. The fold is the name's full height.
+    func testANameThatWrapsGivesUpOnlyTheChevronAndItsGap() {
         var offered: CGFloat?
         let a = SwitchboardTitleLayout.arrange(width: 200, nameIdeal: CGSize(width: 420, height: 19),
                                                name: { width in offered = width; return CGSize(width: width - 10, height: 57) },
                                                fold: CGSize(width: 13, height: 19))
-        XCTAssertEqual(offered, 200 - SwitchboardTitleLayout.minimumFoldWidth)
+        XCTAssertEqual(offered, 200 - 13, "the name gives up the gap and the chevron, no more")
         XCTAssertEqual(a.name.height, 57)
         XCTAssertEqual(a.fold.minX, a.name.maxX)
         XCTAssertEqual(a.fold.width, 200 - a.name.width)
-        XCTAssertGreaterThanOrEqual(a.fold.width, SwitchboardTitleLayout.minimumFoldWidth)
+        XCTAssertGreaterThanOrEqual(a.fold.width, 13)
         XCTAssertEqual(a.fold.height, 57, "the fold is as tall as the wrapped name")
         XCTAssertEqual(a.size, CGSize(width: 200, height: 57))
+    }
+
+    // MARK: A row's scroll request (review 182, second review)
+
+    /// A row's request goes when the row does, however the board came to be shown folded (its chevron, another window,
+    /// a card closing on a board folded elsewhere): opened by its chevron later, its row starts at its first switch and
+    /// is never sent to a switch a light asked for long before. A board shown open keeps its request.
+    func testARowsScrollRequestGoesWithTheRow() {
+        let requests: [UUID: Int] = [bed: 3, clean: 7]
+        XCTAssertEqual(SwitchboardFolds.rowRequests(requests, openBoards: [clean]), [clean: 7])
+        XCTAssertEqual(SwitchboardFolds.rowRequests(requests, openBoards: [bed, clean]), requests)
+        XCTAssertEqual(SwitchboardFolds.rowRequests(requests, openBoards: []), [:])
     }
 
     // MARK: The folded panel's height and insets (review 182, item 8)

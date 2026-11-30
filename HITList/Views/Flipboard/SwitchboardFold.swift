@@ -83,15 +83,21 @@ extension SwitchboardFolds {
     /// Flipboard (a click then is a click away, as it always was), and never while the board's own card stands in the
     /// header's place.
     static func headerFolds(anyCardOpen: Bool, boardCardInHeader: Bool) -> Bool { !anyCardOpen && !boardCardInHeader }
+
+    /// The rows' scroll requests kept while their boards show open: a row's request goes with the row, however the board
+    /// came to show folded (its chevron, another window, a card closing on a board folded elsewhere), so a board opened
+    /// by its chevron later starts at its first switch (review 182, second review).
+    static func rowRequests<Request>(_ requests: [UUID: Request], openBoards: Set<UUID>) -> [UUID: Request] {
+        requests.filter { openBoards.contains($0.key) }
+    }
 }
 
 /// A Switchboard header's first line (review 182, finding 3): the name, hugging its words, then the fold (its 6 pt gap
 /// and the chevron) taking the rest of the line at the name's full height. Its ideal width is the name's and the
 /// fold's own, so `BoardHeaderLayout` gives the lights the room 0.9.19 gave them less the chevron and its gap. A name
-/// too long for the line wraps in all but `minimumFoldWidth`, which stays the fold's.
+/// too long for the line wraps where it did in 0.9.19 but for the chevron and its gap: the header behind the chevron
+/// folds too, so the fold keeps no reserve of its own (review 182, second review).
 struct SwitchboardTitleLayout: Layout {
-    static let minimumFoldWidth: CGFloat = 44
-
     struct Arrangement: Equatable {
         var name: CGRect
         var fold: CGRect
@@ -127,7 +133,7 @@ struct SwitchboardTitleLayout: Layout {
                                fold: CGRect(x: nameIdeal.width, y: 0, width: fold.width, height: height),
                                size: CGSize(width: nameIdeal.width + fold.width, height: height))
         }
-        let nameSize = nameIdeal.width + fold.width <= width ? nameIdeal : name(max(0, width - minimumFoldWidth))
+        let nameSize = nameIdeal.width + fold.width <= width ? nameIdeal : name(max(0, width - fold.width))
         let height = max(nameSize.height, fold.height)
         let nameWidth = min(nameSize.width, width)
         return Arrangement(name: CGRect(x: 0, y: 0, width: nameWidth, height: nameSize.height),

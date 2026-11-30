@@ -147,6 +147,13 @@ struct FlipboardView: View {
     /// A card is open in place (Mac and iPad).
     private var hasInlineCard: Bool { inlineCard != nil || boardCard != nil }
 
+    /// The boards shown open, their rows on the screen (`SwitchboardFolds.showsFolded`).
+    private var openBoards: Set<UUID> {
+        Set(boards.filter {
+            !SwitchboardFolds.showsFolded(isFolded: folds.isFolded($0.id), switchCardOnBoard: inlineRequest(on: $0) != nil)
+        }.map(\.id))
+    }
+
     var body: some View {
         let switches = switches
         let boards = boards
@@ -249,6 +256,8 @@ struct FlipboardView: View {
             if let board = boardCard?.board ?? inlineCard?.board, !ids.contains(board.id) { closeCard() }
             if let board = floatingCard?.board, !ids.contains(board.id) { withoutAnimation { floatingCard = nil } }
         }
+        // A row's scroll request goes with the row, whatever folded it (review 182).
+        .onChange(of: openBoards) { _, open in rowScroll = SwitchboardFolds.rowRequests(rowScroll, openBoards: open) }
         .onReceive(clock) { _ in now = Self.clockNow() }
         .onReceive(CalendarChange.moments) { _ in now = Self.clockNow() } // brief 82: a board resets at its hour where you are
         .onAppear {
@@ -428,13 +437,13 @@ struct FlipboardView: View {
     }
 
     /// Folds a board away or back (brief 182), as `setFolded` does the loose switches; what needs the row opens it.
-    /// Folding forgets where its row was asked to scroll, so it opens at its start, or at the switch a light asks for.
+    /// A row's scroll request goes with the row (`openBoards`), so it opens at its start, or at the switch a light asks
+    /// for.
     private func fold(_ board: UUID, _ event: SwitchboardFolds.Event) {
         let current = folds
         let wasFolded = current.isFolded(board)
         let folded = SwitchboardFolds.folded(after: event, wasFolded: wasFolded)
         guard folded != wasFolded else { return }
-        if folded { rowScroll[board] = nil }
         withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
             foldedBoards = current.setting(board, folded: folded).stored
         }
@@ -1017,6 +1026,8 @@ struct HeaderFoldArea: View {
                 Color.clear.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // Not a stop for Tab on the Mac either (keyboard navigation): the fold after the name is the one.
+            .focusable(false)
             .accessibilityHidden(true)
         }
     }
