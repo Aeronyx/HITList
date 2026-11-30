@@ -124,11 +124,12 @@ final class AppGroupTests: XCTestCase {
     /// them is in the real app's group: with no suffix the tests read George's real settings (his store's move to the
     /// new sync, the morning it happened) and could have written them.
     func testTheTestsNeverUseTheRealAppsSettings() {
-        XCTAssertNil(AppGroup.settingsSuffix(environment: [:]), "the real app")
+        let testFlight = SyncEnvironment(cloudKit: .production, push: "production", channel: .testFlight, build: "34")
+        XCTAssertNil(AppGroup.settingsSuffix(environment: [:], build: testFlight), "the real app")
         XCTAssertEqual(AppGroup.settingsSuffix(environment: ["XCTestConfigurationFilePath": "/x"]), AppGroup.testsSuffix)
         XCTAssertEqual(AppGroup.settingsSuffix(environment: ["XCTestConfigurationFilePath": "/x", "HITLIST_STORE_SUFFIX": "s52"]),
                        "s52", "a suffix its launcher named wins")
-        XCTAssertEqual(AppGroup.settingsSuffix(environment: ["HITLIST_STORE_SUFFIX": ""]), nil)
+        XCTAssertEqual(AppGroup.settingsSuffix(environment: ["HITLIST_STORE_SUFFIX": ""], build: testFlight), nil)
         // And this very process: whatever these tests write through `AppGroup.defaults` lands in their own suite.
         XCTAssertNotNil(ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"])
         let key = "appGroupTests.probe.\(UUID().uuidString)"
@@ -136,5 +137,85 @@ final class AppGroupTests: XCTestCase {
         defer { AppGroup.defaults.removeObject(forKey: key) }
         XCTAssertNil(UserDefaults(suiteName: AppGroup.id)?.object(forKey: key), "nothing reached the real app's suite")
         XCTAssertNotEqual(AppGroup.suiteName(suffix: "s52"), AppGroup.suiteName(suffix: nil))
+    }
+
+    // MARK: The suite follows the store (round 37, brief 177)
+
+    private func build(_ cloudKit: SyncEnvironment.CloudKit, _ channel: SyncEnvironment.Channel) -> SyncEnvironment {
+        SyncEnvironment(cloudKit: cloudKit, push: nil, channel: channel, build: "34")
+    }
+
+    /// A Development build launched with no suffix (a plain Run from Xcode) opens HITList-Development.store, and its
+    /// settings were the real app's: the suite is named once, the first time anything asks for it, and
+    /// `SyncRecovery.waitForPreviousInstance()`'s default argument asked one line before
+    /// `SyncStoreGuard.isolateDevelopmentStore()` set the suffix. Round 36's inbox then wrote "not connected" into the
+    /// real app's suite three seconds into such a launch, and George's ring stopped reaching his real app without a
+    /// word. The suite takes the store's suffix from the build itself now, whoever asks first.
+    func testADevelopmentBuildsSettingsAreItsOwnWhoeverAsksFirst() {
+        for development in [build(.development, .debug), build(.development, .xcode)] {
+            // Asked before the guard has set anything: already the store's.
+            XCTAssertEqual(AppGroup.settingsSuffix(environment: [:], build: development), SyncStoreGuard.developmentSuffix,
+                           development.channel.rawValue)
+            XCTAssertEqual(AppGroup.settingsSuffix(environment: ["HITLIST_STORE_SUFFIX": ""], build: development),
+                           SyncStoreGuard.developmentSuffix, "an empty suffix is no suffix")
+            // Asked after it: the same.
+            XCTAssertEqual(AppGroup.settingsSuffix(environment: ["HITLIST_STORE_SUFFIX": "Development"], build: development),
+                           SyncStoreGuard.developmentSuffix)
+            // A side store its launcher named keeps its own suite, and the tests keep theirs.
+            XCTAssertEqual(AppGroup.settingsSuffix(environment: ["HITLIST_STORE_SUFFIX": "r37"], build: development), "r37")
+            XCTAssertEqual(AppGroup.settingsSuffix(environment: ["XCTestConfigurationFilePath": "/x"], build: development),
+                           AppGroup.testsSuffix)
+            XCTAssertEqual(AppGroup.suiteName(suffix: AppGroup.settingsSuffix(environment: [:], build: development)),
+                           AppGroup.id + ".Development")
+        }
+    }
+
+    /// A build a friend has keeps the app group's own suite, to the letter: it holds which sync the store is on.
+    /// Every channel the store guard leaves on the real store, and its second lock (a TestFlight or App Store build
+    /// that something called Development).
+    func testADistributionBuildsSettingsNeverMove() {
+        let builds = [build(.production, .testFlight), build(.production, .appStore),
+                      build(.development, .testFlight), build(.development, .appStore),
+                      build(.unknown, .testFlight), build(.unknown, .appStore), build(.unknown, .unknown),
+                      build(.unknown, .debug), build(.unknown, .xcode),
+                      build(.production, .debug), build(.production, .xcode), build(.production, .unknown)]
+        for build in builds {
+            let name = "\(build.cloudKit.rawValue) \(build.channel.rawValue)"
+            XCTAssertNil(AppGroup.settingsSuffix(environment: [:], build: build), name)
+            XCTAssertNil(AppGroup.settingsSuffix(environment: ["HITLIST_STORE_SUFFIX": ""], build: build), name)
+            XCTAssertEqual(AppGroup.suiteName(suffix: AppGroup.settingsSuffix(environment: [:], build: build)), AppGroup.id, name)
+            XCTAssertTrue(AppGroup.carriesOldSettings(suffix: AppGroup.settingsSuffix(environment: [:], build: build)), name)
+        }
+    }
+
+    /// One suffix for the store's file and the settings' suite, for every build and every launcher: what the store
+    /// guard leaves the factory with is what the suite is named for.
+    func testTheSuiteAndTheStoreTakeOneSuffix() {
+        let clouds: [SyncEnvironment.CloudKit] = [.production, .development, .unknown]
+        let channels: [SyncEnvironment.Channel] = [.debug, .xcode, .testFlight, .appStore, .unknown]
+        let launchers: [[String: String]] = [[:], ["HITLIST_STORE_SUFFIX": ""], ["HITLIST_STORE_SUFFIX": "Development"],
+                                             ["HITLIST_STORE_SUFFIX": "schema"], ["HITLIST_STORE_SUFFIX": "r37"]]
+        for cloudKit in clouds {
+            for channel in channels {
+                for launcher in launchers {
+                    let build = build(cloudKit, channel)
+                    // The store's: the launcher's suffix, else the one the guard sets before the factory reads it.
+                    let named = launcher["HITLIST_STORE_SUFFIX"].flatMap { $0.isEmpty ? nil : $0 }
+                    let store = named ?? SyncStoreGuard.isolationSuffix(environment: build, processEnvironment: launcher)
+                    XCTAssertEqual(AppGroup.settingsSuffix(environment: launcher, build: build), store,
+                                   "\(cloudKit.rawValue) \(channel.rawValue) \(launcher)")
+                    XCTAssertEqual(ModelContainerFactory.storeName(suffix: store) == ModelContainerFactory.mainStoreName,
+                                   AppGroup.suiteName(suffix: AppGroup.settingsSuffix(environment: launcher, build: build)) == AppGroup.id,
+                                   "the real store and the real suite go together: \(cloudKit.rawValue) \(channel.rawValue) \(launcher)")
+                }
+            }
+        }
+    }
+
+    /// This process's suite was named for the suffix it has now (the tests' own): the check `HITListApp.init` makes
+    /// of every Debug launch, once the store's suffix is settled.
+    func testTheSuiteInUseIsTheOneThisLaunchWouldName() {
+        XCTAssertTrue(AppGroup.suiteFollowsStore)
+        XCTAssertEqual(AppGroup.suiteSuffix, AppGroup.testsSuffix)
     }
 }

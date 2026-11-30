@@ -25,10 +25,14 @@ struct HITListApp: App {
             container = ModelContainerFactory.preview()
             return
         }
-        // Sync (brief 25): an instance relaunched to restart a stuck sync waits for the one it replaces,
-        // and a Development build keeps its own store, apart from the TestFlight build's Production one.
-        let waited = SyncRecovery.waitForPreviousInstance()
+        // Sync (brief 25): a Development build keeps its own store, apart from the TestFlight build's Production
+        // one, and an instance relaunched to restart a stuck sync waits for the one it replaces. The store's suffix
+        // is settled before anything else is asked (brief 177): the wait reads the settings suite, which is named
+        // for the store the first time anything touches it. `AppGroup.settingsSuffix` no longer leans on this order;
+        // the check stops a Debug build at once if something ever asks earlier and gets another store's settings.
         let isolated = SyncStoreGuard.isolateDevelopmentStore()
+        assert(AppGroup.suiteFollowsStore, "the settings suite was named before this launch's store was settled")
+        let waited = SyncRecovery.waitForPreviousInstance()
         CloudSyncMonitor.shared.start()
         CloudSyncMonitor.shared.recordLaunchGuards(waitedForPrevious: waited, isolatedStoreSuffix: isolated)
         container = ModelContainerFactory.make()

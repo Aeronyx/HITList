@@ -25,8 +25,10 @@ enum SyncStoreGuard {
         return developmentSuffix
     }
 
-    /// Called first in `HITListApp.init`, before anything reads the store name or opens the sync log.
-    /// Returns the suffix it set, if any.
+    /// Called in `HITListApp.init` before anything reads the store name, the settings or the sync log (after the
+    /// Debug-only baked side store, which names a store of its own). Returns the suffix it set, if any. Whatever
+    /// reads the variable afterwards sees it; the settings suite, which is named once, takes the same suffix from
+    /// `isolationSuffix` itself (`AppGroup.settingsSuffix`), so it is right even if it is asked for first.
     @discardableResult
     static func isolateDevelopmentStore(environment: SyncEnvironment = .current,
                                         processEnvironment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
