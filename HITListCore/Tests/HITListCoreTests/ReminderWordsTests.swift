@@ -682,6 +682,8 @@ final class ReminderWordsTests: XCTestCase {
         // Not phrases between them: as before.
         XCTAssertEqual(parser.parse("Remind me Sam wants to talk").title, "Remind me Sam wants to talk")
         XCTAssertEqual(parser.parse("Remind me tomorrow Sam wants to talk").title, "Remind me Sam wants to talk")
+        XCTAssertEqual(parser.parse("Remind me friday !1 hour before to call Sam").title, "Remind me !1 hour before to call Sam",
+                       "a reminder before a time there is none of: not a phrase, as 0.9.19")
         // Typed live: the "to" lights once its space is typed, and the line never goes dark on the way.
         let live = parser.parse("Remind me friday 5pm to ", mode: .live)
         XCTAssertEqual(live.tokens.filter { !$0.isSuperseded }.map(\.text), ["Remind me", "friday", "5pm", "to"],

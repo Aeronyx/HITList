@@ -629,7 +629,11 @@ public struct QuickAddParser: Sendable {
         if atStart, after < words.count, DateExpressionParser.normalize(words[after]) == "to" {
             return toIsTyped(after) ? nil : (date, n + 3, n)
         }
-        guard endsTheWords(words, at: after) || (after < words.count && [",", ":", ";"].contains(words[after])) else { return nil }
+        let breaks = after == words.count || ReminderPhrase.endsClause(words[after - 1])
+            || [",", ":", ";", "-", "–", "—"].contains(words[after])
+        // Opening the words, the day ends them or its clause ("Remind me tomorrow - call Sam"); a phrase after it is
+        // for `remindMeThenTo`, or the sentence's ("Remind me friday !1 hour before to call Sam", as 0.9.19).
+        guard breaks || (!atStart && endsTheWords(words, at: after)) else { return nil }
         return (date, n + 2, n)
     }
 
