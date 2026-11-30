@@ -170,8 +170,11 @@ public struct QuickAddParser: Sendable {
         var winner: [Slot: Int] = [:]
         /// The task's own reminder moment, the latest typed: that long from now, or a clock time (brief 175).
         var ownReminder: OwnReminder? = nil
-        /// That clock time said with "remind me" (not a "!" code): its token, by index in `result.tokens`.
+        /// That clock time said with "remind me", or with the "!at" code (brief 180): its token, by index in
+        /// `result.tokens`.
         var spokenClock: Int? = nil
+        /// That clock time came with "!at" ("Call mom !at 5pm"), not with "remind me": a day typed beside it is its day.
+        var clockIsAtCode = false
         /// "Remind me to …" opens the text (brief 175): with a time and no other reminder, it reminds at the time.
         var remindMeTo = false
         /// Where a reminder said in words opens the text ("Remind me to call mom", "Remind me in 30 minutes to call
@@ -271,7 +274,9 @@ public struct QuickAddParser: Sendable {
                 case .at(let clock):
                     ownReminder = .clock(clock, open: reading.openHour)
                     win(i + kept, n - kept, .reminder, slot: .reminderFromNow)
-                    spokenClock = spoken ? result.tokens.count - 1 : nil
+                    // "!at 5pm" is "remind me at 5pm" typed as a code (brief 180): 0.9.17 read it as the due time.
+                    clockIsAtCode = !spoken && DateExpressionParser.normalize(w) == "!at"
+                    spokenClock = spoken || clockIsAtCode ? result.tokens.count - 1 : nil
                 case .beforeDue(let minutes):
                     result.reminderOffsetMinutes = minutes; win(i + kept, n - kept, .reminder, slot: .reminderBeforeDue)
                 }
@@ -316,9 +321,12 @@ public struct QuickAddParser: Sendable {
         // "Remind me at 5pm to call mom", "Call mom, remind me tomorrow at 9": a clock time said with "remind me", and no
         // day or time of the task's own (typed, or the editor's task's), is when the task is due, reminded at the time
         // (the review of brief 175: it made an undated task). Its words are a time token, or a date token with their
-        // day. A repeat typed beside it gives the day. "!4pm" stays a reminder moment of its own.
-        if case .clock(let clock, let open)? = ownReminder, let index = spokenClock, date == nil, time == nil, moment == nil,
-           !dueDayIsSet {
+        // day. A repeat typed beside it gives the day. "!4pm" stays a reminder moment of its own. "!at 5pm" reads the
+        // same where the text gives the task no other time, a day typed beside it its day ("Pay rent !at 9am tomorrow";
+        // brief 180, the supervisor's ruling on the review of round 36): beside a time of the task's own it is the
+        // reminder's moment.
+        if case .clock(let clock, let open)? = ownReminder, let index = spokenClock, date == nil || clockIsAtCode, time == nil,
+           moment == nil, !dueDayIsSet, !dueTimeIsSet {
             time = (clock.hour, clock.minute)
             timeIsOpen = open
             if let day = clock.day { date = dateParser.day(day); dateIsTonight = false }
