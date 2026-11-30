@@ -589,9 +589,14 @@ export class StreamInbox extends DurableObject {
          VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
         key, sighting.source, hash, now, said, now, match.id);
     }
+    // A row that was only ever seen (no words, never claimed: 0.9.19's copy of a webhook capture by the poll, among
+    // others) is marked as its own key as it is filled, so rule 3, which skips keys, never takes it for a capture that
+    // route brought (round 3: the webhook's next "Task, feed the cat" a minute on was a duplicate of it). It is still
+    // found by its key, resolves to itself, and is swept at 30 days like any other.
     if (hash && match.found.length) {
       this.sql.exec(
-        `UPDATE captures SET text_hash = COALESCE(text_hash, ?), captured_at = COALESCE(captured_at, ?)
+        `UPDATE captures SET text_hash = COALESCE(text_hash, ?), captured_at = COALESCE(captured_at, ?),
+           alias_of = CASE WHEN text IS NULL AND claimed_at IS NULL THEN COALESCE(alias_of, id) ELSE alias_of END
          WHERE id IN (${match.found.map(() => "?").join(", ")}) AND (text_hash IS NULL OR captured_at IS NULL)`,
         hash, said, ...match.found);
     }
@@ -1413,7 +1418,8 @@ export class StreamInbox extends DurableObject {
     // A new reader (a redeploy that reads Stream differently) and a listing read differently both start from the last
     // poll that read well, READ_LINE_EARLY_MS short of it (`readLine`; brief 178, item 5: a new reader started from
     // now, losing what was said in the minute before the deploy that only the poll would bring).
-    const since = newReader || changed ? readLine(conn, now) : conn.since;
+    const line = newReader || changed ? readLine(conn, now) : null;
+    const since = line ? line.at : conn.since;
     const kept = [];
     let before = 0;
     for (const { item, sighting } of unknown) {
@@ -1427,8 +1433,8 @@ export class StreamInbox extends DurableObject {
       }
       if (this.admit(sighting, item.text, item.fields) === "accepted") kept.push(item.id);
     }
-    const notice = newReader && before ? `The relay's reader changed (${READER}): only what Stream listed said after ${iso(since)}, its last poll that read well, was taken (${kept.length}); ${before === 1 ? "the one it didn't know from before is" : `the ${before} it didn't know from before are`} kept as seen, never as tasks.`
-      : changed && before ? `Stream's listing changed: ${unknown.length} of ${read.listed} interactions weren't known by their ids or by their words and times, so only what was said after ${iso(since)} was taken (${kept.length}); ${before === 1 ? "the one said before it is" : `the ${before} said before it are`} kept as seen, never as tasks.` : null;
+    const notice = newReader && before ? `The relay's reader changed (${READER}): only what Stream listed said after ${iso(since)} (${line && line.why}) was taken (${kept.length}); ${before === 1 ? "the one it didn't know from before is" : `the ${before} it didn't know from before are`} kept as seen, never as tasks.`
+      : changed && before ? `Stream's listing changed: ${unknown.length} of ${read.listed} interactions weren't known by their ids or by their words and times, so only what was said after ${iso(since)} (${line && line.why}) was taken (${kept.length}); ${before === 1 ? "the one said before it is" : `the ${before} said before it are`} kept as seen, never as tasks.` : null;
     return {
       ...counts, baselineDone: true, since: changed ? conn.since : since, lastReadAt: now, lastError: changed ? notice : null, kept,
       answerShape: null, notice: notice || conn.notice || null, noticeAt: notice ? now : conn.noticeAt || null,
@@ -1608,12 +1614,15 @@ function streamIDOf(row) {
 /// reader has polled since this one last read), from that relay's last poll Stream answered, and never more than
 /// OLDER_RELAY_FORGOT_MS back (round 2, finding 2: with Stream's MCP down two hours at the redeploy, 0.9.19 had forgotten
 /// the words of the webhook's first captures of the outage, and they were handed over again).
+/// The answer is `{at, why}`: the line, and what it is, in words, for status (`notice`).
 function readLine(conn, now) {
   const lastRead = Number.isFinite(conn.lastReadAt) ? conn.lastReadAt : null;
   const lastPoll = Number.isFinite(conn.lastPollAt) ? conn.lastPollAt : null;
   const olderRelay = lastRead === null || (conn.reader !== READER && lastPoll !== null && lastPoll > lastRead);
   const line = Math.min(olderRelay ? lastPoll ?? now : lastRead, now) - READ_LINE_EARLY_MS;
-  return olderRelay ? Math.max(line, now - OLDER_RELAY_FORGOT_MS) : line;
+  if (!olderRelay) return { at: line, why: "ten minutes before its last poll that read well" };
+  if (line >= now - OLDER_RELAY_FORGOT_MS) return { at: line, why: "ten minutes before the older relay's last poll" };
+  return { at: now - OLDER_RELAY_FORGOT_MS, why: "an hour before now, as far back as the older relay remembered a capture's words" };
 }
 
 function first(object, keys, accept) {
