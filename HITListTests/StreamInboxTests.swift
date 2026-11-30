@@ -1045,7 +1045,11 @@ final class StreamInboxTests: XCTestCase {
                 due.forEach { $0.wake.resume() }
                 if looks {
                     let end = Date().addingTimeInterval(5)
-                    while inbox.lastCheckedAt != next || inbox.isChecking, Date() < end {
+                    // The check has ended, and the look it armed (if any) is asleep on this clock: its task starts a
+                    // moment after the check arms it, and a pass that looked before then would miss it.
+                    while inbox.lastCheckedAt != next || inbox.isChecking
+                            || inbox.nextLookAt.map({ due in !sleepers.contains { $0.until == due } }) == true,
+                          Date() < end {
                         try? await Task.sleep(for: .milliseconds(10))
                     }
                 }
