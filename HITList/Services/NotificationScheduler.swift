@@ -380,6 +380,8 @@ enum NotificationScheduler {
         }
         for request in plan.requests where !failed.contains(request.identifier) {
             if let key = request.ledgerKey { ledger.insert(key) }
+            // The moments it stands in for are gone with it (round 37, brief 181).
+            ledger.formUnion(request.standsFor)
         }
         AppGroup.defaults.set(NotificationPlan.prunedLedger(ledger, now: now).sorted(), forKey: ledgerKey)
 

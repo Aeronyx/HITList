@@ -78,6 +78,9 @@ struct NotificationPlan: Equatable {
         var reminderDate: Date? = nil
         /// A capture's late reminder (`Arrival`) is remembered under its arrival, not its moment.
         var ledgerOverride: String? = nil
+        /// The ledger keys of the task's own reminder moments this due-time request stands in for (one banner for one
+        /// moment), recorded with its own (round 37, brief 181). Not in the fingerprint.
+        var standsFor: [String] = []
 
         /// Remembers that this task's reminder for this moment was scheduled, so it is never repeated.
         /// Without an offset that is the due time, as in build 1.
@@ -148,21 +151,31 @@ struct NotificationPlan: Equatable {
                   now.timeIntervalSince(arrival.arrivedAt) < lateGrace else { return nil }
             return arrival
         }
-        func onArrival(_ item: Item, moment: Date, due: Date?, remindAt: Date, kind: Request.Kind, normalKeys: [String]) -> Candidate? {
+        /// `announced`: this moment already went out the ordinary way.
+        func onArrival(_ item: Item, moment: Date, due: Date?, remindAt: Date, kind: Request.Kind, announced: Bool) -> Candidate? {
             guard let arrival = arrival(of: item), arrival.saidAt < moment else { return nil }
             let key = arrivalLedgerKey(taskID: item.id, moment: moment, arrivedAt: arrival.arrivedAt)
-            guard !alreadyScheduled.contains(key), !normalKeys.contains(where: alreadyScheduled.contains) else { return nil }
+            guard !alreadyScheduled.contains(key), !announced else { return nil }
             return Candidate(item: item, due: due, remindAt: remindAt, kind: kind, fireDate: now, isLate: kind == .reminder,
                              ledgerOverride: key)
+        }
+        // The due-time moments this device scheduled (`<id>@<seconds>`), by task, to know a moment one of them stood in for.
+        var dueKeyMoments: [String: [Int]] = [:]
+        for key in alreadyScheduled {
+            let parts = key.split(separator: "@")
+            guard parts.count == 2, UUID(uuidString: String(parts[0])) != nil, let at = Int(parts[1]) else { continue }
+            dueKeyMoments[String(parts[0]), default: []].append(at)
         }
         let reminders = tasks.compactMap { item -> Candidate? in
             guard !item.isCompleted, let at = item.reminderDate, at < horizon else { return nil }
             if at > now { return Candidate(item: item, due: item.dueDate, remindAt: at, kind: .reminder, fireDate: at) }
-            // A due-time request that went out for this very moment stood in for it (round 37, brief 181): it is known to
-            // have gone out, whatever the task's time is now.
-            let keys = [reminderLedgerKey(taskID: item.id, at: at), ledgerKey(taskID: item.id, dueDate: at)]
-            guard at >= earliest, item.updatedAt < at, !keys.contains(where: alreadyScheduled.contains) else {
-                return onArrival(item, moment: at, due: item.dueDate, remindAt: at, kind: .reminder, normalKeys: keys)
+            // Gone out already: its own request, or a due-time request at the same moment (`isSameMoment`) that stood in for
+            // it, whatever the task's time or Settings' default is now (round 37, brief 181). A moment the due request
+            // stands in for records its own key besides (`Request.standsFor`); this reads a 0.9.19 ledger too.
+            let announced = alreadyScheduled.contains(reminderLedgerKey(taskID: item.id, at: at))
+                || (dueKeyMoments[item.id.uuidString] ?? []).contains { isSameMoment(Date(timeIntervalSince1970: TimeInterval($0)), at) }
+            guard at >= earliest, item.updatedAt < at, !announced else {
+                return onArrival(item, moment: at, due: item.dueDate, remindAt: at, kind: .reminder, announced: announced)
             }
             return Candidate(item: item, due: item.dueDate, remindAt: at, kind: .reminder, fireDate: now, isLate: true)
         }
@@ -187,20 +200,31 @@ struct NotificationPlan: Equatable {
                     // A capture said before it was due, arriving after: as a task typed when it was said would have
                     // reminded by now (at the due time, or inside the offset), it goes off on arrival.
                     return onArrival(item, moment: due, due: due, remindAt: remindAt, kind: .overdue,
-                                     normalKeys: [key, ledgerKey(taskID: item.id, dueDate: due)])
+                                     announced: alreadyScheduled.contains(key)
+                                        || alreadyScheduled.contains(ledgerKey(taskID: item.id, dueDate: due)))
                 }
                 return Candidate(item: item, due: due, remindAt: remindAt, kind: .overdue, fireDate: now)
             }
-        // A reminder moment that is the due-time reminder's own moment, to the minute ("Call mom 5pm !5pm", "Standup every
-        // weekday at 9am !9am", Later on the hour, "!60mb" beside a moment at its minute) goes out as that one request: one
-        // banner (the second review of brief 175). Asked of the task, not of this pass's due candidates (round 37, brief
-        // 181): once the due request is spent and gone, the moment is still its, so a later pass never rings it again.
-        func dueMinute(of item: Item) -> Int? {
+        // A reminder moment that is the due-time reminder's own moment (`isSameMoment`: "Call mom 5pm !5pm", "Standup every
+        // weekday at 9am !9am", Later on the hour, "!60mb" beside a moment at its minute, a snooze's seconds) goes out as
+        // that one request: one banner (the second review of brief 175). Asked of the task, not of this pass's due
+        // candidates (round 37, brief 181): once the due request is spent and gone, the moment is still its, so a later
+        // pass never rings it again. The due request records the moment's own key too, so a later change of Settings'
+        // default, which moves the due-time moment away, does not make it a late moment of its own.
+        func dueMoment(of item: Item) -> Date? {
             let item = item.withDefaultOffset(defaultOffsetMinutes)
             guard !item.isCompleted, item.hasDueTime, let due = item.dueDate, due < horizon else { return nil }
-            return minute(of: due.addingTimeInterval(-item.offset))
+            return due.addingTimeInterval(-item.offset)
         }
-        let ownMoments = reminders.filter { dueMinute(of: $0.item) != minute(of: $0.remindAt) }
+        var ownMoments: [Candidate] = []
+        var standsFor: [UUID: [String]] = [:]
+        for c in reminders {
+            if let moment = dueMoment(of: c.item), isSameMoment(moment, c.remindAt) {
+                standsFor[c.item.id, default: []].append(c.ledgerOverride ?? reminderLedgerKey(taskID: c.item.id, at: c.remindAt))
+            } else {
+                ownMoments.append(c)
+            }
+        }
         let candidates = (dueCandidates + ownMoments)
             .sorted { a, b in
                 if a.fireDate != b.fireDate { return a.fireDate < b.fireDate }
@@ -226,7 +250,8 @@ struct NotificationPlan: Equatable {
             if c.remindAt != due { parts.append(String(Int(c.remindAt.timeIntervalSince1970))) }
             return Request(identifier: c.item.id.uuidString, kind: c.kind, taskID: c.item.id,
                            title: title, body: body, triggerDate: c.fireDate, dueDate: due,
-                           fingerprint: fingerprint(parts), reminderDate: c.remindAt, ledgerOverride: c.ledgerOverride)
+                           fingerprint: fingerprint(parts), reminderDate: c.remindAt, ledgerOverride: c.ledgerOverride,
+                           standsFor: standsFor[c.item.id] ?? [])
         }
         if let first = dropped.first?.fireDate {
             let sameDay = dropped.filter { calendar.isDate($0.fireDate, inSameDayAs: first) }.count
@@ -289,8 +314,9 @@ struct NotificationPlan: Equatable {
         "\(taskID.uuidString)\(reminderSuffix)@\(Int(date.timeIntervalSince1970))"
     }
 
-    /// The minute a moment falls in, as a banner shows it.
-    static func minute(of date: Date) -> Int { Int((date.timeIntervalSince1970 / 60).rounded(.down)) }
+    /// Two moments a banner shows as one: under a minute apart, either way (the supervisor's ruling, round 37). A clock
+    /// reminder a whole minute before ("!4:59pm" on a 5:00 PM task) is a moment of its own.
+    static func isSameMoment(_ a: Date, _ b: Date) -> Bool { abs(a.timeIntervalSince(b)) < 60 }
 
     /// Keeps only keys that can still matter: those due within `lateGrace` of `now` or later.
     static func prunedLedger(_ ledger: Set<String>, now: Date) -> Set<String> {
