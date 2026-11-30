@@ -4,8 +4,9 @@ For the Claude Code session that runs HITList rounds in this folder: reads Georg
 briefs, starts Opus 5.5 sessions in worktrees, merges and tests their branches, checks the result in the
 iPhone simulator, writes the release notes and hands George the release command. Fable 5.1 did this for
 rounds 1–8 (2026-10-26 to 2026-11-04), an Opus 5.5 session for rounds 9–12 and 15, Fable for 13–14; from round 16
-(2026-11-10) a Fable 5.2 chat does it. Read this file first, then `dev/briefs/COMMON.md` (the facts every delegated
-session reads), then the newest round, `dev/briefs/ROUND-29.md` (and `ROUND-28.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
+(2026-11-10) a Fable 5.2 chat does it (round 36, 2026-11-23, was an Opus 5.5 session while George's Fable week was
+spent). Read this file first, then `dev/briefs/COMMON.md` (the facts every delegated session reads), then the newest
+round's record, `dev/briefs/ROUND-37.md` (and `ROUND-36.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
 The memory folder under `~/.claude/projects/<the repo path, each / as ->/memory/` is loaded into every
 session in this folder and holds the same rules in shorter form; keep both in step when something changes.
 
@@ -730,8 +731,11 @@ files" is obeyed; one that does not produces merge conflicts.
 
 ## 5. Brief ownership map (where things live)
 
-- Quick add: `HITListCore/.../QuickAddParser.swift` (+ `+Disabled.swift`), `DateExpression.swift`,
-  `RecurrenceRule.swift`; `HITList/Views/Popouts/QuickAddPopout.swift` (card), `QuickAddDraft.swift`
+- Quick add: `HITListCore/.../QuickAddParser.swift` (+ `+Disabled.swift`, `+Reminders.swift` = reminders said in
+  words and the hour rule's cues), `DateExpression.swift`, `RecurrenceRule.swift`, `ReminderSuggestions.swift` (the
+  rows of the "!" list, how typing narrows them, which word the caret is in), `SpokenTask.swift` (a dictated line
+  from Siri or the ring: "Task, …"); `HITList/Views/Popouts/ReminderList.swift` (the list itself),
+  `HITList/Views/Popouts/QuickAddPopout.swift` (card), `QuickAddDraft.swift`
   (draft + sticky store), `QuickAddContext.swift`, `TokenHighlightField.swift` (highlights and tap targets),
   `QuickAddEntry.swift` (the "+" buttons), `PopoutHost.swift` (iPhone card placement, Discard bubble,
   toasts, sheets), `PopoutController.swift`.
@@ -748,7 +752,17 @@ files" is obeyed; one that does not produces merge conflicts.
   `SwitchboardRules.swift` (boards; `move`, `land`, `takeOffClock`, `update`), `SwitchDraft.swift` and
   `SwitchboardDraft.swift` (the cards as values), core `FlipboardSwitch` and `SwitchboardSchedule` (the board's
   clock, and `resets`: which switches keep it). `dev/briefs/ROUND-30.md` says how a board's reset became a default.
-- HITList's own sync engine (rounds 28 to 30, switched off; its own container since round 30; design
+- The Stream ring (round 36; hardened in round 37): `relay/stream-inbox/` is George's own relay on Cloudflare
+  (`worker.js` = one Worker with one SQLite Durable Object: Stream's signed webhook, the poll of Stream's MCP, claims
+  and acks, wake-up pushes; `setup.sh` = his to run, it deploys; `test.sh` and `test/` = everything proved on this
+  Mac against a pretend Stream and a pretend Apple; `README.md`). In the app: `HITList/Services/Inbox/`
+  (`StreamInbox` = claims, reads each capture as quick add does as of when it was said, saves, acks;
+  `StreamInboxClient`; `StreamInboxStore` = its settings and the key in the Keychain, named for the store),
+  `Views/Settings/StreamRingSettingsSection.swift` (listed only where in use: `StreamRingListing`), core
+  `InboxProtocol.swift` and `InboxLink.swift`, the push token and the wake-up's route in `SyncAppDelegate`, and
+  `NotificationPlan.Arrival` (a late capture's reminder).
+- HITList's own sync engine (rounds 28 to 35; live for George's own devices in iCloud's Production side since
+  0.9.16, on any other device only once the app has moved it; its own container since round 30; design
   `dev/SYNC-ENGINE.md`, what the review of round 29 changed and why in `dev/briefs/ROUND-29.md`): core
   `HITListCore/Sources/HITListCore/Sync/` (the contract: `SyncRecord`, `SyncSchema`, `SyncTransport`, `SyncStorage`,
   `SyncMemory`; `RecordMerge` = how one record is settled; `SyncCore*.swift` = the brain; `SyncStatus`, `SyncHost`;
