@@ -1352,7 +1352,10 @@ export class StreamInbox extends DurableObject {
     const firstPoll = !conn.baselineDone || newReader;
     const lastRead = lastReadOf(conn);
     const changed = !firstPoll && unknown.length >= CHANGED_AT_LEAST && unknown.length * 2 > read.listed;
-    const since = newReader ? now : changed ? lastRead ?? now : conn.since;
+    // A new reader (a redeploy that reads Stream differently) and a listing read differently both start from the last
+    // poll that read well (brief 178, item 5: a new reader started from now, losing what was said in the minute before
+    // the deploy that only the poll would bring).
+    const since = newReader || changed ? lastRead ?? now : conn.since;
     const kept = [];
     let before = 0;
     for (const { item, sighting } of unknown) {
@@ -1366,9 +1369,10 @@ export class StreamInbox extends DurableObject {
       }
       if (this.admit(sighting, item.text, item.fields) === "accepted") kept.push(item.id);
     }
-    const notice = changed && before ? `Stream's listing changed: ${unknown.length} of ${read.listed} interactions weren't known by their ids or by their words and times, so only what was said after ${iso(since)} was taken (${kept.length}); ${before === 1 ? "the one said before it is" : `the ${before} said before it are`} kept as seen, never as tasks.` : null;
+    const notice = newReader && before ? `The relay's reader changed (${READER}): only what Stream listed said after ${iso(since)}, its last poll that read well, was taken (${kept.length}); ${before === 1 ? "the one it didn't know from before is" : `the ${before} it didn't know from before are`} kept as seen, never as tasks.`
+      : changed && before ? `Stream's listing changed: ${unknown.length} of ${read.listed} interactions weren't known by their ids or by their words and times, so only what was said after ${iso(since)} was taken (${kept.length}); ${before === 1 ? "the one said before it is" : `the ${before} said before it are`} kept as seen, never as tasks.` : null;
     return {
-      ...counts, baselineDone: true, since: changed ? conn.since : since, lastReadAt: now, lastError: notice, kept,
+      ...counts, baselineDone: true, since: changed ? conn.since : since, lastReadAt: now, lastError: changed ? notice : null, kept,
       answerShape: null, notice: notice || conn.notice || null, noticeAt: notice ? now : conn.noticeAt || null,
       interactionFields: items.length ? items[0].fields : read.listFields.length ? read.listFields : conn.interactionFields || null,
     };

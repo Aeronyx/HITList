@@ -415,6 +415,8 @@ poll
 status
 check "nothing said before the last poll that read well is taken" "$BODY" '.pending' "$((waiting + 1))"
 check "how many Stream listed" "$BODY" '.stream.lastListed' '3'
+check "status says what the new reader kept as seen, and it isn't trouble" "$BODY" \
+  '.stream | [(.notice | test("reader changed") and test("the 2 it didn.t know")), .lastError]' '[true,null]'
 claim mac-test
 check "brief 178, 5: what was said after it is taken, once" "$BODY" '[.items[] | select(.id | startswith("o-")) | .id]' '["o-0"]'
 ack_claimed
