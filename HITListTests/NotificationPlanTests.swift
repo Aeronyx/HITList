@@ -510,6 +510,20 @@ final class NotificationPlanTests: XCTestCase {
         }
     }
 
+    /// The same moment is decided from the task, not from this pass's due requests (the second breaking review): a device
+    /// that first plans "Call mom" (due 08:00:00, at the time, a moment at 08:00:40) at 09:00:20, with an empty ledger,
+    /// finds the due time past the grace and the moment just inside it. The moment was the due request's, which this device
+    /// never had to send: nothing. The same when the task was edited between the due time and the moment.
+    func testAMomentIsTheDueRequestsEvenWhenThisPassHasNoDueRequest() {
+        for updated in [at(7, 0), at(8, 0, 20)] {
+            let call = NotificationPlan.Item(id: UUID(), title: "Call mom", projectName: nil, priority: .p4, dueDate: at(8, 0),
+                                             hasDueTime: true, isCompleted: false, updatedAt: updated,
+                                             reminderOffsetMinutes: 0, reminderDate: at(8, 0, 40))
+            XCTAssertTrue(NotificationPlan.make(tasks: [call], now: at(9, 0, 20), calendar: calendar).requests.isEmpty,
+                          "updated \(updated): no late moment of its own")
+        }
+    }
+
     /// Held by no test before (the review): a moment and the due request standing for it take one place under the limit;
     /// an untimed task's moment at its day's start, and a moment whose task is due beyond the horizon, are their own.
     func testTheRuleThatJudgesAMomentKeepsTheLimitAndItsGuards() {
