@@ -37,8 +37,8 @@ final class StreamInbox {
     enum Reason: String {
         case launch = "launch"
         case cameForward = "the app came forward"
-        /// One look a minute while wake-ups aren't known to work.
-        case everyMinute = "the minute's check"
+        /// The armed look: a minute on while wake-ups aren't known to work, and after a check that got no answer.
+        case everyMinute = "the next look"
         case woken = "a wake in the background"
         case backgroundRefresh = "the background refresh"
         case checkNow = "Check now"
@@ -90,8 +90,10 @@ final class StreamInbox {
     /// The minute's look, while wake-ups aren't known to work.
     static let interval: TimeInterval = 60
     nonisolated static let launchDelay: Duration = .seconds(3)
-    /// An automatic check this soon after another began is left out.
+    /// An automatic check this soon after one that got the relay's answer is left out.
     static let automaticGap: TimeInterval = 20
+    /// The looks after checks that got no answer, one after another; the last repeats while it keeps failing.
+    static let unansweredSpacing: [TimeInterval] = [60, 5 * 60, 15 * 60]
     static let statusEvery: TimeInterval = 30 * 60
 
     // What Settings shows.
@@ -134,7 +136,6 @@ final class StreamInbox {
     /// The inbox key, read from the Keychain once.
     @ObservationIgnored private var key: String?
     @ObservationIgnored private var running: Task<CheckResult, Never>?
-    @ObservationIgnored private var lastStartedAt: Date?
     @ObservationIgnored private var statusAskedAt: Date?
     /// The one sleep to the next minute's look, while wake-ups aren't known to work; nil otherwise.
     @ObservationIgnored private var look: Task<Void, Never>?
@@ -149,6 +150,10 @@ final class StreamInbox {
     /// The push token the system gave this process (review finding 4): one in the settings that isn't this is from
     /// before, perhaps another device's.
     @ObservationIgnored private var heardToken: String?
+    /// Checks in a row that got no answer from the relay (`StreamInboxProblem.isNoAnswer`): something may be pending.
+    @ObservationIgnored private var unanswered = 0
+    /// When a check last got the relay's answer: the automatic checks' gap counts from it (review finding 2).
+    @ObservationIgnored private var lastAnsweredAt: Date?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var launchTask: Task<Void, Never>?
     @ObservationIgnored private var loggedProblem: StreamInboxProblem?
@@ -301,6 +306,7 @@ final class StreamInbox {
     func networkChanged(online now: Bool) {
         let cameBack = CloudSyncMonitor.networkCameBack(was: online, is: now)
         online = now
+        if now == false { armLook() }
         if cameBack { checkSoon(.networkBack) }
     }
 
@@ -313,19 +319,27 @@ final class StreamInbox {
         if let now { networkChanged(online: now) }
     }
 
-    /// Arms the minute's look, or nothing: one sleep to a known deadline, armed again by each check that ends, and only
-    /// while connected and the relay hasn't said this device's wake-ups work (round 37, brief 179). Each call replaces
-    /// what was armed, so the look is always a minute after the last check, never two at once.
+    /// How long until the next look, or nil for none: while connected and the network isn't known to be gone, a minute
+    /// while wake-ups aren't known to work, and after a check that got no answer a minute, five, then every fifteen
+    /// (back to none, or the minute, at the first answer).
+    private var lookAfter: TimeInterval? {
+        guard isConnected, online != false else { return nil }
+        if unanswered > 0 { return Self.unansweredSpacing[min(unanswered, Self.unansweredSpacing.count) - 1] }
+        return wakeState?.wakeUpsWork == true ? nil : Self.interval
+    }
+
+    /// Arms the next look, or nothing: one sleep to a known deadline, armed again by each check that ends (round 37,
+    /// brief 179). Each call replaces what was armed, so a look is always timed from the last check, never two at once.
     private func armLook() {
         look?.cancel()
         look = nil
         nextLookAt = nil
         lookArming += 1
-        guard let sleep, isConnected, wakeState?.wakeUpsWork != true else { return }
+        guard let sleep, let after = lookAfter else { return }
         let arming = lookArming
-        nextLookAt = clock().addingTimeInterval(Self.interval)
+        nextLookAt = clock().addingTimeInterval(after)
         look = Task { [weak self] in
-            await sleep(.seconds(Self.interval))
+            await sleep(.seconds(after))
             guard !Task.isCancelled, let self, arming == self.lookArming else { return }
             self.look = nil
             self.nextLookAt = nil
@@ -516,6 +530,7 @@ final class StreamInbox {
         relayStatus = nil
         wakeState = nil
         problem = nil
+        unanswered = 0
         armLook()
     }
 
@@ -537,10 +552,9 @@ final class StreamInbox {
         case .notConnected: return .didNotRun
         case .keyUnavailable: return finish(CheckResult(problem: .keyUnavailable), reason: reason)
         }
-        if reason.isAutomatic, let last = lastStartedAt, clock().timeIntervalSince(last) < Self.automaticGap {
+        if reason.isAutomatic, let last = lastAnsweredAt, clock().timeIntervalSince(last) < Self.automaticGap {
             return .didNotRun
         }
-        lastStartedAt = clock()
         let task = Task { () -> CheckResult in
             let result = await self.perform(link: link, reason: reason)
             // Cleared as the check ends, before anything waiting on it goes on: a wake-up or a test capture waiting for
@@ -715,6 +729,14 @@ final class StreamInbox {
         settings.lastCheckedAt = now
         addedToday = settings.addedToday(now: now)
         problem = result.problem
+        // The relay's answer, or none (review finding 2): a check that got none leaves something pending, and opens no
+        // gap for the next.
+        if result.problem?.isNoAnswer == true {
+            unanswered += 1
+        } else if result.problem?.askedNothing != true {
+            unanswered = 0
+            lastAnsweredAt = now
+        }
         armLook()
         let named = result.problem.map { String(describing: $0) } ?? "none"
         Self.osLog.notice("inbox check (\(reason.rawValue, privacy: .public)): added \(result.added), skipped \(result.skipped), not saved \(result.failed), problem \(named, privacy: .public)")

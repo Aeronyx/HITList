@@ -1260,4 +1260,91 @@ final class StreamInboxTests: XCTestCase {
         let next = try XCTUnwrap(relay.requests.last { $0.path == InboxAPI.Endpoint.claim.rawValue })
         XCTAssertEqual((next.json["push"] as? [String: String])?["token"], mine, "a token this process heard is kept")
     }
+
+    /// Wake-ups that work, set up on a timed inbox: a push key, this device's token, a push Apple took.
+    private func working(_ time: ManualTime) async throws -> StreamInbox {
+        relay.pushConfigured = true
+        let inbox = try await timed(time)
+        StreamInbox.pushTokenArrived(Data(repeating: 0xAB, count: 32), defaults: defaults)
+        relay.setWake(device: try XCTUnwrap(inbox.deviceID), okAt: time.now.addingTimeInterval(-120))
+        await inbox.check(.checkNow)
+        XCTAssertEqual(inbox.wakeState?.wakeUpsWork, true)
+        XCTAssertNil(inbox.nextLookAt)
+        return inbox
+    }
+
+    /// Review finding 2a: wake-ups work, a capture arrives, the relay wakes the Mac and its claim gets a 503. A capture
+    /// may be waiting: one look is armed, and takes it when the relay answers.
+    func testACheckThatGotNoAnswerArmsALookWhileWakeUpsWork() async throws {
+        let time = ManualTime()
+        defer { time.release() }
+        let inbox = try await working(time)
+        relay.add("a", "Buy milk")
+        relay.claimsFail = 503
+        let woken = await inbox.handleWakePush()
+        XCTAssertEqual(woken, .failed)
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(60), "something is pending: a look in a minute")
+        relay.claimsFail = nil
+        await time.pass(60, inbox)
+        XCTAssertEqual(try tasks().map(\.title), ["Buy milk"])
+        XCTAssertNil(inbox.nextLookAt, "answered: nothing armed again")
+    }
+
+    /// Review finding 2, bounded: a relay that stays down costs a minute, then five, then every fifteen: 97 claims in
+    /// the day after the first failure; nothing while the network is gone (its return asks); nothing once it answers.
+    func testADeadRelayCostsABoundedNumberOfRequestsADay() async throws {
+        let time = ManualTime()
+        defer { time.release() }
+        let inbox = try await working(time)
+        relay.claimsFail = 503
+        await inbox.check(.checkNow)
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(60))
+        let before = claims
+        await time.pass(60, inbox)
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(300), "then five minutes")
+        await time.pass(300, inbox)
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(900), "then fifteen")
+        await time.pass(86_400 - 360, inbox)
+        XCTAssertEqual(claims - before, 97, "a minute, five, then every fifteen for the rest of the day")
+
+        // The network goes: nothing is armed; its return asks at once, and the relay's answer ends the looks.
+        inbox.networkChanged(online: false)
+        XCTAssertNil(inbox.nextLookAt, "no look while the network is gone")
+        let gone = claims
+        await time.pass(3_600, inbox)
+        XCTAssertEqual(claims, gone)
+        relay.claimsFail = nil
+        inbox.networkChanged(online: true)
+        let asked = await eventually { self.claims == gone + 1 && !inbox.isChecking }
+        XCTAssertTrue(asked)
+        XCTAssertNil(inbox.nextLookAt, "answered, and wake-ups work: nothing armed")
+    }
+
+    /// Review finding 2b: the Mac wakes at 07:00:00; at +3 s its check finds no network; at +6 s the network is back.
+    /// The gap opens only from a check that got the relay's answer, so the network's return checks.
+    func testACheckThatGotNoAnswerNeverHoldsBackTheNext() async throws {
+        let time = ManualTime()
+        defer { time.release() }
+        let inbox = try await working(time)
+        time.now = time.now.addingTimeInterval(3_600)
+        relay.add("a", "Buy milk")
+        relay.isDown = true
+        let before = claims
+        inbox.wokeFromSleep(after: .zero)
+        let failed = await eventually { self.claims == before + 1 && !inbox.isChecking }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(inbox.problem, .unreachable)
+        time.now = time.now.addingTimeInterval(3)
+        relay.isDown = false
+        inbox.networkChanged(online: false)
+        inbox.networkChanged(online: true)
+        let asked = await eventually { self.claims == before + 2 && !inbox.isChecking }
+        XCTAssertTrue(asked, "the network's return checks, 3 s after a check that got no answer")
+        XCTAssertEqual(try tasks().map(\.title), ["Buy milk"])
+
+        // A check that got the relay's answer does open the gap: an automatic one 5 s on is left out.
+        time.now = time.now.addingTimeInterval(5)
+        let skipped = await inbox.check(.cameForward)
+        XCTAssertFalse(skipped.ran)
+    }
 }

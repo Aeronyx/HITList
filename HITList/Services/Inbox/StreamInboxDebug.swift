@@ -101,6 +101,8 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
     private var received: [Received] = []
     private var down = false
     private var acksFailing = false
+    /// A status every claim gets instead of its answer (a relay in trouble: 503).
+    private var claimFailure: Int?
     private var lastReceivedAt: Date?
     private var stream: [String: Any]?
     private var webhook: [String: Any] = ["lastReceivedAt": NSNull(), "lastResult": NSNull(), "lastFields": [String]()]
@@ -195,6 +197,12 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
         set { locked { acksFailing = newValue } }
     }
 
+    /// Every claim answered with this status (nil: answered as the relay does).
+    var claimsFail: Int? {
+        get { locked { claimFailure } }
+        set { locked { claimFailure = newValue } }
+    }
+
     /// How long each answer takes to arrive (a weak signal): the relay answers at once, the device hears it later.
     var delay: TimeInterval {
         get { locked { answerDelay } }
@@ -239,6 +247,7 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
             let now = Date().addingTimeInterval(shift)
             switch (method, path) {
             case ("POST", InboxAPI.Endpoint.claim.rawValue):
+                if let claimFailure { return reply(claimFailure, ["error": "The relay had a problem."]) }
                 guard let device = json["device"] as? String, !device.isEmpty else { return reply(400, ["error": "device"]) }
                 if let token = (json["push"] as? [String: Any])?["token"] as? String {
                     tokens[device] = token
