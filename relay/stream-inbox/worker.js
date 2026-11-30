@@ -1348,7 +1348,7 @@ export class StreamInbox extends DurableObject {
         id: item.id, keys: item.keys, streamID: item.streamID, source: "stream", hash: await textHash(item.text), said: item.at,
       } });
     }
-    const unknown = listed.filter(({ sighting }) => !this.knownAgain(sighting));
+    const unknown = listed.filter(({ item, sighting }) => !this.knownAgain(sighting, item.deleted));
     const firstPoll = !conn.baselineDone || newReader;
     const lastRead = lastReadOf(conn);
     const changed = !firstPoll && unknown.length >= CHANGED_AT_LEAST && unknown.length * 2 > read.listed;
@@ -1357,7 +1357,7 @@ export class StreamInbox extends DurableObject {
     let before = 0;
     for (const { item, sighting } of unknown) {
       // An earlier interaction of this same listing may be this one.
-      if (this.knownAgain(sighting)) continue;
+      if (this.knownAgain(sighting, item.deleted)) continue;
       const old = (firstPoll || changed) && (item.at === null || item.at < since);
       if (old) before += 1;
       if (old || item.deleted || !item.text.trim()) {
@@ -1374,11 +1374,24 @@ export class StreamInbox extends DurableObject {
     };
   }
 
-  /// True when `sameCapture` knows the sighting; its keys are then kept beside the capture.
-  knownAgain(sighting) {
+  /// True when `sameCapture` knows the sighting; its keys are then kept beside the capture, and a capture Stream now
+  /// lists as deleted no longer waits (brief 178, item 4).
+  knownAgain(sighting, deleted) {
     const match = this.sameCapture(sighting);
     if (match) this.remember(sighting, match);
+    if (match && deleted) this.dropDeleted(match.id);
     return Boolean(match);
+  }
+
+  /// Deleted in Stream (brief 178, item 4): a capture that still waits goes as an acked one does, whichever route
+  /// brought it and whether or not a device holds it, so no device makes it a task from now on (one that already has
+  /// keeps it: the relay can't take a task back). Its wake-ups go with it.
+  dropDeleted(id) {
+    const dropped = this.sql.exec(
+      "UPDATE captures SET text = NULL, body = NULL, done_at = ? WHERE id = ? AND done_at IS NULL RETURNING id",
+      this.now(), id).toArray().length > 0;
+    if (dropped) this.sql.exec("DELETE FROM timers WHERE capture_id = ?", id);
+    return dropped;
   }
 }
 
