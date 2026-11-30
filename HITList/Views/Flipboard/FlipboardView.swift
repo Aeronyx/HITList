@@ -246,7 +246,6 @@ struct FlipboardView: View {
             if let task = floatingCard?.task, !ids.contains(task.id) { withoutAnimation { floatingCard = nil } }
         }
         .onChange(of: boards.map(\.id)) { _, ids in
-            forgetGoneBoards(ids)
             if let board = boardCard?.board ?? inlineCard?.board, !ids.contains(board.id) { closeCard() }
             if let board = floatingCard?.board, !ids.contains(board.id) { withoutAnimation { floatingCard = nil } }
         }
@@ -254,7 +253,6 @@ struct FlipboardView: View {
         .onReceive(CalendarChange.moments) { _ in now = Self.clockNow() } // brief 82: a board resets at its hour where you are
         .onAppear {
             now = Self.clockNow()
-            forgetGoneBoards(boards.map(\.id))
             FlipSound.prepare()
             #if DEBUG
             FlipboardDebug.seedStatesIfRequested(in: context)
@@ -357,9 +355,12 @@ struct FlipboardView: View {
         let lights = lights(switches)
         let request = inlineRequest(on: board)
         let editing = request?.task?.id
-        let folded = folds.isFolded(board.id)
-        // Brief 182: folded, the panel is its header (or the board's card in its place) alone.
-        return SwitchboardPanel(folded: folded) {
+        // Brief 182: folded, the panel is its header (or the board's card in its place) alone; a switch's card open on
+        // the board here keeps it open, whatever another window folded.
+        let folded = SwitchboardFolds.showsFolded(isFolded: folds.isFolded(board.id), switchCardOnBoard: request != nil)
+        let boardCardHere = boardCard?.board?.id == board.id
+        let headerFolds = SwitchboardFolds.headerFolds(anyCardOpen: hasInlineCard, boardCardInHeader: boardCardHere)
+        return SwitchboardPanel(folded: folded, onHeaderTap: headerFolds ? { fold(board.id, .toggle) } : nil) {
             if let request = boardCard, request.board?.id == board.id {
                 inlineBoardCard(request)
             } else {
@@ -371,6 +372,7 @@ struct FlipboardView: View {
                                   onMove: { offset in withAnimation(.snappy) { Flipboard.moveSwitchboard(board, by: offset, in: context) } },
                                   onDelete: { openBoardCard(.delete(board)) },
                                   onToggleFold: { fold(board.id, .toggle) },
+                                  onHeaderTap: headerFolds ? { fold(board.id, .toggle) } : nil,
                                   onSelectLight: { index in
                                       guard switches.indices.contains(index) else { return }
                                       reveal(switches[index].id, on: board.id, after: .lightTapped)
@@ -392,6 +394,9 @@ struct FlipboardView: View {
         .switchDropTarget(.board(board.id), dragging: dragging, lit: $dropTarget, style: .panel) {
             drop($0, onto: .board(board.id))
         }
+        // For tests that measure the panel (its insets, the folded header's height); VoiceOver reads its children.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("switchboardPanel")
         .id(Self.panelID(board.id))
     }
 
@@ -447,12 +452,6 @@ struct FlipboardView: View {
         } else {
             scrollRow(board, to: id)
         }
-    }
-
-    /// Forgets the folds of boards that are gone (deleted here, or on another device).
-    private func forgetGoneBoards(_ ids: [UUID]) {
-        let kept = folds.keeping(ids)
-        if kept != folds { foldedBoards = kept.stored }
     }
 
     /// The switch card under a board's row (Mac and iPad): two tiles wide, as in the grid, never under its narrowest.
@@ -755,7 +754,9 @@ struct FlipboardView: View {
 ///
 /// Brief 182 (George: "the only Switchboard you can minimize is the Ungrouped one"): Ungrouped's chevron 6 pt after
 /// the name folds the board away to this header and back. The name is one control, hugging its words, and still opens
-/// the card; the chevron and the empty rest of the name's line, up to the lights, are the other, the line's full height.
+/// the card; the lights keep their taps. The fold control is the 6 pt gap, the chevron and the rest of the name's line
+/// (`SwitchboardTitleLayout`); the panel makes the rest of the header fold too, the cadence line and its padding
+/// included (`SwitchboardPanel.onHeaderTap`, review 182).
 struct SwitchboardHeader: View {
     let board: Switchboard
     let line: String
@@ -768,11 +769,13 @@ struct SwitchboardHeader: View {
     var onMove: (Int) -> Void
     var onDelete: () -> Void
     var onToggleFold: () -> Void = {}
+    /// A tap on the header that neither the name nor a light takes; nil while a card is open (`headerFolds`).
+    var onHeaderTap: (() -> Void)?
     var onSelectLight: (Int) -> Void = { _ in }
 
     var body: some View {
         BoardHeaderLayout {
-            HStack(alignment: .top, spacing: 6) {
+            SwitchboardTitleLayout {
                 Button(action: onEdit) {
                     Text(board.name)
                         .font(HITType.listSectionHeader)
@@ -782,31 +785,36 @@ struct SwitchboardHeader: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .layoutPriority(1)
                 .help("Edit \(board.name)")
                 .accessibilityHint("Opens the Switchboard")
                 .accessibilityIdentifier("switchboardHeader")
                 Button(action: onToggleFold) {
-                    // The chevron centred on the name's first line (an unseen line of the name's type sets its
-                    // height, so the header is exactly as tall as before), the button the rest of the line and as
-                    // tall as the name.
-                    Text(verbatim: "A")
-                        .font(HITType.listSectionHeader)
-                        .hidden()
-                        .overlay(alignment: .leading) {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Theme.secondaryText)
-                                .rotationEffect(.degrees(folded ? 0 : 90))
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .contentShape(Rectangle())
+                    // The chevron centred on the name's first line (an unseen line of the name's type, no wider than
+                    // nothing, sets its height), 6 pt after the name; the button the rest of the line, as tall as the
+                    // name.
+                    ZStack(alignment: .leading) {
+                        Text(verbatim: "A")
+                            .font(HITType.listSectionHeader)
+                            .fixedSize()
+                            .frame(width: 0, alignment: .leading)
+                            .hidden()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.secondaryText)
+                            .rotationEffect(.degrees(folded ? 0 : 90))
+                    }
+                    .padding(.leading, 6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(folded ? "Show the switches on \(board.name)" : "Fold away the switches on \(board.name)")
                 .accessibilityLabel(board.name)
                 .accessibilityValue(folded ? "Folded" : "Open")
                 .accessibilityHint(folded ? "Shows its switches" : "Folds away its switches")
+                // Voice Control: "Tap Before Bed" would ask which of two; these name the fold apart (review 182).
+                .accessibilityInputLabels(folded ? ["Show \(board.name)", "Fold \(board.name)"]
+                                                 : ["Fold \(board.name)", "Show \(board.name)"])
                 .accessibilityIdentifier("switchboardFold")
             }
             BoardLightsStrip(lights: lights, onSelect: onSelectLight)
@@ -814,8 +822,13 @@ struct SwitchboardHeader: View {
                 .font(HITType.caption.monospacedDigit())
                 .foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+                // A tap on it goes through to the fold behind it.
+                .allowsHitTesting(false)
                 .accessibilityIdentifier("switchboardLine")
         }
+        // The header's own words that take no tap (the cadence line, the room under a short name) fold it: a plain button
+        // behind them, which the name, the fold and the lights stand in front of (review 182).
+        .background { HeaderFoldArea(action: onHeaderTap) }
         .contentShape(Rectangle())
         .contextMenu {
             Button(action: onEdit) { Label("Edit…", systemImage: "slider.horizontal.3") }
@@ -964,6 +977,9 @@ enum BoardPanel {
 struct SwitchboardPanel<Header: View, Row: View, Card: View>: View {
     /// Folded away (brief 182): the panel is its header alone, closed up to even insets.
     var folded = false
+    /// A tap on the header that no control in it takes (its cadence line, the gap under the name, the header's own
+    /// padding to the panel's edges) folds the board (review 182); nil, the header takes no such tap.
+    var onHeaderTap: (() -> Void)?
     @ViewBuilder var header: Header
     @ViewBuilder var row: Row
     @ViewBuilder var card: Card
@@ -973,16 +989,36 @@ struct SwitchboardPanel<Header: View, Row: View, Card: View>: View {
         VStack(alignment: .leading, spacing: HITSpacing.m) {
             header
                 .padding(.horizontal, BoardPanel.inset)
+                .padding(.top, BoardPanel.topInset)
+                .padding(.bottom, folded ? BoardPanel.foldedBottomInset : 0)
+                // The header's padding folds too; nil, a tap goes on to the board's own click-away as before.
+                .background { HeaderFoldArea(action: onHeaderTap) }
             row
             card
                 .padding(.horizontal, BoardPanel.inset)
         }
-        .padding(.top, BoardPanel.topInset)
-        .padding(.bottom, folded ? BoardPanel.foldedBottomInset : BoardPanel.inset)
+        .padding(.bottom, folded ? 0 : BoardPanel.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(shape.fill(Theme.surface.opacity(0.5)))
         .overlay(shape.strokeBorder(Theme.separator.opacity(0.6), lineWidth: 1).allowsHitTesting(false))
         .clipShape(shape)
+    }
+}
+
+/// The part of a Switchboard's header that folds it (review 182): a plain button with nothing to draw, behind the
+/// header's name, fold and lights, which take their own taps first. Hidden from VoiceOver and Voice Control: the fold
+/// after the name is the control they use. With no action (a card open), nothing: the tap goes on as before.
+struct HeaderFoldArea: View {
+    var action: (() -> Void)?
+
+    var body: some View {
+        if let action {
+            Button(action: action) {
+                Color.clear.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+        }
     }
 }
 
@@ -1048,7 +1084,8 @@ struct SwitchRow<Content: View>: View {
         .overlay { chevrons }
         .onHover { hovering = $0 }
         #endif
-        .onChange(of: request) { _, request in
+        // `initial`: a row that appears with a request already made (a folded board opened by a light) scrolls to it.
+        .onChange(of: request, initial: true) { _, request in
             guard let request else { return }
             withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(id: request.target, anchor: .leading) }
         }

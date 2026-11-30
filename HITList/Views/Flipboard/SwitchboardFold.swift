@@ -1,11 +1,13 @@
-import Foundation
+import SwiftUI
 
 /// Which Switchboards are folded away to their headers on this device (brief 182, George 2026-11-30: "the only
 /// Switchboard you can minimize is the Ungrouped one, which is annoying"). Like Ungrouped's fold (brief 126,
 /// `FlipboardView.ungroupedFoldedKey`) it is the device's, never the model's: nothing synced, no schema. Kept in
 /// `AppGroup.defaults` as the folded boards' ids, sorted and joined by commas, so `@AppStorage` holds it as a string.
-/// A board not in it is open: a new board starts open. A board that goes takes its fold with it
-/// (`Flipboard.deleteSwitchboard` here, `keeping` for one deleted on another device).
+/// A board not in it is open: a new board starts open. Only a board deleted on this device takes its fold with it
+/// (`Flipboard.deleteSwitchboard`): a fold is never forgotten for a board the Flipboard can't see (an empty store after
+/// Reset local cache, the in-memory fallback, a move between syncs), so a board that comes back with its id is folded
+/// as it was left, and an id nobody sees again costs a few bytes (review 182, finding 1).
 struct SwitchboardFolds: Equatable {
     static let key = "flipboard.foldedSwitchboards"
     private(set) var ids: Set<UUID>
@@ -25,11 +27,6 @@ struct SwitchboardFolds: Equatable {
         var next = self
         if folded { next.ids.insert(board) } else { next.ids.remove(board) }
         return next
-    }
-
-    /// Only the folds of the boards still there.
-    func keeping(_ boards: some Sequence<UUID>) -> SwitchboardFolds {
-        SwitchboardFolds(ids.intersection(boards))
     }
 
     static func load(from defaults: UserDefaults = AppGroup.defaults) -> SwitchboardFolds {
@@ -64,15 +61,77 @@ struct SwitchboardFolds: Equatable {
         case switchLanded
         /// A switch dragged onto it: it stays as it was, its new light shows the switch arrived.
         case switchDropped
-        /// Its own card (Edit…, Delete…, its name): in the header's place, the fold as it was.
-        case boardCardOpened
     }
 
     static func folded(after event: Event, wasFolded: Bool) -> Bool {
         switch event {
         case .toggle: !wasFolded
         case .lightTapped, .switchCardOpened, .switchLanded: false
-        case .switchDropped, .boardCardOpened: wasFolded
+        case .switchDropped: wasFolded
         }
+    }
+}
+
+
+extension SwitchboardFolds {
+    /// Whether a board's panel shows folded: folded, unless a switch's card is open on it here. Two Mac windows (or an
+    /// iPad's two scenes) share the fold, so a board folded in one while a card is open on it in the other stays open
+    /// there until the card closes (review 182, finding 8).
+    static func showsFolded(isFolded: Bool, switchCardOnBoard: Bool) -> Bool { isFolded && !switchCardOnBoard }
+
+    /// Whether a tap on a board's header (anywhere but its name and its lights) folds it: only with no card open on the
+    /// Flipboard (a click then is a click away, as it always was), and never while the board's own card stands in the
+    /// header's place.
+    static func headerFolds(anyCardOpen: Bool, boardCardInHeader: Bool) -> Bool { !anyCardOpen && !boardCardInHeader }
+}
+
+/// A Switchboard header's first line (review 182, finding 3): the name, hugging its words, then the fold (its 6 pt gap
+/// and the chevron) taking the rest of the line at the name's full height. Its ideal width is the name's and the
+/// fold's own, so `BoardHeaderLayout` gives the lights the room 0.9.19 gave them less the chevron and its gap. A name
+/// too long for the line wraps in all but `minimumFoldWidth`, which stays the fold's.
+struct SwitchboardTitleLayout: Layout {
+    static let minimumFoldWidth: CGFloat = 44
+
+    struct Arrangement: Equatable {
+        var name: CGRect
+        var fold: CGRect
+        var size: CGSize
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let arrangement = arrange(width: bounds.width, subviews: subviews)
+        for (subview, frame) in zip(subviews, [arrangement.name, arrangement.fold]) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        }
+    }
+
+    private func arrange(width: CGFloat?, subviews: Subviews) -> Arrangement {
+        guard subviews.count >= 2 else { return Arrangement(name: .zero, fold: .zero, size: .zero) }
+        let name = subviews[0]
+        return Self.arrange(width: width, nameIdeal: name.sizeThatFits(.unspecified),
+                            name: { name.sizeThatFits(ProposedViewSize(width: $0, height: nil)) },
+                            fold: subviews[1].sizeThatFits(.unspecified))
+    }
+
+    /// The arithmetic, from the name's ideal size, what it answers when offered a width, and the fold's ideal size.
+    /// `width` nil: the ideal line. Pure, so tests pin it.
+    static func arrange(width: CGFloat?, nameIdeal: CGSize, name: (CGFloat) -> CGSize, fold: CGSize) -> Arrangement {
+        guard let width else {
+            let height = max(nameIdeal.height, fold.height)
+            return Arrangement(name: CGRect(origin: .zero, size: CGSize(width: nameIdeal.width, height: height)),
+                               fold: CGRect(x: nameIdeal.width, y: 0, width: fold.width, height: height),
+                               size: CGSize(width: nameIdeal.width + fold.width, height: height))
+        }
+        let nameSize = nameIdeal.width + fold.width <= width ? nameIdeal : name(max(0, width - minimumFoldWidth))
+        let height = max(nameSize.height, fold.height)
+        let nameWidth = min(nameSize.width, width)
+        return Arrangement(name: CGRect(x: 0, y: 0, width: nameWidth, height: nameSize.height),
+                           fold: CGRect(x: nameWidth, y: 0, width: max(0, width - nameWidth), height: height),
+                           size: CGSize(width: width, height: height))
     }
 }
