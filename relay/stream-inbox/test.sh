@@ -628,7 +628,8 @@ claim iphone-test
 lease_id=$(printf '%s' "$BODY" | jq -r '[.items[] | select(.text == "Task, sign the lease") | .id][0]')
 keyed POST /__test/row -d "{\"id\":\"$lease_id\"}"
 expect "a poll's capture: nothing of Stream's reply" 200 '.row | {text, body}' '{"text":"Task, sign the lease","body":null}'
-ack_claimed
+keyed POST /inbox/ack -d "{\"ids\":[\"keep-1\",\"$lease_id\"]}"
+expect "both acked" 200 '.acked' '2'
 
 echo "▸ review 6: the same words from both routes"
 say w-a "Buy oat milk"

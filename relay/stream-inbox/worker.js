@@ -247,7 +247,7 @@ async function webhook(request, env) {
   // The interaction's own time, when Stream sends one with its zone (the webhook is sent as the capture is saved).
   const said = parseTime(first(body, TIME_FIELDS, (v) => parseTime(v, now) !== null), now);
   const outcome = await inbox(env).receiveWebhook({
-    id, text: words, body: text, fields, problem, hash: problem ? null : await textHash(words), said,
+    id, text: words, fields, problem, hash: problem ? null : await textHash(words), said,
   });
   switch (outcome) {
     case "invalid": return json({ error: `The body's ${problem}.` }, 400);
@@ -395,6 +395,12 @@ export class StreamInbox extends DurableObject {
     this.sql.exec("CREATE INDEX IF NOT EXISTS captures_waiting ON captures (done_at, received_at)");
     // Brief 178: the words' hash, kept 30 days now, is looked up without reading every row.
     this.sql.exec("CREATE INDEX IF NOT EXISTS captures_words ON captures (text_hash)");
+    // Brief 178, item 6: only his words and their time are kept, never Stream's body (its reply among it). What a relay
+    // before 0.9.20 kept of it goes the first time this one runs, and whenever it finds one again (an older relay run
+    // since): only a capture that still waits has one, as an ack and a seen row keep none, so this reads only those.
+    // `body` stays a column, NULL: 0.9.19's relay writes it if it runs again, and this database only ever gains
+    // columns, so either relay runs on what the other left.
+    this.sql.exec("UPDATE captures SET body = NULL WHERE done_at IS NULL AND body IS NOT NULL");
     this.sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS once (token TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, expires_at INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS devices (
@@ -479,7 +485,7 @@ export class StreamInbox extends DurableObject {
   /// A capture from either route. `duplicate` when its id was seen in the last 30 days, or the same words came by the
   /// other route moments ago while the routes haven't shown they share ids; `skipped` when the rule leaves it out (it
   /// starts with none of the chosen wake words: it is then kept as seen, never handed over).
-  keep({ id, text, body, hash, source, fields, said }) {
+  keep({ id, text, hash, source, fields, said }) {
     const now = this.now();
     const existing = this.sql.exec("SELECT source FROM captures WHERE id = ? LIMIT 1", id).toArray()[0];
     if (existing) {
@@ -510,8 +516,8 @@ export class StreamInbox extends DurableObject {
       }
     }
     this.sql.exec(
-      "INSERT INTO captures (id, source, text, body, text_hash, received_at, captured_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      id, source, handedText(text, wake), body, hash, now, Number.isFinite(said) ? said : now);
+      "INSERT INTO captures (id, source, text, body, text_hash, received_at, captured_at) VALUES (?, ?, ?, NULL, ?, ?, ?)",
+      id, source, handedText(text, wake), hash, now, Number.isFinite(said) ? said : now);
     this.setMeta("last", { at: now, source, fields });
     return "accepted";
   }
@@ -520,18 +526,18 @@ export class StreamInbox extends DurableObject {
   async keepTest(id, text, hash) {
     const now = this.now();
     this.sql.exec(
-      "INSERT INTO captures (id, source, text, body, text_hash, received_at, captured_at) VALUES (?, 'test', ?, ?, ?, ?, ?)",
-      id, text, JSON.stringify({ test: true }), hash, now, now);
+      "INSERT INTO captures (id, source, text, body, text_hash, received_at, captured_at) VALUES (?, 'test', ?, NULL, ?, ?, ?)",
+      id, text, hash, now, now);
     await this.capturesKept([id]);
     return { status: "accepted" };
   }
 
   /// The webhook's body, signed and read: what it carried is noted for the status whatever came of it.
-  async receiveWebhook({ id, text, body, fields, problem, hash, said }) {
+  async receiveWebhook({ id, text, fields, problem, hash, said }) {
     const now = this.now();
     const outcome = problem ? "invalid"
       : !text.trim() ? "empty"
-      : this.keep({ id, text, body, hash, source: "webhook", fields, said });
+      : this.keep({ id, text, hash, source: "webhook", fields, said });
     this.setMeta("webhook", { at: now, result: outcome, fields });
     if (outcome === "accepted") await this.capturesKept([id]);
     return outcome;
@@ -1276,7 +1282,7 @@ export class StreamInbox extends DurableObject {
         this.markSeen(item.id, "stream", this.now());
         continue;
       }
-      if (this.keep({ id: item.id, text: item.text, body: JSON.stringify(item.raw), hash: item.hash, source: "stream",
+      if (this.keep({ id: item.id, text: item.text, hash: item.hash, source: "stream",
         fields: item.fields, said: item.at }) === "accepted") kept.push(item.id);
     }
     return {
@@ -1384,7 +1390,7 @@ function interaction(raw, receivedAt) {
   if (!id) id = `words-${simpleHash(`${text}|${at || ""}`)}`;
   // Deleted in Stream: never a task.
   const deleted = raw.deleted === true || raw.isDeleted === true;
-  return { id, text, at: at === undefined ? null : at, deleted, raw, fields: Object.keys(raw).slice(0, 64) };
+  return { id, text, at: at === undefined ? null : at, deleted, fields: Object.keys(raw).slice(0, 64) };
 }
 
 function first(object, keys, accept) {
