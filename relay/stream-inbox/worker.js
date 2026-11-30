@@ -49,6 +49,10 @@ const SAME_MOMENT_MS = 2_000;
 // A listing with at least this many interactions the relay doesn't know, and they more than half of it, is one it can't
 // read as before (brief 178, item 1): only what was said after its last poll that read well is taken from it.
 const CHANGED_AT_LEAST = 3;
+// "Said after the last poll that read well" is judged this much short of that poll: Stream's times are whole seconds
+// (one said in the poll's own second reads as before it), and one said in the seconds before a poll may not be listed
+// by it yet. Long enough for both, short enough that what that poll did list and take is never taken twice.
+const READ_LINE_EARLY_MS = 5_000;
 const REFRESH_EARLY_MS = 5 * MINUTE_MS;
 const OUTBOUND_TIMEOUT_MS = 15_000;
 const PUSH_GAP_MS = 30_000;
@@ -1356,9 +1360,9 @@ export class StreamInbox extends DurableObject {
     const lastRead = lastReadOf(conn);
     const changed = !firstPoll && unknown.length >= CHANGED_AT_LEAST && unknown.length * 2 > read.listed;
     // A new reader (a redeploy that reads Stream differently) and a listing read differently both start from the last
-    // poll that read well (brief 178, item 5: a new reader started from now, losing what was said in the minute before
-    // the deploy that only the poll would bring).
-    const since = newReader || changed ? lastRead ?? now : conn.since;
+    // poll that read well, READ_LINE_EARLY_MS short of it (brief 178, item 5: a new reader started from now, losing what
+    // was said in the minute before the deploy that only the poll would bring).
+    const since = newReader || changed ? (lastRead ?? now) - READ_LINE_EARLY_MS : conn.since;
     const kept = [];
     let before = 0;
     for (const { item, sighting } of unknown) {

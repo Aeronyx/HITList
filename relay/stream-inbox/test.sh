@@ -404,26 +404,30 @@ ack_claimed
 echo "▸ 2026-11-23: a relay that ran an older reader starts again from its next poll"
 status
 waiting=$(printf '%s' "$BODY" | jq -c .pending)
+# The second the last poll that read well began in, as Stream writes a time: whole seconds, so at or before it.
+last_read_second=$(printf '%s' "$BODY" | jq -r '(.stream.lastReadAt // .stream.lastPollAt) | sub("\\.[0-9]+Z$"; "Z")')
 keyed POST /__test/forget-reader
 expect "the connection as an older relay left it" 200 '.ok' 'true'
 two_days=$(iso -2d)
-# Brief 178, 5: said in the minute before a deploy, after the last poll that read well, and brought only by the poll.
+# Brief 178, 5: said in the minute before a deploy, after the last poll that read well, and brought only by the poll;
+# and one said in that poll's own second, which Stream's whole seconds put at or before it.
 /bin/sleep 1.1
 before_deploy=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-fake interactions "[{\"id\":\"o-0\",\"text\":\"Task: said just before the deploy\",\"created_at\":\"$before_deploy\"},{\"id\":\"o-1\",\"text\":\"Task: said two days ago\",\"created_at\":\"$two_days\"},{\"id\":\"o-2\",\"text\":\"Task: said with no time\"}]"
+fake interactions "[{\"id\":\"o-0\",\"text\":\"Task: said just before the deploy\",\"created_at\":\"$before_deploy\"},{\"id\":\"o-s\",\"text\":\"Task: said in the second of the last poll\",\"created_at\":\"$last_read_second\"},{\"id\":\"o-1\",\"text\":\"Task: said two days ago\",\"created_at\":\"$two_days\"},{\"id\":\"o-2\",\"text\":\"Task: said with no time\"}]"
 poll
 status
-check "nothing said before the last poll that read well is taken" "$BODY" '.pending' "$((waiting + 1))"
-check "how many Stream listed" "$BODY" '.stream.lastListed' '3'
+check "nothing said before the last poll that read well is taken" "$BODY" '.pending' "$((waiting + 2))"
+check "how many Stream listed" "$BODY" '.stream.lastListed' '4'
 check "status says what the new reader kept as seen, and it isn't trouble" "$BODY" \
   '.stream | [(.notice | test("reader changed") and test("the 2 it didn.t know")), .lastError]' '[true,null]'
 claim mac-test
-check "brief 178, 5: what was said after it is taken, once" "$BODY" '[.items[] | select(.id | startswith("o-")) | .id]' '["o-0"]'
+check "brief 178, 5: what was said after it is taken, once, and in its second too (Stream's whole seconds)" "$BODY" \
+  '[.items[] | select(.id | startswith("o-")) | .id] | sort' '["o-0","o-s"]'
 ack_claimed
 say o-w "Task: said with no time"
 expect "brief 178, 1: a fresh webhook capture of the words of an interaction kept as seen with no time: kept" 202 '.status' '"accepted"'
 keyed POST /inbox/ack -d '{"ids":["o-w"]}'
-fake interactions "[{\"id\":\"o-3\",\"text\":\"Task: said after the new reader came\"},{\"id\":\"o-0\",\"text\":\"Task: said just before the deploy\",\"created_at\":\"$before_deploy\"},{\"id\":\"o-1\",\"text\":\"Task: said two days ago\",\"created_at\":\"$two_days\"},{\"id\":\"o-2\",\"text\":\"Task: said with no time\"}]"
+fake interactions "[{\"id\":\"o-3\",\"text\":\"Task: said after the new reader came\"},{\"id\":\"o-0\",\"text\":\"Task: said just before the deploy\",\"created_at\":\"$before_deploy\"},{\"id\":\"o-s\",\"text\":\"Task: said in the second of the last poll\",\"created_at\":\"$last_read_second\"},{\"id\":\"o-1\",\"text\":\"Task: said two days ago\",\"created_at\":\"$two_days\"},{\"id\":\"o-2\",\"text\":\"Task: said with no time\"}]"
 poll
 claim mac-test
 check "after it, every new id is taken" "$BODY" '[.items[] | select(.id | startswith("o-")) | .id]' '["o-3"]'
