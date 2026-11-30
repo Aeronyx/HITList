@@ -1,18 +1,21 @@
 // The Stream ring's inbox for HITList (brief 176): a Cloudflare Worker with one SQLite Durable Object.
 //
 // What George says to his Stream ring lands in the Stream app on his iPhone. This relay holds it until one of his
-// devices running HITList takes it, makes a task of it and says so. Two sources fill one inbox, deduplicated by
-// Stream's interaction id:
+// devices running HITList takes it, makes a task of it and says so. Two sources fill one inbox:
 //
 //   - Stream's webhook (POST /stream; Stream's paid plan): Stream sends each interaction, signed with a secret this
-//     relay checks before it reads a byte as JSON.
+//     relay checks before it reads a byte as JSON, with its interaction id.
 //   - Stream's MCP server (free): once connected (Stream's sign-in, read scope only), the cron trigger asks it every
-//     minute for what was said lately.
+//     minute for what was said lately. Its listing carries no id (2026-11-23).
+//
+// One capture is one task whichever route brings it, and however often: `sameCapture` decides when two sightings are
+// one (the same Stream id; else the same words, case and punctuation aside, said at the same moment by one route or
+// within three minutes by the two).
 //
 // HITList claims what waits (POST /inbox/claim), makes tasks, and acks what it handled (POST /inbox/ack): an acked
-// capture's words are deleted and only its id is kept, 30 days, to catch a redelivery. Nothing is kept longer. When a
-// capture is kept, each device that gave its push token with a claim is woken by an Apple background push (when the
-// APNS_* secrets are set), so it takes the capture at once.
+// capture's words are deleted; its ids and a one-way hash of its words are kept 30 days, to know it again. Nothing is
+// kept longer. When a capture is kept, the devices that gave their push tokens with a claim are woken by Apple
+// background pushes (when the APNS_* secrets are set): a Mac at once, an iPhone while no device has taken it.
 //
 // Plain JavaScript, no packages, no build step. Nothing here names an account, a subdomain or a secret: those live in
 // George's Cloudflare account (`wrangler secret put`).
