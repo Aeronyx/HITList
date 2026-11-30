@@ -53,6 +53,9 @@ const CHANGED_AT_LEAST = 3;
 // (one said in the poll's own second reads as before it), and one said in the seconds before a poll may not be listed
 // by it yet. Long enough for both, short enough that what that poll did list and take is never taken twice.
 const READ_LINE_EARLY_MS = 5_000;
+// On a state a relay before 0.9.20 polled last, that line reaches back no further than this (round 2, finding 2):
+// 0.9.19 forgot the words' hash of a capture an hour after it came, so a webhook capture older than that can't be known.
+const OLDER_RELAY_FORGOT_MS = 60 * MINUTE_MS;
 const REFRESH_EARLY_MS = 5 * MINUTE_MS;
 const OUTBOUND_TIMEOUT_MS = 15_000;
 const PUSH_GAP_MS = 30_000;
@@ -1382,12 +1385,11 @@ export class StreamInbox extends DurableObject {
     }
     const unknown = listed.filter(({ item, sighting }) => !this.knownAgain(sighting, item.deleted));
     const firstPoll = !conn.baselineDone || newReader;
-    const lastRead = lastReadOf(conn);
     const changed = !firstPoll && unknown.length >= CHANGED_AT_LEAST && unknown.length * 2 > read.listed;
     // A new reader (a redeploy that reads Stream differently) and a listing read differently both start from the last
-    // poll that read well, READ_LINE_EARLY_MS short of it (brief 178, item 5: a new reader started from now, losing what
-    // was said in the minute before the deploy that only the poll would bring).
-    const since = newReader || changed ? (lastRead ?? now) - READ_LINE_EARLY_MS : conn.since;
+    // poll that read well, READ_LINE_EARLY_MS short of it (`readLine`; brief 178, item 5: a new reader started from
+    // now, losing what was said in the minute before the deploy that only the poll would bring).
+    const since = newReader || changed ? readLine(conn, now) : conn.since;
     const kept = [];
     let before = 0;
     for (const { item, sighting } of unknown) {
@@ -1577,10 +1579,17 @@ function streamIDOf(row) {
   return row.source === "webhook" || !String(row.id).startsWith("words-") ? row.id : null;
 }
 
-/// When the poller last read a listing well (brief 178): a relay before 0.9.20 noted only its last poll Stream answered.
-function lastReadOf(conn) {
-  if (Number.isFinite(conn.lastReadAt)) return conn.lastReadAt;
-  return Number.isFinite(conn.lastPollAt) ? conn.lastPollAt : null;
+/// Where a new reader, or a listing read differently, starts taking from (`take`): READ_LINE_EARLY_MS before the last
+/// poll that read well. On a state a relay before 0.9.20 polled last (no `lastReadAt`; or, after a way back, an older
+/// reader has polled since this one last read), from that relay's last poll Stream answered, and never more than
+/// OLDER_RELAY_FORGOT_MS back (round 2, finding 2: with Stream's MCP down two hours at the redeploy, 0.9.19 had forgotten
+/// the words of the webhook's first captures of the outage, and they were handed over again).
+function readLine(conn, now) {
+  const lastRead = Number.isFinite(conn.lastReadAt) ? conn.lastReadAt : null;
+  const lastPoll = Number.isFinite(conn.lastPollAt) ? conn.lastPollAt : null;
+  const olderRelay = lastRead === null || (conn.reader !== READER && lastPoll !== null && lastPoll > lastRead);
+  const line = Math.min(olderRelay ? lastPoll ?? now : lastRead, now) - READ_LINE_EARLY_MS;
+  return olderRelay ? Math.max(line, now - OLDER_RELAY_FORGOT_MS) : line;
 }
 
 function first(object, keys, accept) {
