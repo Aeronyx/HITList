@@ -475,12 +475,15 @@ final class QuickAddReminderListTests: XCTestCase {
         let chips = draft.chips(p)
         let all = ReminderSuggestions.rows(hasTime: chips.hasDueTime, dueDate: chips.dueDate, now: now, calendar: calendar)
         for caret in [14, 15] {
+            draft.text = "Call mom 5pm !1 hour before"
             let word = try XCTUnwrap(ReminderSuggestions.bangWord(in: draft.text, cursor: caret))
             let rows = ReminderSuggestions.narrowed(all, for: word)
             XCTAssertEqual(rows.map(\.label), ["1 hour before"], "caret \(caret)")
-            let row = try XCTUnwrap(ReminderSuggestions.rowForReturn(shown: rows, highlighted: 0, current: rows))
-            XCTAssertEqual(draft.pick(row, for: word), 27)
-            XCTAssertEqual(draft.text, "Call mom 5pm !1 hour before", "caret \(caret): as typed")
+            XCTAssertNil(ReminderSuggestions.rowForReturn(shown: rows, highlighted: 0, current: rows, for: word),
+                         "Return is the title's: it adds the task as typed (round 2)")
+            XCTAssertEqual(draft.pick(try XCTUnwrap(rows.first), for: word), 28)
+            XCTAssertEqual(draft.text, "Call mom 5pm !1 hour before ", "caret \(caret): as typed, and the one space")
+            XCTAssertEqual(draft.chips(p).reminderOffsetMinutes, 60, "lit at once: the chip shows it")
             XCTAssertEqual(draft.result(p).reminderOffsetMinutes, 60)
         }
         // Switched off, then its own row picked: as typed, and on again.
@@ -506,7 +509,19 @@ final class QuickAddReminderListTests: XCTestCase {
                                                                          calendar: calendar), for: inWord)
         XCTAssertEqual(rows.map(\.label), ["In 15 minutes"], "!In| 15 minutes: never In 5 minutes")
         editor.pick(try XCTUnwrap(rows.first), for: inWord)
-        XCTAssertEqual(editor.title, "Call mom !In 15 minutes")
+        XCTAssertEqual(editor.title, "Call mom !In 15 minutes ")
         withExtendedLifetime(container) {}
+    }
+
+    /// Brief 180, round 2 (the review: only a timing-dependent UI test held it): the list's request tells one word from
+    /// the next by whether it is whole as typed too, so a caret reported a moment after the text, which changes only
+    /// that, still hands the list a new word, and a tap picks for the word as it stands.
+    func testTheListsSignatureHoldsWhetherTheWordIsWhole() {
+        let rows = Array(ReminderSuggestions.rows(hasTime: true, now: now, calendar: calendar).prefix(1))
+        let word = NSRange(location: 13, length: 3)
+        let typing = ReminderListRequest(rows: rows, highlighted: 0, word: word, wordIsWhole: false, onPick: { _ in })
+        let whole = ReminderListRequest(rows: rows, highlighted: 0, word: word, wordIsWhole: true, onPick: { _ in })
+        XCTAssertNotEqual(typing.signature, whole.signature)
+        XCTAssertEqual(typing.signature, ReminderListRequest(rows: rows, highlighted: 0, word: word, onPick: { _ in }).signature)
     }
 }

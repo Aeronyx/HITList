@@ -407,12 +407,14 @@ struct TaskPopout: View {
                 switch key {
                 case .up: listHighlight = max(0, highlighted - 1)
                 case .down: listHighlight = min(rows.count - 1, highlighted + 1)
-                // Return picks: it does not confirm while the list is open. It acts on the list as the title and caret
+                // Return picks: it does not confirm while the list is open, save where the row is the reminder the caret
+                // is in, whole as typed (brief 180: Return confirms as typed). It acts on the list as the title and caret
                 // are now, not the one a keystroke still queued before it was drawn from (the second review of brief
                 // 175); none now, and Return is the title's.
                 case .pick:
                     guard let now = currentReminderList(),
-                          let row = ReminderSuggestions.rowForReturn(shown: rows, highlighted: highlighted, current: now.rows)
+                          let row = ReminderSuggestions.rowForReturn(shown: rows, highlighted: highlighted, current: now.rows,
+                                                                       for: now.word)
                     else { return false }
                     pickReminder(row, word: now.word)
                 case .dismiss: listClosedAt = word.range.location

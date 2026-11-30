@@ -370,9 +370,9 @@ final class PickerTests: XCTestCase {
     }
 
     /// Brief 180, item 1, on the Mac: the real quick-add card in a window, its title the key view, and Return sent as the
-    /// key itself. With the caret moved back into "!1 hour before", the window's layer takes Return for the list, which
-    /// leaves the text as typed (it wrote "!10 minutes before" before the brief) and adds nothing; with the caret after
-    /// a "!1" still being typed, the same Return writes the first row.
+    /// key itself. With the caret moved back into "!1 hour before", Return (round 2) is the title's and adds the task as
+    /// typed (it wrote "!10 minutes before" before the brief); with the caret after a "!1" still being typed, the same
+    /// Return writes the first row.
     func testReturnOnTheMacLeavesAWholeReminderAsTyped() throws {
         let container = ModelContainerFactory.preview()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
@@ -405,17 +405,19 @@ final class PickerTests: XCTestCase {
             spin(0.5)
         }
         let host = try XCTUnwrap(PickerLayerHost.host(in: window))
-        type("Call mom 5pm !1 hour before", caret: 15)
-        XCTAssertTrue(host.model.isList, "the list is open for the reminder the caret is in")
-        pressReturn()
-        XCTAssertEqual(title.string, "Call mom 5pm !1 hour before", "Return leaves it as typed")
-        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<TaskItem>()), 0, "and adds nothing")
-
         type("Call mom 5pm !1", caret: 15)
         XCTAssertTrue(host.model.isList)
         pressReturn()
         XCTAssertEqual(title.string, "Call mom 5pm !10 minutes before ", "being typed: Return writes the first row")
-        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<TaskItem>()), 0)
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<TaskItem>()), 0, "and adds nothing")
+
+        // Round 2: the caret moved back into a whole reminder, its own row alone: Return adds the task as typed.
+        type("Call mom 5pm !1 hour before", caret: 15)
+        XCTAssertTrue(host.model.isList, "the list is open for the reminder the caret is in")
+        pressReturn()
+        let added = try container.mainContext.fetch(FetchDescriptor<TaskItem>())
+        XCTAssertEqual(added.map(\.title), ["Call mom"], "added as typed, never \"!10 minutes before\" written")
+        XCTAssertEqual(added.first?.reminderOffsetMinutes, 60)
     }
 
     private static func textViews(in view: NSView) -> [HighlightNSTextView] {

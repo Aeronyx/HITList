@@ -33,6 +33,8 @@ extension ReminderPhrase {
         /// The clock's day was said as "tonight" (`.at`, day 0): from midnight to 4:59 it is the night to come, which the
         /// parser settles from `now` (brief 180).
         var tonight = false
+        /// The clock is 12 typed with no am or pm ("at 12", "12:30"): with "tonight", midnight (brief 180, round 2).
+        var bareTwelve = false
     }
 
     /// The reminder phrase starting at `words[i]` (the parser's lowercased words, punctuation as typed): what it means
@@ -199,6 +201,7 @@ extension ReminderPhrase {
             if isPartOfDay(k) { k += 1 }
         }
         guard let time = DateExpressionParser().matchTime(in: words, at: k, afternoonAfterAt: false) else { return nil }
+        let bareTwelve = time.hour == 12 && QuickAddParser.isBareTwelve(Array(words[k..<(k + time.consumed)]))
         k += time.consumed
         if trailingDay, day == nil, let after = dayOffset(k) {
             day = after
@@ -207,7 +210,7 @@ extension ReminderPhrase {
             if isPartOfDay(k) { k += 1 }
         }
         return Reading(phrase: .at(ReminderClock(hour: time.hour, minute: time.minute, day: day)),
-                       length: k - j, openHour: time.openHour, tonight: tonight)
+                       length: k - j, openHour: time.openHour, tonight: tonight, bareTwelve: bareTwelve)
     }
 }
 

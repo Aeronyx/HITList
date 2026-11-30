@@ -346,7 +346,8 @@ struct QuickAddDraft: Equatable, Codable {
     mutating func pick(_ suggestion: ReminderSuggestion, for word: ReminderSuggestions.BangWord) -> Int {
         let picked = ReminderSuggestions.picking(suggestion, for: word, in: text)
         // Kept as typed: those words are what count, switched back on if they had been switched off.
-        let words = picked.text == text && word.typed != nil ? (text as NSString).substring(with: word.range) : suggestion.phrase
+        let words = word.typed != nil && suggestion.reminder == word.typed
+            ? (text as NSString).substring(with: word.range) : suggestion.phrase
         text = picked.text
         enable(words)
         return picked.cursor

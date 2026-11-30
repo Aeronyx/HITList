@@ -123,6 +123,16 @@ public enum ReminderSuggestions {
         return current[highlighted]
     }
 
+    /// `rowForReturn(shown:highlighted:current:)` for the "!" word as it is when the key arrives: nil also when that row
+    /// is the reminder the word already is, whole as typed, so Return is the title's and adds the task as typed (brief 180,
+    /// round 2), as it did for a whole code before the list kept such a word.
+    public static func rowForReturn(shown: [ReminderSuggestion], highlighted: Int, current: [ReminderSuggestion],
+                                    for word: BangWord) -> ReminderSuggestion? {
+        guard let row = rowForReturn(shown: shown, highlighted: highlighted, current: current) else { return nil }
+        if let typed = word.typed, row.reminder == typed { return nil }
+        return row
+    }
+
     /// `row` as it is offered now, when it is picked: Later moves with the clock (a list left open a while offered an
     /// older Later); every other row is what it was.
     public static func current(_ row: ReminderSuggestion, dueDate: Date?, now: Date, calendar: Calendar = .current) -> ReminderSuggestion {
@@ -158,16 +168,13 @@ public enum ReminderSuggestions {
     }
 
     /// `text` once `row` is picked for `word` (a tap, or Return on the Mac), and where the caret goes. The row of a
-    /// reminder already whole as typed (`BangWord.typed`) leaves the words as they are, codes included, and the caret goes
-    /// past them and the space after them (brief 180); any other row's words take the word's place (`applying`).
+    /// reminder already whole as typed (`BangWord.typed`) leaves the words as they are, codes included, with the one space
+    /// after them a pick writes, so they light at once, and the caret after it (brief 180, round 2); any other row's words
+    /// take the word's place (`applying`).
     public static func picking(_ row: ReminderSuggestion, for word: BangWord, in text: String) -> (text: String, cursor: Int) {
         guard let typed = word.typed, row.reminder == typed else { return applying(row.phrase, to: text, replacing: word.range) }
         let ns = text as NSString
-        var cursor = min(NSMaxRange(word.range), ns.length)
-        if cursor < ns.length, Unicode.Scalar(ns.character(at: cursor)).map(CharacterSet.whitespaces.contains) == true {
-            cursor += 1
-        }
-        return (text, cursor)
+        return applying(ns.substring(with: word.range), to: text, replacing: word.range)
     }
 
     /// The "!" word the caret is in, which the list answers.
@@ -210,14 +217,24 @@ public enum ReminderSuggestions {
         let query = ns.substring(with: NSRange(location: start + 1, length: cursor - start - 1))
         let phrase = NSRange(location: start, length: phraseEnd(in: ns, from: start, wordEnd: end) - start)
         // The caret moved back into a reminder that reads whole as typed, or to just after its "!": that reminder (brief
-        // 180). At the very end of the text the word is still being typed, and the list narrows by it as before.
-        if cursor < ns.length, let typed = ReminderPhrase(token: ns.substring(with: phrase)) {
+        // 180). At the very end of the text the word is still being typed, and the list narrows by it as before. Right
+        // after the "!", only words that can be nothing but a reminder: words that are also the task's own date or time
+        // ("!|tomorrow 5pm", "!|5pm", "!|in 2 hours", so also "!|In 15 minutes") are a "!" typed in front of them (round
+        // 36's rule, the supervisor's ruling on brief 180's review).
+        if cursor < ns.length, let typed = ReminderPhrase(token: ns.substring(with: phrase)),
+           !query.isEmpty || Self.isOnlyAReminder(typed, words: ns.substring(with: phrase)) {
             return BangWord(range: phrase, query: query, typed: typed)
         }
         // Nothing typed after the "!": it was typed in front of a word ("Call !|mom", "Call mom !|friday 5pm"), and a
         // pick takes its place alone (the second review of brief 175).
         guard !query.isEmpty else { return BangWord(range: NSRange(location: start, length: 1), query: query) }
         return BangWord(range: phrase, query: query)
+    }
+
+    /// A reminder phrase that the parser could read as nothing else: one before the task's time ("!1 hour before", "!At
+    /// time of task", "!1hb") or a one-word code ("!30m"). A clock or "In 15 minutes" is also the task's own time.
+    static func isOnlyAReminder(_ phrase: ReminderPhrase, words: String) -> Bool {
+        phrase.isBeforeDue || (!words.contains { $0.isWhitespace } && ReminderPhrase(code: words) != nil)
     }
 
     /// The end of the reminder phrase that starts at `start` (the "!" word, which ends at `wordEnd`): the last of the
