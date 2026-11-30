@@ -181,7 +181,96 @@ final class SwitchboardUITests: XCTestCase {
         snapshot("3 Before Bed deleted, its switches kept")
     }
 
+    // MARK: Folding a board (brief 182)
+
+    /// George, 2026-11-30: "the only Switchboard you can minimize is the Ungrouped one". Before Bed's chevron folds it
+    /// to its header (name, lights, cadence line); a relaunch finds it folded; a tap on a light opens it at that
+    /// switch; the name still opens the board's card, folded or not, and the fold is as it was after.
+    func testASwitchboardFoldsToItsHeaderAndStaysFolded() throws {
+        let suffix = "uitest-fold-\(UUID().uuidString.prefix(8))"
+        app.launchEnvironment["HITLIST_STORE_SUFFIX"] = suffix
+        app.launchArguments += ["-seedDemoData"]
+        app.launch()
+        openFlipboard()
+        let bed = header("Before Bed")
+        XCTAssertTrue(bed.waitForExistence(timeout: 10))
+        let foldButton = fold("Before Bed")
+        XCTAssertTrue(foldButton.exists, "a fold after the name")
+        XCTAssertEqual(foldButton.value as? String, "Open")
+        // The name is one control, hugging its words; the fold starts 6 pt after it, runs on towards the lights and is
+        // the name's line's full height.
+        XCTAssertEqual(foldButton.frame.minX - bed.frame.maxX, 6, accuracy: 1, "6 pt between the name and the fold")
+        XCTAssertGreaterThanOrEqual(foldButton.frame.height, bed.frame.height - 0.5)
+        XCTAssertLessThan(foldButton.frame.maxX, lights("2 of 4 on").frame.minX, "the lights keep their own taps")
+        XCTAssertGreaterThan(foldButton.frame.width, 60, "the empty rest of the line folds too")
+        XCTAssertTrue(switchTile("Take meds").exists)
+
+        foldButton.tap()
+        XCTAssertTrue(switchTile("Take meds").waitForNonExistence(timeout: 3), "its switches fold away")
+        XCTAssertFalse(addSwitch(to: "Before Bed").exists, "and its Add switch outline")
+        XCTAssertTrue(lights("2 of 4 on").exists, "its lights stay")
+        XCTAssertTrue(line(containing: "Daily · resets").exists, "and its cadence line")
+        XCTAssertEqual(foldButton.value as? String, "Folded")
+        XCTAssertTrue(switchTile("Vacuum").exists, "Deep Clean stays open")
+        XCTAssertTrue(switchTile("Water the plants").exists, "and the loose switches")
+        snapshot("1 Before Bed folded")
+
+        // Kept on this device: a relaunch finds it folded.
+        app.terminate()
+        app = XCUIApplication()
+        app.launchEnvironment["HITLIST_STORE_SUFFIX"] = suffix
+        app.launchArguments += ["-disableCloudKit", "YES", "-hideTips"]
+        app.launch()
+        openFlipboard()
+        XCTAssertTrue(header("Before Bed").waitForExistence(timeout: 10))
+        XCTAssertEqual(self.fold("Before Bed").value as? String, "Folded", "still folded after a relaunch")
+        XCTAssertFalse(switchTile("Take meds").exists)
+        XCTAssertTrue(switchTile("Vacuum").exists)
+
+        // A tap on its last light opens it with its row at that switch (off the row's first screen before).
+        scrollToBeforeBed()
+        let strip = lights("2 of 4 on")
+        tapLight(3, of: 4, in: strip)
+        let read = switchTile("Read 20 minutes")
+        XCTAssertTrue(read.waitForExistence(timeout: 3), "a light opens the board")
+        XCTAssertEqual(self.fold("Before Bed").value as? String, "Open")
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertGreaterThanOrEqual(read.frame.minX, 0, "the row at Read 20 minutes")
+        XCTAssertLessThanOrEqual(read.frame.maxX, app.frame.width, "the row at Read 20 minutes")
+        snapshot("2 Opened at Read 20 minutes by its light")
+
+        // The name opens the board's card, folded or not, and leaves the fold as it was.
+        self.fold("Before Bed").tap()
+        XCTAssertTrue(read.waitForNonExistence(timeout: 3), "folded again")
+        header("Before Bed").tap()
+        let name = app.descendants(matching: .any)["switchboardName"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5), "the board's card from its name")
+        XCTAssertEqual(name.value as? String, "Before Bed")
+        snapshot("3 Before Bed's card, from the folded board")
+        app.buttons["switchboardClose"].firstMatch.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(self.fold("Before Bed").value as? String, "Folded", "the card left the fold as it was")
+        XCTAssertFalse(switchTile("Take meds").exists)
+    }
+
     // MARK: Helpers
+
+    /// A board's fold: the chevron after its name and the rest of its line.
+    private func fold(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == 'switchboardFold' AND label == %@", name)).firstMatch
+    }
+
+    /// A board's Add switch outline.
+    private func addSwitch(to board: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == 'switchboardAdd' AND label == %@",
+                                         "Add a switch to \(board)")).firstMatch
+    }
+
+    /// Taps light `index` of `count` on a strip of dots, evenly spaced across it.
+    private func tapLight(_ index: Int, of count: Int, in strip: XCUIElement) {
+        let dx = (CGFloat(index) + 0.5) / CGFloat(count)
+        strip.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
+    }
 
     private static func argument(_ date: Date) -> String {
         let formatter = DateFormatter()

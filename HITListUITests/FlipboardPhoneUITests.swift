@@ -346,7 +346,89 @@ final class FlipboardPhoneUITests: XCTestCase {
         XCTAssertTrue(water.waitForExistence(timeout: 3), "back")
     }
 
+    // MARK: Folded Switchboards (brief 182)
+
+    /// A switch dropped on a folded Before Bed joins it and the board stays folded, its new light showing it arrived;
+    /// Add Switch… from the board's menu opens it first. The switch comes up from Deep Clean's row under it: at the
+    /// board's foot both stand mid-screen, clear of the bars, where a held drag never scrolls the board.
+    func testAFoldedBoardTakesADropAndOpensForAddSwitch() throws {
+        app.launchArguments += ["-seedDemoData"]
+        app.launch()
+        openFlipboard()
+        XCTAssertTrue(switchTile("Water the plants").waitForExistence(timeout: 10))
+        let bed = boardHeader("Before Bed")
+        let fold = boardFold("Before Bed")
+        XCTAssertTrue(fold.waitForExistence(timeout: 5))
+        fold.tap()
+        XCTAssertTrue(switchTile("Take meds").waitForNonExistence(timeout: 3), "folded")
+        app.swipeUp()
+        app.swipeUp()
+        settle()
+        let vacuum = tile("Vacuum")
+        XCTAssertTrue(vacuum.waitForExistence(timeout: 3))
+        XCTAssertLessThan(bed.frame.maxY, vacuum.frame.minY, "the folded board above Deep Clean's row")
+        vacuum.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: bed.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)),
+                   withVelocity: .default, thenHoldForDuration: 1.2)
+        XCTAssertTrue(lights("3 of 5 on").waitForExistence(timeout: 5), "on Before Bed: one more light, a green one")
+        XCTAssertEqual(fold.value as? String, "Folded", "a drop leaves the board folded")
+        XCTAssertFalse(switchTile("Take meds").exists)
+        XCTAssertFalse(switchTile("Vacuum").exists, "the switch went into the folded board")
+        settle()
+        snapshot("1 Dropped on the folded Before Bed")
+
+        // Add Switch… from its menu: the card, and the board open behind it.
+        bed.press(forDuration: 1.0)
+        let add = app.buttons["Add Switch…"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 3), "the board's menu")
+        add.tap()
+        let name = element("switchName")
+        XCTAssertTrue(name.waitForExistence(timeout: 5), "the switch card")
+        app.buttons["switchClose"].firstMatch.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(fold.value as? String, "Open", "Add Switch… opened the board")
+        XCTAssertTrue(switchTile("Take meds").waitForExistence(timeout: 3))
+    }
+
+    /// Brief 182's pictures of the demo week (two Switchboards and Ungrouped): everything open, Before Bed folded, then
+    /// every board and Ungrouped folded. `TEST_RUNNER_PICTURES_DIR` keeps them.
+    func testPicturesOfFoldedSwitchboards() throws {
+        app.launchArguments += ["-seedDemoData"]
+        app.launch()
+        openFlipboard()
+        XCTAssertTrue(switchTile("Water the plants").waitForExistence(timeout: 10))
+        settle()
+        snapshot("fold 1 Everything open")
+        app.swipeUp()
+        settle()
+        snapshot("fold 2 Everything open, further down")
+        app.swipeDown()
+        app.swipeDown()
+        settle()
+        let bed = boardFold("Before Bed")
+        XCTAssertTrue(bed.waitForExistence(timeout: 5), "a fold on each board")
+        bed.tap()
+        XCTAssertTrue(switchTile("Take meds").waitForNonExistence(timeout: 3))
+        // The tap scrolled the fold into view: the picture is of the board's top.
+        app.swipeDown()
+        app.swipeDown()
+        settle()
+        snapshot("fold 3 Before Bed folded")
+        boardFold("Deep Clean").tap()
+        XCTAssertTrue(switchTile("Vacuum").waitForNonExistence(timeout: 3))
+        app.swipeDown()
+        app.swipeDown()
+        element("ungroupedHeader").tap()
+        XCTAssertTrue(switchTile("Water the plants").waitForNonExistence(timeout: 3))
+        settle()
+        snapshot("fold 4 Every board and Ungrouped folded")
+    }
+
     // MARK: Helpers
+
+    private func boardFold(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == 'switchboardFold' AND label == %@", name)).firstMatch
+    }
 
     private func boardHeader(_ name: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier == 'switchboardHeader' AND label == %@", name)).firstMatch
