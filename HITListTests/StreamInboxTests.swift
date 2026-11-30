@@ -1431,4 +1431,29 @@ final class StreamInboxTests: XCTestCase {
         XCTAssertNotEqual(claim.json["device"] as? String, "Mac-0919AAAA", "never the old device's id")
         XCTAssertNil(claim.json["push"] as? [String: String], "nor its token")
     }
+
+    /// An answer that isn't the relay's (a Wi-Fi sign-in page, read as unreadable; a 404) is no answer: while wake-ups
+    /// work a look is armed, the 1, 5, 15 spacing goes on, and no gap opens for the next check.
+    func testAnAnswerThatIsNotTheRelaysIsNoAnswer() async throws {
+        let time = ManualTime()
+        defer { time.release() }
+        let inbox = try await working(time)
+        relay.claimsGetAPortal = true
+        let portal = await inbox.check(.checkNow)
+        XCTAssertEqual(portal.problem, .unreadable)
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(60), "something may be pending")
+        relay.claimsGetAPortal = false
+        relay.claimsFail = 404
+        await time.pass(60, inbox)
+        XCTAssertEqual(inbox.problem, .notARelay)
+        XCTAssertEqual(inbox.nextLookAt, time.now.addingTimeInterval(300), "the spacing goes on: five minutes")
+        relay.claimsFail = nil
+        time.now = time.now.addingTimeInterval(3)
+        let before = claims
+        inbox.networkChanged(online: false)
+        inbox.networkChanged(online: true)
+        let asked = await eventually { self.claims == before + 1 && !inbox.isChecking }
+        XCTAssertTrue(asked, "no gap opened by an answer that wasn't the relay's")
+        XCTAssertNil(inbox.nextLookAt, "the relay's own answer: nothing armed")
+    }
 }

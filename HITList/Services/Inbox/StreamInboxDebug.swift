@@ -103,6 +103,8 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
     private var acksFailing = false
     /// A status every claim gets instead of its answer (a relay in trouble: 503).
     private var claimFailure: Int?
+    /// Every claim answered with a captive portal's page: a 200 that isn't JSON.
+    private var claimPortal = false
     private var lastReceivedAt: Date?
     private var stream: [String: Any]?
     private var webhook: [String: Any] = ["lastReceivedAt": NSNull(), "lastResult": NSNull(), "lastFields": [String]()]
@@ -197,6 +199,12 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
         set { locked { acksFailing = newValue } }
     }
 
+    /// Every claim answered with a Wi-Fi sign-in page instead of the relay's answer.
+    var claimsGetAPortal: Bool {
+        get { locked { claimPortal } }
+        set { locked { claimPortal = newValue } }
+    }
+
     /// Every claim answered with this status (nil: answered as the relay does).
     var claimsFail: Int? {
         get { locked { claimFailure } }
@@ -248,6 +256,11 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
             switch (method, path) {
             case ("POST", InboxAPI.Endpoint.claim.rawValue):
                 if let claimFailure { return reply(claimFailure, ["error": "The relay had a problem."]) }
+                if claimPortal {
+                    let response = HTTPURLResponse(url: URL(string: "https://\(host)")!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                                   headerFields: ["Content-Type": "text/html"])!
+                    return (response, Data("<html><body>Sign in to the Wi-Fi</body></html>".utf8))
+                }
                 guard let device = json["device"] as? String, !device.isEmpty else { return reply(400, ["error": "device"]) }
                 if let token = (json["push"] as? [String: Any])?["token"] as? String {
                     tokens[device] = token
