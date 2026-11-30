@@ -421,6 +421,8 @@ export class StreamInbox extends DurableObject {
     this.testOffset = env.RELAY_TEST_MODE === "1" ? this.getMeta("testOffset", 0) : 0;
     this.testPushKey = null;
     this.testSignDelayMs = 0;
+    // The provider token being signed, while it is (`providerToken`: one at a time).
+    this.signing = null;
   }
 
   /// The inbox's clock: the real one, moved only by test.sh (`POST /__test/clock`, RELAY_TEST_MODE).
@@ -811,7 +813,7 @@ export class StreamInbox extends DurableObject {
   async sendPushes(devices) {
     let providerToken;
     try {
-      providerToken = await this.providerToken(false);
+      providerToken = await this.providerToken();
     } catch (error) {
       this.noteKeyTrouble(`The relay's Apple push key couldn't be used (${words(error)}). Run setup.sh again with the .p8 file Apple gave you.`, devices);
       return;
@@ -821,7 +823,7 @@ export class StreamInbox extends DurableObject {
       let answer = await this.pushOne(device.token, first, providerToken);
       if (answer.status === 403 && answer.reason === "ExpiredProviderToken") {
         try {
-          providerToken = await this.providerToken(true);
+          providerToken = await this.providerToken(providerToken);
         } catch (error) {
           this.noteKeyTrouble(`The relay's Apple push key couldn't be used (${words(error)}). Run setup.sh again with the .p8 file Apple gave you.`, [device]);
           continue;
@@ -906,19 +908,28 @@ export class StreamInbox extends DurableObject {
   }
 
   /// The provider token: an ES256 JWT signed with the .p8 key, reused 50 minutes (Apple refuses one older than an
-  /// hour, and too many new ones), made again on ExpiredProviderToken.
-  async providerToken(force) {
-    const now = Date.now();
+  /// hour, and too many new ones), made again when Apple calls `refused` (the token it was sent) expired.
+  ///
+  /// One at a time (brief 178, item 8): two sendings that both find it due wait for one signing (the inbox runs other
+  /// requests while one awaits the signature), and a refused token another sending has already replaced isn't
+  /// replaced again. Apple answers TooManyProviderTokenUpdates to tokens that change too often.
+  async providerToken(refused = null) {
     const cached = this.getMeta("apnsJWT", null);
-    if (!force && cached && now - cached.issuedAt < PROVIDER_TOKEN_MS && cached.keyId === this.env.APNS_KEY_ID
-        && cached.teamId === this.env.APNS_TEAM_ID) {
+    if (cached && cached.token !== refused && Date.now() - cached.issuedAt < PROVIDER_TOKEN_MS
+        && cached.keyId === this.env.APNS_KEY_ID && cached.teamId === this.env.APNS_TEAM_ID) {
       return cached.token;
     }
-    if (this.testSignDelayMs) await new Promise((resolve) => setTimeout(resolve, this.testSignDelayMs));
-    const token = await signProviderToken(this.testPushKey || this.env.APNS_KEY, this.env.APNS_KEY_ID, this.env.APNS_TEAM_ID,
-      Math.floor(now / 1000));
-    this.setMeta("apnsJWT", { token, issuedAt: now, keyId: this.env.APNS_KEY_ID, teamId: this.env.APNS_TEAM_ID });
-    return token;
+    if (!this.signing) {
+      this.signing = (async () => {
+        if (this.testSignDelayMs) await new Promise((resolve) => setTimeout(resolve, this.testSignDelayMs));
+        const now = Date.now();
+        const token = await signProviderToken(this.testPushKey || this.env.APNS_KEY, this.env.APNS_KEY_ID,
+          this.env.APNS_TEAM_ID, Math.floor(now / 1000));
+        this.setMeta("apnsJWT", { token, issuedAt: now, keyId: this.env.APNS_KEY_ID, teamId: this.env.APNS_TEAM_ID });
+        return token;
+      })().finally(() => { this.signing = null; });
+    }
+    return this.signing;
   }
 
   // MARK: Connecting Stream (OAuth 2.1 with dynamic client registration and PKCE, as the MCP authorization spec asks)
