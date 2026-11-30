@@ -20,6 +20,14 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
+        // 0.9.20: what a review of 0.9.18 and 0.9.19 found, and the Switchboards' fold. The ring's share of it is
+        // George's own and is not listed here.
+        Entry(version: "0.9.20", items: [
+            "Flipboard: every Switchboard folds away, as Ungrouped does. Tap the arrow after a board's name and it shrinks to its name and its lights; tap a light to open it at that switch.",
+            "A reminder typed at the task's own time, like “Call mom 5pm !5pm”, rings once. It used to ring again a few minutes later.",
+            "Quick add reads more of what you mean: “tonight at 1” is 1 AM tonight and “tonight at 12” is midnight; “Remind me tomorrow to call Sam” becomes “Call Sam”, due tomorrow; “!at 5pm” sets the task's time again.",
+            "Moving the cursor back into a reminder you typed no longer offers a different one.",
+        ]),
         // 0.9.19 is George's own (Settings → Stream Ring's wake words), which a friend's HITList doesn't show.
         Entry(version: "0.9.19", items: [
             "Small improvements behind the scenes.",

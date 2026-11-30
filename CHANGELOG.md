@@ -5,6 +5,80 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 0.9.20
+
+George, 2026-11-30, back on Fable after a week on Opus: "I want you to catch up on and review the work that Opus did
+on the codebase last week, including Stream Ring integration and other fixes and tweaks … (Sidenote: the only
+Switchboard you can minimize is the Ungrouped one, which is annoying.)" Five reviewers read 0.9.18 and 0.9.19, one
+lens each; what they found is this release, with the Switchboards' fold. Every fix was reviewed again by someone told
+to break it, twice where the first reading found something (`dev/briefs/ROUND-37.md`).
+
+The Flipboard (brief 182):
+
+- **Every Switchboard folds away, as Ungrouped does.** The same arrow sits after a board's name. Tap it, or anywhere
+  on the board's header that is not its name or a light, and the board shrinks to its name, its red and green lights
+  and its reset line; tap again and it opens. The name still opens the board's card. A light tapped on a folded
+  board opens it at that switch; adding a switch to a folded board opens it; a switch dropped on one joins it and
+  leaves it folded. Each board remembers its fold on the device, and forgets it only when the board is deleted there.
+
+Reminders and times in quick add (brief 180; nothing reads worse than 0.9.19 across four corpora, 22,000 readings):
+
+- **The caret moved back into a reminder you typed shows only that reminder.** Before, the list narrowed by the
+  letters before the caret and a pick rewrote the whole phrase: with the caret after the 1 of "!1 hour before", Return
+  on the Mac wrote "!10 minutes before". Tapping the row now lights the reminder and leaves your words; Return on the
+  Mac adds the task as typed. A "!" typed in front of a date or time already in the title opens the whole list, as
+  before, and a pick keeps that date.
+- **"Tonight at 1" to "tonight at 4" is that night**, 1:00 to 4:00 AM, not the afternoon (0.9.18 read "Call mom
+  tonight at 1" as 1 PM); **"tonight at 12" is midnight**, not noon. "Dinner tonight at 4" and "Lunch tonight at 1"
+  stay the afternoon, and "every night at 1" stays 1:00 AM.
+- **"!at 5pm" sets the task's time again**, as in 0.9.17: "Call mom !at 5pm" is due at 5 PM with its reminder at
+  the time (0.9.18 made it a task with no date). Beside a time of the task's own ("Dinner 7pm !at 6:30pm") it is the
+  reminder's.
+- **"Remind me tomorrow to call Sam" is "Call Sam", due tomorrow**; "Remind me friday 5pm to call Sam" is due Friday
+  at 5 PM with its reminder; "Call mom, remind me tonight" is "Call mom". A sentence that only contains the words
+  ("Dont remind me tomorrow", "Kids remind me tomorrow") stays as typed.
+- **A colon or a comma inside a sentence stays**: "Reminders: in 10 minutes check oven" keeps its colon.
+
+Reminders that ring (brief 181):
+
+- **A reminder typed at the task's own time rings once.** "Call mom 5pm !5pm", "Standup every weekday at 9am !9am"
+  and Later on the hour of a timed task rang at the time and then again at the next time HITList looked, some minutes
+  later, on each device. Two reminders for one task less than a minute apart are one banner.
+- **A switch flipped while overdue no longer rings later that day** for a reminder typed on it ("!8pm"); a switch
+  that resets with its Switchboard is judged by the board's day.
+- A capture from the ring whose "minutes before" and clock reminders fall together rings once on arrival.
+
+The Stream ring (briefs 178 and 179; only George's devices show any of it):
+
+- **The relay never makes one capture two tasks** (`relay/stream-inbox`, deployed by `setup.sh`). One place decides
+  what is the same capture. A change in what Stream's listing looks like (an id appearing, the words re-cased, the
+  time renamed) no longer brings a week of captures back; an outage of Stream's MCP no longer doubles what the
+  webhook brought meanwhile; the words' hash is kept as long as the capture's id (30 days), not an hour.
+- **A capture nobody took wakes the iPhone again**, about 5 and 20 minutes after the first wake-up, and once more a
+  minute after a push Apple did not take. Before, one push that went missing left the capture waiting until HITList
+  was opened.
+- **Deleted in Stream before a device took it is never a task. A redeploy loses nothing**: a new reader starts ten
+  minutes before the last poll that read well. Nothing of Stream's reply is kept, and what 0.9.19 kept is cleared.
+  `setup.sh` copies the inbox link and prints it with its key masked. The upgrade from 0.9.19's database, and the
+  way back, are rehearsed by a script (`test/upgrade.sh`).
+- **A device's id is its own**: kept in the Keychain beside the key, never in what a backup or Migration Assistant
+  carries, so a restored iPhone cannot claim as the old one; a Disconnect and Connect keeps it, and an ack that had
+  not gone through is still sent. George's Mac and iPhone keep the ids they have.
+- **A wake word's switch never undoes another device's**: it asks the relay for the list at the tap.
+- **Nothing ticks while the relay's wake-ups work.** HITList asked the relay every minute for as long as a device
+  was connected. It now asks when something happens (a launch, coming forward, the Mac waking, the network
+  returning, a wake-up); while wake-ups are not known to work the minute's look stays; a check that got no answer is
+  tried again after 1, 5 and then every 15 minutes.
+
+Under the hood:
+
+- **A build run from Xcode keeps its own settings** (brief 177). Launched with no store suffix it opened the
+  Development store and the real app's settings, because the settings were named one line before the store was;
+  from 0.9.18 the ring's inbox then wrote "not connected" into them, and the real app stopped taking captures without
+  a word. Nobody met it. The settings now take the store's suffix from the build itself, a Debug launch checks that
+  the two agree, and a suffix is read by one rule everywhere (one with an odd character used to send a Debug build to
+  the real store's file).
+
 ## 0.9.19 — build 34, 2026-11-23
 
 George, 2026-11-23, the evening 0.9.18 went out and his first ring captures worked: "can you add Jarvis and Tars as
