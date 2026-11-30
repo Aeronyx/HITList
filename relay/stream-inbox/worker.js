@@ -194,6 +194,18 @@ const KEYED = {
     const body = await readJSON(request);
     return json(await inbox(env).setTestPushKey(body && typeof body.key === "string" ? body.key : null));
   },
+
+  /// test.sh only: a provider token waits this long before it is signed, so two sendings meet (brief 178, item 8).
+  async "POST /__test/sign-delay"(request, env) {
+    const body = await readJSON(request);
+    return json(await inbox(env).setTestSignDelay(body && Number.isFinite(body.ms) ? body.ms : 0));
+  },
+
+  /// test.sh only: a capture's row as the inbox keeps it, so what is kept is proved (brief 178, item 6).
+  async "POST /__test/row"(request, env) {
+    const body = await readJSON(request);
+    return json(await inbox(env).testRow(body && typeof body.id === "string" ? body.id : ""));
+  },
 };
 
 // MARK: - Stream's webhook
@@ -408,6 +420,7 @@ export class StreamInbox extends DurableObject {
     // test.sh's clock is kept, so an inbox made again (an alarm after it went idle) runs on the same one.
     this.testOffset = env.RELAY_TEST_MODE === "1" ? this.getMeta("testOffset", 0) : 0;
     this.testPushKey = null;
+    this.testSignDelayMs = 0;
   }
 
   /// The inbox's clock: the real one, moved only by test.sh (`POST /__test/clock`, RELAY_TEST_MODE).
@@ -439,6 +452,17 @@ export class StreamInbox extends DurableObject {
     this.testPushKey = key;
     this.deleteMeta("apnsJWT");
     return { ok: true };
+  }
+
+  setTestSignDelay(ms) {
+    if (this.env.RELAY_TEST_MODE !== "1") return { ok: false };
+    this.testSignDelayMs = ms;
+    return { ok: true };
+  }
+
+  testRow(id) {
+    if (this.env.RELAY_TEST_MODE !== "1") return { ok: false };
+    return { row: this.sql.exec("SELECT * FROM captures WHERE id = ? LIMIT 1", id).toArray()[0] || null };
   }
 
   // MARK: What waits
@@ -890,6 +914,7 @@ export class StreamInbox extends DurableObject {
         && cached.teamId === this.env.APNS_TEAM_ID) {
       return cached.token;
     }
+    if (this.testSignDelayMs) await new Promise((resolve) => setTimeout(resolve, this.testSignDelayMs));
     const token = await signProviderToken(this.testPushKey || this.env.APNS_KEY, this.env.APNS_KEY_ID, this.env.APNS_TEAM_ID,
       Math.floor(now / 1000));
     this.setMeta("apnsJWT", { token, issuedAt: now, keyId: this.env.APNS_KEY_ID, teamId: this.env.APNS_TEAM_ID });
