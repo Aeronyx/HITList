@@ -395,7 +395,7 @@ struct TaskPopout: View {
         else { return nil }
         let all = ReminderSuggestions.rows(hasTime: shown.hasDueTime && shown.dueDate != nil, dueDate: shown.dueDate,
                                            now: Date())
-        let rows = ReminderSuggestions.narrowed(all, by: word.query)
+        let rows = ReminderSuggestions.narrowed(all, for: word)
         guard !rows.isEmpty else { return nil }
         let highlighted = min(max(listHighlight, 0), rows.count - 1)
         return ReminderListRequest(
@@ -428,7 +428,7 @@ struct TaskPopout: View {
         let shown = EditorFields(task: task).applying(draft.phrases(p, for: task))
         let all = ReminderSuggestions.rows(hasTime: shown.hasDueTime && shown.dueDate != nil, dueDate: shown.dueDate,
                                            now: p.dateParser.now, calendar: p.dateParser.calendar)
-        return (word, ReminderSuggestions.narrowed(all, by: word.query))
+        return (word, ReminderSuggestions.narrowed(all, for: word))
     }
 
     private func pickReminder(_ row: ReminderSuggestion, word: ReminderSuggestions.BangWord) {
@@ -436,7 +436,7 @@ struct TaskPopout: View {
         let p = parser()
         let due = EditorFields(task: task).applying(draft.phrases(p, for: task)).dueDate
         let row = ReminderSuggestions.current(row, dueDate: due, now: p.dateParser.now, calendar: p.dateParser.calendar)
-        let cursor = draft.pick(row, replacing: word.range)
+        let cursor = draft.pick(row, for: word)
         caretRequest = HighlightCaretRequest(offset: cursor, serial: (caretRequest?.serial ?? 0) + 1)
         caret = cursor
         listHighlight = 0

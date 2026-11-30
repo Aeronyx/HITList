@@ -257,7 +257,9 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(word("Buy milk !1"), .init(range: NSRange(location: 9, length: 2), query: "1"))
         XCTAssertEqual(word("!in"), .init(range: NSRange(location: 0, length: 3), query: "in"))
         // The caret inside the word: the query runs to the caret, a pick replaces the whole word.
-        XCTAssertEqual(word("Call !10mb about", 7), .init(range: NSRange(location: 5, length: 5), query: "1"))
+        XCTAssertEqual(word("Call !10mb about", 7), .init(range: NSRange(location: 5, length: 5), query: "1",
+                                                          typed: .beforeDue(minutes: 10)), "a whole code: its reminder (brief 180)")
+        XCTAssertEqual(word("Call !1xb about", 7), .init(range: NSRange(location: 5, length: 4), query: "1"), "not whole")
         XCTAssertNil(word("Call !15m "), "a space ends it")
         XCTAssertNil(word("Call !!1"), "a priority")
         XCTAssertNil(word("Call x!"), "not at the word's start")
@@ -292,9 +294,11 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(ReminderSuggestions.bangWord(in: "Call !10mb about", cursor: 7)?.range, NSRange(location: 5, length: 5))
     }
 
-    /// "!" typed in front of a word ("Call !|mom", "Call mom !|tomorrow 5pm"): with nothing typed after the "!" a pick
+    /// "!" typed in front of a word ("Call !|mom", "Call mom !|friday 5pm"): with nothing typed after the "!" a pick
     /// replaces the "!" alone, never the word after the caret (the second review of brief 175, finding 6). With a query
-    /// the caret is inside a phrase being typed or lit, and the whole of it goes, as before.
+    /// the caret is inside a phrase being typed or lit, and the whole of it goes, as before. (Brief 180: where the "!"
+    /// and the words after it read whole as a reminder, "!|tomorrow 5pm", the list is that reminder's own:
+    /// `testTheCaretInsideAWholeReminderNeverOffersAnother`.)
     func testAPickWithNothingTypedAfterTheBangKeepsTheWordsAfterIt() throws {
         let mom = try XCTUnwrap(ReminderSuggestions.bangWord(in: "Call !mom", cursor: 6))
         XCTAssertEqual(mom, .init(range: NSRange(location: 5, length: 1), query: ""))
@@ -302,17 +306,74 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(picked.text, "Call !In 15 minutes mom")
         XCTAssertEqual(parser.parse(picked.text).title, "Call mom")
         XCTAssertEqual(parser.parse(picked.text).reminderDate, minutes(15))
+        XCTAssertEqual(ReminderSuggestions.narrowed(rows(hasTime: false), for: mom).count, 5, "every row, as before")
 
-        let text = "Call mom !tomorrow 5pm"
+        let text = "Call mom !friday 5pm"
         let day = try XCTUnwrap(ReminderSuggestions.bangWord(in: text, cursor: 10))
         XCTAssertEqual(day.range, NSRange(location: 9, length: 1))
         let kept = ReminderSuggestions.applying("!In 15 minutes", to: text, replacing: day.range).text
-        XCTAssertEqual(kept, "Call mom !In 15 minutes tomorrow 5pm")
-        assertDate(parser.parse(kept).dueDate, 2026, 10, 22, 17, 0)
+        XCTAssertEqual(kept, "Call mom !In 15 minutes friday 5pm")
+        assertDate(parser.parse(kept).dueDate, 2026, 10, 23, 17, 0)
         // A query: the word, or the lit phrase, whole.
         XCTAssertEqual(ReminderSuggestions.bangWord(in: "Call !1mom", cursor: 7)?.range, NSRange(location: 5, length: 5))
         XCTAssertEqual(ReminderSuggestions.bangWord(in: "Call 5pm !10 minutes before ", cursor: 11)?.range,
                        NSRange(location: 9, length: 18))
+    }
+
+    /// Brief 180, item 1 (the review of round 36, finding 1): with the caret moved back into a reminder that reads whole
+    /// as typed, or right after its "!", the list is that reminder's own row or none, and picking that row leaves the
+    /// words as typed; it never offers another ("!1| hour before" offered 10 minutes before first and Return wrote it;
+    /// "!|1 hour before" left "!At time of task 1 hour before"). A reminder being edited narrows by what is there; a
+    /// "!" typed in front of a word that is no reminder, and a word still being typed at the end, as before.
+    func testTheCaretInsideAWholeReminderNeverOffersAnother() throws {
+        let timed = rows(hasTime: true), untimed = rows(hasTime: false)
+        func list(_ text: String, _ cursor: Int, _ rows: [ReminderSuggestion]) -> [String]? {
+            ReminderSuggestions.bangWord(in: text, cursor: cursor).map { ReminderSuggestions.narrowed(rows, for: $0).map(\.label) }
+        }
+        /// The text after Return on the Mac (the row it picks from the list as it is now) or a tap on the first row.
+        func picked(_ text: String, _ cursor: Int, _ rows: [ReminderSuggestion]) throws -> (text: String, cursor: Int) {
+            let word = try XCTUnwrap(ReminderSuggestions.bangWord(in: text, cursor: cursor))
+            let shown = ReminderSuggestions.narrowed(rows, for: word)
+            let row = try XCTUnwrap(ReminderSuggestions.rowForReturn(shown: shown, highlighted: 0, current: shown))
+            return ReminderSuggestions.picking(row, for: word, in: text)
+        }
+        let hour = "Call mom 5pm !1 hour before"
+        XCTAssertEqual(list(hour, 15, timed), ["1 hour before"], "!1| hour before: its own row, not 10 minutes before")
+        XCTAssertEqual(try picked(hour, 15, timed).text, hour, "Return leaves it as typed")
+        XCTAssertEqual(try picked(hour, 15, timed).cursor, 27, "the caret goes past the phrase")
+        XCTAssertEqual(list(hour, 14, timed), ["1 hour before"], "!| before its first letter: its own row, not every row")
+        XCTAssertEqual(try picked(hour, 14, timed).text, hour, "never !At time of task 1 hour before")
+        let day = "Call mom 5pm !1 day before then pack"
+        XCTAssertEqual(list(day, 15, timed), ["1 day before"])
+        XCTAssertEqual(try picked(day, 15, timed).text, day)
+        XCTAssertEqual(try picked(day, 15, timed).cursor, 27, "past the phrase and its space")
+        let tea = "Tea !In 15 minutes"
+        XCTAssertEqual(list(tea, 7, untimed), ["In 15 minutes"], "!In| 15 minutes never becomes In 5 minutes")
+        XCTAssertEqual(try picked(tea, 7, untimed).text, tea)
+        XCTAssertEqual(list("Call 5pm !At time of task now", 12, timed), ["At time of task"])
+        XCTAssertEqual(list("Call 5pm !10 minutes before", 11, timed), ["10 minutes before"], "!1|0 minutes before")
+        XCTAssertEqual(list("Call 5pm !10 minutes before x", 11, timed), ["10 minutes before"])
+        // A code, whole, with words after it: its own row; the pick keeps the code.
+        XCTAssertEqual(list("Call !30m now", 9, timed), ["In 30 minutes"])
+        XCTAssertEqual(try picked("Call !30m now", 9, timed).text, "Call !30m now")
+        XCTAssertEqual(try picked("Call !30m now", 9, timed).cursor, 10)
+        XCTAssertEqual(list("Call 5pm !1hb now", 11, timed), ["1 hour before"])
+        // Whole, but no row of the list sets it: the list closes, and Return is the title's.
+        XCTAssertEqual(list("Call 5pm !4 hours before x", 11, timed), [])
+        XCTAssertEqual(list("Call 5pm !1 hour before", 11, untimed), [], "no time: no before rows")
+        XCTAssertEqual(list("Call mom !tomorrow 5pm", 10, timed), [], "the ! makes it a clock reminder, whole as typed")
+        // Being edited, no longer whole: narrowed by what is there, and a pick replaces it.
+        XCTAssertEqual(list("Call 5pm !1 hour befor", 11, timed),
+                       ["10 minutes before", "1 hour before", "1 day before", "In 15 minutes"])
+        XCTAssertEqual(try picked("Call 5pm !1 hour befor", 11, timed).text, "Call 5pm !10 minutes before hour befor")
+        // A "!" in front of a word that is no reminder: every row, the pick replaces the "!" alone (as before).
+        XCTAssertEqual(list("Call !mom", 6, untimed), untimed.map(\.label))
+        XCTAssertEqual(try picked("Call !mom", 6, untimed).text, "Call !In 5 minutes mom")
+        // Still being typed at the very end: as before (a whole code leaves its own row, which writes its words).
+        XCTAssertEqual(list("Call 5pm !30m", 13, timed), ["In 30 minutes"])
+        XCTAssertEqual(try picked("Call 5pm !30m", 13, timed).text, "Call 5pm !In 30 minutes ")
+        XCTAssertEqual(list("Call 5pm !1", 11, timed), ["10 minutes before", "1 hour before", "1 day before", "In 15 minutes"])
+        XCTAssertEqual(try picked("Call 5pm !1", 11, timed).text, "Call 5pm !10 minutes before ")
     }
 
     func testAPickReplacesTheTypedWordAndTheCaretSitsAfterASpace() {

@@ -243,7 +243,7 @@ struct QuickAddPopout: View {
         else { return nil }
         let all = ReminderSuggestions.rows(hasTime: chips.hasDueTime, dueDate: chips.dueDate, now: parser.dateParser.now,
                                            calendar: parser.dateParser.calendar)
-        let rows = ReminderSuggestions.narrowed(all, by: word.query)
+        let rows = ReminderSuggestions.narrowed(all, for: word)
         guard !rows.isEmpty else { return nil }
         let highlighted = min(max(listHighlight, 0), rows.count - 1)
         return ReminderListRequest(
@@ -276,7 +276,7 @@ struct QuickAddPopout: View {
         let chips = draft.chips(p)
         let all = ReminderSuggestions.rows(hasTime: chips.hasDueTime, dueDate: chips.dueDate, now: p.dateParser.now,
                                            calendar: p.dateParser.calendar)
-        return (word, ReminderSuggestions.narrowed(all, by: word.query))
+        return (word, ReminderSuggestions.narrowed(all, for: word))
     }
 
     /// A row picked: its words take the typed "!…"'s place with a space after them, lit at once; the keyboard stays and
@@ -286,7 +286,7 @@ struct QuickAddPopout: View {
         let p = parser
         let row = ReminderSuggestions.current(row, dueDate: draft.chips(p).dueDate, now: p.dateParser.now,
                                               calendar: p.dateParser.calendar)
-        let cursor = draft.pick(row, replacing: word.range)
+        let cursor = draft.pick(row, for: word)
         caretRequest = HighlightCaretRequest(offset: cursor, serial: (caretRequest?.serial ?? 0) + 1)
         caret = cursor
         listHighlight = 0

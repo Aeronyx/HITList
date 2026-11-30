@@ -338,14 +338,17 @@ struct QuickAddDraft: Equatable, Codable {
         }
     }
 
-    /// A row picked from the list on "!" (brief 175): its words take the place of the typed "!…" (`range`, the word's
+    /// A row picked from the list on "!" (brief 175): its words take the place of the typed "!…" (`word`, the word's
     /// UTF-16 stretch) with a space after them, so the phrase is read at once, and switched on if the same words had
-    /// been switched off. Where the caret goes: after that space.
+    /// been switched off. The row of a reminder already whole as typed leaves the text as it is
+    /// (`ReminderSuggestions.picking`, brief 180), its own words switched on. Where the caret goes: after that space.
     @discardableResult
-    mutating func pick(_ suggestion: ReminderSuggestion, replacing range: NSRange) -> Int {
-        let picked = ReminderSuggestions.applying(suggestion.phrase, to: text, replacing: range)
+    mutating func pick(_ suggestion: ReminderSuggestion, for word: ReminderSuggestions.BangWord) -> Int {
+        let picked = ReminderSuggestions.picking(suggestion, for: word, in: text)
+        // Kept as typed: those words are what count, switched back on if they had been switched off.
+        let words = picked.text == text && word.typed != nil ? (text as NSString).substring(with: word.range) : suggestion.phrase
         text = picked.text
-        enable(suggestion.phrase)
+        enable(words)
         return picked.cursor
     }
 
