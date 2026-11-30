@@ -230,4 +230,20 @@ final class InboxProtocolTests: XCTestCase {
         XCTAssertEqual(push.byDevice?.last?.refused, true)
         XCTAssertEqual(push.byDevice?.last?.service, "sandbox")
     }
+
+    /// Round 37, brief 179 (finding 4): the device keeps no clock while the relay says its wake-ups work: an Apple push
+    /// key, a token Apple hasn't refused, a push Apple took, and no trouble since. Anything less (or a relay too old to
+    /// say) and it looks every minute.
+    func testWakeUpsWorkOnlyOnceAppleTookOneAndNothingFailedSince() throws {
+        let took = InboxAPI.parseDate("2026-11-24T12:01:00Z")
+        XCTAssertTrue(InboxPushState(configured: true, registered: true, lastOkAt: took).wakeUpsWork)
+        XCTAssertFalse(InboxPushState(configured: false, registered: true, lastOkAt: took).wakeUpsWork, "no push key at the relay")
+        XCTAssertFalse(InboxPushState(configured: true, registered: false, lastOkAt: took).wakeUpsWork, "Apple refused the token")
+        XCTAssertFalse(InboxPushState(configured: true, registered: true).wakeUpsWork, "a token, never a push taken")
+        XCTAssertFalse(InboxPushState(configured: true, registered: true, lastOkAt: took,
+                                      lastError: "Apple couldn't be reached.").wakeUpsWork, "trouble since")
+        let decoded = try InboxAPI.decode(InboxClaimReply.self, from: Data(#"{"items":[]}"#.utf8))
+        XCTAssertNil(decoded.push, "a relay from before wake-ups says nothing of them")
+        XCTAssertFalse(decoded.push?.wakeUpsWork ?? false)
+    }
 }
