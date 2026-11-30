@@ -374,12 +374,14 @@ final class StreamInbox {
         } catch {
             return StreamInboxProblem(error)
         }
+        // The id before the key (second review): a Connect that fails at the id leaves no key behind, so the next one is
+        // as fresh as this one and never takes the id in restored settings for this device's own.
+        if case .failure(let problem) = resolveDeviceID(keyOnDevice: hadKey) { return problem }
         do {
             try keyStore.save(link.key)
         } catch {
             return .keychain
         }
-        if case .failure(let problem) = resolveDeviceID(keyOnDevice: hadKey) { return problem }
         key = link.key
         if !hadKey, settings.pushToken != heardToken {
             // Connected fresh (review finding 4): a token in these settings that this process didn't hear is another

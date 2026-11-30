@@ -1394,4 +1394,41 @@ final class StreamInboxTests: XCTestCase {
         let claim = try XCTUnwrap(relay.requests.last { $0.path == InboxAPI.Endpoint.claim.rawValue })
         XCTAssertEqual((claim.json["push"] as? [String: String])?["token"], fresh)
     }
+
+    // MARK: Round 37, brief 179's second review
+
+    /// A Connect that fails leaves the device as it found it: a restored device (an id and a token in its settings,
+    /// nothing in the Keychain) whose first Connect fails at the id's Keychain item keeps no key, so its second Connect
+    /// is fresh too and never claims under the old id or with the old token.
+    func testAConnectThatFailsAtTheIDLeavesNoKeyBehind() async throws {
+        final class IDSaveFailsOnce: StreamInboxKeyStore {
+            var key: String?
+            var deviceID: String?
+            var failNext = true
+            func read() -> StreamInboxKeyRead { key.map(StreamInboxKeyRead.found) ?? .notFound }
+            func save(_ key: String) throws { self.key = key }
+            func remove() { key = nil }
+            func readDeviceID() -> StreamInboxKeyRead { deviceID.map(StreamInboxKeyRead.found) ?? .notFound }
+            func saveDeviceID(_ id: String) throws {
+                if failNext { failNext = false; throw KeychainInboxKey.Failure(status: errSecNotAvailable) }
+                deviceID = id
+            }
+        }
+        let old = String(repeating: "5a", count: 32)
+        defaults.set("Mac-0919AAAA", forKey: StreamInboxSettings.deviceKey)
+        defaults.set(old, forKey: StreamInboxSettings.pushTokenKey)
+        let keys = IDSaveFailsOnce()
+        let inbox = StreamInbox(container: container, defaults: defaults, keyStore: keys, client: relay.client,
+                                storeIsReal: { true }, log: { _, _ in })
+        let failed = await inbox.connect(linkText: relay.link, checkAfter: false)
+        XCTAssertEqual(failed, .keychain)
+        XCTAssertFalse(inbox.isConnected)
+        XCTAssertNil(keys.key, "no key left behind")
+        let connected = await inbox.connect(linkText: relay.link, checkAfter: false)
+        XCTAssertNil(connected)
+        await inbox.check(.checkNow)
+        let claim = try XCTUnwrap(relay.requests.last { $0.path == InboxAPI.Endpoint.claim.rawValue })
+        XCTAssertNotEqual(claim.json["device"] as? String, "Mac-0919AAAA", "never the old device's id")
+        XCTAssertNil(claim.json["push"] as? [String: String], "nor its token")
+    }
 }
