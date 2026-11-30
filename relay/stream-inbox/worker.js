@@ -50,6 +50,12 @@ const PUSH_GAP_MS = 30_000;
 const PHONE_WAIT_MS = 30_000;
 const PHONE_WAIT_MAC_AWAKE_MS = 75_000;
 const MAC_AWAKE_MS = 2 * MINUTE_MS;
+// While no device has claimed a capture, the iPhones are woken again this long after their first wake-up (brief 178,
+// item 3: Apple may refuse or time out, and iOS drops background pushes it doesn't want to deliver), and a wake-up Apple
+// didn't take (no answer, 429, 5xx) is tried once more after AGAIN_MS. Three wake-ups and a retry each, at most, a
+// capture; never more often than PUSH_GAP_MS to one device.
+const PHONE_AGAIN_MS = [5 * MINUTE_MS, 20 * MINUTE_MS];
+const AGAIN_MS = MINUTE_MS;
 const PROVIDER_TOKEN_MS = 50 * MINUTE_MS;
 const TOKEN_TEXT = /^[A-Za-z0-9_-]{43}$/;
 // A capture's own time is believed only from 2020 on and up to five minutes after the relay got it (round 3, 6).
@@ -558,7 +564,8 @@ export class StreamInbox extends DurableObject {
     const rewakes = this.pushConfigured();
     for (const row of rows) {
       this.sql.exec("UPDATE captures SET claimed_by = ?, claimed_at = ? WHERE id = ?", device, now, row.id);
-      this.sql.exec("DELETE FROM timers WHERE kind = 'holder' AND capture_id = ?", row.id);
+      // Claimed: no iPhone is woken for it again (brief 178, item 3), and its holder's two start again.
+      this.sql.exec("DELETE FROM timers WHERE kind IN ('holder', 'phones', 'again') AND capture_id = ?", row.id);
       for (const after of rewakes ? REWAKE_AFTER_MS : []) {
         this.sql.exec("INSERT INTO timers (due_at, kind, capture_id, device, claimed_at) VALUES (?, 'holder', ?, ?, ?)",
           now + after, row.id, device, now);
@@ -734,16 +741,39 @@ export class StreamInbox extends DurableObject {
 
   /// Captures were kept (round 3, finding 7): each Mac is woken now, in the background (`waitUntil`), so Stream's
   /// webhook is answered at once; an iPhone or iPad only by the inbox's alarm, if the capture is still unclaimed 30 s on
-  /// (75 s when a Mac claimed in the last two minutes). A device at most every 30 s until it has claimed since.
+  /// (75 s when a Mac claimed in the last two minutes), and again 5 and 20 minutes after that while it still is (brief
+  /// 178, item 3). A device at most every 30 s until it has claimed since; a wake-up Apple didn't take, once more a
+  /// minute on.
   async capturesKept(ids) {
     if (!ids.length || !this.pushConfigured()) return;
     const now = this.now();
     const lastMac = this.getMeta("lastMacClaimAt", null);
     const macAwake = lastMac !== null && now - lastMac <= MAC_AWAKE_MS;
     const sending = this.wakeNow(this.dueDevices(now, (device) => isMac(device.platform)), now);
-    if (sending && this.ctx.waitUntil) this.ctx.waitUntil(sending);
-    const dueAt = now + (macAwake ? PHONE_WAIT_MAC_AWAKE_MS : PHONE_WAIT_MS);
-    for (const id of ids) this.sql.exec("INSERT INTO timers (due_at, kind, capture_id) VALUES (?, 'phones', ?)", dueAt, id);
+    if (sending && this.ctx.waitUntil) {
+      this.ctx.waitUntil(sending.then((results) => this.tryAgain(results, ids))
+        .catch((error) => console.error("push:", error && error.message)));
+    }
+    const first = now + (macAwake ? PHONE_WAIT_MAC_AWAKE_MS : PHONE_WAIT_MS);
+    for (const id of ids) {
+      for (const dueAt of [first, ...PHONE_AGAIN_MS.map((after) => first + after)]) {
+        this.sql.exec("INSERT INTO timers (due_at, kind, capture_id) VALUES (?, 'phones', ?)", dueAt, id);
+      }
+    }
+    await this.armAlarm();
+  }
+
+  /// A wake-up Apple didn't take (no answer in time, no connection, 429 or 5xx) is tried once more a minute on, for
+  /// each capture it was for, while no device has claimed it (an `again` timer, which never queues another).
+  async tryAgain(results, captureIDs) {
+    const failed = (results || []).filter(({ answer }) => answer.status === 0 || answer.status === 429 || answer.status >= 500);
+    if (!failed.length || !captureIDs.length) return;
+    const dueAt = this.now() + AGAIN_MS;
+    for (const { device } of failed) {
+      for (const id of captureIDs) {
+        this.sql.exec("INSERT INTO timers (due_at, kind, capture_id, device) VALUES (?, 'again', ?, ?)", dueAt, id, device.device);
+      }
+    }
     await this.armAlarm();
   }
 
@@ -769,29 +799,38 @@ export class StreamInbox extends DurableObject {
     await this.runTimers();
   }
 
-  /// Every waiting wake-up that is due: an iPhone's for a capture no device has claimed since it was kept; a holder's
-  /// for a claim of its own still unacked (the same claim: a re-take starts its own two).
+  /// Every waiting wake-up that is due: an iPhone's for a capture no device has claimed since it was kept (three, at
+  /// 30 s and about 5 and 20 minutes after); a device's own retry when Apple didn't take its last one (`again`); a
+  /// holder's for a claim of its own still unacked (the same claim: a re-take starts its own two). An iPhone's wake-up
+  /// Apple didn't take is tried once more a minute on; a retry's isn't.
   async runTimers() {
     const now = this.now();
     const due = this.sql.exec(
       "SELECT kind, capture_id, device, claimed_at FROM timers WHERE due_at <= ? ORDER BY due_at, id", now).toArray();
     this.sql.exec("DELETE FROM timers WHERE due_at <= ?", now);
-    let phones = false;
+    const unclaimed = new Set();
+    const again = new Set();
     const holders = new Set();
     for (const timer of due) {
       const capture = this.sql.exec(
         "SELECT claimed_by, claimed_at, done_at, text FROM captures WHERE id = ? LIMIT 1", timer.capture_id).toArray()[0];
       if (!capture || capture.done_at !== null || capture.text === null) continue;
-      if (timer.kind === "phones" && capture.claimed_at === null) phones = true;
+      if (timer.kind === "phones" && capture.claimed_at === null) unclaimed.add(timer.capture_id);
+      if (timer.kind === "again" && capture.claimed_at === null && timer.device) again.add(timer.device);
       if (timer.kind === "holder" && capture.claimed_by === timer.device && capture.claimed_at === timer.claimed_at) {
         holders.add(timer.device);
       }
     }
+    const phones = unclaimed.size > 0;
     let woken = [];
-    if ((phones || holders.size) && this.pushConfigured()) {
-      woken = this.dueDevices(now, (device) => (phones && !isMac(device.platform)) || holders.has(device.device));
+    if ((phones || again.size || holders.size) && this.pushConfigured()) {
+      woken = this.dueDevices(now, (device) => (phones && !isMac(device.platform)) || again.has(device.device)
+        || holders.has(device.device));
       const sending = this.wakeNow(woken, now);
-      if (sending) await sending;
+      const results = sending ? await sending : null;
+      if (results && phones) {
+        await this.tryAgain(results.filter(({ device }) => !isMac(device.platform) && !again.has(device.device)), [...unclaimed]);
+      }
     }
     await this.armAlarm();
     return { ran: due.length, woken: woken.map((device) => device.device) };
@@ -810,13 +849,15 @@ export class StreamInbox extends DurableObject {
   /// Each device's push, at the service its token was last taken by (else the one its build named). BadDeviceToken
   /// is tried once at the other service, whose answer is remembered for that token: a Release build signed for
   /// development names the wrong one (round 3, finding 3). A key that can't sign is said, with the devices it was for.
+  /// The answer is each device's with Apple's answer (`{device, answer: {status, reason}}`), for `tryAgain`.
   async sendPushes(devices) {
+    const results = [];
     let providerToken;
     try {
       providerToken = await this.providerToken();
     } catch (error) {
       this.noteKeyTrouble(`The relay's Apple push key couldn't be used (${words(error)}). Run setup.sh again with the .p8 file Apple gave you.`, devices);
-      return;
+      return results;
     }
     for (const device of devices) {
       const first = device.proven_environment || device.environment;
@@ -838,7 +879,9 @@ export class StreamInbox extends DurableObject {
         answer = again.status === 400 && again.reason === "BadDeviceToken" ? { ...again, bothServices: true } : again;
       }
       this.notePush(device, answer, used);
+      results.push({ device, answer });
     }
+    return results;
   }
 
   async pushOne(token, environment, providerToken) {
