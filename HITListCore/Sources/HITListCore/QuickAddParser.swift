@@ -621,6 +621,9 @@ public struct QuickAddParser: Sendable {
         // In the middle of the words, after a subject or a helping verb it is a sentence's ("She will remind me
         // tomorrow", "Sam can remind me friday"), not said to the app.
         if !atStart, let previous, Self.isSentence(before: previous) { return nil }
+        // "Have mom remind me tonight", "Let dad remind me friday": someone else asked to.
+        if !atStart, k >= 2, ["have", "has", "had", "let", "lets", "make", "makes"]
+            .contains(DateExpressionParser.normalize(words[k - 2])) { return nil }
         guard let (date, n, isStart) = matchDateOrStart(words, at: k + 2), !isStart else { return nil }
         let after = k + 2 + n
         if atStart, after < words.count, DateExpressionParser.normalize(words[after]) == "to" {

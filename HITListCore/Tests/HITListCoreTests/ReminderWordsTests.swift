@@ -700,7 +700,8 @@ final class ReminderWordsTests: XCTestCase {
                               ("Never remind me tomorrow", "Never remind me"), ("Why remind me tomorrow", "Why remind me"),
                               ("Kids remind me tomorrow", "Kids remind me"), ("Have Sam remind me friday", "Have Sam remind me"),
                               ("Let Sam remind me friday", "Let Sam remind me"), ("Make Sam remind me friday", "Make Sam remind me"),
-                              ("Not remind me tomorrow", "Not remind me")] {
+                              ("Not remind me tomorrow", "Not remind me"), ("Have mom remind me tonight", "Have mom remind me"),
+                              ("Let dad remind me friday", "Let dad remind me")] {
             XCTAssertEqual(parser.parse(text).title, title, text)
         }
         XCTAssertEqual(parser.parse("Kim, remind me tomorrow").title, "Kim", "as 0.9.19 reads \"Kim, remind me at 5\"")
