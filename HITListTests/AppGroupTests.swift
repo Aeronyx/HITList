@@ -137,6 +137,10 @@ final class AppGroupTests: XCTestCase {
         defer { AppGroup.defaults.removeObject(forKey: key) }
         XCTAssertNil(UserDefaults(suiteName: AppGroup.id)?.object(forKey: key), "nothing reached the real app's suite")
         XCTAssertNotEqual(AppGroup.suiteName(suffix: "s52"), AppGroup.suiteName(suffix: nil))
+        // It landed in the suite named for the suffix this process settled on: `defaults` is built from `suiteSuffix`.
+        if ProcessInfo.processInfo.environment["HITLIST_UNSIGNED"] != "1" {
+            XCTAssertEqual(UserDefaults(suiteName: AppGroup.suiteName(suffix: AppGroup.suiteSuffix))?.bool(forKey: key), true)
+        }
     }
 
     // MARK: The suite follows the store (round 37, brief 177)
@@ -188,34 +192,85 @@ final class AppGroupTests: XCTestCase {
         }
     }
 
-    /// One suffix for the store's file and the settings' suite, for every build and every launcher: what the store
-    /// guard leaves the factory with is what the suite is named for.
+    /// One suffix for the store's file and the settings' suite, for every build and every launcher: the suite asked
+    /// for before the guard has run, the suite asked for after it, and the name the factory gives the store from what
+    /// the launch leaves in the variable all agree, and the real store goes with the real suite and no other.
     func testTheSuiteAndTheStoreTakeOneSuffix() {
         let clouds: [SyncEnvironment.CloudKit] = [.production, .development, .unknown]
         let channels: [SyncEnvironment.Channel] = [.debug, .xcode, .testFlight, .appStore, .unknown]
-        let launchers: [[String: String]] = [[:], ["HITLIST_STORE_SUFFIX": ""], ["HITLIST_STORE_SUFFIX": "Development"],
-                                             ["HITLIST_STORE_SUFFIX": "schema"], ["HITLIST_STORE_SUFFIX": "r37"]]
+        let suffixes: [String?] = [nil, "", "Development", "schema", "r37", "uitest-1A2B3C4D", "s_1", "r36.1", "a b", "../x", "s/1"]
         for cloudKit in clouds {
             for channel in channels {
-                for launcher in launchers {
+                for suffix in suffixes {
                     let build = build(cloudKit, channel)
-                    // The store's: the launcher's suffix, else the one the guard sets before the factory reads it.
-                    let named = launcher["HITLIST_STORE_SUFFIX"].flatMap { $0.isEmpty ? nil : $0 }
-                    let store = named ?? SyncStoreGuard.isolationSuffix(environment: build, processEnvironment: launcher)
-                    XCTAssertEqual(AppGroup.settingsSuffix(environment: launcher, build: build), store,
-                                   "\(cloudKit.rawValue) \(channel.rawValue) \(launcher)")
-                    XCTAssertEqual(ModelContainerFactory.storeName(suffix: store) == ModelContainerFactory.mainStoreName,
-                                   AppGroup.suiteName(suffix: AppGroup.settingsSuffix(environment: launcher, build: build)) == AppGroup.id,
-                                   "the real store and the real suite go together: \(cloudKit.rawValue) \(channel.rawValue) \(launcher)")
+                    var launcher: [String: String] = [:]
+                    if let suffix { launcher[SyncStoreGuard.suffixVariable] = suffix }
+                    let name = "\(cloudKit.rawValue) \(channel.rawValue) \(launcher)"
+                    // What `isolateDevelopmentStore` leaves in the variable, which the store's name is read from.
+                    var settled = launcher
+                    switch SyncStoreGuard.settling(environment: build, processEnvironment: launcher) {
+                    case .set(let value): settled[SyncStoreGuard.suffixVariable] = value
+                    case .clear: settled[SyncStoreGuard.suffixVariable] = nil
+                    case .leave: break
+                    }
+                    let store = ModelContainerFactory.storeName(suffix: settled[SyncStoreGuard.suffixVariable])
+                    let before = AppGroup.settingsSuffix(environment: launcher, build: build)
+                    let after = AppGroup.settingsSuffix(environment: settled, build: build)
+                    XCTAssertEqual(before, after, "whoever asks first: \(name)")
+                    XCTAssertEqual(ModelContainerFactory.storeName(suffix: before), store, "the suite is named for the store: \(name)")
+                    XCTAssertEqual(store == ModelContainerFactory.mainStoreName, AppGroup.suiteName(suffix: before) == AppGroup.id,
+                                   "the real store and the real suite go together: \(name)")
+                    // Every reader that takes the variable as it stands sees what the store's name took: a suffix or none.
+                    let left = settled[SyncStoreGuard.suffixVariable].flatMap { $0.isEmpty ? nil : $0 }
+                    XCTAssertEqual(left, SyncStoreGuard.validSuffix(left), "nothing unusable is left in the variable: \(name)")
+                    // A build a friend has, launched as friends launch it, is the real app.
+                    if channel.isDistribution, suffix == nil {
+                        XCTAssertEqual(store, ModelContainerFactory.mainStoreName, name)
+                        XCTAssertNil(before, name)
+                    }
                 }
             }
         }
     }
 
-    /// This process's suite was named for the suffix it has now (the tests' own): the check `HITListApp.init` makes
-    /// of every Debug launch, once the store's suffix is settled.
-    func testTheSuiteInUseIsTheOneThisLaunchWouldName() {
-        XCTAssertTrue(AppGroup.suiteFollowsStore)
+    /// A suffix the store's name can't take is no suffix for anyone (the review of brief 177). Before, "s_1" kept the
+    /// guard off ("a side store was named") while the factory fell back to HITList.store: a Development build so
+    /// launched opened the real store's file on CloudKit Development, with a side suite.
+    func testASuffixTheStoreCantTakeNeverOpensTheRealStoreInADevelopmentBuild() {
+        let development = build(.development, .debug), testFlight = build(.production, .testFlight)
+        for bad in ["s_1", "r36.1", "a b", "../x", "s/1"] {
+            let launcher = [SyncStoreGuard.suffixVariable: bad]
+            XCTAssertNil(SyncStoreGuard.validSuffix(bad), bad)
+            XCTAssertEqual(ModelContainerFactory.storeName(suffix: bad), ModelContainerFactory.mainStoreName, bad)
+            XCTAssertEqual(SyncStoreGuard.isolationSuffix(environment: development, processEnvironment: launcher),
+                           SyncStoreGuard.developmentSuffix, "the guard is not put off by it: \(bad)")
+            XCTAssertEqual(SyncStoreGuard.settling(environment: development, processEnvironment: launcher), .set("Development"), bad)
+            XCTAssertEqual(AppGroup.settingsSuffix(environment: launcher, build: development), "Development", bad)
+            // A build a friend has, so launched from a terminal, is the real app to every reader.
+            XCTAssertEqual(SyncStoreGuard.settling(environment: testFlight, processEnvironment: launcher), .clear, bad)
+            XCTAssertNil(AppGroup.settingsSuffix(environment: launcher, build: testFlight), bad)
+        }
+        XCTAssertEqual(SyncStoreGuard.settling(environment: development, processEnvironment: [SyncStoreGuard.suffixVariable: "r37"]), .leave)
+        XCTAssertEqual(SyncStoreGuard.settling(environment: development, processEnvironment: [:]), .set("Development"))
+        XCTAssertEqual(SyncStoreGuard.settling(environment: testFlight, processEnvironment: [:]), .leave)
+        XCTAssertEqual(SyncStoreGuard.settling(environment: testFlight, processEnvironment: [SyncStoreGuard.suffixVariable: ""]), .leave)
+        XCTAssertEqual(SyncStoreGuard.validSuffix("uitest-1A2B3C4D"), "uitest-1A2B3C4D")
+    }
+
+    /// The check `HITListApp.init` makes of every Debug launch once the store's suffix is settled: the suite in use
+    /// was named for this launch's store. It is false for the fault of 0.9.19, and for a suite named before the baked
+    /// side store was adopted.
+    func testTheLaunchCheckCatchesASuiteNamedForAnotherStore() {
+        let development = build(.development, .debug)
+        XCTAssertFalse(AppGroup.follows(named: nil, environment: [SyncStoreGuard.suffixVariable: "Development"], build: development),
+                       "0.9.19: named for the real app, one line before the guard")
+        XCTAssertFalse(AppGroup.follows(named: "Development", environment: [SyncStoreGuard.suffixVariable: "widgets"], build: development),
+                       "named before the baked side store was adopted")
+        XCTAssertTrue(AppGroup.follows(named: "Development", environment: [:], build: development))
+        XCTAssertTrue(AppGroup.follows(named: "Development", environment: [SyncStoreGuard.suffixVariable: "Development"], build: development))
+        XCTAssertTrue(AppGroup.follows(named: nil, environment: [:], build: build(.production, .testFlight)))
+        // This process: the tests' own suite, and it follows.
         XCTAssertEqual(AppGroup.suiteSuffix, AppGroup.testsSuffix)
+        XCTAssertTrue(AppGroup.suiteFollowsStore)
     }
 }

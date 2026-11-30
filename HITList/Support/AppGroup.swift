@@ -52,8 +52,9 @@ enum AppGroup {
     /// (`SyncStoreGuard.isolationSuffix`: "Development" for a build run from Xcode, nothing for a TestFlight or App
     /// Store build, whose suite is the app group's own and holds which sync its store is on).
     ///
-    /// The guard's suffix is taken from the build itself, not from the environment variable the guard sets at
-    /// launch (round 37, brief 177). The suite is named once, the first time anything asks for it, and until then
+    /// A launcher's suffix counts only as the store's name takes it (`SyncStoreGuard.validSuffix`), and the guard's
+    /// suffix is taken from the build itself, not from the environment variable the guard sets at launch (round
+    /// 37, brief 177). The suite is named once, the first time anything asks for it, and until then
     /// `SyncRecovery.waitForPreviousInstance()` asked one line before the guard had run: a Development build
     /// launched with no suffix opened HITList-Development.store with the real app's settings, since round 11. In
     /// round 36 that became costly: three seconds into such a launch the Stream ring's inbox, finding no key under
@@ -65,7 +66,7 @@ enum AppGroup {
     /// preference without naming its own suite would have written his (one moved a store back in a test, with its
     /// own suite, by care alone). No test can reach the real suite by default now.
     static func settingsSuffix(environment: [String: String], build: SyncEnvironment = .current) -> String? {
-        if let suffix = environment[SyncStoreGuard.suffixVariable], !suffix.isEmpty { return suffix }
+        if let suffix = SyncStoreGuard.validSuffix(environment[SyncStoreGuard.suffixVariable]) { return suffix }
         if environment["XCTestConfigurationFilePath"] != nil { return testsSuffix }
         return SyncStoreGuard.isolationSuffix(environment: build, processEnvironment: environment)
     }
@@ -79,7 +80,12 @@ enum AppGroup {
     /// `HITListApp.init` checks it in a Debug build: false means something asked for the settings before the launch
     /// had said which store this is, and got another store's.
     static var suiteFollowsStore: Bool {
-        suiteSuffix == settingsSuffix(environment: ProcessInfo.processInfo.environment)
+        follows(named: suiteSuffix, environment: ProcessInfo.processInfo.environment, build: .current)
+    }
+
+    /// The check itself: the suffix a suite was named for against what `environment` and `build` name now.
+    static func follows(named: String?, environment: [String: String], build: SyncEnvironment) -> Bool {
+        named == settingsSuffix(environment: environment, build: build)
     }
 
     /// Only the real store's suite takes what builds before the app group left in `.standard`. A side store's suite

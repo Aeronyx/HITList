@@ -41,9 +41,8 @@ enum ModelContainerFactory {
     static var storeName: String { storeName(suffix: ProcessInfo.processInfo.environment["HITLIST_STORE_SUFFIX"]) }
 
     static func storeName(suffix: String?) -> String {
-        if let suffix, !suffix.isEmpty, suffix.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) {
-            return "HITList-\(suffix).store"
-        }
+        // The one rule for a suffix (`SyncStoreGuard.validSuffix`): the guard and the settings suite read it the same.
+        if let suffix = SyncStoreGuard.validSuffix(suffix) { return "HITList-\(suffix).store" }
         return mainStoreName
     }
 
