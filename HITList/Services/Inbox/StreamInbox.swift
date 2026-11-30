@@ -110,8 +110,10 @@ final class StreamInbox {
     private(set) var chosenWakeWords: [WakeWord]
     /// Whether the relay can wake this device, as the last claim said.
     private(set) var wakeState: InboxPushState?
-    /// The id the relay knows this device by. New with each connection made where no key was (`connect`).
-    private(set) var deviceID: String
+    /// The id the relay knows this device by, from the Keychain beside the key (`resolveDeviceID`): made once, kept
+    /// through Disconnect and Connect, never in the settings a backup carries. Nil until it is first wanted (never read
+    /// while the app is being made) or while the Keychain can't be read.
+    private(set) var deviceID: String?
 
     @ObservationIgnored private let container: ModelContainer
     @ObservationIgnored private let settings: StreamInboxSettings
@@ -144,6 +146,9 @@ final class StreamInbox {
     @ObservationIgnored private let sleep: (@MainActor (Duration) async -> Void)?
     /// The network as last heard (`networkChanged`).
     @ObservationIgnored private var online: Bool?
+    /// The push token the system gave this process (review finding 4): one in the settings that isn't this is from
+    /// before, perhaps another device's.
+    @ObservationIgnored private var heardToken: String?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var launchTask: Task<Void, Never>?
     @ObservationIgnored private var loggedProblem: StreamInboxProblem?
@@ -176,7 +181,6 @@ final class StreamInbox {
         self.addTask = addTask
         self.sleep = sleep ?? (isLive ? Self.sleepInTheApp : nil)
         self.log = log
-        deviceID = settings.deviceID(platform: Self.platform)
         onlyStartingWithTask = settings.onlyStartingWithTask
         chosenWakeWords = settings.wakeWords
         lastCheckedAt = settings.lastCheckedAt
@@ -338,14 +342,17 @@ final class StreamInbox {
     /// connected; otherwise what went wrong. A first check follows (`checkAfter`; the tests run their own).
     func connect(linkText: String, checkAfter: Bool = true) async -> StreamInboxProblem? {
         guard let link = InboxLink(linkText) else { return .notALink }
-        // Read before anything is asked: whether this device was connected already (a key on it) or connects fresh.
+        // Read before anything is asked: whether this device was connected already (a key on it) or connects fresh. A
+        // Keychain that can't be read connects nothing: never an id made by accident.
         let hadKey: Bool
         if key != nil {
             hadKey = true
-        } else if case .found = keyStore.read() {
-            hadKey = true
         } else {
-            hadKey = false
+            switch keyStore.read() {
+            case .found: hadKey = true
+            case .notFound: hadKey = false
+            case .unavailable: return .keyUnavailable
+            }
         }
         let status: InboxStatus
         do {
@@ -358,16 +365,16 @@ final class StreamInbox {
         } catch {
             return .keychain
         }
+        if case .failure(let problem) = resolveDeviceID(keyOnDevice: hadKey) { return problem }
         key = link.key
-        if !hadKey {
-            // Connected fresh (round 37, brief 179): an id nobody else has. The id in these settings may be another
-            // device's, restored from its backup with them; the key never is. What this device added (`addedIDs`) is
-            // kept, so a capture an earlier id took and couldn't ack comes back to this one, after the relay's hour, and
-            // is acked, never added twice.
-            deviceID = settings.newDeviceID(platform: Self.platform)
+        if !hadKey, settings.pushToken != heardToken {
+            // Connected fresh (review finding 4): a token in these settings that this process didn't hear is another
+            // device's, restored with them. The system gives this one its own.
+            settings.pushToken = nil
         }
+        // What this device handled and couldn't ack (`unackedIDs`) and what it added (`addedIDs`) stay: an ack is by
+        // capture id, and the next check sends it first (review finding 1).
         settings.origin = link.origin.absoluteString
-        settings.unackedIDs = []
         origin = settings.origin
         isConnected = true
         relayStatus = status
@@ -375,7 +382,7 @@ final class StreamInbox {
         problem = nil
         wakeState = nil
         armLook()
-        log("Stream ring: this device connected to its relay (as \(deviceID))", .notice)
+        log("Stream ring: this device connected to its relay (as \(deviceID ?? "?"))", .notice)
         if checkAfter { Task { await check(.connected) } }
         return nil
     }
@@ -386,7 +393,6 @@ final class StreamInbox {
         keyStore.remove()
         key = nil
         settings.origin = nil
-        settings.unackedIDs = []
         forgetConnection()
         log("Stream ring: this device disconnected from its relay", .notice)
     }
@@ -472,7 +478,35 @@ final class StreamInbox {
             forgetConnection()
             return .notConnected
         }
+        // Never a claim without the device's own id.
+        guard case .success = resolveDeviceID(keyOnDevice: true) else { return .keyUnavailable }
         return .ready(link)
+    }
+
+    /// This device's id: the Keychain's, beside the key. 0.9.18 and 0.9.19 kept it in the settings, which a backup and
+    /// Migration Assistant carry: with the key on this device (it never travels), the id there is this device's own and
+    /// moves into the Keychain, so George's devices keep the id their held captures and push tokens hang on. Without the
+    /// key (restored, migrated, never connected) it may be another device's and is never adopted: a new one is made, at
+    /// Connect. A Keychain that can't be read makes nothing.
+    private func resolveDeviceID(keyOnDevice: Bool) -> Result<String, StreamInboxProblem> {
+        if let deviceID { return .success(deviceID) }
+        let id: String
+        switch keyStore.readDeviceID() {
+        case .found(let found):
+            id = found
+        case .unavailable:
+            return .failure(.keyUnavailable)
+        case .notFound:
+            id = (keyOnDevice ? settings.legacyDeviceID : nil) ?? "\(Self.platform)-\(UUID().uuidString.prefix(8))"
+            do {
+                try keyStore.saveDeviceID(id)
+            } catch {
+                return .failure(.keychain)
+            }
+        }
+        deviceID = id
+        settings.legacyDeviceID = nil
+        return .success(id)
     }
 
     /// Not connected, as the page shows it: the link's field, nothing of the relay's, nothing armed.
@@ -539,6 +573,7 @@ final class StreamInbox {
 
         let reply: InboxClaimReply
         do {
+            guard let deviceID else { throw StreamInboxProblem.keyUnavailable }
             reply = try await client.claim(device: deviceID, push: pushRegistration, link: link)
         } catch {
             return finish(CheckResult(problem: StreamInboxProblem(error)), reason: reason)
@@ -759,6 +794,7 @@ final class StreamInbox {
     /// A token this device hadn't goes to the relay at once (round 37, brief 179): with no clock ticking, the next check
     /// might be hours away, and the relay would keep pushing to the dead one. The same token again asks nothing.
     func pushTokenArrived(_ hex: String) {
+        heardToken = hex
         guard settings.pushToken != hex else { return }
         settings.pushToken = hex
         checkSoon(.newPushToken)
