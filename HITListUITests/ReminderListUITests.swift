@@ -168,6 +168,50 @@ final class ReminderListUITests: XCTestCase {
         shot("13 !in picked")
     }
 
+    /// Brief 180, item 1: the caret moved back into a reminder already whole as typed ("Call mom 5pm !1| hour before")
+    /// shows that reminder's own row alone, never "10 minutes before" first, and a tap on it leaves the words as typed;
+    /// right after its "!" the same, never every row ("!At time of task 1 hour before" was the old tap).
+    func testTheCaretMovedBackIntoAWholeReminderOffersOnlyItsOwnRow() {
+        openQuickAdd()
+        app.typeText("Call mom 5pm !1 hour before")
+        let list = element("reminderSuggestions")
+        XCTAssertFalse(list.exists, "the caret after \"before\": no list")
+        // Back over "hour before" and its space: the caret after "!1".
+        for _ in 0..<12 { app.typeKey(.leftArrow, modifierFlags: []) }
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "the list, for the reminder the caret is in")
+        list.waitUntilStill()
+        XCTAssertTrue(row("before-60").exists, "1 hour before, its own row")
+        XCTAssertFalse(row("before-10").exists, "never 10 minutes before")
+        XCTAssertFalse(row("before-0").exists)
+        XCTAssertFalse(row("in-15").exists)
+        shot("16 caret inside a whole reminder")
+        row("before-60").tap()
+        XCTAssertTrue(list.waitForNonExistence(timeout: 3), "the pick closes the list")
+        XCTAssertEqual(title.value as? String, "Call mom 5pm !1 hour before", "as typed")
+        shot("17 its own row tapped: as typed")
+
+        // Right after the "!": its own row too, and the tap writes nothing in front of it.
+        for _ in 0..<13 { app.typeKey(.leftArrow, modifierFlags: []) }
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "the list, caret right after the !")
+        list.waitUntilStill()
+        XCTAssertTrue(row("before-60").exists)
+        XCTAssertFalse(row("before-0").exists, "not every row: At time of task is not offered")
+        shot("18 caret right after the bang")
+        row("before-60").tap()
+        XCTAssertTrue(list.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(title.value as? String, "Call mom 5pm !1 hour before", "never !At time of task 1 hour before")
+
+        app.buttons["quickAddSave"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Add closes the card")
+        let saved = app.staticTexts.matching(NSPredicate(format: "label == %@", "Call mom")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5), "saved with the words out of its title")
+        saved.tap()
+        let pill = app.buttons["popoutReminderChip"].firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 5), "the editor")
+        XCTAssertTrue(pill.label.contains("1 hour before"), "1 hour before was saved: \(pill.label)")
+        shot("19 saved, 1 hour before")
+    }
+
     /// The Reminder card's "At time" chip writes "!At time of task", as the list does: a reminder at the time of the
     /// task's own, which a default reminder in Settings does not replace (the supervisor, after the review of brief 175:
     /// it wrote nothing).

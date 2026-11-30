@@ -247,8 +247,9 @@ struct QuickAddPopout: View {
         guard !rows.isEmpty else { return nil }
         let highlighted = min(max(listHighlight, 0), rows.count - 1)
         return ReminderListRequest(
-            rows: rows, highlighted: highlighted, word: word.range,
-            onPick: { pickReminder($0, word: word) },
+            rows: rows, highlighted: highlighted, word: word.range, wordIsWhole: word.typed != nil,
+            // The word as it stands at the tap (a caret that moved after the text was drawn from; brief 180).
+            onPick: { pickReminder($0, word: bangWord ?? word) },
             onHighlight: { listHighlight = $0 },
             onKey: { key in
                 switch key {

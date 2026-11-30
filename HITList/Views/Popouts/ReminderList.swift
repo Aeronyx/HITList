@@ -19,6 +19,8 @@ struct ReminderListRequest {
     var highlighted: Int
     /// The "!" word (or phrase) a pick replaces, as `onPick` holds it (UTF-16).
     var word: NSRange
+    /// That word is a reminder already whole as typed (`ReminderSuggestions.BangWord.typed`): its own row's pick keeps it.
+    var wordIsWhole = false
     var onPick: (ReminderSuggestion) -> Void
     /// The mouse over a row (Mac): it takes the highlight.
     var onHighlight: (Int) -> Void = { _ in }
@@ -29,9 +31,10 @@ struct ReminderListRequest {
 
     /// What the list shows and the word a pick replaces, for SwiftUI to tell one request from the next (closures are not
     /// compared). With the word in it, a keystroke that leaves the rows as they were ("!a" then "t": At time of task both
-    /// times) is still a new request, so a tap picks for "!at" and not for "!a" (the review of brief 175).
+    /// times) is still a new request, so a tap picks for "!at" and not for "!a" (the review of brief 175); and with
+    /// whether it is whole as typed, which a caret reported a moment after the text can change alone (brief 180).
     var signature: [String] {
-        rows.map(\.id) + ["\(highlighted)", "\(word.location):\(word.length)"] + rows.map(\.detail)
+        rows.map(\.id) + ["\(highlighted)", "\(word.location):\(word.length)", "\(wordIsWhole)"] + rows.map(\.detail)
     }
 }
 
