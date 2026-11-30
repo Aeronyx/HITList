@@ -158,10 +158,11 @@ struct NotificationPlan: Equatable {
         let reminders = tasks.compactMap { item -> Candidate? in
             guard !item.isCompleted, let at = item.reminderDate, at < horizon else { return nil }
             if at > now { return Candidate(item: item, due: item.dueDate, remindAt: at, kind: .reminder, fireDate: at) }
-            guard at >= earliest, item.updatedAt < at,
-                  !alreadyScheduled.contains(reminderLedgerKey(taskID: item.id, at: at)) else {
-                return onArrival(item, moment: at, due: item.dueDate, remindAt: at, kind: .reminder,
-                                 normalKeys: [reminderLedgerKey(taskID: item.id, at: at)])
+            // A due-time request that went out for this very moment stood in for it (round 37, brief 181): it is known to
+            // have gone out, whatever the task's time is now.
+            let keys = [reminderLedgerKey(taskID: item.id, at: at), ledgerKey(taskID: item.id, dueDate: at)]
+            guard at >= earliest, item.updatedAt < at, !keys.contains(where: alreadyScheduled.contains) else {
+                return onArrival(item, moment: at, due: item.dueDate, remindAt: at, kind: .reminder, normalKeys: keys)
             }
             return Candidate(item: item, due: item.dueDate, remindAt: at, kind: .reminder, fireDate: now, isLate: true)
         }
@@ -190,10 +191,16 @@ struct NotificationPlan: Equatable {
                 }
                 return Candidate(item: item, due: due, remindAt: remindAt, kind: .overdue, fireDate: now)
             }
-        // A reminder moment that is the due-time reminder's own moment ("Call mom 5pm !5pm", "Standup every weekday at
-        // 9am !9am", Later on the hour) goes out as that one request: one banner (the second review of brief 175).
-        let dueMoments = Set(dueCandidates.map { "\($0.item.id.uuidString)@\($0.remindAt.timeIntervalSinceReferenceDate)" })
-        let ownMoments = reminders.filter { !dueMoments.contains("\($0.item.id.uuidString)@\($0.remindAt.timeIntervalSinceReferenceDate)") }
+        // A reminder moment that is the due-time reminder's own moment, to the minute ("Call mom 5pm !5pm", "Standup every
+        // weekday at 9am !9am", Later on the hour, "!60mb" beside a moment at its minute) goes out as that one request: one
+        // banner (the second review of brief 175). Asked of the task, not of this pass's due candidates (round 37, brief
+        // 181): once the due request is spent and gone, the moment is still its, so a later pass never rings it again.
+        func dueMinute(of item: Item) -> Int? {
+            let item = item.withDefaultOffset(defaultOffsetMinutes)
+            guard !item.isCompleted, item.hasDueTime, let due = item.dueDate, due < horizon else { return nil }
+            return minute(of: due.addingTimeInterval(-item.offset))
+        }
+        let ownMoments = reminders.filter { dueMinute(of: $0.item) != minute(of: $0.remindAt) }
         let candidates = (dueCandidates + ownMoments)
             .sorted { a, b in
                 if a.fireDate != b.fireDate { return a.fireDate < b.fireDate }
@@ -281,6 +288,9 @@ struct NotificationPlan: Equatable {
     static func reminderLedgerKey(taskID: UUID, at date: Date) -> String {
         "\(taskID.uuidString)\(reminderSuffix)@\(Int(date.timeIntervalSince1970))"
     }
+
+    /// The minute a moment falls in, as a banner shows it.
+    static func minute(of date: Date) -> Int { Int((date.timeIntervalSince1970 / 60).rounded(.down)) }
 
     /// Keeps only keys that can still matter: those due within `lateGrace` of `now` or later.
     static func prunedLedger(_ ledger: Set<String>, now: Date) -> Set<String> {
