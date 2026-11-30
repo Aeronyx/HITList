@@ -156,6 +156,9 @@ run "n\n"
 [ "$CODE" = 0 ] && printf '%s' "$OUT" | grep -q "Nothing changed" && pass "it asks, and no changes nothing" \
   || fail "it asks, and no changes nothing" "exit $CODE: $(printf '%s' "$OUT" | tail -3)"
 grep -qE '^wrangler secret put|^security -i' "$DRY_LOG" && fail "no key is made" || pass "no key is made"
+printf '%s' "$OUT" | grep -qi "print its link\|print the link" \
+  && fail "and it promises to copy the link, never to print it (brief 178 r2, 7)" "$(printf '%s' "$OUT" | grep -i 'print')" \
+  || pass "and it promises to copy the link, never to print it (brief 178 r2, 7)"
 
 echo "▸ a second run once a source is set up"
 printf 'INBOX_KEY\nSTREAM_SECRET\nAPNS_KEY\nAPNS_KEY_ID\nAPNS_TEAM_ID\n' > "$DRY_SECRETS"

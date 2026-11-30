@@ -238,12 +238,15 @@ const server = http.createServer(async (req, res) => {
     if (!payload || !payload.aps || payload.aps["content-available"] !== 1 || !payload.hitlist || payload.hitlist.inbox !== 1) {
       problems.push(`payload ${body}`);
     }
-    if (mode.apnsDelayMs) await wait(mode.apnsDelayMs);
-    const answer = (mode.apns || {})[tokenHex];
-    const goodAt = (mode.apnsTokens || {})[tokenHex];
-    const expire = mode.apnsExpireOnce && !log.pushes.some((p) => p.expired);
     // `jwt`: a fingerprint of the provider token it came with, never the token (brief 178, item 8: one at a time).
     const jwt = crypto.createHash("sha256").update(req.headers.authorization || "").digest("hex").slice(0, 16);
+    // A delay for every push (apnsDelayMs) or for one device's (apnsDelayFor: {token: ms}).
+    const delay = ((mode.apnsDelayFor || {})[tokenHex]) || mode.apnsDelayMs;
+    if (delay) await wait(delay);
+    const answer = (mode.apns || {})[tokenHex];
+    const goodAt = (mode.apnsTokens || {})[tokenHex];
+    // apnsExpireOnce: the first push expires; expireJwt: every push carrying that provider token does (brief 178).
+    const expire = (mode.apnsExpireOnce && !log.pushes.some((p) => p.expired)) || (mode.expireJwt && mode.expireJwt === jwt);
     log.pushes.push({ token: tokenHex, host: service, problems, at: Date.now(), expired: Boolean(expire), jwt });
     if (expire) return send(res, 403, { reason: "ExpiredProviderToken" });
     if (answer) return send(res, answer[0], { reason: answer[1] });

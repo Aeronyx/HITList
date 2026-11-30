@@ -641,6 +641,151 @@ expect "a poll's capture: nothing of Stream's reply" 200 '.row | {text, body}' '
 keyed POST /inbox/ack -d "{\"ids\":[\"keep-1\",\"$lease_id\"]}"
 expect "both acked" 200 '.acked' '2'
 
+# MARK: brief 178, round 2 (a reviewer's findings, REVIEW-1; still before review 6)
+
+echo "▸ brief 178 r2, 1: a key made of the words alone is no key (the time under a name 0.9.19 didn't read)"
+waiting=$(pending)
+now_ms=$(($(date +%s) * 1000))
+trash1=$(st "Task, take out the trash" "\"receivedAtMs\":$((now_ms - 86400000 + 250))")
+fake interactions "[$trash1]"
+poll
+claim iphone-test
+check "Monday's: a capture" "$BODY" '[.items[].text | select(test("trash"))] | length' '1'
+ack_claimed
+trash2=$(st "Task, take out the trash" "\"receivedAtMs\":$((now_ms + 250))")
+fake interactions "[$trash2,$trash1]"
+poll
+status
+check "Tuesday's, the same words a day later: a second capture" "$BODY" '.pending' "$((waiting + 1))"
+claim iphone-test
+ack_claimed
+lawn1=$(st "Task, water the lawn" "\"receivedAtMs\":$((now_ms - 86400000 + 500))" '"interactionId":"lawn-1"')
+fake interactions "[$lawn1]"
+poll
+claim iphone-test
+ack_claimed
+lawn2=$(st "Task, water the lawn" "\"receivedAtMs\":$((now_ms + 500))" '"interactionId":"lawn-2"')
+fake interactions "[$lawn2,$lawn1]"
+poll
+status
+check "two of Stream's ids, the same words a day apart: a second capture" "$BODY" '.pending' "$((waiting + 1))"
+claim iphone-test
+ack_claimed
+same_t=$(at_unix $(($(date +%s) - 30)))
+two1=$(st "Task, two at once" "$same_t" '"interactionId":"two-1"')
+fake interactions "[$two1]"
+poll
+claim iphone-test
+ack_claimed
+two2=$(st "Task, two at once" "$same_t" '"interactionId":"two-2"')
+fake interactions "[$two2,$two1]"
+poll
+status
+check "two of Stream's ids, the same words in the same second: two captures (no rule joins two ids)" "$BODY" \
+  '.pending' "$((waiting + 1))"
+claim iphone-test
+ack_claimed
+string_s=$(($(date +%s) - 120))
+as_string=$(st "Task, an epoch sent as a string" "\"requestReceivedAtUnix\":\"$string_s\"")
+fake interactions "[$as_string]"
+poll
+claim iphone-test
+check "an epoch sent as a string is a time" "$BODY" \
+  "[.items[] | select(.text | test(\"as a string\")) | .capturedAt | sub(\"\\\\.[0-9]+Z$\"; \"Z\")]" \
+  "[\"$(date -u -r "$string_s" +%Y-%m-%dT%H:%M:%SZ)\"]"
+ack_claimed
+not_a_time=$(st "Task, two numbers that aren't times" "\"durationMs\":$((now_ms - 3600000)),\"wordCount\":$((now_ms / 1000 - 7200))")
+fake interactions "[$not_a_time]"
+poll
+claim iphone-test
+check "r2, 6: a duration or a count is never read as the time, however like one it looks" "$BODY" \
+  '[.items[] | select(.text | test("aren.t times")) | .capturedAt == .receivedAt]' '[true]'
+ack_claimed
+
+echo "▸ brief 178 r2, 4: the poll's copy of a capture is no capture to match against"
+waiting=$(pending)
+cat_s=$(date +%s)
+say cat-1 "Task, feed the cat"
+cat1=$(st "Task, feed the cat" "$(at_unix $cat_s)")
+fake interactions "[$cat1]"
+poll
+status
+check "the poll's copy is the webhook's capture" "$BODY" '.pending' "$((waiting + 1))"
+clock 70000
+say cat-2 "Task, feed the cat"
+expect "said again 70 s later, Stream's next id: a second capture" 202 '.status' '"accepted"'
+cat2=$(st "Task, feed the cat" "$(at_unix $((cat_s + 70)))")
+fake interactions "[$cat2,$cat1]"
+poll
+status
+check "two said, two wait" "$BODY" '.pending' "$((waiting + 2))"
+claim iphone-test
+ack_claimed
+clock 0
+
+echo "▸ brief 178 r2, 6: the other route's capture nearest in time is the one"
+fern_s=$(date +%s)
+say near-1 "Task, repot the fern"
+clock 100000
+say near-2 "Task, repot the fern"
+near2_gone=$(gone "Task, repot the fern" "$(at_unix $((fern_s + 100)))")
+near1=$(st "Task, repot the fern" "$(at_unix $fern_s)")
+fake interactions "[$near2_gone,$near1]"
+poll
+claim iphone-test
+check "the second deleted in Stream: the first still waits" "$BODY" '[.items[].id | select(startswith("near-"))]' '["near-1"]'
+ack_claimed
+clock 0
+
+echo "▸ brief 178 r2, 6: the guard: exactly half the listing unknown doesn't fire, one more does"
+guard_s=$(($(date +%s) - 7200))
+# guard_items WORDS FROM COUNT: COUNT interactions "WORDS 1…", said a second apart from FROM, each after a comma.
+guard_items() {
+  local i t one out=""
+  for i in $(seq 1 "$3"); do
+    t=$(at_unix $(($2 + i)))
+    one=$(st "$1 $i" "$t")
+    out="$out,$one"
+  done
+  printf '%s' "$out"
+}
+g_k=$(guard_items "Task, guard known" "$guard_s" 3)
+g_u=$(guard_items "Task, guard half" $((guard_s + 10)) 3)
+g_v=$(guard_items "Task, guard more" $((guard_s + 20)) 4)
+fake interactions "[${g_k#,}]"
+poll
+waiting=$(pending)
+fake interactions "[${g_k#,}$g_u]"
+poll
+status
+check "3 unknown of 6, said two hours ago: all taken (the guard doesn't fire)" "$BODY" '.pending' "$((waiting + 3))"
+claim iphone-test
+ack_claimed
+fake interactions "[${g_k#,}$g_v]"
+poll
+status
+check "4 unknown of 7: it fires, and nothing said two hours ago is taken" "$BODY" \
+  '[.pending, (.stream.lastError | test("listing changed"))]' "[$waiting,true]"
+
+echo "▸ brief 178 r2, 5: a capture Stream lists late is never lost when the guard fires"
+fake interactions '[]'
+poll
+waiting=$(pending)
+p1=$(date +%s)
+/bin/sleep 2
+poll
+late=$(st "Task, call the bank about the card" "$(at_unix $((p1 - 6)))")
+n1=$(st "Task, book the boiler check" "$(at_unix $((p1 + 20)))")
+n2=$(st "Task, buy birthday stamps" "$(at_unix $((p1 + 40)))")
+clock 60000
+fake interactions "[$n2,$n1,$late]"
+poll
+status
+check "three said, three wait: one said 8 s before the last poll and listed after it too" "$BODY" '.pending' "$((waiting + 3))"
+claim iphone-test
+ack_claimed
+clock 0
+
 echo "▸ review 6: the same words from both routes"
 say w-a "Buy oat milk"
 clock $((5 * 60 * 1000))
@@ -1063,6 +1208,62 @@ check "two sendings at once (the first one's Mac, then mac-two)" "$(fakelog)" \
   "[.pushes[$sent:][] | .token] | (any(. == \"$MAC\") and any(. == \"$MAC2\"))" 'true'
 check "one provider token" "$(fakelog)" "[.pushes[$sent:][] | .jwt] | unique | length" '1'
 keyed POST /__test/sign-delay -d '{"ms":0}'
+claim mac-test "$mac_push"
+ack_claimed
+claim mac-two
+ack_claimed
+clock 0
+
+echo "▸ brief 178 r2, 6: a Mac's wake-up Apple didn't take is tried once more, a minute on, and only once"
+M=$((14 * 60 * 60 * 1000)) # past every clock above
+clock $M
+MAC3="ac$(openssl rand -hex 31)"
+mac3_push="{\"token\":\"$MAC3\",\"environment\":\"development\",\"platform\":\"macOS\"}"
+claim mac-retry "$mac3_push"
+ack_claimed
+mode "{\"apns\":{\"$MAC3\":[503,\"ServiceUnavailable\"]}}"
+first=$(token_pushes "$MAC3")
+say mr-1 "Ring the dentist"
+wait_token "$MAC3" $((first + 1))
+check "woken at once; Apple answered 503" "$(token_pushes "$MAC3")" '.' "$((first + 1))"
+/bin/sleep 1
+mode '{"apns":{}}'
+clock $((M + 62000)); alarm
+wait_token "$MAC3" $((first + 2))
+check "a minute on: tried once more" "$(token_pushes "$MAC3")" '.' "$((first + 2))"
+clock $((M + 30 * 60000)); alarm
+/bin/sleep 0.5
+check "and only that once" "$(token_pushes "$MAC3")" '.' "$((first + 2))"
+claim mac-retry "$mac3_push"
+ack_claimed
+
+echo "▸ brief 178 r2, 6: a provider token Apple calls expired is replaced once, whichever sending finds it"
+X=$((M + 2 * 60 * 60 * 1000))
+clock $X
+keyed POST /__test/push-key -d '{"key":null}'
+sent=$(pushes)
+mac_before=$(token_pushes "$MAC")
+say xp-0 "Sign a provider token"
+wait_token "$MAC" $((mac_before + 1))
+/bin/sleep 0.5
+first_jwt=$(fakelog | jq -r "[.pushes[$sent:][] | .jwt][0]")
+# Apple now calls that token expired, and answers mac-test's push in 0.5 s and mac-two's in 1.5 s: mac-two's sending
+# began with the old token and hears it is expired after mac-test's sending has signed a new one.
+mode "{\"expireJwt\":\"$first_jwt\",\"apnsDelayFor\":{\"$MAC\":500,\"$MAC2\":1500}}"
+sent=$(pushes)
+two_sent=$(token_pushes "$MAC2")
+claim mac-test "$mac_push"
+ack_claimed
+say xp-1 "Book the window cleaner"
+claim mac-two "{\"token\":\"$MAC2\",\"environment\":\"development\",\"platform\":\"macOS\"}"
+ack_claimed
+say xp-2 "Call the window cleaner back"
+wait_token "$MAC2" $((two_sent + 2))
+/bin/sleep 0.5
+check "both sendings were refused the old token and sent again" "$(fakelog)" \
+  "[.pushes[$sent:][] | select(.expired)] | length" '2'
+check "two token fingerprints in all: the old one and one new" "$(fakelog)" "[.pushes[$sent:][] | .jwt] | unique | length" '2'
+mode '{"expireJwt":null,"apnsDelayFor":{}}'
 claim mac-test "$mac_push"
 ack_claimed
 claim mac-two

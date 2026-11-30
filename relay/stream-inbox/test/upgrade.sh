@@ -61,6 +61,7 @@ trap 'exit 130' INT TERM
 
 # The two relays, each in a folder of its own with the same test secrets.
 mkdir -p "$WORK/old" "$WORK/new" "$WORK/state"
+STATE="$WORK/state" # the relays' kept state; each scenario below has its own
 if ! git -C "$DIR" show "$OLD_REF:relay/stream-inbox/worker.js" > "$WORK/old/worker.js" 2>/dev/null \
    || ! git -C "$DIR" show "$OLD_REF:relay/stream-inbox/wrangler.toml" > "$WORK/old/wrangler.toml" 2>/dev/null; then
   echo "upgrade.sh couldn't read the relay of $OLD_REF from git." >&2
@@ -83,6 +84,7 @@ for folder in old new; do
     echo "APNS_TEAM_ID=TESTTEAM01"
     echo "APNS_HOST=$FAKE/production"
     echo "APNS_SANDBOX_HOST=$FAKE/sandbox"
+    echo "RELAY_TEST_MODE=1" # both relays: the clock and the alarm by hand (POST /__test/clock, /__test/alarm)
   } > "$WORK/$folder/.dev.vars"
 done
 
@@ -92,7 +94,7 @@ fake_pid=$!
 # start_relay old|new: that relay on the kept state.
 start_relay() {
   (cd "$WORK/$1" && WRANGLER_SEND_METRICS=false exec wrangler dev --local --ip 127.0.0.1 --port "$PORT" \
-    --inspector-port $((PORT + 1)) --persist-to "$WORK/state" --test-scheduled --show-interactive-dev-session=false) \
+    --inspector-port $((PORT + 1)) --persist-to "$STATE" --test-scheduled --show-interactive-dev-session=false) \
     >> "$WORK/wrangler-$1.log" 2>&1 &
   relay_pid=$!
   for _ in $(seq 1 120); do
@@ -157,9 +159,23 @@ st() {
     "$2" "$1" "$1" "$2" "${3:-false}"
 }
 # The relay's database, read by sqlite3 with the relay stopped.
-db() { sqlite3 -readonly "$(find "$WORK/state" -path '*StreamInbox*' -name '*.sqlite' | head -1)" "$1" 2>&1; }
+db() { sqlite3 -readonly "$(find "$STATE" -path '*StreamInbox*' -name '*.sqlite' | head -1)" "$1" 2>&1; }
 # A device's state in status, without its clock fields: what a redeploy must keep.
 devices_of() { printf '%s' "$1" | jq -c '[.push.byDevice[] | {device, platform, service, refused}] | sort_by(.device)'; }
+# The relays' clock, moved on (test mode; it is kept in the state, so the next relay runs on it too), and their alarm.
+OFFSET=0
+setclock() { OFFSET=$1; keyed POST /__test/clock -d "{\"offsetMs\":$1}"; }
+rnow() { echo $(($(date +%s) + OFFSET / 1000)); }
+alarm() { keyed POST /__test/alarm; }
+# connect_stream: Stream's sign-in, as a browser follows it.
+connect_stream() {
+  local link authorize callback
+  keyed POST /stream/connect-link
+  link=$(printf '%s' "$BODY" | jq -r .url)
+  authorize=$(curl -sS -o /dev/null -w '%{redirect_url}' "$link")
+  callback=$(curl -sS -o /dev/null -w '%{redirect_url}' "$authorize")
+  req GET "${callback#"$BASE"}"
+}
 
 MAC="aa$(openssl rand -hex 31)"
 PHONE="ff$(openssl rand -hex 31)"
@@ -187,12 +203,14 @@ keyed POST /inbox/ack -d '{"ids":["w-acked"]}'
 expect "a webhook capture acked" 200 '.acked' '1'
 s1=$(date +%s)
 p_acked=$(st "Task, polled and acked before the deploy" "$s1")
-fake interactions "[$p_acked]"
+# Its time twice: as an epoch string 0.9.19 can't read, and as an update it can. Each relay makes its id from the time
+# it reads, so this relay knows 0.9.19's row only by 0.9.19's own id (brief 178 r2, 6).
+dual="{\"inputText\":\"Task, its time sent twice\",\"outputText\":\"\",\"noteId\":null,\"deleted\":false,\"created_at\":\"$s1\",\"updatedAt\":$((s1 + 5))}"
+fake interactions "[$p_acked,$dual]"
 poll
 claim mac-up "$mac_push"
-p_acked_id=$(printf '%s' "$BODY" | jq -r '.items[0].id // ""')
-keyed POST /inbox/ack -d "{\"ids\":[\"$p_acked_id\"]}"
-expect "a poll's capture acked" 200 '.acked' '1'
+keyed POST /inbox/ack -d "{\"ids\":$(printf '%s' "$BODY" | jq -c '[.items[].id]')}"
+expect "two poll captures acked" 200 '.acked' '2'
 say w-held "Jarvis, held by the iPhone"
 claim iphone-up "$phone_push"
 expect "a capture held by the iPhone, its ack not sent" 200 '[.items[].id]' '["w-held"]'
@@ -204,7 +222,7 @@ expect "one the rule leaves out" 200 '.status' '"skipped"'
 both=$(st "Task, said by both routes" "$s2")
 p_wait=$(st "Task, waiting from the poll" "$s2")
 gone=$(st "Task, deleted in Stream" "$s2" true)
-listing="[$both,$p_wait,$gone,$p_acked]"
+listing="[$both,$p_wait,$gone,$p_acked,$dual]"
 fake interactions "$listing"
 poll
 status
@@ -235,23 +253,24 @@ expect "nothing acked comes back: the same four wait" 200 '.pending' '4'
 check "the rule and the wake words as they were" "$BODY" '.settings' "$settings_before"
 check "the devices as they were" "$(devices_of "$BODY")" '.' "$devices_before"
 check "Stream's sign-in as it was" "$BODY" '.stream | {connected, approvedAt}' "$stream_before"
-claim mac-up "$mac_push"
-expect "what was unclaimed is handed over, once each" 200 \
-  '[.items[] | .text] | sort' '["Task, said by both routes","Task, waiting from the poll","Task, waiting from the webhook"]'
-check "not what the iPhone holds" "$BODY" '[.items[].id | select(. == "w-held")]' '[]'
-claim iphone-up "$phone_push"
-expect "what the iPhone held is still its own, and only that" 200 '[.items[].id]' '["w-held"]'
-fake interactions "[$during,$both,$p_wait,$gone,$p_acked]"
+fake interactions "[$during,$both,$p_wait,$gone,$p_acked,$dual]"
 poll
 status
 check "the first poll adds only what was said in the deploy's seconds" "$BODY" '.pending' '5'
 check "and Stream's sign-in still works" "$BODY" '.stream | {connected, lastError}' '{"connected":true,"lastError":null}'
+claim mac-up "$mac_push"
+expect "what was unclaimed is handed over, once each" 200 '[.items[] | .text] | sort' \
+  '["Task, said by both routes","Task, said while the relay was redeployed","Task, waiting from the poll","Task, waiting from the webhook"]'
+check "not what the iPhone holds" "$BODY" '[.items[].id | select(. == "w-held")]' '[]'
+check "nor what 0.9.19 knew by an id of its own (its time read another way): it counts" "$BODY" \
+  '[.items[].text | select(test("sent twice"))]' '[]'
+macs_took=$(printf '%s' "$BODY" | jq -c '[.items[].id]')
+claim iphone-up "$phone_push"
+expect "what the iPhone held is still its own, and only that" 200 '[.items[].id]' '["w-held"]'
 poll
 status
 check "polled again: nothing new" "$BODY" '.pending' '5'
-claim mac-up "$mac_push"
-check "the capture said in the deploy's seconds, once" "$BODY" '[.items[].text | select(test("redeployed"))]' '["Task, said while the relay was redeployed"]'
-keyed POST /inbox/ack -d "{\"ids\":$(printf '%s' "$BODY" | jq -c '[.items[].id]')}"
+keyed POST /inbox/ack -d "{\"ids\":$macs_took}"
 expect "the Mac acks what it took" 200 '.acked' '4'
 macs_pushed=$(token_pushes "$MAC")
 say w-after "Task, said after the deploy"
@@ -291,6 +310,120 @@ expect "it acks" 200 '.acked' '2'
 say w-old "Task, said to the old relay again"
 claim mac-up "$mac_push"
 expect "and takes a new capture" 200 '[.items[].id]' '["w-old"]'
+stop_relay
+
+echo "▸ brief 178 r2, 7: a capture $OLD_REF left waiting unclaimed gets the iPhone's later wake-ups, as a new one does"
+STATE="$WORK/state-waiting"
+mkdir -p "$STATE"
+OFFSET=0
+start_relay old
+claim iphone-up "$phone_push"
+expect "an iPhone with a push token" 200 '.push.registered' 'true'
+say u-1 "Task, waiting at the deploy"
+phone_pushed=$(token_pushes "$PHONE")
+setclock 60000 >/dev/null
+alarm
+wait_token "$PHONE" $((phone_pushed + 1))
+check "a minute on, $OLD_REF wakes the iPhone, its one wake-up for it" "$(token_pushes "$PHONE")" '.' "$((phone_pushed + 1))"
+stop_relay
+start_relay new
+poll
+setclock $((60000 + 330000)) >/dev/null
+alarm
+wait_token "$PHONE" $((phone_pushed + 2))
+check "redeployed, still unclaimed: the iPhone is woken again about 5 minutes after its first" \
+  "$(token_pushes "$PHONE")" '.' "$((phone_pushed + 2))"
+claim iphone-up "$phone_push"
+keyed POST /inbox/ack -d '{"ids":["u-1"]}'
+expect "and it takes it" 200 '.acked' '1'
+stop_relay
+
+echo "▸ brief 178 r2, 2: redeployed after Stream's MCP failed two hours, the first poll reaches back an hour at most"
+STATE="$WORK/state-outage"
+mkdir -p "$STATE"
+OFFSET=0
+fake mode '{"mcpStatus":0}'
+fake interactions '[]'
+start_relay old
+connect_stream
+expect "Stream connected to $OLD_REF's relay" 200
+/bin/sleep 1.2
+poll
+t1=$(rnow)
+say o-1 "Task, said as the outage began"
+claim mac-up
+keyed POST /inbox/ack -d '{"ids":["o-1"]}'
+expect "a webhook capture, acked" 200 '.acked' '1'
+fake mode '{"mcpStatus":503}'
+poll
+setclock 7200000 >/dev/null
+poll
+t2=$(rnow)
+say o-2 "Task, said in the outage's last hour"
+claim mac-up
+keyed POST /inbox/ack -d '{"ids":["o-2"]}'
+status
+check "two hours on, the polls still fail" "$BODY" '.stream.lastError | test("503")' 'true'
+stop_relay
+check "$OLD_REF forgot the first one's words after an hour" "$(db "SELECT text_hash IS NULL FROM captures WHERE id = 'o-1'")" '.' '1'
+start_relay new
+fake mode '{"mcpStatus":0}'
+o1=$(st "Task, said as the outage began" "$t1")
+o2=$(st "Task, said in the outage's last hour" "$t2")
+fake interactions "[$o2,$o1]"
+poll
+status
+check "the first good poll adds nothing the webhook brought, two hours ago or just now" "$BODY" '.pending' '0'
+stop_relay
+
+echo "▸ brief 178 r2, 3: what $OLD_REF knew, this relay learns the first time it lists it again"
+STATE="$WORK/state-reshape"
+mkdir -p "$STATE"
+OFFSET=0
+fake interactions '[]'
+start_relay old
+pre=$(($(date +%s) - 86400))
+before=""
+for i in 1 2 3 4 5; do one=$(st "Task, from before the connection $i" $((pre + i * 60))); before="$before,$one"; done
+fake interactions "[${before#,}]"
+connect_stream
+expect "Stream connected; its first poll keeps five as seen" 200
+/bin/sleep 1.5
+base=$(($(date +%s) - 60))
+acked=""
+for i in 1 2 3 4 5; do one=$(st "Task, polled and acked by the old relay $i" $((base + i))); acked="$acked,$one"; done
+fake interactions "[${before#,}$acked]"
+poll
+claim mac-up
+check "$OLD_REF hands over five" "$BODY" '.items | length' '5'
+keyed POST /inbox/ack -d "{\"ids\":$(printf '%s' "$BODY" | jq -c '[.items[].id]')}"
+setclock 7200000 >/dev/null
+status
+check "two hours on, nothing waits" "$BODY" '.pending' '0'
+stop_relay
+check "$OLD_REF's ten rows keep no hash of their words" "$(db "SELECT COUNT(*) FROM captures WHERE text_hash IS NOT NULL")" '.' '0'
+start_relay new
+poll
+status
+check "redeployed: the first poll adds nothing" "$BODY" '.pending' '0'
+nb=$(($(rnow) - 60))
+newer=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do one=$(st "Task, taken by this relay $i" $((nb + i))); newer="$newer,$one"; done
+fake interactions "[${newer#,}$acked$before]"
+poll
+claim mac-up
+check "this relay takes twelve more" "$BODY" '.items | length' '12'
+keyed POST /inbox/ack -d "{\"ids\":$(printf '%s' "$BODY" | jq -c '[.items[].id]')}"
+# Stream now writes its time in ISO 8601 with milliseconds: every id changes; the ten 0.9.19 kept are known by their
+# words and time only if this relay filled them in when it listed them again.
+reshaped=""
+for i in 1 2 3 4 5; do reshaped="$reshaped,{\"inputText\":\"Task, from before the connection $i\",\"outputText\":\"Noted.\",\"noteId\":null,\"deleted\":false,\"createdAt\":\"$(date -u -r $((pre + i * 60)) +%Y-%m-%dT%H:%M:%S).437Z\"}"; done
+for i in 1 2 3 4 5; do reshaped="$reshaped,{\"inputText\":\"Task, polled and acked by the old relay $i\",\"outputText\":\"Noted.\",\"noteId\":null,\"deleted\":false,\"createdAt\":\"$(date -u -r $((base + i)) +%Y-%m-%dT%H:%M:%S).437Z\"}"; done
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do reshaped="$reshaped,{\"inputText\":\"Task, taken by this relay $i\",\"outputText\":\"Noted.\",\"noteId\":null,\"deleted\":false,\"createdAt\":\"$(date -u -r $((nb + i)) +%Y-%m-%dT%H:%M:%S).437Z\"}"; done
+fake interactions "[${reshaped#,}]"
+poll
+status
+check "Stream re-shaped within the week: nothing comes back, 0.9.19's ten among it" "$BODY" '.pending' '0'
 stop_relay
 
 echo
