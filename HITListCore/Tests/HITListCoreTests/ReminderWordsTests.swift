@@ -621,6 +621,8 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertFalse(parser.parse("Remind me tomorrow to").title.isEmpty)
         // Someone else's, and a day that does not end the words: as before.
         XCTAssertEqual(parser.parse("Ask Sam to remind me tomorrow").title, "Ask Sam to remind me")
+        XCTAssertEqual(parser.parse("She will remind me tomorrow").title, "She will remind me")
+        XCTAssertEqual(parser.parse("Sam can remind me friday").title, "Sam can remind me")
         XCTAssertEqual(parser.parse("Remind me tomorrow about the bill").title, "Remind me about the bill")
         XCTAssertEqual(parser.parse("Call mom, remind me tomorrow about the bill").title, "Call mom, remind me about the bill")
         // Typed live: the day stays lit while "to" is typed, and the phrase is whole once a space follows it.
@@ -1217,6 +1219,9 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(parse("Take pills every night at 1", 14).dueDate, at(24, 1))
         XCTAssertEqual(parse("Remind me tonight at 9 to take out the trash", 14).dueDate, at(23, 21))
         XCTAssertEqual(parse("Pack tonight, fly tomorrow at 3", 14).dueDate, at(24, 15), "tomorrow's day: the afternoon")
+        XCTAssertEqual(parse("Dinner tonight at 4", 14).dueDate, at(23, 16), "a meal says the afternoon")
+        XCTAssertEqual(parse("Supper tonight at 3:30", 9).dueDate, at(23, 15, 30))
+        XCTAssertEqual(parse("Dinner tonight at 1am", 21).dueDate, at(24, 1), "am typed: the night to come")
         XCTAssertEqual(parse("Call mom tonight", 21).dueDate, at(23, 0), "tonight alone: today, no time")
         XCTAssertEqual(parse("Call mom tonight", 21).hasDueTime, false)
     }
