@@ -411,6 +411,7 @@ export class StreamInbox extends DurableObject {
     // seen under is a row of its own naming the capture (`alias_of`, see `sameCapture`).
     this.sql.exec("CREATE INDEX IF NOT EXISTS captures_words ON captures (text_hash)");
     if (!columns.includes("alias_of")) this.sql.exec("ALTER TABLE captures ADD COLUMN alias_of TEXT");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS captures_alias ON captures (alias_of)");
     // Brief 178, item 6: only his words and their time are kept, never Stream's body (its reply among it). What a relay
     // before 0.9.20 kept of it goes the first time this one runs, and whenever it finds one again (an older relay run
     // since): only a capture that still waits has one, as an ack and a seen row keep none, so this reads only those.
@@ -501,23 +502,23 @@ export class StreamInbox extends DurableObject {
   /// What makes two sightings of an interaction one capture (brief 178, item 1). This is the only place it is decided.
   ///
   /// A sighting is what one route says of one interaction: its `source` ("webhook" or "stream"), its `keys` (Stream's
-  /// own id when it sends one, `streamID`; for a poll, the id made from its words and its time, as 0.9.19 made it too),
-  /// its words folded (`hash`: `textHash`, case, spaces and punctuation aside) and when it was said (`said`, or null).
-  /// Two sightings are one capture when:
+  /// own id when it sends one, `streamID`; for a poll, the id made from its words and its time, and the id 0.9.19 made
+  /// for it when that carried a time too), its words folded (`hash`: `textHash`, case, spaces and punctuation aside) and
+  /// when it was said (`said`, or null). Two sightings are one capture when:
   ///
   ///   1. they share a key. Every key a capture was seen under is kept beside it, 30 days (a row of its own, done, no
   ///      words, `alias_of` naming the capture), and the ids 0.9.19's relay stored count as they are;
   ///   2. else, by the same route, the words fold the same and were said within SAME_MOMENT_MS of each other: Stream's
-  ///      listing read again with its words trimmed or re-cased, its time in another field or unit, or an id added.
-  ///      Never when both carry Stream ids and they differ: Stream says they are two;
+  ///      listing read again with its words trimmed or re-cased, its time in another field or unit, or an id added;
   ///   3. else, by the other route, the words fold the same and were said within TWIN_MS of each other (the webhook's
-  ///      time is when it came, as Stream sends it on saving; the listing's is Stream's own), until the routes have
-  ///      shown they share ids (`idsMatch`: then rule 1 says it).
+  ///      time is when it came, as Stream sends it on saving; the listing's is Stream's own), the nearest in time first,
+  ///      until the routes have shown they share ids (`idsMatch`: then rule 1 says it).
   ///
-  /// So the same words twice a minute apart by the webhook alone are two tasks, as they were said: Stream gave each its
-  /// own id, rule 2 never joins two of Stream's ids, and rule 3 is between routes. By the poll alone, a minute apart,
-  /// two too (rule 2 is two seconds). Either poll copy of one of them is that webhook capture (rule 3). A listing whose
-  /// interactions this can't know, most of them at once, is `take`'s to judge.
+  /// No rule joins a sighting to a capture its route already brought under another of Stream's ids: Stream says they
+  /// are two (round 2, finding 1). So the same words twice a minute apart by the webhook alone are two tasks, as they
+  /// were said, and the poll's copy of each is that one (rule 3). By the poll alone, a minute apart, two too. With
+  /// neither an id nor a time from Stream, an interaction's only key is its words, as with 0.9.19: the same words again
+  /// are known. A listing whose interactions this can't know, most of them at once, is `take`'s to judge.
   ///
   /// The answer is `{id, found}`: the capture's own id and the keys of the sighting it was already kept under; or null.
   sameCapture(sighting) {
@@ -531,15 +532,18 @@ export class StreamInbox extends DurableObject {
           && known.some((row) => row.id === streamID && row.source !== source && row.source !== "test")) {
         this.setMeta("idsMatch", true);
       }
-      return { id: known[0].alias_of || known[0].id, found: known.map((row) => row.id) };
+      const id = known[0].alias_of || known[0].id;
+      if (known.some((row) => row.id === streamID) || !this.seenUnderOtherID(id, sighting)) {
+        return { id, found: known.map((row) => row.id) };
+      }
     }
     if (!hash) return null;
     if (Number.isFinite(said)) {
       const same = this.sql.exec(
-        `SELECT id, source, alias_of FROM captures WHERE text_hash = ? AND source = ? AND captured_at IS NOT NULL
+        `SELECT id, alias_of FROM captures WHERE text_hash = ? AND source = ? AND captured_at IS NOT NULL
            AND ABS(captured_at - ?) <= ? ORDER BY ABS(captured_at - ?) LIMIT 8`,
         hash, source, said, SAME_MOMENT_MS, said).toArray()
-        .find((row) => !(streamID && streamIDOf(row) && streamIDOf(row) !== streamID));
+        .find((row) => !this.seenUnderOtherID(row.alias_of || row.id, sighting));
       if (same) return { id: same.alias_of || same.id, found: [] };
     }
     if (!this.getMeta("idsMatch", false)) {
@@ -548,11 +552,21 @@ export class StreamInbox extends DurableObject {
       // second "Task, feed the cat" a minute after the first was taken for the poll's copy of the first).
       const twin = this.sql.exec(
         `SELECT id FROM captures WHERE text_hash = ? AND source != ? AND source != 'test' AND alias_of IS NULL
-           AND ABS(COALESCE(captured_at, received_at) - ?) <= ? ORDER BY ABS(COALESCE(captured_at, received_at) - ?) LIMIT 1`,
-        hash, source, when, TWIN_MS, when).toArray()[0];
+           AND ABS(COALESCE(captured_at, received_at) - ?) <= ? ORDER BY ABS(COALESCE(captured_at, received_at) - ?) LIMIT 8`,
+        hash, source, when, TWIN_MS, when).toArray()
+        .find((row) => !this.seenUnderOtherID(row.id, sighting));
       if (twin) return { id: twin.id, found: [] };
     }
     return null;
+  }
+
+  /// True when this sighting's route already brought the capture under one of Stream's ids other than the sighting's
+  /// own (`streamIDOf`): Stream says they are two, whatever else matches. Never for a sighting with no Stream id.
+  seenUnderOtherID(capture, sighting) {
+    if (!sighting.streamID) return false;
+    return this.sql.exec("SELECT id, source FROM captures WHERE (id = ? OR alias_of = ?) AND source = ?",
+      capture, capture, sighting.source).toArray()
+      .some((row) => streamIDOf(row) !== null && streamIDOf(row) !== sighting.streamID);
   }
 
   /// The keys of a sighting the capture wasn't kept under yet, kept beside it with the words' hash and the time
@@ -1508,11 +1522,13 @@ function interaction(raw, receivedAt) {
   const at = saidAt(raw, receivedAt);
   const streamID = interactionID(first(raw, ["interaction_id", "interactionId", "id", "uuid"], (v) => interactionID(v) !== null));
   const id = streamID || `words-${simpleHash(`${text}|${at || ""}`)}`;
-  const legacyAt = parseTime(first(raw, TIME_FIELDS, (v) => parseTime(v, receivedAt) !== null), receivedAt);
-  const legacy = `words-${simpleHash(`${text}|${legacyAt || ""}`)}`;
+  // 0.9.19's id counts only when it carries a time (round 2, finding 1): made of the words alone, it would be every
+  // capture of those words, and the same task said on Tuesday would be Monday's. 0.9.19 read no epoch as a string.
+  const legacyAt = parseTime(first(raw, TIME_FIELDS, (v) => parseTime(v, receivedAt, false) !== null), receivedAt, false);
+  const keys = legacyAt === null ? [id] : unique([id, `words-${simpleHash(`${text}|${legacyAt}`)}`]);
   // Deleted in Stream: never a task.
   const deleted = raw.deleted === true || raw.isDeleted === true;
-  return { id, keys: unique([id, legacy]), streamID, text, at, deleted, fields: Object.keys(raw).slice(0, 64) };
+  return { id, keys, streamID, text, at, deleted, fields: Object.keys(raw).slice(0, 64) };
 }
 
 /// When an interaction was said: the first of TIME_FIELDS that reads as a time (`parseTime`), else the first other
@@ -1569,10 +1585,13 @@ function first(object, keys, accept) {
 /// time with its zone, after 2020 began and no later than five minutes after the relay got it (`receivedAt`). A date
 /// alone, or a time with no zone, would be read as UTC and could be hours off; `{"time": 12}` would be 1970 (round 3,
 /// finding 6): each counts as no time.
-function parseTime(value, receivedAt) {
+function parseTime(value, receivedAt, strings = true) {
   let ms = null;
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    ms = value > 100_000_000_000 ? value : value * 1000;
+  // An epoch sent as a string ("1764482400") is a time too (round 2, finding 1); `strings` false reads as 0.9.19 did.
+  const number = typeof value === "number" ? value
+    : strings && typeof value === "string" && /^\d{9,13}(\.\d+)?$/.test(value.trim()) ? Number(value.trim()) : null;
+  if (number !== null && Number.isFinite(number) && number > 0) {
+    ms = number > 100_000_000_000 ? number : number * 1000;
   } else if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(value.trim())) {
     const parsed = Date.parse(value.trim());
     ms = Number.isNaN(parsed) ? null : parsed;
