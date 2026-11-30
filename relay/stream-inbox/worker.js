@@ -544,11 +544,13 @@ export class StreamInbox extends DurableObject {
     }
     if (!this.getMeta("idsMatch", false)) {
       const when = Number.isFinite(said) ? said : this.now();
+      // Only a capture as that route brought it, never another route's copy of one (round 2, finding 4: the webhook's
+      // second "Task, feed the cat" a minute after the first was taken for the poll's copy of the first).
       const twin = this.sql.exec(
-        `SELECT id, alias_of FROM captures WHERE text_hash = ? AND source != ? AND source != 'test'
+        `SELECT id FROM captures WHERE text_hash = ? AND source != ? AND source != 'test' AND alias_of IS NULL
            AND ABS(COALESCE(captured_at, received_at) - ?) <= ? ORDER BY ABS(COALESCE(captured_at, received_at) - ?) LIMIT 1`,
         hash, source, when, TWIN_MS, when).toArray()[0];
-      if (twin) return { id: twin.alias_of || twin.id, found: [] };
+      if (twin) return { id: twin.id, found: [] };
     }
     return null;
   }
