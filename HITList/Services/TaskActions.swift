@@ -136,7 +136,11 @@ enum TaskActions {
     /// A day rolls on from its start here, never from the instant it is stored at (brief 92): an anchor is 06:00 in New
     /// York in summer time, and the rule keeps a date's time of day, so a roll past the autumn change landed at 06:00 EST,
     /// 11:00 UTC, a value the one place can't vouch for, left unanchored. A time rolls from its moment, as before.
-    static func toggleCompletion(_ task: TaskItem, in context: ModelContext, now: Date = Date(), calendar: Calendar = .current) {
+    ///
+    /// `settlingReminder` false leaves the task's own reminder moment for the caller to settle (`settleReminder`) once it
+    /// has moved the date on: a Flipboard flip (round 37, brief 181).
+    static func toggleCompletion(_ task: TaskItem, in context: ModelContext, now: Date = Date(), calendar: Calendar = .current,
+                                 settlingReminder: Bool = true) {
         let wasCompleted = task.isCompleted
         let closedAt = task.completedAt
         if task.isCompleted {
@@ -148,15 +152,7 @@ enum TaskActions {
             if !task.hasDueTime || next.time == nil { next = next.timed(to: due, hasTime: task.hasDueTime, calendar: calendar) }
             task.dueDate = next.nextDueDate(from: due, now: now, calendar: calendar)
             if next.anchorDay != rule.anchorDay || next.time != rule.time { task.recurrence = next.encoded }
-            // A reminder moment of the task's own goes off once (brief 48): one for the occurrence just done goes with it.
-            // One still to come on or after the next occurrence's day stays for that one ("Water plants every day !8am"
-            // typed at 2 pm is tomorrow 8:00; the review of brief 175). An overdue task's reminder before that day goes,
-            // or it would go off for the next and its Complete roll that one on too (the second review). It is not
-            // moved to each occurrence.
-            if let at = task.reminderDate {
-                let nextDay = task.dueDate.map { calendar.startOfDay(for: $0) } ?? now
-                if at <= now || at < nextDay { task.reminderDate = nil }
-            }
+            if settlingReminder { settleReminder(of: task, now: now, calendar: calendar) }
         } else {
             task.isCompleted = true
             task.completedAt = now
@@ -164,6 +160,26 @@ enum TaskActions {
         task.touch()
         followParent(task, wasCompleted: wasCompleted, closedAt: closedAt)
         try? context.save()
+    }
+
+    /// A repeating task's own reminder moment after its roll-over, asked of the date the task has when the roll is over.
+    /// It goes off once (brief 48): one for the occurrence just done goes with it. One still to come on or after the next
+    /// occurrence's day stays for that one ("Water plants every day !8am" typed at 2 pm is tomorrow 8:00; the review of
+    /// brief 175). An overdue task's reminder before that day goes, or it would go off for the next and its Complete roll
+    /// that one on too (the second review). It is not moved to each occurrence.
+    ///
+    /// A switch that resets with its board (`resetBoard`, never `switchboard`) has the board's day: it begins at the board's
+    /// reset, not at midnight (round 37, brief 181, round 2).
+    static func settleReminder(of task: TaskItem, now: Date, calendar: Calendar = .current) {
+        guard let at = task.reminderDate else { return }
+        let nextDay: Date
+        if let due = task.dueDate, Flipboard.isMember(task), let board = task.filterSwitchboard {
+            nextDay = board.start(ofPeriodDay: board.boardDay(ofDue: due, hasTime: task.hasDueTime, calendar: calendar),
+                                  calendar: calendar)
+        } else {
+            nextDay = task.dueDate.map { calendar.startOfDay(for: $0) } ?? now
+        }
+        if at <= now || at < nextDay { task.reminderDate = nil }
     }
 
     /// What completing a repeating task changes besides its date, so Undo can put it all back (round 32, brief 157; the

@@ -882,6 +882,91 @@ final class FlipboardRowTests: XCTestCase {
         XCTAssertEqual(Flipboard.side(of: task), .red)
     }
 
+    /// Round 37, brief 181 (the review's finding 2): the roll-over's rule (a reminder moment of the task's own stays only
+    /// if it is still to come on or after the next occurrence's day) is asked of the date the switch has when the flip is
+    /// over, not of the date the roll-over gave before the flip moved it on. A daily switch two days overdue with "!8pm"
+    /// typed today, flipped at 10: due tomorrow, so tonight's 8 pm is gone (before, the roll-over landed on today, kept it,
+    /// and a banner went out at 8 for a switch that was green). A moment on the day it is due next stays; Undo puts back
+    /// what was there.
+    func testAFlipAsksTheReminderRuleOfTheDateTheSwitchLandsOn() throws {
+        let tenAM = cal.date(bySettingHour: 10, minute: 0, second: 0, of: today)!
+        let tonight = cal.date(bySettingHour: 20, minute: 0, second: 0, of: today)!
+        let daily = try Flipboard.createSwitch(title: "Water plants", rule: .daily, in: context)
+        daily.dueDate = daysFromToday(-2)
+        daily.reminderDate = tonight
+        try context.save()
+        let record = Flipboard.completion(for: daily)
+        XCTAssertEqual(Flipboard.flip(daily, in: context, now: tenAM), .charged)
+        XCTAssertEqual(daily.dueDate, daysFromToday(1), "green until tomorrow")
+        XCTAssertNil(daily.reminderDate, "no reminder tonight for a switch that is not due")
+        XCTAssertTrue(Flipboard.undo(record, on: daily, in: context))
+        XCTAssertEqual(daily.dueDate, daysFromToday(-2))
+        XCTAssertEqual(daily.reminderDate, tonight, "Undo puts the reminder back")
+
+        // Every three days, flipped today: due in three days. A moment tomorrow (the roll-over alone would have landed
+        // there) goes; one on the day it is due stays for that day.
+        let tomorrow8am = cal.date(bySettingHour: 8, minute: 0, second: 0, of: daysFromToday(1))!
+        let dueDay8am = cal.date(bySettingHour: 8, minute: 0, second: 0, of: daysFromToday(3))!
+        let shave = try Flipboard.createSwitch(title: "Shave", rule: RecurrenceRule(frequency: .daily, interval: 3), in: context)
+        shave.dueDate = daysFromToday(-2)
+        shave.reminderDate = tomorrow8am
+        let trim = try Flipboard.createSwitch(title: "Trim", rule: RecurrenceRule(frequency: .daily, interval: 3), in: context)
+        trim.dueDate = daysFromToday(-2)
+        trim.reminderDate = dueDay8am
+        try context.save()
+        Flipboard.flip(shave, in: context, now: tenAM)
+        Flipboard.flip(trim, in: context, now: tenAM)
+        XCTAssertEqual(shave.dueDate, daysFromToday(3))
+        XCTAssertNil(shave.reminderDate, "before the day it is due")
+        XCTAssertEqual(trim.reminderDate, dueDay8am, "on the day it is due: kept for it")
+
+        // Mark done from the menu charges the same way.
+        let floss = try Flipboard.createSwitch(title: "Floss", rule: .daily, in: context)
+        floss.dueDate = daysFromToday(-2)
+        floss.reminderDate = tonight
+        try context.save()
+        Flipboard.markDone(floss, in: context, now: tenAM)
+        XCTAssertNil(floss.reminderDate)
+
+        // Asked once, of the final date only: a weekly switch still green (due in four days), flipped early, lands a week
+        // from today; the roll-over alone would have landed a week after its old date. A moment on the day it now lands on
+        // stays for it.
+        let landing8am = cal.date(bySettingHour: 8, minute: 0, second: 0, of: daysFromToday(7))!
+        let bins = try Flipboard.createSwitch(title: "Bins", rule: .weekly, in: context)
+        bins.dueDate = daysFromToday(4)
+        bins.reminderDate = landing8am
+        try context.save()
+        XCTAssertEqual(Flipboard.flip(bins, in: context, now: tenAM), .charged)
+        XCTAssertEqual(bins.dueDate, daysFromToday(7))
+        XCTAssertEqual(bins.reminderDate, landing8am, "on the day it is due: kept, not cleared by the roll-over's date")
+    }
+
+    /// Round 37, brief 181, round 2 (the breaking review's finding 3): a switch that resets with its board is settled by
+    /// the board's day, not the calendar's. A daily board that resets at 04:00; an untimed switch red for today's board
+    /// day, flipped at 02:00 tomorrow (still today's board day): it lands on tomorrow's board day, which begins at 04:00, so
+    /// a moment at 03:00 rings while it is green and goes; one at 05:00 is on its day and stays.
+    func testASwitchThatResetsWithItsBoardIsSettledByTheBoardsDay() throws {
+        let board = try Flipboard.createSwitchboard(name: "Mornings", cadence: .daily, resetMinutes: 4 * 60, in: context)
+        let twoAM = cal.date(bySettingHour: 2, minute: 0, second: 0, of: daysFromToday(1))!
+        let threeAM = cal.date(bySettingHour: 3, minute: 0, second: 0, of: daysFromToday(1))!
+        let fiveAM = cal.date(bySettingHour: 5, minute: 0, second: 0, of: daysFromToday(1))!
+        func redSwitch(_ title: String, reminder: Date) throws -> TaskItem {
+            let task = try Flipboard.createSwitch(title: title, rule: .daily, board: board, in: context)
+            task.dueDate = daysFromToday(-1)
+            task.reminderDate = reminder
+            try context.save()
+            XCTAssertNotNil(task.resetBoard, "it keeps the board's clock")
+            return task
+        }
+        let stretch = try redSwitch("Stretch", reminder: threeAM)
+        let water = try redSwitch("Water", reminder: fiveAM)
+        XCTAssertEqual(Flipboard.flip(stretch, in: context, now: twoAM), .charged)
+        XCTAssertEqual(Flipboard.flip(water, in: context, now: twoAM), .charged)
+        XCTAssertEqual(stretch.dueDate, daysFromToday(1), "tomorrow's board day")
+        XCTAssertNil(stretch.reminderDate, "03:00 is before that board day begins")
+        XCTAssertEqual(water.reminderDate, fiveAM, "05:00 is on it")
+    }
+
     func testACounterCountsOneFlipAndUndoTakesItBack() throws {
         let gym = try redSwitch("Gym", target: 3)
         let record = Flipboard.completion(for: gym)

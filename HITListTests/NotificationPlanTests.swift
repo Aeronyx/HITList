@@ -259,6 +259,292 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(withDefault.requests.map(\.kind), [.due, .reminder])
     }
 
+    /// The system's centre and the ledger as `NotificationScheduler.performReschedule` keeps them, pass by pass: a pending
+    /// request goes off at its time; a pass removes what the plan no longer wants, adds what is new or changed (one whose
+    /// time has come goes off at once), records each wanted request's ledger key and prunes the ledger. `banners` is
+    /// every notification that went out, by identifier and when.
+    private struct Centre {
+        var pending: [String: (trigger: Date, fingerprint: String)] = [:]
+        var ledger: Set<String> = []
+        var banners: [(identifier: String, at: Date)] = []
+
+        /// `defaultOffset` is Settings → Default reminder, applied to the items before the plan as the scheduler does.
+        mutating func pass(_ items: [NotificationPlan.Item], at time: Date, calendar: Calendar,
+                           arrivals: [UUID: NotificationPlan.Arrival] = [:], defaultOffset: Int = 0) {
+            let items = items.map { $0.withDefaultOffset(defaultOffset) }
+            for (id, request) in pending.sorted(by: { $0.value.trigger < $1.value.trigger }) where request.trigger <= time {
+                banners.append((id, request.trigger))
+                pending[id] = nil
+            }
+            let plan = NotificationPlan.make(tasks: items, now: time, alreadyScheduled: ledger, calendar: calendar,
+                                             arrivals: arrivals)
+            let diff = plan.diff(pending: pending.mapValues(\.fingerprint))
+            for id in diff.remove { pending[id] = nil }
+            for request in diff.add {
+                if request.triggerDate <= time { banners.append((request.identifier, time)); pending[request.identifier] = nil }
+                else { pending[request.identifier] = (request.triggerDate, request.fingerprint) }
+            }
+            ledger = NotificationPlan.prunedLedger(ledger.union(plan.requests.compactMap(\.ledgerKey))
+                                                    .union(plan.requests.flatMap(\.standsFor)), now: time)
+        }
+    }
+
+    /// Round 37, brief 181 (the review's finding 1): a reminder moment the due-time request stood in for rings once. Each
+    /// typed form is planned an hour before its moment, goes off at it, and is planned again ten minutes after (the app
+    /// comes forward, an import, any save) with the first pass's ledger: nothing more goes out. Before, the second pass
+    /// found the due request spent, so the moment was its own again, passed the late rule and rang a second time.
+    func testAMomentTheDueRequestStoodInForRingsOnceWhenPlannedAgainAfterIt() throws {
+        let wednesday5pm = calendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: 17))!
+        let thursday9am = calendar.date(from: DateComponents(year: 2026, month: 10, day: 29, hour: 9))!
+        let wednesday2pm = calendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: 14))!
+        func task(_ title: String, due: Date, offset: Int?, remindAt: Date, typed: Date) -> NotificationPlan.Item {
+            NotificationPlan.Item(id: UUID(), title: title, projectName: nil, priority: .p4, dueDate: due, hasDueTime: true,
+                                  isCompleted: false, updatedAt: typed, reminderOffsetMinutes: offset, reminderDate: remindAt)
+        }
+        let forms: [(String, NotificationPlan.Item)] = [
+            // "Call mom 5pm !5pm" typed at 4: an explicit 0 ("at the time of the task") and a clock moment on it.
+            ("Call mom 5pm !5pm", task("Call mom", due: wednesday5pm, offset: 0, remindAt: wednesday5pm,
+                                         typed: wednesday5pm.addingTimeInterval(-hour))),
+            // "Standup every weekday at 9am !9am" typed the evening before: no offset of its own.
+            ("Standup every weekday at 9am !9am", task("Standup", due: thursday9am, offset: nil, remindAt: thursday9am,
+                                                        typed: thursday9am.addingTimeInterval(-12 * hour))),
+            // "Dentist 2pm" and Later, which lands on the hour that is the task's own time.
+            ("Later on the hour", task("Dentist", due: wednesday2pm, offset: nil, remindAt: wednesday2pm,
+                                        typed: wednesday2pm.addingTimeInterval(-2 * hour))),
+            // "Pick up Sam 6pm !60mb" with a moment at the offset's minute: the second pass is inside the offset window.
+            ("!60mb and a moment on it", task("Pick up Sam", due: wednesday5pm.addingTimeInterval(hour), offset: 60,
+                                              remindAt: wednesday5pm, typed: wednesday5pm.addingTimeInterval(-hour))),
+        ]
+        for (form, item) in forms {
+            let moment = try XCTUnwrap(item.reminderDate)
+            var centre = Centre()
+            centre.pass([item], at: moment.addingTimeInterval(-hour), calendar: calendar)
+            XCTAssertEqual(Array(centre.pending.keys), [item.id.uuidString], "\(form): one request, the due-time one")
+            XCTAssertEqual(centre.ledger, [NotificationPlan.ledgerKey(taskID: item.id, dueDate: moment),
+                                           NotificationPlan.reminderLedgerKey(taskID: item.id, at: moment)],
+                           "\(form): the due request's key and the moment's it stands for, each in 0.9.19's form")
+            centre.pass([item], at: moment.addingTimeInterval(10 * 60), calendar: calendar)
+            XCTAssertEqual(centre.banners.map(\.identifier), [item.id.uuidString], "\(form): one banner")
+            XCTAssertEqual(centre.banners.map(\.at), [moment], "\(form): at its moment")
+            // And a ledger 0.9.19 wrote (the due-time key only), read by the first pass after the update.
+            var updated = Centre(ledger: [NotificationPlan.ledgerKey(taskID: item.id, dueDate: moment)])
+            updated.pass([item], at: moment.addingTimeInterval(10 * 60), calendar: calendar)
+            XCTAssertTrue(updated.banners.isEmpty, "\(form): nothing after an update from 0.9.19")
+        }
+        // The same minute is the same moment, as a banner shows it: a moment 30 seconds into 5:00 ("!In 15 minutes" picked
+        // at 4:45:30) goes out as the 5 pm request, once.
+        let halfMinute = task("Call mom", due: wednesday5pm, offset: 0, remindAt: wednesday5pm.addingTimeInterval(30),
+                              typed: wednesday5pm.addingTimeInterval(-hour))
+        var centre = Centre()
+        centre.pass([halfMinute], at: wednesday5pm.addingTimeInterval(-15 * 60), calendar: calendar)
+        centre.pass([halfMinute], at: wednesday5pm.addingTimeInterval(10 * 60), calendar: calendar)
+        XCTAssertEqual(centre.banners.map(\.identifier), [halfMinute.id.uuidString], "one banner in the same minute")
+        XCTAssertEqual(centre.banners.map(\.at), [wednesday5pm])
+    }
+
+    /// Finding 1, the ledger's half: a moment a due-time request went out for is known to have gone out, even when the
+    /// task's time has moved since (on another device, synced in after the moment): no late banner for it.
+    func testAMomentADueRequestWentOutForIsNotAnnouncedLateAfterTheTimeMoves() {
+        let fivePm = calendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: 17))!
+        var call = NotificationPlan.Item(id: UUID(), title: "Call mom", projectName: nil, priority: .p4, dueDate: fivePm,
+                                         hasDueTime: true, isCompleted: false, updatedAt: fivePm.addingTimeInterval(-hour),
+                                         reminderOffsetMinutes: 0, reminderDate: fivePm)
+        var centre = Centre()
+        centre.pass([call], at: fivePm.addingTimeInterval(-hour), calendar: calendar)
+        // At 4:30 the other device moves the call to 7 pm; this one hears of it at 5:10, after its own banner at 5.
+        call.dueDate = fivePm.addingTimeInterval(2 * hour)
+        call.updatedAt = fivePm.addingTimeInterval(-30 * 60)
+        centre.pass([call], at: fivePm.addingTimeInterval(10 * 60), calendar: calendar)
+        XCTAssertEqual(centre.banners.map(\.at), [fivePm], "the 5 pm one, and no second for the same moment")
+        XCTAssertEqual(Array(centre.pending.keys), [call.id.uuidString], "7 pm is still to come")
+    }
+
+    /// Finding 1 on the arrival path: a late capture whose offset moment and clock moment are the same minute rings once,
+    /// on arrival, and not again at the next pass. Inside the offset window ("Call Sam at 3:30, remind me 30 minutes
+    /// before, remind me at 3", said 2:55, taken 3:10) and past the due time (the same at 3 with "30 minutes before" and
+    /// "at 2:30", said 2:00, taken 3:10).
+    func testALateCaptureWhoseOffsetAndClockMomentsAreOneMinuteRingsOnce() {
+        func at(_ hour: Int, _ minute: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: hour, minute: minute))!
+        }
+        let cases: [(String, due: Date, said: Date)] = [("inside the offset window", at(15, 30), at(14, 55)),
+                                                        ("past the due time", at(15, 0), at(14, 0))]
+        for (name, due, said) in cases {
+            let arrived = at(15, 10)
+            let moment = due.addingTimeInterval(-30 * 60)
+            let sam = NotificationPlan.Item(id: UUID(), title: "Call Sam", projectName: nil, priority: .p4, dueDate: due,
+                                            hasDueTime: true, isCompleted: false, updatedAt: arrived,
+                                            reminderOffsetMinutes: 30, reminderDate: moment)
+            let arrivals = [sam.id: NotificationPlan.Arrival(taskID: sam.id, saidAt: said, arrivedAt: arrived)]
+            var centre = Centre()
+            centre.pass([sam], at: arrived, calendar: calendar, arrivals: arrivals)
+            XCTAssertEqual(centre.banners.map(\.at), [arrived], "\(name): on arrival")
+            centre.pass([sam], at: arrived.addingTimeInterval(5 * 60), calendar: calendar, arrivals: arrivals)
+            centre.pass([sam], at: arrived.addingTimeInterval(20 * 60), calendar: calendar, arrivals: arrivals)
+            XCTAssertEqual(centre.banners.map(\.at), [arrived], "\(name): once")
+        }
+    }
+
+    /// Round 36's arrival rules that no test held (round 37's table, brief 181): a capture's late moment goes off on arrival
+    /// only while the task is as it arrived and within the hour after; and not when this device already scheduled that
+    /// moment the ordinary way (a reminder still ahead when the capture came, planned again after it went off).
+    func testACapturesArrivalCountsOnlyWhileItIsAsItArrivedForAnHour() {
+        func at(_ hour: Int, _ minute: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: hour, minute: minute))!
+        }
+        // "Move the car, remind me in 10 minutes", said 2:48, taken 3:00: its moment (2:58) fell in between.
+        let car = NotificationPlan.Item(id: UUID(), title: "Move the car", projectName: nil, priority: .p4, dueDate: nil,
+                                        hasDueTime: false, isCompleted: false, updatedAt: at(15, 0), reminderDate: at(14, 58))
+        let arrivals = [car.id: NotificationPlan.Arrival(taskID: car.id, saidAt: at(14, 48), arrivedAt: at(15, 0))]
+        func requests(_ item: NotificationPlan.Item, at time: Date, ledger: Set<String> = []) -> [NotificationPlan.Request.Kind] {
+            NotificationPlan.make(tasks: [item], now: time, alreadyScheduled: ledger, calendar: calendar, arrivals: arrivals)
+                .requests.map(\.kind)
+        }
+        XCTAssertEqual(requests(car, at: at(15, 0)), [.reminder], "on arrival")
+        var edited = car
+        edited.updatedAt = at(15, 1)
+        XCTAssertEqual(requests(edited, at: at(15, 2)), [], "edited since it arrived: planned as typed")
+        XCTAssertEqual(requests(car, at: at(16, 0)), [], "an hour after it arrived: planned as typed")
+
+        // Said 2:48 with "remind me in 15 minutes", taken 2:50: the moment (3:03) was still ahead and was scheduled.
+        var ahead = car
+        ahead.reminderDate = at(15, 3)
+        ahead.updatedAt = at(14, 50)
+        let aheadArrivals = [ahead.id: NotificationPlan.Arrival(taskID: ahead.id, saidAt: at(14, 48), arrivedAt: at(14, 50))]
+        let first = NotificationPlan.make(tasks: [ahead], now: at(14, 50), calendar: calendar, arrivals: aheadArrivals)
+        XCTAssertEqual(first.requests.map(\.triggerDate), [at(15, 3)])
+        let again = NotificationPlan.make(tasks: [ahead], now: at(15, 10), alreadyScheduled: Set(first.requests.compactMap(\.ledgerKey)),
+                                          calendar: calendar, arrivals: aheadArrivals)
+        XCTAssertTrue(again.requests.isEmpty, "it went off at 3:03; the arrival does not ring it again")
+
+        // A moment before the words is not one that fell between them and the arrival: "Call Sam at 3" said at 3:00:40 and
+        // taken at 3:10 is planned as if typed then (after its time: nothing).
+        let sam = NotificationPlan.Item(id: UUID(), title: "Call Sam", projectName: nil, priority: .p4, dueDate: at(15, 0),
+                                        hasDueTime: true, isCompleted: false, updatedAt: at(15, 10))
+        let samArrival = [sam.id: NotificationPlan.Arrival(taskID: sam.id, saidAt: at(15, 0).addingTimeInterval(40),
+                                                           arrivedAt: at(15, 10))]
+        XCTAssertTrue(NotificationPlan.make(tasks: [sam], now: at(15, 10), calendar: calendar, arrivals: samArrival).requests.isEmpty,
+                      "said after its time: as typed")
+
+        // Remembered under its arrival, not its moment: "remind me in an hour" said at noon and taken at 3:10 goes off on
+        // arrival and not again at 3:15, though its moment (1:00) is past the hour the ledger keeps moments for.
+        let pills = NotificationPlan.Item(id: UUID(), title: "Pills", projectName: nil, priority: .p4, dueDate: nil,
+                                          hasDueTime: false, isCompleted: false, updatedAt: at(15, 10), reminderDate: at(13, 0))
+        let pillsArrival = [pills.id: NotificationPlan.Arrival(taskID: pills.id, saidAt: at(12, 0), arrivedAt: at(15, 10))]
+        var centre = Centre()
+        centre.pass([pills], at: at(15, 10), calendar: calendar, arrivals: pillsArrival)
+        centre.pass([pills], at: at(15, 15), calendar: calendar, arrivals: pillsArrival)
+        XCTAssertEqual(centre.banners.map(\.at), [at(15, 10)], "once, on arrival")
+    }
+
+    // MARK: Round 37, brief 181, round 2 (the breaking review)
+
+    private func at(_ hour: Int, _ minute: Int, _ second: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: hour, minute: minute, second: second))!
+    }
+
+    /// Finding 1: a moment the due request stood in for is known as gone whatever happens to Settings → Default reminder
+    /// after the banner. "Call mom 5pm" with "!4pm": its 4 pm reminder snoozed at 16:00:20 is 17:00:20, which the 5 pm
+    /// request stands for; at 17:05 the default becomes 15 minutes, so the due-time moment is 16:45, and the snoozed
+    /// moment would be its own again, late and unannounced: before, a second "Call mom" at 17:05. And the same with the
+    /// due request snoozed (its time 17:00:20) beside an exact "!5pm".
+    func testAMomentTheDueRequestStoodInForStaysGoneWhenTheDefaultChangesAfter() {
+        var call = NotificationPlan.Item(id: UUID(), title: "Call mom", projectName: nil, priority: .p4, dueDate: at(17, 0),
+                                         hasDueTime: true, isCompleted: false, updatedAt: at(15, 0), reminderDate: at(16, 0))
+        var centre = Centre()
+        centre.pass([call], at: at(15, 0), calendar: calendar)
+        call.reminderDate = at(17, 0, 20)  // Snooze, from the 4 pm banner
+        call.updatedAt = at(16, 0, 20)
+        centre.pass([call], at: at(16, 0, 22), calendar: calendar)
+        centre.pass([call], at: at(17, 5), calendar: calendar, defaultOffset: 15)
+        XCTAssertEqual(centre.banners.map(\.at), [at(16, 0), at(17, 0)], "a snoozed moment: the 4 pm one and the 5 pm one")
+
+        // "Pills 4pm": its 4 pm banner snoozed at 16:00:20 moves it to 17:00:20; at 16:30 "!5pm" is typed beside it.
+        var pills = NotificationPlan.Item(id: UUID(), title: "Pills", projectName: nil, priority: .p4, dueDate: at(16, 0),
+                                          hasDueTime: true, isCompleted: false, updatedAt: at(15, 0))
+        var snoozed = Centre()
+        snoozed.pass([pills], at: at(15, 0), calendar: calendar)
+        pills.dueDate = at(17, 0, 20)
+        pills.updatedAt = at(16, 0, 20)
+        snoozed.pass([pills], at: at(16, 0, 22), calendar: calendar)
+        pills.reminderDate = at(17, 0)
+        pills.updatedAt = at(16, 30)
+        snoozed.pass([pills], at: at(16, 30), calendar: calendar)
+        snoozed.pass([pills], at: at(17, 5), calendar: calendar, defaultOffset: 15)
+        XCTAssertEqual(snoozed.banners.map(\.at), [at(16, 0), at(17, 0, 20)], "a snoozed due time beside \"!5pm\"")
+
+        // A ledger 0.9.19 wrote holds the 5 pm request's key and not the snoozed moment's it stood in for: the first pass
+        // after the update, with the default changed, still knows the moment went out with it.
+        var updated = Centre(ledger: [NotificationPlan.ledgerKey(taskID: call.id, dueDate: at(17, 0))])
+        updated.pass([call], at: at(17, 5), calendar: calendar, defaultOffset: 15)
+        XCTAssertTrue(updated.banners.isEmpty, "a 0.9.19 ledger")
+    }
+
+    /// Finding 1's arrival twin: "Call Sam at 3, remind me in 10 minutes" said at 14:50:30 and taken at 15:10 goes off once
+    /// on arrival (the due time and the 15:00:30 moment are one); the default set to 15 minutes at 15:15 rings nothing.
+    func testACapturesMomentTheDueRequestStoodInForStaysGoneWhenTheDefaultChangesAfter() {
+        let sam = NotificationPlan.Item(id: UUID(), title: "Call Sam", projectName: nil, priority: .p4, dueDate: at(15, 0),
+                                        hasDueTime: true, isCompleted: false, updatedAt: at(15, 10), reminderDate: at(15, 0, 30))
+        let arrivals = [sam.id: NotificationPlan.Arrival(taskID: sam.id, saidAt: at(14, 50, 30), arrivedAt: at(15, 10))]
+        var centre = Centre()
+        centre.pass([sam], at: at(15, 10), calendar: calendar, arrivals: arrivals)
+        centre.pass([sam], at: at(15, 15), calendar: calendar, arrivals: arrivals, defaultOffset: 15)
+        XCTAssertEqual(centre.banners.map(\.at), [at(15, 10)], "once, on arrival")
+    }
+
+    /// Finding 2 (the supervisor's ruling): the same moment is under 60 seconds apart either way, not the same minute on
+    /// the clock. A 5:00 PM task's moment at 16:59:59 or 17:00:59 is one banner, the due request's; one a whole minute
+    /// away ("!4:59pm", or 17:01) is a banner of its own.
+    func testTheSameMomentIsUnderAMinuteApartEitherWay() {
+        for (offset, kinds) in [(-1.0, [NotificationPlan.Request.Kind.due]), (59, [.due]), (-60, [.reminder, .due]),
+                                (60, [.due, .reminder])] {
+            let call = NotificationPlan.Item(id: UUID(), title: "Call mom", projectName: nil, priority: .p4, dueDate: at(17, 0),
+                                             hasDueTime: true, isCompleted: false, updatedAt: at(15, 0),
+                                             reminderDate: at(17, 0).addingTimeInterval(offset))
+            var centre = Centre()
+            centre.pass([call], at: at(16, 0), calendar: calendar)
+            XCTAssertEqual(NotificationPlan.make(tasks: [call], now: at(16, 0), calendar: calendar).requests.map(\.kind), kinds,
+                           "\(Int(offset)) s from 5 pm")
+            centre.pass([call], at: at(17, 10), calendar: calendar)
+            XCTAssertEqual(centre.banners.count, kinds.count, "\(Int(offset)) s from 5 pm: rings \(kinds.count), and not again")
+        }
+    }
+
+    /// The same moment is decided from the task, not from this pass's due requests (the second breaking review): a device
+    /// that first plans "Call mom" (due 08:00:00, at the time, a moment at 08:00:40) at 09:00:20, with an empty ledger,
+    /// finds the due time past the grace and the moment just inside it. The moment was the due request's, which this device
+    /// never had to send: nothing. The same when the task was edited between the due time and the moment.
+    func testAMomentIsTheDueRequestsEvenWhenThisPassHasNoDueRequest() {
+        for updated in [at(7, 0), at(8, 0, 20)] {
+            let call = NotificationPlan.Item(id: UUID(), title: "Call mom", projectName: nil, priority: .p4, dueDate: at(8, 0),
+                                             hasDueTime: true, isCompleted: false, updatedAt: updated,
+                                             reminderOffsetMinutes: 0, reminderDate: at(8, 0, 40))
+            XCTAssertTrue(NotificationPlan.make(tasks: [call], now: at(9, 0, 20), calendar: calendar).requests.isEmpty,
+                          "updated \(updated): no late moment of its own")
+        }
+    }
+
+    /// Held by no test before (the review): a moment and the due request standing for it take one place under the limit;
+    /// an untimed task's moment at its day's start, and a moment whose task is due beyond the horizon, are their own.
+    func testTheRuleThatJudgesAMomentKeepsTheLimitAndItsGuards() {
+        var call = item("Call mom", in: hour)
+        call.reminderDate = call.dueDate
+        let later = item("Later one", in: 2 * hour)
+        let limited = plan([call, later], limit: 1)
+        XCTAssertEqual(limited.requests.map(\.kind), [.due, .summary])
+        XCTAssertEqual(limited.droppedCount, 1, "the moment took no place of its own")
+
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+        var untimed = NotificationPlan.Item(id: UUID(), title: "Bins", projectName: nil, priority: .p4, dueDate: tomorrow,
+                                            hasDueTime: false, isCompleted: false, updatedAt: now)
+        untimed.reminderDate = tomorrow.addingTimeInterval(30)
+        XCTAssertEqual(plan([untimed]).requests.map(\.kind), [.reminder], "no due request to stand for it")
+
+        var far = item("Flight", in: horizon + 30 * 60, remindMinutesBefore: 60)
+        far.reminderDate = far.remindAt
+        XCTAssertEqual(plan([far]).requests.map(\.kind), [.reminder], "its due request is beyond the horizon")
+    }
+
     func testTasksOwnOffsetWinsOverTheDefault() {
         let own = item("Flight", in: 5 * hour, remindMinutesBefore: 60)
         let explicitAtTime = item("Call", in: 6 * hour, remindMinutesBefore: 0)
