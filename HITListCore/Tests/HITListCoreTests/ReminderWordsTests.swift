@@ -1159,6 +1159,11 @@ final class ReminderWordsTests: XCTestCase {
         editor.dueDayIsSet = true
         XCTAssertNil(editor.parse("Call mom !at 5pm").dueDate)
         XCTAssertEqual(editor.parse("Call mom !at 5pm").reminderClock, ReminderClock(hour: 17, minute: 0))
+        var timeOnly = parser
+        timeOnly.dueTimeIsSet = true
+        XCTAssertNil(timeOnly.parse("Call mom !at 5pm").dueDate, "a time of the task's own: the reminder's moment")
+        assertDate(timeOnly.parse("Remind me at 5pm to call mom").dueDate, 2026, 10, 21, 17, 0)
+        // ("remind me at" reads as in 0.9.19 there: only "!at" looks at the task's own time.)
         // No "at": a reminder moment on a task with no date, as now.
         for text in ["Bins !4pm", "Bins !4:00 PM", "Bins !Today 4:00 PM"] {
             let r = parser.parse(text)

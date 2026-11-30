@@ -343,7 +343,7 @@ public struct QuickAddParser: Sendable {
         // brief 180, the supervisor's ruling on the review of round 36): beside a time of the task's own it is the
         // reminder's moment.
         if case .clock(let clock, let open)? = ownReminder, let index = spokenClock, date == nil || clockIsAtCode, time == nil,
-           moment == nil, !dueDayIsSet, !dueTimeIsSet {
+           moment == nil, !dueDayIsSet, !(clockIsAtCode && dueTimeIsSet) {
             time = (clock.hour, clock.minute)
             timeIsOpen = open
             if let day = clock.day { date = dateParser.day(day); dateIsTonight = false }
