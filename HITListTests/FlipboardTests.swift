@@ -941,6 +941,32 @@ final class FlipboardRowTests: XCTestCase {
         XCTAssertEqual(bins.reminderDate, landing8am, "on the day it is due: kept, not cleared by the roll-over's date")
     }
 
+    /// Round 37, brief 181, round 2 (the breaking review's finding 3): a switch that resets with its board is settled by
+    /// the board's day, not the calendar's. A daily board that resets at 04:00; an untimed switch red for today's board
+    /// day, flipped at 02:00 tomorrow (still today's board day): it lands on tomorrow's board day, which begins at 04:00, so
+    /// a moment at 03:00 rings while it is green and goes; one at 05:00 is on its day and stays.
+    func testASwitchThatResetsWithItsBoardIsSettledByTheBoardsDay() throws {
+        let board = try Flipboard.createSwitchboard(name: "Mornings", cadence: .daily, resetMinutes: 4 * 60, in: context)
+        let twoAM = cal.date(bySettingHour: 2, minute: 0, second: 0, of: daysFromToday(1))!
+        let threeAM = cal.date(bySettingHour: 3, minute: 0, second: 0, of: daysFromToday(1))!
+        let fiveAM = cal.date(bySettingHour: 5, minute: 0, second: 0, of: daysFromToday(1))!
+        func redSwitch(_ title: String, reminder: Date) throws -> TaskItem {
+            let task = try Flipboard.createSwitch(title: title, rule: .daily, board: board, in: context)
+            task.dueDate = daysFromToday(-1)
+            task.reminderDate = reminder
+            try context.save()
+            XCTAssertNotNil(task.resetBoard, "it keeps the board's clock")
+            return task
+        }
+        let stretch = try redSwitch("Stretch", reminder: threeAM)
+        let water = try redSwitch("Water", reminder: fiveAM)
+        XCTAssertEqual(Flipboard.flip(stretch, in: context, now: twoAM), .charged)
+        XCTAssertEqual(Flipboard.flip(water, in: context, now: twoAM), .charged)
+        XCTAssertEqual(stretch.dueDate, daysFromToday(1), "tomorrow's board day")
+        XCTAssertNil(stretch.reminderDate, "03:00 is before that board day begins")
+        XCTAssertEqual(water.reminderDate, fiveAM, "05:00 is on it")
+    }
+
     func testACounterCountsOneFlipAndUndoTakesItBack() throws {
         let gym = try redSwitch("Gym", target: 3)
         let record = Flipboard.completion(for: gym)

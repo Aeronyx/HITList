@@ -167,9 +167,18 @@ enum TaskActions {
     /// occurrence's day stays for that one ("Water plants every day !8am" typed at 2 pm is tomorrow 8:00; the review of
     /// brief 175). An overdue task's reminder before that day goes, or it would go off for the next and its Complete roll
     /// that one on too (the second review). It is not moved to each occurrence.
+    ///
+    /// A switch that resets with its board (`resetBoard`, never `switchboard`) has the board's day: it begins at the board's
+    /// reset, not at midnight (round 37, brief 181, round 2).
     static func settleReminder(of task: TaskItem, now: Date, calendar: Calendar = .current) {
         guard let at = task.reminderDate else { return }
-        let nextDay = task.dueDate.map { calendar.startOfDay(for: $0) } ?? now
+        let nextDay: Date
+        if let due = task.dueDate, Flipboard.isMember(task), let board = task.filterSwitchboard {
+            nextDay = board.start(ofPeriodDay: board.boardDay(ofDue: due, hasTime: task.hasDueTime, calendar: calendar),
+                                  calendar: calendar)
+        } else {
+            nextDay = task.dueDate.map { calendar.startOfDay(for: $0) } ?? now
+        }
         if at <= now || at < nextDay { task.reminderDate = nil }
     }
 
