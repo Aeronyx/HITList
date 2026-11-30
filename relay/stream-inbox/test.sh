@@ -418,6 +418,9 @@ check "how many Stream listed" "$BODY" '.stream.lastListed' '3'
 claim mac-test
 check "brief 178, 5: what was said after it is taken, once" "$BODY" '[.items[] | select(.id | startswith("o-")) | .id]' '["o-0"]'
 ack_claimed
+say o-w "Task: said with no time"
+expect "brief 178, 1: a fresh webhook capture of the words of an interaction kept as seen with no time: kept" 202 '.status' '"accepted"'
+keyed POST /inbox/ack -d '{"ids":["o-w"]}'
 fake interactions "[{\"id\":\"o-3\",\"text\":\"Task: said after the new reader came\"},{\"id\":\"o-0\",\"text\":\"Task: said just before the deploy\",\"created_at\":\"$before_deploy\"},{\"id\":\"o-1\",\"text\":\"Task: said two days ago\",\"created_at\":\"$two_days\"},{\"id\":\"o-2\",\"text\":\"Task: said with no time\"}]"
 poll
 claim mac-test
@@ -485,6 +488,10 @@ relist() {
   status
   check "$1: nothing new" "$BODY" '.pending' "$waiting"
 }
+# First every change at once against what was kept, then each alone (Stream's ids, once given, stay).
+a6=$(st "task renew the Library Card" "\"timestampMs\":$((hour_ago * 1000 + 250))" '"interactionId":"sx-1"')
+b6=$(st "Task: order more coffee!" "\"timestampMs\":$(((hour_ago + 30) * 1000 + 250))" '"interactionId":"sx-2"')
+relist "an id added, the words re-cased, the time renamed and in milliseconds, all at once" "$a6" "$b6"
 a2=$(st "$A" "$a_t" '"interactionId":"sx-1"')
 b2=$(st "$B" "$b_t" '"interactionId":"sx-2"')
 relist "Stream adds an id" "$a2" "$b2"
@@ -499,9 +506,6 @@ b_iso=$(iso_ms $((hour_ago + 30)) 437)
 a5=$(st "$A" "\"createdAt\":\"$a_iso\"")
 b5=$(st "$B" "\"createdAt\":\"$b_iso\"")
 relist "the time in ISO 8601 with its milliseconds" "$a5" "$b5"
-a6=$(st "task renew the Library Card" "\"timestampMs\":$((hour_ago * 1000 + 250))" '"id":"zz-1"')
-b6=$(st "Task: order more coffee!" "\"timestampMs\":$(((hour_ago + 30) * 1000 + 250))" '"id":"zz-2"')
-relist "all of it at once" "$a6" "$b6"
 relist "and as at first" "$a1" "$b1"
 
 echo "▸ brief 178, 1: a listing the relay can't read as before: the past is never new, and status says it"
