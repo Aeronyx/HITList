@@ -187,11 +187,13 @@ final class ReminderListUITests: XCTestCase {
         shot("16 caret inside a whole reminder")
         row("before-60").tap()
         XCTAssertTrue(list.waitForNonExistence(timeout: 3), "the pick closes the list")
-        XCTAssertEqual(title.value as? String, "Call mom 5pm !1 hour before", "as typed")
+        XCTAssertEqual(title.value as? String, "Call mom 5pm !1 hour before ", "as typed, with the one space that lights it")
+        let chip = app.buttons["quickAddReminderChip"].firstMatch
+        XCTAssertTrue(chip.label.contains("1 hr") || chip.label.contains("1 hour"), "lit: the chip shows it: \(chip.label)")
         shot("17 its own row tapped: as typed")
 
         // Right after the "!": its own row too, and the tap writes nothing in front of it.
-        for _ in 0..<13 { app.typeKey(.leftArrow, modifierFlags: []) }
+        for _ in 0..<14 { app.typeKey(.leftArrow, modifierFlags: []) }
         XCTAssertTrue(list.waitForExistence(timeout: 5), "the list, caret right after the !")
         list.waitUntilStill()
         XCTAssertTrue(row("before-60").exists)
@@ -199,7 +201,7 @@ final class ReminderListUITests: XCTestCase {
         shot("18 caret right after the bang")
         row("before-60").tap()
         XCTAssertTrue(list.waitForNonExistence(timeout: 3))
-        XCTAssertEqual(title.value as? String, "Call mom 5pm !1 hour before", "never !At time of task 1 hour before")
+        XCTAssertEqual(title.value as? String, "Call mom 5pm !1 hour before ", "never !At time of task 1 hour before")
 
         app.buttons["quickAddSave"].tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Add closes the card")
