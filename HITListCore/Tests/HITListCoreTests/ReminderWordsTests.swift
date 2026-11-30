@@ -1187,6 +1187,31 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(parser.parse("Stir the soup, reminder in 15 minutes").reminderDate, minutes(15))
     }
 
+    /// Brief 180, item 4 (the review of round 36, finding 4): the punctuation goes only where the phrase after it ends the
+    /// text or its clause; a colon or a comma inside a sentence, with the sentence going on after the phrase, stays.
+    func testAColonOrACommaInsideASentenceStays() {
+        let cases: [(String, String)] = [
+            ("Reminders: in 10 minutes check oven", "Reminders: check oven"),
+            ("Note: tomorrow call Sam", "Note: call Sam"),
+            ("Plan: p1 finish the report", "Plan: finish the report"),
+            ("Call mom, at 5pm then dad", "Call mom, then dad"),
+            ("Groceries; friday milk and eggs", "Groceries; milk and eggs"),
+            ("Packing list - tomorrow socks and shirts", "Packing list - socks and shirts"),
+            ("To do: #Home fix the sink", "To do: fix the sink"),
+            // The phrase ends the text, or its clause (its last word's punctuation, or a dash after it): as before.
+            ("Agenda: friday 3pm", "Agenda"),
+            ("Call mom, tomorrow.", "Call mom"),
+            ("Lunch, tomorrow, with Sam", "Lunch with Sam"),
+            ("Call mom - tomorrow - about the trip", "Call mom - about the trip"),
+            ("Pay rent: tomorrow p1", "Pay rent"),
+            ("Call mom, remind me at 4", "Call mom"),
+        ]
+        for (text, title) in cases {
+            XCTAssertEqual(parser.parse(text).title, title, text)
+        }
+        XCTAssertEqual(parser.parse("Reminders: in 10 minutes check oven").dueDate, minutes(10), "the phrase still counts")
+    }
+
     /// "reminder" with no "me" and no "!" is weak evidence: plenty of titles hold the word. It takes only the relative
     /// forms (before, in, at the time), never a clock time or a day (the supervisor, round 36); "remind me" keeps them
     /// all. Monday 2026-11-23, 14:10 Eastern.
