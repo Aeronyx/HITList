@@ -33,7 +33,8 @@ redeploys and keeps the keys unless you ask for new ones.
 (`test/fake-stream.mjs`), and `curl`. `test/setup-dry.sh` proves `setup.sh` with stubs for wrangler, the keychain, curl
 and the clipboard: a key is never on a command line or on the screen, and a run that can't read the relay's secrets
 changes nothing. `test/upgrade.sh` proves a redeploy over the relay a release before left running: 0.9.19's relay
-writes a database, this one takes it over, and 0.9.19's runs again on what this one left.
+writes a database, this one takes it over, and 0.9.19's runs again on what this one left; with a clock, an outage of
+Stream's MCP over the redeploy, a change of Stream's listing in the week after it, and what was left waiting.
 
 ## Where captures come from
 
@@ -44,13 +45,19 @@ writes a database, this one takes it over, and 0.9.19's runs again on what this 
   checks before reading it. Unsigned or badly signed requests are refused. Stream never sends one again.
 
 Both can be on. Stream's MCP sends no id, so the relay knows an interaction it has seen by its keys and its words (in
-`worker.js`, `sameCapture`, the one place it is decided): the same Stream id by either route; else the same words
-(case, spaces and punctuation aside) said within 2 seconds by the same route (Stream's listing read again, its words
-re-cased or trimmed, its time in another field or unit, an id added); else the same words said within 3 minutes by
-the other route. So one capture is one task, and a poll after an outage of any length adds nothing the webhook
-brought. The same words said twice a minute apart are two tasks (Stream gives each its own id). A listing the relay
-can't read as before (most of it unknown at once) never brings the past back: only what was said after its last poll
-that read well is taken, and status says so in words. Deleted in Stream before a device took it is never a task.
+`worker.js`, `sameCapture`, the one place it is decided): the same key by either route (Stream's id, or one made from
+the words and the time); else the same words (case, spaces and punctuation aside) said within 2 seconds by the same
+route (Stream's listing read again, its words re-cased or trimmed, its time in another field, unit or an epoch as a
+string, an id added); else the same words said within 3 minutes by the other route, the nearest, as that route brought
+it. Never when the route already brought it under another of Stream's ids. So one capture is one task, and a poll
+after an outage of any length adds nothing the webhook brought. The same words said twice a minute apart are two tasks
+(Stream gives each its own id); only with neither an id nor a time from Stream are the same words one interaction.
+
+A listing the relay can't read as before (at least 3 interactions unknown at once, and more than half of it) never
+brings the past back: only what was said after its last poll that read well, less ten minutes (Stream's listing can
+lag; the keys catch the overlap), is taken, and status says so in words. A redeploy whose reader changed starts the
+same way; over a database the 0.9.19 relay left, it reaches back an hour at most (that relay forgot a capture's words
+after an hour). Deleted in Stream before a device took it is never a task.
 
 The rule "only captures that start with a wake word" lives here, one for every device: **Task**, **Jarvis** or
 **TARS** (one or more, chosen on Settings → Stream Ring), also after "Hey", "OK", "Okay" or "Hi". A capture it leaves out is
@@ -64,7 +71,7 @@ background push when a capture is kept, so the iPhone takes it with the phone as
 once; an iPhone or iPad only if no device has taken the capture 30 seconds on (75 seconds when a Mac came for its
 captures in the last two minutes: it is awake and takes it), and again about 5 and 20 minutes after that while no
 device has, by the inbox's own alarm, so the background pushes iOS allows HITList are kept for what needs them
-(iCloud's among them). A wake-up Apple didn't take (no answer, 429, 5xx) is tried once more a minute on. A device is
+(iCloud's among them). A wake-up Apple didn't take (no answer, 429, 5xx) is tried once more a minute on. What 0.9.19 left waiting unclaimed gets the later wake-ups too. A device is
 woken at most once every 30 seconds until it has come for its captures, and never for a capture another device holds.
 A token Apple calls BadDeviceToken is tried once at Apple's other push service, and the one that took it is remembered
 for that token (an Xcode build in Release is signed for development). A token Apple retires or refuses at both is kept
