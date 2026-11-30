@@ -617,6 +617,7 @@
 		F39BFE7FCD06D98108ED3865 /* ProfileMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4233FD83EC4A73BC7DC5A34 /* ProfileMenu.swift */; };
 		F3E1EAC998993F03436D0A13 /* TodoistZip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 698BA4A2664640A0B7F9F2CC /* TodoistZip.swift */; };
 		F40E7BC540FD297C5FDB2565 /* HighlightTextView+macOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9388258DD5F4BF21418975C1 /* HighlightTextView+macOS.swift */; };
+		F5A9E2A380A58CED6B0D7DA6 /* SwitchboardFoldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7B2CCCE3CA363D3FEBC881 /* SwitchboardFoldTests.swift */; };
 		F70CC887D38395621DE10F49 /* ProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77C2724E3421441280B8B8EA /* ProfileTests.swift */; };
 		F731493FD4E1A807845123C1 /* Debouncer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A889BC2315D60CA212A38FD /* Debouncer.swift */; };
 		F73FE001F1A88AA77C3F93AE /* BetaFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504A3406B726B88C71C98278 /* BetaFeedbackTests.swift */; };
@@ -624,6 +625,7 @@
 		F8458ACDEBB20AD4013AD07B /* FontTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 825B734C651EF77EF1FA1410 /* FontTests.swift */; };
 		F8D402AC7AD510F09615293C /* RepeatPhraseUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A323EAA03324E42F9B45926 /* RepeatPhraseUITests.swift */; };
 		F9C4ECE7321E1C451EA57FF7 /* StreamInboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C0C9D8F95D8022D7D5929F4 /* StreamInboxTests.swift */; };
+		F9EBF8A60F1F078CAC8203A8 /* SwitchboardFold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D2EEF094F367D8777D59100 /* SwitchboardFold.swift */; };
 		FAA36AA5C80F0B9C974F38FA /* TaskPopout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 172507FC4FF599F803EE8248 /* TaskPopout.swift */; };
 		FAADA92A86935638B47D44C6 /* TodoistImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64CF5BE94E86F9B230E291D6 /* TodoistImportTests.swift */; };
 		FAC0F71DF47913CDEB23E6AB /* CompactQuickAddTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E2844E2E5CBABB66E5F0A90 /* CompactQuickAddTests.swift */; };
@@ -923,6 +925,7 @@
 		5AE3EA8DCE8D385475ADCE16 /* SyncEngineTwoDeviceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncEngineTwoDeviceTests.swift; sourceTree = "<group>"; };
 		5AF4339C7C8A865BF052BF26 /* WeatherServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherServiceTests.swift; sourceTree = "<group>"; };
 		5BD967EB28FC0C3906824AF5 /* RepeatPickerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepeatPickerTests.swift; sourceTree = "<group>"; };
+		5C7B2CCCE3CA363D3FEBC881 /* SwitchboardFoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwitchboardFoldTests.swift; sourceTree = "<group>"; };
 		5CBB299B7017BD667C2ADA7E /* SyncSessionGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSessionGate.swift; sourceTree = "<group>"; };
 		5CED8947F361B80B51A331E5 /* QuickAddChipRowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickAddChipRowUITests.swift; sourceTree = "<group>"; };
 		5D2FDF2D4FA353062924EFA4 /* SharedAddingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedAddingTests.swift; sourceTree = "<group>"; };
@@ -1004,6 +1007,7 @@
 		7C1C596DE872D32372F5F68A /* AccountSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSettingsSection.swift; sourceTree = "<group>"; };
 		7CB85DA6DE63807E72172494 /* MacAppearanceSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAppearanceSection.swift; sourceTree = "<group>"; };
 		7D21D0E06EFF2DB073B59D10 /* SyncTransportProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncTransportProbe.swift; sourceTree = "<group>"; };
+		7D2EEF094F367D8777D59100 /* SwitchboardFold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwitchboardFold.swift; sourceTree = "<group>"; };
 		7F38EDF888144D224A88014C /* SyncWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncWordsTests.swift; sourceTree = "<group>"; };
 		7F3E4AD4D3A2631F86168556 /* LaunchScreenProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchScreenProbe.swift; sourceTree = "<group>"; };
 		7F439DDDC70AF3027767BC01 /* ClaudeGatingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeGatingTests.swift; sourceTree = "<group>"; };
@@ -1745,6 +1749,7 @@
 				103542F81B4DB4B92AE55D74 /* RockerSwitch.swift */,
 				F7E7B88ABEF741AFAE72A352 /* SwitchboardCard.swift */,
 				4071935D72DD8DB970D6A00B /* SwitchboardDraft.swift */,
+				7D2EEF094F367D8777D59100 /* SwitchboardFold.swift */,
 				87B31D4A1617C81BED0241B1 /* SwitchboardRules.swift */,
 				F66A82D7D7E91AA9118B93C6 /* SwitchCard.swift */,
 				0136AA4680A0A96E23E44E40 /* SwitchControls.swift */,
@@ -2021,6 +2026,7 @@
 				6C0C9D8F95D8022D7D5929F4 /* StreamInboxTests.swift */,
 				32C63BE2EE6AE21789662DF3 /* StreamRingSettingsTests.swift */,
 				0875D669DF9C6B9BB0A90853 /* SubtaskTests.swift */,
+				5C7B2CCCE3CA363D3FEBC881 /* SwitchboardFoldTests.swift */,
 				C0B8A079990A9A8C1BD9C0C5 /* SwitchboardTests.swift */,
 				8541FA09F2D1988F2BD0DBE1 /* SwitchDragTests.swift */,
 				516EC4B858E456D59F9B3007 /* SyncAuditTests.swift */,
@@ -3033,6 +3039,7 @@
 				A718CC4A4864B9AD2A743627 /* SwitchTimeChip.swift in Sources */,
 				39523C34032CB4FE86533816 /* SwitchboardCard.swift in Sources */,
 				A03096E43CA676FBA4E0BEA4 /* SwitchboardDraft.swift in Sources */,
+				F9EBF8A60F1F078CAC8203A8 /* SwitchboardFold.swift in Sources */,
 				935B78ADE8FC76D7BEC94BB1 /* SwitchboardRules.swift in Sources */,
 				058B3B6E0DD68DAF9CBA67D7 /* SyncAppDelegate.swift in Sources */,
 				7C8559B92495C2085EF300E5 /* SyncAudit.swift in Sources */,
@@ -3259,6 +3266,7 @@
 				A5582DCC236003C9F6C5873A /* SubtaskTests.swift in Sources */,
 				5A85DFE88246BB8753DE0E38 /* SwiftDataSyncStoreTests.swift in Sources */,
 				1CADFAADEDF176FCB49622B6 /* SwitchDragTests.swift in Sources */,
+				F5A9E2A380A58CED6B0D7DA6 /* SwitchboardFoldTests.swift in Sources */,
 				3CA8854413B8F7FD1BFC8C23 /* SwitchboardTests.swift in Sources */,
 				14FE2B132A4D90FA71DA5344 /* SyncAuditTests.swift in Sources */,
 				97548B4C1B766D53E7548FBB /* SyncComparisonTests.swift in Sources */,

@@ -112,6 +112,8 @@ extension Flipboard {
         }
         context.delete(board)
         try? context.save()
+        // Brief 182: the board's fold on this device goes with it.
+        SwitchboardFolds.forget(board.id)
     }
 
     // MARK: A switch's board, time and opt-in
