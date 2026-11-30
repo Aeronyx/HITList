@@ -49,10 +49,12 @@ const SAME_MOMENT_MS = 2_000;
 // A listing with at least this many interactions the relay doesn't know, and they more than half of it, is one it can't
 // read as before (brief 178, item 1): only what was said after its last poll that read well is taken from it.
 const CHANGED_AT_LEAST = 3;
-// "Said after the last poll that read well" is judged this much short of that poll: Stream's times are whole seconds
-// (one said in the poll's own second reads as before it), and one said in the seconds before a poll may not be listed
-// by it yet. Long enough for both, short enough that what that poll did list and take is never taken twice.
-const READ_LINE_EARLY_MS = 5_000;
+// "Said after the last poll that read well" reaches back this far before that poll, for a new reader and for a listing
+// the guard finds changed alike (round 2, finding 5, the supervisor's choice): Stream's times are whole seconds and its
+// listing can lag, so one said seconds before a poll may be listed only after it; the keys and the words catch the
+// overlap. A capture twice is an eyesore; a capture lost is a loss. The cost: when Stream changes its listing beyond
+// every rule, what it said in these ten minutes can come back once.
+const READ_LINE_EARLY_MS = 10 * MINUTE_MS;
 // On a state a relay before 0.9.20 polled last, that line reaches back no further than this (round 2, finding 2):
 // 0.9.19 forgot the words' hash of a capture an hour after it came, so a webhook capture older than that can't be known.
 const OLDER_RELAY_FORGOT_MS = 60 * MINUTE_MS;
