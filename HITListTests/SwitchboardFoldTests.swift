@@ -168,6 +168,47 @@ final class SwitchboardFoldTests: XCTestCase {
         XCTAssertEqual(a.size, CGSize(width: 200, height: 57))
     }
 
+    // MARK: The folded panel's height and insets (review 182, item 8)
+
+    /// Folded, a panel is its header: 14 pt over the name, the name's line, 3 pt, the cadence line, 15 pt under it. The
+    /// whole of it folds but the name and the lights, so this is the height the fold is hit on: 61 pt on the Mac and
+    /// 66.33 pt on an iPhone (measured in the app as well, `SwitchboardUITests`), and an open panel's header has the
+    /// same 14 pt over it.
+    func testTheFoldedPanelIsItsHeaderBetweenEvenInsets() throws {
+        let board = try Flipboard.createSwitchboard(name: "Before Bed", in: context)
+        func panel(folded: Bool) -> some View {
+            SwitchboardPanel(folded: folded) {
+                SwitchboardHeader(board: board, line: "Daily · resets 4:00 AM", lights: [], isFirst: true, isLast: true,
+                                  folded: folded, onAdd: {}, onEdit: {}, onMove: { _ in }, onDelete: {})
+            } row: {
+                EmptyView()
+            } card: {
+                EmptyView()
+            }
+            .frame(width: 360)
+        }
+        let folded = Self.size(panel(folded: true)).height
+        #if os(macOS)
+        XCTAssertEqual(folded, 61, accuracy: 0.5)
+        #else
+        XCTAssertEqual(folded, 66.33, accuracy: 0.5)
+        #endif
+        let open = Self.size(panel(folded: false)).height
+        XCTAssertEqual(folded - open, BoardPanel.foldedBottomInset - BoardPanel.inset, accuracy: 0.01,
+                       "folded, 15 pt under the cadence line where an open panel has 12 under its row")
+        XCTAssertEqual(BoardPanel.topInset, 14)
+        XCTAssertEqual(BoardPanel.foldedBottomInset, 15)
+    }
+
+    private static func size<V: View>(_ view: V) -> CGSize {
+        let sized = view.fixedSize()
+        #if os(macOS)
+        return NSHostingView(rootView: sized).fittingSize
+        #else
+        return UIHostingController(rootView: sized).sizeThatFits(in: CGSize(width: 400, height: 800))
+        #endif
+    }
+
     // MARK: Hosting
 
     private func show<V: View>(_ view: V) -> AnyObject {

@@ -452,6 +452,11 @@ final class FlipboardPhoneUITests: XCTestCase {
         settle()
         snapshot("long 1 A long name and twelve lights, open")
         XCTAssertGreaterThan(long.frame.height, 30, "the long name wraps")
+        // Kitchen's twelve, open: from the board's foot, a held drag (the same every run).
+        scroll(by: -0.45)
+        settle()
+        snapshot("long 1b Twelve lights, open")
+        for _ in 0..<3 { app.swipeUp() }
 
         boardFold(Self.longName).tap()
         XCTAssertTrue(switchTile("Vitamins").waitForNonExistence(timeout: 3))
