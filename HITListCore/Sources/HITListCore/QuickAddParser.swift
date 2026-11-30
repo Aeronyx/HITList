@@ -289,6 +289,23 @@ public struct QuickAddParser: Sendable {
                 if mode == .live, words[n - 1].range.upperBound == input.endIndex { i += n; continue }
                 mark(0, n, .reminder); remindMeTo = true; spokenStart = words[0].range.lowerBound; i += n; continue
             }
+            // "Remind me tomorrow to call Sam", "Call mom, remind me tonight": "remind me" with a day, which reads as
+            // "Remind me to call Sam tomorrow" does (brief 180): one date token, its lead the phrase's; with nothing else
+            // for a title the lead is the title and the day alone the token (`leadIsTitle`).
+            if let day = remindMeOnADay(lowers, at: i + lead, atStart: i == 0,
+                                        toIsTyped: { words[$0].range.upperBound == input.endIndex && mode == .live }) {
+                let n = lead + day.length
+                let kept = leadIsTitle ? lead + 2 : 0
+                date = day.date.date; moment = nil; dateIsStart = false
+                dateIsTonight = DateExpressionParser.normalize(lowers[i + lead + 1 + day.dayLength]) == "tonight"
+                if leadIsTitle {
+                    win(i + kept, day.dayLength, .date)
+                } else {
+                    win(i, n, .date); remindMeTo = true
+                    if i == 0 { spokenStart = words[0].range.lowerBound }
+                }
+                i += kept > 0 ? kept + day.dayLength : n; continue
+            }
             // Recurrence
             if let (rule, n) = Self.matchRecurrence(lowers, at: i) {
                 result.recurrence = rule; win(i, n, .recurrence); i += n; continue
@@ -552,6 +569,26 @@ public struct QuickAddParser: Sendable {
     static func opensWithRemindMeTo(_ words: [String], at k: Int = 0) -> Bool {
         guard words.count >= k + 3 else { return false }
         return words[k..<(k + 3)].map(DateExpressionParser.normalize) == ["remind", "me", "to"]
+    }
+
+    /// "remind me" and a day at `words[k]` (brief 180): opening the text with a "to" after the day ("Remind me tomorrow
+    /// to call Sam", "Remind me on Friday to"), the "to" the phrase's; anywhere, a day that ends the words ("Call mom,
+    /// remind me tonight", "… remind me friday, then"). Never right after "to" ("Ask Sam to remind me tomorrow"), nor a
+    /// "starting" day. `toIsTyped`: the word at that index is still being typed (the card's live reading), so a "to"
+    /// there is not the phrase's yet and the day reads on its own. The day, the words from "remind" on, and the day's
+    /// own words.
+    func remindMeOnADay(_ words: [String], at k: Int, atStart: Bool,
+                        toIsTyped: (Int) -> Bool) -> (date: ParsedDate, length: Int, dayLength: Int)? {
+        guard k + 2 < words.count, DateExpressionParser.normalize(words[k]) == "remind",
+              DateExpressionParser.normalize(words[k + 1]) == "me" else { return nil }
+        if k > 0, DateExpressionParser.normalize(words[k - 1]) == "to" { return nil }
+        guard let (date, n, isStart) = matchDateOrStart(words, at: k + 2), !isStart else { return nil }
+        let after = k + 2 + n
+        if atStart, after < words.count, DateExpressionParser.normalize(words[after]) == "to" {
+            return toIsTyped(after) ? nil : (date, n + 3, n)
+        }
+        guard endsTheWords(words, at: after) else { return nil }
+        return (date, n + 2, n)
     }
 
     /// Resolves a `#`/`@`-prefixed name. Supports quoted names and multi-word known names.

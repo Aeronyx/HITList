@@ -579,6 +579,57 @@ final class ReminderWordsTests: XCTestCase {
 
     // MARK: Said in words (§3)
 
+    /// Brief 180, item 5 (the review of round 36, finding 5, an old gap Siri and the ring meet daily): a day between
+    /// "remind me" and "to" reads as the same words in the other order do, and "remind me" with a day that ends the words
+    /// leaves the rest as the title. The words never leave a task without a title. Wednesday 2026-10-21, 14:30 UTC.
+    func testRemindMeWithADayBeforeToReadsAsTheOtherOrder() {
+        func same(_ text: String, _ other: String, file: StaticString = #filePath, line: UInt = #line) {
+            let a = parser.parse(text), b = parser.parse(other)
+            XCTAssertEqual(a.title, b.title, text, file: file, line: line)
+            XCTAssertEqual(a.dueDate, b.dueDate, text, file: file, line: line)
+            XCTAssertEqual(a.hasDueTime, b.hasDueTime, text, file: file, line: line)
+            XCTAssertEqual(a.reminderOffsetMinutes, b.reminderOffsetMinutes, text, file: file, line: line)
+            XCTAssertEqual(a.recurrence, b.recurrence, text, file: file, line: line)
+        }
+        let sam = parser.parse("Remind me tomorrow to call Sam")
+        XCTAssertEqual(sam.title, "Call Sam")
+        assertDate(sam.dueDate, 2026, 10, 22)
+        XCTAssertFalse(sam.hasDueTime)
+        XCTAssertNil(sam.reminderOffsetMinutes, "no time: nothing to be at, as the other order")
+        XCTAssertEqual(sam.tokens.map(\.text), ["Remind me tomorrow to"])
+        same("Remind me tomorrow to call Sam", "Remind me to call Sam tomorrow")
+        same("Remind me on Friday to pay rent", "Remind me to pay rent on Friday")
+        same("Remind me friday to pay rent", "Remind me to pay rent friday")
+        same("Remind me next week to book flights", "Remind me to book flights next week")
+        same("Remind me Dec 3 to renew the passport", "Remind me to renew the passport Dec 3")
+        same("Remind me tonight to take the bins out", "Remind me to take the bins out tonight")
+        same("Remind me tomorrow to call Sam at 5", "Remind me to call Sam tomorrow at 5")
+        same("Can you remind me tomorrow to call Sam", "Can you remind me to call Sam tomorrow")
+        XCTAssertEqual(parser.parse("remind me tomorrow to call Sam.").title, "Call Sam.", "a capital, as \"Remind me to call Sam.\" has")
+        XCTAssertEqual(parser.parse("Remind me tomorrow to call Sam at 5").reminderOffsetMinutes, 0, "at the time")
+        // "remind me" and a day that ends the words, or its clause.
+        let mom = parser.parse("Call mom, remind me tonight")
+        XCTAssertEqual(mom.title, "Call mom")
+        assertDate(mom.dueDate, 2026, 10, 21)
+        XCTAssertEqual(parser.parse("Call mom remind me tomorrow").title, "Call mom")
+        XCTAssertEqual(parser.parse("Call mom - remind me friday, then dad").title, "Call mom then dad")
+        let timed = parser.parse("Call mom 5pm, remind me tomorrow")
+        assertDate(timed.dueDate, 2026, 10, 22, 17, 0)
+        XCTAssertEqual(timed.reminderOffsetMinutes, 0, "a time of its own: reminded at it")
+        // Never a task without a title.
+        XCTAssertFalse(parser.parse("Remind me tomorrow").title.isEmpty)
+        XCTAssertFalse(parser.parse("Remind me tomorrow to").title.isEmpty)
+        // Someone else's, and a day that does not end the words: as before.
+        XCTAssertEqual(parser.parse("Ask Sam to remind me tomorrow").title, "Ask Sam to remind me")
+        XCTAssertEqual(parser.parse("Remind me tomorrow about the bill").title, "Remind me about the bill")
+        XCTAssertEqual(parser.parse("Call mom, remind me tomorrow about the bill").title, "Call mom, remind me about the bill")
+        // Typed live: the day stays lit while "to" is typed, and the phrase is whole once a space follows it.
+        let typing = parser.parse("Remind me tomorrow to", mode: .live)
+        XCTAssertEqual(typing.tokens.filter { !$0.isSuperseded }.map(\.text), ["tomorrow"])
+        let spaced = parser.parse("Remind me tomorrow to ", mode: .live)
+        XCTAssertEqual(spaced.tokens.filter { !$0.isSuperseded }.map(\.text), ["Remind me tomorrow to"])
+    }
+
     func testRemindMeToOpensTheTask() {
         let r = parser.parse("Remind me to call mom in 30 minutes.")
         XCTAssertEqual(r.title, "Call mom")
