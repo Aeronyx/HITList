@@ -111,6 +111,8 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
     private var wakes: [String: (okAt: Date?, error: String?, refused: Bool)] = [:]
     private var confirmsWakeUps = false
     private var answerDelay: TimeInterval = 0
+    /// How far the relay's clock is ahead of this one (`passTime`).
+    private var shift: TimeInterval = 0
 
     static let demoHost = "demo-relay.example"
     static let demoKey = "demo0000demo1111demo2222demo3333demo4444demo5555demo6666demo7777"
@@ -199,6 +201,11 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
         set { locked { answerDelay = newValue } }
     }
 
+    /// The relay's clock moves on (an hour's hold ends) without the test waiting for it.
+    func passTime(_ seconds: TimeInterval) {
+        locked { shift += seconds }
+    }
+
     var requests: [Received] { locked { received } }
     var waitingIDs: [String] { locked { waiting.map(\.id) } }
     var handedOver: Set<String> { locked { done } }
@@ -229,7 +236,7 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
                 return reply(401, ["error": "Unauthorized."])
             }
             let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
-            let now = Date()
+            let now = Date().addingTimeInterval(shift)
             switch (method, path) {
             case ("POST", InboxAPI.Endpoint.claim.rawValue):
                 guard let device = json["device"] as? String, !device.isEmpty else { return reply(400, ["error": "device"]) }

@@ -96,7 +96,8 @@ final class StreamInbox {
     private(set) var chosenWakeWords: [WakeWord]
     /// Whether the relay can wake this device, as the last claim said.
     private(set) var wakeState: InboxPushState?
-    let deviceID: String
+    /// The id the relay knows this device by. New with each connection made where no key was (`connect`).
+    private(set) var deviceID: String
 
     @ObservationIgnored private let container: ModelContainer
     @ObservationIgnored private let settings: StreamInboxSettings
@@ -266,6 +267,15 @@ final class StreamInbox {
     /// connected; otherwise what went wrong. A first check follows (`checkAfter`; the tests run their own).
     func connect(linkText: String, checkAfter: Bool = true) async -> StreamInboxProblem? {
         guard let link = InboxLink(linkText) else { return .notALink }
+        // Read before anything is asked: whether this device was connected already (a key on it) or connects fresh.
+        let hadKey: Bool
+        if key != nil {
+            hadKey = true
+        } else if case .found = keyStore.read() {
+            hadKey = true
+        } else {
+            hadKey = false
+        }
         let status: InboxStatus
         do {
             status = try await client.status(link: link)
@@ -278,6 +288,13 @@ final class StreamInbox {
             return .keychain
         }
         key = link.key
+        if !hadKey {
+            // Connected fresh (round 37, brief 179): an id nobody else has. The id in these settings may be another
+            // device's, restored from its backup with them; the key never is. What this device added (`addedIDs`) is
+            // kept, so a capture an earlier id took and couldn't ack comes back to this one, after the relay's hour, and
+            // is acked, never added twice.
+            deviceID = settings.newDeviceID(platform: Self.platform)
+        }
         settings.origin = link.origin.absoluteString
         settings.unackedIDs = []
         origin = settings.origin

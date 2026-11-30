@@ -322,6 +322,76 @@ final class StreamInboxTests: XCTestCase {
         XCTAssertNil(defaults.string(forKey: StreamInboxSettings.originKey))
     }
 
+    /// Round 37, brief 179 (finding 2): the id lives in the settings a backup or Migration Assistant carries to a new
+    /// device; the key does not. A device connected fresh (no key was on it) takes an id of its own, so a restored
+    /// iPhone and the one it came from never claim as one (each would add a held capture, and each claim would
+    /// replace the other's push token). A device already connected keeps its id through the update.
+    func testARestoredDeviceConnectsUnderAnIDOfItsOwn() async throws {
+        let old = try await connected()
+        let oldID = old.deviceID
+        // The new device: the old one's settings, restored, and no key.
+        let restoredDefaults = try XCTUnwrap(UserDefaults(suiteName: suite + ".restored"))
+        defer { restoredDefaults.removePersistentDomain(forName: suite + ".restored") }
+        for (name, value) in defaults.dictionaryRepresentation() where name.hasPrefix("streamInbox.") {
+            restoredDefaults.set(value, forKey: name)
+        }
+        let otherContainer = ModelContainerFactory.preview()
+        let restored = StreamInbox(container: otherContainer, defaults: restoredDefaults, keyStore: MemoryInboxKey(),
+                                   client: relay.client, storeIsReal: { true }, log: { _, _ in })
+        XCTAssertNil(restored.link, "the key never travels")
+        let problem = await restored.connect(linkText: relay.link, checkAfter: false)
+        XCTAssertNil(problem)
+        XCTAssertNotEqual(restored.deviceID, oldID, "connected fresh: an id nobody else has")
+        XCTAssertEqual(restoredDefaults.string(forKey: StreamInboxSettings.deviceKey), restored.deviceID, "and kept")
+        #if os(macOS)
+        XCTAssertTrue(restored.deviceID.hasPrefix("Mac-"))
+        #endif
+
+        // A capture held for the old device (its ack lost) is never offered to the restored one meanwhile.
+        relay.add("held", "Buy milk")
+        relay.acksFail = true
+        await old.check(.checkNow)
+        relay.acksFail = false
+        let taken = await restored.check(.checkNow)
+        XCTAssertEqual(taken.added, 0, "held for the device that claimed it")
+        XCTAssertEqual(try otherContainer.mainContext.fetch(FetchDescriptor<TaskItem>()).count, 0)
+        let claim = try XCTUnwrap(relay.requests.last { $0.path == InboxAPI.Endpoint.claim.rawValue })
+        XCTAssertEqual(claim.json["device"] as? String, restored.deviceID)
+
+        // The device that was connected (George's Mac and iPhone today): the key on it, the id in its settings.
+        let again = StreamInbox(container: container, defaults: defaults, keyStore: MemoryInboxKey(relay.key),
+                                client: relay.client, storeIsReal: { true }, log: { _, _ in })
+        XCTAssertEqual(again.deviceID, oldID, "kept through the update: its held captures and push token hang on it")
+        await again.check(.checkNow)
+        XCTAssertEqual(relay.requests.last { $0.path == InboxAPI.Endpoint.claim.rawValue }?.json["device"] as? String, oldID)
+        XCTAssertEqual(try tasks().map(\.title), ["Buy milk"])
+    }
+
+    /// Round 37, brief 179: Disconnect, then Connect on the same device, is a fresh connection and a new id. A capture
+    /// the old id had added but whose ack was lost comes back to the new id once the relay's hour is over; what this
+    /// device added (`addedIDs`) survives the Disconnect, so it is acked, never a second task.
+    func testADisconnectAndConnectNeverMakesACaptureASecondTask() async throws {
+        relay.add("a", "Buy milk")
+        let inbox = try await connected()
+        let firstID = inbox.deviceID
+        relay.acksFail = true
+        let first = await inbox.check(.checkNow)
+        XCTAssertEqual(first.added, 1)
+        relay.acksFail = false
+        inbox.disconnect()
+        XCTAssertEqual(StreamInboxSettings(defaults: defaults).addedIDs, ["a"], "kept through the Disconnect")
+        _ = await inbox.connect(linkText: relay.link, checkAfter: false)
+        XCTAssertNotEqual(inbox.deviceID, firstID, "connected fresh: a new id")
+        let held = await inbox.check(.checkNow)
+        XCTAssertEqual(held.added + held.skipped, 0, "held for the first id an hour")
+        relay.passTime(61 * 60)
+        let offered = await inbox.check(.checkNow)
+        XCTAssertEqual(offered.added, 0)
+        XCTAssertEqual(offered.skipped, 1, "added here before")
+        XCTAssertEqual(try tasks().map(\.title), ["Buy milk"], "one task, not two")
+        XCTAssertEqual(relay.waitingIDs, [], "and acked")
+    }
+
     /// `StreamInbox.start` runs in `App.init`: the Keychain waits for the first check, and is read once.
     func testTheKeychainIsReadWhenTheKeyIsFirstWantedAndOnce() async throws {
         final class CountingKey: StreamInboxKeyStore {

@@ -5,7 +5,8 @@ import HITListCore
 /// Where a device keeps its connection to the Stream ring's relay (brief 176). The inbox key lives in the Keychain, on
 /// this device only and readable after the first unlock (never in a backup or iCloud Keychain): each device connects on
 /// its own. The relay's address, the "starts with Task" rule, the device's own id and what this device has added live in
-/// `AppGroup.defaults` (`StreamInboxSettings`); a side store keeps all of it apart from the real store's.
+/// `AppGroup.defaults` (`StreamInboxSettings`); a side store keeps all of it apart from the real store's. Those settings
+/// travel in a backup and the key doesn't, so a connection made where no key was takes a new id (round 37).
 protocol StreamInboxKeyStore: AnyObject {
     func read() -> StreamInboxKeyRead
     func save(_ key: String) throws
@@ -159,9 +160,17 @@ struct StreamInboxSettings {
         nonmutating set { defaults.set(newValue.map(\.rawValue), forKey: Self.wakeWordsKey) }
     }
 
-    /// This device's id for the relay's claims: made once, "Mac-1A2B3C4D".
+    /// This device's id for the relay's claims, "Mac-1A2B3C4D": the one kept, or a new one the first time.
     func deviceID(platform: String) -> String {
         if let id = defaults.string(forKey: Self.deviceKey), !id.isEmpty { return id }
+        return newDeviceID(platform: platform)
+    }
+
+    /// A new id, kept in place of the old: a connection made where no key was (round 37, brief 179). These settings
+    /// travel in an iCloud backup and with Migration Assistant and the key does not, so the id a restored device finds
+    /// here is the old device's: claiming under it, both would add a capture the relay holds for "that device", and
+    /// each claim would replace the other's push token.
+    func newDeviceID(platform: String) -> String {
         let id = "\(platform)-\(UUID().uuidString.prefix(8))"
         defaults.set(id, forKey: Self.deviceKey)
         return id
