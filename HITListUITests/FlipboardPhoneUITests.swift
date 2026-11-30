@@ -409,9 +409,10 @@ final class FlipboardPhoneUITests: XCTestCase {
         XCTAssertTrue(bed.waitForExistence(timeout: 5), "a fold on each board")
         bed.tap()
         XCTAssertTrue(switchTile("Take meds").waitForNonExistence(timeout: 3))
-        // The tap scrolled the fold into view: the picture is of the board's top.
+        // The tap scrolled the fold into view: the picture is taken where the second one was, one swipe from the top.
         app.swipeDown()
         app.swipeDown()
+        app.swipeUp()
         settle()
         snapshot("fold 3 Before Bed folded")
         boardFold("Deep Clean").tap()
