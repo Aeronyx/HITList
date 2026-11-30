@@ -37,10 +37,9 @@ const MAX_DEVICE = 128;
 const ONCE_MS = 10 * MINUTE_MS;
 const CONNECTION_MS = 90 * DAY_MS;
 // The same words from the other route, said within this time of each other, are the same capture, until the two
-// routes have shown they share ids (then never: matching ids say it). A one-way hash of the words is kept an hour, then
-// only the id.
+// routes have shown they share ids (then never: matching ids say it). A one-way hash of the words is kept as long as the
+// id (30 days), so a poll after any gap still knows what the webhook brought (brief 178, item 2: it was an hour).
 const TWIN_MS = 3 * MINUTE_MS;
-const HASH_KEPT_MS = 60 * MINUTE_MS;
 const REFRESH_EARLY_MS = 5 * MINUTE_MS;
 const OUTBOUND_TIMEOUT_MS = 15_000;
 const PUSH_GAP_MS = 30_000;
@@ -394,6 +393,8 @@ export class StreamInbox extends DurableObject {
     const columns = this.sql.exec("PRAGMA table_info(captures)").toArray().map((c) => c.name);
     if (!columns.includes("captured_at")) this.sql.exec("ALTER TABLE captures ADD COLUMN captured_at INTEGER");
     this.sql.exec("CREATE INDEX IF NOT EXISTS captures_waiting ON captures (done_at, received_at)");
+    // Brief 178: the words' hash, kept 30 days now, is looked up without reading every row.
+    this.sql.exec("CREATE INDEX IF NOT EXISTS captures_words ON captures (text_hash)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS once (token TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, expires_at INTEGER NOT NULL)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS devices (
@@ -658,14 +659,14 @@ export class StreamInbox extends DurableObject {
     };
   }
 
-  /// Captures and ids older than 30 days go; hashes after an hour; one-time links and sign-ins when they expire.
+  /// Captures and ids older than 30 days go, and the hash of their words with them (brief 178, item 2); one-time links
+  /// and sign-ins when they expire.
   sweep(now) {
     if (Math.abs(now - this.lastSweep) < MINUTE_MS) return;
     this.lastSweep = now;
     this.sql.exec(
       "DELETE FROM captures WHERE (done_at IS NOT NULL AND done_at < ?) OR (done_at IS NULL AND received_at < ?)",
       now - KEEP_MS, now - KEEP_MS);
-    this.sql.exec("UPDATE captures SET text_hash = NULL WHERE text_hash IS NOT NULL AND received_at < ?", now - HASH_KEPT_MS);
     this.sql.exec("DELETE FROM once WHERE expires_at < ?", Date.now());
   }
 
