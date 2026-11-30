@@ -183,6 +183,8 @@ public struct QuickAddParser: Sendable {
         var spokenClock: Int? = nil
         /// That clock time came with "!at" ("Call mom !at 5pm"), not with "remind me": a day typed beside it is its day.
         var clockIsAtCode = false
+        /// That clock time is 12 with no am or pm ("!at 12"): with "tonight", midnight once it is the task's time.
+        var clockIsBareTwelve = false
         /// "Remind me to …" opens the text (brief 175): with a time and no other reminder, it reminds at the time.
         var remindMeTo = false
         /// Where a reminder said in words opens the text ("Remind me to call mom", "Remind me in 30 minutes to call
@@ -288,6 +290,7 @@ public struct QuickAddParser: Sendable {
                     // "!at 5pm" is "remind me at 5pm" typed as a code (brief 180): 0.9.17 read it as the due time.
                     clockIsAtCode = !spoken && DateExpressionParser.normalize(w) == "!at"
                     spokenClock = spoken || clockIsAtCode ? result.tokens.count - 1 : nil
+                    clockIsBareTwelve = reading.bareTwelve
                 case .beforeDue(let minutes):
                     result.reminderOffsetMinutes = minutes; win(i + kept, n - kept, .reminder, slot: .reminderBeforeDue)
                 }
@@ -368,7 +371,7 @@ public struct QuickAddParser: Sendable {
            moment == nil, !dueDayIsSet, !(clockIsAtCode && dueTimeIsSet) {
             time = (clock.hour, clock.minute)
             timeIsOpen = open
-            timeIsBareTwelve = false
+            timeIsBareTwelve = clockIsBareTwelve
             if let day = clock.day { date = dateParser.day(day); dateIsTonight = false }
             ownReminder = nil
             result.tokens[index].kind = clock.day == nil ? .time : .date

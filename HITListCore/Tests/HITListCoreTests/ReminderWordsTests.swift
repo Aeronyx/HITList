@@ -1317,6 +1317,12 @@ final class ReminderWordsTests: XCTestCase {
         XCTAssertEqual(midnight.title, "Sleep")
         XCTAssertEqual(midnight.dueDate, at(24, 0))
         XCTAssertEqual(parse("Bins !tonight at 12", 21).reminderDate, at(24, 0))
+        // "!at 12" that becomes the task's time on "tonight": midnight too (the second review of brief 180).
+        XCTAssertEqual(parse("Call mom tonight !at 12", 14).dueDate, at(24, 0), "never noon, overdue when added")
+        XCTAssertEqual(parse("Call mom tonight !at 12", 14).reminderOffsetMinutes, 0)
+        XCTAssertEqual(parse("Call mom tonight !at 12:30", 14).dueDate, at(24, 0, 30))
+        XCTAssertEqual(parse("Call mom tonight !at 1", 14).dueDate, at(24, 1), "as before")
+        XCTAssertEqual(parse("Lunch tonight !at 12", 9).dueDate, at(23, 12), "a meal: noon, as before")
         XCTAssertEqual(parse("Call mom tonight", 21).dueDate, at(23, 0), "tonight alone: today, no time")
         XCTAssertEqual(parse("Call mom tonight", 21).hasDueTime, false)
     }
