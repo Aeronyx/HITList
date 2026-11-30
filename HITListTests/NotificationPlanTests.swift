@@ -472,6 +472,12 @@ final class NotificationPlanTests: XCTestCase {
         snoozed.pass([pills], at: at(16, 30), calendar: calendar)
         snoozed.pass([pills], at: at(17, 5), calendar: calendar, defaultOffset: 15)
         XCTAssertEqual(snoozed.banners.map(\.at), [at(16, 0), at(17, 0, 20)], "a snoozed due time beside \"!5pm\"")
+
+        // A ledger 0.9.19 wrote holds the 5 pm request's key and not the snoozed moment's it stood in for: the first pass
+        // after the update, with the default changed, still knows the moment went out with it.
+        var updated = Centre(ledger: [NotificationPlan.ledgerKey(taskID: call.id, dueDate: at(17, 0))])
+        updated.pass([call], at: at(17, 5), calendar: calendar, defaultOffset: 15)
+        XCTAssertTrue(updated.banners.isEmpty, "a 0.9.19 ledger")
     }
 
     /// Finding 1's arrival twin: "Call Sam at 3, remind me in 10 minutes" said at 14:50:30 and taken at 15:10 goes off once
