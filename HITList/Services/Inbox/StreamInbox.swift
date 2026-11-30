@@ -19,12 +19,15 @@ import UIKit
 /// with Task" rule. A capture whose save failed is not acked, so the relay offers it again. One check at a time, 15 s a
 /// request, no retry loops: what didn't go through waits for the next one.
 ///
-/// It asks, only while connected: a few seconds after launch (never in `App.init`), when the app comes forward (the
-/// iPhone's scene, the Mac's `NSApplication.didBecomeActive`), every minute while the app runs (a timer with
-/// tolerance; a hidden Mac app may nap, a suspended iPhone app doesn't run it), in the iPhone's background refresh
-/// (after `WidgetRefresh.run`) and whenever the app is woken in the background (`WidgetRefresh.settle`: a push, the
-/// refresh, the Mac's hourly activity). A check that adds a task while the iPhone app is in the background holds the
-/// app awake a little longer, so the task is sent to iCloud before it is suspended.
+/// It asks, only while connected, when something happens: a few seconds after launch (never in `App.init`), when the
+/// app comes forward (the iPhone's scene, the Mac's `NSApplication.didBecomeActive`) or the Mac wakes from sleep, on
+/// the relay's wake-up, in the iPhone's background refresh (after `WidgetRefresh.run`) and whenever the app is woken in
+/// the background (`WidgetRefresh.settle`: a push, the refresh, the Mac's hourly activity), when the network comes
+/// back, on Connect, Check now and a test capture, and at once when the system gives a new push token. No clock ticks
+/// while the relay says this device's wake-ups work (round 37, brief 179: `InboxPushState.wakeUpsWork`); until it
+/// does, each check that ends arms one look a minute on (`armLook`), which stops the moment a claim says they work. A
+/// check that adds a task while the iPhone app is in the background holds the app awake a little longer, so the task
+/// is sent to iCloud before it is suspended.
 @MainActor
 @Observable
 final class StreamInbox {
@@ -34,7 +37,8 @@ final class StreamInbox {
     enum Reason: String {
         case launch = "launch"
         case cameForward = "the app came forward"
-        case everyMinute = "the minute's check"
+        /// The armed look: a minute on while wake-ups aren't known to work, and after a check that got no answer.
+        case everyMinute = "the next look"
         case woken = "a wake in the background"
         case backgroundRefresh = "the background refresh"
         case checkNow = "Check now"
@@ -42,13 +46,22 @@ final class StreamInbox {
         case test = "a test capture"
         /// The relay's background push: a capture just arrived.
         case wakePush = "a wake-up from the relay"
+        /// The Mac woke from sleep (a wake-up it slept through may come late, or not at all).
+        case wokeFromSleep = "the Mac woke from sleep"
+        case networkBack = "the network came back"
+        /// The system gave a push token this device hadn't: the relay hears it now, so it never keeps a dead one.
+        case newPushToken = "a new push token"
 
         var isAutomatic: Bool {
             switch self {
-            case .cameForward, .everyMinute, .woken: true
+            case .cameForward, .everyMinute, .woken, .wokeFromSleep, .networkBack: true
             default: false
             }
         }
+
+        /// Claims after any check already under way instead of joining it: that one claimed before the capture arrived,
+        /// or with the old token.
+        var comesAfterOneUnderWay: Bool { self == .wakePush || self == .newPushToken }
 
         /// The relay's status is asked too (Settings shows it) when the app is in front; otherwise at most every
         /// `statusEvery`, and never in the background, where the seconds belong to the capture.
@@ -74,10 +87,13 @@ final class StreamInbox {
         static let didNotRun = CheckResult(ran: false)
     }
 
+    /// The minute's look, while wake-ups aren't known to work.
     static let interval: TimeInterval = 60
-    static let launchDelay: Duration = .seconds(3)
-    /// An automatic check this soon after another began is left out.
+    nonisolated static let launchDelay: Duration = .seconds(3)
+    /// An automatic check this soon after one that got the relay's answer is left out.
     static let automaticGap: TimeInterval = 20
+    /// The looks after checks that got no answer, one after another; the last repeats while it keeps failing.
+    static let unansweredSpacing: [TimeInterval] = [60, 5 * 60, 15 * 60]
     static let statusEvery: TimeInterval = 30 * 60
 
     // What Settings shows.
@@ -96,7 +112,10 @@ final class StreamInbox {
     private(set) var chosenWakeWords: [WakeWord]
     /// Whether the relay can wake this device, as the last claim said.
     private(set) var wakeState: InboxPushState?
-    let deviceID: String
+    /// The id the relay knows this device by, from the Keychain beside the key (`resolveDeviceID`): made once, kept
+    /// through Disconnect and Connect, never in the settings a backup carries. Nil until it is first wanted (never read
+    /// while the app is being made) or while the Keychain can't be read.
+    private(set) var deviceID: String?
 
     @ObservationIgnored private let container: ModelContainer
     @ObservationIgnored private let settings: StreamInboxSettings
@@ -117,9 +136,24 @@ final class StreamInbox {
     /// The inbox key, read from the Keychain once.
     @ObservationIgnored private var key: String?
     @ObservationIgnored private var running: Task<CheckResult, Never>?
-    @ObservationIgnored private var lastStartedAt: Date?
     @ObservationIgnored private var statusAskedAt: Date?
-    @ObservationIgnored private var timer: Timer?
+    /// The one sleep to the next minute's look, while wake-ups aren't known to work; nil otherwise.
+    @ObservationIgnored private var look: Task<Void, Never>?
+    /// Each arming's number: a look that wakes after it was replaced does nothing.
+    @ObservationIgnored private var lookArming = 0
+    /// When the armed look is due (the tests read it): nil while nothing is armed.
+    @ObservationIgnored private(set) var nextLookAt: Date?
+    /// How the look sleeps: `Task.sleep` in the app, the tests' own clock in theirs; nil (the other tests) arms nothing.
+    @ObservationIgnored private let sleep: (@MainActor (Duration) async -> Void)?
+    /// The network as last heard (`networkChanged`).
+    @ObservationIgnored private var online: Bool?
+    /// The push token the system gave this process (review finding 4): one in the settings that isn't this is from
+    /// before, perhaps another device's.
+    @ObservationIgnored private var heardToken: String?
+    /// Checks in a row that got no answer from the relay (`StreamInboxProblem.isNoAnswer`): something may be pending.
+    @ObservationIgnored private var unanswered = 0
+    /// When a check last got the relay's answer: the automatic checks' gap counts from it (review finding 2).
+    @ObservationIgnored private var lastAnsweredAt: Date?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var launchTask: Task<Void, Never>?
     @ObservationIgnored private var loggedProblem: StreamInboxProblem?
@@ -134,6 +168,7 @@ final class StreamInbox {
          pushEnvironment: @escaping @MainActor () -> InboxPushRegistration.Environment = StreamInbox.signedPushEnvironment,
          ackSender: StreamInboxAckSender? = nil,
          addTask: @escaping @MainActor (String, Date, ModelContext) throws -> UUID = StreamInbox.addThroughQuickAdd,
+         sleep: (@MainActor (Duration) async -> Void)? = nil,
          log: @escaping @MainActor (String, SyncLogEntry.Level) -> Void = { line, level in
              CloudSyncMonitor.shared.write(.note, line, level: level)
          }) {
@@ -149,8 +184,8 @@ final class StreamInbox {
         self.pushEnvironment = pushEnvironment
         self.ackSender = ackSender
         self.addTask = addTask
+        self.sleep = sleep ?? (isLive ? Self.sleepInTheApp : nil)
         self.log = log
-        deviceID = settings.deviceID(platform: Self.platform)
         onlyStartingWithTask = settings.onlyStartingWithTask
         chosenWakeWords = settings.wakeWords
         lastCheckedAt = settings.lastCheckedAt
@@ -160,6 +195,11 @@ final class StreamInbox {
         // is being made (this runs in `App.init`).
         origin = settings.origin
         isConnected = settings.origin != nil
+    }
+
+    /// The look's sleep in the app: a few seconds' leeway, so the system may fold it into other work.
+    static let sleepInTheApp: @MainActor (Duration) async -> Void = { duration in
+        try? await Task.sleep(for: duration, tolerance: .seconds(10))
     }
 
     /// Siri's road: the quick-add parser and `TaskActions.create` on the app's main context, the words read as of `now`
@@ -189,7 +229,8 @@ final class StreamInbox {
 
     // MARK: - Starting (the app)
 
-    /// From `HITListApp.init`: observers and the minute's timer now, the first check a few seconds later.
+    /// From `HITListApp.init`: the observers now, the first check a few seconds later (its end arms the minute's look if
+    /// wake-ups aren't known to work).
     static func start(container: ModelContainer) {
         guard shared == nil else { return }
         #if os(iOS)
@@ -214,8 +255,14 @@ final class StreamInbox {
                                                                 object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.cameForward() }
         })
+        // A Mac that slept may have slept through a wake-up: Apple keeps the last push for a device that is away and
+        // hands it over when it is back, and this asks as well, once the network has had a moment.
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                                           object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.wokeFromSleep() }
+        })
         #endif
-        updateTimer()
+        watchNetwork()
         #if DEBUG
         StreamInboxDebug.connectIfAsked(self)
         #endif
@@ -234,29 +281,72 @@ final class StreamInbox {
         Task { await check(.cameForward) }
     }
 
-    /// A check that nothing waits on: a wake in the background (`WidgetRefresh.settle`), or the relay's wake-up on the
-    /// Mac. A wake-up's capture arrived after a check under way had claimed, so its own check comes after that one,
-    /// never joined to it (round 3, finding 2).
+    /// A check that nothing waits on: a wake in the background (`WidgetRefresh.settle`), the relay's wake-up on the
+    /// Mac, the network's return, a new push token. A wake-up's capture arrived after a check under way had claimed, so
+    /// its own check comes after that one, never joined to it (round 3, finding 2); a new token's too.
     func checkSoon(_ reason: Reason) {
         guard isConnected else { return }
         Task {
-            if reason == .wakePush { _ = await running?.value }
+            if reason.comesAfterOneUnderWay { _ = await running?.value }
             await check(reason)
         }
     }
 
-    private func updateTimer() {
-        guard isLive else { return }
-        if isConnected, timer == nil {
-            let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.checkSoon(.everyMinute) }
-            }
-            timer.tolerance = Self.interval / 6
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
-        } else if !isConnected {
-            timer?.invalidate()
-            timer = nil
+    /// The Mac woke from sleep: a check once the network has had `delay` to come back (if it hasn't, its return asks).
+    func wokeFromSleep(after delay: Duration = StreamInbox.launchDelay) {
+        guard isConnected else { return }
+        Task {
+            try? await Task.sleep(for: delay)
+            await check(.wokeFromSleep)
+        }
+    }
+
+    /// The network as `CloudSyncMonitor` hears it (its own `NWPathMonitor`): gone and back again asks the relay. The
+    /// first answer of a launch is not a return.
+    func networkChanged(online now: Bool) {
+        let cameBack = CloudSyncMonitor.networkCameBack(was: online, is: now)
+        online = now
+        if now == false { armLook() }
+        if cameBack { checkSoon(.networkBack) }
+    }
+
+    /// Follows `CloudSyncMonitor.isOnline` without a monitor of its own: each change is heard once, then watched again.
+    private func watchNetwork() {
+        let monitor = CloudSyncMonitor.shared
+        let now = withObservationTracking { monitor.isOnline } onChange: { [weak self] in
+            Task { @MainActor in self?.watchNetwork() }
+        }
+        if let now { networkChanged(online: now) }
+    }
+
+    /// How long until the next look, or nil for none: while connected and the network isn't known to be gone, a minute
+    /// while wake-ups aren't known to work, and after a check that got no answer a minute, five, then every fifteen
+    /// (back to none, or the minute, at the first answer).
+    private var lookAfter: TimeInterval? {
+        guard isConnected, online != false else { return nil }
+        if unanswered > 0 { return Self.unansweredSpacing[min(unanswered, Self.unansweredSpacing.count) - 1] }
+        return wakeState?.wakeUpsWork == true ? nil : Self.interval
+    }
+
+    /// Arms the next look, or nothing: one sleep to a known deadline, armed again by each check that ends (round 37,
+    /// brief 179). Each call replaces what was armed, so a look is always timed from the last check, never two at once.
+    private func armLook() {
+        look?.cancel()
+        look = nil
+        nextLookAt = nil
+        lookArming += 1
+        guard let sleep, let after = lookAfter else { return }
+        let arming = lookArming
+        nextLookAt = clock().addingTimeInterval(after)
+        look = Task { [weak self] in
+            await sleep(.seconds(after))
+            guard !Task.isCancelled, let self, arming == self.lookArming else { return }
+            self.look = nil
+            self.nextLookAt = nil
+            // A check that ends arms the next look; one that didn't run (another had just begun) leaves it to that one,
+            // or arms it here if nothing else did.
+            let result = await self.check(.everyMinute)
+            if !result.ran, self.look == nil { self.armLook() }
         }
     }
 
@@ -266,27 +356,49 @@ final class StreamInbox {
     /// connected; otherwise what went wrong. A first check follows (`checkAfter`; the tests run their own).
     func connect(linkText: String, checkAfter: Bool = true) async -> StreamInboxProblem? {
         guard let link = InboxLink(linkText) else { return .notALink }
+        // Read before anything is asked: whether this device was connected already (a key on it) or connects fresh. A
+        // Keychain that can't be read connects nothing: never an id made by accident.
+        let hadKey: Bool
+        if key != nil {
+            hadKey = true
+        } else {
+            switch keyStore.read() {
+            case .found: hadKey = true
+            case .notFound: hadKey = false
+            case .unavailable: return .keyUnavailable
+            }
+        }
         let status: InboxStatus
         do {
             status = try await client.status(link: link)
         } catch {
             return StreamInboxProblem(error)
         }
+        // The id before the key (second review): a Connect that fails at the id leaves no key behind, so the next one is
+        // as fresh as this one and never takes the id in restored settings for this device's own.
+        if case .failure(let problem) = resolveDeviceID(keyOnDevice: hadKey) { return problem }
         do {
             try keyStore.save(link.key)
         } catch {
             return .keychain
         }
         key = link.key
+        if !hadKey, settings.pushToken != heardToken {
+            // Connected fresh (review finding 4): a token in these settings that this process didn't hear is another
+            // device's, restored with them. The system gives this one its own.
+            settings.pushToken = nil
+        }
+        // What this device handled and couldn't ack (`unackedIDs`) and what it added (`addedIDs`) stay: an ack is by
+        // capture id, and the next check sends it first (review finding 1).
         settings.origin = link.origin.absoluteString
-        settings.unackedIDs = []
         origin = settings.origin
         isConnected = true
         relayStatus = status
         statusAskedAt = clock()
         problem = nil
-        updateTimer()
-        log("Stream ring: this device connected to its relay (as \(deviceID))", .notice)
+        wakeState = nil
+        armLook()
+        log("Stream ring: this device connected to its relay (as \(deviceID ?? "?"))", .notice)
         if checkAfter { Task { await check(.connected) } }
         return nil
     }
@@ -297,12 +409,7 @@ final class StreamInbox {
         keyStore.remove()
         key = nil
         settings.origin = nil
-        settings.unackedIDs = []
-        origin = nil
-        isConnected = false
-        relayStatus = nil
-        problem = nil
-        updateTimer()
+        forgetConnection()
         log("Stream ring: this device disconnected from its relay", .notice)
     }
 
@@ -320,10 +427,26 @@ final class StreamInbox {
 
     /// A wake word chosen or not (George, 2026-11-23), written to the relay like the rule. The last one chosen stays:
     /// nil, nothing sent. A relay from before the wake words keeps "Task" and says nothing of them: `relayTooOld`.
+    ///
+    /// The list sent is built from the relay's own, asked for at the moment of the tap (round 37, brief 179), never from
+    /// this device's last copy of it: Jarvis switched on at the iPhone and TARS at the Mac within the Mac's next check
+    /// lost Jarvis. A relay that can't be asked changes nothing, and the page says why.
     func setWakeWord(_ word: WakeWord, on: Bool) async -> StreamInboxProblem? {
-        let words = WakeWord.allCases.filter { $0 == word ? on : chosenWakeWords.contains($0) }
-        guard !words.isEmpty, words != chosenWakeWords else { return nil }
         guard let link else { return .notALink }
+        let current: [WakeWord]
+        do {
+            let status = try await client.status(link: link)
+            relayStatus = status
+            statusAskedAt = clock()
+            adopt(status.settings)
+            // A relay from before the rule moved to it says nothing of its settings: this device's copy, and the write
+            // below finds it too old.
+            current = status.settings?.wakeWords ?? chosenWakeWords
+        } catch {
+            return StreamInboxProblem(error)
+        }
+        let words = WakeWord.allCases.filter { $0 == word ? on : current.contains($0) }
+        guard !words.isEmpty, words != current else { return nil }
         do {
             let relaySettings = try await client.setSettings(InboxSettingsChange(wakeWords: words), link: link)
             adopt(relaySettings)
@@ -351,7 +474,13 @@ final class StreamInbox {
     }
 
     private var linkState: LinkState {
-        guard isConnected, let origin = settings.origin else { return .notConnected }
+        guard isConnected else { return .notConnected }
+        guard let origin = settings.origin else {
+            // The address went from the settings while this device showed "Connected" (round 37, brief 179): the page
+            // and the minute's look follow now, not at the next launch. The key, if any, stays where it is.
+            forgetConnection()
+            return .notConnected
+        }
         if key == nil {
             switch keyStore.read() {
             case .found(let found): key = found
@@ -362,12 +491,49 @@ final class StreamInbox {
         guard let key, let link = InboxLink(origin: origin, key: key) else {
             // A restored or new device: the key is never backed up. The page shows the link's field again.
             settings.origin = nil
-            self.origin = nil
-            isConnected = false
-            updateTimer()
+            forgetConnection()
             return .notConnected
         }
+        // Never a claim without the device's own id.
+        guard case .success = resolveDeviceID(keyOnDevice: true) else { return .keyUnavailable }
         return .ready(link)
+    }
+
+    /// This device's id: the Keychain's, beside the key. 0.9.18 and 0.9.19 kept it in the settings, which a backup and
+    /// Migration Assistant carry: with the key on this device (it never travels), the id there is this device's own and
+    /// moves into the Keychain, so George's devices keep the id their held captures and push tokens hang on. Without the
+    /// key (restored, migrated, never connected) it may be another device's and is never adopted: a new one is made, at
+    /// Connect. A Keychain that can't be read makes nothing.
+    private func resolveDeviceID(keyOnDevice: Bool) -> Result<String, StreamInboxProblem> {
+        if let deviceID { return .success(deviceID) }
+        let id: String
+        switch keyStore.readDeviceID() {
+        case .found(let found):
+            id = found
+        case .unavailable:
+            return .failure(.keyUnavailable)
+        case .notFound:
+            id = (keyOnDevice ? settings.legacyDeviceID : nil) ?? "\(Self.platform)-\(UUID().uuidString.prefix(8))"
+            do {
+                try keyStore.saveDeviceID(id)
+            } catch {
+                return .failure(.keychain)
+            }
+        }
+        deviceID = id
+        settings.legacyDeviceID = nil
+        return .success(id)
+    }
+
+    /// Not connected, as the page shows it: the link's field, nothing of the relay's, nothing armed.
+    private func forgetConnection() {
+        origin = nil
+        isConnected = false
+        relayStatus = nil
+        wakeState = nil
+        problem = nil
+        unanswered = 0
+        armLook()
     }
 
     /// The relay's address with this device's key, read from the Keychain the first time it is wanted.
@@ -388,10 +554,9 @@ final class StreamInbox {
         case .notConnected: return .didNotRun
         case .keyUnavailable: return finish(CheckResult(problem: .keyUnavailable), reason: reason)
         }
-        if reason.isAutomatic, let last = lastStartedAt, clock().timeIntervalSince(last) < Self.automaticGap {
+        if reason.isAutomatic, let last = lastAnsweredAt, clock().timeIntervalSince(last) < Self.automaticGap {
             return .didNotRun
         }
-        lastStartedAt = clock()
         let task = Task { () -> CheckResult in
             let result = await self.perform(link: link, reason: reason)
             // Cleared as the check ends, before anything waiting on it goes on: a wake-up or a test capture waiting for
@@ -424,6 +589,7 @@ final class StreamInbox {
 
         let reply: InboxClaimReply
         do {
+            guard let deviceID else { throw StreamInboxProblem.keyUnavailable }
             reply = try await client.claim(device: deviceID, push: pushRegistration, link: link)
         } catch {
             return finish(CheckResult(problem: StreamInboxProblem(error)), reason: reason)
@@ -565,6 +731,15 @@ final class StreamInbox {
         settings.lastCheckedAt = now
         addedToday = settings.addedToday(now: now)
         problem = result.problem
+        // The relay's answer, or none (review finding 2): a check that got none leaves something pending, and opens no
+        // gap for the next.
+        if result.problem?.isNoAnswer == true {
+            unanswered += 1
+        } else if result.problem?.askedNothing != true {
+            unanswered = 0
+            lastAnsweredAt = now
+        }
+        armLook()
         let named = result.problem.map { String(describing: $0) } ?? "none"
         Self.osLog.notice("inbox check (\(reason.rawValue, privacy: .public)): added \(result.added), skipped \(result.skipped), not saved \(result.failed), problem \(named, privacy: .public)")
         // Counts only, never a capture's words (the sync log promises it). A problem once, until it changes.
@@ -623,8 +798,30 @@ final class StreamInbox {
 
     /// The device's push token from `SyncAppDelegate` (the same registration CloudKit's pushes use), kept in hex; each
     /// claim gives it to the relay, which wakes this device when a capture arrives.
-    static func pushTokenArrived(_ token: Data, defaults: UserDefaults = AppGroup.defaults) {
-        StreamInboxSettings(defaults: defaults).pushToken = token.map { String(format: "%02x", $0) }.joined()
+    static func pushTokenArrived(_ token: Data) {
+        if let shared {
+            shared.pushTokenArrived(hex(token))
+        } else {
+            pushTokenArrived(token, defaults: AppGroup.defaults)
+        }
+    }
+
+    /// The token kept in these settings, for the next claim (the tests, and the app before its inbox has started).
+    static func pushTokenArrived(_ token: Data, defaults: UserDefaults) {
+        StreamInboxSettings(defaults: defaults).pushToken = hex(token)
+    }
+
+    private static func hex(_ token: Data) -> String {
+        token.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// A token this device hadn't goes to the relay at once (round 37, brief 179): with no clock ticking, the next check
+    /// might be hours away, and the relay would keep pushing to the dead one. The same token again asks nothing.
+    func pushTokenArrived(_ hex: String) {
+        heardToken = hex
+        guard settings.pushToken != hex else { return }
+        settings.pushToken = hex
+        checkSoon(.newPushToken)
     }
 
     /// What each claim says of this device's push token, and which of Apple's push services it belongs to.
@@ -720,8 +917,9 @@ final class StreamInbox {
     }
     #endif
 
-    /// The status line's word on wake-ups (iPhone and iPad; the Mac checks every minute while it runs): on, or what
-    /// stops them. Nil while the relay has no Apple push key (they are off, not wrong).
+    /// The status line's word on wake-ups (iPhone and iPad; the Mac asks whenever it is activated or wakes, and every
+    /// minute while its wake-ups aren't known to work): on, or what stops them. Nil while the relay has no Apple push key
+    /// (they are off, not wrong).
     var wakeWords: String? {
         #if os(iOS)
         wakeWords(for: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")

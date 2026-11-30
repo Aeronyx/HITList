@@ -101,6 +101,10 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
     private var received: [Received] = []
     private var down = false
     private var acksFailing = false
+    /// A status every claim gets instead of its answer (a relay in trouble: 503).
+    private var claimFailure: Int?
+    /// Every claim answered with a captive portal's page: a 200 that isn't JSON.
+    private var claimPortal = false
     private var lastReceivedAt: Date?
     private var stream: [String: Any]?
     private var webhook: [String: Any] = ["lastReceivedAt": NSNull(), "lastResult": NSNull(), "lastFields": [String]()]
@@ -111,6 +115,8 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
     private var wakes: [String: (okAt: Date?, error: String?, refused: Bool)] = [:]
     private var confirmsWakeUps = false
     private var answerDelay: TimeInterval = 0
+    /// How far the relay's clock is ahead of this one (`passTime`).
+    private var shift: TimeInterval = 0
 
     static let demoHost = "demo-relay.example"
     static let demoKey = "demo0000demo1111demo2222demo3333demo4444demo5555demo6666demo7777"
@@ -193,10 +199,27 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
         set { locked { acksFailing = newValue } }
     }
 
+    /// Every claim answered with a Wi-Fi sign-in page instead of the relay's answer.
+    var claimsGetAPortal: Bool {
+        get { locked { claimPortal } }
+        set { locked { claimPortal = newValue } }
+    }
+
+    /// Every claim answered with this status (nil: answered as the relay does).
+    var claimsFail: Int? {
+        get { locked { claimFailure } }
+        set { locked { claimFailure = newValue } }
+    }
+
     /// How long each answer takes to arrive (a weak signal): the relay answers at once, the device hears it later.
     var delay: TimeInterval {
         get { locked { answerDelay } }
         set { locked { answerDelay = newValue } }
+    }
+
+    /// The relay's clock moves on (an hour's hold ends) without the test waiting for it.
+    func passTime(_ seconds: TimeInterval) {
+        locked { shift += seconds }
     }
 
     var requests: [Received] { locked { received } }
@@ -229,9 +252,15 @@ final class StreamInboxFakeRelay: @unchecked Sendable {
                 return reply(401, ["error": "Unauthorized."])
             }
             let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
-            let now = Date()
+            let now = Date().addingTimeInterval(shift)
             switch (method, path) {
             case ("POST", InboxAPI.Endpoint.claim.rawValue):
+                if let claimFailure { return reply(claimFailure, ["error": "The relay had a problem."]) }
+                if claimPortal {
+                    let response = HTTPURLResponse(url: URL(string: "https://\(host)")!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                                   headerFields: ["Content-Type": "text/html"])!
+                    return (response, Data("<html><body>Sign in to the Wi-Fi</body></html>".utf8))
+                }
                 guard let device = json["device"] as? String, !device.isEmpty else { return reply(400, ["error": "device"]) }
                 if let token = (json["push"] as? [String: Any])?["token"] as? String {
                     tokens[device] = token

@@ -4,12 +4,18 @@ import HITListCore
 
 /// Where a device keeps its connection to the Stream ring's relay (brief 176). The inbox key lives in the Keychain, on
 /// this device only and readable after the first unlock (never in a backup or iCloud Keychain): each device connects on
-/// its own. The relay's address, the "starts with Task" rule, the device's own id and what this device has added live in
-/// `AppGroup.defaults` (`StreamInboxSettings`); a side store keeps all of it apart from the real store's.
+/// its own. The id the relay knows this device by lives beside the key, `ThisDeviceOnly` too, and stays when the key
+/// goes (Disconnect): it is the device's, not the connection's (round 37, brief 179, review finding 1). The relay's
+/// address, the "starts with Task" rule and what this device has added live in `AppGroup.defaults`
+/// (`StreamInboxSettings`), which a backup and Migration Assistant carry; a side store keeps all of it apart from the
+/// real store's.
 protocol StreamInboxKeyStore: AnyObject {
     func read() -> StreamInboxKeyRead
     func save(_ key: String) throws
+    /// Removes the key only; the device's id stays.
     func remove()
+    func readDeviceID() -> StreamInboxKeyRead
+    func saveDeviceID(_ id: String) throws
 }
 
 /// What reading the key gave. Only `notFound` means the key isn't on this device; `unavailable` (the Keychain locked
@@ -36,6 +42,8 @@ enum StreamInboxKeyRead: Equatable {
 /// keychain prompt ever asks about a rebuilt app.
 final class KeychainInboxKey: StreamInboxKeyStore {
     static let service = "com.trammells.hitlist.stream-inbox"
+    /// The device's id: the same account (the store's name), a service of its own.
+    static let deviceService = "com.trammells.hitlist.stream-inbox.device"
     let account: String
 
     init(account: String = ModelContainerFactory.storeName) {
@@ -46,10 +54,10 @@ final class KeychainInboxKey: StreamInboxKeyStore {
         let status: OSStatus
     }
 
-    private var query: [String: Any] {
+    private func query(_ service: String) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
         #if os(macOS)
@@ -58,8 +66,8 @@ final class KeychainInboxKey: StreamInboxKeyStore {
         return query
     }
 
-    func read() -> StreamInboxKeyRead {
-        var query = query
+    private func read(_ service: String) -> StreamInboxKeyRead {
+        var query = query(service)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -67,32 +75,41 @@ final class KeychainInboxKey: StreamInboxKeyStore {
         return StreamInboxKeyRead(status: status, data: item as? Data)
     }
 
-    func save(_ key: String) throws {
-        remove()
-        var query = query
-        query[kSecValueData as String] = Data(key.utf8)
+    private func save(_ value: String, _ service: String, label: String) throws {
+        SecItemDelete(query(service) as CFDictionary)
+        var query = query(service)
+        query[kSecValueData as String] = Data(value.utf8)
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        query[kSecAttrLabel as String] = "HITList Stream ring inbox"
+        query[kSecAttrLabel as String] = label
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else { throw Failure(status: status) }
     }
 
-    func remove() {
-        SecItemDelete(query as CFDictionary)
-    }
+    func read() -> StreamInboxKeyRead { read(Self.service) }
+    func save(_ key: String) throws { try save(key, Self.service, label: "HITList Stream ring inbox") }
+    func remove() { SecItemDelete(query(Self.service) as CFDictionary) }
+    func readDeviceID() -> StreamInboxKeyRead { read(Self.deviceService) }
+    func saveDeviceID(_ id: String) throws { try save(id, Self.deviceService, label: "HITList Stream ring device") }
+
+    /// The tests' own items go when they end.
+    func removeDeviceID() { SecItemDelete(query(Self.deviceService) as CFDictionary) }
 }
 
 /// A key held in memory: the hosted tests, and Debug's pretend relay (`-streamInboxDemo YES`).
 final class MemoryInboxKey: StreamInboxKeyStore {
     private var key: String?
+    private var deviceID: String?
 
-    init(_ key: String? = nil) {
+    init(_ key: String? = nil, deviceID: String? = nil) {
         self.key = key
+        self.deviceID = deviceID
     }
 
     func read() -> StreamInboxKeyRead { key.map(StreamInboxKeyRead.found) ?? .notFound }
     func save(_ key: String) throws { self.key = key }
     func remove() { key = nil }
+    func readDeviceID() -> StreamInboxKeyRead { deviceID.map(StreamInboxKeyRead.found) ?? .notFound }
+    func saveDeviceID(_ id: String) throws { deviceID = id }
 }
 
 /// The inbox's settings and its memory of what this device handled.
@@ -103,6 +120,7 @@ struct StreamInboxSettings {
     static let onlyStartingWithTaskKey = "streamInbox.onlyStartingWithTask"
     /// The relay's wake words as this device last heard them (2026-11-23).
     static let wakeWordsKey = "streamInbox.wakeWords"
+    /// Where 0.9.18 and 0.9.19 kept the device's id; read once, at the first launch that finds the key, and removed.
     static let deviceKey = "streamInbox.deviceID"
     /// The last `addedLimit` capture ids this device made tasks of: one is never added twice here.
     static let addedKey = "streamInbox.addedIDs"
@@ -159,12 +177,11 @@ struct StreamInboxSettings {
         nonmutating set { defaults.set(newValue.map(\.rawValue), forKey: Self.wakeWordsKey) }
     }
 
-    /// This device's id for the relay's claims: made once, "Mac-1A2B3C4D".
-    func deviceID(platform: String) -> String {
-        if let id = defaults.string(forKey: Self.deviceKey), !id.isEmpty { return id }
-        let id = "\(platform)-\(UUID().uuidString.prefix(8))"
-        defaults.set(id, forKey: Self.deviceKey)
-        return id
+    /// The device's id as 0.9.18 and 0.9.19 kept it (`StreamInbox.resolveDeviceID` moves it to the Keychain); nil
+    /// removes it.
+    var legacyDeviceID: String? {
+        get { defaults.string(forKey: Self.deviceKey).flatMap { $0.isEmpty ? nil : $0 } }
+        nonmutating set { defaults.set(newValue, forKey: Self.deviceKey) }
     }
 
     var addedIDs: [String] {

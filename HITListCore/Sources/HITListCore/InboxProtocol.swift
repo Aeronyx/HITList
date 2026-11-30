@@ -261,6 +261,13 @@ public struct InboxPushState: Decodable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey { case configured, registered, lastOkAt, lastError }
+
+    /// The relay can wake this device and has (round 37, brief 179): an Apple push key, a token Apple hasn't refused, a
+    /// push Apple took, and no trouble since (the relay clears `lastError` when Apple takes one). While this holds the
+    /// device keeps no clock of its own; anything less and it looks every minute.
+    public var wakeUpsWork: Bool {
+        configured && registered && lastOkAt != nil && lastError == nil
+    }
 }
 
 /// `POST /inbox/claim`'s answer.

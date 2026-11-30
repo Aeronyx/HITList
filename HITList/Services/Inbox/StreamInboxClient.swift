@@ -192,6 +192,24 @@ enum StreamInboxProblem: Error, Equatable, Sendable {
         }
     }
 
+    /// The relay gave no answer it could act on (offline, unreachable, too slow, or its own trouble, a 5xx or a 429),
+    /// or what answered wasn't the relay (a Wi-Fi sign-in page, read as unreadable; a 404): a capture may be waiting, so
+    /// a look is armed (review finding 2), and no gap opens for the next check. Only a check's result is read this way.
+    var isNoAnswer: Bool {
+        switch self {
+        case .offline, .unreachable, .timedOut, .relayTrouble, .unreadable, .notARelay: true
+        default: false
+        }
+    }
+
+    /// Nothing was asked of the relay (the Keychain, the store, the link): neither an answer nor its absence.
+    var askedNothing: Bool {
+        switch self {
+        case .keyUnavailable, .keychain, .storeUnavailable, .notALink: true
+        default: false
+        }
+    }
+
     init(status: Int) {
         switch status {
         case 401, 403: self = .keyRefused
