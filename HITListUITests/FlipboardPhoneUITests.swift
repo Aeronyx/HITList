@@ -399,7 +399,8 @@ final class FlipboardPhoneUITests: XCTestCase {
         XCTAssertTrue(switchTile("Water the plants").waitForExistence(timeout: 10))
         settle()
         snapshot("fold 1 Everything open")
-        app.swipeUp()
+        // A held drag, no momentum: the same scroll every run, so this one and the folded one line up (review 182).
+        scroll(by: 0.4)
         settle()
         snapshot("fold 2 Everything open, further down")
         app.swipeDown()
@@ -409,10 +410,11 @@ final class FlipboardPhoneUITests: XCTestCase {
         XCTAssertTrue(bed.waitForExistence(timeout: 5), "a fold on each board")
         bed.tap()
         XCTAssertTrue(switchTile("Take meds").waitForNonExistence(timeout: 3))
-        // The tap scrolled the fold into view: the picture is taken where the second one was, one swipe from the top.
+        // The tap scrolled the fold into view: the picture is taken where the second one was.
         app.swipeDown()
         app.swipeDown()
-        app.swipeUp()
+        settle()
+        scroll(by: 0.4)
         settle()
         snapshot("fold 3 Before Bed folded")
         boardFold("Deep Clean").tap()
@@ -424,6 +426,43 @@ final class FlipboardPhoneUITests: XCTestCase {
         settle()
         snapshot("fold 4 Every board and Ungrouped folded")
     }
+
+    /// Review 182, finding 3: a board with a long name (one that wraps on an iPhone 16) and one with twelve switches lay
+    /// out as in 0.9.19, open and folded. `-seedFlipboardRows 12` adds Kitchen (twelve) and Morning (three), and Morning
+    /// is renamed here through its card, as a person would.
+    func testPicturesOfALongNameAndTwelveLights() throws {
+        app.launchArguments += ["-seedDemoData", "-seedFlipboardRows", "12"]
+        app.launch()
+        openFlipboard()
+        XCTAssertTrue(switchTile("Water the plants").waitForExistence(timeout: 10))
+        let morning = boardHeader("Morning")
+        for _ in 0..<6 where !(morning.exists && morning.isHittable) { app.swipeUp() }
+        XCTAssertTrue(morning.waitForExistence(timeout: 5))
+        morning.tap()
+        let name = element("switchboardName")
+        XCTAssertTrue(name.waitForExistence(timeout: 5), "Morning's card")
+        name.tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12))
+        name.typeText(Self.longName)
+        app.buttons["switchboardSave"].firstMatch.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        let long = boardHeader(Self.longName)
+        XCTAssertTrue(long.waitForExistence(timeout: 5))
+        for _ in 0..<3 { app.swipeUp() }
+        settle()
+        snapshot("long 1 A long name and twelve lights, open")
+        XCTAssertGreaterThan(long.frame.height, 30, "the long name wraps")
+
+        boardFold(Self.longName).tap()
+        XCTAssertTrue(switchTile("Vitamins").waitForNonExistence(timeout: 3))
+        boardFold("Kitchen").tap()
+        XCTAssertTrue(switchTile("Wipe the counters").waitForNonExistence(timeout: 3))
+        for _ in 0..<3 { app.swipeUp() }
+        settle()
+        snapshot("long 2 A long name and twelve lights, folded")
+    }
+
+    static let longName = "Saturday morning reset before the farmers market opens"
 
     // MARK: Helpers
 

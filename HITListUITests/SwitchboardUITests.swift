@@ -197,10 +197,10 @@ final class SwitchboardUITests: XCTestCase {
         let foldButton = fold("Before Bed")
         XCTAssertTrue(foldButton.exists, "a fold after the name")
         XCTAssertEqual(foldButton.value as? String, "Open")
-        // The name is one control, hugging its words; the fold starts 6 pt after it, runs on towards the lights and is
-        // the name's line's full height.
-        XCTAssertEqual(foldButton.frame.minX - bed.frame.maxX, 6, accuracy: 1, "6 pt between the name and the fold")
-        XCTAssertGreaterThanOrEqual(foldButton.frame.height, bed.frame.height - 0.5)
+        // The name is one control, hugging its words; the fold starts where it ends (the 6 pt gap is the fold's), runs
+        // on towards the lights and is the name's line's full height.
+        XCTAssertEqual(foldButton.frame.minX, bed.frame.maxX, accuracy: 0.5, "the gap after the name folds")
+        XCTAssertEqual(foldButton.frame.height, bed.frame.height, accuracy: 0.5)
         XCTAssertLessThan(foldButton.frame.maxX, lights("2 of 4 on").frame.minX, "the lights keep their own taps")
         XCTAssertGreaterThan(foldButton.frame.width, 60, "the empty rest of the line folds too")
         XCTAssertTrue(switchTile("Take meds").exists)
@@ -239,6 +239,16 @@ final class SwitchboardUITests: XCTestCase {
         XCTAssertLessThanOrEqual(read.frame.maxX, app.frame.width, "the row at Read 20 minutes")
         snapshot("2 Opened at Read 20 minutes by its light")
 
+        // Folded and opened again by its chevron, the row starts at its first switch, not where the light left it.
+        self.fold("Before Bed").tap()
+        XCTAssertTrue(read.waitForNonExistence(timeout: 3))
+        self.fold("Before Bed").tap()
+        let meds = switchTile("Take meds")
+        XCTAssertTrue(meds.waitForExistence(timeout: 3))
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(tileFrame("Take meds").minX, panel("Before Bed").frame.minX + 12, accuracy: 1,
+                       "the row at its start, its first tile 12 pt in")
+
         // The name opens the board's card, folded or not, and leaves the fold as it was.
         self.fold("Before Bed").tap()
         XCTAssertTrue(read.waitForNonExistence(timeout: 3), "folded again")
@@ -253,7 +263,79 @@ final class SwitchboardUITests: XCTestCase {
         XCTAssertFalse(switchTile("Take meds").exists)
     }
 
+    /// Review 182, finding 2: the whole header folds but the name and the lights. A tap on the cadence line folds, a tap
+    /// in the 6 pt gap between the name and the chevron opens, a tap in the header's padding folds; a tap on the name's
+    /// last letter opens the board's card. Folded, the panel is the header alone: its height is the fold's to be hit on,
+    /// measured here (66.33 pt on an iPhone 17 and an iPhone 16 alike), and its insets are the panel's even ones.
+    func testTheWholeHeaderFoldsButTheNameAndTheLights() throws {
+        app.launchArguments += ["-seedDemoData"]
+        app.launch()
+        openFlipboard()
+        let bed = header("Before Bed")
+        XCTAssertTrue(bed.waitForExistence(timeout: 10))
+        scroll(by: 0.3)
+        let fold = fold("Before Bed")
+        let cadence = line(containing: "Daily · resets")
+        XCTAssertLessThan(cadence.frame.maxY, app.frame.height * 0.8, "the header clear of the tab bar")
+        XCTAssertGreaterThan(cadence.frame.minY, app.frame.height * 0.2, "and of the navigation bar")
+        tap(at: CGPoint(x: cadence.frame.midX, y: cadence.frame.midY))
+        XCTAssertTrue(switchTile("Take meds").waitForNonExistence(timeout: 3), "a tap on the cadence line folds")
+        XCTAssertEqual(fold.value as? String, "Folded")
+        Thread.sleep(forTimeInterval: 0.4)
+
+        let panel = panel("Before Bed").frame, name = bed.frame, words = cadence.frame
+        print("folded Before Bed: panel \(panel), name \(name), line \(words)")
+        XCTAssertEqual(panel.height, Self.foldedHeight, accuracy: 0.5, "the folded header's height, all of it the fold's")
+        XCTAssertEqual(name.minY - panel.minY, 14, accuracy: 0.5, "the name 14 pt under the top border")
+        XCTAssertEqual(panel.maxY - words.maxY, 15, accuracy: 0.5, "the cadence line 15 pt over the bottom border")
+        XCTAssertEqual(name.minX - panel.minX, 12, accuracy: 0.5, "the name 12 pt in")
+        XCTAssertEqual(words.minX - panel.minX, 12, accuracy: 0.5, "the cadence line 12 pt in")
+        // The lights' frame is their tap shape, 6 pt wider than the dots on each side: the dots end 12 pt in.
+        XCTAssertEqual(panel.maxX - lights("2 of 4 on").frame.maxX, 12 - 6, accuracy: 0.5, "the lights 12 pt in")
+
+        // The gap between the name and the chevron opens it again.
+        tap(at: CGPoint(x: name.maxX + 3, y: name.midY))
+        XCTAssertTrue(switchTile("Take meds").waitForExistence(timeout: 3), "a tap in the gap opens")
+        XCTAssertEqual(fold.value as? String, "Open")
+        // The header's padding over the name folds it.
+        tap(at: CGPoint(x: panel.minX + 40, y: panel.minY + 5))
+        XCTAssertTrue(switchTile("Take meds").waitForNonExistence(timeout: 3), "a tap in the header's padding folds")
+
+        // The name's last letter opens the board's card, and the fold stays as it was.
+        tap(at: CGPoint(x: name.maxX - 3, y: name.midY))
+        let card = app.descendants(matching: .any)["switchboardName"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "the name's last letter opens the card")
+        app.buttons["switchboardClose"].firstMatch.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(fold.value as? String, "Folded")
+    }
+
+    /// The folded panel's height on an iPhone (Inter 16 semibold over 13 regular at the default text size), measured.
+    static let foldedHeight: CGFloat = 66.33
+
     // MARK: Helpers
+
+    /// A board's panel.
+    private func panel(_ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "switchboardPanel")
+            .containing(NSPredicate(format: "identifier == 'switchboardHeader' AND label == %@", name)).firstMatch
+    }
+
+    private func tileFrame(_ title: String) -> CGRect { switchTileFrame(title) }
+
+    /// Scrolls the board by `fraction` of the screen's height, from the screen's right edge, held at the end so it
+    /// stops where the finger does.
+    private func scroll(by fraction: CGFloat) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.55))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.55 - fraction))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+
+    /// A tap at a point on the screen.
+    private func tap(at point: CGPoint) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+    }
 
     /// A board's fold: the chevron after its name and the rest of its line.
     private func fold(_ name: String) -> XCUIElement {
