@@ -1270,31 +1270,26 @@ two banners for one task under a minute apart are one; a board's fold is the dev
 card, its whole header folds otherwise, and board names stay 12 pt further in than "Ungrouped" (each header sits
 on its own tiles' edge).
 
-## 8. Where things stand (2026-11-30, evening: 0.9.19 released; 0.9.20 merged on local master, its UI suite still to run)
+## 8. Where things stand (2026-11-30, night: 0.9.19 released; 0.9.20 on master, proven, for George to release)
 
 **0.9.18 (build 33) and 0.9.19 (build 34) were released on 2026-11-23**; the ring's pocket test passed that night
 (`ROUND-36.md`, "After the release"). George's Mac and iPhone are on the new sync and take his ring's captures
 through the relay he deployed; his friends' devices carry 0.9.18 or 0.9.19 on the earlier sync until he makes the
 `HLRollout` record (whether he has since: not known; the app's permission check refused the read).
 
-**0.9.20 is merged on local master** (round 37, `dev/briefs/ROUND-37.md`): briefs 177 to 182, each reviewed twice.
-On the final tree the three suites are green (core 1,164, Mac 2,546, iPhone 2,505) and so are the relay's three
-scripts (252, 20 and 66 checks). **Not yet done, and to be done before he is told to release**: the whole UI suite
-on the merged tree (the Mac's lid was closed on battery in the middle of it; run it again with the Mac open and on
-power: the script is `round-37/final-proof.sh` in the notes folder), a Release build of both platforms, the Mac's
-light tap on a folded board and CPU at rest, the screenshot pass of every main screen on an iPhone 16 simulator and
-the Mac, and the clean-up (five agents' worktrees under `.claude/worktrees/agent-*` and their branches, all merged;
-the simulators `HITList-sup37` and `HITList-sup37b`; `build.noindex/r37`; stray copies of the extensions:
-`pluginkit -m -A -D -v -i com.trammells.hitlist.widgets` and `.share`).
+**0.9.20 is on master** (round 37, `dev/briefs/ROUND-37.md`): briefs 177 to 182, each reviewed twice. On the final
+tree: the three suites (core 1,164, Mac 2,546, iPhone 2,505), the whole UI suite in two lanes (213 tests, 135 passed,
+78 on demand, none failed), the relay's three scripts (252, 20 and 66 checks), a Release build of each platform, the
+fold driven on the Mac, the screens on an iPhone 16 simulator and the Mac, and the reminder list's UI tests on his
+own iPhone. No schema to deploy.
 
-**What he does**: `git push origin master --tags` from the HITList folder (the release commit of 0.9.19 and the tags
-`build-33`, `build-34`, `v0.9.18`, `v0.9.19` were never pushed, and the app's permission check refuses a push from
-the supervisor's session: local master is far ahead of GitHub until he runs it); click Ignore on "HITList quit
-unexpectedly" if it is still on his screen (a test host's crash, not his app; never Reopen); then, when the proof
-above is whole: `scripts/release.sh --version 0.9.20 --quick` (no schema to deploy: no model, entitlement or project
-setting changed), and once the build is on his devices the relay: Settings → About → Version seven times on a device
-to see Settings → Stream Ring's Last poll recent and without trouble, then `cd relay/stream-inbox && ./setup.sh`,
-Return at each of its three questions (the key, the sources and the push key all stay; the devices need nothing).
+**What he does**: `scripts/release.sh --version 0.9.20 --quick`, then `git push origin master --tags` (the app's
+permission check refuses a push from the supervisor's session, so master on GitHub is behind local master until he
+pushes; he pushed 0.9.19's commit and tags on 2026-11-30). Install 0.9.20 from TestFlight on his iPhone (a test build
+is on it since the evening of 2026-11-30). Then the relay, once: on a device, Settings → About → Version seven times
+if Stream Ring is not listed, and Settings → Stream Ring shows a recent Last poll with no trouble; then
+`cd relay/stream-inbox && ./setup.sh` and Return at each of its three questions (the key, the sources and the push
+key all stay; the devices need nothing). The round's hand-over message has the same steps.
 
 **Open with him**: the word for his friends (`HLRollout`); the choices of round 37 in section 7; the worktree of
 round 28's session 140 (`.claude/worktrees/sync-fake-cloud-546679`, history from before the rewrite: never pushed,

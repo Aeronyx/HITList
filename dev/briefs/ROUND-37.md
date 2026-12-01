@@ -142,12 +142,19 @@ On the final tree (`9ee75207`, then documents only):
   HITList/Models project.yml '*.entitlements' HITList/Info.plist dev/cloudkit`: the store name's suffix rule only):
   nothing to deploy, nothing to migrate.
 
-**Not yet proven, and the round is not handed over until it is: the whole UI suite on the merged tree.** Both lanes
-were under way when the Mac's lid was closed on battery (about 06:30 on 2026-11-30); the six failures they recorded
-are tests that were running across the sleep (630 to 7,800 seconds each); the run was stopped at 19:10 and is to be
-made again with the Mac open and on power (`final-proof.sh` in the notes folder, `round-37/`). With it: a Release
-build of both platforms, the Mac's light tap on a folded board and its CPU at rest (a crash notice from an agent's
-test host sat on the screen and stops the click driver), and the screenshot pass of every main screen.
+- **The UI suite on the merged tree, two lanes** (one `build-for-testing`, two `test-without-building` on two
+  iPhone 17 simulators of the supervisor's own): 213 tests, 135 passed, 78 on demand or for the Duo, none failed. A
+  first run was lost to the Mac's lid (closed on battery from about 06:30 with both lanes under way: six tests that
+  were running across the sleep "failed" after 630 to 7,800 seconds); it was stopped and run again whole that evening.
+- **A Release build of each platform** from the final tree: both succeed.
+- **The fold on the Mac**, in the supervisor's own Debug app on a side store: the chevron and the empty part of the
+  header fold a board; a light tapped on the folded board opens it with its row scrolled to that switch; reopened by
+  its header it starts at the first switch. At rest with both boards folded: 0.0% CPU in 38 of 40 one-second
+  samples, the two others a companion's move.
+- **The screens**: `ScreenTourUITests` on an iPhone 16 simulator (14 screens) and Inbox, Today, Upcoming, the
+  Flipboard and Settings on the Mac, looked at as sheets (`round-37/handover/`).
+- **On George's iPhone 16** (he offered it): `ReminderListUITests`, 7 passed, 1 skipped (the iPad's), none failed.
+  The Switchboards' tests were left to the simulator (a step on the Flipboard waits a minute on the phone).
 
 ## Left open
 
