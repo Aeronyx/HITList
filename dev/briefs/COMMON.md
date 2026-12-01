@@ -883,6 +883,41 @@ block's "There is time". What is new:
 - **Read**: the two sections at the top of this file, the Round 33 block, this block, the Round 36 record, your
   brief, then what it names. Not the older blocks.
 
+## Round 37 record (2026-11-30; briefs 177 to 182 merged for 0.9.20): what a session must know now
+
+- **The settings suite follows the store** (brief 177). `AppGroup.settingsSuffix` names the suite for the launcher's
+  suffix, the tests' own, or the suffix `SyncStoreGuard` gives the build: a Development build launched with no suffix
+  has `<app group>.Development`, never the real app's settings. A suffix is letters, digits and "-"
+  (`SyncStoreGuard.validSuffix`, one rule for the store's name, the guard, the suite and the baked side store): name
+  your stores so. **A tree of 0.9.19 or earlier (a "before" build) still has the fault: launch it on this Mac only
+  with a suffix, or on a simulator.**
+- **The relay** (`relay/stream-inbox`, brief 178): `sameCapture` is the one place that says two things are the same
+  capture; the words' hash lives 30 days; a listing it cannot read as before takes only what was said in the ten
+  minutes before its last good poll. It is proved only by `test.sh`, `test/setup-dry.sh` and `test/upgrade.sh` (the
+  last runs the deployed version's `worker.js` from git on state kept on disk, then yours, with a clock, then the
+  way back): a change to the relay adds its check there and keeps the way back. Never deploy, never sign in.
+- **The ring on a device** (brief 179): the device's id is a `ThisDeviceOnly` Keychain item beside the key and
+  survives Disconnect; `unackedIDs` and `addedIDs` survive it too; nothing ticks while `InboxPushState.wakeUpsWork`;
+  a check with no answer arms a look at 1, 5, then every 15 minutes. Tests use the injected clock and the fake
+  relay's `claimsFail` and `passTime`.
+- **Quick add** (brief 180): `ReminderSuggestions.narrowed(_:for:)` and `picking` are the one function for the "!"
+  list on every platform. Directly after the "!", only words that can be nothing but a reminder count as a whole
+  reminder; a date or time means the "!" was typed in front of it (every row, the pick replaces the "!" alone).
+  "Tonight" with 0:00 to 4:59 is the night to come and "tonight at 12" midnight; "!at <time>" is the task's time when
+  nothing else gives one. **A parser change is proven by the corpus** (the notes folder, `round-37/corpus/` and
+  `round-37/180/review-corpus/`, about a thousand titles with a runner): old and new built side by side, and no
+  reading worse than the last release.
+- **Reminders** (brief 181): a due request records the moments it stands in for (`Request.standsFor`, not in the
+  fingerprint); "the same moment" is under 60 seconds either way; a flip settles a switch's reminder once, of the
+  date it ends with (`TaskActions.settleReminder`), by the board's day where it resets with its board. The ledger's
+  form and the identifiers are as in 0.9.19.
+- **The Flipboard** (brief 182): every Switchboard folds (`SwitchboardFolds`, `flipboard.foldedSwitchboards` in
+  `AppGroup.defaults`, per device, forgotten only when the board is deleted on that device). The whole header folds
+  except the name, which opens the board's card, and the lights. A light, Add Switch… or a save onto the board
+  opens it; a drop leaves it folded.
+- **A test host that crashes leaves "HITList quit unexpectedly" on George's screen** and stops `window-drive.sh` for
+  everyone: say in your report that it is there; never dismiss it.
+
 ## Round 36 (2026-11-23; briefs 175 and 176, two Opus 5.5 agents at once; `ROUND-36.md` says why)
 
 0.9.17 (build 32) was released on 2026-11-20. This round is 0.9.18. George's own Mac and iPhone run the new sync in

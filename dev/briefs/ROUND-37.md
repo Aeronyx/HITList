@@ -48,4 +48,134 @@ as "remind me at 5pm" does and as 0.9.17 did; the minute's look at the relay sta
 not known to work; a wake word's switch asks the relay first (no new route); a board's fold is the device's, kept
 like Ungrouped's, its name still opens its card and the chevron folds it.
 
-(What was built, the reviews of it, the proof and what is left open are written at the round's end.)
+## What was built
+
+**177, the settings suite follows the store (the supervisor's own).** `AppGroup.settingsSuffix` takes the launcher's
+suffix, the tests' own, or the suffix the store guard gives the build, from the build itself; the launch settles the
+store before anything asks for settings, and a Debug launch checks that the suite in use is the one its store has
+(`AppGroup.suiteFollowsStore`). From the review of it: one rule for what a suffix is (`SyncStoreGuard.validSuffix`),
+read by the store's name, the guard, the suite and the Debug-only baked side store; an unusable suffix is taken out of
+the variable at launch. Before, "s_1" kept the guard off while the store's name fell back to HITList.store.
+
+**178, the relay.** `sameCapture` is the one place that says two things are the same capture: the same key (0.9.19's
+ids count where they carry a time; every key seen is kept); else the same route and the same folded words within two
+seconds, never across two Stream ids; else the other route within three minutes, against captures as their route
+brought them. The words' hash lives with the row (30 days). A listing the relay cannot read as before (three or more
+unknown, and over half) takes only what was said in the ten minutes before the last poll that read well, and says so
+in the status. Deleted in Stream drops a waiting capture by either route. A new reader starts ten minutes before the
+last poll that read well; over a database an older relay polled last, an hour back at most. Nothing of Stream's body
+is stored. An unclaimed capture wakes the iPhones at 30 s (75 s while a Mac is awake), then about 5 and 20 minutes
+later, with one retry a minute after a push Apple did not take; one signing of the provider token is shared.
+`setup.sh` copies the link and prints it masked. `test/upgrade.sh` runs 0.9.19's relay from git on state kept on
+disk, then the new one on the same state with a clock, then 0.9.19 again.
+
+**179, the ring on a device.** The device's id is a `ThisDeviceOnly` Keychain item beside the key, kept through
+Disconnect; a device on 0.9.19 moves the id it has in settings there at the first launch that finds the key; one with
+an id in settings and no key never adopts it. `unackedIDs` survive Disconnect and Connect. A Connect that fails
+leaves the device as it found it. A wake word's switch asks the relay's settings at the tap. The repeating timer is
+gone: while the relay says this device's wake-ups work (`InboxPushState.wakeUpsWork`) a check is made on a launch,
+coming forward, the Mac's activation and wake from sleep, the network's return, a new push token, the relay's
+wake-up and the background's; while they are not known to work, one sleep of a minute is armed by each check that
+ends; a check with no answer from the relay is tried again after 1, 5 and then every 15 minutes, and the 20-second
+gap between automatic checks counts only from an answered one.
+
+**180, reminder words.** One function for the list on every platform (`ReminderSuggestions.narrowed(_:for:)`,
+`picking`): the caret in a reminder that reads whole shows its own row or none, a tap on it writes the one space
+that lights it, Return on the Mac adds the task as typed; directly after the "!", only words that can be nothing but
+a reminder count as whole, so a "!" typed in front of the task's own date or time opens every row as in 0.9.19.
+"Tonight" with 0:00 to 4:59 is the night to come, "tonight at 12" midnight, a meal keeps the afternoon. "!at <time>"
+is the task's time when nothing else gives one. Punctuation before a phrase goes only where the phrase ends the text
+or its clause. "Remind me" with a day, and any phrases, before "to" leaves the task; sentence words, plurals and
+names before "remind me" keep it as typed.
+
+**181, reminders that ring.** A due request records the ledger keys of the moments it stands in for
+(`Request.standsFor`, not in the fingerprint); a late moment within 60 seconds of a due-time key already in the
+ledger is gone (which keeps the first plan over a 0.9.19 ledger quiet); "the same moment" is under a minute either
+way and is judged from the task, not from this pass's candidates. A flip settles the reminder once, of the date the
+switch ends with (`TaskActions.settleReminder`), by the board's day for a switch that resets with its board.
+
+**182, the fold.** `SwitchboardFolds` keeps the folded boards' ids in `AppGroup.defaults`
+(`flipboard.foldedSwitchboards`), forgotten only at this device's delete. Ungrouped's chevron after the name; the
+whole header folds except the name and the lights (an invisible button behind it); a light, Add Switch… or a save
+onto the board opens it, a drop leaves it folded, a card open on the board keeps it shown open.
+
+## Reviewed, and reviewed again
+
+Every brief went to a reviewer told to break it, and each mended branch went back to the same reviewer. The records
+are in the notes folder (`round-37/<brief>/REVIEW-1.md`, `round-37/REVIEWS-2.md`, `177/review.md`).
+
+| Brief | First review | Second | The worst |
+|---|---|---|---|
+| 177 | no friend's build changes; 5 findings | no friend's build changes; 3 small | a suffix with an odd character sent a Debug build to the real store's file (old) |
+| 178 | not as it is: 5, four proved by failing checks | 2; a third round | a key of the words alone dropped every repeat for 30 days once Stream renamed its time field; a redeploy during an outage doubled captures |
+| 179 | not as it is: 4 | merge; 2 small, a third round | Disconnect and Connect gave a new id and forgot an unsent ack: a second task after the hour |
+| 180 | not as it is: 5, with a corpus of its own (7 worse) | 1 line; a third round | a "!" typed in front of date words closed the list and Return added a task with no date |
+| 181 | merge after 1 | merge after a test | a snoozed moment rang again when Settings' default changed after the banner |
+| 182 | merge after 3 | merge after 2 one-line fixes; a third round | folds erased by an emptied store; a 19 pt target beside a control that opens a full-screen card |
+
+Decisions the supervisor took on the way, George's to reverse: "tonight at 12" is midnight; a tap on a whole
+reminder's own row lights it; "Sam, remind me friday" is "Sam", due Friday; the relay's margin is ten minutes (a
+capture twice is an eyesore, a capture lost is a loss) and its reach over an older relay's database an hour; two
+banners under a minute apart are one; the device id lives in the Keychain and survives Disconnect; a failed check is
+tried again at 1, 5 and 15 minutes; board names stay 12 pt further in than "Ungrouped" (each header sits on its own
+tiles' edge); a long board name wraps where it did.
+
+## Proof
+
+On the final tree (`9ee75207`, then documents only):
+
+- **Suites**: core 1,164, Mac 2,546, iPhone 2,505 (an iPhone 17 simulator of the supervisor's own), no failures.
+  Round 36 ended at 1,156, 2,490 and 2,450.
+- **The relay**, run by the supervisor on the merged tree: `test.sh` 252 checks (it was 185), `test/setup-dry.sh` 20,
+  `test/upgrade.sh` 66 (0.9.19's relay from git on state kept on disk, the new relay on the same state with a clock,
+  then 0.9.19 again). Nothing deployed.
+- **The parser's corpus**: the first review's 512 titles, the agent's 113, the second reviewer's 322 and its 165
+  probes, at five times on two days in both modes: 22,240 readings against 0.9.19, none worse.
+- **Brief 177 where it cannot hurt**: on a simulator of the supervisor's own, 0.9.19's code launched with no store
+  suffix wrote `group.com.trammells.hitlist.plist` (the real app's suite: a Stream device id among its keys); the
+  mended tree wrote only `…Development.plist` (the notes folder, `round-37/177/suite-before.txt`, `suite-after.txt`).
+- **UI classes on the agents' own simulators, after their last rounds**: `FlipboardPhoneUITests` and
+  `SwitchboardUITests` 17 of 17; `ReminderListUITests` 7 passed, 1 skipped (iPad); `StreamRingUITests` 4 of 4.
+- **Pictures**: the fold on an iPhone 16 simulator and the Mac, open, one folded, all folded, a long name, twelve
+  lights, each beside 0.9.19 (`round-37/182/`); the "!" list with the caret in a reminder (`round-37/180/`).
+- **No model, schema, entitlement or project setting changed since 0.9.19** (`git diff v0.9.19..HEAD --
+  HITList/Models project.yml '*.entitlements' HITList/Info.plist dev/cloudkit`: the store name's suffix rule only):
+  nothing to deploy, nothing to migrate.
+
+**Not yet proven, and the round is not handed over until it is: the whole UI suite on the merged tree.** Both lanes
+were under way when the Mac's lid was closed on battery (about 06:30 on 2026-11-30); the six failures they recorded
+are tests that were running across the sleep (630 to 7,800 seconds each); the run was stopped at 19:10 and is to be
+made again with the Mac open and on power (`final-proof.sh` in the notes folder, `round-37/`). With it: a Release
+build of both platforms, the Mac's light tap on a folded board and its CPU at rest (a crash notice from an agent's
+test host sat on the screen and stops the click driver), and the screenshot pass of every main screen.
+
+## Left open
+
+- **Unproven until George's relay runs the new code**: Cloudflare's own restart on a code update and its alarms,
+  the added column and index on his live database, Stream's real listing changing shape (the shapes tested are
+  invented), Apple's real 429s and iOS dropping a push.
+- **During an outage of Stream's MCP longer than an hour at the moment of a redeploy**, a capture the webhook missed
+  and said more than an hour earlier is kept as seen and never a task (the cost chosen over handing captures out
+  twice): redeploy when Settings → Stream Ring shows a recent Last poll.
+- A webhook that arrives in the seconds the relay restarts is lost on that route; the poll brings it within a minute.
+- With neither an id nor a time from Stream the same words are one interaction for 30 days (as 0.9.19; Stream sends
+  a time today).
+- `wakeUpsWork` goes stale at the relay while a device makes no claim (Apple refuses a token): the Mac learns at its
+  hourly settle, an iPhone at its next push, refresh or coming forward; the relay still wakes the other device.
+- Changing Settings → Default reminder within the hour after a banner can announce that task as overdue again (the
+  same guard as 0.9.17; not this round's).
+- A clock reminder on a repeating task still reminds once; a late capture's reminder goes off only on the device
+  that took it (both from round 36).
+- The caret directly after the "!" of a reminder that is also a date or time ("!In 15 minutes", "!4:00 PM") behaves
+  as in 0.9.19: every row, the pick replaces the "!" alone.
+- "Remind me tomorrow morning to …", "Remind me every day to …" and plurals or names before "remind me" with no
+  comma read as in 0.9.19.
+- `hitlist-mcp --store <name>` reads its "access off" switch from the group's own suite while a side store's app
+  writes its own: only the helper's message when the app is not running, on side stores since round 11.
+- The Development store's own settings from before 0.9.20 stay behind in the shared suite: a plain Run from Xcode
+  starts with fresh settings (its tasks are untouched).
+- Board names sit 12 pt further in than "Ungrouped", at both edges; no Fold item in a board's menu; a switch saved
+  onto a folded board from a card opens it. George's to change.
+- The fold's invisible buttons out of the Mac's keyboard focus, its tooltip and Reduce Motion have no test.
+- George's side stores from this round's agents (`HITList-r179`, `-r180`, `-r182` and their `uitest-` kin) are in
+  the app group, and a Keychain item for `HITList-r179.store` (a key to a pretend relay on this Mac): his to delete.

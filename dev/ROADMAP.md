@@ -5,16 +5,21 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 0.9.18, reminders in quick add and the Stream ring (round 36, 2026-11-23)
+## Now: 0.9.20, what a review of round 36 found, and Switchboards that fold (round 37, 2026-11-30)
 
-0.9.16 (released 2026-11-20) moved George's own devices to the engine; 0.9.17 (released 2026-11-20) steadied the
-bolt and tidied Settings. 0.9.18 adds the "!" list and reminders in words (brief 175) and the Stream ring's captures
-through a relay of George's own, with wake-up pushes (brief 176; `dev/briefs/ROUND-36.md`). The road to 1.0, as
-George was told on 2026-11-20: a week of his own use of the engine, his word for his friends (stage 6 below), two
-weeks with no sync report, then the release that removes the mirror (stage 7); App Store paperwork beside it
-(support and privacy URLs, privacy answers, screenshots); and what was never proven (iOS 18 and macOS 15, Shared
-Tasks with two accounts, VoiceOver with a person, the share extension and the window on a real Mac). He resumes it
-after his weekly usage resets on 2026-11-25.
+0.9.18 and 0.9.19 (both released 2026-11-23) brought the "!" list, reminders in words and the Stream ring. George
+moved the session back to Fable on 2026-11-30 and asked for a review of that work: five reviewers, one lens each, and
+round 37 mended what they found (`dev/briefs/ROUND-37.md`): a Development build's settings follow its store (it
+could unplug his ring), the relay's ways of making one capture two tasks or leaving one in a pocket, the ring's
+device id and its timer at rest, five readings in quick add, a reminder that rang twice, and every Switchboard folds.
+He releases 0.9.20 and redeploys the relay.
+
+The road to 1.0, as George was told on 2026-11-20 and again on 2026-11-30: his own days on the engine (since
+2026-11-20, no fault reported), his word for his friends (stage 6 below: the `HLRollout` record), two weeks with no
+sync report, then the release that removes the mirror (stage 7); App Store paperwork beside it (support and privacy
+URLs, privacy answers, screenshots); the iPhone's tab switches (the structural fix owed since round 34); and what
+was never proven (iOS 18 and macOS 15, Shared Tasks with two accounts, VoiceOver with a person, the share extension
+and the window on a real Mac).
 
 ## Before: 0.9.16, the build that moves everyone to the engine (rounds 32 to 34, 2026-11-16 to 18)
 
@@ -30,7 +35,7 @@ build that is truly worthy of both the new sync engine and to be sent to a wider
 | 2 | Close what can lose or hide a change | done, round 32; the contract suite and the two simplifications wait for the first live week |
 | 3 | His decisions | done: plain fields; a sign-out keeps the tasks on the device (round 33) |
 | 4 | The move rehearsed, Mac and phone, with a copy of his own tasks | done, round 32 |
-| 5 | Live for George only | with 0.9.16: he deploys the schema once more, releases, moves his Mac by hand (his iPhone follows by itself) and looks for as long as he likes |
+| 5 | Live for George only | **done**: his Mac and iPhone moved on 2026-11-20 (0.9.16) and have synced on the engine in Production since |
 | 6 | Everyone, moved by the app itself | **built, switched on, waiting for his word** (round 34): one record he makes in the CloudKit Console; reviewed twice by agents told to break it; rehearsed on iCloud's test side with his phone as the second device. Never yet run in Production |
 | 7 | The mirror and its instruments removed | a release, after every tester's devices have moved and two weeks without a sync report |
 
@@ -179,6 +184,9 @@ the Flipboard's rows with lights) and round 23's (116 to 120) are in the same re
 
 Newest first; one line per release, details in `CHANGELOG.md`.
 
+- **0.9.20**, prepared 2026-11-30: every Switchboard folds; a reminder at the task's own time rings once; "tonight at
+  1", "!at 5pm" and "Remind me tomorrow to …" read right; the ring's relay and its inbox hardened after a review;
+  a build run from Xcode keeps its own settings.
 - **0.9.19**, 2026-11-23: the ring's wake words (Task, Jarvis, TARS), chosen on Settings → Stream Ring; the relay
   reads Stream's MCP as it really answers.
 - **0.9.18**, 2026-11-23: a list of reminders on "!", reminders and times in words; what George says to his Stream

@@ -28,7 +28,7 @@ HITList is in beta on TestFlight.
   filter is a list like any other.
 - **Views.** Inbox, Today, Upcoming (a list on iPhone, a seven-day board on Mac and iPad), Browse, and
   Flipboard: a wall of switches for recurring chores that turn red again when they come due, grouped into
-  Switchboards that scroll sideways with a light for every switch.
+  Switchboards that scroll sideways with a light for every switch and fold away to their lights.
 - **Sub-tasks, repeats, reminders, deadlines.** Repeats keep their wall-clock time across daylight-saving
   changes and land on the right day at month ends. A task due on a day stays on that day in every time
   zone, and the lists catch up by themselves when the zone or the day changes.

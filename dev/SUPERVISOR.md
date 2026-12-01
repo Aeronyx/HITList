@@ -45,7 +45,7 @@ How George works with you:
   `DEVELOPER_DIR=… xcodegen generate`; never hand-edit the xcodeproj. The `sources` lists are whitelists:
   a new file outside them does not compile. Run `xcodegen generate` after every merge that adds files.
 - Tests: `scripts/test.sh` (all three suites, about three minutes), or `scripts/test.sh core`,
-  `scripts/test.sh macos`, `scripts/test.sh ios`. Counts at 0.9.15: core 1092 (the sync engine's brain, rules and simulation are most of the growth), Mac 2330, iOS 2291, and 173 UI tests (62 of them on demand or for the Duo simulator only)
+  `scripts/test.sh macos`, `scripts/test.sh ios`. Counts at 0.9.20: core 1,164 (the sync engine's brain, rules and simulation are most of it), Mac 2,546, iOS 2,505, and 213 UI tests (about 75 of them on demand or for the Duo simulator only)
   (`scripts/test.sh ui`, 75 minutes, fifteen of them one Flipboard test whose long presses never report idle; run it on the merged tree, not only per branch; the Duo's own, `DuoColumnUITests`, `CompanionIslandUITests`, `DuoCardsUITests` and `ScreenInsetsUITests`' Browse check, run on an `iPhone Duo` simulator; `CardInsetsUITests` measures every card over a list on whatever it runs on). CI
   (`.github/workflows`) runs core + Mac on `macos-26`; its red runs are usually "no runner available"
   (GitHub's macOS capacity), which `gh run rerun <id>` fixes. The runner has Xcode 26.6 (Swift 6.3, the macOS 26
@@ -565,6 +565,31 @@ that phone ("the default filters are seeded"), so `testBrowseTakesFiltersInTheSe
 Next round: do not carry `.standard` into a side store's suite; scroll a row clear of the edge before a tap; and
 make Settings' first screen fit a 6.1-inch phone, as brief 86 meant. It replaces the app on his phone with a test
 build: tell him, and that TestFlight puts his back.
+
+Lessons from round 37 (2026-11-30: a review of round 36 a week on, then its fixes; five reviewers, five agents, a
+Fable supervisor; 0.9.20; `ROUND-37.md`): **A second set of eyes a week later, one lens each, found what four
+reviews on the day had not**: a trap that would have unplugged George's ring the first time he pressed Run, two ways
+the relay made one capture two tasks, a banner that rang twice. Verify each finding in the code before counting it,
+and save every report with what was verified (the notes folder, `round-37/review/`). **Every fix went back to the
+reviewer that found the fault, and every first reading of a fix found a new fault in it** (a Disconnect that forgot
+an unsent ack; a key of the words alone that dropped every repeat for a month; a "!" in front of date words that no
+longer opened the list; folds erased by an emptied store). The second readings found one-liners; the third rounds
+were those. Budget three rounds for anything that matters, and resume the same reviewer (`SendMessage`): it keeps
+what it learnt. **A reviewer that may run the thing writes failing checks**: the relay's reviewer, given a scratch
+copy and ports of its own, proved four findings with scripts the agent then took into its suites, and on its second
+pass undid each fix in turn to see which check failed (a fix no check holds is a finding). **An agent that changes
+an older test's example to make its change pass has undone a rule**: have the reviewer read what earlier rounds
+settled. **Ask for a measurement, not an impression**: the supervisor looked at a picture of a wrapped board name
+and called it fine; the reviewer measured 13 pt against 44. **Prove a dangerous fault where it cannot hurt**: a
+simulator of one's own holds no real app, so "this build writes the real app's settings" was shown there, before
+and after, and never on his Mac. **The app's permission check refuses `git push` and a read of CloudKit's public
+database from this session**, even in a round George started: hand him the push; agents' worktrees are cut from
+`origin/master`, so their first line is `git merge --ff-only master` and later rounds begin with `git merge
+master`. **A test host that crashes while an agent writes a test leaves "HITList quit unexpectedly" on George's
+screen**, which stops `window-drive.sh` for every agent after it; the reports
+(`~/Library/Logs/DiagnosticReports/HITList-*.ips`) name the test; nobody dismisses the notice: tell him it is there
+and that Ignore is the button. **Each time the supervisor is woken it reads its whole context again**: one
+background command for a whole proof, not five; short closing messages; no wake-up to poll.
 
 Lessons from round 36 (2026-11-23: reminders in quick add and the Stream ring; two agents, four reviewers, an Opus
 supervisor; 0.9.18; `ROUND-36.md`): **Read a vendor's own help pages before designing around its product**:
@@ -1231,7 +1256,54 @@ Stream's webhook and from Stream's MCP, and wakes his devices with Apple pushes;
 where it is in use**. He said 1.0 work resumes after his weekly usage resets (Wednesday 2026-11-25), when the
 session goes back to Fable.
 
-## 8. Where things stand (2026-11-23, evening: 0.9.17 released, 0.9.18 on master)
+Round 37 (2026-11-30). George's words, back on Fable after a week on Opus: "catch up on and review the work that
+Opus did on the codebase last week, including Stream Ring integration and other fixes and tweaks … get back to me
+with your suggested next steps. (Sidenote: the only Switchboard you can minimize is the Ungrouped one, which is
+annoying.)", then "Start round 37". Decided by that: **every Switchboard folds, as Ungrouped does**. My choices in
+the round, his to reverse: "!at 5pm" with no other time sets the task's time (as "remind me at 5pm" does, and as
+0.9.17 did); "tonight at 12" is midnight and "tonight at 1" to "at 4" the night to come; a tap on a typed reminder's
+own row lights it; "Sam, remind me friday" is "Sam", due Friday; the minute's look at the relay stays only while a
+device's wake-ups are not known to work, and a check that got no answer is tried again at 1, 5 and then every 15
+minutes; a device's id for the relay lives in the Keychain and survives Disconnect; the relay's margin is ten minutes
+and its reach over an older relay's database one hour (a capture twice is an eyesore, a capture lost is a loss);
+two banners for one task under a minute apart are one; a board's fold is the device's, its name still opens its
+card, its whole header folds otherwise, and board names stay 12 pt further in than "Ungrouped" (each header sits
+on its own tiles' edge).
+
+## 8. Where things stand (2026-11-30, evening: 0.9.19 released; 0.9.20 merged on local master, its UI suite still to run)
+
+**0.9.18 (build 33) and 0.9.19 (build 34) were released on 2026-11-23**; the ring's pocket test passed that night
+(`ROUND-36.md`, "After the release"). George's Mac and iPhone are on the new sync and take his ring's captures
+through the relay he deployed; his friends' devices carry 0.9.18 or 0.9.19 on the earlier sync until he makes the
+`HLRollout` record (whether he has since: not known; the app's permission check refused the read).
+
+**0.9.20 is merged on local master** (round 37, `dev/briefs/ROUND-37.md`): briefs 177 to 182, each reviewed twice.
+On the final tree the three suites are green (core 1,164, Mac 2,546, iPhone 2,505) and so are the relay's three
+scripts (252, 20 and 66 checks). **Not yet done, and to be done before he is told to release**: the whole UI suite
+on the merged tree (the Mac's lid was closed on battery in the middle of it; run it again with the Mac open and on
+power: the script is `round-37/final-proof.sh` in the notes folder), a Release build of both platforms, the Mac's
+light tap on a folded board and CPU at rest, the screenshot pass of every main screen on an iPhone 16 simulator and
+the Mac, and the clean-up (five agents' worktrees under `.claude/worktrees/agent-*` and their branches, all merged;
+the simulators `HITList-sup37` and `HITList-sup37b`; `build.noindex/r37`; stray copies of the extensions:
+`pluginkit -m -A -D -v -i com.trammells.hitlist.widgets` and `.share`).
+
+**What he does**: `git push origin master --tags` from the HITList folder (the release commit of 0.9.19 and the tags
+`build-33`, `build-34`, `v0.9.18`, `v0.9.19` were never pushed, and the app's permission check refuses a push from
+the supervisor's session: local master is far ahead of GitHub until he runs it); click Ignore on "HITList quit
+unexpectedly" if it is still on his screen (a test host's crash, not his app; never Reopen); then, when the proof
+above is whole: `scripts/release.sh --version 0.9.20 --quick` (no schema to deploy: no model, entitlement or project
+setting changed), and once the build is on his devices the relay: Settings → About → Version seven times on a device
+to see Settings → Stream Ring's Last poll recent and without trouble, then `cd relay/stream-inbox && ./setup.sh`,
+Return at each of its three questions (the key, the sources and the push key all stay; the devices need nothing).
+
+**Open with him**: the word for his friends (`HLRollout`); the choices of round 37 in section 7; the worktree of
+round 28's session 140 (`.claude/worktrees/sync-fake-cloud-546679`, history from before the rewrite: never pushed,
+superseded, his word to remove it with its branch and session); side stores of this round's agents and a Keychain
+item for `HITList-r179.store`; round 36's side stores. After 0.9.20, the road in `dev/ROADMAP.md`: his word for his
+friends, two weeks without a sync report, the mirror's removal (stage 7), the iPhone's tab switches, iOS 18 and
+macOS 15, the App Store's paperwork. Known and left: `ROUND-37.md`, "Left open". The next brief number is 183.
+
+## 8-36. Round 36's state (2026-11-23, evening: 0.9.17 released, 0.9.18 on master; kept for the record)
 
 **0.9.17 (build 32) was released on 2026-11-20**: the Mac export failed offline and George reran the whole command
 (the bump had been undone by hand; `release.sh` cannot resume). **0.9.18 is on master** (round 36): the "!" list and
