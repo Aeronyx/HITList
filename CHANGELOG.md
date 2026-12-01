@@ -5,7 +5,7 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
-## 0.9.20
+## 0.9.20 — build 35, 2026-11-30
 
 George, 2026-11-30, back on Fable after a week on Opus: "I want you to catch up on and review the work that Opus did
 on the codebase last week, including Stream Ring integration and other fixes and tweaks … (Sidenote: the only
