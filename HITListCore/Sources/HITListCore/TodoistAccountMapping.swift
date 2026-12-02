@@ -261,6 +261,11 @@ private struct Planner {
             } else if let spelled = groupSpelling[Self.key(name)] {
                 destination = madeGroups.contains(Self.key(name)) ? .joins(spelled) : .existingGroup(spelled)
                 groupOf[project.id] = .some(spelled)
+            } else if existing.brought.deletedGroups.contains(project.id) {
+                // Brief 188 (data review 2): its Group was deleted here since, and none of that name is here: it is not
+                // made again and nothing is filed into it (no `groupOf`); its new tasks come into the Inbox, "Was in:".
+                destination = .deletedHere(name)
+                if !report.groupsDeletedHere.contains(name) { report.groupsDeletedHere.append(name) }
             } else {
                 destination = .newGroup(name)
                 groupSpelling[Self.key(name)] = name
@@ -284,7 +289,23 @@ private struct Planner {
         return labelSpelling[Self.key(todoistName)] ?? todoistName
     }
 
+    /// Brief 188 (data review 2): a label (or a section's label) an earlier connection made, deleted here since, with none
+    /// of its name here now or being made: it is not made again and nothing wears it; its name goes in the notes.
+    func labelDeletedHere(_ todoistName: String) -> Bool {
+        let key = Self.key(todoistName)
+        return existing.brought.deletedLabels.contains(key) && existing.brought.labels[key] == nil && labelSpelling[key] == nil
+    }
+
+    mutating func noteLabelDeletedHere(_ todoistName: String) {
+        let name = todoistName.trimmingCharacters(in: .whitespaces)
+        if !report.labelsDeletedHere.contains(where: { Self.key($0) == Self.key(name) }) { report.labelsDeletedHere.append(name) }
+    }
+
     mutating func addLabel(_ todoistName: String, colorHex: String?) {
+        if labelDeletedHere(todoistName) {
+            noteLabelDeletedHere(todoistName)
+            return
+        }
         let name = labelName(todoistName)
         plan.labelTodoistNames[Self.key(name)] = todoistName
         guard labelSpelling[Self.key(name)] == nil, existing.brought.labels[Self.key(todoistName)] == nil else { return }
@@ -328,13 +349,20 @@ private struct Planner {
             let roots = projectTasks[projectID] ?? []
             let sections = TodoistAccountMapping.ordered(sectionsByID.values.filter { $0.projectID == projectID })
             let unsectioned = TodoistAccountMapping.ordered(roots.filter { $0.sectionID.flatMap { sectionsByID[$0] } == nil })
+            // A project whose Group was deleted here since: its tasks come into the Inbox, saying where they were.
+            var wasIn: String?
+            if case .deletedHere = line.destination {
+                wasIn = "Was in: " + (activeProjects[projectID]?.name ?? line.name).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
             var made = 0
-            made += planRoots(unsectioned, groupName: groupOf[projectID] ?? nil, projectName: line.name, section: nil)
+            made += planRoots(unsectioned, groupName: groupOf[projectID] ?? nil, projectName: line.name, section: nil, extraNote: wasIn)
             for section in sections {
                 let inSection = TodoistAccountMapping.ordered(roots.filter { $0.sectionID == section.id })
-                made += planRoots(inSection, groupName: groupOf[projectID] ?? nil, projectName: line.name, section: section.name)
+                made += planRoots(inSection, groupName: groupOf[projectID] ?? nil, projectName: line.name, section: section.name,
+                                  extraNote: wasIn)
             }
             plan.projects[index].taskCount = made
+            if wasIn != nil { report.tasksInGroupsDeletedHere += made }
         }
         if !lost.isEmpty {
             let made = planRoots(TodoistAccountMapping.ordered(lost), groupName: nil, projectName: TodoistMapping.inboxName,
@@ -393,10 +421,22 @@ private struct Planner {
         task.title = named.title
         task.priority = Self.priority(of: item)
 
-        // An uncompletable task ("* ") keeps its labels (round 2, API review 7).
-        var labels: [String] = Self.labels(of: item)
+        // An uncompletable task ("* ") keeps its labels (round 2, API review 7). A label deleted here since is not worn:
+        // its name goes in the notes (brief 188, data review 2), and a section whose label was is a note too.
+        var labels: [String] = []
+        var labelsGone: [String] = []
+        for name in Self.labels(of: item) {
+            if !labelDeletedHere(name) { labels.append(name) }
+            else if !labelsGone.contains(where: { Self.key($0) == Self.key(name) }) { labelsGone.append(name.trimmingCharacters(in: .whitespaces)) }
+        }
         let sectionName = section.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
-        if let sectionName, options.sectionsAsLabels { labels.append(sectionName) }
+        let sectionGone = options.sectionsAsLabels && sectionName.map { labelDeletedHere($0) } == true
+        if let sectionName, options.sectionsAsLabels, !sectionGone { labels.append(sectionName) }
+        if !labelsGone.isEmpty || sectionGone {
+            report.tasksWithLabelsDeletedHere += 1
+            for name in labelsGone { noteLabelDeletedHere(name) }
+            if sectionGone, let sectionName { noteLabelDeletedHere(sectionName) }
+        }
 
         var first: [String] = []
         var notes: [String] = []
@@ -457,9 +497,10 @@ private struct Planner {
             notes.append("Assigned in Todoist to \(person)")
             report.assignedToOthers += 1
         }
+        if !labelsGone.isEmpty { notes.append("Labels in Todoist: \(labelsGone.joined(separator: ", "))") }
         if let under { notes.append("Under: \(under)") }
         if isHeading { notes.append("Uncompletable in Todoist") }
-        if let sectionName, !options.sectionsAsLabels { notes.append("Section in Todoist: \(sectionName)") }
+        if let sectionName, !options.sectionsAsLabels || sectionGone { notes.append("Section in Todoist: \(sectionName)") }
         if let extraNote { notes.append(extraNote) }
         let joined = (first + notes).joined(separator: "\n")
         if joined.count > TaskLimits.notesCharacters { report.clampedNotes += 1 }
@@ -485,7 +526,7 @@ private struct Planner {
         if under != nil { plan.subtasksAsTasks += 1 }
         if isHeading { plan.headingCount += 1 }
         if let sectionName {
-            if !options.sectionsAsLabels { sectionsInNotes += 1 }
+            if !options.sectionsAsLabels || sectionGone { sectionsInNotes += 1 }
             else if !sectionLabels.contains(sectionName) { sectionLabels.append(sectionName) }
         }
         return task
@@ -817,25 +858,34 @@ private struct Planner {
     mutating func planFilters() {
         var projects: [String: [String?]] = [:]
         var trees: [String: [String?]] = [:]
+        // A project whose Group was deleted here since has none (no `groupOf`): a filter naming it is not brought
+        // (brief 188, data review 2); every other project has its Group, or the Inbox (nil).
         func groups(under id: String) -> [String?] {
-            [groupOf[id] ?? nil] + (projectChildren[id] ?? []).flatMap { groups(under: $0.id) }
+            (groupOf[id].map { [$0] } ?? []) + (projectChildren[id] ?? []).flatMap { groups(under: $0.id) }
         }
         for (id, project) in activeProjects {
             let k = Self.key(project.name)
-            projects[k, default: []].append(groupOf[id] ?? nil)
+            if let group = groupOf[id] { projects[k, default: []].append(group) }
             trees[k, default: []] += groups(under: id)
         }
         var labels: [String: String] = [:]
-        for label in account.labels where !label.isDeleted { labels[Self.key(label.name)] = labelName(label.name) }
-        for item in openItems.values { for name in item.labels { labels[Self.key(name)] = labelName(name) } }
+        var gone = Set<String>()
+        func add(_ name: String) {
+            if labelDeletedHere(name) { gone.insert(Self.key(name)) } else { labels[Self.key(name)] = labelName(name) }
+        }
+        for label in account.labels where !label.isDeleted { add(label.name) }
+        for item in openItems.values { for name in item.labels { add(name) } }
         var sections: [String: String]?
         if options.sectionsAsLabels {
             var map: [String: String] = [:]
-            for section in sectionsByID.values { map[Self.key(section.name)] = labelName(section.name) }
+            for section in sectionsByID.values {
+                if labelDeletedHere(section.name) { gone.insert(Self.key(section.name)) } else { map[Self.key(section.name)] = labelName(section.name) }
+            }
             sections = map
         }
         var context = TodoistFilterTranslation.Context(projects: projects, projectTrees: trees, sectionLabels: sections,
                                                        labels: labels, deadlinesWithoutDates: report.deadlineWithoutDate > 0)
+        context.labelsDeletedHere = gone
         // While sections become labels, a task in a section wears its section's label here (round 2, API review 6).
         context.tasksWearSectionLabels = options.sectionsAsLabels
             && openItems.values.contains { $0.sectionID.map { sectionsByID[$0] != nil } ?? false }

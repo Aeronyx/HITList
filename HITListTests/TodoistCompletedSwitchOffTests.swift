@@ -66,6 +66,10 @@ final class TodoistCompletedSwitchOffTests: XCTestCase {
 
     // MARK: The text
 
+    /// The report's fields added since the recording, and the value each has when nothing it counts is there.
+    static let addedAfter0921: [String: String] = ["groupsDeletedHere": "[]", "labelsDeletedHere": "[]",
+                                                    "tasksInGroupsDeletedHere": "0", "tasksWithLabelsDeletedHere": "0"]
+
     static func dump(_ plan: TodoistPlan) -> String {
         var out: [String] = []
         let iso = ISO8601DateFormatter()
@@ -102,7 +106,13 @@ final class TodoistCompletedSwitchOffTests: XCTestCase {
         out += plan.filtersLeft.map { "\($0.name) | \($0.query) | \($0.reason)" }
         out.append("REPORT")
         if let report = plan.account {
-            for child in Mirror(reflecting: report).children { out.append("\(child.label ?? "?")=\(child.value)") }
+            for child in Mirror(reflecting: report).children {
+                let line = "\(child.label ?? "?")=\(child.value)"
+                // Fields brief 188 added after the recording (data review 2): left out only at the value 0.9.21 had,
+                // nothing deleted here, so any other value is a difference from 0.9.21's plan.
+                if let label = child.label, Self.addedAfter0921[label] == "\(child.value)" { continue }
+                out.append(line)
+            }
         }
         out.append("CHOICES")
         out += plan.choices

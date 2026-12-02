@@ -39,9 +39,15 @@ public struct TodoistExisting: Sendable {
         /// Apart from `taskIDs`: an open task's id never hides its completions.
         public var completionKeys: Set<String> = []
         public var deletedCompletionKeys: Set<String> = []
+        /// Brief 188 (data review 2): Todoist project ids whose Group, made or matched by an earlier connection, was
+        /// deleted here since, and Todoist label names (lowercased) whose label was. Neither is made again, and nothing
+        /// is filed into it (rules 6 and 7); the names go in the notes.
+        public var deletedGroups: Set<String> = []
+        public var deletedLabels: Set<String> = []
         public init(taskIDs: Set<String> = [], filterIDs: Set<String> = [], groups: [String: String] = [:],
                     labels: [String: String] = [:], deletedTaskIDs: Set<String> = [], deletedFilterIDs: Set<String> = [],
-                    completionKeys: Set<String> = [], deletedCompletionKeys: Set<String> = []) {
+                    completionKeys: Set<String> = [], deletedCompletionKeys: Set<String> = [],
+                    deletedGroups: Set<String> = [], deletedLabels: Set<String> = []) {
             self.taskIDs = taskIDs
             self.filterIDs = filterIDs
             self.groups = groups
@@ -50,11 +56,13 @@ public struct TodoistExisting: Sendable {
             self.deletedFilterIDs = deletedFilterIDs
             self.completionKeys = completionKeys
             self.deletedCompletionKeys = deletedCompletionKeys
+            self.deletedGroups = deletedGroups
+            self.deletedLabels = deletedLabels
         }
         /// This device has no record of an import from Todoist's API (round 2, data review B1).
         public var isEmpty: Bool {
             taskIDs.isEmpty && filterIDs.isEmpty && groups.isEmpty && labels.isEmpty && deletedTaskIDs.isEmpty && deletedFilterIDs.isEmpty
-                && completionKeys.isEmpty && deletedCompletionKeys.isEmpty
+                && completionKeys.isEmpty && deletedCompletionKeys.isEmpty && deletedGroups.isEmpty && deletedLabels.isEmpty
         }
     }
     /// Brief 188, rule 14: a completed task here, by its title (as a person reads it: case and spaces around it do not
@@ -144,6 +152,9 @@ public struct TodoistPlan: Equatable, Sendable {
         case existingGroup(String)
         /// A second Todoist project of the same name: it joins the Group the first is making (round 2, data review D).
         case joins(String)
+        /// Brief 188 (data review 2): the Group an earlier connection made of it (or matched it to) was deleted here
+        /// since, and none of its name is here now: not made again; its new tasks come into the Inbox with "Was in:".
+        case deletedHere(String)
     }
     public struct ProjectLine: Equatable, Sendable, Identifiable {
         public var name: String
@@ -252,6 +263,13 @@ public struct TodoistPlan: Equatable, Sendable {
         public var goneWithParentOrSection = 0
         /// Round 3 (API review N5): tasks Todoist orders by hand in Today (`day_order`): that order does not come across.
         public var dayOrdered = 0
+        /// Brief 188 (data review 2): Groups and labels an earlier connection made, deleted here since: not made again.
+        /// The tasks of those projects come into the Inbox with "Was in:", and the tasks that wear those labels in Todoist
+        /// carry their names in the notes.
+        public var groupsDeletedHere: [String] = []
+        public var labelsDeletedHere: [String] = []
+        public var tasksInGroupsDeletedHere = 0
+        public var tasksWithLabelsDeletedHere = 0
         public init() {}
     }
 
@@ -550,6 +568,7 @@ public enum TodoistMapping {
             case .newGroup(let name): lines.append("\(project.name) becomes a new Group, \(name).")
             case .existingGroup(let name): lines.append("\(project.name) goes into your Group \(name).")
             case .joins(let name): lines.append("\(project.name) joins the Group \(name).")
+            case .deletedHere: lines.append("\(project.name) goes to your Inbox: its Group was deleted here since.")
             }
         }
         if !sectionLabels.isEmpty { lines.append("Sections become labels: \(sectionLabels.joined(separator: ", ")).") }

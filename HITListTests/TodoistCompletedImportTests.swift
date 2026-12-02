@@ -1319,4 +1319,33 @@ final class Review188AppTests: XCTestCase {
         try FileManager.default.removeItem(at: ledgerURL)
         XCTAssertEqual(try plan(a, both).completed.count, 0)
     }
+
+    // Mend 2 in the open part: connected again with the switch off (0.9.21 made the Group and label again, and filed
+    // the new task in them), a Group and a label he deleted are not made again and the new task says where it was.
+    func testConnectedAgainAGroupAndLabelHeDeletedAreNotMadeAgain() async throws {
+        let a = account([item("o1", "Open one", project: "home", labels: ["Errands"])])
+        try await run(try plan(a, nil))
+        for group in try fetch(Project.self) where group.name == "Home" { context.delete(group) }
+        for label in try fetch(TaskLabel.self) where label.name == "Errands" { context.delete(label) }
+        try context.save()
+        var later = a
+        later.items.append(item("o2", "New in Home", project: "home", labels: ["Errands", "Focus"]))
+        let p = try plan(later, nil)
+        XCTAssertEqual(p.groupsToMake, [])
+        XCTAssertEqual(p.labelsToMake, [])
+        XCTAssertEqual(p.tasks.map(\.title), ["New in Home"])
+        let receipt = try await run(p)
+        XCTAssertEqual(receipt.groupIDs, [])
+        XCTAssertEqual(receipt.labelIDs, [])
+        let made = try task("New in Home")
+        XCTAssertNil(made.project, "into the Inbox")
+        XCTAssertEqual((made.labels ?? []).map(\.name), ["Focus"])
+        XCTAssertEqual(made.notes, "Labels in Todoist: Errands\nWas in: Home")
+        XCTAssertNil(try fetch(Project.self).first { $0.name == "Home" }, "a Group he deleted came back")
+        XCTAssertNil(try fetch(TaskLabel.self).first { $0.name == "Errands" }, "a label he deleted came back")
+        // And the next connection still knows them as deleted here.
+        let again = try plan(later, nil)
+        XCTAssertEqual(again.account?.groupsDeletedHere, ["Home"])
+        XCTAssertFalse(again.hasWork)
+    }
 }

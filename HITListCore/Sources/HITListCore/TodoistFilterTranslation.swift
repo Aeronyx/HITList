@@ -45,6 +45,9 @@ public enum TodoistFilterTranslation {
         /// Sections come in as labels and some task brought is in a section: it wears its section's label here, so
         /// `no labels` would leave it out (round 2, API review 6).
         public var tasksWearSectionLabels = false
+        /// Brief 188 (data review 2): labels (lowercased), and sections' labels, an earlier connection made and he
+        /// deleted here since: not made again, so a filter naming one is not brought.
+        public var labelsDeletedHere: Set<String> = []
 
         public init(projects: [String: [String?]] = [:], projectTrees: [String: [String?]] = [:],
                     sectionLabels: [String: String]? = [:], labels: [String: String] = [:], deadlinesWithoutDates: Bool = false) {
@@ -186,6 +189,7 @@ public enum TodoistFilterTranslation {
             }
             return groups(list)
         case "@":
+            if context.labelsDeletedHere.contains(key) { throw Refused(reason: "its label “\(name)” was deleted here since") }
             // A section of that name becomes the same label here: @X would also find the section's tasks.
             if let sections = context.sectionLabels, sections[key] != nil {
                 throw Refused(reason: "a section named “\(name)” becomes the same label here, so it would find that section's tasks too")
@@ -195,6 +199,7 @@ public enum TodoistFilterTranslation {
             guard let sections = context.sectionLabels else {
                 throw Refused(reason: "it names a section, and sections are going into the notes")
             }
+            if context.labelsDeletedHere.contains(key) { throw Refused(reason: "its section's label “\(name)” was deleted here since") }
             if context.labels[key] != nil { throw Refused(reason: "a label has the name of its section “\(name)”") }
             return "@" + quoted(sections[key] ?? name)
         }

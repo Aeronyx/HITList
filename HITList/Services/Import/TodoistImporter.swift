@@ -222,7 +222,8 @@ enum TodoistImporter {
                     guard let todoistID = line.todoistID else { continue }
                     let destination: Project
                     switch line.destination {
-                    case .inbox: continue
+                    // A Group deleted here since is not made again (brief 188, data review 2); its record stays.
+                    case .inbox, .deletedHere: continue
                     case .newGroup(let name), .existingGroup(let name), .joins(let name):
                         destination = group(named: name, colorHex: line.colorHex)
                     }

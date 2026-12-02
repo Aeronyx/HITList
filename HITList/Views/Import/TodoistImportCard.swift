@@ -786,6 +786,7 @@ struct TodoistImportCard: View {
         case .newGroup: "New Group"
         case .existingGroup(let name): "Your Group \(name)"
         case .joins(let name): "Joins the Group \(name) above"
+        case .deletedHere: "Its Group was deleted here: your Inbox"
         }
     }
 }

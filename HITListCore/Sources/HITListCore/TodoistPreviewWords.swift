@@ -93,7 +93,27 @@ extension TodoistPlan {
             let n = report.filtersDeletedHereSince
             lines.append("\(TodoistMapping.count(n, "filter")) brought before and deleted here since \(n == 1 ? "is" : "are") not brought again.")
         }
+        lines += Self.deletedHereLines(report)
         lines += report.unreadLines.map { $0 + "." }
+        return lines
+    }
+
+    /// Brief 188 (data review 2): Groups and labels an earlier connection made that he deleted here since, not made again.
+    static func deletedHereLines(_ report: AccountReport) -> [String] {
+        var lines: [String] = []
+        let groups = report.groupsDeletedHere, labels = report.labelsDeletedHere
+        if !groups.isEmpty {
+            let n = groups.count, t = report.tasksInGroupsDeletedHere
+            var line = "\(n == 1 ? "A Group" : "\(n) Groups") you deleted here since (\(groups.joined(separator: ", "))) \(n == 1 ? "is" : "are") not made again"
+            line += t == 0 ? "." : ": \(TodoistMapping.count(t, "new task")) \(t == 1 ? "comes" : "come") into your Inbox, with “Was in:” in \(t == 1 ? "its" : "their") notes."
+            lines.append(line)
+        }
+        if !labels.isEmpty {
+            let n = labels.count, t = report.tasksWithLabelsDeletedHere
+            var line = "\(n == 1 ? "A label" : "\(n) labels") you deleted here since (\(labels.joined(separator: ", "))) \(n == 1 ? "is" : "are") not made again"
+            line += t == 0 ? "." : ": \(TodoistMapping.count(t, "task")) that \(t == 1 ? "wears" : "wear") \(n == 1 ? "it" : "one") in Todoist \(t == 1 ? "says" : "say") so in \(t == 1 ? "its" : "their") notes."
+            lines.append(line)
+        }
         return lines
     }
 
@@ -179,6 +199,8 @@ extension TodoistPlan {
             if report.inArchivedSections > 0 { counts.append("Tasks in archived sections, left in Todoist: \(report.inArchivedSections)") }
             if report.assignedToOthers > 0 { counts.append("Tasks assigned to someone else, brought as yours: \(report.assignedToOthers)") }
             if report.deletedHereSince > 0 { counts.append("Brought before and deleted here since, not brought again: \(report.deletedHereSince)") }
+            if !report.groupsDeletedHere.isEmpty { counts.append("Groups deleted here since, not made again: " + report.groupsDeletedHere.joined(separator: ", ")) }
+            if !report.labelsDeletedHere.isEmpty { counts.append("Labels deleted here since, not made again: " + report.labelsDeletedHere.joined(separator: ", ")) }
             if report.goneWithParentOrSection > 0 {
                 counts.append("Tasks whose parent or section went in Todoist, left there: \(report.goneWithParentOrSection)")
             }

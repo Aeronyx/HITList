@@ -100,8 +100,7 @@ struct TodoistImportLedger: Codable, Equatable {
     }
 
     /// What the plan needs: the ids brought and still here, the ones deleted here since (counted apart, not brought
-    /// again), and the names the Groups and labels have now (one deleted since is forgotten here, so its project or
-    /// label is matched by name again).
+    /// again), and the names the Groups and labels have now, or that they were deleted here since.
     @MainActor
     func brought(in context: ModelContext) throws -> TodoistExisting.Brought {
         var taskIDs = Set<String>(), deletedTaskIDs = Set<String>()
@@ -122,18 +121,27 @@ struct TodoistImportLedger: Codable, Equatable {
                 if place.id.map(here.contains) ?? true { filterIDs.insert(todoistID) } else { deletedFilterIDs.insert(todoistID) }
             }
         }
-        var groupNames: [String: String] = [:]
+        // Brief 188 (data review 2): a Group or label deleted here since is said, as a task is, so it is not made again
+        // and nothing is filed into it. (Before, it was forgotten here, and its project or label made again by name.)
+        var groupNames: [String: String] = [:], deletedGroups = Set<String>()
         if !groups.isEmpty {
             let byID = Dictionary(try context.fetch(FetchDescriptor<Project>()).map { ($0.id, $0.name) }) { a, _ in a }
-            for (todoistID, place) in groups { if let id = place.id, let name = byID[id] { groupNames[todoistID] = name } }
+            for (todoistID, place) in groups {
+                guard let id = place.id else { continue }
+                if let name = byID[id] { groupNames[todoistID] = name } else { deletedGroups.insert(todoistID) }
+            }
         }
-        var labelNames: [String: String] = [:]
+        var labelNames: [String: String] = [:], deletedLabels = Set<String>()
         if !labels.isEmpty {
             let byID = Dictionary(try context.fetch(FetchDescriptor<TaskLabel>()).map { ($0.id, $0.name) }) { a, _ in a }
-            for (name, place) in labels { if let id = place.id, let now = byID[id] { labelNames[name] = now } }
+            for (name, place) in labels {
+                guard let id = place.id else { continue }
+                if let now = byID[id] { labelNames[name] = now } else { deletedLabels.insert(name) }
+            }
         }
         return TodoistExisting.Brought(taskIDs: taskIDs, filterIDs: filterIDs, groups: groupNames, labels: labelNames,
                                        deletedTaskIDs: deletedTaskIDs, deletedFilterIDs: deletedFilterIDs,
-                                       completionKeys: completionKeys, deletedCompletionKeys: deletedCompletionKeys)
+                                       completionKeys: completionKeys, deletedCompletionKeys: deletedCompletionKeys,
+                                       deletedGroups: deletedGroups, deletedLabels: deletedLabels)
     }
 }
