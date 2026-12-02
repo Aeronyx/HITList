@@ -9,6 +9,11 @@ import HITListCore
 /// has none to take), tasks are made the way `TaskActions.create` and `addSubtask` make them, in batches with one save
 /// each, and the ids of what was made go in a receipt on this device (not synced) so "Undo last import" can remove
 /// exactly those. The sync mirror is left alone: the saves are ordinary saves.
+///
+/// Brief 187: a plan from Todoist's API brings more through the same path: every project's Group (in Todoist's order,
+/// with its colour), every personal label (with its colour), each task's reminders and place, and saved filters. The
+/// receipt names the filters too, and the run (`runID`) whose Todoist ids the device remembers beside it
+/// (`TodoistImportLedger`), so a second connection brings only what is new and Undo forgets that run's ids.
 @MainActor
 enum TodoistImporter {
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "storage")
@@ -20,11 +25,18 @@ enum TodoistImporter {
         var checklistIDs: [UUID]
         var groupIDs: [UUID]
         var labelIDs: [UUID]
+        /// Brief 187: saved filters the run made. Absent from receipts written by 0.9.11 to 0.9.20.
+        var filterIDs: [UUID]? = nil
+        /// Brief 187: the run, as the device's record of Todoist ids names it. Absent before 0.9.21.
+        var runID: UUID? = nil
+
+        var madeFilterIDs: [UUID] { filterIDs ?? [] }
 
         var summary: String {
             var parts = [TodoistMapping.count(taskIDs.count, "task")]
             if !groupIDs.isEmpty { parts.append(TodoistMapping.count(groupIDs.count, "Group")) }
             if !labelIDs.isEmpty { parts.append(TodoistMapping.count(labelIDs.count, "label")) }
+            if !madeFilterIDs.isEmpty { parts.append(TodoistMapping.count(madeFilterIDs.count, "filter")) }
             return parts.joined(separator: ", ")
         }
     }
@@ -35,6 +47,10 @@ enum TodoistImporter {
         var labels = 0
         /// Groups and labels the import made that now hold something of the person's own, so they stay.
         var kept = 0
+        /// Brief 187: saved filters the import made, removed.
+        var filters = 0
+        /// Saved filters the import made and the person has edited since: they stay.
+        var filtersKept = 0
     }
 
     /// An import that stopped part way: `written` tasks were saved (and are in the receipt, so Undo last import removes
@@ -67,13 +83,16 @@ enum TodoistImporter {
         try JSONEncoder().encode(receipt).write(to: url, options: .atomic)
     }
 
-    /// What the plan needs to know of the store: Group and label names, and every open task's title and Group.
-    static func existing(in context: ModelContext) throws -> TodoistExisting {
+    /// What the plan needs to know of the store: Group and label names, every open task's title and Group, the saved
+    /// filters, and what earlier connections to Todoist's API brought (the device's record).
+    static func existing(in context: ModelContext, ledgerURL: URL = TodoistImportLedger.url) throws -> TodoistExisting {
         let groups = try context.fetch(FetchDescriptor<Project>()).map(\.name)
         let labels = try context.fetch(FetchDescriptor<TaskLabel>()).map(\.name)
         let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
             .map { TodoistExisting.OpenTask(title: $0.title, groupName: $0.project?.name) }
-        return TodoistExisting(groupNames: groups, labelNames: labels, openTasks: open)
+        let filters = try context.fetch(FetchDescriptor<SavedFilter>()).map { TodoistExisting.Filter(name: $0.name, query: $0.query) }
+        let brought = try TodoistImportLedger.load(at: ledgerURL).brought(in: context)
+        return TodoistExisting(groupNames: groups, labelNames: labels, openTasks: open, filters: filters, brought: brought)
     }
 
     /// The local backup before the first write: on the real store only (`LocalBackup.run` refuses a side store).
@@ -91,10 +110,15 @@ enum TodoistImporter {
     static func run(_ plan: TodoistPlan, in context: ModelContext, now: Date = .now,
                     backup: (ModelContext) throws -> Void = backUpFirst,
                     receiptURL: URL = receiptURL,
+                    ledgerURL: URL = TodoistImportLedger.url,
                     save: (ModelContext) throws -> Void = { try $0.save() },
                     progress: (Int) -> Void = { _ in }) async throws -> Receipt {
         try backup(context)
-        var receipt = Receipt(date: now, taskIDs: [], checklistIDs: [], groupIDs: [], labelIDs: [])
+        let runID = UUID()
+        var receipt = Receipt(date: now, taskIDs: [], checklistIDs: [], groupIDs: [], labelIDs: [], runID: runID)
+        // Written only when this run adds to it: an import from the files never touches it.
+        let ledgerBefore = TodoistImportLedger.load(at: ledgerURL)
+        var ledger = ledgerBefore
 
         var groups: [String: Project] = [:]
         var allGroups = try context.fetch(FetchDescriptor<Project>())
@@ -104,47 +128,80 @@ enum TodoistImporter {
             labels[label.name.lowercased()] = label
         }
 
-        func group(named name: String) -> Project {
+        func group(named name: String, colorHex: String? = nil) -> Project {
             if let found = groups[name.lowercased()] { return found }
-            // As `TaskActions.findOrCreateProject` makes one: the palette's next colour, at the end.
-            let made = Project(name: name, colorHex: Color.palette[allGroups.count % Color.palette.count].hex, sortOrder: allGroups.count)
+            // As `TaskActions.findOrCreateProject` makes one: at the end; the palette's next colour unless Todoist's is given.
+            let color = colorHex ?? Color.palette[allGroups.count % Color.palette.count].hex
+            let made = Project(name: name, colorHex: color, sortOrder: allGroups.count)
             context.insert(made)
             allGroups.append(made)
             groups[name.lowercased()] = made
             receipt.groupIDs.append(made.id)
             return made
         }
-        func label(named name: String) -> TaskLabel {
+        func label(named name: String) throws -> TaskLabel {
             if let found = labels[name.lowercased()] { return found }
-            let made = TaskLabel(name: name)
-            context.insert(made)
+            let made: TaskLabel
+            if name.caseInsensitiveCompare(FlipboardSwitch.labelName) == .orderedSame {
+                // The Flipboard's own label, with its stable id: the app's, so Undo never takes it away.
+                made = try Flipboard.label(in: context)
+            } else {
+                if let hex = plan.labelColors[name.lowercased()] { made = TaskLabel(name: name, colorHex: hex) } else { made = TaskLabel(name: name) }
+                context.insert(made)
+                receipt.labelIDs.append(made.id)
+            }
             labels[name.lowercased()] = made
-            receipt.labelIDs.append(made.id)
+            if let todoistName = plan.labelTodoistNames[name.lowercased()] {
+                ledger.labels[todoistName.lowercased()] = .init(run: runID, id: made.id)
+            }
             return made
         }
 
         var made = 0
         var written = 0
         // After each batch's save the receipt names what is saved, so a stop part way leaves Undo last import for it;
-        // the batch being made when something throws is rolled back (round 32, review 151 B5).
+        // the batch being made when something throws is rolled back (round 32, review 151 B5). The device's record of
+        // Todoist ids is written after the receipt, so Undo always knows what the store holds.
         func commit() throws {
             try save(context)
             written = made
             try saveReceipt(receipt, at: receiptURL)
+            if ledger != ledgerBefore { try ledger.save(at: ledgerURL) }
         }
         do {
+            if plan.account != nil {
+                // Every project's Group in Todoist's order and colour, and every label, worn or not (brief 187).
+                for line in plan.projects {
+                    guard let todoistID = line.todoistID else { continue }
+                    let destination: Project
+                    switch line.destination {
+                    case .inbox: continue
+                    case .newGroup(let name): destination = group(named: name, colorHex: line.colorHex)
+                    case .existingGroup(let name): destination = group(named: name, colorHex: line.colorHex)
+                    }
+                    ledger.groups[todoistID] = .init(run: runID, id: destination.id)
+                }
+                for name in plan.labelsToMake { _ = try label(named: name) }
+            }
             for (index, planned) in plan.tasks.enumerated() {
                 // As `TaskActions.create` makes a task (title clamped, deadline at its day's start), notes and checklist added.
                 let task = TaskItem(title: TaskLimits.clampedTitle(planned.title), notes: TaskLimits.clampedNotes(planned.notes), priority: planned.priority.rawValue,
                                     dueDate: planned.due, hasDueTime: planned.hasDueTime,
-                                    project: planned.groupName.map(group(named:)), labels: planned.labels.map(label(named:)),
+                                    project: planned.groupName.map { group(named: $0) }, labels: try planned.labels.map(label(named:)),
                                     recurrence: planned.recurrence)
                 if let deadline = planned.deadline { task.deadline = Calendar.current.startOfDay(for: deadline) }
+                // Reminders as `TaskActions.create` keeps them: an offset only with a time; a moment of its own; a place.
+                if planned.hasDueTime, let offset = planned.reminderOffsetMinutes { task.reminderOffsetMinutes = max(0, offset) }
+                task.reminderDate = planned.reminderDate
+                if let place = planned.locationName?.trimmingCharacters(in: .whitespacesAndNewlines), !place.isEmpty {
+                    task.locationName = place
+                }
                 // The file's order, a millisecond apart, for lists that sort by when a task was made.
                 task.createdAt = now.addingTimeInterval(Double(index) / 1000)
                 task.updatedAt = task.createdAt
                 context.insert(task)
                 receipt.taskIDs.append(task.id)
+                if let todoistID = planned.todoistID { ledger.tasks[todoistID] = runID }
                 // As `TaskActions.addSubtask` makes a checklist line: the title on one line, the parent's Group, in order.
                 for (order, line) in planned.checklist.enumerated() {
                     let subtask = TaskItem(title: TaskLimits.clampedTitle(TaskLimits.singleLine(line)), project: task.project)
@@ -153,11 +210,23 @@ enum TodoistImporter {
                     subtask.parent = task
                     receipt.checklistIDs.append(subtask.id)
                 }
+                for todoistID in planned.checklistTodoistIDs { ledger.tasks[todoistID] = runID }
                 made += 1
                 if made % batchSize == 0 {
                     try commit()
                     progress(made)
                     await Task.yield()
+                }
+            }
+            if !plan.filters.isEmpty {
+                // Saved filters after the tasks, at the end of the list, in Todoist's order (brief 187, rule 10).
+                var order = try context.fetch(FetchDescriptor<SavedFilter>()).count
+                for planned in plan.filters {
+                    let filter = SavedFilter(name: planned.name, query: planned.query, colorHex: planned.colorHex, sortOrder: order)
+                    order += 1
+                    context.insert(filter)
+                    receipt.filterIDs = receipt.madeFilterIDs + [filter.id]
+                    ledger.filters[planned.todoistID] = runID
                 }
             }
             try commit()
@@ -176,10 +245,12 @@ enum TodoistImporter {
         return receipt
     }
 
-    /// Removes exactly what the receipt names: its tasks (their checklists with them), then the Groups and labels it
-    /// made that hold nothing else now. The receipt goes with them.
+    /// Removes exactly what the receipt names: its tasks (their checklists with them), the saved filters it made that
+    /// were not edited since, then the Groups and labels it made that hold nothing else now, and the Todoist ids that run
+    /// remembered. The receipt goes with them.
     @discardableResult
-    static func undo(_ receipt: Receipt, in context: ModelContext, receiptURL: URL = receiptURL) throws -> Undone {
+    static func undo(_ receipt: Receipt, in context: ModelContext, receiptURL: URL = receiptURL,
+                     ledgerURL: URL = TodoistImportLedger.url) throws -> Undone {
         var undone = Undone()
         let taskIDs = Set(receipt.taskIDs + receipt.checklistIDs)
         let tasks = try context.fetch(FetchDescriptor<TaskItem>()).filter { taskIDs.contains($0.id) }
@@ -187,6 +258,16 @@ enum TodoistImporter {
         for task in tasks where task.parent == nil || !taskIDs.contains(task.parent!.id) {
             if receipt.taskIDs.contains(task.id) { undone.tasks += 1 }
             context.delete(task)
+        }
+        let filterIDs = Set(receipt.madeFilterIDs)
+        if !filterIDs.isEmpty {
+            for filter in try context.fetch(FetchDescriptor<SavedFilter>()) where filterIDs.contains(filter.id) {
+                // The editors and the sidebar's reorder touch a filter; one touched since the import is the person's now.
+                if filter.updatedAt.timeIntervalSince(filter.createdAt) > 1 { undone.filtersKept += 1 } else {
+                    context.delete(filter)
+                    undone.filters += 1
+                }
+            }
         }
         try context.save()
 
@@ -199,8 +280,14 @@ enum TodoistImporter {
             if (label.tasks ?? []).isEmpty { context.delete(label); undone.labels += 1 } else { undone.kept += 1 }
         }
         try context.save()
+        if let run = receipt.runID {
+            let before = TodoistImportLedger.load(at: ledgerURL)
+            var ledger = before
+            ledger.forget(run: run)
+            if ledger != before { try ledger.save(at: ledgerURL) }
+        }
         try saveReceipt(nil, at: receiptURL)
-        log.notice("Todoist import undone: \(undone.tasks) tasks, \(undone.groups) Groups, \(undone.labels) labels")
+        log.notice("Todoist import undone: \(undone.tasks) tasks, \(undone.groups) Groups, \(undone.labels) labels, \(undone.filters) filters")
         return undone
     }
 }

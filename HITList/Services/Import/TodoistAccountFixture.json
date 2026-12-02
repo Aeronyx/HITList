@@ -1,0 +1,162 @@
+{
+  "sync_token": "fixture",
+  "full_sync": true,
+  "full_sync_date_utc": "{{utc:+0 00:00}}",
+  "user": {
+    "id": "u1",
+    "full_name": "Fixture Person",
+    "email": "fixture-person@example.com",
+    "token": "fixture-token-0123456789abcdef-never-kept",
+    "inbox_project_id": "p-inbox",
+    "auto_reminder": 30,
+    "lang": "en",
+    "start_day": 1,
+    "next_week": 1,
+    "tz_info": { "timezone": "America/New_York", "hours": -5, "minutes": 0, "is_dst": 0, "gmt_string": "-05:00" }
+  },
+  "projects": [
+    { "id": "p-inbox", "name": "Inbox", "color": "charcoal", "parent_id": null, "child_order": 0, "inbox_project": true, "is_archived": false, "is_deleted": false, "view_style": "list" },
+    { "id": "p-home", "name": "Home", "color": "lime_green", "parent_id": null, "child_order": 1, "order_key": "a1", "is_archived": false, "is_deleted": false, "is_favorite": true },
+    { "id": "p-kitchen", "name": "Kitchen", "color": "orange", "parent_id": "p-home", "child_order": 1, "is_archived": false, "is_deleted": false },
+    { "id": "p-pantry", "name": "Pantry", "color": "yellow", "parent_id": "p-kitchen", "child_order": 1, "is_archived": false, "is_deleted": false },
+    { "id": "p-garden", "name": "Garden", "color": "green", "parent_id": "p-home", "child_order": 2, "is_archived": false, "is_deleted": false },
+    { "id": "p-work", "name": "Work", "color": "blue", "parent_id": null, "child_order": 2, "is_archived": false, "is_deleted": false, "view_style": "board" },
+    { "id": "p-work-admin", "name": "Admin", "color": "grape", "parent_id": "p-work", "child_order": 1, "is_archived": false, "is_deleted": false },
+    { "id": "p-side", "name": "Side Project", "color": "violet", "parent_id": null, "child_order": 3, "is_archived": false, "is_deleted": false },
+    { "id": "p-side-admin", "name": "Admin", "color": "taupe", "parent_id": "p-side", "child_order": 1, "is_archived": false, "is_deleted": false },
+    { "id": "p-errands", "name": "Errands", "color": "salmon", "parent_id": null, "child_order": 4, "is_archived": false, "is_deleted": false },
+    { "id": "p-reading", "name": "Reading list", "color": "teal", "parent_id": null, "child_order": 5, "is_archived": false, "is_deleted": false },
+    { "id": "p-old", "name": "Old apartment", "color": "grey", "parent_id": null, "child_order": 6, "is_archived": true, "is_deleted": false }
+  ],
+  "sections": [
+    { "id": "s-week", "name": "This week", "project_id": "p-work", "section_order": 1, "is_archived": false, "is_deleted": false },
+    { "id": "s-later", "name": "Later", "project_id": "p-work", "section_order": 2, "is_archived": false, "is_deleted": false },
+    { "id": "s-weekend", "name": "Weekend", "project_id": "p-home", "section_order": 1, "is_archived": false, "is_deleted": false },
+    { "id": "s-pharmacy", "name": "Pharmacy", "project_id": "p-errands", "section_order": 1, "is_archived": false, "is_deleted": false }
+  ],
+  "labels": [
+    { "id": "l-focus", "name": "Focus", "color": "teal", "item_order": 1, "is_deleted": false, "is_favorite": true },
+    { "id": "l-phone", "name": "Phone", "color": "red", "item_order": 2, "is_deleted": false },
+    { "id": "l-waiting", "name": "Waiting", "color": "grey", "item_order": 3, "is_deleted": false },
+    { "id": "l-someday", "name": "someday", "color": "lavender", "item_order": 4, "is_deleted": false },
+    { "id": "l-flip", "name": "flipboard", "color": "green", "item_order": 5, "is_deleted": false },
+    { "id": "l-gone", "name": "Deleted label", "color": "red", "item_order": 6, "is_deleted": true }
+  ],
+  "filters": [
+    { "id": "f-1", "name": "Today and overdue", "query": "(today | overdue) & !%Waiting", "color": "red", "item_order": 1, "is_deleted": false },
+    { "id": "f-2", "name": "Urgent work", "query": "##Work & (p1 | p2)", "color": "berry_red", "item_order": 2, "is_deleted": false },
+    { "id": "f-3", "name": "Waiting on others", "query": "%Waiting & !#Inbox", "color": "grey", "item_order": 3, "is_deleted": false },
+    { "id": "f-4", "name": "Next 7 days", "query": "7 days & !recurring", "color": "blue", "item_order": 4, "is_deleted": false },
+    { "id": "f-5", "name": "This week at work", "query": "#Work & /This\\ week", "color": "orange", "item_order": 5, "is_deleted": false },
+    { "id": "f-6", "name": "Yesterday and today", "query": "date: yesterday, today", "color": "teal", "item_order": 6, "is_deleted": false },
+    { "id": "f-7", "name": "Mine", "query": "assigned to: me", "color": "violet", "item_order": 7, "is_deleted": false },
+    { "id": "f-8", "name": "Calls", "query": "search: call", "color": "magenta", "item_order": 8, "is_deleted": false },
+    { "id": "f-9", "name": "Anything at home", "query": "#Home*", "color": "lime_green", "item_order": 9, "is_deleted": false },
+    { "id": "f-10", "name": "Before next week", "query": "date before: next week", "color": "sky_blue", "item_order": 10, "is_deleted": false }
+  ],
+  "collaborators": [
+    { "id": "u2", "full_name": "Sam", "email": "sam@example.com" }
+  ],
+  "items": [
+    { "id": "i-01", "project_id": "p-inbox", "content": "Call the dentist", "description": "", "priority": 3, "due": { "date": "{{day:+1}}", "string": "tomorrow", "lang": "en", "is_recurring": false, "timezone": null }, "labels": ["Phone"], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "i-02", "project_id": "p-inbox", "content": "Read the lease", "description": "Pages 3 to 5\nThe \"pets\" clause", "priority": 1, "due": null, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "i-03", "project_id": "p-inbox", "content": "Renew the passport", "description": "", "priority": 4, "due": { "date": "{{day:+14}}", "string": "in 14 days", "lang": "en", "is_recurring": false }, "deadline": { "date": "{{day:+30}}", "lang": "en" }, "labels": [], "child_order": 3, "checked": false, "is_deleted": false },
+    { "id": "i-04", "project_id": "p-inbox", "content": "Email @sam about the move", "description": "", "priority": 1, "due": null, "labels": ["Waiting"], "child_order": 4, "checked": false, "is_deleted": false },
+    { "id": "i-05", "project_id": "p-inbox", "content": "Someday, a sailing course", "description": "", "priority": 1, "due": { "date": "someday", "string": "someday", "lang": "en", "is_recurring": false }, "labels": [], "child_order": 5, "checked": false, "is_deleted": false },
+    { "id": "i-06", "project_id": "p-inbox", "content": "Call the Madrid office", "description": "", "priority": 2, "due": { "date": "{{utc:+3 13:00}}", "timezone": "Europe/Madrid", "string": "in 3 days at 2pm", "lang": "en", "is_recurring": false }, "labels": ["Phone"], "child_order": 6, "checked": false, "is_deleted": false },
+    { "id": "i-07", "project_id": "p-inbox", "content": "Long pasted note: {{long}}", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 7, "checked": false, "is_deleted": false },
+    { "id": "i-08", "project_id": "p-inbox", "content": "An old thing, done", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 8, "checked": true, "completed_at": "{{utc:-2 10:00}}", "is_deleted": false },
+    { "id": "i-09", "project_id": "p-inbox", "content": "A deleted thing", "description": "", "priority": 1, "labels": [], "child_order": 9, "checked": false, "is_deleted": true },
+    { "id": "i-10", "project_id": "p-inbox", "description": "content is missing, so this one cannot be read", "priority": 1, "labels": [], "child_order": 10 },
+
+    { "id": "h-01", "project_id": "p-home", "content": "Water the plants", "description": "", "priority": 1, "due": { "date": "{{day:-1}}", "string": "every 3 days", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "h-02", "project_id": "p-home", "content": "Pay rent", "description": "Transfer from checking", "priority": 4, "due": { "date": "{{day:+10}}", "string": "every month", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "h-03", "project_id": "p-home", "content": "Take out the recycling", "description": "", "priority": 1, "due": { "date": "{{day:+2}}", "string": "every other workday", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 3, "checked": false, "is_deleted": false },
+    { "id": "h-04", "project_id": "p-home", "content": "* Spring cleaning", "description": "", "priority": 1, "due": null, "labels": ["someday"], "child_order": 4, "checked": false, "is_deleted": false },
+    { "id": "h-05", "project_id": "p-home", "content": "Clean the windows", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 5, "checked": false, "is_deleted": false },
+    { "id": "h-06", "project_id": "p-home", "content": "Change the smoke alarm batteries", "description": "", "priority": 2, "due": { "date": "{{day:+5}}", "string": "every 6 months", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 6, "checked": false, "is_deleted": false },
+    { "id": "h-07", "project_id": "p-home", "section_id": "s-weekend", "content": "Fix the squeaky door", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "h-08", "project_id": "p-home", "section_id": "s-weekend", "content": "Brush the dog", "description": "", "priority": 1, "due": { "date": "{{day:+0}}", "string": "every day", "lang": "en", "is_recurring": true }, "labels": ["flipboard"], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "h-09", "project_id": "p-home", "section_id": "s-weekend", "content": "Take vitamins", "description": "", "priority": 1, "due": { "date": "{{floating:+0 08:00}}", "string": "every day at 8am", "lang": "en", "is_recurring": true }, "labels": ["flipboard"], "child_order": 3, "checked": false, "is_deleted": false },
+
+    { "id": "k-01", "project_id": "p-kitchen", "content": "Groceries", "description": "", "priority": 2, "due": { "date": "{{day:+1}}", "string": "tomorrow", "lang": "en", "is_recurring": false }, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "k-02", "project_id": "p-kitchen", "parent_id": "k-01", "content": "Bread", "description": "", "priority": 1, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "k-03", "project_id": "p-kitchen", "parent_id": "k-02", "content": "Sourdough", "description": "", "priority": 1, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "k-04", "project_id": "p-kitchen", "parent_id": "k-01", "content": "Eggs", "description": "A dozen", "priority": 1, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "k-05", "project_id": "p-kitchen", "parent_id": "k-01", "content": "Cake for the party", "description": "", "priority": 1, "due": { "date": "{{day:+4}}", "string": "in 4 days", "lang": "en", "is_recurring": false }, "labels": [], "child_order": 3, "checked": false, "is_deleted": false },
+    { "id": "k-06", "project_id": "p-kitchen", "parent_id": "k-01", "content": "Ask about allergies", "description": "", "priority": 1, "labels": [], "child_order": 4, "checked": false, "is_deleted": false },
+    { "id": "k-07", "project_id": "p-kitchen", "content": "Descale the kettle", "description": "", "priority": 1, "due": { "date": "{{day:+20}}", "string": "every 2 months", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "k-08", "project_id": "p-kitchen", "content": "Sharpen the knives", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 3, "checked": false, "is_deleted": false },
+    { "id": "y-01", "project_id": "p-pantry", "content": "Rice", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "y-02", "project_id": "p-pantry", "content": "Olive oil", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "y-03", "project_id": "p-pantry", "content": "Check what is expiring", "description": "", "priority": 1, "due": { "date": "{{day:+6}}", "string": "every 2 weeks", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 3, "checked": false, "is_deleted": false },
+    { "id": "g-01", "project_id": "p-garden", "content": "Plant the bulbs", "description": "", "priority": 2, "due": { "date": "{{day:+8}}", "string": "in 8 days", "lang": "en", "is_recurring": false }, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "g-02", "project_id": "p-garden", "content": "Rake the leaves", "description": "", "priority": 1, "due": { "date": "{{day:-3}}", "string": "3 days ago", "lang": "en", "is_recurring": false }, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+
+    { "id": "w-01", "project_id": "p-work", "content": "Standup", "description": "", "priority": 1, "due": { "date": "{{floating:+1 09:30}}", "string": "every weekday at 9:30", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "w-02", "project_id": "p-work", "content": "Weekly review", "description": "What went well, what did not", "priority": 2, "due": { "date": "{{floating:+2 16:00}}", "string": "every 2 weeks at 4pm", "lang": "en", "is_recurring": true }, "labels": ["Focus"], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "w-03", "project_id": "p-work", "content": "Sync with the Lisbon team", "description": "", "priority": 2, "due": { "date": "{{utc:+6 13:00}}", "timezone": "Europe/Lisbon", "string": "every week at 1pm", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 3, "checked": false, "is_deleted": false },
+    { "id": "w-04", "project_id": "p-work", "section_id": "s-week", "content": "Finish the quarterly report", "description": "", "priority": 4, "due": { "date": "{{floating:+2 17:00}}", "string": "in 2 days at 5pm", "lang": "en", "is_recurring": false }, "deadline": { "date": "{{day:+5}}" }, "duration": { "amount": 90, "unit": "minute" }, "labels": ["Focus"], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "w-05", "project_id": "p-work", "section_id": "s-week", "content": "Draft the budget", "description": "", "priority": 3, "due": { "date": "{{day:+3}}", "string": "in 3 days", "lang": "en", "is_recurring": false }, "labels": ["Waiting"], "responsible_uid": "u2", "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "w-06", "project_id": "p-work", "section_id": "s-week", "content": "Book the team lunch", "description": "", "priority": 1, "due": { "date": "{{floating:+4 12:00}}", "string": "in 4 days at noon", "lang": "en", "is_recurring": false }, "duration": { "amount": 1, "unit": "day" }, "labels": [], "child_order": 3, "checked": false, "is_deleted": false },
+    { "id": "w-07", "project_id": "p-work", "section_id": "s-later", "content": "Plan the offsite", "description": "", "priority": 1, "due": null, "labels": ["someday"], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "w-08", "project_id": "p-work", "section_id": "s-later", "content": "Learn the new expense tool", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "a-01", "project_id": "p-work-admin", "content": "Submit expenses", "description": "", "priority": 3, "due": { "date": "{{day:+7}}", "string": "every month on the 28th", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "a-02", "project_id": "p-work-admin", "content": "Update the org chart", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "s-01", "project_id": "p-side", "content": "Write the landing page", "description": "", "priority": 2, "due": { "date": "{{day:+9}}", "string": "in 9 days", "lang": "en", "is_recurring": false }, "labels": ["Focus"], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "s-02", "project_id": "p-side", "content": "Jeden Tag zehn Minuten üben", "description": "", "priority": 1, "due": { "date": "{{day:+0}}", "string": "jeden Tag", "lang": "de", "is_recurring": true }, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "s-03", "project_id": "p-side-admin", "content": "Renew the domain", "description": "", "priority": 4, "due": { "date": "{{day:+12}}", "string": "every year", "lang": "en", "is_recurring": true }, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "s-04", "project_id": "p-side-admin", "content": "File the side income", "description": "", "priority": 1, "due": null, "labels": ["family"], "child_order": 2, "checked": false, "is_deleted": false },
+
+    { "id": "e-01", "project_id": "p-errands", "content": "Return the library books", "description": "", "priority": 1, "due": { "date": "{{day:+2}}", "string": "in 2 days", "lang": "en", "is_recurring": false }, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "e-02", "project_id": "p-errands", "content": "Buy a birthday gift", "description": "", "priority": 3, "due": { "date": "{{day:+5}}", "string": "in 5 days", "lang": "en", "is_recurring": false }, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "e-03", "project_id": "p-errands", "content": "Get the car washed", "description": "", "priority": 1, "due": { "date": "{{floating:+3 10:00}}", "string": "in 3 days at 10am", "lang": "en", "is_recurring": false }, "labels": [], "child_order": 3, "checked": false, "is_deleted": false },
+    { "id": "e-04", "project_id": "p-errands", "section_id": "s-pharmacy", "content": "Pick up the prescription", "description": "", "priority": 3, "due": null, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "e-05", "project_id": "p-errands", "section_id": "s-pharmacy", "content": "Ask about the flu shot", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+
+    { "id": "r-01", "project_id": "p-reading", "content": "The Left Hand of Darkness", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "r-02", "project_id": "p-reading", "content": "A Psalm for the Wild-Built", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 2, "checked": false, "is_deleted": false },
+    { "id": "r-03", "project_id": "p-reading", "content": "Piranesi", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 3, "checked": false, "is_deleted": false },
+    { "id": "r-04", "project_id": "p-reading", "content": "The Dispossessed", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 4, "checked": false, "is_deleted": false },
+    { "id": "r-05", "project_id": "p-reading", "content": "Finish the article on attention", "description": "", "priority": 1, "due": { "date": "{{day:+1}}", "string": "tomorrow", "lang": "en", "is_recurring": false }, "labels": ["Focus"], "child_order": 5, "checked": false, "is_deleted": false },
+
+    { "id": "o-01", "project_id": "p-old", "content": "Get the deposit back", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 1, "checked": false, "is_deleted": false },
+    { "id": "x-01", "project_id": "p-missing", "content": "A task whose project was not sent", "description": "", "priority": 1, "due": null, "labels": [], "child_order": 1, "checked": false, "is_deleted": false }
+  ],
+  "reminders": [
+    { "id": "rm-01", "notify_uid": "u1", "item_id": "i-01", "type": "absolute", "due": { "date": "{{floating:+1 09:00}}", "timezone": null, "string": "tomorrow at 9", "lang": "en", "is_recurring": false }, "is_deleted": false, "is_urgent": false },
+    { "id": "rm-02", "notify_uid": "u1", "item_id": "w-01", "type": "relative", "minute_offset": 10, "is_deleted": false, "is_urgent": true },
+    { "id": "rm-03", "notify_uid": "u1", "item_id": "w-01", "type": "relative", "minute_offset": 60, "is_deleted": false, "is_urgent": false },
+    { "id": "rm-04", "notify_uid": "u1", "item_id": "w-04", "type": "relative", "minute_offset": 1440, "is_deleted": false },
+    { "id": "rm-05", "notify_uid": "u1", "item_id": "e-02", "type": "absolute", "due": { "date": "{{utc:-2 14:00}}", "is_recurring": false }, "is_deleted": false },
+    { "id": "rm-06", "notify_uid": "u1", "item_id": "e-02", "type": "absolute", "due": { "date": "{{utc:+3 14:00}}", "is_recurring": false }, "is_deleted": false },
+    { "id": "rm-07", "notify_uid": "u1", "item_id": "e-02", "type": "absolute", "due": { "date": "{{utc:+4 14:00}}", "is_recurring": false }, "is_deleted": false },
+    { "id": "rm-08", "notify_uid": "u1", "item_id": "k-06", "type": "absolute", "due": { "date": "{{floating:+2 18:00}}", "is_recurring": false }, "is_deleted": false },
+    { "id": "rm-09", "notify_uid": "u1", "item_id": "i-06", "type": "relative", "minute_offset": 0, "is_deleted": false },
+    { "id": "rm-10", "notify_uid": "u1", "item_id": "e-03", "type": "relative", "minute_offset": 120, "is_deleted": false },
+    { "id": "rm-11", "notify_uid": "u1", "item_id": "h-02", "type": "relative", "minute_offset": 30, "is_deleted": false },
+    { "id": "rm-12", "notify_uid": "u1", "item_id": "w-02", "type": "relative", "minute_offset": 1440, "is_deleted": true },
+    { "id": "rm-13", "notify_uid": "u1", "type": "absolute" }
+  ],
+  "reminders_location": [
+    { "id": "rl-01", "notify_uid": "u1", "item_id": "e-04", "project_id": "p-errands", "type": "location", "name": "Pharmacy on Main", "loc_lat": "40.0", "loc_long": "-74.0", "loc_trigger": "on_enter", "radius": 100, "is_deleted": false },
+    { "id": "rl-02", "notify_uid": "u1", "item_id": "e-01", "project_id": "p-errands", "type": "location", "name": "Home", "loc_lat": "40.1", "loc_long": "-74.1", "loc_trigger": "on_leave", "radius": 50, "is_deleted": false },
+    { "id": "rl-03", "notify_uid": "u1", "item_id": "e-01", "project_id": "p-errands", "type": "location", "name": "City Library", "loc_lat": "40.2", "loc_long": "-74.2", "loc_trigger": "on_enter", "radius": 80, "is_deleted": false }
+  ],
+  "notes": [
+    { "id": "n-01", "item_id": "i-02", "posted_uid": "u1", "content": "The landlord says pets are fine", "posted_at": "{{utc:-20 15:00}}", "is_deleted": false, "file_attachment": null, "reactions": null },
+    { "id": "n-02", "item_id": "i-02", "posted_uid": "u1", "content": "Signed copy attached", "posted_at": "{{utc:-5 10:00}}", "is_deleted": false, "file_attachment": { "file_name": "lease-signed.pdf", "file_url": "https://example.com/files/lease-signed.pdf", "file_type": "application/pdf", "file_size": 2048, "upload_state": "completed" } },
+    { "id": "n-03", "item_id": "k-04", "posted_uid": "u1", "content": "Free range", "posted_at": "{{utc:-1 09:00}}", "is_deleted": false },
+    { "id": "n-04", "item_id": "w-04", "posted_uid": "u2", "content": "Numbers are in the shared sheet", "posted_at": "{{utc:-400 11:00}}", "is_deleted": false },
+    { "id": "n-05", "item_id": "w-04", "posted_uid": "u1", "content": "A deleted comment", "posted_at": "{{utc:-3 11:00}}", "is_deleted": true }
+  ],
+  "project_notes": [
+    { "id": "pn-01", "project_id": "p-work", "posted_uid": "u1", "content": "Ask before moving deadlines", "posted_at": "{{utc:-30 10:00}}", "is_deleted": false }
+  ],
+  "completed_info": [
+    { "project_id": "p-inbox", "completed_items": 41 },
+    { "project_id": "p-work", "completed_items": 128, "archived_sections": 1 },
+    { "section_id": "s-week", "completed_items": 9 }
+  ],
+  "a_field_this_build_does_not_know": { "anything": [1, 2, 3] }
+}

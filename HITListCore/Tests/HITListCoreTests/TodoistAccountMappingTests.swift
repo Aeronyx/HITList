@@ -336,7 +336,7 @@ final class TodoistAccountMappingTests: XCTestCase {
         let p = plan(account([item("1", "Orphan", project: "unknown")]))
         let orphan = try task(p, "Orphan")
         XCTAssertNil(orphan.groupName)
-        XCTAssertTrue(orphan.notes.contains("In Todoist, in a project HITList could not read."))
+        XCTAssertTrue(orphan.notes.contains("In Todoist, in a project Todoist did not send."))
         XCTAssertEqual(p.account?.tasksWithoutProject, 1)
     }
 

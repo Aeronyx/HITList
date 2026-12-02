@@ -272,7 +272,7 @@ private struct Planner {
         if !lost.isEmpty {
             report.tasksWithoutProject = lost.count
             _ = planRoots(lost.sorted(by: Self.itemOrder), groupName: nil, projectName: TodoistMapping.inboxName, section: nil,
-                          extraNote: "In Todoist, in a project HITList could not read.")
+                          extraNote: "In Todoist, in a project Todoist did not send.")
         }
     }
 

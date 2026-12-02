@@ -1,0 +1,174 @@
+import Foundation
+import OSLog
+import HITListCore
+
+/// Brief 187: reads a whole Todoist account once, with the person's API token, from Todoist's unified API v1:
+/// `POST https://api.todoist.com/api/v1/sync` with `sync_token=*` and the resource types the import needs
+/// (https://developer.todoist.com/api/v1/sync/overview.md), then the archived projects' listing,
+/// `GET https://api.todoist.com/api/v1/projects/archived` (projects.md, pagination.md), to count what stays in Todoist.
+/// Both are reads: no `commands` are ever sent, and HITList never writes to Todoist.
+///
+/// **The token** goes only to `api.todoist.com`, over HTTPS, in the Authorization header (authorization.md: `Bearer`).
+/// It is written nowhere: not the Keychain, not settings, not a cache (an ephemeral session with no URL cache and no
+/// cookies), not a log line, not an error's text. A redirect is refused, so it never follows the token elsewhere.
+protocol TodoistAccountReading: Sendable {
+    func readAccount(token: String) async throws -> TodoistAccount
+}
+
+/// What can go wrong, each in one plain sentence. None of them carries the token or Todoist's own words.
+enum TodoistAPIError: Error, LocalizedError, Equatable {
+    case noToken
+    case wrongToken
+    case noNetwork
+    case tooManyRequests
+    case serverError
+    case notTodoist
+
+    var errorDescription: String? {
+        switch self {
+        case .noToken: "Paste your Todoist API token first."
+        case .wrongToken: "Todoist did not accept that token. Copy it again from Todoist’s Settings → Integrations → Developer."
+        case .noNetwork: "HITList could not reach Todoist. Check the connection and try again."
+        case .tooManyRequests: "Todoist asked HITList to wait. Try again in a few minutes."
+        case .serverError: "Todoist had a problem answering. Try again in a little while."
+        case .notTodoist: "The answer did not come from Todoist as expected, so nothing was read."
+        }
+    }
+}
+
+struct TodoistAPIClient: TodoistAccountReading {
+    static let host = "api.todoist.com"
+    static let syncURL = URL(string: "https://api.todoist.com/api/v1/sync")!
+    static let archivedURL = URL(string: "https://api.todoist.com/api/v1/projects/archived")!
+    /// What the import reads (sync/overview.md's list); both reminder lists, as the docs ask.
+    static let resourceTypes = ["user", "projects", "sections", "items", "labels", "filters", "reminders", "reminders_location",
+                                "notes", "collaborators", "completed_info"]
+    /// The archived listing is read at most this many pages of 200.
+    static let archivedPages = 20
+
+    private static let logger = Logger(subsystem: "com.trammells.hitlist", category: "storage")
+
+    let session: URLSession
+    /// Where the client's lines go: the unified log in the app, a list in the tests (which check none holds the token).
+    let log: @Sendable (String) -> Void
+
+    init(session: URLSession = TodoistAPIClient.makeSession(),
+         log: @escaping @Sendable (String) -> Void = { TodoistAPIClient.logger.notice("\($0, privacy: .public)") }) {
+        self.session = session
+        self.log = log
+    }
+
+    /// An ephemeral session: no URL cache, no cookies, nothing of the token or the answer on disk.
+    static func makeSession(protocolClasses: [AnyClass]? = nil) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 180
+        if let protocolClasses { configuration.protocolClasses = protocolClasses }
+        return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+    }
+
+    /// The token as pasted: spaces and line breaks around it go; one with a character a header cannot carry is no token.
+    static func cleaned(_ token: String) -> String? {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.unicodeScalars.allSatisfy({ $0.isASCII && $0.value > 32 && $0.value < 127 }) else { return nil }
+        return trimmed
+    }
+
+    func readAccount(token: String) async throws -> TodoistAccount {
+        guard let token = Self.cleaned(token) else {
+            throw token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? TodoistAPIError.noToken : TodoistAPIError.wrongToken
+        }
+        var request = URLRequest(url: Self.syncURL)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Self.formBody(["sync_token": "*", "resource_types": Self.jsonArray(Self.resourceTypes)])
+        let data = try await send(request, token: token, what: "sync")
+        var account: TodoistAccount
+        do { account = try TodoistAccount.read(sync: data) } catch {
+            log("Todoist read: the answer was not Todoist's (\(data.count) bytes)")
+            throw TodoistAPIError.notTodoist
+        }
+        // Archived projects stay in Todoist; the listing only counts them. Its failing is no reason to stop.
+        do {
+            var cursor: String?
+            for _ in 0..<Self.archivedPages {
+                var parts = URLComponents(url: Self.archivedURL, resolvingAgainstBaseURL: false)!
+                parts.queryItems = [URLQueryItem(name: "limit", value: "200")] + (cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? [])
+                var page = URLRequest(url: parts.url!)
+                page.httpMethod = "GET"
+                cursor = try account.addArchived(page: try await send(page, token: token, what: "archived projects"))
+                if cursor == nil { break }
+            }
+        } catch {
+            account.archivedCounted = false
+            log("Todoist read: archived projects not counted")
+        }
+        log("Todoist read: \(account.items.count) tasks, \(account.projects.count) projects, \(account.filters.count) filters, "
+            + "\(account.reminders.count) reminders, \(account.comments.count) comments, \(account.unread.values.reduce(0, +)) not read")
+        return account
+    }
+
+    /// One read. The token is set here and nowhere else; what is logged is the status and the size.
+    private func send(_ request: URLRequest, token: String, what: String) async throws -> Data {
+        var request = request
+        guard request.url?.scheme == "https", request.url?.host == Self.host else { throw TodoistAPIError.notTodoist }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.httpShouldHandleCookies = false
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            log("Todoist read (\(what)): no answer (\(error.code.rawValue))")
+            switch error.code {
+            case .cancelled: throw CancellationError()
+            case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+                 .serverCertificateHasUnknownRoot, .clientCertificateRejected, .secureConnectionFailed:
+                throw TodoistAPIError.notTodoist
+            default: throw TodoistAPIError.noNetwork
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            log("Todoist read (\(what)): no answer")
+            throw TodoistAPIError.noNetwork
+        }
+        guard let http = response as? HTTPURLResponse, http.url?.host == Self.host else { throw TodoistAPIError.notTodoist }
+        log("Todoist read (\(what)): HTTP \(http.statusCode), \(data.count) bytes")
+        switch http.statusCode {
+        case 200..<300: return data
+        case 401, 403: throw TodoistAPIError.wrongToken
+        case 429: throw TodoistAPIError.tooManyRequests
+        case 500..<600: throw TodoistAPIError.serverError
+        default: throw TodoistAPIError.notTodoist
+        }
+    }
+
+    static func jsonArray(_ strings: [String]) -> String {
+        "[" + strings.map { "\"\($0)\"" }.joined(separator: ",") + "]"
+    }
+
+    /// `application/x-www-form-urlencoded`, each value escaped.
+    static func formBody(_ fields: [String: String]) -> Data {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        let body = fields.sorted { $0.key < $1.key }.map { key, value in
+            "\(key)=\(value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")"
+        }.joined(separator: "&")
+        return Data(body.utf8)
+    }
+}
+
+/// Refuses every redirect: the Authorization header never follows one to another address.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
