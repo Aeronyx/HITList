@@ -874,6 +874,9 @@ failing test first; a reviewer told to break your work; the table at the end of 
   - **196** (started three hours in): `Views/Upcoming/TaskRescheduling.swift`, `Views/TaskRow.swift`, the shared
     rows' file, the swipe modifier's file, `Views/Popouts/Pickers/PickerPresenter.swift` and `PickerPlacement.swift`.
   - **197** (started three hours in): `Services/Update/**`, `Views/Update/**`. macOS only.
+  - **198** (started three hours in): `Models/ModelContainerFactory.swift` (`ownsDeviceState` only),
+    `Services/LocalBackup.swift` (the race, the count, the comments: 193 has its speed), `Services/AccountSwitch*.swift`,
+    two log lines in `NotificationScheduler.swift`.
   - **Nobody**: the models and the schema, `Services/Sync*`, `Services/SyncEngine/`, core's `Sync/`, entitlements,
     targets and signing.
 - **His store is about to be ten times the size.** Several hundred tasks today, about five thousand if he imports
