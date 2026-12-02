@@ -82,6 +82,9 @@ struct HITListApp: App {
         SyncEngineAutoMove.Runner.start(container: container)
         SyncEngineMoveFinish.install(container: container)
         if !isTesting { SyncEngineMoveCheck.startIfDue() } // a device the app moved checks itself once, at rest
+        #if os(macOS)
+        AppUpdate.start() // brief 186: the update dot (a newer build on disk, or a newer version out)
+        #endif
     }
 
     var body: some Scene {
