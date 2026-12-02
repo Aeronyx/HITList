@@ -640,11 +640,28 @@ private struct Planner {
         counts.stop = listing.stop
         counts.todoistCount = account.completedCount
         counts.accountRepeats = openItems.values.contains { $0.due?.isRecurring == true }
-        counts.repeatsListed = listing.entries.filter(\.isRepeatCompletion).count
+        counts.windowsCut = listing.windowsCut
+        counts.workspacesSkipped = listing.workspacesSkipped
+        counts.planLimitsCompleted = account.planListsCompleted == false
+
+        // A completion of a repeating task (API review 2): its listed due repeats, or its task is in the account and
+        // repeats there (the documentation does not say what due a listed completion carries).
+        func repeats(_ entry: TodoistCompletedEntry) -> Bool {
+            entry.isRepeatCompletion || allItems[entry.item.id]?.due?.isRecurring == true
+        }
+        counts.repeatsListed = listing.entries.filter(repeats).count
+        // Todoist's own count of those completions (`completed_count`): the open repeating task's, else the largest an
+        // entry of that task gave. Said beside what was listed where the two differ.
+        var repeatCounts: [String: Int] = [:]
+        for item in allItems.values where item.due?.isRecurring == true { if let n = item.completedCount { repeatCounts[item.id] = n } }
+        for entry in listing.entries where repeats(entry) && allItems[entry.item.id]?.completedCount == nil {
+            if let n = entry.completedCount { repeatCounts[entry.item.id] = max(repeatCounts[entry.item.id] ?? 0, n) }
+        }
+        counts.todoistRepeatCount = repeatCounts.isEmpty ? nil : repeatCounts.values.reduce(0, +)
 
         // A task that did not repeat is one task: of its completions read, the last (rule 13).
         var last: [String: TodoistCompletedEntry] = [:]
-        for entry in listing.entries where !entry.isRepeatCompletion {
+        for entry in listing.entries where !repeats(entry) {
             if let held = last[entry.item.id], (held.completedAt, held.completedAtText) >= (entry.completedAt, entry.completedAtText) { continue }
             last[entry.item.id] = entry
         }
@@ -669,14 +686,22 @@ private struct Planner {
                 counts.deletedInTodoist += 1
                 continue
             }
-            if !entry.isRepeatCompletion, last[item.id] != entry {
+            // Someone else's completion is not his record (API review 1): it stays in Todoist, counted.
+            if let by = entry.completedByUID, let me = account.user?.id, !me.isEmpty, by != me {
+                counts.byOthers += 1
+                continue
+            }
+            let isRepeat = repeats(entry)
+            if !isRepeat, last[item.id] != entry {
                 counts.completedAgain += 1
                 continue
             }
-            // Nothing twice (rules 12 and 13): what the record says came, then what came open.
-            if existing.brought.completionKeys.contains(entry.key) { counts.alreadyBrought += 1; continue }
-            if existing.brought.deletedCompletionKeys.contains(entry.key) { counts.deletedHereSince += 1; continue }
-            if !entry.isRepeatCompletion {
+            // Nothing twice (rules 12 and 13): what the record says came (this completion, or for a task that did not
+            // repeat any completion of it), then what came open.
+            let keys = entry.keys(repeats: isRepeat)
+            if keys.contains(where: existing.brought.completionKeys.contains) { counts.alreadyBrought += 1; continue }
+            if keys.contains(where: existing.brought.deletedCompletionKeys.contains) { counts.deletedHereSince += 1; continue }
+            if !isRepeat {
                 if existing.brought.taskIDs.contains(item.id) {
                     counts.broughtOpen += 1
                     counts.broughtOpenTitles.append(Self.title(of: item).title)
@@ -710,22 +735,26 @@ private struct Planner {
             task.priority = Self.priority(of: item)
             task.completedAt = entry.completedAt
             task.addedAt = entry.addedAt
-            task.completionKey = entry.key
-            task.isRepeatCompletion = entry.isRepeatCompletion
+            task.completionKeys = keys
+            task.isRepeatCompletion = isRepeat
 
             var first: [String] = []
             var notes: [String] = []
             if let wasIn { first.append("Was in: \(wasIn)") }
-            if let parentID = item.parentID, let parent = allItems[parentID]?.content ?? listedTitles[parentID] {
+            // A parent that is the entry itself (the documentation's own example has one) is no parent (API review 10).
+            if let parentID = item.parentID, parentID != item.id, let parent = allItems[parentID]?.content ?? listedTitles[parentID] {
                 first.append("Under: \(TaskLimits.clampedTitle(TaskLimits.singleLine(parent)))")
             }
             if let description = Self.description(of: item) { notes.append(description) }
-            // Its date (rule 5): Todoist's, exactly, for a task that did not repeat; none for one completion of a repeat.
-            if let due = item.due {
+            // Its date (rule 5): Todoist's, exactly, for a task that did not repeat; none for one completion of a repeat,
+            // whose repeat's words (the entry's, else its open task's) go in the notes.
+            if isRepeat {
+                let listed = item.due?.isRecurring == true ? item.due?.string : nil
+                let words = (listed ?? allItems[item.id]?.due?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                notes.append(words.isEmpty ? "Repeated in Todoist" : "Repeated in Todoist: \(words)")
+            } else if let due = item.due {
                 let words = (due.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if entry.isRepeatCompletion {
-                    notes.append(words.isEmpty ? "Repeated in Todoist" : "Repeated in Todoist: \(words)")
-                } else if let reading = TodoistDue.read(due, reader: reader) {
+                if let reading = TodoistDue.read(due, reader: reader) {
                     task.due = reading.due
                     task.hasDueTime = reading.hasTime
                 } else {
@@ -774,7 +803,7 @@ private struct Planner {
             task.notes = TaskLimits.clampedNotes(joined)
             if named.clamped { counts.clampedTitles += 1 }
             if withoutGroup { counts.withoutGroup += 1 }
-            if entry.isRepeatCompletion { counts.repeatCompletions += 1 }
+            if isRepeat { counts.repeatCompletions += 1 }
             plan.completed.append(task)
         }
         counts.labelsNotHere = labelsNotHere

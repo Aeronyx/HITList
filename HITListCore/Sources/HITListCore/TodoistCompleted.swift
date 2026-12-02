@@ -6,20 +6,22 @@ import Foundation
 //   - `limit` (default 50; pagination.md: at most 200) and `cursor` (the answer's `next_cursor`, sent with the same
 //     parameters; omitted or null on the last page; "items to appear twice or be skipped" when data changes meanwhile);
 //   - `workspace_id` narrows it to a team workspace;
-//   - the answer is `{"items": [<a task object>], "next_cursor": "…"}`. The task object (`ItemSyncView`) is the one the
-//     sync read gives, plus `added_at`, `completed_at`, `completed_by_uid`, `completed_count`; its `id` is the task's
-//     own, not the completion's, and `note_count` is always 0 (comments are not in it).
-// Whether a repeating task's past occurrences are listed the documentation does not say (Todoist's help says they are
-// not in a project's completed list; the SDK's maintainers say the API does not return them). Whatever comes is read:
-// an entry whose due repeats is one completion, unique by its task's id and its moment, so the open task's id never
-// hides it.
+//   - the answer is `{"items": [<a task object>], "next_cursor": "…"}` (`TasksCompletedDateResponse`; `next_cursor`
+//     "Omitted when there is no next page"). The task object (`ItemSyncView`) is the one the sync read gives, with
+//     `added_at`, `completed_at`, `completed_by_uid` and `completed_count` ("Increments on every completion, including
+//     recurring occurrences"); its `id` is the task's own, not the completion's, and `note_count` is "Deprecated: only
+//     returns 0" (comments are not in it). The documentation's own example has `checked: false` and a `parent_id` equal
+//     to its `id`: neither is relied on.
+// Whether a repeating task's past occurrences are listed, and with what `due`, the documentation does not say (U1 of
+// the API review, round 39). Whatever comes is read: an entry whose due repeats, or whose task is open in the account
+// and repeats, is one completion, unique by its task's id and its moment, so the open task's id never hides it.
 //
 // Reading is lenient, as the sync read is: an entry that will not decode is counted (`unread`) and the rest are read.
 
 /// One completed task as Todoist lists it.
 public struct TodoistCompletedEntry: Equatable, Sendable {
     /// The task as it was listed: content, description, priority, labels, due, deadline, duration, project, section,
-    /// parent, assignee. `checked` is true.
+    /// parent, assignee. Its `checked` is not relied on (the documentation's example writes `false`).
     public var item: TodoistAccount.Item
     /// `completed_at` as Todoist wrote it.
     public var completedAtText: String
@@ -27,41 +29,60 @@ public struct TodoistCompletedEntry: Equatable, Sendable {
     public var completedAt: Date
     /// `added_at`: when it was added to Todoist.
     public var addedAt: Date?
+    /// `completed_by_uid`: who completed it (API review 1: someone else's completion is not his record).
+    public var completedByUID: String?
+    /// `completed_count`: the task's completions in all, repeat occurrences included (API review 2).
+    public var completedCount: Int?
 
-    public init(item: TodoistAccount.Item, completedAtText: String, completedAt: Date, addedAt: Date? = nil) {
+    public init(item: TodoistAccount.Item, completedAtText: String, completedAt: Date, addedAt: Date? = nil,
+                completedByUID: String? = nil, completedCount: Int? = nil) {
         self.item = item
         self.completedAtText = completedAtText
         self.completedAt = completedAt
         self.addedAt = addedAt
+        self.completedByUID = completedByUID
+        self.completedCount = completedCount
     }
 
-    /// One completion of a task that repeats (its due says so). Todoist does not say which occurrence it was.
+    /// One completion of a task that repeats, as far as the entry itself says (its due repeats). The planner also asks
+    /// the account: an entry listed with no repeating due whose task is open there and repeats is one too.
     public var isRepeatCompletion: Bool { item.due?.isRecurring == true }
 
-    /// What makes a completion unique (rule 12): a repeating task's completion is its task's id and its moment, to the
-    /// second; a task that did not repeat is one task, its id alone.
-    public var key: String {
-        isRepeatCompletion ? "\(item.id)@\(TodoistCompleted.second(of: completedAt))" : item.id
-    }
+    /// The same completion (rule 15) and what the record remembers every completion by (rule 12): the task's id and its
+    /// moment, to the second.
+    public var momentKey: String { "\(item.id)@\(TodoistCompleted.second(of: completedAt))" }
 
-    /// The same completion served twice (rule 15): the task's id and its moment, to the second.
-    var momentKey: String { "\(item.id)@\(TodoistCompleted.second(of: completedAt))" }
+    /// What the record remembers a completion by (rule 12): its moment key always, and for a task that did not repeat
+    /// its id alone as well, so that task is one task however often it is listed.
+    public func keys(repeats: Bool) -> [String] { repeats ? [momentKey] : [momentKey, item.id] }
 }
 
 /// What one read of the completed listing brought: its entries (each completion once), what could not be read, and
 /// why it stopped, when it did not reach the account's first day.
 public struct TodoistCompletedListing: Equatable, Sendable {
     /// Why a read stopped before the account's first day. A stopped read may still be imported: the record of ids makes
-    /// a later connection bring only the rest.
+    /// a later connection bring only the rest, where a later connection can (`laterBringsRest`).
     public enum Stop: Equatable, Sendable {
         /// The person stopped it.
         case cancelled
         /// Todoist asked HITList to wait longer than it waits (`TodoistCompleted.longestWait`), or too many times.
         case toldToWait
-        /// A request failed; the sentence is the client's plain one.
+        /// A request failed for a while (no network, a server's trouble); the words are the client's few.
         case failed(String)
+        /// Todoist refused a request and would refuse it again (API review 3); the words are the client's few.
+        case refused(String)
         /// `TodoistCompleted.ceiling` entries were read.
         case ceiling
+        /// More requests than a read of this account can need (API review 4): a listing that does not end.
+        case requestCeiling
+
+        /// Whether connecting again later can bring what this read did not reach.
+        public var laterBringsRest: Bool {
+            switch self {
+            case .cancelled, .toldToWait, .failed: true
+            case .refused, .ceiling, .requestCeiling: false
+            }
+        }
     }
 
     /// Each completion once, in the order read.
@@ -72,6 +93,11 @@ public struct TodoistCompletedListing: Equatable, Sendable {
     public var servedTwice = 0
     /// Nil: the read reached the account's first day.
     public var stop: Stop?
+    /// Windows the listing did not finish (a cursor served again, or pages that brought nothing new): partial there
+    /// (API review 5).
+    public var windowsCut = 0
+    /// Team workspaces whose listing Todoist refused: skipped, the rest read (API review 6).
+    public var workspacesSkipped = 0
     private var seen = Set<String>()
 
     public init() {}
@@ -79,20 +105,23 @@ public struct TodoistCompletedListing: Equatable, Sendable {
     public var count: Int { entries.count }
     public var reachedCeiling: Bool { entries.count + unread >= TodoistCompleted.ceiling }
 
-    /// Adds one page of the listing and returns its next cursor (nil on the last page). Throws `notTodoist` when the
-    /// page is not that shape. Entries past the ceiling are not taken.
-    public mutating func add(page data: Data) throws -> String? {
+    /// Adds one page of the listing and returns its next cursor (nil on the last page) and how many completions it
+    /// brought that were not read before. Throws `notTodoist` when the page is not that shape. Entries past the ceiling
+    /// are not taken.
+    @discardableResult
+    public mutating func add(page data: Data) throws -> (cursor: String?, new: Int) {
         let page: CompletedPage
         do { page = try JSONDecoder().decode(CompletedPage.self, from: data) } catch { throw TodoistAccount.ReadError.notTodoist }
-        // Every entry here is `checked`: one that will not decode is never a removal (as the sync read takes an id with
-        // `checked` alone), it is unread.
+        // An entry here is a completion whatever its `checked` says: one that will not decode is never a removal (as the
+        // sync read takes an id with `checked` or `is_deleted` alone), it is unread.
         unread += page.items.failed + page.items.removedIDs.count
+        let before = entries.count
         for entry in page.items.elements {
             guard !reachedCeiling else { break }
             add(entry)
         }
         let cursor = page.nextCursor.flatMap { $0.isEmpty ? nil : $0 }
-        return cursor
+        return (cursor, entries.count - before)
     }
 
     /// Adds one entry, unless the same completion is already here (rule 15).
@@ -106,9 +135,12 @@ public struct TodoistCompletedListing: Equatable, Sendable {
 }
 
 public enum TodoistCompleted {
-    /// The widest window the import asks for: 89 days, inside "up to 3 months" however months are counted (three
-    /// calendar months from 1 February in a common year are 89 days).
+    /// The widest window the import asks for: 89 days, the fewest days three calendar months can hold (from 1 February in
+    /// a common year). A choice: "up to 3 months" is not given in days (U6), and a window Todoist refuses is halved.
     public static let windowDays = 89
+    /// The first window ends this far ahead of the device's clock: a completion may be dated up to 24 hours ahead
+    /// (sync/tasks.md, `date_completed`), and a device's clock may be behind (API review 7).
+    public static let ahead: TimeInterval = 86_400
     /// Entries in one page (pagination.md: at most 200).
     public static let pageSize = 200
     /// No read takes more than this many entries, so a wrong loop cannot run for ever.
@@ -128,9 +160,10 @@ public enum TodoistCompleted {
     }
 
     /// `completed_at` / `added_at` (a moment in UTC, "2025-01-16T10:30:00Z", perhaps with fractions of a second): the
-    /// moment, fractions kept. A written offset is honoured; a time with no zone is UTC, as the API writes its moments.
+    /// moment, fractions kept. A written offset is honoured, a lowercase "z" too (RFC 3339). A time written with no zone
+    /// is taken as UTC: a choice, the documentation writes every moment with one.
     public static func moment(_ text: String) -> Date? {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let trimmed = text.trimmingCharacters(in: .whitespaces).uppercased()
         guard let parsed = TodoistDue.parse(trimmed) else { return nil }
         let whole: Date
         switch parsed {
@@ -151,12 +184,12 @@ public enum TodoistCompleted {
         return whole.addingTimeInterval(fraction)
     }
 
-    /// The windows to ask for, newest first: `until` (exclusive) of the first is `now`, each reaches `windowDays` back,
-    /// and the last reaches past `firstDay` (a day before the account began, or `earliest`).
+    /// The windows to ask for, newest first: `until` (exclusive) of the first is a day ahead of `now`, each reaches
+    /// `windowDays` back, and the last reaches past `firstDay` (a day before the account began, or `earliest`).
     public static func windows(now: Date, joinedAt: Date?) -> [(since: Date, until: Date)] {
         let floor = joinedAt.map { $0.addingTimeInterval(-86_400) } ?? earliest
         var out: [(Date, Date)] = []
-        var until = now
+        var until = now.addingTimeInterval(ahead)
         let width = TimeInterval(windowDays) * 86_400
         while until > floor, out.count < 1_000 {
             let since = max(until.addingTimeInterval(-width), floor)
@@ -220,15 +253,37 @@ extension TodoistPlan {
         let number = TodoistCompleted.number
         var lines: [String] = []
         if let stop = done.stop {
-            lines.append("The read stopped after \(n(done.read, "completed task")) (\(TodoistPlan.why(stop))): what was read can be imported now, and connecting again later brings the rest.")
+            // API review 3: "connecting again later brings the rest" only where it would.
+            let tail = stop.laterBringsRest ? "what was read can be imported now, and connecting again later brings the rest."
+                : "what was read can be imported now."
+            lines.append("The read stopped after \(n(done.read, "completed task")) (\(TodoistPlan.why(stop))): " + tail)
+        }
+        if done.windowsCut > 0 {
+            let w = done.windowsCut
+            lines.append("Todoist’s listing repeated itself in \(w == 1 ? "one" : number(w)) of the three-month spans read, so completed tasks there may be missing.")
+        }
+        if done.workspacesSkipped > 0 {
+            let w = done.workspacesSkipped
+            lines.append("Todoist would not list the completed tasks of \(n(w, "team workspace")): \(w == 1 ? "they stay" : "theirs stay") in Todoist.")
+        }
+        if done.planLimitsCompleted {
+            lines.append("Todoist says this account’s plan does not open its completed tasks archive, which may limit what it listed.")
         }
         let coming = completed.count
         lines.append(coming == 0 ? "No completed task will come." : "\(n(coming, "completed task")) will come.")
         if done.repeatCompletions > 0 {
             let r = done.repeatCompletions
             lines.append("\(number(r)) of them \(r == 1 ? "is a completion" : "are completions") of a task that repeats: each comes on its own, with no date and no repeat.")
-        } else if done.accountRepeats, done.repeatsListed == 0 {
+        }
+        // What Todoist listed of repeats, beside what it counts (API review 2): one line, never two that disagree.
+        if let counted = done.todoistRepeatCount, counted > done.repeatsListed {
+            lines.append("Todoist counts \(n(counted, "completion")) of your repeating tasks and listed \(number(done.repeatsListed)): the others stay in Todoist.")
+        } else if done.todoistRepeatCount == nil, done.accountRepeats, done.repeatsListed == 0 {
             lines.append("Todoist listed no past completions of your repeating tasks: those stay in Todoist.")
+        }
+        if done.byOthers > 0 {
+            let o = done.byOthers
+            lines.append("\(n(o, "task")) completed by someone else in Todoist \(o == 1 ? "stays" : "stay") there: HITList keeps your own record.")
         }
         if done.withoutGroup > 0 {
             let w = done.withoutGroup
@@ -272,8 +327,9 @@ extension TodoistPlan {
         switch stop {
         case .cancelled: "you stopped it"
         case .toldToWait: "Todoist asked HITList to wait"
-        case .failed(let reason): reason
+        case .failed(let reason), .refused(let reason): reason
         case .ceiling: "HITList reads at most \(TodoistCompleted.number(TodoistCompleted.ceiling)) at a time"
+        case .requestCeiling: "Todoist’s listing did not come to an end"
         }
     }
 
@@ -283,7 +339,15 @@ extension TodoistPlan {
         if let counted = done.todoistCount { lines.append("Todoist's count of completed tasks (active projects): \(counted)") }
         if let stop = done.stop { lines.append("The read stopped part way: \(TodoistPlan.why(stop))") }
         if done.repeatCompletions > 0 { lines.append("Completions of repeating tasks, with no date and no repeat: \(done.repeatCompletions)") }
-        if done.repeatsListed == 0, done.accountRepeats { lines.append("Past completions of repeating tasks: none listed by Todoist") }
+        if let counted = done.todoistRepeatCount {
+            lines.append("Completions of repeating tasks: Todoist counts \(counted), listed \(done.repeatsListed)")
+        } else if done.repeatsListed == 0, done.accountRepeats {
+            lines.append("Past completions of repeating tasks: none listed by Todoist")
+        }
+        if done.byOthers > 0 { lines.append("Completed by someone else, left in Todoist: \(done.byOthers)") }
+        if done.windowsCut > 0 { lines.append("Spans of the listing cut short (it repeated itself): \(done.windowsCut)") }
+        if done.workspacesSkipped > 0 { lines.append("Team workspaces whose completed tasks Todoist would not list: \(done.workspacesSkipped)") }
+        if done.planLimitsCompleted { lines.append("Todoist's plan: no completed tasks archive") }
         if done.withoutGroup > 0 { lines.append("Completed tasks without a Group: \(done.withoutGroup)") }
         if done.alreadyHere > 0 { lines.append("Completed tasks already here: \(done.alreadyHere)") }
         if done.deletedHereSince > 0 { lines.append("Completed tasks deleted here since, not brought again: \(done.deletedHereSince)") }
@@ -312,6 +376,13 @@ private struct CompletedPage: Decodable {
     var nextCursor: String?
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
+        // API review 11: the response schema requires nothing. An empty object is an empty page; anything else without
+        // the list is not this listing's answer.
+        if c.allKeys.isEmpty {
+            items = Lossy()
+            nextCursor = nil
+            return
+        }
         items = try c.decode(Lossy<TodoistCompletedEntry>.self, forKey: AnyKey("items"))
         nextCursor = c.flexibleString("next_cursor")
     }
@@ -326,6 +397,8 @@ extension TodoistCompletedEntry: Decodable {
         guard let at = TodoistCompleted.moment(text) else {
             throw DecodingError.dataCorruptedError(forKey: AnyKey("completed_at"), in: c, debugDescription: "not a moment")
         }
-        self.init(item: item, completedAtText: text, completedAt: at, addedAt: c.flexibleString("added_at").flatMap(TodoistCompleted.moment))
+        self.init(item: item, completedAtText: text, completedAt: at, addedAt: c.flexibleString("added_at").flatMap(TodoistCompleted.moment),
+                  completedByUID: c.flexibleString("completed_by_uid").flatMap { $0.isEmpty ? nil : $0 },
+                  completedCount: c.flexibleInt("completed_count"))
     }
 }

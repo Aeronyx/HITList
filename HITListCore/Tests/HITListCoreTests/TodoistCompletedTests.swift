@@ -85,14 +85,15 @@ final class TodoistCompletedTests: XCTestCase {
     func testRule2_WindowsAreAtMost89DaysNewestFirstBackToTheAccountsFirstDay() {
         let joined = Fixed.date(2025, 3, 10)
         let windows = TodoistCompleted.windows(now: Fixed.now, joinedAt: joined)
-        XCTAssertEqual(windows.first?.until, Fixed.now)
+        XCTAssertEqual(windows.first?.until, Fixed.now.addingTimeInterval(86_400),
+                       "a day ahead: a completion can be dated a day ahead, and a clock can be behind (API review 7)")
         for (i, w) in windows.enumerated() {
             XCTAssertLessThanOrEqual(w.until.timeIntervalSince(w.since), 89 * 86_400)
             XCTAssertGreaterThan(w.until, w.since)
             if i > 0 { XCTAssertEqual(w.until, windows[i - 1].since, "no gap and no overlap") }
         }
         XCTAssertEqual(windows.last?.since, joined.addingTimeInterval(-86_400), "a day before the account began")
-        XCTAssertEqual(windows.count, 7, "592 days in windows of 89")
+        XCTAssertEqual(windows.count, 7, "593 days in windows of 89")
         let unknown = TodoistCompleted.windows(now: Fixed.now, joinedAt: nil)
         XCTAssertEqual(unknown.last?.since, TodoistCompleted.earliest, "with no first day, back to Todoist's first year")
         XCTAssertEqual(TodoistCompleted.queryText(Fixed.date(2025, 2, 1, 9, 5)), "2025-02-01T09:05:00Z")
@@ -111,7 +112,7 @@ final class TodoistCompletedTests: XCTestCase {
 
     func testRule2_APageIsReadLenientlyAndAnEntryThatWillNotDecodeIsCounted() throws {
         var listing = TodoistCompletedListing()
-        let cursor = try listing.add(page: Data(#"""
+        let (cursor, new) = try listing.add(page: Data(#"""
         {"items":[
           {"id":"a","project_id":"work","content":"Read","checked":true,"completed_at":"2026-10-01T10:00:00.250000Z","added_at":"2026-09-01T08:00:00Z","a_new_field":1},
           {"id":"b","project_id":"work","checked":true,"completed_at":"2026-10-01T10:00:00Z"},
@@ -121,16 +122,22 @@ final class TodoistCompletedTests: XCTestCase {
         ],"next_cursor":"abc.def"}
         """#.utf8))
         XCTAssertEqual(cursor, "abc.def")
+        XCTAssertEqual(new, 1)
         XCTAssertEqual(listing.entries.map(\.item.id), ["a"])
         XCTAssertEqual(listing.unread, 4)
         let a = listing.entries[0]
         XCTAssertEqual(a.completedAt.timeIntervalSince1970, Fixed.date(2026, 10, 1, 10).timeIntervalSince1970 + 0.25, accuracy: 0.0001,
                        "the moment exactly, its fraction kept")
         XCTAssertEqual(a.addedAt, Fixed.date(2026, 9, 1, 8))
-        XCTAssertNil(try listing.add(page: Data(#"{"items":[]}"#.utf8)), "no next_cursor: the last page")
-        XCTAssertNil(try listing.add(page: Data(#"{"items":[],"next_cursor":null}"#.utf8)))
+        XCTAssertNil(try listing.add(page: Data(#"{"items":[]}"#.utf8)).cursor, "no next_cursor: the last page")
+        XCTAssertNil(try listing.add(page: Data(#"{"items":[],"next_cursor":null}"#.utf8)).cursor)
+        XCTAssertNil(try listing.add(page: Data("{}".utf8)).cursor, "an empty object is an empty page (API review 11)")
         XCTAssertThrowsError(try listing.add(page: Data(#"{"results":[]}"#.utf8)), "not the listing's shape")
+        XCTAssertThrowsError(try listing.add(page: Data(#"{"items":null}"#.utf8)))
         XCTAssertThrowsError(try listing.add(page: Data("<html>".utf8)))
+        // RFC 3339's lowercase z (API review), and an offset.
+        XCTAssertEqual(TodoistCompleted.moment("2026-10-01t10:00:00z"), Fixed.date(2026, 10, 1, 10))
+        XCTAssertEqual(TodoistCompleted.moment("2026-10-01T12:00:00.5+02:00"), Fixed.date(2026, 10, 1, 10).addingTimeInterval(0.5))
     }
 
     func testRule2_NoReadTakesMoreThanTheCeiling() {
@@ -176,7 +183,7 @@ final class TodoistCompletedTests: XCTestCase {
         assertDate(task.deadline, 2026, 10, 3)
         XCTAssertEqual(task.notes, "The deck from Monday\nDuration in Todoist: 45 minutes\nAssigned in Todoist to Sam")
         XCTAssertNil(task.todoistID, "the record of open tasks is never written for a completion")
-        XCTAssertEqual(task.completionKey, "a")
+        XCTAssertEqual(task.completionKeys, ["a@\(TodoistCompleted.second(of: Fixed.date(2026, 10, 2, 16, 45).addingTimeInterval(30)))", "a"])
         XCTAssertTrue(p.tasks.isEmpty)
     }
 
@@ -361,14 +368,15 @@ final class TodoistCompletedTests: XCTestCase {
     func testRule12_ACompletionIsItsTaskAndItsMomentAndTheOpenTasksIdHidesNone() {
         let water = item("w", "Water the plants", due: .init(date: "2026-10-24", string: "every 3 days", lang: "en", isRecurring: true))
         let first = done(water, at: "2026-10-18T07:00:00Z"), second = done(water, at: "2026-10-15T07:00:00.900Z")
-        XCTAssertEqual(first.key, "w@\(Int64(Fixed.date(2026, 10, 18, 7).timeIntervalSince1970))")
-        XCTAssertEqual(second.key, "w@\(Int64(Fixed.date(2026, 10, 15, 7).timeIntervalSince1970))", "to the second")
+        XCTAssertEqual(first.momentKey, "w@\(Int64(Fixed.date(2026, 10, 18, 7).timeIntervalSince1970))")
+        XCTAssertEqual(second.momentKey, "w@\(Int64(Fixed.date(2026, 10, 15, 7).timeIntervalSince1970))", "to the second")
+        XCTAssertEqual(first.keys(repeats: true), [first.momentKey])
         let once = done(item("x", "Once"), at: "2026-10-18T07:00:00Z")
-        XCTAssertEqual(once.key, "x", "a task that did not repeat is its id alone")
+        XCTAssertEqual(once.keys(repeats: false), [once.momentKey, "x"], "a task that did not repeat is its id too")
         // The open task was brought before: its id is in the record of open tasks, and hides none of its completions.
-        let existing = TodoistExisting(brought: .init(taskIDs: ["w"], completionKeys: [first.key]))
+        let existing = TodoistExisting(brought: .init(taskIDs: ["w"], completionKeys: [first.momentKey]))
         let p = plan(account([water]), [first, second], existing: existing)
-        XCTAssertEqual(p.completed.map(\.completionKey), [second.key], "only the completion not brought before")
+        XCTAssertEqual(p.completed.map(\.completionKeys), [[second.momentKey]], "only the completion not brought before")
         XCTAssertEqual(p.completedReport?.alreadyBrought, 1)
         XCTAssertTrue(p.tasks.isEmpty, "the open task is already here and not touched")
         XCTAssertEqual(p.account?.alreadyBrought, 1)
@@ -499,7 +507,7 @@ final class TodoistCompletedTests: XCTestCase {
         // Listed, but all here already (George's second connection): Todoist did list them, so the line is not said.
         let water = item("w", "Water", due: .init(date: "2026-10-24", string: "every 3 days", lang: "en", isRecurring: true))
         let done = done(water, at: "2026-10-18T07:00:00Z")
-        let again = plan(account([water]), [done], existing: TodoistExisting(brought: .init(completionKeys: [done.key])))
+        let again = plan(account([water]), [done], existing: TodoistExisting(brought: .init(completionKeys: [done.momentKey])))
         XCTAssertTrue(again.completed.isEmpty)
         XCTAssertFalse(again.completedNotes.contains { $0.hasPrefix("Todoist listed no past completions") }, "\(again.completedNotes)")
         XCTAssertEqual(TodoistCompleted.number(4396), "4,396")
@@ -507,14 +515,23 @@ final class TodoistCompletedTests: XCTestCase {
         XCTAssertEqual(TodoistCompleted.number(1_234_567), "1,234,567")
     }
 
+    /// API review 3: "connecting again later brings the rest" only where it would (a stop, a wait, a failure for a while),
+    /// never after a refusal or a ceiling, which a later read meets again.
     func testRule16_EachWayAReadStopsIsSaid() {
         var listing = TodoistCompletedListing()
-        for (stop, why) in [(TodoistCompletedListing.Stop.cancelled, "you stopped it"), (.ceiling, "HITList reads at most 50,000 at a time"),
-                            (.failed("HITList could not reach Todoist"), "HITList could not reach Todoist")] {
+        let later = "what was read can be imported now, and connecting again later brings the rest."
+        let now = "what was read can be imported now."
+        let cases: [(TodoistCompletedListing.Stop, String, String)] = [
+            (.cancelled, "you stopped it", later), (.toldToWait, "Todoist asked HITList to wait", later),
+            (.failed("HITList could not reach Todoist"), "HITList could not reach Todoist", later),
+            (.refused("Todoist refused the request"), "Todoist refused the request", now),
+            (.ceiling, "HITList reads at most 50,000 at a time", now),
+            (.requestCeiling, "Todoist’s listing did not come to an end", now),
+        ]
+        for (stop, why, tail) in cases {
             listing.stop = stop
             let p = TodoistAccountMapping.plan(account(), existing: TodoistExisting(), now: Fixed.now, calendar: Fixed.calendar, completed: listing)
-            XCTAssertEqual(p.completedNotes.first,
-                           "The read stopped after 0 completed tasks (\(why)): what was read can be imported now, and connecting again later brings the rest.")
+            XCTAssertEqual(p.completedNotes.first, "The read stopped after 0 completed tasks (\(why)): " + tail)
         }
     }
 
@@ -523,5 +540,107 @@ final class TodoistCompletedTests: XCTestCase {
         XCTAssertTrue(p.tasks.isEmpty)
         XCTAssertTrue(p.hasWork)
         XCTAssertFalse(p.isEmpty)
+    }
+
+    // MARK: The API review (round 39)
+
+    /// Finding 1, as the supervisor ruled: someone else's completion is not his record. It stays in Todoist, counted.
+    func testAPIReview1_SomeoneElsesCompletionStaysInTodoist() {
+        var mine = done(item("m", "Mine"), at: "2026-10-01T10:00:00Z")
+        mine.completedByUID = "me"
+        var theirs = done(item("t", "Theirs"), at: "2026-10-01T11:00:00Z")
+        theirs.completedByUID = "someone"
+        let unsaid = done(item("u", "Not said"), at: "2026-10-01T12:00:00Z")
+        let p = plan(account(), [mine, theirs, unsaid])
+        XCTAssertEqual(p.completed.map(\.title), ["Mine", "Not said"])
+        XCTAssertEqual(p.completedReport?.byOthers, 1)
+        XCTAssertTrue(p.completedNotes.contains("1 task completed by someone else in Todoist stays there: HITList keeps your own record."))
+        XCTAssertTrue(p.leftBehindText.contains("Completed by someone else, left in Todoist: 1"))
+    }
+
+    /// Finding 2, the reviewer's own case: an open repeating task and two of its completions listed with `due: null`.
+    /// They are completions of a repeat; the preview's sentences do not contradict each other.
+    func testAPIReview2_ARepeatsCompletionsListedWithNoDueAreStillCompletionsOfARepeat() throws {
+        let r1 = item("r1", "Stretch", due: .init(date: "2026-10-22", string: "every day", lang: "en", isRecurring: true))
+        let p = plan(account([r1]), [done(item("r1", "Stretch"), at: "2026-10-20T07:00:00Z"),
+                                     done(item("r1", "Stretch"), at: "2026-10-19T07:00:00Z")])
+        XCTAssertEqual(p.completed.count, 2)
+        XCTAssertTrue(p.completed.allSatisfy { $0.isRepeatCompletion && $0.due == nil && $0.recurrence == nil })
+        XCTAssertEqual(p.completed.first?.notes, "Repeated in Todoist: every day", "the open task's words")
+        XCTAssertEqual(p.completedReport?.stillOpen, 0)
+        XCTAssertEqual(p.completedReport?.completedAgain, 0)
+        let notes = p.completedNotes
+        XCTAssertTrue(notes.contains("2 of them are completions of a task that repeats: each comes on its own, with no date and no repeat."))
+        XCTAssertFalse(notes.contains { $0.hasPrefix("Todoist listed no past completions") }, "\(notes)")
+        XCTAssertFalse(notes.contains { $0.contains("reopened") }, "\(notes)")
+        XCTAssertFalse(notes.contains { $0.contains("more than once") }, "\(notes)")
+    }
+
+    /// Finding 2: `completed_count` is the one documented signal of how many completions a repeat had.
+    func testAPIReview2_TodoistsCountOfARepeatsCompletionsIsSaidBesideWhatWasListed() {
+        var r1 = item("r1", "Stretch", due: .init(date: "2026-10-22", string: "every day", lang: "en", isRecurring: true))
+        r1.completedCount = 40
+        let listed = plan(account([r1]), [done(r1, at: "2026-10-20T07:00:00Z"), done(r1, at: "2026-10-19T07:00:00Z")])
+        XCTAssertTrue(listed.completedNotes.contains("Todoist counts 40 completions of your repeating tasks and listed 2: the others stay in Todoist."))
+        let none = plan(account([r1]), [done(item("x", "Once"), at: "2026-10-01T10:00:00Z")])
+        XCTAssertTrue(none.completedNotes.contains("Todoist counts 40 completions of your repeating tasks and listed 0: the others stay in Todoist."))
+        XCTAssertFalse(none.completedNotes.contains { $0.hasPrefix("Todoist listed no past completions") }, "one line, never two")
+        XCTAssertTrue(none.leftBehindText.contains("Completions of repeating tasks: Todoist counts 40, listed 0"))
+    }
+
+    /// Findings 10 and the documentation's own example, verbatim (tasks.md, `ItemSyncView`'s example): `checked: false` on a
+    /// completed task, and a `parent_id` that is its own `id`.
+    func testAPIReview10_TheDocumentationsOwnExampleObject() throws {
+        let example = #"{"added_at": "2025-01-15T10:30:00Z", "added_by_uid": "1234567", "assigned_by_uid": "1234567", "checked": false, "child_order": 1, "completed_at": "2025-01-16T10:30:00Z", "completed_by_uid": "1234567", "completed_count": 3, "content": "Buy milk", "day_order": 1, "deadline": {"date": "2025-02-12", "lang": "en"}, "description": "Pick up organic milk", "due": {"date": "2025-02-12", "is_recurring": false, "lang": "en", "string": "tomorrow"}, "duration": {"amount": 30, "unit": "minute"}, "id": "6XGgmFVcrG5RRjVr", "is_collapsed": false, "is_deleted": false, "labels": ["priority"], "note_count": 0, "order_key": "a1V", "parent_id": "6XGgmFVcrG5RRjVr", "postponed_count": 1, "priority": 1, "project_id": "6XGgm6PHrGgMpCFX", "responsible_uid": "1234567", "section_id": "6fFPHV272WWh3gpW", "updated_at": "2025-01-17T10:30:00Z", "user_id": "1234567"}"#
+        var listing = TodoistCompletedListing()
+        _ = try listing.add(page: Data(("{\"items\":[" + example + "]}").utf8))
+        XCTAssertEqual(listing.count, 1, "read, though its checked says false")
+        let entry = listing.entries[0]
+        XCTAssertEqual(entry.completedByUID, "1234567")
+        XCTAssertEqual(entry.completedCount, 3)
+        var a = account()
+        a.user = A.User(id: "1234567", inboxProjectID: "inbox")
+        let p = TodoistAccountMapping.plan(a, existing: TodoistExisting(), now: Fixed.now, calendar: Fixed.calendar, completed: listing)
+        let task = try completed(p, "Buy milk")
+        XCTAssertEqual(task.notes, "Pick up organic milk\nDuration in Todoist: 30 minutes\nLabels in Todoist: priority",
+                       "no \"Under: Buy milk\": a parent that is itself is no parent")
+        XCTAssertEqual(task.priority, .p4)
+        assertDate(task.due, 2025, 2, 12)
+        assertDate(task.deadline, 2025, 2, 12)
+        XCTAssertEqual(task.completedAt, Fixed.date(2025, 1, 16, 10, 30))
+        XCTAssertEqual(task.addedAt, Fixed.date(2025, 1, 15, 10, 30))
+        XCTAssertEqual(p.completedReport?.byOthers, 0, "completed by the account's own user")
+    }
+
+    /// Findings 5, 6 and 8: a span the listing cut short, a workspace Todoist refused and the plan's gate are each said.
+    func testAPIReview5To8_WhatLimitedTheReadIsSaid() throws {
+        var listing = TodoistCompletedListing()
+        listing.windowsCut = 1
+        listing.workspacesSkipped = 2
+        var a = account()
+        a.planListsCompleted = false
+        let p = TodoistAccountMapping.plan(a, existing: TodoistExisting(), now: Fixed.now, calendar: Fixed.calendar, completed: listing)
+        XCTAssertTrue(p.completedNotes.contains("Todoist’s listing repeated itself in one of the three-month spans read, so completed tasks there may be missing."))
+        XCTAssertTrue(p.completedNotes.contains("Todoist would not list the completed tasks of 2 team workspaces: theirs stay in Todoist."))
+        XCTAssertTrue(p.completedNotes.contains("Todoist says this account’s plan does not open its completed tasks archive, which may limit what it listed."))
+        // The account says which workspaces it is in and what its plan allows (sync/workspace.md, sync/user.md).
+        let read = try A.read(sync: Data(#"""
+        {"projects":[],"items":[],"workspaces":[{"id":"12","name":"Team","role":"MEMBER"},{"id":"13","name":"Gone","is_deleted":true},
+         {"id":"14","name":"Left","role":null}],"user_plan_limits":{"current":{"plan_name":"free","completed_tasks":false},"next":null}}
+        """#.utf8))
+        XCTAssertEqual(read.workspaceIDs, ["12"])
+        XCTAssertEqual(read.planListsCompleted, false)
+        let item = try A.read(sync: Data(#"{"projects":[],"items":[{"id":"i","content":"C","completed_count":7}]}"#.utf8)).items[0]
+        XCTAssertEqual(item.completedCount, 7)
+    }
+
+    /// The keys: a task that did not repeat is found by its id too, so it is one task however often it is listed; a
+    /// repeat's completion is found by its moment only.
+    func testRule12_ATaskThatDidNotRepeatIsOneTaskWhateverMomentItIsListedAt() {
+        let first = done(item("x", "Once"), at: "2026-10-01T10:00:00Z")
+        let later = done(item("x", "Once"), at: "2026-10-09T10:00:00Z")
+        let p = plan(account(), [later], existing: TodoistExisting(brought: .init(completionKeys: Set(first.keys(repeats: false)))))
+        XCTAssertTrue(p.completed.isEmpty)
+        XCTAssertEqual(p.completedReport?.alreadyBrought, 1)
     }
 }

@@ -129,9 +129,10 @@ public struct TodoistPlannedTask: Equatable, Sendable, Identifiable {
     public var completedAt: Date?
     /// When Todoist says it was added (`added_at`); nil when it did not say.
     public var addedAt: Date?
-    /// What the device's record remembers it by (`TodoistCompletedEntry.key`). Its `todoistID` is nil: the record of
-    /// open tasks is never written for a completion.
-    public var completionKey: String?
+    /// What the device's record remembers it by (`TodoistCompletedEntry.keys`: its task's id and moment, and for a task
+    /// that did not repeat its id too). Its `todoistID` is nil: the record of open tasks is never written for a
+    /// completion. Empty for an open task.
+    public var completionKeys: [String] = []
     /// One completion of a task that repeated: no date, no repeat.
     public var isRepeatCompletion = false
 }
@@ -323,6 +324,16 @@ public struct TodoistPlan: Equatable, Sendable {
         public var repeatsListed = 0
         /// Listed with `is_deleted`: deleted in Todoist, as the open import leaves its deleted tasks, left there.
         public var deletedInTodoist = 0
+        /// Completed by someone else (`completed_by_uid` not his): his record is his own, so they stay in Todoist
+        /// (API review 1, the supervisor's ruling).
+        public var byOthers = 0
+        /// Todoist's own count of his repeating tasks' completions (`completed_count`), when it gave one (API review 2).
+        public var todoistRepeatCount: Int?
+        /// The account's plan says it cannot open the completed tasks archive (`user_plan_limits`, API review 8).
+        public var planLimitsCompleted = false
+        /// Windows the listing did not finish, and team workspaces it refused (API review 5, 6).
+        public var windowsCut = 0
+        public var workspacesSkipped = 0
         /// Why the read stopped before the account's first day; nil when it did not.
         public var stop: TodoistCompletedListing.Stop?
         public init() {}
