@@ -399,12 +399,20 @@ final class RowSwipeUITests: XCTestCase {
     }
 
     /// Closes any swipe left open: a tap on the screen's title.
+    /// Closes a swipe left open: a tap on the list (the system takes it to close the swipe, and opens nothing), at the
+    /// row's height a third of the way in. A row left open would take the next drag to close itself.
     private func putAway() {
-        if swipeButton("Tomorrow").isHittable || swipeButton("Delete").isHittable || swipeButton("Pick Date").isHittable {
-            let bar = app.navigationBars.firstMatch
-            if bar.exists { bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap() }
-            pause(0.6)
+        for _ in 0..<3 where swipeShowing {
+            let open = ["Tomorrow", "Delete", "Pick Date"].map(swipeButton).first { $0.isHittable }
+            let y = open?.frame.midY ?? app.frame.midY
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.33, dy: y)).tap()
+            pause(0.8)
         }
+        XCTAssertFalse(swipeShowing, "the swipe is put away")
+    }
+
+    private var swipeShowing: Bool {
+        swipeButton("Tomorrow").isHittable || swipeButton("Delete").isHittable || swipeButton("Pick Date").isHittable
     }
 
     /// A menu's item by its words (not the tab of the same name).
