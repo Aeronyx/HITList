@@ -1,0 +1,374 @@
+import XCTest
+import CloudKit
+import HITListCore
+@testable import HITList
+
+/// Brief 199: Shared Tasks before two strangers use it. What a person is never told, mended and proved with the store's
+/// own in-memory values and the sync layer's rules: a refused save is kept and shown until a later save of it succeeds;
+/// a new shared task goes where the other person sees it; an invitation is for the people named; leaving takes your
+/// name with you; signed out says "sign in"; a deleted list doesn't come back; an account change keeps what was never
+/// sent. Nothing here touches CloudKit, the app group's defaults or the task store.
+@MainActor
+final class SharedStrangersTests: XCTestCase {
+    private var now = Date(timeIntervalSince1970: 1_793_000_000)
+    private var changes: [SharedTasksStore.Change] = []
+    private let me = "_me000000000000000000000000000000"
+    private let sam = "_sam00000000000000000000000000000"
+    private let kim = "_kim00000000000000000000000000000"
+
+    private func makeStore(me: String? = nil) -> SharedTasksStore {
+        let store = SharedTasksStore(persistence: .memory, clock: { [unowned self] in now })
+        store.onChanges = { [unowned self] in changes += $0 }
+        if let me { store.setMe(me) }
+        changes = []
+        return store
+    }
+
+    private func at(_ seconds: TimeInterval) -> Date { SharedClock.stamp(now.addingTimeInterval(seconds)) }
+
+    /// Sam's list, joined by me, as fetched: Sam, me, and (by default) nobody else.
+    private func joinedList(in store: SharedTasksStore, owner: String? = nil) -> UUID {
+        let owner = owner ?? sam
+        let id = UUID()
+        store.applyServerList(SharedListFields(title: Stamped("Shared Tasks", at: at(0)), colorHex: Stamped("#5E81F4", at: at(0)), createdAt: at(0)),
+                              systemFields: Data([1]), listID: id, scope: .joined, ownerName: owner)
+        store.applyShare(SharedShareInfo(participants: [
+            SharedParticipant(userID: owner, name: "Sam Jones", contact: nil, role: .owner, status: .accepted, canWrite: true, isCurrentUser: false),
+            SharedParticipant(userID: me, name: "George T", contact: nil, role: .participant, status: .accepted, canWrite: true, isCurrentUser: true),
+        ], url: nil, archive: nil), listID: id, scope: .joined, ownerName: owner)
+        changes = []
+        return id
+    }
+
+    private func parse(_ text: String) -> QuickAddResult {
+        QuickAddParser(now: now, knownProjects: [SharedTasksGroup.name]).parse(text)
+    }
+
+    // MARK: - 2. A new shared task goes where the other person will see it
+
+    func testAListWithOtherPeopleIsPreferredOverOnlyYou() throws {
+        let store = makeStore(me: me)
+        let mine = try store.createList(title: "Shared Tasks")
+        try store.addTask(to: mine.id, title: "Before I was invited")
+        XCTAssertEqual(store.lastUsedListID, mine.id, "my own set was the last one used")
+        let sams = joinedList(in: store)
+        let rows = SharedRows(store: { store })
+        XCTAssertEqual(try rows.listForNewTask().id, sams, "a set with other people wins over one only I see")
+        XCTAssertEqual(try TaskActions.createShared(from: parse("Milk #Shared"), notes: "", subtasks: [], in: rows).listID, sams)
+    }
+
+    func testNoListIsMadeForANewTaskBeforeTheFirstFetch() {
+        let store = makeStore(me: me)
+        let rows = SharedRows(store: { store })
+        XCTAssertThrowsError(try TaskActions.createShared(from: parse("Milk #Shared"), notes: "", subtasks: [], in: rows)) { error in
+            XCTAssertEqual(error.localizedDescription, "Shared Tasks is still looking for your shared tasks in iCloud. Try again in a moment.")
+        }
+        XCTAssertTrue(store.lists.isEmpty, "a second device makes no list of its own before it knows which exist")
+    }
+
+    // MARK: - 6. Signed out says "sign in"
+
+    func testSignedOutQuickAddSaysSignIn() {
+        let store = makeStore()
+        store.accountMissing = true
+        let rows = SharedRows(store: { store })
+        XCTAssertThrowsError(try TaskActions.createShared(from: parse("Milk #Shared"), notes: "", subtasks: [], in: rows)) { error in
+            XCTAssertEqual(error.localizedDescription, "Sign in to iCloud to use Shared Tasks.")
+        }
+        XCTAssertThrowsError(try store.createList(title: "Shared Tasks")) { error in
+            XCTAssertEqual(error as? SharedTasksStore.StoreError, .noAccount)
+        }
+    }
+
+    // MARK: - 4. An invitation is for the people named
+
+    func testAnInvitationIsForThePeopleNamedOnly() {
+        XCTAssertEqual(SharedListInvite.options.allowedParticipantAccessOptions, .specifiedRecipientsOnly,
+                       "a forwarded link lets nobody else in")
+        XCTAssertEqual(SharedListInvite.options.allowedParticipantPermissionOptions, .readWrite)
+    }
+
+    // MARK: - 8. An account change doesn't wipe a change that was never sent
+
+    func testAnotherAccountDoesNotSeeMyUnsentChangesAndTheyComeBackWithMe() throws {
+        let store = makeStore(me: me)
+        let list = try store.createList(title: "Shared Tasks")
+        let task = try store.addTask(to: list.id, title: "Moved from my own list")
+        store.setMe(kim)
+        XCTAssertTrue(store.lists.isEmpty, "the next account sees none of mine")
+        store.setMe(me)
+        XCTAssertEqual(store.list(list.id)?.task(task.id)?.title.value, "Moved from my own list", "back, with the change never sent")
+    }
+
+    func testSigningOutKeepsUnsentChangesAside() throws {
+        let store = makeStore(me: me)
+        let sams = joinedList(in: store)
+        let task = try store.addTask(to: sams, title: "Bread")
+        store.forgetAll()
+        XCTAssertTrue(store.lists.isEmpty, "signed out: nothing shows")
+        XCTAssertNil(store.me)
+        store.setMe(me)
+        XCTAssertNotNil(store.list(sams)?.task(task.id), "signed in again: the task that never reached iCloud is back")
+    }
+
+    func testWhatComesBackIsSentAgainAndWhatWasSentIsNotKept() throws {
+        let store = makeStore(me: me)
+        let sams = joinedList(in: store)
+        let synced = joinedList(in: store, owner: kim)
+        let task = try store.addTask(to: sams, title: "Bread")
+        store.accountChanged(to: kim)
+        XCTAssertEqual(store.state.aside?.map(\.me), [me])
+        XCTAssertEqual(store.state.aside?.first?.lists.map(\.id), [sams], "a list with nothing unsent isn't kept: iCloud has it")
+        XCTAssertTrue(store.unsent.isEmpty, "the other account has nothing of mine to send")
+        changes = []
+        store.resendUnsent()
+        XCTAssertTrue(changes.isEmpty, "nothing of mine is sent as Kim")
+
+        store.accountChanged(to: me)
+        XCTAssertNil(store.list(synced), "Kim's list came from iCloud and comes back from it")
+        XCTAssertNil(store.state.aside)
+        changes = []
+        store.resendUnsent()
+        let ref = store.ref(try XCTUnwrap(store.list(sams)), SharedTasksSchema.taskRecordName(for: task.id))
+        XCTAssertEqual(changes, [.saveRecord(ref)], "the change that never reached iCloud goes again")
+    }
+
+    func testAnAccountWithNothingUnsentKeepsNothingAside() throws {
+        let store = makeStore(me: me)
+        let list = try store.createList(title: "Shared Tasks")
+        for name in [SharedTasksSchema.listRecordName, SharedTasksSchema.memberRecordName(for: me)] {
+            let ref = store.ref(list, name)
+            _ = store.valueToSend(for: ref)
+            store.applySaved(recordName: name, listID: list.id, systemFields: Data([1]))
+        }
+        XCTAssertTrue(store.unsent.isEmpty)
+        store.accountChanged(to: nil)
+        XCTAssertNil(store.state.aside)
+    }
+
+    // MARK: - 1. A save that fails is neither lost nor hidden
+
+    func testEveryLocalChangeIsUnsentUntilICloudConfirmsIt() throws {
+        let store = makeStore(me: me)
+        let sams = joinedList(in: store)
+        let task = try store.addTask(to: sams, title: "Bread")
+        let ref = store.ref(try XCTUnwrap(store.list(sams)), SharedTasksSchema.taskRecordName(for: task.id))
+        XCTAssertEqual(store.unsent.map(\.recordName), [ref.recordName])
+        _ = store.valueToSend(for: ref)
+        store.applySaved(recordName: ref.recordName, listID: sams, systemFields: Data([2]))
+        XCTAssertTrue(store.unsent.isEmpty)
+    }
+
+    func testARefusedSaveIsKeptSaysWhyAndGoesAgainUntilALaterSaveSucceeds() throws {
+        let store = makeStore(me: me)
+        let list = try store.createList(title: "Shared Tasks")
+        let task = try store.addTask(to: list.id, title: "Book the cabin")
+        let ref = store.ref(list, SharedTasksSchema.taskRecordName(for: task.id))
+        _ = store.valueToSend(for: ref)
+        XCTAssertEqual(SharedTasksSync.step(for: .quotaExceeded, scope: .owned, listNeverSaved: true), .park(.storageFull))
+        store.noteSendFailed(listID: list.id, recordName: ref.recordName, kind: .save, problem: .storageFull)
+
+        let rows = SharedRows(store: { store })
+        XCTAssertEqual(rows.row(task.id)?.sendProblem, .storageFull, "its row says so")
+        XCTAssertEqual(store.refusedChanges(in: list.id).count, 1)
+        XCTAssertEqual(SharedSendProblem.setLine(store.refusedChanges(in: list.id), isOwner: true, ownerName: "George"),
+                       "Your iCloud storage is full, so 1 change here isn't in iCloud and the others don't see it. Make room in Settings, then try again.")
+
+        changes = []
+        store.resendUnsent()
+        XCTAssertEqual(changes.first, .saveZone(list.id), "a list that never reached iCloud gets its zone first")
+        XCTAssertTrue(changes.contains(.saveRecord(ref)), "the refused save goes again")
+
+        // An edit while it waits keeps the line: it goes when the save succeeds, not before.
+        try store.setTitle("Book the lake cabin", task: task.id, in: list.id)
+        XCTAssertEqual(rows.row(task.id)?.sendProblem, .storageFull)
+        _ = store.valueToSend(for: ref)
+        store.applySaved(recordName: ref.recordName, listID: list.id, systemFields: Data([3]))
+        XCTAssertNil(rows.row(task.id)?.sendProblem, "a later save of it succeeded")
+        XCTAssertTrue(store.refusedChanges(in: list.id).isEmpty)
+    }
+
+    func testASaveConfirmedForAnOlderVersionKeepsTheNewerOneUnsent() throws {
+        let store = makeStore(me: me)
+        let sams = joinedList(in: store)
+        let task = try store.addTask(to: sams, title: "Bread")
+        let ref = store.ref(try XCTUnwrap(store.list(sams)), SharedTasksSchema.taskRecordName(for: task.id))
+        _ = store.valueToSend(for: ref) // the first version leaves
+        try store.setTitle("Rye bread", task: task.id, in: sams) // a newer one is made while it is on its way
+        changes = []
+        store.applySaved(recordName: ref.recordName, listID: sams, systemFields: Data([2]))
+        XCTAssertEqual(store.unsent.map(\.recordName), [ref.recordName], "the newer version isn't in iCloud yet")
+        XCTAssertEqual(changes, [.saveRecord(ref)], "and it is sent")
+        _ = store.valueToSend(for: ref)
+        store.applySaved(recordName: ref.recordName, listID: sams, systemFields: Data([3]))
+        XCTAssertTrue(store.unsent.isEmpty)
+    }
+
+    func testAFetchedCopyHoldingEverythingSettlesTheChange() throws {
+        let store = makeStore(me: me)
+        let sams = joinedList(in: store)
+        let task = try store.addTask(to: sams, title: "Bread")
+        var server = try XCTUnwrap(store.list(sams)?.task(task.id))
+        server.systemFields = Data([4])
+        XCTAssertFalse(store.applyServerTask(server, listID: sams, scope: .joined, ownerName: sam))
+        XCTAssertTrue(store.unsent.isEmpty, "iCloud's copy has all of it")
+    }
+
+    func testARefusedDeleteIsKeptAndSentAgain() throws {
+        let store = makeStore(me: me)
+        let sams = joinedList(in: store)
+        let task = try store.addTask(to: sams, title: "Bread")
+        try store.deleteTask(task.id, in: sams)
+        let ref = store.ref(try XCTUnwrap(store.list(sams)), SharedTasksSchema.taskRecordName(for: task.id))
+        store.noteSendFailed(listID: sams, recordName: ref.recordName, kind: .delete, problem: .notAllowed)
+        XCTAssertEqual(SharedSendProblem.setLine(store.refusedChanges(in: sams), isOwner: false, ownerName: "Sam"),
+                       "You can't change these tasks any more, so 1 change here isn't in iCloud.")
+        changes = []
+        store.resendUnsent()
+        XCTAssertEqual(changes, [.deleteRecord(ref)])
+        store.applyDeletionConfirmed(recordName: ref.recordName, listID: sams)
+        XCTAssertTrue(store.unsent.isEmpty)
+        XCTAssertTrue(store.list(sams)?.deletedTaskIDs.isEmpty == true)
+    }
+
+    func testTheStorageSentenceIsWordedForWhoeverReadsIt() {
+        let refused = [SharedUnsentChange(listID: UUID(), recordName: "task-x", kind: .save, problem: .storageFull),
+                       SharedUnsentChange(listID: UUID(), recordName: "task-y", kind: .save, problem: .refused(code: 15))]
+        XCTAssertEqual(SharedSendProblem.setLine(refused, isOwner: false, ownerName: "Sam"),
+                       "Sam's iCloud storage is full, so 2 changes here aren't in iCloud and the others don't see them. They'll go once Sam makes room.")
+        XCTAssertEqual(SharedSendProblem.storageFull.taskLine(isOwner: true, ownerName: "George"),
+                       "Your iCloud storage is full, so this change isn't in iCloud and the others don't see it.")
+        XCTAssertEqual(SharedSendProblem.storageFull.taskLine(isOwner: false, ownerName: "Sam"),
+                       "Sam's iCloud storage is full, so this change isn't in iCloud and the others don't see it.")
+        XCTAssertTrue(SharedTasksSync.describe(CKError(.quotaExceeded), scope: .owned).hasPrefix("Your iCloud storage is full"))
+        XCTAssertTrue(SharedTasksSync.describe(CKError(.quotaExceeded), scope: .joined).hasPrefix("The owner's iCloud storage is full"))
+    }
+
+    func testWhatTheEngineRetriesIsLeftToItAndTheRestIsOurs() {
+        for code in [CKError.Code.networkFailure, .networkUnavailable, .zoneBusy, .serviceUnavailable, .requestRateLimited,
+                     .notAuthenticated, .accountTemporarilyUnavailable, .operationCancelled] {
+            XCTAssertEqual(SharedTasksSync.step(for: code, scope: .joined, listNeverSaved: false), .leaveToEngine, "\(code)")
+        }
+        XCTAssertEqual(SharedTasksSync.step(for: .serverRecordChanged, scope: .owned, listNeverSaved: false), .merge)
+        XCTAssertEqual(SharedTasksSync.step(for: .unknownItem, scope: .owned, listNeverSaved: false), .missingOnServer)
+        XCTAssertEqual(SharedTasksSync.step(for: .batchRequestFailed, scope: .owned, listNeverSaved: false), .sendAgainNow)
+        XCTAssertEqual(SharedTasksSync.step(for: .quotaExceeded, scope: .joined, listNeverSaved: false), .park(.storageFull))
+        XCTAssertEqual(SharedTasksSync.step(for: .permissionFailure, scope: .joined, listNeverSaved: false), .park(.notAllowed))
+        XCTAssertEqual(SharedTasksSync.step(for: .serverRejectedRequest, scope: .owned, listNeverSaved: false),
+                       .park(.refused(code: CKError.Code.serverRejectedRequest.rawValue)), "a schema missing in Production")
+        XCTAssertEqual(SharedTasksSync.step(for: .invalidArguments, scope: .owned, listNeverSaved: false),
+                       .park(.refused(code: CKError.Code.invalidArguments.rawValue)))
+    }
+
+    // MARK: - 2 (continued)
+
+    func testJoiningMakesTheJoinedListWhereNewTasksGo() throws {
+        let store = makeStore(me: me)
+        let sams = joinedList(in: store)
+        let kims = joinedList(in: store, owner: kim)
+        let rows = SharedRows(store: { store })
+        store.useList(sams)
+        XCTAssertEqual(try rows.listForNewTask().id, sams)
+        store.useList(kims)
+        XCTAssertEqual(try rows.listForNewTask().id, kims, "the list joined last")
+    }
+
+    func testOnceFetchedTheFirstSharedTaskMakesItsList() throws {
+        let store = makeStore(me: me)
+        XCTAssertFalse(store.hasFetchedOnce)
+        store.markFetched(.owned)
+        XCTAssertFalse(store.hasFetchedOnce, "both databases")
+        store.markFetched(.joined)
+        XCTAssertTrue(store.hasFetchedOnce)
+        let rows = SharedRows(store: { store })
+        XCTAssertEqual(try TaskActions.createShared(from: parse("Milk #Shared"), notes: "", subtasks: [], in: rows).listTitle, "Shared Tasks")
+        store.accountChanged(to: kim)
+        XCTAssertFalse(store.hasFetchedOnce, "another account fetches its own first")
+    }
+
+    // MARK: - 3. The second device is told
+
+    func testTheOffScreenAndTheInvitationSayItIsSwitchedOnPerDevice() {
+        XCTAssertTrue(SharedTasksOff.perDevice.contains("device by device"))
+        XCTAssertTrue(SharedInvitationCard.perDeviceSentence(isOn: false).contains("On your other devices"))
+        XCTAssertTrue(SharedInvitationCard.perDeviceSentence(isOn: true).contains("on your other devices"))
+    }
+
+    // MARK: - 5. Leaving takes your name and picture with you
+
+    func testLeavingDeletesMyMemberRecordBeforeTheShare() async throws {
+        let store = makeStore(me: me)
+        let sams = try XCTUnwrap(store.list(joinedList(in: store)))
+        var deleted: [CKRecord.ID] = []
+        try await SharedTasksCenter.leave(sams, me: me, delete: { deleted.append($0) }, deleteZone: { _ in XCTFail("the share went") })
+        let zone = SharedTasksRecords.zoneID(of: sams)
+        XCTAssertEqual(deleted, [CKRecord.ID(recordName: "member-\(me)", zoneID: zone),
+                                 SharedTasksRecords.shareRecordID(listID: sams.id, ownerName: sam)])
+    }
+
+    func testIfMyNameCantBeTakenOffNothingIsLeft() async throws {
+        let store = makeStore(me: me)
+        let sams = try XCTUnwrap(store.list(joinedList(in: store)))
+        var deleted: [CKRecord.ID] = []
+        do {
+            try await SharedTasksCenter.leave(sams, me: me, delete: { id in
+                if id.recordName.hasPrefix("member-") { throw CKError(.networkUnavailable) }
+                deleted.append(id)
+            }, deleteZone: { _ in })
+            XCTFail("offline, leaving stops")
+        } catch {
+            XCTAssertEqual((error as? CKError)?.code, .networkUnavailable)
+        }
+        XCTAssertTrue(deleted.isEmpty, "the share stays until my name has gone")
+    }
+
+    func testAShareIMayNotDeleteIsLeftByItsZone() async throws {
+        let store = makeStore(me: me)
+        let sams = try XCTUnwrap(store.list(joinedList(in: store)))
+        var zones: [CKRecordZone.ID] = []
+        try await SharedTasksCenter.leave(sams, me: me, delete: { id in
+            if id.recordName == SharedTasksSchema.zoneWideShareRecordName { throw CKError(.permissionFailure) }
+        }, deleteZone: { zones.append($0) })
+        XCTAssertEqual(zones, [SharedTasksRecords.zoneID(of: sams)])
+    }
+
+    // MARK: - 6 (continued)
+
+    func testTheAccountStatusSaysWhatToDo() {
+        XCTAssertTrue(SharedTasksAccount(.noAccount).isMissing)
+        XCTAssertEqual(SharedTasksAccount(.noAccount).sentence, "Sign in to iCloud to use Shared Tasks.")
+        XCTAssertTrue(SharedTasksAccount(.restricted).isMissing)
+        XCTAssertFalse(SharedTasksAccount(.temporarilyUnavailable).isMissing, "signed in, not ready: keep everything and wait")
+        XCTAssertFalse(SharedTasksAccount(.couldNotDetermine).isMissing)
+        XCTAssertNil(SharedTasksAccount(.available).sentence)
+    }
+
+    // MARK: - 7. A list deleted on one device doesn't come back from another
+
+    func testAZoneGoneMakesItAgainOnlyForAListThatNeverReachedICloud() {
+        XCTAssertEqual(SharedTasksSync.step(for: .zoneNotFound, scope: .owned, listNeverSaved: true), .recreateZone,
+                       "a new list whose zone isn't made yet")
+        XCTAssertEqual(SharedTasksSync.step(for: .zoneNotFound, scope: .owned, listNeverSaved: false), .applyZoneDeletion,
+                       "deleted on another device")
+        XCTAssertEqual(SharedTasksSync.step(for: .zoneNotFound, scope: .owned, listNeverSaved: nil), .applyZoneDeletion,
+                       "already gone here")
+        XCTAssertEqual(SharedTasksSync.step(for: .zoneNotFound, scope: .joined, listNeverSaved: true), .applyZoneDeletion)
+    }
+
+    func testTheDeletionIsAppliedWithTheEditThatWasOnItsWay() throws {
+        // The Mac edits a list the iPhone deleted while the Mac was offline: the deletion wins.
+        let store = makeStore(me: me)
+        let list = try store.createList(title: "Shared Tasks")
+        let task = try store.addTask(to: list.id, title: "Edited on the Mac")
+        store.applySaved(recordName: SharedTasksSchema.listRecordName, listID: list.id, systemFields: Data([1]))
+        XCTAssertEqual(SharedTasksSync.step(for: .zoneNotFound, scope: .owned,
+                                            listNeverSaved: store.list(list.id).map { $0.systemFields == nil }), .applyZoneDeletion)
+        store.applyDeletedZone(list.id)
+        XCTAssertNil(store.list(list.id))
+        XCTAssertFalse(store.unsent.contains { $0.listID == list.id }, "nothing of it is sent again")
+        changes = []
+        store.resendUnsent()
+        XCTAssertTrue(changes.isEmpty)
+        XCTAssertNil(SharedRows(store: { store }).row(task.id))
+    }
+}

@@ -72,6 +72,9 @@ final class SharedAddingTests: XCTestCase {
 
     func testTheFirstSharedTaskMakesTheSetItGoesIn() throws {
         let store = makeStore()
+        // Once this device has fetched its lists and found none (brief 199).
+        store.markFetched(.owned)
+        store.markFetched(.joined)
         let rows = SharedRows(store: { store })
         let row = try TaskActions.createShared(from: parse("Milk #Shared"), notes: "", subtasks: ["Oat", "Soy"], in: rows)
         XCTAssertEqual(store.lists.count, 1)
@@ -89,6 +92,8 @@ final class SharedAddingTests: XCTestCase {
             SharedParticipant(userID: sam, name: "Sam", contact: nil, role: .owner, status: .accepted, canWrite: true, isCurrentUser: false),
             SharedParticipant(userID: me, name: "George", contact: nil, role: .participant, status: .accepted, canWrite: false, isCurrentUser: true),
         ], url: nil, archive: nil), listID: id, scope: .joined, ownerName: sam)
+        store.markFetched(.owned)
+        store.markFetched(.joined)
         let rows = SharedRows(store: { store })
         let list = try rows.listForNewTask()
         XCTAssertNotEqual(list.id, id)
@@ -117,6 +122,8 @@ final class SharedAddingTests: XCTestCase {
         try TaskActions.addSubtasks(["Call them"], to: task, in: context)
         try context.save()
         let store = makeStore()
+        store.markFetched(.owned)
+        store.markFetched(.joined)
         let rows = SharedRows(store: { store })
 
         let row = try TaskActions.moveToSharedTasks(task, in: context, rows: rows)

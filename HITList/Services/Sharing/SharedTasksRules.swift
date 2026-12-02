@@ -134,6 +134,64 @@ enum SharedPeople {
     }
 }
 
+/// What a person reads about changes iCloud refused (brief 199), worded for the reader: the owner of a list reads about
+/// their own iCloud storage, someone who joined it about the owner's (participants' changes count against the owner's
+/// storage; Apple: "In the shared database: The owner of the shared record zone doesn't have enough iCloud storage").
+extension SharedSendProblem {
+    /// The most telling of several problems: storage first (nothing goes until there is room), then permission.
+    static func worst(_ problems: [SharedSendProblem]) -> SharedSendProblem? {
+        problems.min { rank($0) < rank($1) }
+    }
+
+    private static func rank(_ problem: SharedSendProblem) -> Int {
+        switch problem {
+        case .storageFull: 0
+        case .notAllowed: 1
+        case .refused: 2
+        }
+    }
+
+    /// Whose storage, as the start of a sentence: "Your" for the owner, "Sam's" for the others.
+    private static func whose(isOwner: Bool, ownerName: String) -> String {
+        isOwner ? "Your" : "\(ownerName)'s"
+    }
+
+    /// Sharing…'s line on a set of people: "Your iCloud storage is full, so 2 changes here aren't in iCloud and the
+    /// others don't see them. …"; nil when iCloud refused nothing there.
+    static func setLine(_ changes: [SharedUnsentChange], isOwner: Bool, ownerName: String) -> String? {
+        guard let problem = worst(changes.compactMap(\.problem)) else { return nil }
+        let n = changes.filter { $0.problem != nil }.count
+        let what = n == 1 ? "1 change here isn't in iCloud" : "\(n) changes here aren't in iCloud"
+        let them = n == 1 ? "it" : "them"
+        switch problem {
+        case .storageFull:
+            return isOwner
+                ? "Your iCloud storage is full, so \(what) and the others don't see \(them). Make room in Settings, then try again."
+                : "\(whose(isOwner: false, ownerName: ownerName)) iCloud storage is full, so \(what) and the others don't see \(them). They'll go once \(ownerName) makes room."
+        case .notAllowed:
+            return "You can't change these tasks any more, so \(what)."
+        case .refused:
+            return "iCloud didn't take \(n == 1 ? "1 change" : "\(n) changes") here, so the others don't see \(them) yet. HITList tries again each time you open it."
+        }
+    }
+
+    /// The editor's line on one task: "Your iCloud storage is full, so this change isn't in iCloud and the others don't
+    /// see it."
+    func taskLine(isOwner: Bool, ownerName: String) -> String {
+        switch self {
+        case .storageFull:
+            "\(Self.whose(isOwner: isOwner, ownerName: ownerName)) iCloud storage is full, so this change isn't in iCloud and the others don't see it."
+        case .notAllowed:
+            "You can't change these tasks any more, so this change isn't in iCloud."
+        case .refused:
+            "iCloud didn't take this change, so the others don't see it yet."
+        }
+    }
+
+    /// What a row of your lists says where its date and people are.
+    static let rowWords = "Not in iCloud"
+}
+
 /// The order of a shared list's tasks: open ones by priority, then due (undated last), then when they were added;
 /// completed ones after them, most recently completed first.
 enum SharedTaskOrdering {

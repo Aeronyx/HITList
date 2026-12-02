@@ -25,6 +25,11 @@ final class SharedTasksStore {
         case emptyTitle
         /// This account's identity in the shared container isn't known yet (never fetched; offline at first use).
         case notReady
+        /// No iCloud account on this device (brief 199): nothing can be added until someone signs in.
+        case noAccount
+        /// This device hasn't fetched its shared lists once yet (brief 199), so it can't know whether one exists: a new
+        /// one isn't made, or a second device would make a list nobody else sees.
+        case notFetched
 
         var errorDescription: String? {
             switch self {
@@ -33,6 +38,8 @@ final class SharedTasksStore {
             case .noSuchTask: "That task isn't here any more."
             case .emptyTitle: "Give it a name first."
             case .notReady: "Shared Tasks is still connecting to iCloud. Try again in a moment."
+            case .noAccount: "Sign in to iCloud to use Shared Tasks."
+            case .notFetched: "Shared Tasks is still looking for your shared tasks in iCloud. Try again in a moment."
             }
         }
     }
@@ -67,6 +74,12 @@ final class SharedTasksStore {
     private(set) var state: SharedTasksState
     /// Why the file couldn't be read at launch (it was moved aside and the lists come back from iCloud).
     private(set) var loadProblem: String?
+    /// No iCloud account on this device, as `SharedTasksCenter` last learnt it (brief 199): adding says "sign in", not
+    /// "still connecting". Not kept on disk: every launch asks again.
+    var accountMissing = false
+    /// The version of each unsent change last handed to the engine (`valueToSend`), so a save confirmed for an older
+    /// version doesn't clear a newer one.
+    @ObservationIgnored private var sentVersions: [String: Int] = [:]
     @ObservationIgnored let persistence: Persistence
     @ObservationIgnored var clock: () -> Date
     /// Told about every local change, in order; the sync layer queues them for CloudKit.
@@ -111,6 +124,7 @@ final class SharedTasksStore {
 
     @discardableResult
     func createList(title: String, colorHex: String = SharedTasksStore.defaultColor) throws -> SharedList {
+        guard !accountMissing else { throw StoreError.noAccount }
         guard let me = state.me else { throw StoreError.notReady }
         let title = Self.clean(title)
         guard !title.isEmpty else { throw StoreError.emptyTitle }
@@ -182,6 +196,7 @@ final class SharedTasksStore {
 
     @discardableResult
     func addTask(to listID: UUID, title: String, notes: String = "", priority: Int = 4, due: SharedDue? = nil) throws -> SharedTask {
+        guard !accountMissing else { throw StoreError.noAccount }
         let i = try index(of: listID)
         try require(.addTask, state.lists[i])
         guard let me = state.me else { throw StoreError.notReady }
@@ -235,7 +250,7 @@ final class SharedTasksStore {
 
     /// Completes (who: me, when: now) or reopens a task. Who and when move with the state, never apart.
     func setCompleted(_ completed: Bool, task taskID: UUID, in listID: UUID) throws {
-        guard let me = state.me else { throw StoreError.notReady }
+        guard let me = state.me else { throw accountMissing ? StoreError.noAccount : StoreError.notReady }
         let name = myName
         try editTask(taskID, in: listID, action: .completeTask) { task, t in
             guard task.isCompleted != completed else { return false }
@@ -255,16 +270,53 @@ final class SharedTasksStore {
 
     // MARK: - Me
 
-    /// This account's user record name in the shared container. A different one than before means another Apple
-    /// account: everything kept here belonged to the previous one and goes.
-    func setMe(_ id: SharedMemberID) {
+    /// This account's user record name in the shared container (`accountChanged`).
+    func setMe(_ id: SharedMemberID) { accountChanged(to: id) }
+
+    /// The account in the shared container is now `id`; nil when it signed out. Another account than before: what this
+    /// device kept belonged to the previous one and goes from view. Brief 199: the previous account's lists that hold
+    /// changes iCloud never confirmed (a task just moved from your own list, whose original is gone) are kept aside,
+    /// never shown to anyone else, and come back with those changes if that account signs in here again
+    /// (`resendUnsent` then sends them). Lists with nothing unsent go: iCloud has all of them.
+    func accountChanged(to id: SharedMemberID?) {
         guard state.me != id else { return }
-        if state.me != nil {
-            Self.log.notice("Shared Tasks: another iCloud account; the previous account's shared lists are cleared from this device")
+        if let previous = state.me {
+            Self.log.notice("Shared Tasks: the iCloud account changed or signed out; the previous account's shared lists leave this device's view")
+            var aside = (state.aside ?? []).filter { $0.me != previous }
+            if let kept = keptAside(for: previous) {
+                Self.log.notice("Shared Tasks: \(kept.unsent.count, privacy: .public) unsent changes kept aside for that account")
+                aside.append(kept)
+            }
             state = SharedTasksState()
+            state.aside = aside.isEmpty ? nil : aside
+            sentVersions = [:]
         }
         state.me = id
+        if let id { restoreAside(for: id) }
         save()
+    }
+
+    /// The lists of this state that hold unsent changes, with those changes, for `previous`; nil when nothing is unsent.
+    private func keptAside(for previous: SharedMemberID) -> SharedAside? {
+        let tombstoned = Set(state.lists.filter { !$0.deletedTaskIDs.isEmpty }.map(\.id))
+        let pending = unsent.filter { list($0.listID) != nil }
+        let ids = Set(pending.map(\.listID)).union(tombstoned)
+        guard !ids.isEmpty else { return nil }
+        return SharedAside(me: previous, lists: state.lists.filter { ids.contains($0.id) }, unsent: pending,
+                           lastUsedListID: state.lastUsedListID.flatMap { ids.contains($0) ? $0 : nil })
+    }
+
+    /// Puts back what was kept aside for `id`, beside anything already here (a list already here keeps its copy).
+    private func restoreAside(for id: SharedMemberID) {
+        guard let i = state.aside?.firstIndex(where: { $0.me == id }), let kept = state.aside?.remove(at: i) else { return }
+        if state.aside?.isEmpty == true { state.aside = nil }
+        let here = Set(state.lists.map(\.id))
+        let back = kept.lists.filter { !here.contains($0.id) }
+        state.lists += back
+        let backIDs = Set(back.map(\.id))
+        unsent += kept.unsent.filter { backIDs.contains($0.listID) }
+        if state.lastUsedListID == nil { state.lastUsedListID = kept.lastUsedListID }
+        Self.log.notice("Shared Tasks: \(back.count, privacy: .public) lists with unsent changes put back for this account")
     }
 
     /// The profile this person shows others. When it changed, their member record in every list is written again;
@@ -294,10 +346,162 @@ final class SharedTasksStore {
         commit(changes)
     }
 
-    /// Forgets everything: the account signed out or changed.
-    func forgetAll() {
-        state = SharedTasksState()
+    /// The account signed out: nothing shows; unsent changes are kept aside for it (`accountChanged`).
+    func forgetAll() { accountChanged(to: nil) }
+
+    /// Makes `id` the set of people new shared tasks go to (brief 199: a list just joined).
+    func useList(_ id: UUID) {
+        guard list(id) != nil, state.lastUsedListID != id else { return }
+        state.lastUsedListID = id
         save()
+    }
+
+    // MARK: - First fetch (brief 199)
+
+    /// Whether both databases have been fetched once for this account on this device: until then it can't know which
+    /// lists exist, so nothing makes a new one for a task and Sharing… offers no Invite.
+    var hasFetchedOnce: Bool {
+        guard state.me != nil else { return false }
+        return Set(state.fetchedScopes ?? []).isSuperset(of: SharedListScope.allCases)
+    }
+
+    func markFetched(_ scope: SharedListScope) {
+        guard state.me != nil, !(state.fetchedScopes ?? []).contains(scope) else { return }
+        state.fetchedScopes = (state.fetchedScopes ?? []) + [scope]
+        save()
+    }
+
+    // MARK: - Unsent changes (brief 199)
+
+    /// Changes made here that iCloud hasn't confirmed, oldest first.
+    var unsent: [SharedUnsentChange] {
+        get { state.unsent ?? [] }
+        set { state.unsent = newValue.isEmpty ? nil : newValue }
+    }
+
+    /// The changes to `listID` iCloud refused, for Sharing…'s line on that set of people.
+    func refusedChanges(in listID: UUID) -> [SharedUnsentChange] {
+        unsent.filter { $0.listID == listID && $0.problem != nil }
+    }
+
+    /// Why each task's last change isn't in iCloud, for tasks whose change iCloud refused (their rows say so).
+    var taskProblems: [UUID: SharedSendProblem] {
+        var problems: [UUID: SharedSendProblem] = [:]
+        for change in unsent {
+            guard let problem = change.problem, let id = SharedTasksSchema.taskID(fromRecordName: change.recordName) else { continue }
+            problems[id] = problem
+        }
+        return problems
+    }
+
+    /// iCloud refused a change for a reason the engine doesn't retry by itself (`SharedTasksSync`): it stays unsent, and
+    /// says why, until a later send of it succeeds. Apple: "If the record change failed, try to resolve the issue
+    /// causing the error and save the record again if necessary."
+    func noteSendFailed(listID: UUID, recordName: String, kind: SharedUnsentChange.Kind, problem: SharedSendProblem) {
+        var all = unsent
+        if let i = all.firstIndex(where: { $0.listID == listID && $0.recordName == recordName }) {
+            all[i].problem = problem
+        } else if list(listID) != nil {
+            all.append(SharedUnsentChange(listID: listID, recordName: recordName, kind: kind, problem: problem))
+        } else {
+            return
+        }
+        unsent = all
+        save()
+    }
+
+    /// Hands every change iCloud hasn't confirmed to the sync layer again: when the app starts or comes back, when
+    /// Sharing… opens, on Try Again, and after an account comes back. Never right after a refusal, so a full iCloud is
+    /// asked again at those moments only. The engine keeps one pending change per record, so a change it still has is
+    /// not sent twice. A task deleted here and not confirmed gone is deleted again; a list of mine that never reached
+    /// iCloud gets its zone first.
+    func resendUnsent() {
+        guard state.me != nil else { return }
+        var changes: [Change] = []
+        var zones = Set<UUID>()
+        var deletes = Set<String>()
+        var kept: [SharedUnsentChange] = []
+        for change in unsent {
+            guard let list = list(change.listID) else { continue }
+            kept.append(change)
+            if list.isOwned, list.systemFields == nil, zones.insert(list.id).inserted { changes.append(.saveZone(list.id)) }
+            let ref = ref(list, change.recordName)
+            switch change.kind {
+            case .save: changes.append(.saveRecord(ref))
+            case .delete:
+                deletes.insert(Self.key(list.id, change.recordName))
+                changes.append(.deleteRecord(ref))
+            }
+        }
+        for list in state.lists {
+            for taskID in list.deletedTaskIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
+                let name = SharedTasksSchema.taskRecordName(for: taskID)
+                if deletes.insert(Self.key(list.id, name)).inserted { changes.append(.deleteRecord(ref(list, name))) }
+            }
+        }
+        if kept.count != unsent.count { unsent = kept; save() }
+        guard !changes.isEmpty else { return }
+        Self.log.notice("Shared Tasks: \(changes.count, privacy: .public) unsent changes handed to the engines again")
+        emit(changes)
+    }
+
+    /// What the engine sends for `ref`, noting which version of its unsent change went (`applySaved`).
+    func valueToSend(for ref: RecordRef) -> RecordValue? {
+        let value = value(for: ref)
+        if let i = unsent.firstIndex(where: { $0.listID == ref.listID && $0.recordName == ref.recordName }) {
+            if value != nil {
+                sentVersions[Self.key(ref.listID, ref.recordName)] = unsent[i].version
+            } else if unsent[i].kind == .save {
+                // Nothing to send any more (the task or list went): nothing is unsent.
+                unsent.remove(at: i)
+                save()
+            }
+        }
+        return value
+    }
+
+    nonisolated static func key(_ listID: UUID, _ recordName: String) -> String { "\(listID.uuidString)/\(recordName)" }
+
+    /// Every local change is noted before it is sent: a save or delete per record (its version bumped), and a list
+    /// deleted or left takes its unsent changes with it.
+    private func track(_ changes: [Change]) {
+        for change in changes {
+            switch change {
+            case .saveRecord(let ref): note(.save, ref)
+            case .deleteRecord(let ref): note(.delete, ref)
+            case .deleteZone(let listID), .leave(let listID, _): clearUnsent(listID: listID)
+            case .saveZone, .stopSharing, .removeParticipant: break
+            }
+        }
+    }
+
+    private func note(_ kind: SharedUnsentChange.Kind, _ ref: RecordRef) {
+        var all = unsent
+        if let i = all.firstIndex(where: { $0.listID == ref.listID && $0.recordName == ref.recordName }) {
+            all[i].kind = kind
+            all[i].version += 1
+        } else {
+            all.append(SharedUnsentChange(listID: ref.listID, recordName: ref.recordName, kind: kind))
+        }
+        unsent = all
+    }
+
+    private func clearUnsent(listID: UUID, recordName: String? = nil, kind: SharedUnsentChange.Kind? = nil) {
+        guard let all = state.unsent else { return }
+        let left = all.filter { !($0.listID == listID && (recordName == nil || $0.recordName == recordName) && (kind == nil || $0.kind == kind)) }
+        if left.count != all.count { unsent = left }
+    }
+
+    /// A save of `recordName` reached iCloud: its unsent change is settled, unless a newer version of it was made since
+    /// that save left, which is sent again.
+    private func settleSaved(listID: UUID, recordName: String) {
+        let sent = sentVersions.removeValue(forKey: Self.key(listID, recordName))
+        guard let change = unsent.first(where: { $0.listID == listID && $0.recordName == recordName }), change.kind == .save else { return }
+        if sent == nil || sent == change.version {
+            clearUnsent(listID: listID, recordName: recordName, kind: .save)
+        } else if let list = list(listID) {
+            emit([.saveRecord(ref(list, recordName))])
+        }
     }
 
     // MARK: - CloudKit state
@@ -340,7 +544,13 @@ final class SharedTasksStore {
         state.lists[i].fields = merged
         state.lists[i].systemFields = systemFields
         let resave = SharedTasksMerge.differs(merged, from: server)
-        if resave { queue(.saveRecord(ref(state.lists[i], SharedTasksSchema.listRecordName))) } else { save() }
+        if resave {
+            queue(.saveRecord(ref(state.lists[i], SharedTasksSchema.listRecordName)))
+        } else {
+            // iCloud's copy holds everything this one does: nothing of it is unsent.
+            clearUnsent(listID: listID, recordName: SharedTasksSchema.listRecordName, kind: .save)
+            save()
+        }
         return resave
     }
 
@@ -359,6 +569,7 @@ final class SharedTasksStore {
                 queue(.saveRecord(ref(state.lists[i], SharedTasksSchema.taskRecordName(for: server.id))))
                 return true
             }
+            clearUnsent(listID: listID, recordName: SharedTasksSchema.taskRecordName(for: server.id), kind: .save)
         } else {
             state.lists[i].tasks.append(server)
         }
@@ -380,6 +591,9 @@ final class SharedTasksStore {
                 queue(.saveRecord(ref(state.lists[i], SharedTasksSchema.memberRecordName(for: server.id))))
                 return true
             }
+            if server.id == state.me {
+                clearUnsent(listID: listID, recordName: SharedTasksSchema.memberRecordName(for: server.id), kind: .save)
+            }
         } else {
             state.lists[i].members.append(server)
         }
@@ -399,6 +613,7 @@ final class SharedTasksStore {
     /// shared. A task I was editing goes too: a delete wins.
     func applyDeletedRecord(named recordName: String, listID: UUID) {
         guard let i = state.lists.firstIndex(where: { $0.id == listID }) else { return }
+        clearUnsent(listID: listID, recordName: recordName)
         if let taskID = SharedTasksSchema.taskID(fromRecordName: recordName) {
             state.lists[i].tasks.removeAll { $0.id == taskID }
             state.lists[i].deletedTaskIDs.remove(taskID)
@@ -411,14 +626,19 @@ final class SharedTasksStore {
     }
 
     /// The list's zone is gone from this account's database: deleted by its owner, or I was removed or left.
+    /// Brief 199: whatever was unsent in it goes too, since a deletion wins (a list deleted on another device doesn't
+    /// come back from this one).
     func applyDeletedZone(_ listID: UUID) {
+        clearUnsent(listID: listID)
         guard state.lists.contains(where: { $0.id == listID }) else { return }
         state.lists.removeAll { $0.id == listID }
+        if state.lastUsedListID == listID { state.lastUsedListID = nil }
         save()
     }
 
-    /// A record saved: keep the server's system fields for the next save; a confirmed deletion ends its tombstone.
+    /// A record saved: keep the server's system fields for the next save; its unsent change is settled.
     func applySaved(recordName: String, listID: UUID, systemFields: Data) {
+        settleSaved(listID: listID, recordName: recordName)
         guard let i = state.lists.firstIndex(where: { $0.id == listID }) else { return }
         if recordName == SharedTasksSchema.listRecordName {
             state.lists[i].systemFields = systemFields
@@ -432,11 +652,16 @@ final class SharedTasksStore {
         save()
     }
 
+    /// A deletion reached iCloud (or the record was gone already): its unsent change and a task's tombstone end.
     func applyDeletionConfirmed(recordName: String, listID: UUID) {
-        guard let taskID = SharedTasksSchema.taskID(fromRecordName: recordName),
-              let i = state.lists.firstIndex(where: { $0.id == listID }),
-              state.lists[i].deletedTaskIDs.contains(taskID) else { return }
-        state.lists[i].deletedTaskIDs.remove(taskID)
+        let before = state.unsent
+        clearUnsent(listID: listID, recordName: recordName, kind: .delete)
+        if let taskID = SharedTasksSchema.taskID(fromRecordName: recordName),
+           let i = state.lists.firstIndex(where: { $0.id == listID }), state.lists[i].deletedTaskIDs.contains(taskID) {
+            state.lists[i].deletedTaskIDs.remove(taskID)
+        } else if before == state.unsent {
+            return
+        }
         save()
     }
 
@@ -446,6 +671,7 @@ final class SharedTasksStore {
         guard let i = state.lists.firstIndex(where: { $0.id == listID }) else { return }
         if let taskID = SharedTasksSchema.taskID(fromRecordName: recordName) {
             state.lists[i].tasks.removeAll { $0.id == taskID }
+            clearUnsent(listID: listID, recordName: recordName)
             save()
         } else if recordName == SharedTasksSchema.listRecordName, state.lists[i].isOwned {
             state.lists[i].systemFields = nil
@@ -548,13 +774,24 @@ final class SharedTasksStore {
 
     private func queue(_ change: Change) { commit([change]) }
 
+    /// A local change: noted as unsent (brief 199), saved to the file, handed to the sync layer.
     private func commit(_ changes: [Change]) {
+        track(changes)
         if batchDepth > 0 {
             batchedChanges += changes
             batchDirty = true
             return
         }
         save()
+        if !changes.isEmpty { onChanges?(changes) }
+    }
+
+    /// Changes already noted (sent again), handed to the sync layer without counting as new versions.
+    private func emit(_ changes: [Change]) {
+        if batchDepth > 0 {
+            batchedChanges += changes
+            return
+        }
         if !changes.isEmpty { onChanges?(changes) }
     }
 

@@ -16,6 +16,12 @@ import OSLog
 ///   self-test:"). It shows the list and its People in a sheet for 8 s while shared, for a screenshot.
 /// - `-seedSharedTasksSample YES`: an in-memory store with sample lists and people, no CloudKit (screenshots).
 /// - `-openSharedTasks YES`: opens Sharing… in a sheet a moment after launch.
+/// - With the sample (brief 199, for pictures and UI tests): `-sharedTasksSampleUnsent YES` marks two changes iCloud
+///   refused for full storage ("Oat milk" in Sam's list, "Book the cabin" in mine); `-sharedTasksSampleFetching YES`
+///   is a device that hasn't fetched its lists yet (no lists, no Invite); `-sharedTasksSampleSignedOut YES` is signed
+///   out of iCloud.
+/// - `-sharedTasksSampleInvitation YES`: an invitation from Sam waiting, shown in its sheet (it can't be joined);
+///   it doesn't switch Shared Tasks on.
 /// - `-sharedTasksSchemaPush YES`: the record types into the shared container's Development schema. Run it with its own
 ///   store and the task store's sync off: `HITLIST_STORE_SUFFIX=sNN …/HITList -disableCloudKit YES -sharedTasksSchemaPush
 ///   YES`. It makes a list with every field of every record type set, shares it (a `cloudkit.share` with a title),
@@ -28,6 +34,11 @@ enum SharedTasksDebug {
     static var switchedOnForRun: Bool { UserDefaults.standard.bool(forKey: "sharedTasksOn") }
     static var selfTests: Bool { UserDefaults.standard.bool(forKey: "sharedTasksSelfTest") }
     static var forcesOn: Bool { seedsSample || pushesSchema || switchedOnForRun || selfTests }
+    static var sampleUnsent: Bool { UserDefaults.standard.bool(forKey: "sharedTasksSampleUnsent") }
+    static var sampleFetching: Bool { UserDefaults.standard.bool(forKey: "sharedTasksSampleFetching") }
+    static var sampleSignedOut: Bool { UserDefaults.standard.bool(forKey: "sharedTasksSampleSignedOut") }
+    static var showsSampleInvitation: Bool { UserDefaults.standard.bool(forKey: "sharedTasksSampleInvitation") }
+    @MainActor static var didShowSampleInvitation = false
 
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "sharing")
     private static var didRunLaunchHooks = false
@@ -59,6 +70,12 @@ enum SharedTasksDebug {
         let store = SharedTasksStore(persistence: .memory)
         store.setMe(me)
         store.setProfile(SharedProfile(name: "George", nameChangedAt: now, avatar: nil, avatarChangedAt: now))
+        // A device that hasn't fetched its lists yet has none to show (brief 199).
+        if sampleFetching { return store }
+        defer {
+            store.markFetched(.owned)
+            store.markFetched(.joined)
+        }
         let t = SharedClock.stamp(now)
         let groceries = UUID()
         store.applyServerList(SharedListFields(title: Stamped("Groceries", at: t), colorHex: Stamped("#4FD1E8", at: t), createdAt: t),
@@ -88,8 +105,14 @@ enum SharedTasksDebug {
 
         let trip = try? store.createList(title: "Weekend trip", colorHex: "#F2A65A")
         if let trip {
-            _ = try? store.addTask(to: trip.id, title: "Book the cabin", priority: 1)
+            let cabin = try? store.addTask(to: trip.id, title: "Book the cabin", priority: 1)
             _ = try? store.addTask(to: trip.id, title: "Pack the tent")
+            if sampleUnsent, let cabin {
+                store.noteSendFailed(listID: trip.id, recordName: SharedTasksSchema.taskRecordName(for: cabin.id), kind: .save, problem: .storageFull)
+            }
+        }
+        if sampleUnsent, let oatMilk = store.list(groceries)?.tasks.first(where: { $0.title.value == "Oat milk" }) {
+            store.noteSendFailed(listID: groceries, recordName: SharedTasksSchema.taskRecordName(for: oatMilk.id), kind: .save, problem: .storageFull)
         }
         return store
     }
