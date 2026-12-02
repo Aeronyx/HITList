@@ -192,7 +192,10 @@ final class RepeatPickerUITests: XCTestCase {
         // A task's row, not a day's header (the headers are the short cells).
         let taskRow = app.cells.allElementsBoundByIndex.first { $0.frame.height > 56 && $0.isHittable }
         let row = try XCTUnwrap(taskRow, "a task in Upcoming")
-        row.swipeRight()
+        // A short swipe shows the buttons; carried through it would move the task to tomorrow (brief 183).
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)),
+                    withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.1)
         let pickDate = app.buttons["Pick Date"].firstMatch
         XCTAssertTrue(pickDate.waitForExistence(timeout: 5), "the swipe's Pick Date")
         pickDate.tap()
