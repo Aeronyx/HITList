@@ -111,7 +111,7 @@ public struct TodoistCompletedListing: Equatable, Sendable {
     /// brought that were not read before. Throws `notTodoist` when the page is not that shape. Entries past the ceiling
     /// are not taken.
     @discardableResult
-    public mutating func add(page data: Data) throws -> (cursor: String?, new: Int) {
+    public mutating func add(page data: Data) throws -> (cursor: String?, new: Int, served: Int) {
         let page: CompletedPage
         do { page = try JSONDecoder().decode(CompletedPage.self, from: data) } catch { throw TodoistAccount.ReadError.notTodoist }
         // An entry here is a completion whatever its `checked` says: one that will not decode is never a removal (as the
@@ -126,7 +126,7 @@ public struct TodoistCompletedListing: Equatable, Sendable {
             }
         }
         let cursor = page.nextCursor.flatMap { $0.isEmpty ? nil : $0 }
-        return (cursor, entries.count - before)
+        return (cursor, entries.count - before, page.items.count)
     }
 
     /// Adds one entry, unless the same completion is already here (rule 15).
@@ -137,6 +137,13 @@ public struct TodoistCompletedListing: Equatable, Sendable {
         }
         entries.append(entry)
     }
+}
+
+/// How far a read of the completed listing has got, for the card (API review 2, E): read so far, or waiting as Todoist
+/// asked.
+public enum TodoistCompletedProgress: Equatable, Sendable {
+    case read(Int)
+    case waiting(seconds: Int, read: Int)
 }
 
 public enum TodoistCompleted {
@@ -278,13 +285,16 @@ extension TodoistPlan {
         }
         let coming = completed.count
         lines.append(coming == 0 ? "No completed task will come." : "\(n(coming, "completed task")) will come.")
+        // API review 2: one line that shows whether a plan cut the history and whether the read reached the account's
+        // first day (U10, U11).
+        if let oldest = done.oldest { lines.append("The oldest completion Todoist listed is from \(TodoistPlan.longDay(oldest, calendar: done.calendar)).") }
         if done.repeatCompletions > 0 {
             let r = done.repeatCompletions
             lines.append("\(number(r)) of them \(r == 1 ? "is a completion" : "are completions") of a task that repeats: each comes on its own, with no date and no repeat.")
         }
         // What Todoist listed of repeats, beside what it counts (API review 2): one line, never two that disagree.
         if let counted = done.todoistRepeatCount, counted > done.repeatsListed {
-            lines.append("Todoist counts \(n(counted, "completion")) of your repeating tasks and listed \(number(done.repeatsListed)): the others stay in Todoist.")
+            lines.append("Todoist counts \(n(counted, "completion")) of your repeating tasks and listed \(number(done.repeatsListed)): Todoist did not list the other \(number(counted - done.repeatsListed)).")
         } else if done.todoistRepeatCount == nil, done.accountRepeats, done.repeatsListed == 0 {
             lines.append("Todoist listed no past completions of your repeating tasks: those stay in Todoist.")
         }
@@ -329,6 +339,13 @@ extension TodoistPlan {
         return lines
     }
 
+    /// "12 Mar 2019": a day with its year, always.
+    static func longDay(_ date: Date, calendar: Calendar) -> String {
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        let p = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(p.day ?? 1) \(months[max(0, min(11, (p.month ?? 1) - 1))]) \(p.year ?? 0)"
+    }
+
     /// Why a read stopped, in a few words.
     static func why(_ stop: TodoistCompletedListing.Stop) -> String {
         switch stop {
@@ -343,6 +360,7 @@ extension TodoistPlan {
     /// The copy's lines about completed tasks.
     func completedLeftBehind(_ done: CompletedReport) -> [String] {
         var lines = ["Completed tasks read: \(done.read)", "Completed tasks to come: \(completed.count)"]
+        if let oldest = done.oldest { lines.append("Oldest completion listed: \(TodoistPlan.longDay(oldest, calendar: done.calendar))") }
         if let counted = done.todoistCount { lines.append("Todoist's count of completed tasks (active projects): \(counted)") }
         if let stop = done.stop { lines.append("The read stopped part way: \(TodoistPlan.why(stop))") }
         if done.repeatCompletions > 0 { lines.append("Completions of repeating tasks, with no date and no repeat: \(done.repeatCompletions)") }

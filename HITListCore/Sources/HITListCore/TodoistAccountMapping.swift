@@ -643,6 +643,8 @@ private struct Planner {
         counts.windowsCut = listing.windowsCut
         counts.workspacesSkipped = listing.workspacesSkipped
         counts.planLimitsCompleted = account.planListsCompleted == false
+        counts.oldest = listing.entries.map(\.completedAt).min()
+        counts.calendar = calendar
 
         // A completion of a repeating task (API review 2): its listed due repeats, or its task is in the account and
         // repeats there (the documentation does not say what due a listed completion carries).

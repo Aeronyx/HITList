@@ -334,6 +334,9 @@ public struct TodoistPlan: Equatable, Sendable {
         /// Windows the listing did not finish, and team workspaces it refused (API review 5, 6).
         public var windowsCut = 0
         public var workspacesSkipped = 0
+        /// The oldest completion the listing held (API review 2, F), and the calendar its day is said in.
+        public var oldest: Date?
+        public var calendar = Calendar(identifier: .gregorian)
         /// Why the read stopped before the account's first day; nil when it did not.
         public var stop: TodoistCompletedListing.Stop?
         public init() {}

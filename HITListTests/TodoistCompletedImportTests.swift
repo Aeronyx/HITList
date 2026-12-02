@@ -59,8 +59,8 @@ final class TodoistCompletedReadTests: XCTestCase {
         }
         let lines = LogLines()
         let counts = Counts()
-        let listing = await client(lines).readCompleted(token: Self.token, account: account(days: 200, workspace: "4242"), now: now) { n in
-            counts.seen.append(n)
+        let listing = await client(lines).readCompleted(token: Self.token, account: account(days: 200, workspace: "4242"), now: now) { progress in
+            if case .read(let n) = progress { counts.seen.append(n) }
         }
         XCTAssertNil(listing.stop, "read to the account's first day")
         XCTAssertEqual(listing.entries.map(\.item.id), ["a", "b", "c"])
@@ -171,8 +171,8 @@ final class TodoistCompletedReadTests: XCTestCase {
         let account = account(days: 4_000)
         let now = now
         box.task = Task {
-            await client.readCompleted(token: Self.token, account: account, now: now) { n in
-                if n == 3 { box.task?.cancel() }
+            await client.readCompleted(token: Self.token, account: account, now: now) { progress in
+                if progress == .read(3) { box.task?.cancel() }
             }
         }
         let listing = await box.task!.value
@@ -228,7 +228,9 @@ final class TodoistCompletedReadTests: XCTestCase {
         let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 100), now: now) { _ in }
         XCTAssertNil(listing.stop)
         XCTAssertEqual(listing.count, 3, "the refused span's two halves, then the short one")
-        XCTAssertEqual(StubTodoist.requests.count, 4)
+        // Its refusal names `until` on a span ending in the future: first asked again ending now (refused too: still
+        // wider than 50 days), then halved.
+        XCTAssertEqual(StubTodoist.requests.count, 5)
     }
 
     /// Finding 3: a refused cursor starts its span again without one, once (pagination.md's remedy).
@@ -293,6 +295,89 @@ final class TodoistCompletedReadTests: XCTestCase {
         let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 30), now: now) { _ in }
         XCTAssertNil(listing.stop)
         XCTAssertEqual(listing.entries.map(\.item.id), ["late"])
+    }
+
+    // MARK: The API review's second reading (round 39)
+
+    /// A: a `until` in the future that Todoist refuses is asked again ending now, before any halving.
+    func testAPIReview2A_ARefusedFutureEndIsAskedAgainEndingNow() async throws {
+        StubTodoist.answer = { request in
+            guard let until = Self.query(request)["until"].flatMap(TodoistCompleted.moment) else { return (400, Data()) }
+            if until > Date(timeIntervalSince1970: 1_796_223_600) {
+                return (400, Data(#"{"error_tag":"INVALID_ARGUMENT_VALUE","error_extra":{"argument":"until"},"http_code":400}"#.utf8))
+            }
+            return (200, Self.page([Self.entry("u\(StubTodoist.requests.count)", at: "2026-12-01T10:00:00Z")]))
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 100), now: now) { _ in }
+        XCTAssertNil(listing.stop, "his read does not stop at its first request")
+        let untils = StubTodoist.requests.map { Self.query($0)["until"] ?? "" }
+        XCTAssertEqual(Array(untils.prefix(2)), ["2026-12-03T15:00:00Z", "2026-12-02T15:00:00Z"], "the same span, ending now")
+        XCTAssertEqual(StubTodoist.requests.count, 3, "then the next span; no halving")
+        XCTAssertEqual(listing.count, 2)
+    }
+
+    /// B: once halves are answered, the windows after them are cut to that width before they are asked.
+    func testAPIReview2B_AWidthThatWorkedIsKeptForTheWindowsAfterIt() async throws {
+        StubTodoist.answer = { request in
+            let q = Self.query(request)
+            guard let since = q["since"].flatMap(TodoistCompleted.moment), let until = q["until"].flatMap(TodoistCompleted.moment) else {
+                return (400, Data())
+            }
+            if until.timeIntervalSince(since) > 50 * 86_400 {
+                return (400, Data(#"{"error_extra":{"argument":"since"},"http_code":400}"#.utf8))
+            }
+            return (200, Self.page([Self.entry("e-\(q["since"]!)", at: "2026-12-01T10:00:00Z")]))
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 300), now: now) { _ in }
+        XCTAssertNil(listing.stop)
+        // 302 days: 89, 89, 89 and 35. The first is refused and halved; the next two are cut in two before they are asked.
+        XCTAssertEqual(StubTodoist.requests.count, 8, "not 10: each wide window no longer pays a refusal")
+        XCTAssertEqual(listing.count, 7)
+    }
+
+    /// B: a page size refused after a cursor starts the span again without the cursor, at 50 a page.
+    func testAPIReview2B_ARefusedPageSizeDropsTheCursorItBelongedTo() async throws {
+        StubTodoist.answer = { request in
+            let q = Self.query(request)
+            switch StubTodoist.requests.count {
+            case 1: return (200, Self.page([Self.entry("a", at: "2026-12-01T10:00:00Z")], next: "c.1"))
+            case 2: return (400, Data(#"{"error_extra":{"argument":"limit"},"http_code":400}"#.utf8))
+            default:
+                return q["cursor"] == nil ? (200, Self.page([Self.entry("a", at: "2026-12-01T10:00:00Z"), Self.entry("b", at: "2026-11-30T10:00:00Z")]))
+                    : (400, Data(#"{"error_extra":{"argument":"cursor"}}"#.utf8))
+            }
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 30), now: now) { _ in }
+        XCTAssertNil(listing.stop)
+        XCTAssertEqual(listing.entries.map(\.item.id), ["a", "b"])
+        let third = Self.query(StubTodoist.requests[2])
+        XCTAssertNil(third["cursor"], "a cursor belongs to its parameters")
+        XCTAssertEqual(third["limit"], "50")
+    }
+
+    /// C: a team workspace's listing that re-serves what the personal listing held is no loop, and says nothing is missing.
+    func testAPIReview2C_AWorkspaceReservingWhatWasReadIsNoLoop() async throws {
+        StubTodoist.answer = { request in
+            let q = Self.query(request)
+            guard q["until"] == "2026-12-03T15:00:00Z" else { return (200, Self.page([])) }
+            if q["workspace_id"] == nil {
+                return (200, Self.page(["a", "b", "c"].map { Self.entry($0, at: "2026-12-01T10:00:00Z") }))
+            }
+            // Duplicates only, a page at a time, then a cursor that comes back.
+            switch q["cursor"] {
+            case nil: return (200, Self.page([Self.entry("a", at: "2026-12-01T10:00:00Z")], next: "w.1"))
+            case "w.1": return (200, Self.page([Self.entry("b", at: "2026-12-01T10:00:00Z")], next: "w.2"))
+            case "w.2": return (200, Self.page([Self.entry("c", at: "2026-12-01T10:00:00Z")], next: "w.3"))
+            case "w.3": return (200, Self.page([Self.entry("a", at: "2026-12-01T10:00:00Z")], next: "w.4"))
+            default: return (200, Self.page([Self.entry("b", at: "2026-12-01T10:00:00Z")], next: "w.1"))
+            }
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 30, workspace: "4242"), now: now) { _ in }
+        XCTAssertNil(listing.stop)
+        XCTAssertEqual(listing.entries.map(\.item.id), ["a", "b", "c"])
+        XCTAssertEqual(StubTodoist.requests.filter { Self.query($0)["workspace_id"] != nil }.count, 5,
+                       "four pages of what was read are no loop; the cursor coming back ends it")
+        XCTAssertEqual(listing.windowsCut, 0, "everything that span served had been read: nothing is said to be missing")
     }
 }
 
@@ -629,9 +714,9 @@ final class TodoistCompletedImportTests: XCTestCase {
         let tokens = Tokens()
         func readAccount(token: String) async throws -> TodoistAccount { account }
         func readCompleted(token: String, account: TodoistAccount, now: Date,
-                           progress: @escaping @MainActor @Sendable (Int) -> Void) async -> TodoistCompletedListing {
+                           progress: @escaping @MainActor @Sendable (TodoistCompletedProgress) -> Void) async -> TodoistCompletedListing {
             tokens.seen.append(token)
-            await progress(7)
+            await progress(.read(7))
             return completed()
         }
     }
@@ -699,6 +784,37 @@ final class TodoistCompletedImportTests: XCTestCase {
         model.setBringCompleted(true, context: context)
         XCTAssertFalse(model.bringCompleted)
         XCTAssertEqual(model.previewNote, TodoistImportModel.connectAgainSentence)
+    }
+
+    /// API review 2, E: while Todoist has asked the read to wait, the card says so, and for how long.
+    func testAPIReview2E_TheCardSaysWhenTodoistAskedItToWait() async throws {
+        StubTodoist.reset()
+        StubTodoist.headers = { request in
+            request.url?.path == "/api/v1/tasks/completed/by_completion_date" && StubTodoist.requests.count == 4 ? ["Retry-After": "2"] : [:]
+        }
+        StubTodoist.answer = { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/sync" { return (200, Data(TodoistAccountReadTestsJSON.small.utf8)) }
+            if path == "/api/v1/projects/archived" { return (200, Data(#"{"results":[],"next_cursor":null}"#.utf8)) }
+            if StubTodoist.requests.count == 4 { return (429, Data()) }
+            return (200, TodoistCompletedReadTests.page([TodoistCompletedReadTests.entry("w\(StubTodoist.requests.count)", at: "2026-11-01T10:00:00Z", project: "p1")]))
+        }
+        defer { StubTodoist.reset() }
+        let client = TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]))
+        let model = TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL, reader: client, backup: { _ in },
+                                       reschedule: { _ in }, isInMemory: { false })
+        model.openToken()
+        model.token = TodoistCompletedReadTests.token
+        await model.connect(context: context)
+        model.setBringCompleted(true, context: context)
+        var seen: [String] = []
+        for _ in 0..<4000 where model.completedReading != nil {
+            if seen.last != model.completedReadingText { seen.append(model.completedReadingText) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(seen.contains("Todoist asked HITList to wait 2 s"), "\(seen)")
+        XCTAssertTrue(seen.contains { $0.hasPrefix("Reading completed tasks…") }, "\(seen)")
+        XCTAssertNil(model.completedRead?.stop)
     }
 
     func testCancelOnTheReadStopsItAndWhatItReadCanStillBeImported() async throws {

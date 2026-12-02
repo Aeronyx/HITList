@@ -295,7 +295,11 @@ public struct TodoistAccount: Equatable, Sendable {
             account.archivedProjects[project.id] = project.name
         }
         account.unread = unread
-        account.workspaceIDs = answer.workspaces?.elements.filter { !$0.isDeleted && $0.isMember }.map(\.id) ?? []
+        var workspaceIDs: [String] = []
+        for workspace in answer.workspaces?.all ?? [] where !workspace.isDeleted && workspace.isMember && !workspaceIDs.contains(workspace.id) {
+            workspaceIDs.append(workspace.id)
+        }
+        account.workspaceIDs = workspaceIDs
         account.planListsCompleted = answer.userPlanLimits?.completedTasks
         return account
     }
@@ -420,7 +424,28 @@ private struct SyncAnswer: Decodable {
     var workspaceFilters: Lossy<TodoistAccount.Filter>?
     var syncToken: String?
     var fullSync: Bool?
-    var workspaces: Lossy<Workspace>?
+    var workspaces: Workspaces?
+
+    /// `workspaces`: sync/overview.md calls it "A JSON object containing workspace objects", sync/workspace.md shows a
+    /// list (API review 2, D): read in any shape, as `collaborators` is, at any depth of lists and objects.
+    struct Workspaces: Decodable, Sendable {
+        var all: [Workspace] = []
+        init(from decoder: Decoder) throws {
+            if let list = try? Lossy<Workspace>(from: decoder), list.count > 0 {
+                all = list.elements
+                return
+            }
+            if let one = try? Workspace(from: decoder) {
+                all = [one]
+                return
+            }
+            if let object = try? decoder.container(keyedBy: AnyKey.self) {
+                for key in object.allKeys {
+                    if let inner = try? object.decode(Workspaces.self, forKey: key) { all += inner.all }
+                }
+            }
+        }
+    }
     var userPlanLimits: PlanLimits?
 
     /// A team workspace (sync/workspace.md): its `id`, whether deleted, and its `role` (null once he has left).
@@ -506,7 +531,7 @@ private struct SyncAnswer: Decodable {
         workspaceFilters = list("workspace_filters")
         syncToken = c.flexibleString("sync_token")
         fullSync = c.flexibleBool("full_sync")
-        workspaces = list("workspaces")
+        workspaces = try? c.decodeIfPresent(Workspaces.self, forKey: AnyKey("workspaces"))
         userPlanLimits = try? c.decodeIfPresent(PlanLimits.self, forKey: AnyKey("user_plan_limits"))
     }
 }

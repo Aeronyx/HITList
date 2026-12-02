@@ -17,15 +17,15 @@ protocol TodoistAccountReading: Sendable {
     func readAccount(token: String) async throws -> TodoistAccount
     /// Brief 188: the account's completed tasks, read only when the person asks, with the token the card still holds.
     /// Never throws: a read that stops part way returns what it read and why it stopped (`stop`). `progress` is told how
-    /// many have been read after each page.
+    /// many have been read after each page, and when Todoist asked it to wait, for how long.
     func readCompleted(token: String, account: TodoistAccount, now: Date,
-                       progress: @escaping @MainActor @Sendable (Int) -> Void) async -> TodoistCompletedListing
+                       progress: @escaping @MainActor @Sendable (TodoistCompletedProgress) -> Void) async -> TodoistCompletedListing
 }
 
 extension TodoistAccountReading {
     /// A reader that cannot list completed tasks says so as a stopped read.
     func readCompleted(token: String, account: TodoistAccount, now: Date,
-                       progress: @escaping @MainActor @Sendable (Int) -> Void) async -> TodoistCompletedListing {
+                       progress: @escaping @MainActor @Sendable (TodoistCompletedProgress) -> Void) async -> TodoistCompletedListing {
         var listing = TodoistCompletedListing()
         listing.stop = .failed("this way in cannot list completed tasks")
         return listing
@@ -165,14 +165,16 @@ struct TodoistAPIClient: TodoistAccountReading {
     /// `next_cursor`), first the person's own listing, then each team workspace he is in (`workspace_id`), whether or not
     /// the first listing held them (a completion served twice is read once). Told to wait (429, or any error carrying
     /// `retry_after`) for `TodoistCompleted.longestWait` seconds or fewer, it waits, at most `TodoistCompleted.mostWaits`
-    /// times. API review 3: a request Todoist refuses (400) on the window is tried again on its halves, twice at most;
-    /// on the cursor the window starts again without one, once (pagination.md's remedy); on the limit, at the default of
-    /// 50. A team workspace that is refused is skipped and counted. API review 4, 5: no read makes more requests than an
-    /// account can need, and a window whose cursor comes back, or whose pages bring nothing new three times running, ends
-    /// there and is counted. Otherwise, on a failure, a cancel or the ceiling it stops and returns what it read. The token
-    /// goes only where `exchange` sends it: in the header, to api.todoist.com, over HTTPS.
+    /// times, and says so on the card. API review 3: a request Todoist refuses (400) on the window is tried again on its
+    /// halves, twice at most, and a width that worked is kept for the windows after it; on a `until` in the future, first
+    /// once more with `until` now; on the cursor the window starts again without one, once (pagination.md's remedy); on
+    /// the limit, at the default of 50, from the first page again. A team workspace that is refused is skipped and counted.
+    /// API review 4, 5: no read makes more requests than an account can need at the width and page size in use, and a
+    /// window whose cursor comes back, or whose pages come empty three times running with a cursor, ends there; it is
+    /// counted when it had brought something new. Otherwise, on a failure, a cancel or the ceiling it stops and returns
+    /// what it read. The token goes only where `exchange` sends it: in the header, to api.todoist.com, over HTTPS.
     func readCompleted(token: String, account: TodoistAccount, now: Date,
-                       progress: @escaping @MainActor @Sendable (Int) -> Void) async -> TodoistCompletedListing {
+                       progress: @escaping @MainActor @Sendable (TodoistCompletedProgress) -> Void) async -> TodoistCompletedListing {
         var listing = TodoistCompletedListing()
         guard let token = Self.cleaned(token) else {
             listing.stop = .refused(Self.reason(.wrongToken))
@@ -184,26 +186,51 @@ struct TodoistAPIClient: TodoistAccountReading {
             let id = id.trimmingCharacters(in: .whitespaces)
             if !id.isEmpty, !workspaces.contains(id) { workspaces.append(id) }
         }
-        // A request a window and a walk, twice that for halves and restarts, the pages the ceiling holds, and a margin.
-        let budget = windows.count * workspaces.count * 2 + TodoistCompleted.ceiling / TodoistCompleted.pageSize + 100
+        let span = windows.reduce(0) { $0 + $1.until.timeIntervalSince($1.since) }
+        var width = TimeInterval(TodoistCompleted.windowDays) * 86_400
+        /// How many halvings made `width`: a piece cut to it may be halved only the rest of the two times.
+        var widthDepth = 0
+        var limit = TodoistCompleted.pageSize
+        // A request a window and a walk at the width in use, twice that for halves and restarts, the pages the ceiling
+        // holds at the page size in use, and a margin (API review 2, B).
+        func budget() -> Int {
+            Int((span / width).rounded(.up)) * workspaces.count * 2 + TodoistCompleted.ceiling / limit + 100
+        }
         var waits = 0
         var requests = 0
-        var limit = TodoistCompleted.pageSize
+        var untilCapped = false
+        let onWait: @Sendable (Int, Int) async -> Void = { seconds, read in await progress(.waiting(seconds: seconds, read: read)) }
         walks: for workspace in workspaces {
-            // The windows, newest first, and the halves of one Todoist refused in its place.
-            var queue: [(since: Date, until: Date, depth: Int)] = windows.map { ($0.since, $0.until, 0) }
+            // The windows, newest first, and the pieces of one Todoist refused in its place.
+            // `half`: a half of a window Todoist refused, whose answer sets the width kept.
+            var queue: [(since: Date, until: Date, depth: Int, half: Bool)] = windows.map { ($0.since, $0.until, 0, false) }
             spans: while !queue.isEmpty {
-                let window = queue.removeFirst()
+                var window = queue.removeFirst()
+                // A width that worked is kept: a wider window is cut to it before it is asked (API review 2, B).
+                if window.until.timeIntervalSince(window.since) > width + 1 {
+                    var pieces: [(since: Date, until: Date, depth: Int, half: Bool)] = []
+                    var top = window.until
+                    while top > window.since {
+                        let bottom = max(top.addingTimeInterval(-width), window.since)
+                        pieces.append((bottom, top, widthDepth, false))
+                        top = bottom
+                    }
+                    queue.insert(contentsOf: pieces, at: 0)
+                    continue spans
+                }
+                // A `until` Todoist refused in the future is now from here on (API review 2, A).
+                if untilCapped, window.until > now { window.until = max(now, window.since.addingTimeInterval(1)) }
                 var cursor: String?
                 var cursors = Set<String>()
                 var restarted = false
                 var idle = 0
+                var broughtNew = false
                 while true {
                     if Task.isCancelled {
                         listing.stop = .cancelled
                         break walks
                     }
-                    if requests >= budget {
+                    if requests >= budget() {
                         listing.stop = .requestCeiling
                         break walks
                     }
@@ -219,7 +246,7 @@ struct TodoistAPIClient: TodoistAccountReading {
                     requests += 1
                     let data: Data
                     do {
-                        data = try await sendWaiting(request, token: token, waits: &waits)
+                        data = try await sendWaiting(request, token: token, waits: &waits, read: listing.count, onWait: onWait)
                     } catch is CancellationError {
                         listing.stop = .cancelled
                         break walks
@@ -232,13 +259,25 @@ struct TodoistAPIClient: TodoistAccountReading {
                             continue
                         }
                         if refused.status == 400, refused.argument == "limit", limit != TodoistCompleted.defaultPageSize {
+                            // A cursor belongs to its parameters (pagination.md): the span starts again at the new size.
                             limit = TodoistCompleted.defaultPageSize
+                            cursor = nil
+                            cursors = []
                             log("Todoist read (completed): the page size was refused; pages of \(limit) from here")
+                            continue
+                        }
+                        if refused.status == 400, refused.argument?.contains("until") == true, window.until > now, !untilCapped {
+                            // A `until` in the future refused (API review 2, A): halving keeps a future end, so first now.
+                            untilCapped = true
+                            window.until = max(now, window.since.addingTimeInterval(1))
+                            cursor = nil
+                            cursors = []
+                            log("Todoist read (completed): a future end was refused; the span ends now")
                             continue
                         }
                         if refused.status == 400, window.depth < 2, refused.argument != "cursor" {
                             let middle = window.since.addingTimeInterval(window.until.timeIntervalSince(window.since) / 2)
-                            queue.insert(contentsOf: [(middle, window.until, window.depth + 1), (window.since, middle, window.depth + 1)], at: 0)
+                            queue.insert(contentsOf: [(middle, window.until, window.depth + 1, true), (window.since, middle, window.depth + 1, true)], at: 0)
                             log("Todoist read (completed): a span was refused; read again in halves")
                             continue spans
                         }
@@ -260,7 +299,7 @@ struct TodoistAPIClient: TodoistAccountReading {
                         listing.stop = .failed(Self.reason(.noNetwork))
                         break walks
                     }
-                    let page: (cursor: String?, new: Int)
+                    let page: (cursor: String?, new: Int, served: Int)
                     do {
                         page = try listing.add(page: data)
                     } catch {
@@ -268,17 +307,24 @@ struct TodoistAPIClient: TodoistAccountReading {
                         listing.stop = .refused(Self.reason(.notTodoist))
                         break walks
                     }
-                    await progress(listing.count)
+                    // A piece of a refused window answered: its width is the one kept for the windows after it.
+                    if window.half, window.until.timeIntervalSince(window.since) < width {
+                        width = window.until.timeIntervalSince(window.since)
+                        widthDepth = window.depth
+                    }
+                    if page.new > 0 { broughtNew = true }
+                    await progress(.read(listing.count))
                     if listing.reachedCeiling {
                         listing.stop = .ceiling
                         break walks
                     }
                     guard let next = page.cursor else { break }
-                    // A cursor served again, or pages that bring nothing new three times running, would loop: the span
-                    // ends there, and the preview says it is partial.
-                    idle = page.new == 0 ? idle + 1 : 0
+                    // A cursor served again, or empty pages three times running with a cursor, would loop: the span ends
+                    // there. Pages of what was read already are no loop (a workspace re-serving the personal listing,
+                    // API review 2, C), and a span that brought nothing new is not said to be missing anything.
+                    idle = page.served == 0 ? idle + 1 : 0
                     if !cursors.insert(next).inserted || idle >= 3 {
-                        listing.windowsCut += 1
+                        if broughtNew { listing.windowsCut += 1 }
                         log("Todoist read (completed): a span's listing repeated itself; cut there")
                         break
                     }
@@ -301,7 +347,8 @@ struct TodoistAPIClient: TodoistAccountReading {
 
     /// A read of the completed listing that waits when Todoist asks for a short wait (429, or any error carrying
     /// `retry_after`, API review 9), says a refusal for what it is, and otherwise throws as `send` does.
-    private func sendWaiting(_ request: URLRequest, token: String, waits: inout Int) async throws -> Data {
+    private func sendWaiting(_ request: URLRequest, token: String, waits: inout Int, read: Int,
+                             onWait: @Sendable (Int, Int) async -> Void) async throws -> Data {
         while true {
             let (data, http) = try await exchange(request, token: token, what: "completed")
             switch http.statusCode {
@@ -316,8 +363,11 @@ struct TodoistAPIClient: TodoistAccountReading {
                     throw http.statusCode == 429 ? TodoistAPIError.tooManyRequests : TodoistAPIError.serverError
                 }
                 waits += 1
-                log("Todoist read (completed): told to wait \(Int(wait.rounded(.up))) s")
-                try await Task.sleep(for: .seconds(max(1, wait)))
+                let seconds = max(1, Int(wait.rounded(.up)))
+                log("Todoist read (completed): told to wait \(seconds) s")
+                // The card says it is waiting, and for how long (API review 2, E); Cancel still stops it at once.
+                await onWait(seconds, read)
+                try await Task.sleep(for: .seconds(seconds))
             default:
                 return try Self.answer(data, http)
             }

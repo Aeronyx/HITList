@@ -53,6 +53,15 @@ final class TodoistImportModel {
     var completedReading: Int?
     /// Cancel was pressed on the read: it is stopping.
     var completedStopping = false
+    /// Todoist asked the read to wait this many seconds; it is waiting now (API review 2, E).
+    var completedWaiting: Int?
+
+    /// The reading row's words: how far, or that Todoist asked it to wait, or that it is stopping.
+    var completedReadingText: String {
+        if completedStopping { return "Stopping…" }
+        if let seconds = completedWaiting { return "Todoist asked HITList to wait \(seconds) s" }
+        return "Reading completed tasks… \(TodoistCompleted.number(completedReading ?? 0)) read so far"
+    }
     /// The token of the read that made this preview, for the completed listing only. Never written anywhere.
     private var heldToken: String?
     /// The read running; a page that goes away (and its model with it) stops it, so no read outlives its card.
@@ -265,15 +274,23 @@ final class TodoistImportModel {
         let reader = self.reader
         let now = clock()
         completedTask = Task { [weak self] in
-            let listing = await reader.readCompleted(token: token, account: account, now: now) { [weak self] read in
+            let listing = await reader.readCompleted(token: token, account: account, now: now) { [weak self] progress in
                 guard let self, self.completedGeneration == generation, self.completedReading != nil else { return }
-                self.completedReading = read
+                switch progress {
+                case .read(let read):
+                    self.completedReading = read
+                    self.completedWaiting = nil
+                case .waiting(let seconds, let read):
+                    self.completedReading = read
+                    self.completedWaiting = seconds
+                }
             }
             guard let self, self.completedGeneration == generation else { return }
             // The listing is read (or stopped): the token is forgotten whatever it brought.
             self.heldToken = nil
             self.completedTask = nil
             self.completedReading = nil
+            self.completedWaiting = nil
             self.completedStopping = false
             self.completedRead = listing
             if self.bringCompleted { try? self.replan(context: context) }
@@ -293,6 +310,7 @@ final class TodoistImportModel {
         completedTask?.cancel()
         completedTask = nil
         completedReading = nil
+        completedWaiting = nil
         completedStopping = false
         completedRead = nil
         bringCompleted = false
@@ -682,7 +700,7 @@ struct TodoistImportCard: View {
         if let read = model.completedReading {
             HStack(spacing: HITSpacing.s) {
                 ProgressView().controlSize(.small)
-                Text(model.completedStopping ? "Stopping…" : "Reading completed tasks… \(TodoistCompleted.number(read)) read so far")
+                Text(model.completedReadingText)
                     .font(HITType.callout)
                     .foregroundStyle(Theme.secondaryText)
                     .contentTransition(.numericText(value: Double(read)))
