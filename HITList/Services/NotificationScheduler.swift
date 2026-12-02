@@ -93,6 +93,80 @@ enum NotificationScheduler {
         log.notice("Asked for notifications at the first task with a reminder: \(granted ? "allowed" : "not allowed", privacy: .public)")
     }
 
+    // MARK: - A device whose settings came from another (brief 209)
+
+    /// What the restored device's ask needs of the notification centre, so its tests pass a fake: never the real
+    /// centre from a test.
+    protocol PermissionAsking {
+        func authorizationStatus() async -> UNAuthorizationStatus
+        func requestAuthorization() async -> Bool
+    }
+
+    /// The system's own centre.
+    struct SystemPermissionAsking: PermissionAsking {
+        func authorizationStatus() async -> UNAuthorizationStatus { await NotificationScheduler.authorizationStatus() }
+        func requestAuthorization() async -> Bool { await NotificationScheduler.requestPermission() }
+    }
+
+    /// Once a run: set when the restored device's ask has been put.
+    @MainActor
+    final class OnceLatch {
+        var done = false
+    }
+
+    @MainActor private static let restoredAsk = OnceLatch()
+
+    /// Whether to ask now on a device whose settings say reminders are on while the system was never asked here
+    /// (brief 209, review item 6). A phone restored from another device's backup brings back the App Group's settings
+    /// (`notifications.enabled`, and the first reminder's "asked" mark) but not the system's permission: Settings showed
+    /// reminders on and none ever went off. So, once, at the moment a first reminder would be asked for: a save made
+    /// here (never the launch or the app coming forward, whatever else ran with them) that leaves a task to remind,
+    /// with the app in front and the system's permission still undecided.
+    static func shouldAskOnRestoredDevice(remindersOn: Bool, authorization: UNAuthorizationStatus, inFront: Bool,
+                                          reason: String, hasSomethingToRemind: Bool, askedThisRun: Bool) -> Bool {
+        remindersOn && authorization == .notDetermined && inFront && !askedThisRun && hasSomethingToRemind
+            && isAPersonsSave(reason)
+    }
+
+    /// A reschedule's reasons (`triggers`, folded by the debounce as "import, local change") name a save made here, and
+    /// not the launch.
+    static func isAPersonsSave(_ reason: String) -> Bool {
+        let reasons = Set(reason.components(separatedBy: ", "))
+        return reasons.contains("local change") && !reasons.contains("launch")
+    }
+
+    /// Whether any open task has a time, which reminds while reminders are on.
+    @MainActor
+    static func hasTimedTask(in context: ModelContext) -> Bool {
+        var timed = FetchDescriptor<TaskItem>(predicate: #Predicate { task in
+            task.isCompleted == false && task.hasDueTime == true && task.dueDate != nil
+        })
+        timed.fetchLimit = 1
+        return ((try? context.fetchCount(timed)) ?? 0) > 0
+    }
+
+    /// Asks once if `shouldAskOnRestoredDevice` says so. A yes lets this reschedule plan the reminders; a no leaves
+    /// the setting as the person had it, and Settings → Reminders says notifications are not allowed. True if it asked.
+    @MainActor
+    @discardableResult
+    static func askOnRestoredDeviceIfNeeded(context: ModelContext, reason: String, center: some PermissionAsking,
+                                            latch: OnceLatch, remindersOn: Bool,
+                                            inFront: @MainActor () -> Bool) async -> Bool {
+        // The cheap checks first: most reschedules stop here without a fetch or a call to the centre.
+        guard remindersOn, !latch.done, inFront(), isAPersonsSave(reason) else { return false }
+        let something = hasOwnReminder(in: context) || hasTimedTask(in: context)
+        guard something else { return false }
+        let status = await center.authorizationStatus()
+        // Asked again after the wait above: the app may have been left meanwhile.
+        guard shouldAskOnRestoredDevice(remindersOn: remindersOn, authorization: status, inFront: inFront(),
+                                        reason: reason, hasSomethingToRemind: something,
+                                        askedThisRun: latch.done) else { return false }
+        latch.done = true
+        let granted = await center.requestAuthorization()
+        log.notice("Asked for notifications: reminders were on and this device was never asked: \(granted ? "allowed" : "not allowed", privacy: .public)")
+        return true
+    }
+
     // MARK: - Settings: status, pending summary, test
 
     /// The identifier of Settings' test notification; rescheduling leaves it alone.
@@ -253,6 +327,8 @@ enum NotificationScheduler {
                            isMainStore: Bool = ModelContainerFactory.ownsDeviceState) async {
         guard isMainStore else { return }
         await askAtFirstReminderIfNeeded(context: context)
+        await askOnRestoredDeviceIfNeeded(context: context, reason: reason, center: SystemPermissionAsking(),
+                                          latch: restoredAsk, remindersOn: isEnabled, inFront: { isInFront })
         guard !isRescheduling else {
             rerunReasons.insert(reason)
             return

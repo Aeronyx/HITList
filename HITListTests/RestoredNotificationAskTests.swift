@@ -1,0 +1,136 @@
+import XCTest
+import SwiftData
+import UserNotifications
+@testable import HITList
+
+/// Brief 209 (review item 6): a phone restored from another device's backup has reminders on in its settings while
+/// the system was never asked here, so nothing ever went off. It asks once, when a save made here leaves a task to
+/// remind and the app is in front; never at launch or as the app comes forward. A fake centre: never the real one.
+@MainActor
+final class RestoredNotificationAskTests: XCTestCase {
+    private final class FakeCenter: NotificationScheduler.PermissionAsking, @unchecked Sendable {
+        var status: UNAuthorizationStatus = .notDetermined
+        var answer = true
+        var requests = 0
+        var reads = 0
+        func authorizationStatus() async -> UNAuthorizationStatus { reads += 1; return status }
+        func requestAuthorization() async -> Bool {
+            requests += 1
+            status = answer ? .authorized : .denied
+            return answer
+        }
+    }
+
+    private var container: ModelContainer!
+    private var context: ModelContext { container.mainContext }
+    private var center: FakeCenter!
+    private var latch: NotificationScheduler.OnceLatch!
+    private var inFront = true
+
+    override func setUp() {
+        container = ModelContainerFactory.preview()
+        center = FakeCenter()
+        latch = NotificationScheduler.OnceLatch()
+        inFront = true
+    }
+
+    override func tearDown() {
+        container = nil
+    }
+
+    private func addTimedTask() throws {
+        let task = TaskItem(title: "Dentist", dueDate: Date().addingTimeInterval(3_600))
+        task.hasDueTime = true
+        context.insert(task)
+        try context.save()
+    }
+
+    @discardableResult
+    private func ask(_ reason: String, remindersOn: Bool = true) async -> Bool {
+        await NotificationScheduler.askOnRestoredDeviceIfNeeded(context: context, reason: reason, center: center,
+                                                                latch: latch, remindersOn: remindersOn,
+                                                                inFront: { [unowned self] in inFront })
+    }
+
+    func testARestoredPhoneIsAskedOnceAtTheFirstSaveThatLeavesAReminder() async throws {
+        try addTimedTask()
+        var asked = await ask("launch")
+        XCTAssertFalse(asked, "never at launch")
+        asked = await ask("app")
+        XCTAssertFalse(asked, "never as the app comes forward")
+        asked = await ask("launch, local change")
+        XCTAssertFalse(asked, "a save folded into the launch's pass is still the launch")
+        asked = await ask("import")
+        XCTAssertFalse(asked, "tasks from another device are not this person's moment")
+        XCTAssertEqual(center.requests, 0)
+
+        asked = await ask("local change")
+        XCTAssertTrue(asked)
+        XCTAssertEqual(center.requests, 1, "the system's question, once")
+        asked = await ask("import, local change")
+        XCTAssertFalse(asked)
+        XCTAssertEqual(center.requests, 1, "once a run, and the system remembers the answer after that")
+    }
+
+    func testOnceTheSystemWasAskedHereItIsNeverAskedAgain() async throws {
+        try addTimedTask()
+        for status in [UNAuthorizationStatus.authorized, .denied, .provisional] {
+            center.status = status
+            let asked = await ask("local change")
+            XCTAssertFalse(asked, "\(status.rawValue)")
+        }
+        XCTAssertEqual(center.requests, 0)
+    }
+
+    func testNothingIsAskedWithRemindersOffBehindOrWithNothingToRemind() async throws {
+        var asked = await ask("local change")
+        XCTAssertFalse(asked, "no task to remind")
+        XCTAssertEqual(center.reads, 0, "the centre is not even read")
+        context.insert(TaskItem(title: "Undated"))
+        try context.save()
+        asked = await ask("local change")
+        XCTAssertFalse(asked, "an undated task reminds nothing")
+        try addTimedTask()
+        asked = await ask("local change", remindersOn: false)
+        XCTAssertFalse(asked, "reminders off: the first reminder's own ask is the way (shouldAskAtFirstReminder)")
+        inFront = false
+        asked = await ask("local change")
+        XCTAssertFalse(asked, "woken in the background nobody can answer")
+        XCTAssertEqual(center.requests, 0)
+        inFront = true
+        asked = await ask("local change")
+        XCTAssertTrue(asked)
+    }
+
+    func testATaskWithAReminderOfItsOwnCountsToo() async throws {
+        let task = TaskItem(title: "Water the plants")
+        task.reminderDate = Date().addingTimeInterval(600)
+        context.insert(task)
+        try context.save()
+        let asked = await ask("local change")
+        XCTAssertTrue(asked)
+    }
+
+    func testTheRule() {
+        func rule(on: Bool = true, _ status: UNAuthorizationStatus = .notDetermined, front: Bool = true,
+                  reason: String = "local change", something: Bool = true, asked: Bool = false) -> Bool {
+            NotificationScheduler.shouldAskOnRestoredDevice(remindersOn: on, authorization: status, inFront: front,
+                                                            reason: reason, hasSomethingToRemind: something,
+                                                            askedThisRun: asked)
+        }
+        XCTAssertTrue(rule())
+        XCTAssertFalse(rule(on: false))
+        XCTAssertFalse(rule(.denied))
+        XCTAssertFalse(rule(.authorized))
+        XCTAssertFalse(rule(front: false))
+        XCTAssertFalse(rule(reason: "launch"))
+        XCTAssertFalse(rule(reason: "app"))
+        XCTAssertFalse(rule(reason: "calendar changed"))
+        XCTAssertTrue(rule(reason: "calendar changed, local change"))
+        XCTAssertFalse(rule(something: false))
+        XCTAssertFalse(rule(asked: true))
+        // The first reminder's own ask (a device that never chose) is untouched: it never sees reminders on.
+        XCTAssertFalse(NotificationScheduler.shouldAskAtFirstReminder(everChosen: true, alreadyAsked: true,
+                                                                      authorization: .notDetermined, hasOwnReminder: true))
+    }
+}
