@@ -88,11 +88,11 @@ targets:
       path: HITList/Info.plist
       properties:
         CFBundleDisplayName: HITList
-        # Brief 189: Siri also knows HITList by the Stream ring's words, so every App Shortcut phrase works with
-        # "Task" and "Tars" in the app's place ("Hey Siri, Tars"; HITListShortcuts.swift). At most three per language;
-        # the hint is "sounds like", so Siri hears "Tars" and not "tires" or "stars". "HITList" itself is unchanged.
+        # Brief 189: Siri also knows HITList as "Tars", the Stream ring's word (George, 2026-12-02: "Tars can be like an
+        # easter egg, with HITList being the primary name"), so every App Shortcut phrase works with it in the app's place
+        # ("Hey Siri, add to Tars"; HITListShortcuts.swift). The hint is "sounds like", so Siri hears "Tars" and not
+        # "tires" or "stars". No "Task": App Review guideline 2.5.11 rules out generic aliases. HITList is the name shown.
         INAlternativeAppNames:
-          - INAlternativeAppName: Task
           - INAlternativeAppName: Tars
             INAlternativeAppNamePronunciationHint: tahrz
         CFBundleShortVersionString: "0.9.21"

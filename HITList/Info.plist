@@ -49,10 +49,6 @@
 	<array>
 		<dict>
 			<key>INAlternativeAppName</key>
-			<string>Task</string>
-		</dict>
-		<dict>
-			<key>INAlternativeAppName</key>
 			<string>Tars</string>
 			<key>INAlternativeAppNamePronunciationHint</key>
 			<string>tahrz</string>
