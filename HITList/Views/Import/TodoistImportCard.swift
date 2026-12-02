@@ -591,8 +591,11 @@ struct TodoistImportCard: View {
                 HITMenuRow(project.name, subtitle: Self.destination(project.destination), systemImage: project.depth > 0 ? "folder.badge.plus" : "folder",
                            value: TodoistMapping.count(project.taskCount, "task"))
             }
-            HITMenuRow("Tasks", systemImage: "checkmark.circle", value: "\(plan.taskCount)")
-                .accessibilityIdentifier("todoist-preview-tasks")
+            // With completed tasks only (data review 1), the open part is a line of the completed notes instead.
+            if plan.completedReport?.completedOnly != true {
+                HITMenuRow("Tasks", systemImage: "checkmark.circle", value: "\(plan.taskCount)")
+                    .accessibilityIdentifier("todoist-preview-tasks")
+            }
             if plan.checklistLineCount > 0 {
                 HITMenuRow("Checklist lines", systemImage: "checklist", value: "\(plan.checklistLineCount)")
             }

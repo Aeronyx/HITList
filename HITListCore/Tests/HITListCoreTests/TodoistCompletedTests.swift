@@ -264,14 +264,22 @@ final class TodoistCompletedTests: XCTestCase {
         XCTAssertNil(try completed(p, "In the Inbox").groupName)
         XCTAssertEqual(try completed(p, "In the Inbox").notes, "")
         XCTAssertEqual(try completed(p, "In a renamed Group").groupName, "Day job", "the Group the record says, renamed since")
-        XCTAssertEqual(try completed(p, "In a nested project").groupName, "Side / Admin", "the open import's own naming")
+        // With a record here the run makes no Group (data review 1): "Side / Admin" is not here, so it is named instead.
+        XCTAssertNil(try completed(p, "In a nested project").groupName)
+        XCTAssertEqual(try completed(p, "In a nested project").notes, "Was in: Admin")
         XCTAssertNil(try completed(p, "In an archived project").groupName)
         XCTAssertEqual(try completed(p, "In an archived project").notes, "Was in: Old flat")
         XCTAssertEqual(try completed(p, "In an archived listing's project").notes, "Was in: 2019 Taxes")
         XCTAssertEqual(try completed(p, "In a deleted project").notes, "Was in: Gone project")
         XCTAssertNil(try completed(p, "In a project Todoist did not send").groupName)
         XCTAssertEqual(try completed(p, "In a project Todoist did not send").notes, "", "its name is not known")
-        XCTAssertEqual(p.completedReport?.withoutGroup, 4)
+        XCTAssertEqual(p.completedReport?.withoutGroup, 5)
+
+        // A first import (no record) makes the open part's Groups in the same run: the completed task goes into the
+        // Group its project becomes, by the open import's own naming (rule 17).
+        let first = plan(a, [done(item("3", "In a nested project", project: "side-admin"), at: "2026-10-01T10:00:02Z")],
+                         existing: TodoistExisting(groupNames: ["Side"]))
+        XCTAssertEqual(try completed(first, "In a nested project").groupName, "Side / Admin", "the open import's own naming")
     }
 
     func testRule6_ThisImportMakesNoGroup() {
@@ -380,7 +388,9 @@ final class TodoistCompletedTests: XCTestCase {
         XCTAssertEqual(p.completed.map(\.completionKeys), [[second.momentKey]], "only the completion not brought before")
         XCTAssertEqual(p.completedReport?.alreadyBrought, 1)
         XCTAssertTrue(p.tasks.isEmpty, "the open task is already here and not touched")
-        XCTAssertEqual(p.account?.alreadyBrought, 1)
+        // With a record here the run writes completed tasks only (data review 1): the open part is not planned.
+        XCTAssertEqual(p.completedReport?.completedOnly, true)
+        XCTAssertEqual(p.completedReport?.openTasksNew, 0)
     }
 
     func testRule12_DeletedHereSinceIsNotBroughtAgain() {
@@ -478,7 +488,9 @@ final class TodoistCompletedTests: XCTestCase {
                                    A.Project(id: "old", name: "Old", isArchived: true)])
         a.completedCount = 9
         let water = a.items[0]
-        var existing = TodoistExisting(brought: .init(completionKeys: ["here"]))
+        // He imported before (a record, the Group Work here): completed tasks only come, and the open task new in
+        // Todoist is one line (data review 1).
+        var existing = TodoistExisting(groupNames: ["Work"], brought: .init(completionKeys: ["here"]))
         existing.completedTasks = []
         var listing = listing([
             done(water, at: "2026-10-18T07:00:00Z"), done(water, at: "2026-10-15T07:00:00Z"),
@@ -492,6 +504,7 @@ final class TodoistCompletedTests: XCTestCase {
         XCTAssertEqual(p.completedNotes, [
             "The read stopped after 5 completed tasks (Todoist asked HITList to wait): what was read can be imported now, and connecting again later brings the rest.",
             "4 completed tasks will come.",
+            "1 open task is new in Todoist: switch completed tasks off to bring it.",
             "The oldest completion Todoist listed is from 1 Oct 2026.",
             "2 of them are completions of a task that repeats: each comes on its own, with no date and no repeat.",
             "1 comes without a Group: its project is archived, deleted or not here, and “Was in:” in the notes names it where Todoist did.",

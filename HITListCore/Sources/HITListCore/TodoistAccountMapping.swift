@@ -111,6 +111,10 @@ private struct Planner {
     var labelSpelling: [String: String] = [:]
     var madeGroups = Set<String>()
     var openKeys = Set<TodoistExisting.OpenTask>()
+    /// His open tasks' ids by title and Group (the smallest id of several, so the plan is the same each time it is made).
+    var hisTaskIDs: [TodoistExisting.OpenTask: String] = [:]
+    /// Data review 1: what the open part would have brought, when the run writes completed tasks only.
+    var openLeft: (tasks: Int, groups: Int, labels: Int, filters: Int)?
     var nextID = 0
     var sectionLabels: [String] = []
     var sectionsInNotes = 0
@@ -152,6 +156,12 @@ private struct Planner {
         for name in existing.groupNames where groupSpelling[Self.key(name)] == nil { groupSpelling[Self.key(name)] = name }
         for name in existing.labelNames where labelSpelling[Self.key(name)] == nil { labelSpelling[Self.key(name)] = name }
         openKeys = Set(existing.openTasks.map { TodoistExisting.OpenTask(title: Self.key($0.title), groupName: $0.groupName.map(Self.key)) })
+        for task in existing.openTasks {
+            guard let id = task.id else { continue }
+            let key = TodoistExisting.OpenTask(title: Self.key(task.title), groupName: task.groupName.map(Self.key))
+            if let held = hisTaskIDs[key], held <= id { continue }
+            hisTaskIDs[key] = id
+        }
         arrange()
         planProjects()
         planLabels()
@@ -159,8 +169,37 @@ private struct Planner {
         planFilters()
         finish()
         // After everything else, which it reads and never changes (brief 188, rule 1).
-        if let completed { planCompleted(completed) }
+        if let completed {
+            // Data review 1: with a record here (he imported before), the run writes completed tasks only.
+            if !existing.brought.isEmpty { leaveTheOpenPart() }
+            planCompleted(completed)
+        }
         return plan
+    }
+
+    /// Brief 188 (data review 1): connecting again to bring completed tasks never writes an open task. A task of his that
+    /// an earlier run matched by title and Group was never recorded; completed, renamed, moved or deleted here since, it
+    /// would come again, open, under a button that did not name it. So, with a record here, the open part is counted
+    /// (one line says how to bring it: the switch off) and planned no further: no task, Group, label or filter, and the
+    /// completed tasks wear only the Groups and labels that are here. The title matches are kept, for the record.
+    mutating func leaveTheOpenPart() {
+        openLeft = (plan.taskCount, plan.groupsToMake.count, plan.labelsToMake.count, plan.filters.count)
+        for line in plan.projects {
+            guard let id = line.todoistID else { continue }
+            switch line.destination {
+            case .newGroup, .joins: groupOf[id] = nil
+            case .inbox, .existingGroup, .deletedHere: break
+            }
+        }
+        labelSpelling = [:]
+        for name in existing.labelNames where labelSpelling[Self.key(name)] == nil { labelSpelling[Self.key(name)] = name }
+        var only = TodoistPlan()
+        only.titleMatches = plan.titleMatches
+        var kept = TodoistPlan.AccountReport()
+        kept.completedLeft = report.completedLeft
+        kept.caughtUp = report.caughtUp
+        only.account = kept
+        plan = only
     }
 
     // MARK: Arranging the account
@@ -517,6 +556,11 @@ private struct Planner {
         if openKeys.contains(openKey) {
             report = reportBefore
             plan.skipped.append(task)
+            // Data review 1: recorded against his task from now on, with its checklist lines (as lines that do not
+            // match are recorded against their task), so it never comes back open once he changes his own.
+            if let mine = hisTaskIDs[openKey] {
+                for id in [item.id] + task.checklistTodoistIDs { plan.titleMatches[id] = mine }
+            }
             return nil
         }
         // Labels the task wears that are not here yet (a shared label, a section): made, without a colour of Todoist's.
@@ -686,6 +730,10 @@ private struct Planner {
         counts.planLimitsCompleted = account.planListsCompleted == false
         counts.oldest = listing.entries.map(\.completedAt).min()
         counts.calendar = calendar
+        if let openLeft {
+            counts.completedOnly = true
+            (counts.openTasksNew, counts.groupsNew, counts.labelsNew, counts.filtersNew) = openLeft
+        }
 
         // A completion of a repeating task (API review 2): its listed due repeats, or its task is in the account and
         // repeats there (the documentation does not say what due a listed completion carries).

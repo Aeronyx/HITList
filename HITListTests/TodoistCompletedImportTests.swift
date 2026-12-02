@@ -457,7 +457,10 @@ final class TodoistCompletedImportTests: XCTestCase {
         let tasksBefore = try fetch(TaskItem.self).count
         let plan = try plan(completed: try await listing())
         XCTAssertEqual(plan.taskCount, 0, "his open tasks are all already here")
-        XCTAssertEqual(plan.alreadyHereCount, 55)
+        // Data review 1: with a record here the run writes completed tasks only; nothing open is new to count.
+        XCTAssertEqual(plan.completedReport?.completedOnly, true)
+        XCTAssertEqual(plan.completedReport?.openTasksNew, 0)
+        XCTAssertEqual(plan.alreadyHereCount, 0, "the open part is not planned")
         XCTAssertEqual(plan.completed.count, 22)
         XCTAssertTrue(plan.hasWork, "the button works with nothing else new")
         XCTAssertEqual(TodoistImportCard.confirmTitle(plan), "Import 22 completed")
@@ -1347,5 +1350,28 @@ final class Review188AppTests: XCTestCase {
         let again = try plan(later, nil)
         XCTAssertEqual(again.account?.groupsDeletedHere, ["Home"])
         XCTAssertFalse(again.hasWork)
+    }
+
+    // Mend 1's record: a Todoist task matched to his by title and Group is recorded against his task, kept by Undo of
+    // the run, so once he completes his own it does not come again, open, on a connection with the switch off either.
+    func testATitleMatchIsRecordedAgainstHisTaskAndOutlivesUndo() async throws {
+        let work = Project(name: "Work")
+        context.insert(work)
+        let his = TaskItem(title: "Call the bank", project: work)
+        context.insert(his)
+        try context.save()
+        let a = account([item("t1", "Call the bank"), item("t2", "Book the venue")])
+        let r1 = try await run(try plan(a, nil))
+        XCTAssertEqual(r1.taskIDs.count, 1, "only Book the venue is made")
+        XCTAssertEqual(TodoistImportLedger.load(at: ledgerURL).tasks["t1"]?.id, his.id)
+        TaskActions.toggleCompletion(his, in: context, now: Date())
+        let again = try plan(a, nil)
+        XCTAssertEqual(again.tasks.map(\.title), [], "his, completed here, does not come back open")
+        XCTAssertEqual(again.account?.alreadyBrought, 2)
+        try TodoistImporter.undo(r1, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        XCTAssertEqual(TodoistImportLedger.load(at: ledgerURL).tasks["t1"]?.id, his.id, "Undo keeps the record of his own task")
+        XCTAssertNil(TodoistImportLedger.load(at: ledgerURL).tasks["t2"], "and forgets what it removed")
+        XCTAssertNotNil(try fetch(TaskItem.self).first { $0.id == his.id }, "his task stays")
+        XCTAssertEqual(try plan(a, nil).tasks.map(\.title), ["Book the venue"], "what Undo removed comes again")
     }
 }

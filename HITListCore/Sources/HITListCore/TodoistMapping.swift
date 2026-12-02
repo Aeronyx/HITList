@@ -13,7 +13,10 @@ public struct TodoistExisting: Sendable {
         public var title: String
         /// nil: the Inbox.
         public var groupName: String?
-        public init(title: String, groupName: String?) { self.title = title; self.groupName = groupName }
+        /// Brief 188 (data review 1): the task's id here, so a Todoist task matched to it by title and Group is recorded
+        /// against it. The plan matches by title and Group alone (its keys carry no id).
+        public var id: String?
+        public init(title: String, groupName: String?, id: String? = nil) { self.title = title; self.groupName = groupName; self.id = id }
     }
     /// A saved filter already here.
     public struct Filter: Hashable, Sendable {
@@ -277,6 +280,10 @@ public struct TodoistPlan: Equatable, Sendable {
     public var tasks: [TodoistPlannedTask] = []
     /// Already in HITList (same title, same Group, not completed): not made again.
     public var skipped: [TodoistPlannedTask] = []
+    /// Brief 188 (data review 1): Todoist ids (a task and its checklist lines) matched by title and Group to a task of
+    /// his here → that task's id, recorded by the run so a task he completes, renames, moves or deletes here since never
+    /// comes back open. Kept in a plan that writes completed tasks only.
+    public var titleMatches: [String: String] = [:]
     /// Labels that do not exist yet, in the order first met.
     public var labelsToMake: [String] = []
     public var checklistLineCount = 0
@@ -357,6 +364,13 @@ public struct TodoistPlan: Equatable, Sendable {
         public var calendar = Calendar(identifier: .gregorian)
         /// Why the read stopped before the account's first day; nil when it did not.
         public var stop: TodoistCompletedListing.Stop?
+        /// Data review 1: this device has a record of an import, so the run writes completed tasks only; what else is
+        /// new in Todoist is counted for one line saying how to bring it (the switch off).
+        public var completedOnly = false
+        public var openTasksNew = 0
+        public var groupsNew = 0
+        public var labelsNew = 0
+        public var filtersNew = 0
         public init() {}
 
         public var alreadyHere: Int { alreadyBrought + sameTitleAndMoment + broughtOpen }

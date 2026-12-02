@@ -285,6 +285,19 @@ extension TodoistPlan {
         }
         let coming = completed.count
         lines.append(coming == 0 ? "No completed task will come." : "\(n(coming, "completed task")) will come.")
+        // Data review 1: with a record here, only completed tasks come; what else is new waits for the switch off.
+        if done.completedOnly {
+            var parts: [String] = []
+            if done.openTasksNew > 0 { parts.append(n(done.openTasksNew, "open task")) }
+            if done.groupsNew > 0 { parts.append(n(done.groupsNew, "Group")) }
+            if done.labelsNew > 0 { parts.append(n(done.labelsNew, "label")) }
+            if done.filtersNew > 0 { parts.append(n(done.filtersNew, "filter")) }
+            if !parts.isEmpty {
+                let one = done.openTasksNew + done.groupsNew + done.labelsNew + done.filtersNew == 1
+                let list = parts.count == 1 ? parts[0] : parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+                lines.append("\(list) \(one ? "is" : "are") new in Todoist: switch completed tasks off to bring \(one ? "it" : "them").")
+            }
+        }
         // API review 2: one line that shows whether a plan cut the history and whether the read reached the account's
         // first day (U10, U11).
         if let oldest = done.oldest { lines.append("The oldest completion Todoist listed is from \(TodoistPlan.longDay(oldest, calendar: done.calendar)).") }

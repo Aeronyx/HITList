@@ -122,7 +122,7 @@ enum TodoistImporter {
         let groups = try context.fetch(FetchDescriptor<Project>()).map(\.name)
         let labels = try context.fetch(FetchDescriptor<TaskLabel>()).map(\.name)
         let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
-            .map { TodoistExisting.OpenTask(title: $0.title, groupName: $0.project?.name) }
+            .map { TodoistExisting.OpenTask(title: $0.title, groupName: $0.project?.name, id: $0.id.uuidString) }
         let filters = try context.fetch(FetchDescriptor<SavedFilter>()).map { TodoistExisting.Filter(name: $0.name, query: $0.query) }
         let ledger = TodoistImportLedger.load(at: ledgerURL)
         let brought = try ledger.brought(in: context)
@@ -214,6 +214,12 @@ enum TodoistImporter {
             written = made
             saved = receipt
             if ledger != ledgerBefore { try ledger.save(at: ledgerURL) }
+        }
+        // Brief 188 (data review 1): a Todoist task matched to one of his by title and Group is recorded against his, so
+        // that once he completes, renames, moves or deletes his own it never comes back open. Never over a place the
+        // record already has; Undo of this run keeps it (his task is in no receipt).
+        for (todoistID, mine) in plan.titleMatches.sorted(by: { $0.key < $1.key }) where ledger.tasks[todoistID] == nil {
+            if let id = UUID(uuidString: mine) { ledger.tasks[todoistID] = .init(run: runID, id: id) }
         }
         do {
             if plan.account != nil {
