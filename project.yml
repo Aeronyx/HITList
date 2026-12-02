@@ -88,6 +88,13 @@ targets:
       path: HITList/Info.plist
       properties:
         CFBundleDisplayName: HITList
+        # Brief 189: Siri also knows HITList by the Stream ring's words, so every App Shortcut phrase works with
+        # "Task" and "Tars" in the app's place ("Hey Siri, Tars"; HITListShortcuts.swift). At most three per language;
+        # the hint is "sounds like", so Siri hears "Tars" and not "tires" or "stars". "HITList" itself is unchanged.
+        INAlternativeAppNames:
+          - INAlternativeAppName: Task
+          - INAlternativeAppName: Tars
+            INAlternativeAppNamePronunciationHint: tahrz
         CFBundleShortVersionString: "0.9.21"
         CFBundleVersion: "36"
         LSApplicationCategoryType: public.app-category.productivity
