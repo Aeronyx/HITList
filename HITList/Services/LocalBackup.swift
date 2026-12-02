@@ -41,14 +41,27 @@ enum LocalBackup {
     }
 
     /// Writes `data` as today's backup (replacing an earlier one from the same day), then deletes all
-    /// but the newest `keep`.
+    /// but the newest `keep` (`rotate`: never the file just written).
     @discardableResult
     static func write(_ data: Data, in directory: URL, now: Date, keep: Int = keep) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appending(path: fileName(for: now))
         try data.write(to: url, options: .atomic)
-        for old in backups(in: directory).dropLast(keep) { try? FileManager.default.removeItem(at: old) }
-        return url
+        return try rotate(directory, keeping: url, keep: keep)
+    }
+
+    /// Deletes all but the newest `keep` backups in `directory`, by name, and never `written`, which it returns once it
+    /// is sure the file is there. Brief 198 (roundtrip review finding 10): with the device's clock set to an earlier
+    /// day, the file just written has the oldest name, and rotation deleted it and returned it as written, success
+    /// recorded; the move to the new sync then made no kept copy and moved a store with no backup. While the clock is
+    /// behind, the folder holds one more than `keep`.
+    private static func rotate(_ directory: URL, keeping written: URL, keep: Int) throws -> URL {
+        let fm = FileManager.default
+        for old in backups(in: directory).dropLast(keep) where old.lastPathComponent != written.lastPathComponent {
+            try? fm.removeItem(at: old)
+        }
+        guard fm.fileExists(atPath: written.path) else { throw BackupError.notThere(written.lastPathComponent) }
+        return written
     }
 
     /// `HITList before the new sync 2026-11-20.json`, beside the daily backups and never rotated away (the name does
@@ -184,8 +197,7 @@ enum LocalBackup {
         } else {
             try fm.moveItem(at: written, to: target)
         }
-        for old in backups(in: directory).dropLast(keep) { try? fm.removeItem(at: old) }
-        return target
+        return try rotate(directory, keeping: target, keep: keep)
     }
 
     /// Builds, encodes and writes a backup of what `context` holds; nil when there is nothing to back up. Runs on any
@@ -315,10 +327,13 @@ enum LocalBackup {
     enum BackupError: LocalizedError, Equatable {
         /// This launch opened another store (named), not HITList.store.
         case notTheRealStore(String)
+        /// The file just written (named) was not there afterwards (brief 198).
+        case notThere(String)
 
         var errorDescription: String? {
             switch self {
             case .notTheRealStore(let store): "this run uses \(store), and backups are kept only for HITList.store"
+            case .notThere(let name): "\(name) was not in the backups folder after it was written"
             }
         }
     }

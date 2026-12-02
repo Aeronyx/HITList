@@ -58,6 +58,51 @@ final class LocalBackupTests: XCTestCase {
         XCTAssertEqual(String(decoding: try Data(contentsOf: url), as: UTF8.self), "evening")
     }
 
+    // MARK: Brief 198, the supervisor's addition (roundtrip review finding 10, experiment E8b)
+
+    /// The device's clock set to an earlier day, with fourteen backups dated after it: the file just written has the
+    /// oldest name, and rotation used to delete it and return it as written, success recorded, so the move to the new
+    /// sync made no kept copy and moved a store with no backup. It is never rotated out, and nothing else goes for it.
+    func testABackupWrittenUnderAClockSetInThePastIsNeverRotatedOut() throws {
+        let dir = try tempDir()
+        let later = (1...14).map { LocalBackup.fileName(for: day($0)) }
+        for name in later { try Data("later".utf8).write(to: dir.appending(path: name)) }
+
+        let url = try LocalBackup.write(Data("today".utf8), in: dir, now: t0)
+        XCTAssertTrue(fm.fileExists(atPath: url.path), "write returns a file that is there")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "today")
+        XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent), [LocalBackup.fileName(for: t0)] + later)
+
+        // The backup before a move: it is there, so the copy kept before the new sync can be made from it.
+        let container = ModelContainerFactory.preview()
+        container.mainContext.insert(TaskItem(title: "Buy milk"))
+        try container.mainContext.save()
+        let other = try tempDir()
+        for name in later { try Data("later".utf8).write(to: other.appending(path: name)) }
+        let backup = try XCTUnwrap(try LocalBackup.run(context: container.mainContext, defaults: defaults, directory: other, now: t0,
+                                                       ownsBackups: true))
+        XCTAssertTrue(fm.fileExists(atPath: backup.path))
+        XCTAssertNotNil(LocalBackup.keepBeforeTheNewSync(backup))
+    }
+
+    /// The same through the daily backup, which moves its file in from its own folder: it is there, and only then is
+    /// the day marked done.
+    func testTheDailyBackupUnderAClockSetInThePastIsKept() async throws {
+        let dir = try tempDir()
+        for n in 1...14 { try Data("later".utf8).write(to: dir.appending(path: LocalBackup.fileName(for: day(n)))) }
+        let container = ModelContainerFactory.preview()
+        container.mainContext.insert(TaskItem(title: "Buy milk"))
+        try container.mainContext.save()
+
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
+                                   syncLog: { _, _, _ in })?.value
+        let today = dir.appending(path: LocalBackup.fileName(for: t0))
+        XCTAssertTrue(fm.fileExists(atPath: today.path))
+        XCTAssertEqual(try Snapshot.from(json: try Data(contentsOf: today)).tasks.map(\.title), ["Buy milk"])
+        XCTAssertEqual(LocalBackup.backups(in: dir).count, 15)
+        XCTAssertEqual(defaults.object(forKey: LocalBackup.lastBackupKey) as? Date, t0)
+    }
+
     func testDueOnlyAfter24Hours() {
         XCTAssertTrue(LocalBackup.isDue(lastBackup: nil, now: t0))
         XCTAssertFalse(LocalBackup.isDue(lastBackup: t0, now: t0.addingTimeInterval(23 * 3600 + 59 * 60)))
