@@ -61,10 +61,12 @@ extension SyncEngine {
                      current: SyncEngineBoard.Engine = SyncEngineSwitch.current,
                      freshCopy: Bool = false,
                      backUp: @MainActor (ModelContext) throws -> URL? = { try SyncRepair.backUp(context: $0) },
+                     account: @MainActor () -> String? = { CloudSyncMonitor.shared.accountKey },
                      relaunch: Bool = true) async throws {
         guard engine != current else {
             if SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) != engine {
                 SyncEngineSwitch.setPreference(engine, storeName: storeName, defaults: defaults)
+                SyncEngineMoveFinish.rememberAccount(nil, storeName: storeName, defaults: defaults)
                 // A waiting move that asked for a fresh copy is taken back whole: without this the store was still set
                 // aside at the next launch, on the engine it never left (brief 167's finding).
                 if ModelContainerFactory.requestedReset(in: defaults) == storeName {
@@ -97,6 +99,10 @@ extension SyncEngine {
         //    word that this store stays on the mirror: the move made by the app itself never moves it again.
         SyncEngineSwitch.setPreference(engine, storeName: storeName, defaults: defaults)
         if engine == .mirror { defaults.set(true, forKey: SyncEngineAutoMove.stayKey(storeName)) }
+        // 3a. The Apple Account the move was written under (round 39, brief 201: lose-data finding 4), as the earlier
+        //     sync knows it (`AccountIdentity`'s one-way key; nil when this launch has not identified it yet): a
+        //     change of account before the move finishes takes it back (`SyncEngineMoveFinish.checkAccount`).
+        SyncEngineMoveFinish.rememberAccount(engine == .own ? account() : nil, storeName: storeName, defaults: defaults)
         // 3b. A move that takes a fresh copy (the hand move back, for every device but the first): the store is set
         //     aside at that launch (as Reset local cache does, never deleted), and the mirror downloads its zone into
         //     a new one. The move the app makes by itself never takes one: it always merges (round 34).

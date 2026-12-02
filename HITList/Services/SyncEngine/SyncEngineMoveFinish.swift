@@ -1,4 +1,5 @@
 import Foundation
+import CloudKit
 import OSLog
 import SwiftData
 #if os(macOS)
@@ -107,7 +108,8 @@ enum SyncEngineMoveFinish {
     }
     #endif
 
-    /// From `HITListApp.init`. Arms two observers and nothing else; they do nothing while no move waits.
+    /// From `HITListApp.init`. Arms the observers of the app's quiet moments and, on the earlier sync, of the account
+    /// (`checkAccount`), and nothing else; they do nothing while no move waits.
     static func install(container: ModelContainer,
                         isTesting: Bool = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil) {
         guard !installed, !isTesting else { return }
@@ -121,6 +123,8 @@ enum SyncEngineMoveFinish {
         } else if !isWaiting(), tried != nil {
             AppGroup.defaults.removeObject(forKey: triedKey(store))
         }
+        // On the earlier sync with a move to the new sync waiting: a change of Apple Account takes the move back.
+        if SyncEngineSwitch.current == .mirror { watchAccount() }
         #if os(macOS)
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { finishIfQuiet() }
@@ -133,6 +137,76 @@ enum SyncEngineMoveFinish {
             MainActor.assumeIsolated { finishIfQuiet() }
         }
         #endif
+    }
+
+    // MARK: - The account a move was written under (round 39, brief 201: lose-data finding 4)
+
+    /// The Apple Account a waiting move to the new sync was written under, per store: `AccountIdentity`'s one-way key
+    /// of the earlier sync's account (`CloudSyncMonitor.accountKey`), never a name or an id.
+    static func accountKey(_ store: String) -> String { "syncEngine.move.account.\(store)" }
+
+    /// Written with the move's preference (`SyncEngine.move`); nil forgets it (a move back, a move taken back, or a
+    /// launch that had not identified its account yet).
+    static func rememberAccount(_ account: String?, storeName: String, defaults: UserDefaults) {
+        if let account { defaults.set(account, forKey: accountKey(storeName)) } else { defaults.removeObject(forKey: accountKey(storeName)) }
+    }
+
+    /// What a change of account means for a move that waits. `movedUnder`: the account the move was written under;
+    /// `current`: the account identified now (nil until it is); `status`: the account status the app shows.
+    enum AccountVerdict: Equatable { case same, unknown, signedOut, another }
+
+    static func accountVerdict(movedUnder: String?, current: String?, status: CKAccountStatus?) -> AccountVerdict {
+        guard let movedUnder else { return .unknown }
+        if status == .noAccount { return .signedOut }
+        guard let current, status == .available else { return .unknown }
+        return current == movedUnder ? .same : .another
+    }
+
+    /// On the earlier sync, with a move to the new sync written and waiting for the next start: the Apple Account was
+    /// signed out, or another signed in, in this process (the app kept open under a card, a Mac whose relaunch did not
+    /// come). The earlier sync then empties this device or fills it with the other account's tasks, and the move would
+    /// carry that into the new sync: the first device of an account would start it with nothing, or with another
+    /// person's tasks. So the move is taken back: the preference, the move's date (the app may move this store again,
+    /// once it has caught up under whichever account is signed in) and the account forgotten; never the "stay" key,
+    /// which only a person writes. Nothing else had changed. Returns whether it took the move back.
+    @discardableResult
+    static func checkAccount() -> Bool {
+        checkAccount(storeName: ModelContainerFactory.storeName, defaults: AppGroup.defaults, current: SyncEngineSwitch.current,
+                     byArgument: SyncEngineSwitch.launchedByArgument, account: CloudSyncMonitor.shared.accountKey,
+                     status: CloudSyncMonitor.shared.accountStatus, log: { CloudSyncMonitor.shared.write(.note, $0) })
+    }
+
+    @discardableResult
+    static func checkAccount(storeName: String, defaults: UserDefaults, current: SyncEngineBoard.Engine, byArgument: Bool,
+                             account: String?, status: CKAccountStatus?, log: @MainActor (String) -> Void) -> Bool {
+        guard current == .mirror, !byArgument,
+              SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) == .own else { return false }
+        let verdict = accountVerdict(movedUnder: defaults.string(forKey: accountKey(storeName)), current: account, status: status)
+        guard verdict == .signedOut || verdict == .another else { return false }
+        SyncEngineSwitch.setPreference(.mirror, storeName: storeName, defaults: defaults)
+        if ModelContainerFactory.requestedReset(in: defaults) == storeName {
+            defaults.removeObject(forKey: ModelContainerFactory.resetLocalStoreKey)
+        }
+        defaults.removeObject(forKey: SyncEngineAutoMove.movedAtKey(storeName))
+        rememberAccount(nil, storeName: storeName, defaults: defaults)
+        log(verdict == .signedOut
+            ? "The move to the new sync was taken back: iCloud was signed out before it finished. HITList moves this device again once it has caught up"
+            : "The move to the new sync was taken back: another Apple Account signed in before it finished. HITList moves this device again once it has caught up")
+        SyncEngineAutoMove.Runner.shared?.moveTakenBack()
+        return true
+    }
+
+    /// Each change of the account the app shows, or of the account it identified, checks a waiting move (no timer).
+    private static func watchAccount() {
+        withObservationTracking {
+            _ = CloudSyncMonitor.shared.accountStatus
+            _ = CloudSyncMonitor.shared.accountKey
+        } onChange: {
+            Task { @MainActor in
+                checkAccount()
+                watchAccount()
+            }
+        }
     }
 
     /// The move was just written (`SyncEngineAutoMove`, or the hand move on a phone): if this is already a quiet

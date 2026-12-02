@@ -583,6 +583,9 @@ extension SyncEngineAutoMove {
             evaluate()
         }
 
+        /// The waiting move was taken back (`SyncEngineMoveFinish.checkAccount`): the line no longer says it moves.
+        func moveTakenBack() { refreshLine() }
+
         private func refreshLine() {
             let moved = SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) == .own
                 && live.engine() == .mirror

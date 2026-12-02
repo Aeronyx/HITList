@@ -1,4 +1,5 @@
 import XCTest
+import CloudKit
 import SwiftData
 import HITListCore
 @testable import HITList
@@ -140,6 +141,72 @@ final class SyncEngineMoveFinishTests: XCTestCase {
                 XCTAssertFalse(words.localizedCaseInsensitiveContains(word), "\(words): \(word)")
             }
         }
+    }
+
+    /// Round 39, brief 201 (lose-data 4): a move remembers the Apple Account it was written under, and a change of
+    /// account before it finishes (a sign-out, or another account, while the app stayed open on the earlier sync)
+    /// takes it back: the earlier sync empties the device or fills it with the other account's tasks, and the first
+    /// launch on the new sync must not start the account's new sync with that. Never the person's "stay" key: the app
+    /// moves the store again once it has caught up under whichever account is signed in.
+    func testAMoveIsTakenBackWhenTheAccountChangesBeforeItFinishes() async throws {
+        let container = ModelContainerFactory.preview()
+        var lines: [String] = []
+        func move(account: String?) async throws {
+            try await SyncEngine.move(to: .own, container: container, storeName: store, defaults: defaults, current: .mirror,
+                                      backUp: { _ in nil }, account: { account }, relaunch: false)
+            defaults.set(Date(), forKey: SyncEngineAutoMove.movedAtKey(store)) // as the runner writes after its move
+        }
+        func check(_ account: String?, _ status: CKAccountStatus?, current: SyncEngineBoard.Engine = .mirror) -> Bool {
+            SyncEngineMoveFinish.checkAccount(storeName: store, defaults: defaults, current: current, byArgument: false,
+                                              account: account, status: status, log: { lines.append($0) })
+        }
+        var next: SyncEngineBoard.Engine { SyncEngineSwitch.nextEngine(storeName: store, defaults: defaults) }
+
+        try await move(account: "acct1:aaaa")
+        XCTAssertEqual(defaults.string(forKey: SyncEngineMoveFinish.accountKey(store)), "acct1:aaaa", "the move remembers it")
+        // Not known yet, the same account, or a blip: the move stands.
+        XCTAssertFalse(check(nil, .available))
+        XCTAssertFalse(check("acct1:aaaa", .available))
+        XCTAssertFalse(check(nil, .couldNotDetermine))
+        XCTAssertFalse(check("acct1:bbbb", .temporarilyUnavailable))
+        XCTAssertFalse(check("acct1:bbbb", .available, current: .own), "on the new sync this is not the place")
+        XCTAssertEqual(next, .own)
+        // Another account: taken back.
+        XCTAssertTrue(check("acct1:bbbb", .available))
+        XCTAssertEqual(next, .mirror)
+        XCTAssertNil(defaults.object(forKey: SyncEngineAutoMove.movedAtKey(store)))
+        XCTAssertNil(defaults.string(forKey: SyncEngineMoveFinish.accountKey(store)))
+        XCTAssertFalse(defaults.bool(forKey: SyncEngineAutoMove.stayKey(store)), "never the person's stay key")
+        XCTAssertFalse(SyncEngineAutoMove.movedBefore(store: store, defaults: defaults), "the app may move it again")
+        XCTAssertTrue(lines.last?.contains("another Apple Account signed in") == true, "\(lines)")
+        XCTAssertFalse(check("acct1:bbbb", .available), "nothing waits any more")
+
+        // Signed out: taken back too.
+        try await move(account: "acct1:aaaa")
+        XCTAssertTrue(check(nil, .noAccount))
+        XCTAssertEqual(next, .mirror)
+        XCTAssertTrue(lines.last?.contains("signed out") == true, "\(lines)")
+
+        // A move whose account was not known (or one written by an earlier build): nothing to compare, nothing done.
+        try await move(account: nil)
+        XCTAssertNil(defaults.string(forKey: SyncEngineMoveFinish.accountKey(store)))
+        XCTAssertFalse(check("acct1:bbbb", .available))
+        XCTAssertFalse(check(nil, .noAccount))
+        XCTAssertEqual(next, .own)
+        // Cancelled by the person: the account is forgotten with the move (and their stay key written, as before).
+        try await move(account: "acct1:aaaa")
+        try await SyncEngine.move(to: .mirror, container: container, storeName: store, defaults: defaults, current: .mirror,
+                                  backUp: { _ in nil }, relaunch: false)
+        XCTAssertNil(defaults.string(forKey: SyncEngineMoveFinish.accountKey(store)))
+        XCTAssertTrue(defaults.bool(forKey: SyncEngineAutoMove.stayKey(store)))
+
+        // The rule alone.
+        XCTAssertEqual(SyncEngineMoveFinish.accountVerdict(movedUnder: nil, current: "x", status: .available), .unknown)
+        XCTAssertEqual(SyncEngineMoveFinish.accountVerdict(movedUnder: "a", current: nil, status: .available), .unknown)
+        XCTAssertEqual(SyncEngineMoveFinish.accountVerdict(movedUnder: "a", current: "a", status: .available), .same)
+        XCTAssertEqual(SyncEngineMoveFinish.accountVerdict(movedUnder: "a", current: "b", status: .available), .another)
+        XCTAssertEqual(SyncEngineMoveFinish.accountVerdict(movedUnder: "a", current: nil, status: .noAccount), .signedOut)
+        XCTAssertEqual(SyncEngineMoveFinish.accountVerdict(movedUnder: "a", current: "b", status: .restricted), .unknown)
     }
 
     func testAStartThatDidNotFinishTheMoveIsNotMadeAgain() {
