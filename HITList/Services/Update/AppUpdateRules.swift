@@ -1,0 +1,253 @@
+#if os(macOS)
+import Foundation
+
+/// A build of HITList: its version ("0.9.21") and build number (36), as its Info.plist says.
+struct AppBuild: Equatable, Codable, Sendable {
+    var version: String
+    var build: Int
+}
+
+/// What the outside check said: a version that is out. The project's file always has a build and a time; Apple's
+/// lookup has a version and, usually, a time.
+struct AppRelease: Equatable, Codable, Sendable {
+    var version: String
+    var build: Int?
+    var released: Date?
+}
+
+/// Whom the outside check asks: the project's own file (a TestFlight build) or Apple's lookup (an App Store build).
+enum AppUpdateSource: String, Equatable, Codable, Sendable {
+    case projectFile
+    case appleLookup
+}
+
+/// The three states of brief 186. Ready wins over released.
+enum AppUpdateState: Equatable, Sendable {
+    case none
+    /// A newer version is out and not on this Mac yet.
+    case released(AppRelease, AppUpdateSource)
+    /// A newer build is on disk, in the bundle this process was started from: a restart uses it.
+    case ready(AppBuild)
+
+    var isNone: Bool { self == .none }
+}
+
+/// Brief 186's rules, pure (`AppUpdateTests`). macOS only: on the iPhone and iPad nothing of this exists.
+///
+/// What is true on a Mac (the brief's findings, 2026-12-01): only the system installs HITList, and it swaps the bundle
+/// only once HITList has quit (or, for an automatic update, when it is in the background and can be quit and relaunched
+/// by the system). So the bundle on disk is newer than the running build mostly when something else put it there.
+/// From outside the app can learn only that a newer version has been released, which is not "on this Mac".
+enum AppUpdateRules {
+    /// The project's own file, written by `scripts/release.sh` into `docs/` and published by GitHub Pages:
+    /// `{"version": "0.9.21", "build": 36, "released": "2026-12-02T03:10:00Z"}`.
+    static let projectFileURL = URL(string: "https://aeronyx.github.io/HITList/version.json")!
+
+    /// Apple's lookup, for an App Store build: which version is on the store.
+    static func lookupURL(bundleID: String) -> URL {
+        var components = URLComponents(string: "https://itunes.apple.com/lookup")!
+        components.queryItems = [URLQueryItem(name: "bundleId", value: bundleID)]
+        return components.url!
+    }
+
+    /// A release younger than this is not believed yet: a build reaches TestFlight some minutes after `release.sh`.
+    static let settle: TimeInterval = 30 * 60
+    /// The outside check gives up after this long, and says nothing.
+    static let timeout: TimeInterval = 10
+
+    // MARK: - Newer
+
+    /// A build on disk is newer only by its build number (the version can stay the same across builds).
+    static func isNewer(_ disk: AppBuild?, than running: AppBuild) -> Bool {
+        guard let disk else { return false }
+        return disk.build > running.build
+    }
+
+    /// "0.9.22" against "0.9.21", number by number; a missing number is 0.
+    static func compare(_ a: String, _ b: String) -> ComparisonResult {
+        let left = a.split(separator: ".").map { Int($0) ?? 0 }
+        let right = b.split(separator: ".").map { Int($0) ?? 0 }
+        for index in 0..<max(left.count, right.count) {
+            let l = index < left.count ? left[index] : 0
+            let r = index < right.count ? right[index] : 0
+            if l != r { return l < r ? .orderedAscending : .orderedDescending }
+        }
+        return .orderedSame
+    }
+
+    /// Whether what the outside check said counts as newer at `now`: the project's file by a higher build, the store by
+    /// a higher version; and in both, only once it has been out for thirty minutes (a time to come is not believed; the
+    /// project's file always says when).
+    static func counts(_ release: AppRelease, source: AppUpdateSource, running: AppBuild, now: Date) -> Bool {
+        switch source {
+        case .projectFile:
+            guard let build = release.build, build > running.build, let released = release.released else { return false }
+            return now.timeIntervalSince(released) >= settle
+        case .appleLookup:
+            guard compare(release.version, running.version) == .orderedDescending else { return false }
+            guard let released = release.released else { return true }
+            return now.timeIntervalSince(released) >= settle
+        }
+    }
+
+    /// Ready (a newer build on disk) wins; then released (a newer version out that counts); otherwise nothing.
+    static func state(running: AppBuild, onDisk: AppBuild?, release: AppRelease?, source: AppUpdateSource?, now: Date) -> AppUpdateState {
+        if let onDisk, isNewer(onDisk, than: running) { return .ready(onDisk) }
+        if let release, let source, counts(release, source: source, running: running, now: now) { return .released(release, source) }
+        return .none
+    }
+
+    // MARK: - Whom to ask, and when
+
+    /// A TestFlight build asks the project's file, an App Store build Apple's lookup (the receipt decides which:
+    /// `SyncEnvironment.channel`; a Mac TestFlight receipt is `_MASReceipt/receipt` holding "ProductionSandbox", not a
+    /// file named `sandboxReceipt` as on iOS). A Debug build, a build run from Xcode, and any build on a store with a
+    /// suffix never ask.
+    static func source(channel: SyncEnvironment.Channel, isDebugBuild: Bool, storeSuffix: String?) -> AppUpdateSource? {
+        guard !isDebugBuild, storeSuffix?.isEmpty ?? true else { return nil }
+        switch channel {
+        case .testFlight: return .projectFile
+        case .appStore: return .appleLookup
+        case .debug, .xcode, .unknown: return nil
+        }
+    }
+
+    /// "2026-12-02": the day of a check, in this Mac's calendar. It is all that is kept of when.
+    static func dayKey(_ date: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// At most once a day.
+    static func isDue(lastCheckDay: String?, now: Date, calendar: Calendar) -> Bool {
+        lastCheckDay != dayKey(now, calendar: calendar)
+    }
+
+    // MARK: - The request
+
+    /// A plain GET: no cookies, no cache, no body, nothing but the request itself, and a short timeout.
+    static func request(for url: URL) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpMethod = "GET"
+        request.httpShouldHandleCookies = false
+        // The system's default names the app, its build and the Mac's Darwin; the plain name is enough.
+        request.setValue("HITList", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    static var sessionConfiguration: URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        configuration.waitsForConnectivity = false
+        return configuration
+    }
+
+    // MARK: - Formats
+
+    private struct ProjectFile: Decodable {
+        var version: String
+        var build: Int
+        var released: String
+    }
+
+    private static func date(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        let plain = ISO8601DateFormatter()
+        if let date = plain.date(from: text) { return date }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: text)
+    }
+
+    /// The project's file; nil for anything else (a 404 page, a file missing a field).
+    static func parseProjectFile(_ data: Data) -> AppRelease? {
+        guard let file = try? JSONDecoder().decode(ProjectFile.self, from: data),
+              !file.version.isEmpty, let released = date(file.released) else { return nil }
+        return AppRelease(version: file.version, build: file.build, released: released)
+    }
+
+    private struct Lookup: Decodable {
+        struct Result: Decodable {
+            var version: String
+            var currentVersionReleaseDate: String?
+        }
+        var results: [Result]
+    }
+
+    /// Apple's lookup: the first result's version and when it was released; nil when the store has none.
+    static func parseLookup(_ data: Data) -> AppRelease? {
+        guard let lookup = try? JSONDecoder().decode(Lookup.self, from: data), let first = lookup.results.first,
+              !first.version.isEmpty else { return nil }
+        return AppRelease(version: first.version, build: nil, released: date(first.currentVersionReleaseDate))
+    }
+
+    // MARK: - The bundle on disk
+
+    /// The build in the Info.plist on disk, read afresh (`Bundle` caches its dictionary for the life of the process).
+    static func buildOnDisk(bundleURL: URL) -> AppBuild? {
+        let url = bundleURL.appending(path: "Contents/Info.plist")
+        guard let data = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let version = plist["CFBundleShortVersionString"] as? String,
+              let buildText = plist["CFBundleVersion"] as? String, let build = Int(buildText) else { return nil }
+        return AppBuild(version: version, build: build)
+    }
+
+    // MARK: - Restarting
+
+    /// The app never ends or relaunches itself under something a person may be typing in (`PopoutController`).
+    static func mayRestart(cardOpen: Bool, presented: Bool) -> Bool { !cardOpen && !presented }
+
+    /// Whether a relaunch through the system opens this store again: the real store, a Development build's own, or the
+    /// side store a Debug build was made with (`HITLIST_WIDGET_SUFFIX`, `WidgetDebug`). A side store named by its
+    /// launcher's environment is not: the system drops the environment, and the restart would open another store.
+    static func relaunchReopensStore(storeName: String, bakedSuffix: String?) -> Bool {
+        if storeName == ModelContainerFactory.mainStoreName { return true }
+        if storeName == ModelContainerFactory.storeName(suffix: SyncStoreGuard.developmentSuffix) { return true }
+        if let baked = SyncStoreGuard.validSuffix(bakedSuffix), storeName == ModelContainerFactory.storeName(suffix: baked) { return true }
+        return false
+    }
+
+    // MARK: - Debug: looking at it without an update
+
+    private static func value(after flag: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }
+
+    /// `-appUpdateState ready|released` with `-appUpdateVersion 0.9.22` (default 0.9.22) and `-appUpdateSource
+    /// testflight|appstore` (default testflight): the state shown, a build above the running one.
+    static func forcedState(arguments: [String], running: AppBuild) -> AppUpdateState? {
+        guard let kind = value(after: "-appUpdateState", in: arguments) else { return nil }
+        let version = value(after: "-appUpdateVersion", in: arguments) ?? "0.9.22"
+        let source = forcedSource(arguments: arguments)
+        switch kind {
+        case "ready": return .ready(AppBuild(version: version, build: running.build + 1))
+        case "released": return .released(AppRelease(version: version, build: running.build + 1, released: .distantPast), source)
+        default: return nil
+        }
+    }
+
+    /// `-appUpdateSource appstore` asks (or shows) as an App Store build would; otherwise as a TestFlight build.
+    static func forcedSource(arguments: [String]) -> AppUpdateSource {
+        value(after: "-appUpdateSource", in: arguments)?.lowercased() == "appstore" ? .appleLookup : .projectFile
+    }
+
+    /// `-appUpdateFeed <url>`: the outside check asks this instead, only a file on this Mac (a `file:` URL, or one served
+    /// from 127.0.0.1 or localhost), never a place on the internet.
+    static func feedOverride(arguments: [String]) -> URL? {
+        guard let text = value(after: "-appUpdateFeed", in: arguments), let url = URL(string: text) else { return nil }
+        if url.isFileURL { return url }
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased(), host == "127.0.0.1" || host == "localhost" else { return nil }
+        return url
+    }
+}
+#endif
