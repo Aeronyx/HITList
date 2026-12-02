@@ -99,17 +99,33 @@ enum LocalBackup {
     @MainActor
     static let syncLog: ProfileStore.Log = { CloudSyncMonitor.shared.write(.note, $0, level: $1, fields: $2) }
 
+    /// The sync log's words when a daily backup finished after an account change and was not kept (brief 198).
+    static let discardedAfterAccountChange = "The daily backup begun before the iCloud account changed was not kept, since it may hold the previous account's tasks: this account's first backup is made the next time HITList comes to the front"
+
     /// The daily backup in flight, so two activations close together make one.
     @MainActor private static var dailyInFlight: Task<Void, Never>?
+
+    /// How many times this process has set the backups aside for an iCloud account change (`setAside`; brief 198). The
+    /// daily backup notes it as it begins and puts its file in the backups folder only if it is unchanged when the file
+    /// is ready: both on the main actor, so no account change can come between that check and the file's arrival.
+    @MainActor private(set) static var accountChanges = 0
 
     /// Called on scene activation: backs up when the last backup is at least 24 h old. The snapshot is built, encoded and
     /// written off the main thread, on a context of its own (round 32, review 152 finding 5); the returned task ends
     /// when it is written. A failure goes to the sync log as an error and stays in `lastFailureKey` until a backup
     /// succeeds (151 C14). `write` writes the file (tests replace it).
-    /// `ownsBackups`: this launch opened the real store (`ModelContainerFactory.isMainStoreOpen`). A Debug
-    /// build on the Mac opens HITList-Development.store but shares this folder and `lastBackupKey` with the
-    /// TestFlight app, so it backs nothing up: its data would replace the day's real backup, and marking the
-    /// day done would leave the real data unsaved for 24 hours.
+    /// `ownsBackups`: this launch owns the device's backups (`ModelContainerFactory.ownsDeviceState`: the real store's
+    /// own launch, never a process that hosts tests). A Debug build on the Mac opens HITList-Development.store but
+    /// shares this folder and `lastBackupKey` with the TestFlight app, so it backs nothing up: its data would replace
+    /// the day's real backup, and marking the day done would leave the real data unsaved for 24 hours.
+    ///
+    /// Brief 198 (review 2): `write` writes into a folder of its own, out of `directory`, and the file is moved into
+    /// `directory` (`place`, which replaces the day's earlier file and keeps the newest `keep`, as `write` does) on the
+    /// main actor. If the account changed while it was written (`accountChanges`), it may hold the previous account's
+    /// tasks: it is not kept, nothing is marked done, and the sync log says so (`discardedAfterAccountChange`). It used to
+    /// be written straight into `directory`, where a write still in flight at an account change arrived after the
+    /// previous account's backups had left, among the next account's (replacing one of the same day and pushing the
+    /// oldest out of the newest 14), and marked that account's day as backed up.
     @MainActor
     @discardableResult
     static func runIfDue(context: ModelContext, defaults: UserDefaults = AppGroup.defaults,
@@ -123,14 +139,28 @@ enum LocalBackup {
         guard dailyInFlight == nil, isDue(lastBackup: defaults.object(forKey: lastBackupKey) as? Date, now: now) else { return nil }
         let container = context.container
         let device = SnapshotBuilder.deviceName()
+        let account = accountChanges
+        let staging = FileManager.default.temporaryDirectory
+            .appending(path: "HITList daily backup \(UUID().uuidString)", directoryHint: .isDirectory)
         let work = Task.detached(priority: .utility) { () -> Result<(URL, Int)?, Error> in
-            Result { try backUp(ModelContext(container), deviceName: device, directory: directory, now: now, write: write) }
+            Result { try backUp(ModelContext(container), deviceName: device, directory: staging, now: now, write: write) }
         }
         let task = Task { @MainActor in
-            defer { dailyInFlight = nil }
+            defer {
+                dailyInFlight = nil
+                try? FileManager.default.removeItem(at: staging)
+            }
             switch await work.value {
             case .success(let written?):
-                recordSuccess(url: written.0, tasks: written.1, now: now, defaults: defaults)
+                guard accountChanges == account else {
+                    syncLog(discardedAfterAccountChange, .error, ["file": written.0.lastPathComponent])
+                    break
+                }
+                do {
+                    recordSuccess(url: try place(written.0, in: directory), tasks: written.1, now: now, defaults: defaults)
+                } catch {
+                    recordFailure(error, defaults: defaults, syncLog: syncLog)
+                }
             case .success(nil):
                 break
             case .failure(let error):
@@ -139,6 +169,23 @@ enum LocalBackup {
         }
         dailyInFlight = task
         return task
+    }
+
+    /// Moves the daily backup written in its own folder into `directory` under its own name, replacing one of the same
+    /// day, then deletes all but the newest `keep`: what `write` does in place (brief 198). On the main actor, where
+    /// `setAside` runs, so an account change comes before it or after it, never during.
+    @MainActor
+    private static func place(_ written: URL, in directory: URL, keep: Int = keep) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = directory.appending(path: written.lastPathComponent)
+        if fm.fileExists(atPath: target.path) {
+            _ = try fm.replaceItemAt(target, withItemAt: written)
+        } else {
+            try fm.moveItem(at: written, to: target)
+        }
+        for old in backups(in: directory).dropLast(keep) { try? fm.removeItem(at: old) }
+        return target
     }
 
     /// Builds, encodes and writes a backup of what `context` holds; nil when there is nothing to back up. Runs on any
@@ -202,10 +249,13 @@ enum LocalBackup {
     /// The iCloud account changed: moves the backups in `directory` (the previous account's data) into the
     /// previous account's own folder, and brings back the current account's, if it set any aside on this
     /// device before. Nothing is deleted: a backup that would land on a file of the same name stays where it
-    /// is. Forgets the last backup date, so the new account's data is backed up once it has arrived.
+    /// is. Forgets the last backup date, so the new account's data is backed up once it has arrived. A daily backup
+    /// still being written is not kept (`accountChanges`, `runIfDue`; brief 198).
+    @MainActor
     @discardableResult
     static func setAside(previousAccount: String, currentAccount: String, directory: URL = directory,
                          root: URL = setAsideRoot, defaults: UserDefaults = AppGroup.defaults) -> SetAside {
+        accountChanges += 1
         let fm = FileManager.default
         var result = SetAside()
         let previousFolder = setAsideFolder(for: previousAccount, in: root)

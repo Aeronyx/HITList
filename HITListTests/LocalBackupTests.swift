@@ -171,6 +171,136 @@ final class LocalBackupTests: XCTestCase {
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 1)
     }
 
+    // MARK: Brief 198 (review 2): the daily backup and an account change
+
+    /// A daily backup's write held open until the test lets it go, so an account change can come in the middle.
+    private final class HeldWrite: @unchecked Sendable {
+        let began = XCTestExpectation(description: "the daily backup began writing")
+        private let gate = DispatchSemaphore(value: 0)
+        /// Where the backup was asked to write, read once it has been let go.
+        private(set) var folder: URL?
+
+        func write(_ data: Data, _ folder: URL, _ now: Date) throws -> URL {
+            self.folder = folder
+            began.fulfill()
+            _ = gate.wait(timeout: .now() + 60)
+            return try LocalBackup.write(data, in: folder, now: now)
+        }
+
+        func letGo() { gate.signal() }
+    }
+
+    private let alice = AccountIdentity.key(recordName: "_alice")
+    private let bob = AccountIdentity.key(recordName: "_bob")
+
+    /// Bob used this device before: `names` of his backups wait in his own set-aside folder, each holding "bob".
+    private func bobsSetAsideBackups(_ dates: [Date], in root: URL) throws -> [String] {
+        let folder = LocalBackup.setAsideFolder(for: bob, in: root)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let names = dates.map { LocalBackup.fileName(for: $0) }
+        for name in names { try Data("bob".utf8).write(to: folder.appending(path: name)) }
+        return names.sorted()
+    }
+
+    /// Alice's daily backup starts writing; while it writes, the account changes to Bob, whose backups come back into
+    /// the visible folder. Alice's file must not arrive there after them, nor push one of Bob's out of the newest 14,
+    /// nor mark Bob's day as backed up; the log says what happened.
+    func testADailyBackupInFlightAtAnAccountChangeNeverLandsInTheNewAccountsFolder() async throws {
+        let dir = try tempDir(), root = try tempDir()
+        let bobs = try bobsSetAsideBackups((1...14).map { day(-$0) }, in: root)
+        let container = ModelContainerFactory.preview()
+        container.mainContext.insert(TaskItem(title: "Alice's task"))
+        try container.mainContext.save()
+        let held = HeldWrite()
+        var lines: [(String, SyncLogEntry.Level, [String: String])] = []
+
+        let task = LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
+                                        syncLog: { lines.append(($0, $1, $2)) }, write: held.write)
+        await fulfillment(of: [held.began], timeout: 60)
+        let change = LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: dir, root: root, defaults: defaults)
+        XCTAssertEqual(change.restored, 14)
+        held.letGo()
+        await task?.value
+
+        XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent), bobs,
+                       "Bob's fourteen, none rotated away, and no file of Alice's tasks among them")
+        XCTAssertNil(defaults.object(forKey: LocalBackup.lastBackupKey), "Bob's own first backup is due at the next activation")
+        XCTAssertNil(defaults.string(forKey: LocalBackup.lastFailureKey), "nothing failed")
+        let folder = try XCTUnwrap(held.folder)
+        XCTAssertNotEqual(folder.standardizedFileURL, dir.standardizedFileURL, "written aside first, never straight into the backups folder")
+        XCTAssertFalse(fm.fileExists(atPath: folder.path), "the copy begun under Alice is kept nowhere")
+        XCTAssertEqual(lines.count, 1)
+        XCTAssertEqual(lines.first?.1, .error)
+        XCTAssertEqual(lines.first?.0, LocalBackup.discardedAfterAccountChange)
+        XCTAssertEqual(lines.first?.2, ["file": LocalBackup.fileName(for: t0)])
+    }
+
+    /// The same, where Bob already had a backup of the same day: it comes back and stays his, never replaced by Alice's.
+    func testADailyBackupInFlightAtAnAccountChangeNeverReplacesTheNewAccountsBackupOfTheSameDay() async throws {
+        let dir = try tempDir(), root = try tempDir()
+        let bobs = try bobsSetAsideBackups([day(-1), t0], in: root)
+        let container = ModelContainerFactory.preview()
+        container.mainContext.insert(TaskItem(title: "Alice's task"))
+        try container.mainContext.save()
+        let held = HeldWrite()
+
+        let task = LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
+                                        syncLog: { _, _, _ in }, write: held.write)
+        await fulfillment(of: [held.began], timeout: 60)
+        LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: dir, root: root, defaults: defaults)
+        held.letGo()
+        await task?.value
+
+        XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent), bobs)
+        for name in bobs {
+            XCTAssertEqual(try String(contentsOf: dir.appending(path: name), encoding: .utf8), "bob", "\(name) is still Bob's")
+        }
+        XCTAssertNil(defaults.object(forKey: LocalBackup.lastBackupKey))
+    }
+
+    /// What 0.9.21's daily backup did in the backups folder it still does now that it is written aside and moved in: it
+    /// replaces the day's earlier file and keeps the newest 14, leaving other files alone.
+    func testTheDailyBackupStillReplacesTheDaysEarlierFileAndKeepsTheNewest14() async throws {
+        let dir = try tempDir()
+        for n in 1...14 { try Data("older".utf8).write(to: dir.appending(path: LocalBackup.fileName(for: day(-n)))) }
+        try Data("this morning".utf8).write(to: dir.appending(path: LocalBackup.fileName(for: t0)))
+        try Data("mine".utf8).write(to: dir.appending(path: "notes.json"))
+        let container = ModelContainerFactory.preview()
+        container.mainContext.insert(TaskItem(title: "Buy milk"))
+        try container.mainContext.save()
+
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
+                                   syncLog: { _, _, _ in })?.value
+        XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent),
+                       ((1...13).reversed().map { day(-$0) } + [t0]).map { LocalBackup.fileName(for: $0) })
+        let today = try Snapshot.from(json: try Data(contentsOf: dir.appending(path: LocalBackup.fileName(for: t0))))
+        XCTAssertEqual(today.tasks.map(\.title), ["Buy milk"], "the day's earlier file is replaced")
+        XCTAssertTrue(fm.fileExists(atPath: dir.appending(path: "notes.json").path))
+        XCTAssertEqual(defaults.object(forKey: LocalBackup.lastBackupKey) as? Date, t0)
+    }
+
+    /// What 0.9.21 did when the backup finished first is unchanged: the day's file is written and marked done, and the
+    /// account change then sets it aside with Alice's backups and forgets the date.
+    func testADailyBackupThatFinishesBeforeAnAccountChangeLeavesWithItsAccount() async throws {
+        let dir = try tempDir(), root = try tempDir()
+        let container = ModelContainerFactory.preview()
+        container.mainContext.insert(TaskItem(title: "Alice's task"))
+        try container.mainContext.save()
+
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
+                                   syncLog: { _, _, _ in })?.value
+        let today = LocalBackup.fileName(for: t0)
+        XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent), [today])
+        XCTAssertEqual(defaults.object(forKey: LocalBackup.lastBackupKey) as? Date, t0)
+
+        let change = LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: dir, root: root, defaults: defaults)
+        XCTAssertEqual(change, LocalBackup.SetAside(movedAside: 1, restored: 0))
+        XCTAssertTrue(LocalBackup.backups(in: dir).isEmpty)
+        let hers = try XCTUnwrap(LocalBackup.backups(in: LocalBackup.setAsideFolder(for: alice, in: root)).first)
+        XCTAssertEqual(try Snapshot.from(json: try Data(contentsOf: hers)).tasks.map(\.title), ["Alice's task"])
+        XCTAssertNil(defaults.object(forKey: LocalBackup.lastBackupKey))
+    }
+
     /// The log names the file from /Library/ on, never the home folder (which holds the Mac user's short name).
     func testTheLogPathLeavesOutTheHomeFolder() {
         let mac = URL(filePath: "/Users/someone/Library/Containers/com.trammells.hitlist/Data/Documents/HITList-2026-11-16.json")
