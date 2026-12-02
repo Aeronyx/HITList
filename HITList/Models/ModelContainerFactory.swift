@@ -66,7 +66,19 @@ enum ModelContainerFactory {
     /// on a Mac; nothing was removed only because reminders were off there). Every default that used to read
     /// `isMainStoreOpen` to decide this reads this instead; a test that means to exercise such a path says so and
     /// brings its own folder, centre or closure.
-    static var ownsDeviceState: Bool { isMainStoreOpen && !hostsTests }
+    ///
+    /// Brief 198: the rule is `ownsDeviceState(isMainStore:environment:)`, whose tests run it both ways (a real app
+    /// owns, a test host and a side store do not); this hands it this process's own values. A launch that owns these
+    /// says so once in the sync log (`NotificationScheduler.ownershipNotice`), so a launch without that line is evidence.
+    static var ownsDeviceState: Bool {
+        ownsDeviceState(isMainStore: isMainStoreOpen, environment: ProcessInfo.processInfo.environment)
+    }
+
+    /// The main store's own launch owns the device's state; a side store, the in-memory fallback and any process
+    /// that hosts tests (`XCTestConfigurationFilePath` in its environment, as `hostsTests` reads) do not.
+    static func ownsDeviceState(isMainStore: Bool, environment: [String: String]) -> Bool {
+        isMainStore && environment["XCTestConfigurationFilePath"] == nil
+    }
 
     /// What this launch opened, for messages: "HITList-Development.store", or the fallback.
     static var openedStoreDescription: String {

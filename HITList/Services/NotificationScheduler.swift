@@ -148,10 +148,13 @@ enum NotificationScheduler {
     /// app in the background reach the delegate. Everything here works without a scene: CloudKit pushes
     /// wake the app in the background (`remote-notification` mode) and the import hook fires there.
     ///
-    /// Stands down when this launch didn't open the real store (`ModelContainerFactory.isMainStoreOpen`):
-    /// a Debug build on the Mac (its own HITList-Development.store) shares the pending reminders and the
-    /// badge with the TestFlight app (one bundle ID), and rescheduling from its other tasks removed every
-    /// real reminder until the TestFlight app ran again.
+    /// Stands down when this launch does not own the device's state (`ModelContainerFactory.ownsDeviceState`: the
+    /// real store's own launch, never a process that hosts tests): a Debug build on the Mac (its own
+    /// HITList-Development.store) shares the pending reminders and the badge with the TestFlight app (one bundle ID),
+    /// and rescheduling from its other tasks removed every real reminder until the TestFlight app ran again.
+    ///
+    /// A launch that owns them says so once in the sync log (`ownershipNotice`, brief 198), so a launch without that
+    /// line planned no reminders, set no badge and kept no backups.
     @MainActor
     static func bootstrap(container: ModelContainer, isMainStore: Bool = ModelContainerFactory.ownsDeviceState) {
         guard self.container == nil else { return }
@@ -160,6 +163,7 @@ enum NotificationScheduler {
             log.notice("Reminders stand down: this run uses \(ModelContainerFactory.openedStoreDescription, privacy: .public); the pending reminders and the badge are HITList.store's")
             return
         }
+        CloudSyncMonitor.shared.write(.launch, ownershipNotice, level: .notice)
         self.container = container
         let responder = NotificationResponder(container: container)
         self.responder = responder
@@ -170,6 +174,11 @@ enum NotificationScheduler {
         CalendarChange.shared.start()
         observers = observeTriggers { scheduleReschedule(reason: $0) }
         scheduleReschedule(reason: "launch")
+    }
+
+    /// The sync log's line from a launch that owns the device's reminders, badge and backups (brief 198): no path, no task.
+    static var ownershipNotice: String {
+        "Reminders, badge and backups: this launch owns \(ModelContainerFactory.mainStoreName)'s"
     }
 
     /// What makes the pending set stale, with the reason each is logged under: another device's change (an
@@ -247,7 +256,7 @@ enum NotificationScheduler {
 
     /// Brings the pending set in line with `NotificationPlan`: the soonest 60 incomplete, timed tasks due in
     /// the next 14 days (plus a summary if more), changing only what differs. Calls that arrive while one is running are folded into a single rerun, so passes never interleave.
-    /// Does nothing when this launch didn't open the real store (see `bootstrap`).
+    /// Does nothing when this launch does not own the device's state (see `bootstrap`).
     @MainActor
     static func reschedule(context: ModelContext, reason: String = "app",
                            isMainStore: Bool = ModelContainerFactory.ownsDeviceState) async {
