@@ -254,7 +254,7 @@ final class AppUpdateTruthsTests: XCTestCase {
         let outcome = await AppUpdateFetch.get(asked, configuration: configuration)
         XCTAssertEqual(outcome, .answer(file))
         XCTAssertEqual(StubProtocol.seen.count, 1)
-        XCTAssertEqual(StubProtocol.seen.first?.allHTTPHeaderFields, Self.meantHeaders, "what the request really carried")
+        XCTAssertEqual(StubProtocol.seen.first?.allHTTPHeaderFields, Self.meantHeaders, "what the app set (the stub sits above the system's own headers)")
         XCTAssertNil(configuration.httpAdditionalHeaders, "the session adds none of its own")
     }
 
