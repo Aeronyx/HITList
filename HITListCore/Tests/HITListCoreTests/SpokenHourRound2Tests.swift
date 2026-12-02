@@ -64,7 +64,7 @@ final class SpokenHourRound2Tests: XCTestCase {
                       "Tomorrow at four Seasons brunch", "tomorrow at four seasons brunch", "At one go do the dishes",
                       "Friday at five guys with Sam", "Tomorrow at two of them", "At four or five call",
                       "Tomorrow at two 3 bedroom flats", "At one remove", "At eleven plus exams", "At twelve step meeting",
-                      "At seven seventy", "At one am I right"])
+                      "At seven seventy", "At one am I right", "Tomorrow at two Rivers Casino trip"])
         // In the middle of a sentence the rule is as before.
         assertNoTime(["Call mom at four people"])
     }
@@ -216,6 +216,9 @@ final class SpokenHourRound2Tests: XCTestCase {
             ("Call mom tomorrow at 4, reminder fifteen minutes before", "Call mom tomorrow at 4, reminder 15 minutes before"),
             ("Call mom tomorrow at 4 remind me sixty minutes before", "Call mom tomorrow at 4 remind me 60 minutes before"),
             ("Tea, remind me in fifteen minutes", "Tea, remind me in 15 minutes"),
+            // A phrase with a count in words after an hour in words is what follows it.
+            ("Water plants at nine every two weeks", "Water plants at 9 every 2 weeks"),
+            ("Call mom at four remind me thirty minutes before", "Call mom at 4 remind me 30 minutes before"),
         ])
         // The unit at once, nowhere else: counts that are not before a unit stay words.
         assertNoTime(["Buy fifteen apples", "Read thirty pages in two sittings", "Every fifteen seconds stretch"])
