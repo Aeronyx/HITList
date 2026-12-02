@@ -5,8 +5,8 @@ import XCTest
 /// task at 1pm today with p3 should appear above other untimed tasks on the same day/on the Today page. Same goes for
 /// tasks within other priority groups." Priority still leads; inside one priority, days in order; inside one priority
 /// and one day, the tasks with a time first, by time, then the day's tasks without one; then the order they were added
-/// in and the title. Undated last. The filters' due-then-priority order: inside a day, the timed tasks by time, then
-/// the untimed ones by priority.
+/// in and the title. Undated last. The filters' due-then-priority order (the supervisor's ruling on round 1): the day
+/// first, then the day's tasks exactly as on Today.
 final class TimedBeforeUntimedTests: XCTestCase {
     private let cal = Fixed.calendar
     /// Wednesday 2026-10-21 14:30 UTC.
@@ -97,9 +97,10 @@ final class TimedBeforeUntimedTests: XCTestCase {
         XCTAssertEqual(titles(today.today), ["today 09:00", "today 17:00", "today untimed"])
     }
 
-    /// The filters' order (a Group's, a label's, a saved filter's day sections): the day first; inside it the timed
-    /// tasks by time (a shared moment by priority), then the untimed ones by priority; undated last, by priority.
-    func testTheFiltersOrderPutsADaysTimedTasksFirstThenItsUntimedOnesByPriority() {
+    /// The filters' order (a Group's, a label's, a saved filter's day sections): the day first; inside it as on Today,
+    /// by priority, then the tasks with a time by time before those without (the supervisor's ruling on round 1: a p4
+    /// task at 09:00 stays below the day's p2 tasks); undated last, by priority.
+    func testTheFiltersOrderTakesADayByPriorityThenTimedBeforeUntimed() {
         let tasks = [
             PlainTask(title: "undated p1", priority: 1, createdDate: added(0)),
             PlainTask(title: "undated p4", priority: 4, createdDate: added(1)),
@@ -117,8 +118,9 @@ final class TimedBeforeUntimedTests: XCTestCase {
             PlainTask(title: "today untimed p2", priority: 2, dueDate: Fixed.date(2026, 10, 21), createdDate: added(9)),
         ]
         let order = ["yesterday untimed p4",
-                     "today 09:00 p2", "today 09:00 p4", "today 17:00 p1",
-                     "today untimed p1", "today untimed p2", "today untimed p4",
+                     "today 17:00 p1", "today untimed p1",
+                     "today 09:00 p2", "today untimed p2",
+                     "today 09:00 p4", "today untimed p4",
                      "tomorrow 06:00 p1",
                      "undated p1", "undated p4"]
         XCTAssertEqual(titles(FilterQuery.defaultSort(tasks, now: now, calendar: cal)), order)
@@ -126,6 +128,22 @@ final class TimedBeforeUntimedTests: XCTestCase {
         XCTAssertEqual(titles(tasks.sorted { TaskOrdering.dueThenPriority($0, $1, calendar: cal) }), order)
         XCTAssertEqual(titles(try FilterQuery("all", calendar: cal, now: now).apply(to: tasks, now: now, calendar: cal)),
                        order, "a saved filter's list")
+    }
+
+    /// A filter that matches today reads in the Today screen's order: the same tasks through `TaskOrdering.today` and
+    /// through "today", "#Home & today" and a Group, the same order.
+    func testATodayFilterReadsAsTheTodayScreen() throws {
+        let tasks = example.map { task -> PlainTask in
+            var task = task
+            task.filterProjectName = "Home"
+            return task
+        }
+        let screen = titles(TaskOrdering.today(tasks, now: now, calendar: cal).today)
+        XCTAssertEqual(screen, exampleOrder)
+        for source in ["today", "#Home & today", "#Home", "7 days", "today | overdue"] {
+            XCTAssertEqual(titles(try FilterQuery(source, calendar: cal, now: now).apply(to: tasks, now: now, calendar: cal)),
+                           screen, source)
+        }
     }
 
     // MARK: - Rule 2: a day is a day in the device's calendar
@@ -227,8 +245,7 @@ final class TimedBeforeUntimedTests: XCTestCase {
         let order = ["untimed p2", "p3 at 20:00", "Switch at 09:00", "untimed p3", "Switch untimed, days late"]
         XCTAssertEqual(titles(TaskOrdering.today(tasks, now: now, calendar: cal).today), order)
         XCTAssertEqual(titles(TaskOrdering.inbox(tasks, now: now, calendar: cal)), order)
-        XCTAssertEqual(titles(FilterQuery.defaultSort(tasks, now: now, calendar: cal)),
-                       ["p3 at 20:00", "untimed p2", "Switch at 09:00", "untimed p3", "Switch untimed, days late"])
+        XCTAssertEqual(titles(FilterQuery.defaultSort(tasks, now: now, calendar: cal)), order, "the filters' order: one day")
         // Listed without a time: never overdue by its time on the Flipboard.
         XCTAssertFalse(FlipboardSwitch.listed(meds, now: now, calendar: cal).filterHasDueTime)
     }
@@ -267,6 +284,151 @@ final class TimedBeforeUntimedTests: XCTestCase {
             XCTAssertEqual(byKeys.map(\.filterTitle), byComparator.map(\.filterTitle), "round \(round)")
             XCTAssertEqual(byKeys.map(\.filterDueDate), byComparator.map(\.filterDueDate), "round \(round)")
             XCTAssertEqual(byKeys.map(\.filterPriority), byComparator.map(\.filterPriority), "round \(round)")
+        }
+    }
+
+    /// Brief 194's review: both keyed sorts read each day's start once (`DayStarts`), and are the pairwise rules exactly,
+    /// in twelve zones (UTC-12 to UTC+14, Santiago and Lord Howe), on lists made to tie every way around clock
+    /// changes: anchors, local midnights, 00:00 and 23:59, one minute shared, undated, switches, no creation date.
+    func testTheKeyedSortsAreThePairwiseRulesInTwelveZones() {
+        let zones = ["Etc/GMT+12", "Pacific/Pago_Pago", "America/Los_Angeles", "America/New_York", "UTC", "Asia/Kathmandu",
+                     "Asia/Tokyo", "Pacific/Tongatapu", "Pacific/Kiritimati", "America/Santiago", "Australia/Lord_Howe",
+                     "Europe/London"]
+        var seed: UInt64 = 0x5DEECE66D
+        func next(_ bound: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(bound))
+        }
+        let days = [DayAnchor.Day(year: 2026, month: 11, day: 1), DayAnchor.Day(year: 2026, month: 11, day: 2),
+                    DayAnchor.Day(year: 2026, month: 3, day: 8), DayAnchor.Day(year: 2026, month: 4, day: 5),
+                    DayAnchor.Day(year: 2026, month: 9, day: 6), DayAnchor.Day(year: 2026, month: 12, day: 2)]
+        let names = ["a", "A", "b", "", "z", "Zed"]
+        for id in zones {
+            var zone = Calendar(identifier: .gregorian)
+            zone.timeZone = TimeZone(identifier: id)!
+            for round in 0..<6 {
+                var tasks: [PlainTask] = []
+                for index in 0..<(20 + next(150)) {
+                    let day = days[next(days.count)]
+                    let start = DayAnchor.start(of: day, calendar: zone)
+                    var due: Date?
+                    var timed = false
+                    switch next(8) {
+                    case 0: due = nil
+                    case 1: due = DayAnchor.anchor(of: day)
+                    case 2: due = start
+                    case 3: due = start; timed = true
+                    case 4: due = zone.date(byAdding: .minute, value: 1439, to: start); timed = true
+                    case 5: due = start.addingTimeInterval(13 * 3600); timed = true
+                    default: due = start.addingTimeInterval(Double(next(48)) * 1800); timed = next(2) == 0
+                    }
+                    var task = PlainTask(title: names[next(names.count)] + (next(2) == 0 ? "" : "\(index % 3)"),
+                                         priority: 1 + next(4), dueDate: due, hasDueTime: timed)
+                    task.filterCreatedDate = next(5) == 0 ? nil : Date(timeIntervalSince1970: 1_700_000_000 + Double(next(20)) * 60)
+                    if next(10) == 0 {
+                        task.filterIsRecurring = true
+                        task.filterLabelNames = ["Flipboard"]
+                        task.filterSwitchOptedIn = next(2) == 0
+                    }
+                    tasks.append(task)
+                }
+                let now = DayAnchor.start(of: days[next(days.count)], calendar: zone).addingTimeInterval(12 * 3600)
+                let listed = tasks.map { FlipboardSwitch.listed($0, now: now, calendar: zone) }
+                let label = "\(id) round \(round)"
+                func key(_ list: [PlainTask]) -> [String] {
+                    list.map { "\($0.filterTitle)|\($0.filterPriority)|\(String(describing: $0.filterDueDate))|\($0.filterHasDueTime)" }
+                }
+                XCTAssertEqual(key(TaskOrdering.sorted(tasks, now: now, calendar: zone)),
+                               key(listed.sorted { TaskOrdering.priorityThenDue($0, $1, calendar: zone) }.map(\.base)), label)
+                XCTAssertEqual(key(FilterQuery.defaultSort(tasks, now: now, calendar: zone)),
+                               key(listed.sorted { TaskOrdering.dueThenPriority($0, $1, calendar: zone) }.map(\.base)), label)
+            }
+        }
+    }
+
+    // MARK: - A day is filed and sorted as the same day (brief 194's review)
+
+    /// Where the clocks jump at midnight the day starts at 01:00 (America/Santiago on 2026-09-06, America/Havana on
+    /// 2026-03-08): tomorrow's tasks are tomorrow's in Upcoming's days and in the Date sort, not today's.
+    func testAMidnightClockChangeFilesTomorrowAsTomorrow() {
+        for (id, y, m, d) in [("America/Santiago", 2026, 9, 6), ("America/Havana", 2026, 3, 8)] {
+            var zone = Calendar(identifier: .gregorian)
+            zone.timeZone = TimeZone(identifier: id)!
+            let now = zone.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!
+            let today = zone.startOfDay(for: now)
+            XCTAssertEqual(zone.component(.hour, from: today), 1, "\(id): the day starts at 01:00")
+            let tomorrow = DayAnchor.start(of: DayAnchor.Day(year: y, month: m, day: d + 1), calendar: zone)
+            let tasks = [
+                PlainTask(title: "tomorrow untimed", dueDate: DayAnchor.anchor(of: DayAnchor.Day(year: y, month: m, day: d + 1)),
+                          createdDate: added(0)),
+                PlainTask(title: "tomorrow 00:30", dueDate: tomorrow.addingTimeInterval(1800), hasDueTime: true,
+                          createdDate: added(1)),
+                PlainTask(title: "today untimed", dueDate: DayAnchor.anchor(of: DayAnchor.Day(year: y, month: m, day: d)),
+                          createdDate: added(2)),
+                PlainTask(title: "today 18:00", dueDate: today.addingTimeInterval(17 * 3600), hasDueTime: true,
+                          createdDate: added(3)),
+            ]
+            let upcoming = UpcomingDays.days(tasks, now: now, dayCount: 3, calendar: zone)
+            XCTAssertEqual(upcoming.map(\.date), [today, tomorrow], id)
+            XCTAssertEqual(upcoming.map { titles($0.tasks) }, [["today 18:00", "today untimed"],
+                                                               ["tomorrow 00:30", "tomorrow untimed"]], id)
+            let sections = GroupedOrdering.sections(tasks, by: .date, groupOrder: [String](), now: now, calendar: zone)
+            XCTAssertEqual(sections.map(\.key), [.due(.today), .due(.tomorrow)], id)
+            XCTAssertEqual(sections.map { titles($0.tasks) }, [["today 18:00", "today untimed"],
+                                                               ["tomorrow 00:30", "tomorrow untimed"]], id)
+            XCTAssertEqual(DueSection(due: tomorrow, now: now, calendar: zone), .tomorrow, id)
+            XCTAssertEqual(UpcomingDays.days(from: now, to: tomorrow, calendar: zone), 1, id)
+            XCTAssertEqual(UpcomingDays.start(ofDay: 1, after: now, calendar: zone), tomorrow, id)
+        }
+    }
+
+    /// In every served zone, around every clock change of 2026 and 2027 the stored form knows: a task is sorted as the
+    /// day it is filed under. Each of Upcoming's days holds only tasks whose place is that day, and each Date-sort
+    /// section only tasks of its day.
+    func testATaskIsSortedAsTheDayItIsFiledUnderInEveryServedZone() {
+        var seed: UInt64 = 0xA5A5A5A5
+        func next(_ bound: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(bound))
+        }
+        for zone in DayAnchorReviewTests.served {
+            for (y, m, d) in [(2026, 3, 8), (2026, 3, 29), (2026, 4, 5), (2026, 9, 6), (2026, 9, 27), (2026, 10, 4),
+                              (2026, 10, 25), (2026, 11, 1), (2026, 12, 2)] {
+                let now = DayAnchor.start(of: DayAnchor.Day(year: y, month: m, day: d), calendar: zone)
+                    .addingTimeInterval(12 * 3600)
+                var tasks: [PlainTask] = []
+                for index in 0..<60 {
+                    let day = DayAnchor.Day(year: y, month: m, day: d - 2 + next(10))
+                    let start = DayAnchor.start(of: day, calendar: zone)
+                    let due: Date
+                    let timed = next(2) == 0
+                    switch next(4) {
+                    case 0: due = DayAnchor.anchor(of: day)
+                    case 1: due = start
+                    case 2: due = zone.date(byAdding: .minute, value: 1439, to: start)!
+                    default: due = start.addingTimeInterval(Double(next(46)) * 1800)
+                    }
+                    tasks.append(PlainTask(title: "t\(index)", priority: 1 + next(4), dueDate: due,
+                                           hasDueTime: timed && next(4) != 0))
+                }
+                let id = "\(zone.timeZone.identifier) \(y)-\(m)-\(d)"
+                for day in UpcomingDays.days(tasks, now: now, dayCount: 8, calendar: zone) {
+                    XCTAssertEqual(Set(day.tasks.map { TaskOrdering.DuePlace($0, calendar: zone).day }), [day.date], id)
+                }
+                for section in GroupedOrdering.sections(tasks, by: .date, groupOrder: [String](), now: now, calendar: zone) {
+                    let places = Set(section.tasks.map { TaskOrdering.DuePlace($0, calendar: zone).day! })
+                    guard case .due(let due) = section.key else { continue }
+                    let ahead = places.map { UpcomingDays.days(from: now, to: $0, calendar: zone) }
+                    switch due {
+                    case .today: XCTAssertEqual(Set(ahead), [0], id)
+                    case .tomorrow: XCTAssertEqual(Set(ahead), [1], id)
+                    case .day(let start): XCTAssertEqual(places, [start], id)
+                    case .overdue: XCTAssertTrue(ahead.allSatisfy { $0 < 0 }, id)
+                    case .later: XCTAssertTrue(ahead.allSatisfy { $0 > 6 }, id)
+                    case .noDate: XCTFail(id)
+                    }
+                }
+            }
         }
     }
 

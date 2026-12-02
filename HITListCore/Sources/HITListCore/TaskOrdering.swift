@@ -39,8 +39,7 @@ public enum TaskOrdering {
         public let time: Date?
 
         public init(due: Date?, hasTime: Bool, calendar: Calendar) {
-            day = due.map { calendar.startOfDay(for: $0) }
-            time = hasTime ? due : nil
+            self.init(due: due, hasTime: hasTime, start: { calendar.startOfDay(for: $0) })
         }
 
         public init<T: FilterableTask>(_ task: T, calendar: Calendar) {
@@ -48,13 +47,28 @@ public enum TaskOrdering {
             self.init(due: due, hasTime: due != nil && task.filterHasDueTime, calendar: calendar)
         }
 
+        /// The place with the day's start read by `start` (a sort's `DayStarts`).
+        init(due: Date?, hasTime: Bool, start: (Date) -> Date) {
+            day = due.map(start)
+            time = hasTime ? due : nil
+        }
+
         public static func < (a: DuePlace, b: DuePlace) -> Bool {
-            switch (a.day, b.day) {
-            case (nil, _): return false
+            if a.day != b.day { return dayPrecedes(a.day, b.day) }
+            return withinDayPrecedes(a, b)
+        }
+
+        /// The days alone: the earlier day first, undated last.
+        static func dayPrecedes(_ a: Date?, _ b: Date?) -> Bool {
+            switch (a, b) {
+            case let (x?, y?): return x < y
             case (.some, nil): return true
-            case let (x?, y?) where x != y: return x < y
-            default: break
+            case (nil, _): return false
             }
+        }
+
+        /// Inside one day: a time before no time, the earlier time first.
+        static func withinDayPrecedes(_ a: DuePlace, _ b: DuePlace) -> Bool {
             switch (a.time, b.time) {
             case let (x?, y?): return x < y
             case (.some, nil): return true
@@ -78,13 +92,39 @@ public enum TaskOrdering {
     }
 
     /// The filters' order (`FilterQuery.defaultSort`: a Group's, a label's, a saved filter's lists, Claude's
-    /// `list_tasks`): the task's place among the days first (`DuePlace`), then priority, then creation order. So inside
-    /// a day the timed tasks come by time (one moment's by priority), then the day's untimed ones by priority.
+    /// `list_tasks`): the day first (undated last), then a day's tasks in Today's order: by priority, then the tasks
+    /// with a time by time before those without (brief 194, the supervisor's ruling on round 1: a p4 task at 7 AM
+    /// stays below the day's p2 tasks), then creation order. Only whether the day or the priority leads differs from
+    /// `priorityThenDue`.
     public static func dueThenPriority<T: FilterableTask>(_ a: T, _ b: T, calendar: Calendar) -> Bool {
         let pa = DuePlace(a, calendar: calendar), pb = DuePlace(b, calendar: calendar)
-        if pa != pb { return pa < pb }
+        if pa.day != pb.day { return DuePlace.dayPrecedes(pa.day, pb.day) }
         if a.filterPriority != b.filterPriority { return a.filterPriority < b.filterPriority }
+        if pa != pb { return DuePlace.withinDayPrecedes(pa, pb) }
         return createdThenTitle(a, b)
+    }
+
+    /// The start of each day a sort meets, read once per day (brief 194's review: reading it for every timed task
+    /// made `sorted` a quarter slower than 0.9.21's, which read it only for the untimed ones). Keyed by the local
+    /// date, from the zone's offset at the moment, so two moments share a key exactly when they share a day here: the
+    /// memo is exact in every zone, on 23- and 25-hour days and where the day starts at 01:00.
+    final class DayStarts {
+        private let calendar: Calendar
+        private let zone: TimeZone
+        private var starts: [Int: Date] = [:]
+
+        init(_ calendar: Calendar) {
+            self.calendar = calendar
+            zone = calendar.timeZone
+        }
+
+        func start(of moment: Date) -> Date {
+            let key = UpcomingDays.DayNumber(moment, zone: zone).value
+            if let start = starts[key] { return start }
+            let start = calendar.startOfDay(for: moment)
+            starts[key] = start
+            return start
+        }
     }
 
     /// When a task falls due for the filter language's `due:`, `due before:` and `due after:` (brief 82, brief 92): a
@@ -114,8 +154,9 @@ public enum TaskOrdering {
     /// a store of 1,500 tasks on George's phone). The order is `priorityThenDue`'s exactly (a test holds the two
     /// equal on random lists).
     public static func sorted<T: FilterableTask>(_ tasks: [T], now: Date = Date(), calendar: Calendar = .current) -> [T] {
-        tasks.map { task -> (key: OrderKey, task: T) in
-            (OrderKey(FlipboardSwitch.listed(task, now: now, calendar: calendar), calendar: calendar), task)
+        let days = DayStarts(calendar)
+        return tasks.map { task -> (key: OrderKey, task: T) in
+            (OrderKey(FlipboardSwitch.listed(task, now: now, calendar: calendar), days: days), task)
         }
         .sorted { $0.key.precedes($1.key) }
         .map(\.task)
@@ -128,9 +169,11 @@ public enum TaskOrdering {
         let created: Date
         let title: String
 
-        init<T: FilterableTask>(_ task: T, calendar: Calendar) {
+        /// The day's start from the sort's `days`, read once per day.
+        init<T: FilterableTask>(_ task: T, days: DayStarts) {
             priority = task.filterPriority
-            place = DuePlace(task, calendar: calendar)
+            let due = task.filterDueDate
+            place = DuePlace(due: due, hasTime: due != nil && task.filterHasDueTime, start: days.start(of:))
             created = task.filterCreatedDate ?? .distantPast
             title = task.filterTitle
         }
@@ -144,8 +187,9 @@ public enum TaskOrdering {
 
         /// `dueThenPriority(_:_:calendar:)`, line for line.
         func precedesByDue(_ other: OrderKey) -> Bool {
-            if place != other.place { return place < other.place }
+            if place.day != other.place.day { return DuePlace.dayPrecedes(place.day, other.place.day) }
             if priority != other.priority { return priority < other.priority }
+            if place != other.place { return DuePlace.withinDayPrecedes(place, other.place) }
             return addedBefore(other)
         }
 

@@ -38,8 +38,7 @@ public enum ClaudeTools {
         MCPTool(
             name: listTasks, title: "List tasks",
             description: """
-                Lists the user's tasks, open ones by default, sorted by due date then priority (within a day, \
-                the tasks with a time first, by time). `filter` uses \
+                Lists the user's tasks, open ones by default, sorted by due date then priority. `filter` uses \
                 HITList's filter language (Todoist-like): today, tomorrow, overdue, "7 days", "this week", \
                 "no date", p1…p4, #Group, #Inbox, @label, "search: words", recurring, "completed", combined \
                 with & (and), | (or), ! (not) and parentheses, e.g. "(today | overdue) & p1" or "#Work & 7 days". \

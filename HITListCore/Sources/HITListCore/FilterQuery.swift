@@ -718,8 +718,8 @@ public struct FilterQuery: Sendable, Equatable {
         return listed(task)
     }
 
-    /// `TaskOrdering.dueThenPriority`: the day (undated last); inside a day the timed tasks by time, then the untimed
-    /// ones (brief 194), each by priority; then creation order. Each task by the date it is listed under (a switch
+    /// `TaskOrdering.dueThenPriority`: the day (undated last); inside a day as on Today, by priority, then the tasks
+    /// with a time by time before those without (brief 194); then creation order. Each task by the date it is listed under (a switch
     /// listed as today's: today, without a time) unless `flipboardRule` is false.
     public static func defaultSort<T: FilterableTask>(_ tasks: [T], now: Date = Date(), calendar: Calendar = .current,
                                                       flipboardRule: Bool = true) -> [T] {
@@ -731,7 +731,8 @@ public struct FilterQuery: Sendable, Equatable {
     /// Each task's place read once (`TaskOrdering.OrderKey`), as the Inbox's order does (round 34); the keys are what
     /// is sorted. A test holds the order equal to `TaskOrdering.dueThenPriority`'s on random lists.
     private static func dueThenPriority<T: FilterableTask>(_ tasks: [T], calendar: Calendar) -> [T] {
-        tasks.map { (key: TaskOrdering.OrderKey($0, calendar: calendar), task: $0) }
+        let days = TaskOrdering.DayStarts(calendar)
+        return tasks.map { (key: TaskOrdering.OrderKey($0, days: days), task: $0) }
             .sorted { $0.key.precedesByDue($1.key) }
             .map(\.task)
     }

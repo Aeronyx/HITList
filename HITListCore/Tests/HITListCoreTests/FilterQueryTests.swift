@@ -96,8 +96,9 @@ final class FilterQueryTests: XCTestCase {
         let result = titles("all")
         XCTAssertEqual(result.first, "Overdue p1")
         XCTAssertEqual(result.last, "Someday") // undated last
-        // Same day: timed tasks by time first, then the day's untimed ones (brief 194; before it, the untimed ones first).
-        XCTAssertEqual(Array(result[1...4]), ["Earlier today timed", "Later today timed", "Today no time", "Water plants"])
+        // Same day, as on Today (brief 194, the ruling on round 1): by priority, then timed before untimed. Before it
+        // the day's untimed tasks came first by priority, then its timed ones by time.
+        XCTAssertEqual(Array(result[1...4]), ["Later today timed", "Earlier today timed", "Today no time", "Water plants"])
     }
 
     func testErrors() {
