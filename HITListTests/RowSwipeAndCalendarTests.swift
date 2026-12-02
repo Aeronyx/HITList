@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import SwiftData
 import HITListCore
 @testable import HITList
@@ -33,55 +34,96 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         return task
     }
 
-    // MARK: The question on a swipe
+    // MARK: The question on a swipe (round 38's ruling)
 
-    /// Carried through, a swipe's Delete asks even with Confirm before deleting off; a tap on the button keeps the
-    /// setting in charge (it deletes at once with it off, asks with it on).
-    func testACarriedThroughSwipeAsksWhateverTheSettingSays() {
+    /// A swipe's Delete always asks, whatever Settings → General → Confirm before deleting says, a task of yours and a
+    /// shared one alike; Cancel keeps it, Delete removes it.
+    func testASwipesDeleteAlwaysAsks() {
+        let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "RowSwipeAndCalendarTests")!)
+        for setting in [false, true] {
+            popouts.asksBeforeDeleting = { setting }
+            let doomed = task("Swiped \(setting)")
+            var deleted = 0
+            popouts.requestSwipeDelete(doomed) { deleted += 1 }
+            XCTAssertEqual(deleted, 0, "setting \(setting): nothing goes before the answer")
+            XCTAssertEqual(popouts.pendingDelete?.title, "Swiped \(setting)", "setting \(setting): the one question")
+            popouts.cancelPendingDelete()
+            XCTAssertEqual(deleted, 0, "Cancel keeps it")
+            popouts.requestSwipeDelete(doomed) { deleted += 1 }
+            popouts.confirmPendingDelete()
+            XCTAssertEqual(deleted, 1, "Delete removes it")
+
+            popouts.requestSwipeDelete(title: "Shared one") { deleted += 1 }
+            XCTAssertEqual(popouts.pendingDelete?.title, "Shared one", "setting \(setting): a shared task's swipe asks too")
+            popouts.cancelPendingDelete()
+            XCTAssertEqual(deleted, 1)
+        }
+    }
+
+    /// The row menu's Delete follows the setting, as in 0.9.20: off, the task goes at once; on, it asks first.
+    func testTheMenusDeleteFollowsTheSetting() throws {
         let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "RowSwipeAndCalendarTests")!)
         popouts.asksBeforeDeleting = { false }
-        let doomed = task("Carried through")
-        var deleted = 0
-
-        popouts.requestDelete(doomed, asking: true) { deleted += 1 }
-        XCTAssertEqual(deleted, 0, "nothing goes before the answer")
-        XCTAssertEqual(popouts.pendingDelete?.title, "Carried through", "the one question every delete asks")
-        popouts.cancelPendingDelete()
-        XCTAssertEqual(deleted, 0, "Cancel keeps it")
-
-        popouts.requestDelete(doomed, asking: true) { deleted += 1 }
-        popouts.confirmPendingDelete()
-        XCTAssertEqual(deleted, 1, "and it goes on the yes")
-
-        popouts.requestDelete(doomed) { deleted += 1 }
-        XCTAssertNil(popouts.pendingDelete, "a tap with the setting off asks nothing")
-        XCTAssertEqual(deleted, 2, "and deletes at once")
-
-        popouts.requestDelete(title: "Shared one", asking: true) { deleted += 1 }
-        XCTAssertEqual(popouts.pendingDelete?.title, "Shared one", "a shared task's swipe asks too")
-        popouts.cancelPendingDelete()
+        let quick = task("From the menu, setting off")
+        var cleared = 0
+        TaskRow.deleteFromMenu(quick, popouts: popouts, in: context) { cleared += 1 }
+        XCTAssertNil(popouts.pendingDelete, "off: no question")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 0, "and the task is gone")
+        XCTAssertEqual(cleared, 1, "the list's own tidy-up ran (Upcoming's selection)")
 
         popouts.asksBeforeDeleting = { true }
-        popouts.requestDelete(doomed) { deleted += 1 }
-        XCTAssertNotNil(popouts.pendingDelete, "with the setting on, a tap asks, as before")
-        popouts.cancelPendingDelete()
-        XCTAssertEqual(deleted, 2)
+        let asked = task("From the menu, setting on")
+        TaskRow.deleteFromMenu(asked, popouts: popouts, in: context) { cleared += 1 }
+        XCTAssertEqual(popouts.pendingDelete?.title, "From the menu, setting on", "on: it asks")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 1, "nothing goes before the answer")
+        popouts.confirmPendingDelete()
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 0)
+        XCTAssertEqual(cleared, 2)
     }
 
-    /// Carried through or tapped: a finger on the row still down, or lifted under `window` before the action ran.
-    func testCarriedThroughIsTheRowsFingerJustLifted() {
-        let now = Date()
-        XCTAssertTrue(RowSwipeTouch.carriedThrough(isDown: true, lastLift: nil, now: now), "the finger still down")
-        XCTAssertTrue(RowSwipeTouch.carriedThrough(isDown: false, lastLift: now.addingTimeInterval(-0.2), now: now),
-                      "the action as the row finishes sliding")
-        XCTAssertFalse(RowSwipeTouch.carriedThrough(isDown: false, lastLift: now.addingTimeInterval(-1.5), now: now),
-                       "a tap on the button, well after the row's finger lifted")
-        XCTAssertFalse(RowSwipeTouch.carriedThrough(isDown: false, lastLift: now.addingTimeInterval(-RowSwipeTouch.window), now: now),
-                       "the window's end is a tap")
-        XCTAssertFalse(RowSwipeTouch.carriedThrough(isDown: false, lastLift: nil, now: now),
-                       "no finger at all (VoiceOver's action) is a tap")
-        XCTAssertLessThanOrEqual(RowSwipeTouch.window, 0.5, "short enough that a tap on the revealed button is not taken for a swipe")
+    #if os(macOS)
+    // MARK: The row menu on the Mac, yours and a shared task's
+
+    /// The right-click menu of a row, as the Mac builds it: top-level titles, and Reschedule's.
+    private func menu<V: View>(of view: V) throws -> (top: [String], reschedule: [String]) {
+        let host = NSHostingView(rootView: view.frame(width: 420).modelContainer(container))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 120), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let point = NSPoint(x: 200, y: host.bounds.midY)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: host.convert(point, to: nil),
+                                                     modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                     context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let menu = try XCTUnwrap(host.menu(for: event), "the row has a menu")
+        let top = menu.items.map { $0.isSeparatorItem ? "—" : $0.title }
+        let reschedule = menu.items.first { $0.title == "Reschedule" }?.submenu?.items.map(\.title) ?? []
+        window.contentView = nil
+        return (top, reschedule)
     }
+
+    /// Yours: Priority, Reschedule (Today, Tomorrow, Next Week, Pick Date…), Add to Calendar, Delete; no Remove Date.
+    func testTheMacRowMenu() throws {
+        let dated = task("Dated", due: Calendar.current.startOfDay(for: Date()))
+        let own = try menu(of: TaskRow(task: dated, now: Date(), onToggleCompletion: {}))
+        XCTAssertEqual(own.top, ["Priority", "Reschedule", "Add to Calendar", "—", "Delete"])
+        XCTAssertEqual(own.reschedule, ["Today", "Tomorrow", "Next Week", "Pick Date…"])
+    }
+
+    /// A shared task you may write: the same Reschedule (no Add to Calendar there, as in 0.9.20).
+    func testASharedRowCarriesTheSameReschedule() throws {
+        let store = SharedTasksStore(persistence: .memory)
+        store.setMe("_me000000000000000000000000000000")
+        let list = try store.createList(title: "Trip")
+        let shared = try store.addTask(to: list.id, title: "Book the cabin", notes: "", priority: 4,
+                                       due: SharedDue(date: Calendar.current.startOfDay(for: Date()), hasTime: false))
+        let row = SharedRow(task: shared, list: try XCTUnwrap(store.list(list.id)))
+        XCTAssertTrue(row.canWrite)
+        let theirs = try menu(of: SharedTaskListRow(row: row, now: Date(), onToggleCompletion: {}))
+        XCTAssertEqual(theirs.top, ["Priority", "Reschedule", "—", "Delete"])
+        XCTAssertEqual(theirs.reschedule, ["Today", "Tomorrow", "Next Week", "Pick Date…"])
+    }
+    #endif
 
     // MARK: Reschedule ends in a calendar
 

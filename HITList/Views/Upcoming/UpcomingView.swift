@@ -399,14 +399,15 @@ struct UpcomingView: View {
         // Pick Date too, and moving through this list's way (animated).
         return TaskRow(task: task, now: now, completionPhase: phase,
                        pickingDate: pickingDate(task.id), onMove: { move(task, to: $0) },
+                       onDelete: { if selectedTask?.id == task.id { selectedTask = nil } },
                        onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.task(task))
             .completionRowBackground(flashing: phase == .pending)
             .taskRowSwipes(tomorrow: {
                 move(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now, calendar: calendar))
-            }, pickDate: { pickingDateFor = task.id }, delete: { carriedThrough in
-                popouts.requestDelete(task, asking: carriedThrough) {
+            }, pickDate: { pickingDateFor = task.id }, delete: {
+                popouts.requestSwipeDelete(task) {
                     if selectedTask?.id == task.id { selectedTask = nil }
                     TaskActions.delete(task, in: context)
                 }
@@ -429,8 +430,8 @@ struct UpcomingView: View {
             .completionRowBackground(flashing: phase == .pending)
             .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
                 move(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now, calendar: calendar))
-            }, pickDate: { pickingDateFor = row.id }, delete: { carriedThrough in
-                popouts.requestDelete(title: row.filterTitle, asking: carriedThrough) { try? sharedRows.delete(row) }
+            }, pickDate: { pickingDateFor = row.id }, delete: {
+                popouts.requestSwipeDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
             })
             // iPhone: a long press is the context menu, so rows don't drag there (swipe → Pick Date instead).
             #if os(macOS)

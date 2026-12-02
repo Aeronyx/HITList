@@ -233,10 +233,20 @@ final class PopoutController {
     // MARK: Delete
 
     /// Every delete path comes through here with what deleting means for it (`perform`): it runs at
-    /// once, or after the confirmation dialog when the preference asks for one. `asking` asks whatever the preference
-    /// says: a swipe carried through to Delete, the easiest delete to make by accident (brief 183).
-    func requestDelete(_ task: TaskItem, asking: Bool = false, perform: @escaping () -> Void) {
-        guard asking || asksBeforeDeleting() else { return perform() }
+    /// once, or after the confirmation dialog when the preference asks for one.
+    func requestDelete(_ task: TaskItem, perform: @escaping () -> Void) {
+        requestDelete(task, asking: asksBeforeDeleting(), perform: perform)
+    }
+
+    /// A task row's swipe to Delete: it always asks, whatever the preference says, however the swipe was made (a tap
+    /// on the button, carried through from the row or the button, a trackpad). A list has no undo for a delete
+    /// (brief 183, round 38's ruling).
+    func requestSwipeDelete(_ task: TaskItem, perform: @escaping () -> Void) {
+        requestDelete(task, asking: true, perform: perform)
+    }
+
+    private func requestDelete(_ task: TaskItem, asking: Bool, perform: @escaping () -> Void) {
+        guard asking else { return perform() }
         let id = task.id
         let context = task.modelContext
         pendingDelete = PendingDelete(title: task.title, message: PendingDelete.message(subtasks: task.subtasks?.count ?? 0),
@@ -245,8 +255,17 @@ final class PopoutController {
     }
 
     /// The same for a task known by its title alone (a shared task, brief 62).
-    func requestDelete(title: String, asking: Bool = false, perform: @escaping () -> Void) {
-        if asking || asksBeforeDeleting() {
+    func requestDelete(title: String, perform: @escaping () -> Void) {
+        requestDelete(title: title, asking: asksBeforeDeleting(), perform: perform)
+    }
+
+    /// A shared task's swipe to Delete: it always asks, as a task of yours does (`requestSwipeDelete`).
+    func requestSwipeDelete(title: String, perform: @escaping () -> Void) {
+        requestDelete(title: title, asking: true, perform: perform)
+    }
+
+    private func requestDelete(title: String, asking: Bool, perform: @escaping () -> Void) {
+        if asking {
             pendingDelete = PendingDelete(title: title, perform: perform)
         } else {
             perform()

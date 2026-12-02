@@ -230,8 +230,8 @@ private struct InboxContent: View {
             // (`NotificationScheduler.triggers`), as on every list.
             .taskRowSwipes(tomorrow: {
                 TaskActions.reschedule(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now), in: context)
-            }, delete: { carriedThrough in
-                popouts.requestDelete(task, asking: carriedThrough) {
+            }, delete: {
+                popouts.requestSwipeDelete(task) {
                     if selectedTask?.id == task.id { selectedTask = nil }
                     TaskActions.delete(task, in: context)
                 }
@@ -249,8 +249,8 @@ private struct InboxContent: View {
             .completionRowBackground(flashing: phase == .pending)
             .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
                 try? sharedRows.reschedule(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
-            }, delete: { carriedThrough in
-                popouts.requestDelete(title: row.filterTitle, asking: carriedThrough) { try? sharedRows.delete(row) }
+            }, delete: {
+                popouts.requestSwipeDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
             })
     }
 

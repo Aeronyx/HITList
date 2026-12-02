@@ -628,8 +628,8 @@ private struct TaskListContent: View {
             // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again.
             .taskRowSwipes(tomorrow: {
                 TaskActions.reschedule(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now), in: context)
-            }, delete: { carriedThrough in
-                popouts.requestDelete(task, asking: carriedThrough) {
+            }, delete: {
+                popouts.requestSwipeDelete(task) {
                     if popouts.task?.id == task.id { popouts.closeTask() }
                     TaskActions.delete(task, in: context)
                 }
@@ -647,8 +647,8 @@ private struct TaskListContent: View {
             .completionRowBackground(flashing: phase == .pending)
             .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
                 try? sharedRows.reschedule(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
-            }, delete: { carriedThrough in
-                popouts.requestDelete(title: row.filterTitle, asking: carriedThrough) { try? sharedRows.delete(row) }
+            }, delete: {
+                popouts.requestSwipeDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
             })
     }
 

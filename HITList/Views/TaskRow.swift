@@ -16,6 +16,8 @@ struct TaskRow: View {
     var pickingDate: Binding<Bool>? = nil
     /// How the list moves a task (Upcoming's animation); nil: `TaskActions.reschedule`. Nil `Date`: no date.
     var onMove: ((Date?) -> Void)? = nil
+    /// What the list does when the menu's Delete goes through, before the task goes (Upcoming clears its selection).
+    var onDelete: (() -> Void)? = nil
     /// Completes or un-completes the task; the list owns this so it can animate the row out.
     var onToggleCompletion: () -> Void
     @State private var picksDate = false
@@ -91,8 +93,7 @@ struct TaskRow: View {
             AddToCalendarButton(task: task)
             Divider()
             Button(role: .destructive) {
-                let delete = { TaskActions.delete(task, in: context) }
-                if let popouts { popouts.requestDelete(task, perform: delete) } else { delete() }
+                Self.deleteFromMenu(task, popouts: popouts, in: context, then: onDelete)
             } label: { Label("Delete", systemImage: "trash") }
         }
         // Pick Date…: the app's calendar on the row, the task's day ringed; a day moves it there, No date removes it.
@@ -105,6 +106,18 @@ struct TaskRow: View {
                 move(to: nil)
             }
         }
+    }
+
+    /// The menu's Delete: it asks as Settings → General → Confirm before deleting says (as in 0.9.20; only the swipe's
+    /// Delete always asks), and on the answer runs the list's tidy-up (`then`, Upcoming's selection) and deletes. A row
+    /// drawn outside the app shell (tests, previews) deletes at once.
+    static func deleteFromMenu(_ task: TaskItem, popouts: PopoutController?, in context: ModelContext,
+                               then: (() -> Void)? = nil) {
+        let delete = {
+            then?()
+            TaskActions.delete(task, in: context)
+        }
+        if let popouts { popouts.requestDelete(task, perform: delete) } else { delete() }
     }
 
     /// The row's calendar is open: the list's flag where it opens it from elsewhere too, else the row's own.
@@ -463,13 +476,13 @@ extension View {
     /// A task row's swipes on every list (brief 183), yours and a shared task's where it may be written: on the leading
     /// side an orange Tomorrow (and, where `pickDate` is given, Upcoming's Pick Date beside it), on the trailing side a
     /// red Delete. Carried through, a swipe runs its side's first button with no press: Tomorrow moves the task, Delete
-    /// asks first. `delete` is told whether the swipe was carried through (`RowSwipeTouch`), so the question is asked
-    /// then even with Confirm before deleting off; a tap on the button keeps the setting in charge.
+    /// asks. The swipe's Delete always asks, however it was reached (a tap on the button, a swipe carried through from
+    /// the row or from the button, a trackpad): `PopoutController.requestSwipeDelete` (round 38's ruling).
     ///
     /// Plain buttons, never `role: .destructive`: a destructive one slid the row away (and on a full swipe deleted it,
     /// as far as the list could tell) before the question was answered, as Browse's Groups found (brief 73).
     func taskRowSwipes(canWrite: Bool = true, tomorrow: @escaping () -> Void, pickDate: (() -> Void)? = nil,
-                       delete: @escaping (_ carriedThrough: Bool) -> Void) -> some View {
+                       delete: @escaping () -> Void) -> some View {
         modifier(TaskRowSwipes(canWrite: canWrite, tomorrow: tomorrow, pickDate: pickDate, delete: delete))
     }
 }
@@ -478,13 +491,13 @@ private struct TaskRowSwipes: ViewModifier {
     let canWrite: Bool
     let tomorrow: () -> Void
     let pickDate: (() -> Void)?
-    let delete: (Bool) -> Void
+    let delete: () -> Void
 
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if canWrite {
-                    Button { delete(RowSwipeTouch.carriedThrough()) } label: { Label("Delete", systemImage: "trash") }
+                    Button(action: delete) { Label("Delete", systemImage: "trash") }
                         .tint(.red)
                 }
             }
@@ -498,83 +511,8 @@ private struct TaskRowSwipes: ViewModifier {
                     }
                 }
             }
-            #if os(iOS)
-            .gesture(RowTouchWatcher())
-            #endif
     }
 }
-
-/// Whether a swipe's Delete came from the swipe carried through, or from a tap on its button (brief 183). The system's
-/// swipe runs the same action for both; what tells them apart is the finger: carried through, the action runs as the
-/// finger that dragged the row lifts; a tap lands on the button beside the row, after that finger had lifted and the
-/// button had settled into view. `RowTouchWatcher` notes when a finger on a row is down and when it last lifted.
-@MainActor
-enum RowSwipeTouch {
-    /// How soon after the row's finger lifts the action still counts as that drag's: the system runs a full swipe's
-    /// action as the row finishes sliding (about a quarter of a second); a tap on a revealed button comes later (the
-    /// button settles in, the finger travels to it, presses and lifts).
-    static let window: TimeInterval = 0.45
-
-    private(set) static var isDown = false
-    private(set) static var lastLift: Date?
-
-    static func began() { isDown = true }
-    static func lifted(at moment: Date = Date()) {
-        isDown = false
-        lastLift = moment
-    }
-
-    static func carriedThrough(now: Date = Date()) -> Bool {
-        carriedThrough(isDown: isDown, lastLift: lastLift, now: now)
-    }
-
-    /// The rule, pure: a finger on a row is still down, or lifted within `window` before the action ran.
-    nonisolated static func carriedThrough(isDown: Bool, lastLift: Date?, now: Date) -> Bool {
-        if isDown { return true }
-        guard let lastLift else { return false }
-        let since = now.timeIntervalSince(lastLift)
-        return since >= 0 && since < window
-    }
-}
-
-#if os(iOS)
-/// Notes a finger on a task row (`RowSwipeTouch`) and nothing else: it never recognizes, cancels or delays a touch, and
-/// lets every other gesture run beside it, so the system's swipe, the row's tap, its menu and the list's scrolling are
-/// as they were.
-private struct RowTouchWatcher: UIGestureRecognizerRepresentable {
-    func makeUIGestureRecognizer(context: Context) -> Watcher {
-        let watcher = Watcher()
-        watcher.cancelsTouchesInView = false
-        watcher.delaysTouchesBegan = false
-        watcher.delaysTouchesEnded = false
-        watcher.delegate = context.coordinator
-        return watcher
-    }
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-    }
-
-    final class Watcher: UIGestureRecognizer {
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            RowSwipeTouch.began()
-        }
-
-        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-            RowSwipeTouch.lifted()
-            state = .failed
-        }
-
-        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-            RowSwipeTouch.lifted()
-            state = .failed
-        }
-    }
-}
-#endif
 
 /// One item on a row's second line: a small icon and its text 4 pt apart, in the caption size. Replaces
 /// `Label`, whose List style reserves a wide icon column and pushed "Today" away from its calendar.
