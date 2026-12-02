@@ -2,9 +2,11 @@ import SwiftUI
 
 /// Every screen's trailing toolbar, in one place so the same three things sit in the same order on every
 /// screen and every platform: the small sync bolt (`SyncBolt`) alone in the empty space, then two
-/// controls in the toolbar's own group: the screen's main control (`viewOptions`: the filter-lines view
-/// options on a task list and Upcoming, New… on Browse, the flip sound on the Flipboard) and the way to
-/// Settings. Every screen passes both, so the bar never has a gap.
+/// controls in one pill of ours (`ToolbarPill` on the Mac, `ScreenPill` on iPhone and iPad): the screen's main control
+/// (`viewOptions`: the filter-lines view options on a task list and Upcoming, New… on Browse, the flip sound on the
+/// Flipboard) and the way to Settings. Every screen passes **one** control for the first slot (brief 184: Upcoming's
+/// Layout is a choice inside its view options, not a button beside them), so the pill is the same on every screen of a
+/// device (`ScreenPillUITests` and `MacScreenPillTests` measure each).
 ///
 /// The screen's `menu` items (Review Inbox…, Edit Group…, Jump to today, Add Switch…) live in its
 /// view-options control, under a divider (`ViewOptionsMenu` and `ScreenOptionButton` read them from
@@ -145,17 +147,27 @@ private struct ScreenChrome<Options: View, Items: View>: ViewModifier {
             } else {
                 ToolbarItem(placement: trailing) { SyncBolt(action: openSyncSettings) }
             }
-            ToolbarItemGroup(placement: trailing) {
-                if let mobileChrome {
-                    viewOptions()
-                        .environment(\.screenMenuItems, AnyView(menu()))
-                    MobileTopButton(control: mobileChrome.control) { topControlTapped(mobileChrome.control) }
-                } else {
-                    // iPad: the Mac's pair, the screen's items in the view options and the gear (brief 99).
-                    viewOptions()
-                        .environment(\.screenMenuItems, AnyView(menu()))
-                    SettingsGearButton(action: openAppSettings)
-                }
+            // The pill is ours (brief 184), as on the Mac and the Duo: the system's group made each control as wide as its
+            // glyph, so the pill was 97 to 102 pt from screen to screen and ignored a frame we gave its items.
+            if #available(iOS 26, *) {
+                ToolbarItem(placement: trailing) { phonePill }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: trailing) { phonePill }
+            }
+        }
+    }
+
+    /// The screen's control and the magnifying glass or gear (iPhone), or the gear (iPad, brief 99), in `ScreenPill`.
+    private var phonePill: some View {
+        ScreenPill {
+            viewOptions()
+                .environment(\.screenMenuItems, AnyView(menu()))
+        } top: {
+            if let mobileChrome {
+                MobileTopButton(control: mobileChrome.control) { topControlTapped(mobileChrome.control) }
+            } else {
+                SettingsGearButton(action: openAppSettings)
             }
         }
     }
@@ -439,6 +451,64 @@ private struct TitleRowControlStyle: ButtonStyle {
             .imageScale(.medium)
             .foregroundStyle(Theme.accent)
             .frame(width: TitleRowControlMetrics.control, height: TitleRowControlMetrics.control)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.5 : 1)
+            .animation(HITMotion.quick, value: configuration.isPressed)
+    }
+}
+
+/// The pill at the top right of every iPhone and iPad screen (brief 184; George, 2026-12-01: "the top right button box on
+/// iOS should be a consistent width"). The system's toolbar group made each control as wide as its glyph plus its own
+/// margins (on an iPhone 16 the filter lines 41.3 pt, the magnifying glass 39.7, the gear 41, Browse's New 44.7, the flip
+/// sound 45), so the pill was 97 pt on a tab, 98.3 on a list inside Browse, 100.7 on the Flipboard, 101.7 on Browse, and
+/// it ignored a frame given to its items. Ours has the system's geometry at its widest: two controls of the widest
+/// item's width, the system's 16 pt between them and 4 pt inside the capsule, at a toolbar target's height.
+enum ScreenPillMetrics {
+    /// Each control's frame: the widest system item measured (the flip sound, 45 pt), a toolbar target's height.
+    static let control: CGFloat = 45
+    static let height: CGFloat = 44
+    /// Between the two controls' frames, as the system's group set them.
+    static let spacing: CGFloat = 16
+    /// Inside the capsule, before the first control and after the last.
+    static let padding: CGFloat = 4
+    static var width: CGFloat { 2 * control + spacing + 2 * padding }
+    /// The glyphs: 17 pt at the large scale, the system toolbar's glyphs (the magnifying glass 20.7 pt wide).
+    static let glyphSize: CGFloat = 17
+}
+
+/// The screen's control and the magnifying glass or gear in one capsule of ours (`ScreenPillMetrics`), glass where the
+/// system's toolbar group was, its shared background hidden for it.
+struct ScreenPill<Options: View, Top: View>: View {
+    @ViewBuilder var options: Options
+    @ViewBuilder var top: Top
+
+    var body: some View {
+        let capsule = Capsule(style: .continuous)
+        HStack(spacing: ScreenPillMetrics.spacing) {
+            options
+            top
+        }
+        .menuStyle(.button)
+        .buttonStyle(ScreenPillControlStyle())
+        .padding(.horizontal, ScreenPillMetrics.padding)
+        .frame(height: ScreenPillMetrics.height)
+        .fixedSize()
+        // The system's own toolbar glass, untinted, so the pill looks as the group did.
+        .hitGlass(in: capsule, interactive: true, fallback: Theme.surface, fallbackShadow: .chrome)
+        .contentShape(capsule)
+    }
+}
+
+/// Each control in the pill: its glyph at the toolbar's size in the accent, the same frame whatever the glyph, a soft dip
+/// while pressed. Used for the menus too (`.menuStyle(.button)`), so no system bezel is drawn around them.
+struct ScreenPillControlStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.iconOnly)
+            .font(.system(size: ScreenPillMetrics.glyphSize))
+            .imageScale(.large)
+            .foregroundStyle(Theme.accent)
+            .frame(width: ScreenPillMetrics.control, height: ScreenPillMetrics.height)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.5 : 1)
             .animation(HITMotion.quick, value: configuration.isPressed)

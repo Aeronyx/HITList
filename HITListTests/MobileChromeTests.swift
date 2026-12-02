@@ -260,6 +260,46 @@ final class MobileChromeTests: XCTestCase {
                        "Browse and the lists pushed from it never push a second Browse")
     }
 
+    #if os(iOS)
+    /// Brief 184: the iPhone's and iPad's pill is ours, two controls of one frame whatever their glyphs (the system's group
+    /// made each as wide as its glyph: 39.7 to 45 pt on an iPhone 16), the system's 16 pt between them, 4 inside the
+    /// capsule, a toolbar target's height.
+    func testThePillIsTwoControlsOfOneFrameWhateverTheirGlyphs() {
+        XCTAssertEqual(ScreenPillMetrics.control, 45, "the widest system item measured, the flip sound")
+        XCTAssertGreaterThanOrEqual(ScreenPillMetrics.height, 44, "a toolbar target")
+        XCTAssertEqual(ScreenPillMetrics.width, 2 * 45 + 16 + 2 * 4)
+        let glyphs = ["line.3.horizontal.decrease", "speaker.wave.2", "speaker.slash", "folder.badge.plus",
+                      MobileTopControl.browse.symbol, MobileTopControl.settings.symbol]
+        for first in glyphs {
+            for second in [MobileTopControl.browse.symbol, MobileTopControl.settings.symbol] {
+                let asButtons = ScreenPill {
+                    Button {} label: { Image(systemName: first) }
+                } top: {
+                    Button {} label: { Image(systemName: second) }
+                }
+                let asMenu = ScreenPill {
+                    Menu { Button("x") {} } label: { Label(first, systemImage: first) }
+                } top: {
+                    Button {} label: { Image(systemName: second) }
+                }
+                for (pill, kind) in [(AnyView(asButtons), "button"), (AnyView(asMenu), "menu")] {
+                    let size = UIHostingController(rootView: pill).sizeThatFits(in: CGSize(width: 600, height: 300))
+                    XCTAssertEqual(size.width, ScreenPillMetrics.width, accuracy: 0.5, "\(first) as a \(kind), then \(second)")
+                    XCTAssertEqual(size.height, ScreenPillMetrics.height, accuracy: 0.5, "\(first) as a \(kind)")
+                }
+            }
+        }
+    }
+
+    /// The widest glyph, the speaker (30 pt at the pill's size), keeps at least 6 pt either side inside its control.
+    func testThePillsFrameHoldsTheWidestGlyph() {
+        let speaker = Image(systemName: "speaker.wave.2").font(.system(size: ScreenPillMetrics.glyphSize)).imageScale(.large)
+        let size = UIHostingController(rootView: speaker).sizeThatFits(in: CGSize(width: 200, height: 200))
+        XCTAssertLessThanOrEqual(size.width + 12, ScreenPillMetrics.control)
+        XCTAssertLessThanOrEqual(size.height, ScreenPillMetrics.height)
+    }
+    #endif
+
     func testTopRightControlsLookAndRead() {
         XCTAssertEqual(MobileTopControl.browse.symbol, "magnifyingglass")
         XCTAssertEqual(MobileTopControl.browse.title, "Browse")

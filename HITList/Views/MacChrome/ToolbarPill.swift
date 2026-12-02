@@ -29,10 +29,10 @@ enum ToolbarPillMetrics {
     static let buttonGlyph = Color.white.opacity(0.9)
 }
 
-/// The view-options control and the "…" in one capsule of ours. **As wide as its controls**: two make 26.7.1's 67.5 pt
-/// (each is `ScreenControlMetrics.width` wide and they overlap by half a point); Upcoming has three since its Layout
-/// button (round 33), and in a capsule fixed at two controls' width the first hung out over the sync bolt and the
-/// last touched the "+" (round 34, brief 169's pictures).
+/// The view-options control and the gear in one capsule of ours. **As wide as its controls**: two make 26.7.1's 67.5 pt
+/// (each is `ScreenControlMetrics.width` wide and they overlap by half a point). Every screen passes two (brief 184 moved
+/// Upcoming's Layout button, a third from round 33, into its view options; `MacScreenPillTests` measures each screen);
+/// a capsule fixed at two controls' width let a third hang out over the sync bolt (round 34, brief 169's pictures).
 struct ToolbarPill<Content: View>: View {
     @ViewBuilder var content: Content
 
