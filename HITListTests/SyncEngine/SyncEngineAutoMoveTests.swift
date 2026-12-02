@@ -361,9 +361,9 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.triedThisLaunch = true }), .never(.triedThisLaunch))
     }
 
-    /// The move is the hand move's own steps: a backup that succeeded, rows that share an id merged, the preference
-    /// written, no relaunch, and **never a fresh copy**: the device keeps its store and merges. A backup that fails
-    /// moves nothing.
+    /// The move is the hand move's own steps: a backup that succeeded, the preference written, no relaunch, and
+    /// **never a fresh copy**: the device keeps its store and merges. A backup that fails moves nothing. Rows that
+    /// share an id are left as they are on the mirror (round 39, brief 201): the engine merges them at its start.
     func testR1_aBackupThatSucceededComesFirstAndTheStoreIsKept() async throws {
         let container = ModelContainerFactory.preview()
         let context = container.mainContext
@@ -387,7 +387,8 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertEqual(moving.evaluate(), .wait(.zoneNotLooked), "the look is waited for")
         await settle(moving)
         XCTAssertEqual(backups, 1)
-        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 1, "rows that shared an id merged")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 2,
+                       "rows that share an id are never merged on the mirror, the move's own context included")
         XCTAssertEqual(SyncEngineSwitch.nextEngine(storeName: store, defaults: defaults), .own, "takes effect at the next launch")
         XCTAssertTrue(SyncEngineAutoMove.movedByItself(store: store, defaults: defaults))
         XCTAssertNil(ModelContainerFactory.requestedReset(in: defaults), "the store is never set aside by this move")

@@ -516,4 +516,68 @@ final class SyncEngineTwoDeviceTests: XCTestCase {
         let status = await a.status
         XCTAssertTrue(status.isSynced, "\(status)")
     }
+
+    /// Round 39, brief 201 (the lose-data review's finding 1): the move never merges rows that share an id while the
+    /// mirror runs. Two devices each hold the same pair of rows of one task, each listing a different one as the copy
+    /// changed last (an Import JSON of one backup on both, with a later edit on each). The move leaves both rows on
+    /// both devices; each engine merges its pair at its start, with the mirror off, and the two survivors, different
+    /// on each device, meet in iCloud as one record: the task is on both devices, the same, and deleted nowhere. (Two
+    /// survivors with one stamp settle the same way, to the copy iCloud held first: core's
+    /// `testTwoDevicesThatKeptDifferentRowsOfOneItemSettleAsOneAndDeleteNothing`.)
+    func testAPairOfRowsThatShareAnIdMovesWholeAndTheEnginesMergeKeepsTheTaskOnBothDevices() async throws {
+        let suite = "SyncEngineMovePair-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        let made = Date(timeIntervalSince1970: 1_790_000_000)
+        func pair(on container: ModelContainer, newer: String, by seconds: TimeInterval) throws {
+            for title in ["Row one", "Row two"] {
+                let row = TaskItem(title: title)
+                row.id = id
+                row.createdAt = made
+                row.updatedAt = title == newer ? made.addingTimeInterval(seconds) : made
+                container.mainContext.insert(row)
+            }
+            try container.mainContext.save()
+        }
+        func rows(_ container: ModelContainer) throws -> [TaskItem] {
+            try container.mainContext.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id }))
+        }
+        let phone = ModelContainerFactory.preview(), mac = ModelContainerFactory.preview()
+        try pair(on: phone, newer: "Row one", by: 60)
+        try pair(on: mac, newer: "Row two", by: 120)
+
+        // The move, on each device, on the mirror: a backup, the preference. Nothing merged, nothing deleted.
+        for (store, container) in [("HITList-t201a.store", phone), ("HITList-t201b.store", mac)] {
+            try await SyncEngine.move(to: .own, container: container, storeName: store, defaults: defaults, current: .mirror,
+                                      backUp: { _ in nil }, relaunch: false)
+            XCTAssertEqual(try rows(container).count, 2, "\(store): the move leaves both rows on the mirror")
+        }
+
+        // Each device's first launch on the new sync: its engine merges the pair before its brain reads the store,
+        // and its launch syncs. The phone first, into an empty iCloud: it keeps, and sends, the row it holds newer.
+        let a = await device("phone", container: phone)
+        XCTAssertEqual(try rows(phone).map(\.title), ["Row one"], "the phone keeps the row it holds as changed last")
+        try await a.sync()
+        // The Mac keeps the other row, changed later still: it meets the phone's in iCloud and wins, whole (M5).
+        let b = await device("mac", container: mac)
+        for _ in 0..<2 {
+            try await b.sync()
+            try await a.sync()
+        }
+        let onPhone = try rows(phone), onMac = try rows(mac)
+        XCTAssertEqual(onPhone.count, 1)
+        XCTAssertEqual(onMac.count, 1)
+        XCTAssertEqual(onMac.first?.title, "Row two", "the Mac's own survivor, the copy changed last")
+        XCTAssertEqual(onPhone.first?.title, onMac.first?.title, "both devices end with the same task")
+        let key = SyncSchema.key(SyncSchema.taskItem, id: id)
+        let held = await cloud.records().filter { $0.key == key }
+        XCTAssertEqual(held.count, 1)
+        XCTAssertEqual(held.first?.record.isDeleted, false, "the task is deleted nowhere: no marker in iCloud")
+        XCTAssertEqual(held.first?.record["title"], .string(onPhone.first?.title ?? ""))
+        for device in [a, b] {
+            let status = await device.status
+            XCTAssertTrue(status.isSynced, "\(device.name): \(status)")
+        }
+    }
 }

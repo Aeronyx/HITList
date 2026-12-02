@@ -9,13 +9,15 @@ import AppKit
 /// Moving a device's store from one engine to the other (`dev/SYNC-ENGINE.md` section 11; `SyncEngineBoard.Actions.move`).
 ///
 /// The store file itself never changes hands: the next launch opens the same file with the mirror or without it. In
-/// order: a backup (none, nothing moves: the move throws), the rows that share an `id` merged (moving to the engine: its
-/// records are keyed by `id`; the merge runs again before the engine starts, with the mirror off, so this one is only
-/// the first), the preference (`SyncEngineSwitch`), then the relaunch. A crash between any two leaves either the old
-/// engine with a backup written (and perhaps rows merged, which any launch would merge too) or the new preference,
-/// which the next launch reads. The engine's ledger needs nothing: a store that comes back to the engine after time on
-/// the mirror keeps its file, so its ledger is still bound to it, and the brain's compare finds whatever the mirror
-/// brought or changed meanwhile as changed here, as it finds any write.
+/// order: a backup (none, nothing moves: the move throws), the preference (`SyncEngineSwitch`), then the relaunch. A
+/// crash between the two leaves either the old engine with a backup written or the new preference, which the next
+/// launch reads. **Rows that share an `id` are not merged here** (round 39, brief 201): while the move runs the
+/// container is still the mirror's, and on the mirror such rows are never merged (`Deduplicator.run` says why: two
+/// devices that each keep "their own" of two equal rows delete the item everywhere). The engine merges them itself,
+/// with the mirror off, before its brain reads anything (`SyncEngine.start`). The engine's ledger needs nothing: a
+/// store that comes back to the engine after time on the mirror keeps its file, so its ledger is still bound to it,
+/// and the brain's compare finds whatever the mirror brought or changed meanwhile as changed here, as it finds any
+/// write.
 ///
 /// **The way back** (rehearsed in round 32 on CloudKit Development, two stores): the first device to go back keeps
 /// its file, and the mirror, reopened, sends everything that changed while it was off (SwiftData records history on
@@ -84,11 +86,13 @@ extension SyncEngine {
         // 1b. Moving to the engine, that backup is also kept under a name the daily rotation never removes: the
         //     person's tasks as they were on this device before the new sync touched anything.
         if engine == .own, let backup { LocalBackup.keepBeforeTheNewSync(backup) }
-        // 2. Rows that share an id, merged.
-        if engine == .own {
-            let merged = try Deduplicator.mergeSharedIDs(in: context)
-            moveLog.notice("move to the engine: \(merged.description, privacy: .public)")
-        }
+        // 2. Rows that share an id are left as they are (round 39, brief 201: lose-data finding 1). Merged here they
+        //    were merged on the mirror's own context, and the mirror took each deletion to every device still on it:
+        //    a phone and a Mac that heard the word in the same minute could each keep the row it listed first and
+        //    delete the other, and the task was then gone everywhere. The engine merges them at its first start, with
+        //    the mirror off and before its brain reads the store (`SyncEngine.start`): there the row a merge deletes
+        //    is no deletion of the item (its id is still here; the start's whole compare forgets that note), and two
+        //    devices that kept different rows meet in iCloud as one record (`RecordMerge` M5).
         // 3. The preference: from here on the next launch opens the store on `engine`. A move back is the person's
         //    word that this store stays on the mirror: the move made by the app itself never moves it again.
         SyncEngineSwitch.setPreference(engine, storeName: storeName, defaults: defaults)

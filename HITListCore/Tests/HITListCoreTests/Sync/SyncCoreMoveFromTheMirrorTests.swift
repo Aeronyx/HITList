@@ -169,4 +169,31 @@ final class SyncCoreMoveFromTheMirrorTests: XCTestCase {
             }
         }
     }
+
+    /// Round 39, brief 201: the move no longer merges rows that share an id while the mirror runs. Each device's
+    /// engine merges its own pair at its first start (the app's `Deduplicator.mergeSharedIDs`, with the mirror off),
+    /// and two devices can keep different rows of one item: here the phone kept one copy and the Mac the other, with
+    /// the same stamp (an Import JSON of one backup on both) or a minute apart. Met in iCloud with no memory on either
+    /// side (M5), they settle as one record, the same on both devices and in iCloud, and nothing is deleted anywhere.
+    func testTwoDevicesThatKeptDifferentRowsOfOneItemSettleAsOneAndDeleteNothing() async throws {
+        for (phoneStamp, macStamp) in [(TimeInterval(60), TimeInterval(60)), (60, 120), (120, 60)] {
+            let w = World()
+            let phone = w.device([task("X", "The phone's row", updated: phoneStamp), task("Y", "Milk")])
+            let mac = w.device([task("X", "The Mac's row", updated: macStamp), task("Y", "Milk")])
+            await phone.core.start()
+            await mac.core.start()
+            try await w.settle([phone, mac])
+            let onPhone = await phone.store.record(taskKey("X")), onMac = await mac.store.record(taskKey("X"))
+            let there = await w.cloud.alive().first { $0.key == taskKey("X") }
+            XCTAssertNotNil(onPhone, "\(phoneStamp)/\(macStamp): on the phone")
+            XCTAssertNotNil(onMac, "\(phoneStamp)/\(macStamp): on the Mac")
+            XCTAssertEqual(onPhone?["title"], onMac?["title"], "\(phoneStamp)/\(macStamp): the same on both devices")
+            XCTAssertEqual(there?["title"], onPhone?["title"], "\(phoneStamp)/\(macStamp): and in iCloud, alive")
+            let expected = macStamp > phoneStamp ? "The Mac's row" : "The phone's row"
+            XCTAssertEqual(onPhone?["title"], .string(expected),
+                           "\(phoneStamp)/\(macStamp): the copy changed last, whole; a tie to the one iCloud held first")
+            let alive = await w.cloud.alive().count
+            XCTAssertEqual(alive, 2, "\(phoneStamp)/\(macStamp): nothing doubled, nothing deleted")
+        }
+    }
 }
