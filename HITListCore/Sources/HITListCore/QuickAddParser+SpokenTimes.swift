@@ -470,11 +470,10 @@ extension QuickAddParser {
     /// Rule 3: before "at", the number is a count, a score or a price ("look at two", "tied at two").
     static let countWordsBeforeAt: Set<String> = ["look", "looking", "looked", "tied", "leading", "trailing", "sell", "sold",
                                                   "priced", "capped"]
-    /// Rule 4a: a saying's noun after the hour ("At one point", "Tomorrow at one time"), or a name's word; plurals ("points",
-    /// "seasons", "guys") are held by `isPlural`.
+    /// Rule 4a: a saying's noun after the hour ("At one point", "Tomorrow at one time"), or a name's word. Words ending in
+    /// "s" ("points", "seasons", "plus", "minus") are held by `isPlural`; "hundred" and "thousand" by `isNumber`.
     static let sayingNouns: Set<String> = ["point", "time", "go", "once", "first", "stage", "of", "or", "a", "an", "the", "end",
-                                           "glance", "sitting", "percent", "hundred", "thousand", "remove", "plus", "minus",
-                                           "step", "am"]
+                                           "glance", "sitting", "percent", "remove", "step", "am"]
     /// Rule 4a: after a leading time these make the number a count, an age or a measure (round 3); their plurals are held
     /// by `isPlural`.
     static let countFollowers: Set<String> = ["old", "each", "per", "dollar", "pound", "mile", "people", "side", "level", "place"]

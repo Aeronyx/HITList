@@ -76,8 +76,9 @@ final class SpokenHourRound3Tests: XCTestCase {
                     "Put it in the oven at three fifty"])
         // A cooking word after a determiner is a thing, not a verb: "the roast".
         assertTime(["Pick up the roast at four fifty"])
-        // Another clause between the verb and the time: a time.
-        assertTime(["Bake the bread, then call mom at three fifty"])
+        // Another clause between the verb and the time, or more than three words: a time.
+        assertTime(["Bake the bread, then call mom at three fifty", "Bake it, call at three fifty",
+                    "Bake the bread and then call Sam at three fifty"])
         // Hours from two to five only, minutes 25 or 50 only.
         assertTime(["Bake the cookies at one fifty", "Bake the cookies at six fifty", "Bake the cookies at three forty"])
     }
