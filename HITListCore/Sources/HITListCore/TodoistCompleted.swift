@@ -99,6 +99,8 @@ public struct TodoistCompletedListing: Equatable, Sendable {
     /// Team workspaces whose listing Todoist refused: skipped, the rest read (API review 6).
     public var workspacesSkipped = 0
     private var seen = Set<String>()
+    /// Entries that would not decode, by their id and moment where they have them: one served on two pages is one.
+    private var unreadSeen = Set<String>()
 
     public init() {}
 
@@ -113,12 +115,15 @@ public struct TodoistCompletedListing: Equatable, Sendable {
         let page: CompletedPage
         do { page = try JSONDecoder().decode(CompletedPage.self, from: data) } catch { throw TodoistAccount.ReadError.notTodoist }
         // An entry here is a completion whatever its `checked` says: one that will not decode is never a removal (as the
-        // sync read takes an id with `checked` or `is_deleted` alone), it is unread.
-        unread += page.items.failed + page.items.removedIDs.count
+        // sync read takes an id with `checked` or `is_deleted` alone), it is unread, once even when served twice.
         let before = entries.count
-        for entry in page.items.elements {
-            guard !reachedCeiling else { break }
-            add(entry)
+        for slot in page.items {
+            if let entry = slot.entry {
+                guard !reachedCeiling else { break }
+                add(entry)
+            } else if slot.unreadKey.map({ unreadSeen.insert($0).inserted }) ?? true {
+                unread += 1
+            }
         }
         let cursor = page.nextCursor.flatMap { $0.isEmpty ? nil : $0 }
         return (cursor, entries.count - before)
@@ -143,6 +148,8 @@ public enum TodoistCompleted {
     public static let ahead: TimeInterval = 86_400
     /// Entries in one page (pagination.md: at most 200).
     public static let pageSize = 200
+    /// The endpoint's own default page, asked for when 200 is refused (API review 3).
+    public static let defaultPageSize = 50
     /// No read takes more than this many entries, so a wrong loop cannot run for ever.
     public static let ceiling = 50_000
     /// Told to wait (429): waited when it is this many seconds or fewer…
@@ -372,18 +379,31 @@ extension TodoistPlan {
 // MARK: - Decoding
 
 private struct CompletedPage: Decodable {
-    var items: Lossy<TodoistCompletedEntry>
+    /// One place in the list: the entry, or what names one that would not decode (its id and moment, when it has them).
+    struct Slot: Decodable {
+        var entry: TodoistCompletedEntry?
+        var unreadKey: String?
+        init(from decoder: Decoder) throws {
+            if let entry = try? TodoistCompletedEntry(from: decoder) {
+                self.entry = entry
+            } else if let c = try? decoder.container(keyedBy: AnyKey.self), let id = c.flexibleString("id") {
+                unreadKey = id + "@" + (c.flexibleString("completed_at") ?? "")
+            }
+        }
+    }
+
+    var items: [Slot]
     var nextCursor: String?
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
         // API review 11: the response schema requires nothing. An empty object is an empty page; anything else without
         // the list is not this listing's answer.
         if c.allKeys.isEmpty {
-            items = Lossy()
+            items = []
             nextCursor = nil
             return
         }
-        items = try c.decode(Lossy<TodoistCompletedEntry>.self, forKey: AnyKey("items"))
+        items = try c.decode([Slot].self, forKey: AnyKey("items"))
         nextCursor = c.flexibleString("next_cursor")
     }
 }

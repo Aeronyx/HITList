@@ -51,7 +51,7 @@ final class TodoistCompletedReadTests: XCTestCase {
         StubTodoist.answer = { request in
             let q = Self.query(request)
             // The newest window holds two pages; the rest are empty.
-            guard q["until"] == TodoistCompleted.queryText(Date(timeIntervalSince1970: 1_796_223_600)), q["workspace_id"] == nil else {
+            guard q["until"] == "2026-12-03T15:00:00Z", q["workspace_id"] == nil else {
                 return (200, Self.page([]))
             }
             if q["cursor"] == "first.page" { return (200, Self.page([Self.entry("c", at: "2026-11-20T10:00:00Z")])) }
@@ -90,7 +90,7 @@ final class TodoistCompletedReadTests: XCTestCase {
             if let untilBefore { XCTAssertEqual(q["until"], untilBefore, "windows meet: no gap, no overlap") }
             untilBefore = q["since"]
         }
-        XCTAssertEqual(Self.query(requests[0])["until"], "2026-12-02T15:00:00Z", "the first window ends now")
+        XCTAssertEqual(Self.query(requests[0])["until"], "2026-12-03T15:00:00Z", "the first window ends a day ahead (API review 7)")
         XCTAssertEqual(requests[4...].map { Self.query($0)["workspace_id"] }, ["4242", "4242", "4242"], "then the team workspace")
         XCTAssertNil(Self.query(requests[0])["workspace_id"])
         XCTAssertFalse(lines.all.contains { $0.contains(Self.token) }, "the token is in no log line")
@@ -151,7 +151,7 @@ final class TodoistCompletedReadTests: XCTestCase {
         StubTodoist.reset()
         StubTodoist.answer = { _ in (200, Data("<html>Captive portal</html>".utf8)) }
         let odd = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 400), now: now) { _ in }
-        XCTAssertEqual(odd.stop, .failed("an answer did not come from Todoist as expected"))
+        XCTAssertEqual(odd.stop, .refused("an answer did not come from Todoist as expected"), "it would come so again: no promise")
 
         StubTodoist.reset()
         StubTodoist.failure = URLError(.notConnectedToInternet)
@@ -159,7 +159,7 @@ final class TodoistCompletedReadTests: XCTestCase {
         XCTAssertEqual(offline.stop, .failed("HITList could not reach Todoist"))
 
         let noToken = await client(LogLines()).readCompleted(token: "a b", account: account(days: 400), now: now) { _ in }
-        XCTAssertEqual(noToken.stop, .failed("Todoist did not accept the token"))
+        XCTAssertEqual(noToken.stop, .refused("Todoist did not accept the token"))
     }
 
     // Rule 2: Cancel stops it at once.
@@ -184,7 +184,7 @@ final class TodoistCompletedReadTests: XCTestCase {
     // Rule 15, and a cursor that loops: a cursor served twice ends its window.
     func testRule15_ACursorServedAgainEndsItsWindowAndAnEntryServedTwiceIsOne() async throws {
         StubTodoist.answer = { request in
-            Self.query(request)["until"] == "2026-12-02T15:00:00Z"
+            Self.query(request)["until"] == "2026-12-03T15:00:00Z"
                 ? (200, Self.page([Self.entry("same", at: "2026-12-01T10:00:00Z")], next: "same.cursor")) : (200, Self.page([]))
         }
         let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 30), now: now) { _ in }
@@ -192,6 +192,7 @@ final class TodoistCompletedReadTests: XCTestCase {
         XCTAssertEqual(listing.entries.map(\.item.id), ["same"])
         XCTAssertEqual(listing.servedTwice, 1)
         XCTAssertEqual(StubTodoist.requests.count, 2, "the cursor came back: that window ends")
+        XCTAssertEqual(listing.windowsCut, 1, "and the preview says it is partial (API review 5)")
     }
 
     // Rule 22: the fixture's stand-in serves the bundled listing in windows and pages, inside the app.
@@ -201,12 +202,97 @@ final class TodoistCompletedReadTests: XCTestCase {
         XCTAssertNotNil(account.user?.joinedAt)
         let listing = await client.readCompleted(token: "fixture", account: account, now: Date()) { _ in }
         XCTAssertNil(listing.stop)
-        XCTAssertEqual(listing.count, 23, "24 entries, one that will not decode")
+        XCTAssertEqual(listing.count, 24, "25 entries, one that will not decode")
         XCTAssertEqual(listing.unread, 1)
         XCTAssertGreaterThan(listing.servedTwice, 0, "a page boundary served twice")
         XCTAssertEqual(listing.entries.filter { $0.item.id == "h-01" }.count, 5, "a repeating task's five completions")
         XCTAssertTrue(listing.entries.contains { $0.item.id == "c-launch" }, "a team workspace's, from its own read")
-        XCTAssertTrue(listing.entries.allSatisfy { $0.item.checked })
+        XCTAssertTrue(listing.entries.contains { !$0.item.checked }, "one written as the documentation's example is: checked false")
+        XCTAssertEqual(listing.entries.first { $0.item.id == "c-sam" }?.completedByUID, "u2", "someone else's completion")
+    }
+
+    // MARK: The API review (round 39), the client's part
+
+    /// Finding 3: a span Todoist refuses is read again in halves.
+    func testAPIReview3_ARefusedSpanIsReadAgainInHalves() async throws {
+        StubTodoist.answer = { request in
+            let q = Self.query(request)
+            guard let since = q["since"].flatMap(TodoistCompleted.moment), let until = q["until"].flatMap(TodoistCompleted.moment) else {
+                return (400, Data())
+            }
+            if until.timeIntervalSince(since) > 50 * 86_400 {
+                return (400, Data(#"{"error":"Invalid argument value","error_code":20,"error_extra":{"argument":"until"},"http_code":400}"#.utf8))
+            }
+            return (200, Self.page([Self.entry("e-\(q["since"]!)", at: TodoistCompleted.queryText(since.addingTimeInterval(60)))]))
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 100), now: now) { _ in }
+        XCTAssertNil(listing.stop)
+        XCTAssertEqual(listing.count, 3, "the refused span's two halves, then the short one")
+        XCTAssertEqual(StubTodoist.requests.count, 4)
+    }
+
+    /// Finding 3: a refused cursor starts its span again without one, once (pagination.md's remedy).
+    func testAPIReview3_ARefusedCursorStartsTheSpanAgainOnce() async throws {
+        StubTodoist.answer = { request in
+            let q = Self.query(request)
+            switch (StubTodoist.requests.count, q["cursor"]) {
+            case (1, nil): return (200, Self.page([Self.entry("a", at: "2026-12-01T10:00:00Z")], next: "c.1"))
+            case (2, "c.1"): return (400, Data(#"{"error_tag":"INVALID_ARGUMENT_VALUE","error_extra":{"argument":"cursor"},"http_code":400}"#.utf8))
+            case (3, nil): return (200, Self.page([Self.entry("a", at: "2026-12-01T10:00:00Z")], next: "c.2"))
+            case (4, "c.2"): return (200, Self.page([Self.entry("b", at: "2026-11-30T10:00:00Z")]))
+            default: return (200, Self.page([]))
+            }
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 30), now: now) { _ in }
+        XCTAssertNil(listing.stop)
+        XCTAssertEqual(listing.entries.map(\.item.id), ["a", "b"])
+        XCTAssertEqual(listing.servedTwice, 1)
+    }
+
+    /// Finding 3: a refusal that stays is said for what it is, and promises nothing for later.
+    func testAPIReview3_ARefusalThatStaysIsSaidAndPromisesNothing() async throws {
+        StubTodoist.answer = { _ in (400, Data(#"{"error":"Invalid request"}"#.utf8)) }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 30), now: now) { _ in }
+        XCTAssertEqual(listing.stop, .refused("Todoist refused the request for completed tasks"))
+        XCTAssertFalse(listing.stop?.laterBringsRest ?? true)
+        XCTAssertEqual(StubTodoist.requests.count, 3, "the span, its first half, that half's first half")
+    }
+
+    /// Finding 6: a team workspace Todoist refuses is skipped and counted; the rest is read.
+    func testAPIReview6_ARefusedWorkspaceIsSkippedNotTheWholeRead() async throws {
+        StubTodoist.answer = { request in
+            Self.query(request)["workspace_id"] != nil ? (403, Data()) : (200, Self.page([Self.entry("mine", at: "2026-12-01T10:00:00Z")]))
+        }
+        var account = account(days: 30, workspace: "4242")
+        account.workspaceIDs = ["77", "4242"]
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account, now: now) { _ in }
+        XCTAssertNil(listing.stop)
+        XCTAssertEqual(listing.entries.map(\.item.id), ["mine"])
+        XCTAssertEqual(listing.workspacesSkipped, 2, "each workspace he is in, from the account's own list and its projects")
+        XCTAssertEqual(Set(StubTodoist.requests.compactMap { Self.query($0)["workspace_id"] }), ["77", "4242"])
+    }
+
+    /// Finding 4: a listing that never ends meets a ceiling on requests, not only on entries.
+    func testAPIReview4_AListingThatNeverEndsMeetsTheRequestCeiling() async throws {
+        StubTodoist.answer = { _ in
+            let n = StubTodoist.requests.count
+            return (200, Self.page([Self.entry("n\(n)", at: "2026-12-01T10:00:00Z")], next: "more.p\(n)"))
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 30), now: now) { _ in }
+        XCTAssertEqual(listing.stop, .requestCeiling)
+        XCTAssertLessThan(StubTodoist.requests.count, 400)
+        XCTAssertFalse(listing.stop?.laterBringsRest ?? true)
+    }
+
+    /// Finding 9: a server's trouble that says how long to wait is waited, as a 429 is.
+    func testAPIReview9_AServersTroubleWithRetryAfterIsWaited() async throws {
+        StubTodoist.answer = { _ in
+            StubTodoist.requests.count == 1 ? (503, Data(#"{"error_extra":{"retry_after":1}}"#.utf8))
+                : (200, Self.page([Self.entry("late", at: "2026-12-01T10:00:00Z")]))
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 30), now: now) { _ in }
+        XCTAssertNil(listing.stop)
+        XCTAssertEqual(listing.entries.map(\.item.id), ["late"])
     }
 }
 
@@ -440,6 +526,38 @@ final class TodoistCompletedImportTests: XCTestCase {
 
     // MARK: Rule 19: the write path, and Undo at this size
 
+    /// The supervisor's ruling on a review of 0.9.21's import: Undo stays offered for good, so its question counts what
+    /// of the run he has completed or changed since, before he confirms; for a run of open tasks and of completed ones.
+    func testUndosQuestionCountsWhatWasCompletedOrChangedSince() async throws {
+        try await run(plan(completed: nil))
+        let later = now.addingTimeInterval(3600)
+        let open = try fetch(TaskItem.self).filter { $0.parent == nil && !$0.isCompleted }.sorted { $0.title < $1.title }
+        open[0].isCompleted = true
+        open[0].completedAt = later
+        open[0].updatedAt = later
+        open[1].isCompleted = true
+        open[1].updatedAt = later
+        open[2].notes = "his own words"
+        open[2].updatedAt = later
+        try context.save()
+        let model = TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL, reader: Reader(account: try account(), completed: { TodoistCompletedListing() }),
+                                       backup: { _ in }, reschedule: { _ in }, isInMemory: { false })
+        XCTAssertTrue(model.undoQuestion(context: context).hasSuffix(" Since then 2 tasks have been completed and 1 task changed here; they go too."),
+                      model.undoQuestion(context: context))
+
+        try await run(plan(completed: try await listing()))
+        let done = try XCTUnwrap(try completed().first { $0.title == "Paint the fence" })
+        done.isCompleted = false
+        done.updatedAt = later
+        try context.save()
+        model.reloadReceipts()
+        XCTAssertTrue(model.undoQuestion(context: context).hasSuffix(" Since then 1 task changed here; they go too."), model.undoQuestion(context: context))
+        XCTAssertFalse(TodoistImportModel(receiptURL: folder.appending(path: "none.json"), ledgerURL: ledgerURL,
+                                          reader: Reader(account: try account(), completed: { TodoistCompletedListing() }),
+                                          backup: { _ in }, reschedule: { _ in }, isInMemory: { false })
+            .undoQuestion(context: context).contains("Since then"))
+    }
+
     func testRule19_UndoTakesBackExactlyTheCompletedTasksOfItsRun() async throws {
         try await run(plan(completed: nil))
         let before = try rows()
@@ -477,7 +595,8 @@ final class TodoistCompletedImportTests: XCTestCase {
         XCTAssertEqual(receipt.madeCompletedIDs.count, 100, "the receipt names what was saved")
         XCTAssertEqual(try completed().count, 100, "the batch in hand was taken back")
         XCTAssertEqual(Set(try completed().map(\.id)), Set(receipt.madeCompletedIDs))
-        XCTAssertEqual(TodoistImportLedger.load(at: ledgerURL).completions.count, 100)
+        let places = TodoistImportLedger.load(at: ledgerURL).completions.values.compactMap(\.id)
+        XCTAssertEqual(Set(places), Set(receipt.madeCompletedIDs), "the record names exactly what was saved (each by its moment and its id)")
         try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
         XCTAssertEqual(try rows(), before)
         XCTAssertTrue(TodoistImportLedger.load(at: ledgerURL).completions.isEmpty)
@@ -546,7 +665,7 @@ final class TodoistCompletedImportTests: XCTestCase {
         XCTAssertEqual(reader.tokens.seen, ["secret-token-value"])
         XCTAssertFalse(model.holdsToken, "read once, then forgotten")
         XCTAssertEqual(model.plan?.completed.count, 22)
-        XCTAssertEqual(model.completedSubtitle, "23 read from Todoist")
+        XCTAssertEqual(model.completedSubtitle, "24 read from Todoist")
 
         // Off again: 0.9.21's plan, and the read is kept for the switch to come back to.
         model.setBringCompleted(false, context: context)

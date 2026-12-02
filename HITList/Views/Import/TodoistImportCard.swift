@@ -493,6 +493,18 @@ final class TodoistImportModel {
         return text
     }
 
+    /// Brief 188: the question with what of the run he has lived in since, counted before he confirms, for a run of
+    /// open tasks and a run of completed ones alike.
+    func undoQuestion(context: ModelContext) -> String {
+        var text = undoQuestion
+        guard let receipt, let since = try? TodoistImporter.changedSince(receipt, in: context) else { return text }
+        var parts: [String] = []
+        if since.completed > 0 { parts.append("\(TodoistMapping.count(since.completed, "task")) \(since.completed == 1 ? "has" : "have") been completed") }
+        if since.changed > 0 { parts.append("\(TodoistMapping.count(since.changed, "task")) changed") }
+        if !parts.isEmpty { text += " Since then " + parts.joined(separator: " and ") + " here; they go too." }
+        return text
+    }
+
     /// Round 3 (ruling 10): what Undo's button says: the tasks that will go, or "Undo this import" when none will.
     func undoButtonTitle(context: ModelContext) -> String {
         guard let receipt else { return "Undo this import" }

@@ -61,8 +61,9 @@ struct TodoistAPIClient: TodoistAccountReading {
     static let syncURL = URL(string: "https://api.todoist.com/api/v1/sync")!
     static let archivedURL = URL(string: "https://api.todoist.com/api/v1/projects/archived")!
     /// What the import reads (sync/overview.md's list); both reminder lists, as the docs ask; a workspace's filters too.
+    /// Brief 188 (API review 6, 8): the workspaces he is in, whose completed tasks are listed apart, and the plan's limits.
     static let resourceTypes = ["user", "projects", "sections", "items", "labels", "filters", "workspace_filters", "reminders",
-                                "reminders_location", "notes", "collaborators", "completed_info"]
+                                "reminders_location", "notes", "collaborators", "completed_info", "workspaces", "user_plan_limits"]
     /// The archived listing is read at most this many pages of 200.
     static let archivedPages = 20
 
@@ -159,65 +160,112 @@ struct TodoistAPIClient: TodoistAccountReading {
 
     static let completedURL = URL(string: "https://api.todoist.com/api/v1/tasks/completed/by_completion_date")!
 
-    /// Brief 188, rules 2 and 3: `GET /api/v1/tasks/completed/by_completion_date` (tasks.md), window by window from now
-    /// back to the account's first day (`TodoistCompleted.windows`), page by page (`limit=200`, the answer's
-    /// `next_cursor`), first the person's own listing, then each team workspace its active projects name
-    /// (`workspace_id`), whether or not the first listing held them (a completion served twice is read once). Told to
-    /// wait (429) for `TodoistCompleted.longestWait` seconds or fewer, it waits, at most `TodoistCompleted.mostWaits`
-    /// times; otherwise, or on any failure, a cancel, or the ceiling, it stops and returns what it read. The token goes
-    /// only where `send` sends it: in the header, to api.todoist.com, over HTTPS.
+    /// Brief 188, rules 2 and 3: `GET /api/v1/tasks/completed/by_completion_date` (tasks.md), window by window from a day
+    /// ahead back to the account's first day (`TodoistCompleted.windows`), page by page (`limit=200`, the answer's
+    /// `next_cursor`), first the person's own listing, then each team workspace he is in (`workspace_id`), whether or not
+    /// the first listing held them (a completion served twice is read once). Told to wait (429, or any error carrying
+    /// `retry_after`) for `TodoistCompleted.longestWait` seconds or fewer, it waits, at most `TodoistCompleted.mostWaits`
+    /// times. API review 3: a request Todoist refuses (400) on the window is tried again on its halves, twice at most;
+    /// on the cursor the window starts again without one, once (pagination.md's remedy); on the limit, at the default of
+    /// 50. A team workspace that is refused is skipped and counted. API review 4, 5: no read makes more requests than an
+    /// account can need, and a window whose cursor comes back, or whose pages bring nothing new three times running, ends
+    /// there and is counted. Otherwise, on a failure, a cancel or the ceiling it stops and returns what it read. The token
+    /// goes only where `exchange` sends it: in the header, to api.todoist.com, over HTTPS.
     func readCompleted(token: String, account: TodoistAccount, now: Date,
                        progress: @escaping @MainActor @Sendable (Int) -> Void) async -> TodoistCompletedListing {
         var listing = TodoistCompletedListing()
         guard let token = Self.cleaned(token) else {
-            listing.stop = .failed(Self.reason(.wrongToken))
+            listing.stop = .refused(Self.reason(.wrongToken))
             return listing
         }
         let windows = TodoistCompleted.windows(now: now, joinedAt: account.user?.joinedAt)
         var workspaces: [String?] = [nil]
-        for project in account.projects where !project.isDeleted {
-            guard let id = project.workspaceID?.trimmingCharacters(in: .whitespaces), !id.isEmpty, !workspaces.contains(id) else { continue }
-            workspaces.append(id)
+        for id in account.workspaceIDs + account.projects.filter({ !$0.isDeleted }).compactMap(\.workspaceID) {
+            let id = id.trimmingCharacters(in: .whitespaces)
+            if !id.isEmpty, !workspaces.contains(id) { workspaces.append(id) }
         }
+        // A request a window and a walk, twice that for halves and restarts, the pages the ceiling holds, and a margin.
+        let budget = windows.count * workspaces.count * 2 + TodoistCompleted.ceiling / TodoistCompleted.pageSize + 100
         var waits = 0
         var requests = 0
+        var limit = TodoistCompleted.pageSize
         walks: for workspace in workspaces {
-            for window in windows {
+            // The windows, newest first, and the halves of one Todoist refused in its place.
+            var queue: [(since: Date, until: Date, depth: Int)] = windows.map { ($0.since, $0.until, 0) }
+            spans: while !queue.isEmpty {
+                let window = queue.removeFirst()
                 var cursor: String?
                 var cursors = Set<String>()
-                repeat {
+                var restarted = false
+                var idle = 0
+                while true {
                     if Task.isCancelled {
                         listing.stop = .cancelled
+                        break walks
+                    }
+                    if requests >= budget {
+                        listing.stop = .requestCeiling
                         break walks
                     }
                     var parts = URLComponents(url: Self.completedURL, resolvingAgainstBaseURL: false)!
                     var query = [URLQueryItem(name: "since", value: TodoistCompleted.queryText(window.since)),
                                  URLQueryItem(name: "until", value: TodoistCompleted.queryText(window.until)),
-                                 URLQueryItem(name: "limit", value: String(TodoistCompleted.pageSize))]
+                                 URLQueryItem(name: "limit", value: String(limit))]
                     if let workspace { query.append(URLQueryItem(name: "workspace_id", value: workspace)) }
                     if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
                     parts.queryItems = query
                     var request = URLRequest(url: parts.url!)
                     request.httpMethod = "GET"
+                    requests += 1
                     let data: Data
                     do {
                         data = try await sendWaiting(request, token: token, waits: &waits)
-                        requests += 1
                     } catch is CancellationError {
                         listing.stop = .cancelled
                         break walks
+                    } catch let refused as Refused {
+                        if refused.status == 400, refused.argument == "cursor", cursor != nil, !restarted {
+                            restarted = true
+                            cursor = nil
+                            cursors = []
+                            log("Todoist read (completed): the cursor was refused; the span starts again without one")
+                            continue
+                        }
+                        if refused.status == 400, refused.argument == "limit", limit != TodoistCompleted.defaultPageSize {
+                            limit = TodoistCompleted.defaultPageSize
+                            log("Todoist read (completed): the page size was refused; pages of \(limit) from here")
+                            continue
+                        }
+                        if refused.status == 400, window.depth < 2, refused.argument != "cursor" {
+                            let middle = window.since.addingTimeInterval(window.until.timeIntervalSince(window.since) / 2)
+                            queue.insert(contentsOf: [(middle, window.until, window.depth + 1), (window.since, middle, window.depth + 1)], at: 0)
+                            log("Todoist read (completed): a span was refused; read again in halves")
+                            continue spans
+                        }
+                        if workspace != nil {
+                            listing.workspacesSkipped += 1
+                            log("Todoist read (completed): a team workspace's listing was refused (HTTP \(refused.status)); skipped")
+                            continue walks
+                        }
+                        listing.stop = .refused(Self.refusedWords(refused.status))
+                        break walks
                     } catch let error as TodoistAPIError {
-                        listing.stop = error == .tooManyRequests ? .toldToWait : .failed(Self.reason(error))
+                        switch error {
+                        case .tooManyRequests: listing.stop = .toldToWait
+                        case .notTodoist: listing.stop = .refused(Self.reason(error))
+                        default: listing.stop = .failed(Self.reason(error))
+                        }
                         break walks
                     } catch {
                         listing.stop = .failed(Self.reason(.noNetwork))
                         break walks
                     }
+                    let page: (cursor: String?, new: Int)
                     do {
-                        cursor = try listing.add(page: data)
+                        page = try listing.add(page: data)
                     } catch {
                         log("Todoist read (completed): a page was not the listing's (\(data.count) bytes)")
-                        listing.stop = .failed(Self.reason(.notTodoist))
+                        listing.stop = .refused(Self.reason(.notTodoist))
                         break walks
                     }
                     await progress(listing.count)
@@ -225,29 +273,70 @@ struct TodoistAPIClient: TodoistAccountReading {
                         listing.stop = .ceiling
                         break walks
                     }
-                    // A cursor served twice would loop: that window ends there.
-                    if let next = cursor, !cursors.insert(next).inserted { cursor = nil }
-                } while cursor != nil
+                    guard let next = page.cursor else { break }
+                    // A cursor served again, or pages that bring nothing new three times running, would loop: the span
+                    // ends there, and the preview says it is partial.
+                    idle = page.new == 0 ? idle + 1 : 0
+                    if !cursors.insert(next).inserted || idle >= 3 {
+                        listing.windowsCut += 1
+                        log("Todoist read (completed): a span's listing repeated itself; cut there")
+                        break
+                    }
+                    cursor = next
+                }
             }
         }
         log("Todoist read (completed): \(listing.count) read in \(requests) requests, \(listing.unread) not read, "
-            + "\(listing.servedTwice) served twice, \(waits) waits, " + (listing.stop.map { "stopped: \($0)" } ?? "to the first day"))
+            + "\(listing.servedTwice) served twice, \(waits) waits, \(listing.windowsCut) spans cut, "
+            + "\(listing.workspacesSkipped) workspaces skipped, " + (listing.stop.map { "stopped: \($0)" } ?? "to the first day"))
         return listing
     }
 
-    /// A read of the completed listing that waits when Todoist asks for a short wait (429), else throws as `send` does.
+    /// A request of the completed listing Todoist refused (400, 403, 404), and the argument it named
+    /// (`error_extra.argument`, pagination.md), if any.
+    private struct Refused: Error {
+        var status: Int
+        var argument: String?
+    }
+
+    /// A read of the completed listing that waits when Todoist asks for a short wait (429, or any error carrying
+    /// `retry_after`, API review 9), says a refusal for what it is, and otherwise throws as `send` does.
     private func sendWaiting(_ request: URLRequest, token: String, waits: inout Int) async throws -> Data {
         while true {
             let (data, http) = try await exchange(request, token: token, what: "completed")
-            guard http.statusCode == 429 else { return try Self.answer(data, http) }
-            let wait = TodoistCompleted.retryAfter(header: http.value(forHTTPHeaderField: "Retry-After"), body: data, now: Date())
-            guard let wait, wait <= TodoistCompleted.longestWait, waits < TodoistCompleted.mostWaits else {
-                log("Todoist read (completed): told to wait \(wait.map { "\(Int($0)) s" } ?? "without saying how long"); stopped")
-                throw TodoistAPIError.tooManyRequests
+            switch http.statusCode {
+            case 200..<300:
+                return data
+            case 400, 403, 404:
+                throw Refused(status: http.statusCode, argument: Self.argument(of: data))
+            case 429, 500..<600:
+                let wait = TodoistCompleted.retryAfter(header: http.value(forHTTPHeaderField: "Retry-After"), body: data, now: Date())
+                guard let wait, wait <= TodoistCompleted.longestWait, waits < TodoistCompleted.mostWaits else {
+                    log("Todoist read (completed): HTTP \(http.statusCode), " + (wait.map { "told to wait \(Int($0)) s" } ?? "no wait said") + "; stopped")
+                    throw http.statusCode == 429 ? TodoistAPIError.tooManyRequests : TodoistAPIError.serverError
+                }
+                waits += 1
+                log("Todoist read (completed): told to wait \(Int(wait.rounded(.up))) s")
+                try await Task.sleep(for: .seconds(max(1, wait)))
+            default:
+                return try Self.answer(data, http)
             }
-            waits += 1
-            log("Todoist read (completed): told to wait \(Int(wait.rounded(.up))) s")
-            try await Task.sleep(for: .seconds(max(1, wait)))
+        }
+    }
+
+    /// `error_extra.argument` of an error's body: which parameter Todoist refused.
+    static func argument(of body: Data) -> String? {
+        guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let extra = object["error_extra"] as? [String: Any] else { return nil }
+        return extra["argument"] as? String
+    }
+
+    /// A refusal in a few words for the preview.
+    static func refusedWords(_ status: Int) -> String {
+        switch status {
+        case 403: "Todoist refused the read"
+        case 404: "Todoist did not find the listing"
+        default: "Todoist refused the request for completed tasks"
         }
     }
 

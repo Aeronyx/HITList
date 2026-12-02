@@ -459,6 +459,11 @@ final class TodoistCompletedTests: XCTestCase {
         _ = try listing.add(page: Data(page2.utf8))
         XCTAssertEqual(listing.entries.map(\.item.id), ["a", "b", "c"])
         XCTAssertEqual(listing.servedTwice, 1)
+        // One that will not decode, served on two pages, is one unread.
+        let bad = #"{"id":"bad","completed_at":"2026-10-01T07:00:00Z"}"#
+        _ = try listing.add(page: Data("{\"items\":[\(bad)],\"next_cursor\":\"p.3\"}".utf8))
+        _ = try listing.add(page: Data("{\"items\":[\(bad),\"not an object\"]}".utf8))
+        XCTAssertEqual(listing.unread, 2, "the bad one once, the string once")
         let p = TodoistAccountMapping.plan(account(), existing: TodoistExisting(), now: Fixed.now, calendar: Fixed.calendar, completed: listing)
         XCTAssertEqual(p.completed.count, 3)
         XCTAssertEqual(p.completedReport?.servedTwice, 1)

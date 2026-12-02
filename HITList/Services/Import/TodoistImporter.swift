@@ -291,7 +291,7 @@ enum TodoistImporter {
                     let worn = planned.labels.compactMap { labels[$0.lowercased()] }
                     if !worn.isEmpty { task.labels = worn }
                     receipt.completedTaskIDs?.append(task.id)
-                    if let key = planned.completionKey { ledger.completions[key] = .init(run: runID, id: task.id) }
+                    for key in planned.completionKeys { ledger.completions[key] = .init(run: runID, id: task.id) }
                     made += 1
                     inBatch += 1
                     if inBatch == completedBatchSize {
@@ -329,6 +329,21 @@ enum TodoistImporter {
         progress(made)
         log.notice("Todoist import: \(receipt.summary, privacy: .public)")
         return receipt
+    }
+
+    /// Brief 188 (the supervisor's ruling on a review of 0.9.21's import): Undo stays offered for good, so its question
+    /// says what of the run he has lived in since: its open tasks completed here since, and its tasks changed here since
+    /// (`updatedAt` later than the import wrote it: the run's moment, a millisecond apart a task).
+    static func changedSince(_ receipt: Receipt, in context: ModelContext) throws -> (completed: Int, changed: Int) {
+        let open = Set(receipt.taskIDs), done = Set(receipt.madeCompletedIDs)
+        let all = open.union(done)
+        guard !all.isEmpty else { return (0, 0) }
+        let written = receipt.date.addingTimeInterval(Double(all.count) / 1000 + 2)
+        var completed = 0, changed = 0
+        for task in try context.fetch(FetchDescriptor<TaskItem>()) where all.contains(task.id) {
+            if open.contains(task.id), task.isCompleted { completed += 1 } else if task.updatedAt > written { changed += 1 }
+        }
+        return (completed, changed)
     }
 
     /// Round 3 (ruling 10): how many of the receipt's tasks Undo would remove now: the ones still here, less those that
