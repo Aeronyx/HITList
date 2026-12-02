@@ -206,13 +206,19 @@ enum AppUpdateRules {
 
     // MARK: - The request
 
+    /// The headers the request sets, and the only ones it sets (brief 197, F6): every Mac sends the same.
+    static let headers = ["User-Agent": "HITList", "Accept-Language": "en"]
+
     /// A plain GET: no cookies, no cache, no body, nothing but the request itself, and a short timeout.
     static func request(for url: URL) -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
-        // The system's default names the app, its build and the Mac's Darwin; the plain name is enough.
-        request.setValue("HITList", forHTTPHeaderField: "User-Agent")
+        // User-Agent: the system's default names the app, its build and the Mac's Darwin; the plain name is enough.
+        // Accept-Language: left unset, the system adds the person's own list of languages; a fixed one says nothing
+        // about them (the privacy page: the request "carries nothing about you"). The system still adds its Accept and
+        // Accept-Encoding, which are the same on every Mac.
+        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
         return request
     }
 
