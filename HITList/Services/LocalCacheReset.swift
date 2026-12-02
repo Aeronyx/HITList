@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import HITListCore
 #if os(macOS)
 import AppKit
 #endif
@@ -21,16 +22,71 @@ enum LocalCacheReset {
     /// to move, the engine would then start empty against a zone that is still empty, with every task in a store
     /// set aside. The app finishes a waiting move by itself within moments (`SyncEngineMoveFinish`), and the reset
     /// is offered again on the engine, where iCloud holds what it downloads.
+    ///
+    /// **Never while iCloud does not hold this device's changes** (round 39, brief 201; lose-data finding 2 and the
+    /// stranger's finding 5): the question says "Your tasks stay in iCloud", and after the reset the device downloads
+    /// only what iCloud holds. On the new sync that is known exactly: offered once the first whole fetch is done,
+    /// nothing waits to go, nothing was refused, nothing went wrong and nothing holds (`iCloudHoldsEverything`). Right
+    /// after the move, on the first device of an account, none of that is true yet, and a reset would have emptied
+    /// the device. On the earlier sync it is not known exactly; what is known is a pause (`SyncState.error`, "Sync
+    /// paused: iCloud storage is full"), when nothing of this device's reaches iCloud: not offered then either.
     @MainActor
-    static var isAvailable: Bool {
-        isAvailable(syncRuns: ModelContainerFactory.isCloudKitEnabled || ModelContainerFactory.isOwnEngineEnabled,
-                    inMemory: ModelContainerFactory.isRunningInMemory,
-                    signedIn: CloudSyncMonitor.shared.accountStatus == .available,
-                    moveWaiting: SyncEngineMoveFinish.isWaiting())
+    static var isAvailable: Bool { blocker == nil }
+
+    /// Why the row is off now, or nil when it is offered.
+    @MainActor
+    static var blocker: Blocker? {
+        blocker(syncRuns: ModelContainerFactory.isCloudKitEnabled || ModelContainerFactory.isOwnEngineEnabled,
+                inMemory: ModelContainerFactory.isRunningInMemory,
+                signedIn: CloudSyncMonitor.shared.accountStatus == .available,
+                moveWaiting: SyncEngineMoveFinish.isWaiting(),
+                onEngine: SyncEngineSwitch.current == .own,
+                engine: SyncEngineBoard.shared.status,
+                mirrorPaused: { if case .error = CloudSyncMonitor.shared.rawState { true } else { false } }())
     }
 
-    static func isAvailable(syncRuns: Bool, inMemory: Bool, signedIn: Bool, moveWaiting: Bool) -> Bool {
-        (syncRuns || inMemory) && signedIn && !moveWaiting
+    static func isAvailable(syncRuns: Bool, inMemory: Bool, signedIn: Bool, moveWaiting: Bool,
+                            onEngine: Bool = false, engine: SyncStatus? = nil, mirrorPaused: Bool = false) -> Bool {
+        blocker(syncRuns: syncRuns, inMemory: inMemory, signedIn: signedIn, moveWaiting: moveWaiting, onEngine: onEngine,
+                engine: engine, mirrorPaused: mirrorPaused) == nil
+    }
+
+    /// Why the row is off. The first three are as before (their row shows its usual words); the last two are what
+    /// iCloud does not hold yet, and the row says so (`ResetLocalCacheGroup.subtitle(for:)`).
+    enum Blocker: Equatable {
+        /// No sync runs on this store (iCloud off for HITList, a Debug side store with sync off), or signed out: the
+        /// store here is the only copy.
+        case nothingInICloud
+        /// A move between the engines waits for the next launch (round 34, brief 172).
+        case moveWaiting
+        /// Sync is paused (the earlier sync's error, the new sync's hold or trouble): this device's changes aren't in
+        /// iCloud yet.
+        case paused
+        /// The new sync has not yet sent all of this device's changes, or not yet fetched once: busy, not paused.
+        case notYetInICloud
+    }
+
+    /// Pure, for the tests. `onEngine`: this store syncs on the new sync (also on its in-memory fallback, where the
+    /// engine never runs and its board says so: off). `engine`: the new sync's status. `mirrorPaused`: on the earlier
+    /// sync, its state is an error ("Sync paused: …").
+    static func blocker(syncRuns: Bool, inMemory: Bool, signedIn: Bool, moveWaiting: Bool,
+                        onEngine: Bool, engine: SyncStatus?, mirrorPaused: Bool) -> Blocker? {
+        guard (syncRuns || inMemory) && signedIn else { return .nothingInICloud }
+        if moveWaiting { return .moveWaiting }
+        guard onEngine else { return mirrorPaused && !inMemory ? .paused : nil }
+        guard let engine else { return .notYetInICloud }
+        if engine.hold != nil || engine.lastError != nil { return .paused }
+        return iCloudHoldsEverything(engine) ? nil : .notYetInICloud
+    }
+
+    /// The new sync's own account of it: running (not starting, off or held), its first whole fetch done, nothing
+    /// waiting to go, nothing refused for good, no error. Everything this device holds is then in iCloud.
+    static func iCloudHoldsEverything(_ status: SyncStatus) -> Bool {
+        guard status.firstFetchDone, status.waiting == 0, status.refused.isEmpty, status.lastError == nil else { return false }
+        switch status.state {
+        case .idle, .fetching, .sending: return true
+        case .off, .starting, .held: return false
+        }
     }
 
     /// Asks for a reset of the store this launch opened (`storeName`), by name: another build on the

@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import HITListCore
 @testable import HITList
 
 /// Round 34: a move that is written is finished by the app itself at the first quiet moment
@@ -77,6 +78,68 @@ final class SyncEngineMoveFinishTests: XCTestCase {
         XCTAssertFalse(LocalCacheReset.isAvailable(syncRuns: true, inMemory: false, signedIn: false, moveWaiting: false))
         XCTAssertTrue(LocalCacheReset.isAvailable(syncRuns: false, inMemory: true, signedIn: true, moveWaiting: false))
         XCTAssertFalse(LocalCacheReset.isAvailable(syncRuns: false, inMemory: false, signedIn: true, moveWaiting: false))
+    }
+
+    /// Round 39, brief 201 (lose-data 2; the stranger's finding 5): Reset local cache is offered only while iCloud
+    /// holds this device's changes. Its question says "Your tasks stay in iCloud", and after it the device downloads
+    /// only what iCloud holds: right after the move, on the first device of an account, iCloud holds nothing yet. On
+    /// the new sync that is known exactly; on the earlier sync, a pause ("Sync paused: iCloud storage is full").
+    func testResetLocalCacheIsOfferedOnlyWhileICloudHoldsThisDevicesChanges() {
+        func blocker(_ status: SyncStatus?) -> LocalCacheReset.Blocker? {
+            LocalCacheReset.blocker(syncRuns: true, inMemory: false, signedIn: true, moveWaiting: false, onEngine: true,
+                                    engine: status, mirrorPaused: false)
+        }
+        let key = SyncSchema.key(SyncSchema.taskItem, id: UUID())
+        // The new sync, the first device of an account, the moment after the move.
+        XCTAssertEqual(blocker(nil), .notYetInICloud, "the engine has not said anything yet")
+        XCTAssertEqual(blocker(SyncStatus(state: .starting, firstFetchDone: true)), .notYetInICloud, "its launch's compare not made")
+        XCTAssertEqual(blocker(SyncStatus(state: .fetching)), .notYetInICloud, "before its first whole fetch")
+        XCTAssertEqual(blocker(SyncStatus(state: .idle)), .notYetInICloud, "offline before its first whole fetch")
+        XCTAssertEqual(blocker(SyncStatus(state: .sending, waiting: 412, firstFetchDone: true)), .notYetInICloud,
+                       "the first send under way")
+        XCTAssertEqual(blocker(SyncStatus(state: .idle, firstFetchDone: true, refused: [key])), .notYetInICloud,
+                       "iCloud refused one for good")
+        XCTAssertEqual(blocker(SyncStatus(state: .held(.storageFull), waiting: 412, firstFetchDone: true)), .paused)
+        XCTAssertEqual(blocker(SyncStatus(state: .held(.iCloudNotReady), firstFetchDone: true)), .paused)
+        XCTAssertEqual(blocker(SyncStatus(state: .held(.duplicates([key])), firstFetchDone: true)), .paused)
+        XCTAssertEqual(blocker(SyncStatus(state: .held(.failed("x")))), .paused,
+                       "the in-memory fallback of a store on the new sync: the engine never runs there, nobody knows")
+        XCTAssertEqual(blocker(SyncStatus(state: .idle, waiting: 3, firstFetchDone: true, lastError: "offline")), .paused)
+        // Everything in iCloud: offered, also while the engine fetches or sends with nothing of its own waiting.
+        XCTAssertNil(blocker(SyncStatus(state: .idle, firstFetchDone: true)))
+        XCTAssertNil(blocker(SyncStatus(state: .fetching, firstFetchDone: true)))
+        XCTAssertNil(blocker(SyncStatus(state: .sending, firstFetchDone: true)))
+        XCTAssertTrue(LocalCacheReset.isAvailable(syncRuns: true, inMemory: false, signedIn: true, moveWaiting: false,
+                                                  onEngine: true, engine: SyncStatus(state: .idle, firstFetchDone: true)))
+        XCTAssertFalse(LocalCacheReset.isAvailable(syncRuns: true, inMemory: false, signedIn: true, moveWaiting: false,
+                                                   onEngine: true, engine: SyncStatus(state: .sending, waiting: 1, firstFetchDone: true)))
+        // The earlier sync: off while paused; its in-memory fallback keeps its way back.
+        XCTAssertFalse(LocalCacheReset.isAvailable(syncRuns: true, inMemory: false, signedIn: true, moveWaiting: false,
+                                                   mirrorPaused: true))
+        XCTAssertEqual(LocalCacheReset.blocker(syncRuns: true, inMemory: false, signedIn: true, moveWaiting: false,
+                                               onEngine: false, engine: nil, mirrorPaused: true), .paused)
+        XCTAssertTrue(LocalCacheReset.isAvailable(syncRuns: true, inMemory: false, signedIn: true, moveWaiting: false,
+                                                  mirrorPaused: false))
+        XCTAssertTrue(LocalCacheReset.isAvailable(syncRuns: false, inMemory: true, signedIn: true, moveWaiting: false,
+                                                  mirrorPaused: true))
+        // What came before still comes first, with the row's usual words.
+        XCTAssertEqual(LocalCacheReset.blocker(syncRuns: true, inMemory: false, signedIn: false, moveWaiting: false,
+                                               onEngine: true, engine: nil, mirrorPaused: true), .nothingInICloud)
+        XCTAssertEqual(LocalCacheReset.blocker(syncRuns: true, inMemory: false, signedIn: true, moveWaiting: true,
+                                               onEngine: false, engine: nil, mirrorPaused: true), .moveWaiting)
+        // The words under the row.
+        XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: .paused), "Not while sync is paused: your changes here aren't in iCloud yet.")
+        XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: .notYetInICloud), "Not until your changes here are in iCloud.")
+        for blocker in [LocalCacheReset.Blocker.nothingInICloud, .moveWaiting] {
+            XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: blocker), ResetLocalCacheGroup.subtitle)
+        }
+        XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: nil), "Downloads it all again; unsynced changes are kept only in a backup",
+                       "what is true: its own question says a backup is saved first")
+        for words in [ResetLocalCacheGroup.subtitle, ResetLocalCacheGroup.pausedSubtitle, ResetLocalCacheGroup.notYetSubtitle] {
+            for word in ["CloudKit", "engine", "zone", "mirror", "lost"] {
+                XCTAssertFalse(words.localizedCaseInsensitiveContains(word), "\(words): \(word)")
+            }
+        }
     }
 
     func testAStartThatDidNotFinishTheMoveIsNotMadeAgain() {

@@ -338,7 +338,7 @@ final class AccessibilityAuditUITests: XCTestCase {
     private static let themeNames: Set<String> = ["Slate", "Graphite", "Midnight", "Moss", "Nord", "Tokyo", "Mocha", "Rosé"]
     /// Rows shown dimmed because they can't be used here (sync is off in the test, there is no profile to delete).
     private static let disabledRows: Set<String> = ["Delete profile…", "Reset local cache…",
-                                                    "Downloads it all again; unsynced changes are lost"]
+                                                    "Downloads it all again; unsynced changes are kept only in a backup"]
 
     private static let exclusions: [Exclusion] = [
         // Larger Text.

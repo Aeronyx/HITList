@@ -179,14 +179,29 @@ struct ResetLocalCacheGroup: View {
     @State private var confirmReset = false
     @State private var showReopenAlert = false
 
-    /// Under the reset row: what it does and what it costs.
-    static let subtitle = "Downloads it all again; unsynced changes are lost"
+    /// Under the reset row: what it does and what it costs. (Until round 39 it said "unsynced changes are lost",
+    /// while its own question says a backup is saved first.)
+    static let subtitle = "Downloads it all again; unsynced changes are kept only in a backup"
+    /// Under the row while it is off because this device's changes aren't in iCloud (round 39, brief 201).
+    static let pausedSubtitle = "Not while sync is paused: your changes here aren't in iCloud yet."
+    static let notYetSubtitle = "Not until your changes here are in iCloud."
+
+    /// The words under the row for why it is off; its usual words when it is offered, or off for a reason of before
+    /// (signed out, sync off, a move waiting).
+    static func subtitle(for blocker: LocalCacheReset.Blocker?) -> String {
+        switch blocker {
+        case .paused?: return pausedSubtitle
+        case .notYetInICloud?: return notYetSubtitle
+        case .nothingInICloud?, .moveWaiting?, nil: return subtitle
+        }
+    }
 
     var body: some View {
+        let blocker = LocalCacheReset.blocker
         HITGroup {
-            HITMenuRow("Reset local cache…", subtitle: Self.subtitle, systemImage: "arrow.counterclockwise",
+            HITMenuRow("Reset local cache…", subtitle: Self.subtitle(for: blocker), systemImage: "arrow.counterclockwise",
                        role: .destructive, accessory: .none) { confirmReset = true }
-                .disabled(!LocalCacheReset.isAvailable)
+                .disabled(blocker != nil)
                 .accessibilityIdentifier("settings-reset-cache")
             if includesDeleteAll {
                 DeleteAllFromICloudRows()
