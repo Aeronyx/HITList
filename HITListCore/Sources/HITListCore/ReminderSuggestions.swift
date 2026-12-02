@@ -249,13 +249,15 @@ public enum ReminderSuggestions {
         while index < ns.length, words.count < 8 {
             var stop = index
             while stop < ns.length, !isSpace(stop) { stop += 1 }
-            words.append(ns.substring(with: NSRange(location: index, length: stop - index)).lowercased())
+            words.append(ns.substring(with: NSRange(location: index, length: stop - index)))
             ends.append(stop)
             index = stop
             while index < ns.length, isSpace(index) { index += 1 }
         }
-        guard let (_, n) = ReminderPhrase.match(words, at: 0), n > 1, n <= ends.count else { return wordEnd }
-        return ends[n - 1]
+        // A time said in words is read as its digits and covers the words as said: "!at four thirty" (brief 185).
+        let read = QuickAddParser.readingSpokenTimes(words)
+        guard let (_, n) = ReminderPhrase.match(read.words, at: 0), n > 1, n <= read.lastSaid.count else { return wordEnd }
+        return ends[read.lastSaid[n - 1]]
     }
 
     /// `text` with `range` (a `BangWord`'s) replaced by `phrase` and one space after it, and where the caret goes: after
