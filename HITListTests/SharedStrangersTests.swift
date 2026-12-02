@@ -1,5 +1,7 @@
 import XCTest
 import CloudKit
+import ImageIO
+import UniformTypeIdentifiers
 import HITListCore
 @testable import HITList
 
@@ -344,6 +346,91 @@ final class SharedStrangersTests: XCTestCase {
         XCTAssertFalse(SharedTasksAccount(.temporarilyUnavailable).isMissing, "signed in, not ready: keep everything and wait")
         XCTAssertFalse(SharedTasksAccount(.couldNotDetermine).isMissing)
         XCTAssertNil(SharedTasksAccount(.available).sentence)
+    }
+
+    // MARK: - 9. An invitation always asks before it joins (security review, item 10)
+
+    func testAnInvitationOpenedWhileOnWaitsForJoin() async throws {
+        let suite = "SharedStrangersTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = SharedTasksCenter(defaults: defaults, storeName: "HITList-test.store", isTesting: true)
+        center.setOn(true)
+        XCTAssertTrue(center.isOn)
+        center.receive(SharedTasksCenter.Invitation(sampleTitle: "Shared Tasks", ownerName: "Sam Rivera"))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(center.pendingInvitation?.title, "Shared Tasks", "it waits for Join, on as off")
+        XCTAssertEqual(center.pendingInvitation?.ownerName, "Sam Rivera")
+        XCTAssertNil(center.store, "nothing was joined: no name or picture went anywhere")
+    }
+
+    // MARK: - 10. A member's picture is refused above a sane size before it is decoded (security review, item 10)
+
+    private func pictureFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "SharedStrangersTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private func picture(width: Int, height: Int, type: UTType = .png) throws -> Data {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for x in stride(from: 0, to: width, by: max(1, width / 16)) {
+            context.setFillColor(red: CGFloat(x % 255) / 255, green: 0.4, blue: CGFloat((x * 7) % 255) / 255, alpha: 1)
+            context.fill(CGRect(x: x, y: 0, width: max(1, width / 16), height: height))
+        }
+        let image = try XCTUnwrap(context.makeImage())
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    func testThePictureHITListWritesIsWellWithinTheLimits() throws {
+        // A big photo as a profile picture: what goes into the member record is a small JPEG.
+        let photo = try picture(width: 4_000, height: 3_000, type: .jpeg)
+        let sent = SharedTasksRecords.smallAvatar(photo)
+        XCTAssertEqual(SharedTasksRecords.acceptableAvatar(sent), sent)
+        XCTAssertLessThanOrEqual(sent.count * 8, SharedTasksRecords.maxAvatarBytes, "eight times under the size limit")
+        XCTAssertLessThanOrEqual(SharedTasksRecords.avatarPixels * 8, SharedTasksRecords.maxAvatarSide)
+        let url = try pictureFolder().appending(path: "sent.jpg")
+        try sent.write(to: url)
+        XCTAssertEqual(SharedTasksRecords.avatarData(at: url), sent, "the others read it")
+    }
+
+    func testAPictureWiderThanTheLimitIsRefusedFromItsHeader() throws {
+        let wide = try picture(width: SharedTasksRecords.maxAvatarSide + 1, height: 1)
+        XCTAssertLessThan(wide.count, SharedTasksRecords.maxAvatarBytes, "small on disk, huge to decode")
+        let url = try pictureFolder().appending(path: "wide.png")
+        try wide.write(to: url)
+        XCTAssertNil(SharedTasksRecords.avatarData(at: url))
+        XCTAssertNil(SharedTasksRecords.acceptableAvatar(wide), "and never sent")
+    }
+
+    func testAFileLargerThanTheLimitOrNoPictureIsRefused() throws {
+        let folder = try pictureFolder()
+        let big = folder.appending(path: "big.jpg")
+        try Data(count: SharedTasksRecords.maxAvatarBytes + 1).write(to: big)
+        XCTAssertNil(SharedTasksRecords.avatarData(at: big))
+        let words = folder.appending(path: "words.jpg")
+        try Data("not a picture".utf8).write(to: words)
+        XCTAssertNil(SharedTasksRecords.avatarData(at: words))
+    }
+
+    func testAMemberRecordWithARefusedPictureReadsAsNoPicture() throws {
+        let url = try pictureFolder().appending(path: "wide.png")
+        try picture(width: SharedTasksRecords.maxAvatarSide * 2, height: 2).write(to: url)
+        let list = SharedList(id: UUID(), scope: .joined, ownerName: sam,
+                              fields: SharedListFields(title: Stamped("Shared Tasks", at: at(0)), colorHex: Stamped("#5E81F4", at: at(0)), createdAt: at(0)))
+        let member = SharedMember(id: sam, name: Stamped("Sam", at: at(1)), avatar: Stamped(nil, at: at(2)), joinedAt: at(0))
+        let record = SharedTasksRecords.memberRecord(member, in: list)
+        record["hasAvatar"] = Int64(1)
+        record["avatar"] = CKAsset(fileURL: url)
+        let decoded = try XCTUnwrap(SharedTasksRecords.member(from: record))
+        XCTAssertNil(decoded.avatar.value)
+        XCTAssertEqual(decoded.name.value, "Sam", "the rest of the record still reads")
     }
 
     // MARK: - 7. A list deleted on one device doesn't come back from another

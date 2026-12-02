@@ -68,8 +68,6 @@ final class SharedTasksCenter {
     var hasFetchedOnce: Bool { phase == .ready && (store?.hasFetchedOnce ?? false) }
 
     @ObservationIgnored private var sync: SharedTasksSync?
-    /// An invitation opened while on is being joined without asking (`userAccepted`).
-    @ObservationIgnored private var joiningAtOnce = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let storeName: String
@@ -259,7 +257,8 @@ final class SharedTasksCenter {
         if let kept = store.profile, SharedClock.millis(kept.avatarChangedAt) == SharedClock.millis(avatarAt) {
             avatar = kept.avatar
         } else {
-            avatar = profile.avatarData.map(SharedTasksRecords.smallAvatar)
+            // Never a picture the others would refuse (brief 199): it would come back refused and be sent again.
+            avatar = profile.avatarData.map(SharedTasksRecords.smallAvatar).flatMap(SharedTasksRecords.acceptableAvatar)
         }
         store.setProfile(SharedProfile(name: profile.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
                                        nameChangedAt: profile.nameUpdatedAt ?? profile.createdAt,
@@ -412,9 +411,7 @@ final class SharedTasksCenter {
 
     // MARK: - Invitations
 
-    /// Someone opened an invitation link and the system handed it to the app. On: join at once and show the list
-    /// (the invitation sheet, with the error, if joining fails). Off: keep it and show the explainer, whose Join
-    /// switches the preview on.
+    /// Someone opened an invitation link and the system handed it to the app (`receive`).
     func userAccepted(_ metadata: CKShare.Metadata) {
         guard !isTesting else { return }
         guard metadata.containerIdentifier == SharedTasksSchema.containerID else {
@@ -422,28 +419,21 @@ final class SharedTasksCenter {
             return
         }
         Self.log.notice("Shared Tasks: an invitation was opened (preview \(self.isOn ? "on" : "off", privacy: .public))")
-        pendingInvitation = Invitation(metadata: metadata)
-        guard isOn else {
-            presentPendingInvitation()
-            return
-        }
-        joiningAtOnce = true
-        Task {
-            do {
-                let listID = try await joinPendingInvitation()
-                joiningAtOnce = false
-                if listID != nil { SharedTasksPresenter.presentSharing() }
-            } catch {
-                joiningAtOnce = false
-                problem = SharedTasksSync.describe(error)
-                presentPendingInvitation()
-            }
-        }
+        receive(Invitation(metadata: metadata))
     }
 
-    /// Shows the waiting invitation, once there is a window to show it in (not while it is being joined at once).
+    /// An invitation always asks before it joins, on or off (brief 199, from the round-39 security review's item 10):
+    /// joining copies this person's HITList name and picture into someone else's list, so it waits for their Join on
+    /// the invitation ("Sam invited you to “Shared Tasks”."), which off also switches Shared Tasks on. Before 0.9.22
+    /// an invitation opened while on was joined at once.
+    func receive(_ invitation: Invitation) {
+        pendingInvitation = invitation
+        presentPendingInvitation()
+    }
+
+    /// Shows the waiting invitation, once there is a window to show it in.
     func presentPendingInvitation() {
-        guard pendingInvitation != nil, !joiningAtOnce else { return }
+        guard pendingInvitation != nil, !isTesting else { return }
         SharedTasksPresenter.presentInvitation()
     }
 
