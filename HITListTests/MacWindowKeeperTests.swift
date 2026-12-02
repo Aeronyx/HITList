@@ -1,0 +1,71 @@
+#if os(macOS)
+import XCTest
+import AppKit
+@testable import HITList
+
+/// Brief 193: the red button puts the window away in two steps. First the window leaves the screen (fully transparent),
+/// with nothing else done, so nothing SwiftUI does for a scene going to the background can hold it on screen; a turn of
+/// the run loop later it is ordered out, and SwiftUI's background, the scene-phase hook and all that follows run as
+/// before. A return in between keeps it where it is. The windows here sit far off every display and are never key.
+@MainActor
+final class MacWindowKeeperTests: XCTestCase {
+    private var windows: [NSWindow] = []
+
+    override func tearDown() async throws {
+        for window in windows { window.orderOut(nil) }
+        windows = []
+    }
+
+    private func window() -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: 300, height: 200),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        windows.append(window)
+        return window
+    }
+
+    /// Lets the main queue run what was put on it.
+    private func nextTurn() async {
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+    }
+
+    func testTheWindowLeavesTheScreenBeforeItIsOrderedOut() async {
+        let keeper = MacWindowKeeper()
+        let window = window()
+        keeper.adopt(window)
+        XCTAssertFalse(keeper.shouldClose(window), "put away, not closed")
+        // At once: transparent, still ordered in, so SwiftUI has heard nothing yet.
+        XCTAssertEqual(window.alphaValue, 0)
+        XCTAssertTrue(window.isVisible, "ordered out only on the next turn")
+        await nextTurn()
+        XCTAssertFalse(window.isVisible, "ordered out")
+        XCTAssertEqual(window.alphaValue, 1, "opaque again for its return")
+        XCTAssertTrue(keeper.reopen())
+        XCTAssertTrue(window.isVisible)
+        XCTAssertEqual(window.alphaValue, 1)
+        XCTAssertFalse(keeper.reopen(), "nothing hidden any more")
+    }
+
+    func testAReturnBeforeTheTurnKeepsTheWindowWhereItIs() async {
+        let keeper = MacWindowKeeper()
+        let window = window()
+        keeper.adopt(window)
+        XCTAssertFalse(keeper.shouldClose(window))
+        XCTAssertTrue(keeper.reopen())
+        XCTAssertEqual(window.alphaValue, 1)
+        await nextTurn()
+        XCTAssertTrue(window.isVisible, "the late order-out is not carried out after a return")
+        XCTAssertEqual(window.alphaValue, 1)
+    }
+
+    func testASecondWindowOrAFullScreenOneClosesAsBefore() {
+        let keeper = MacWindowKeeper()
+        let first = window(), second = window()
+        keeper.adopt(first)
+        keeper.adopt(second)
+        XCTAssertTrue(keeper.shouldClose(first), "another window of the app is on screen")
+        XCTAssertEqual(first.alphaValue, 1, "a real close is left to AppKit")
+    }
+}
+#endif
