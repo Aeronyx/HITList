@@ -139,7 +139,8 @@ struct ClaudeToolHandler {
         parsed.labelNames = rule.labelsKeepingAccess(parsed.labelNames)
         let task = try TaskActions.create(from: parsed, defaultProject: nil, defaultLabel: nil, in: context)
         if let notes = arguments["description"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
-            task.notes = notes
+            // Cut to the limit as every other way in is (brief 200): a pasted document never makes a record too big to sync.
+            task.notes = TaskLimits.clampedNotes(notes)
             task.touch() // brief 143: the notes carry their own moment
             try context.save()
         }
@@ -190,7 +191,7 @@ struct ClaudeToolHandler {
         } ?? false
         var notes = try arguments["description"].map { value -> String in
             guard let text = value.stringValue else { throw ToolError("description must be text.") }
-            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return TaskLimits.clampedNotes(text.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         // Brief 159: no undo here, so words are erased only when asked for in so many words.
         if clearNotes {

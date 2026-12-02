@@ -95,24 +95,29 @@ enum SnapshotBuilder {
 
     /// Upserts every record by id. A record in the snapshot replaces the local copy only when
     /// its `updatedAt` is newer, so restoring an old backup never clobbers recent edits. `addMissing` false: only
-    /// what is on this device is updated, and what is not (`missing`) stays out. A description is cut to the limit.
+    /// what is on this device is updated, and what is not (`missing`) stays out. A description and a title are cut to
+    /// their limits, and no record is dated later than the file was written or than `now` (brief 200): a record dated in
+    /// the future would otherwise win every later comparison against a change made here, and on every device it syncs to.
     @MainActor
     @discardableResult
     static func restore(_ snapshot: Snapshot, into context: ModelContext, addMissing: Bool = true,
-                        overwriteNewer: Bool = false) throws -> RestoreSummary {
+                        overwriteNewer: Bool = false, now: Date = Date()) throws -> RestoreSummary {
         var summary = RestoreSummary()
+        /// A record's moment as it is compared and kept: never later than the file was written, nor than now.
+        let latest = min(snapshot.exportedAt, now)
+        func stamp(_ date: Date) -> Date { min(date, latest) }
 
         var projectsByID: [UUID: Project] = [:]
         for p in try context.fetch(FetchDescriptor<Project>()) { projectsByID[p.id] = p }
         for r in snapshot.projects {
             if let existing = projectsByID[r.id] {
-                guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
-                existing.name = r.name; existing.colorHex = r.colorHex; existing.sortOrder = r.sortOrder; existing.updatedAt = r.updatedAt
+                guard overwriteNewer || stamp(r.updatedAt) > existing.updatedAt else { summary.skipped += 1; continue }
+                existing.name = r.name; existing.colorHex = r.colorHex; existing.sortOrder = r.sortOrder; existing.updatedAt = stamp(r.updatedAt)
                 summary.updated += 1
             } else {
                 guard addMissing else { continue }
                 let p = Project(name: r.name, colorHex: r.colorHex, sortOrder: r.sortOrder)
-                p.id = r.id; p.createdAt = r.createdAt; p.updatedAt = r.updatedAt
+                p.id = r.id; p.createdAt = r.createdAt; p.updatedAt = stamp(r.updatedAt)
                 context.insert(p); projectsByID[r.id] = p
                 summary.inserted += 1
             }
@@ -122,13 +127,13 @@ enum SnapshotBuilder {
         for l in try context.fetch(FetchDescriptor<TaskLabel>()) { labelsByID[l.id] = l }
         for r in snapshot.labels {
             if let existing = labelsByID[r.id] {
-                guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
-                existing.name = r.name; existing.colorHex = r.colorHex; existing.updatedAt = r.updatedAt
+                guard overwriteNewer || stamp(r.updatedAt) > existing.updatedAt else { summary.skipped += 1; continue }
+                existing.name = r.name; existing.colorHex = r.colorHex; existing.updatedAt = stamp(r.updatedAt)
                 summary.updated += 1
             } else {
                 guard addMissing else { continue }
                 let l = TaskLabel(name: r.name, colorHex: r.colorHex)
-                l.id = r.id; l.createdAt = r.createdAt; l.updatedAt = r.updatedAt
+                l.id = r.id; l.createdAt = r.createdAt; l.updatedAt = stamp(r.updatedAt)
                 context.insert(l); labelsByID[r.id] = l
                 summary.inserted += 1
             }
@@ -138,13 +143,13 @@ enum SnapshotBuilder {
         for f in try context.fetch(FetchDescriptor<SavedFilter>()) { filtersByID[f.id] = f }
         for r in snapshot.filters {
             if let existing = filtersByID[r.id] {
-                guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
-                existing.name = r.name; existing.query = r.query; existing.colorHex = r.colorHex; existing.sortOrder = r.sortOrder; existing.updatedAt = r.updatedAt
+                guard overwriteNewer || stamp(r.updatedAt) > existing.updatedAt else { summary.skipped += 1; continue }
+                existing.name = r.name; existing.query = r.query; existing.colorHex = r.colorHex; existing.sortOrder = r.sortOrder; existing.updatedAt = stamp(r.updatedAt)
                 summary.updated += 1
             } else {
                 guard addMissing else { continue }
                 let f = SavedFilter(name: r.name, query: r.query, colorHex: r.colorHex, sortOrder: r.sortOrder)
-                f.id = r.id; f.createdAt = r.createdAt; f.updatedAt = r.updatedAt
+                f.id = r.id; f.createdAt = r.createdAt; f.updatedAt = stamp(r.updatedAt)
                 context.insert(f)
                 summary.inserted += 1
             }
@@ -156,7 +161,7 @@ enum SnapshotBuilder {
         for r in snapshot.switchboards ?? [] {
             let board: Switchboard
             if let existing = boardsByID[r.id] {
-                guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
+                guard overwriteNewer || stamp(r.updatedAt) > existing.updatedAt else { summary.skipped += 1; continue }
                 board = existing
                 summary.updated += 1
             } else {
@@ -170,7 +175,7 @@ enum SnapshotBuilder {
             }
             board.name = r.name; board.sortOrder = r.sortOrder; board.cadence = r.cadence
             board.resetMinutes = r.resetMinutes; board.resetWeekday = r.resetWeekday
-            board.overdueBecomesTask = r.overdueBecomesTask; board.updatedAt = r.updatedAt
+            board.overdueBecomesTask = r.overdueBecomesTask; board.updatedAt = stamp(r.updatedAt)
         }
 
         var tasksByID: [UUID: TaskItem] = [:]
@@ -179,7 +184,7 @@ enum SnapshotBuilder {
         for r in snapshot.tasks {
             let target: TaskItem
             if let existing = tasksByID[r.id] {
-                guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
+                guard overwriteNewer || stamp(r.updatedAt) > existing.updatedAt else { summary.skipped += 1; continue }
                 target = existing
                 summary.updated += 1
             } else {
@@ -192,7 +197,7 @@ enum SnapshotBuilder {
                 summary.inserted += 1
             }
             restoredTasks.append((r, target))
-            target.title = r.title; target.notes = TaskLimits.clampedNotes(r.notes); target.priority = r.priority
+            target.title = TaskLimits.clampedTitle(r.title); target.notes = TaskLimits.clampedNotes(r.notes); target.priority = r.priority
             target.dueDate = r.dueDate; target.hasDueTime = r.hasDueTime
             target.isCompleted = r.isCompleted; target.completedAt = r.completedAt
             target.recurrence = r.recurrence; target.sortOrder = r.sortOrder
@@ -215,7 +220,7 @@ enum SnapshotBuilder {
                 target.switchboard = r.switchboardID.flatMap { boardsByID[$0] }
                 target.overdueBecomesTask = r.overdueBecomesTask ?? false
             }
-            target.updatedAt = r.updatedAt
+            target.updatedAt = stamp(r.updatedAt)
         }
         // Subtasks once every task exists (a child may come before its parent). One level only: a parent
         // that is itself a subtask in the backup (a damaged one) hands its children to its own parent.
