@@ -187,12 +187,13 @@ final class DayAnchorReviewStoreTests: XCTestCase {
     /// The rules brief 92 names, each completed in New York at noon on Nov 11, 2026 from an anchor before the autumn change
     /// (Nov 1). The next day is the rule's, stored as that day's anchor. `RecurrenceRule` steps a date keeping its time of
     /// day, and an anchor's is 06:00 EDT: stepped past Nov 1 it is 06:00 EST, 11:00 UTC, which the one place can't vouch
-    /// for, so it stayed unanchored (and before brief 92's first finding, was stored a day late).
+    /// for, so it stayed unanchored (and before brief 92's first finding, was stored a day late). The next day is the first
+    /// after today (brief 208): a rule with an occurrence on Nov 11 itself goes on to the one after it.
     static let rollCases: [(String, RecurrenceRule, DayAnchor.Day, DayAnchor.Day)] = [
-        ("every day", .daily, day(2026, 10, 30), day(2026, 11, 11)),
-        ("every week", .weekly, day(2026, 10, 28), day(2026, 11, 11)),
-        ("every Wednesday", RecurrenceRule(frequency: .weekly, weekdays: [4]), day(2026, 10, 28), day(2026, 11, 11)),
-        ("every weekday", .weekdays, day(2026, 10, 30), day(2026, 11, 11)),
+        ("every day", .daily, day(2026, 10, 30), day(2026, 11, 12)),
+        ("every week", .weekly, day(2026, 10, 28), day(2026, 11, 18)),
+        ("every Wednesday", RecurrenceRule(frequency: .weekly, weekdays: [4]), day(2026, 10, 28), day(2026, 11, 18)),
+        ("every weekday", .weekdays, day(2026, 10, 30), day(2026, 11, 12)),
         ("every month on the 15th", RecurrenceRule(frequency: .monthly, anchorDay: 15), day(2026, 10, 15), day(2026, 11, 15)),
         ("every month from the 31st", RecurrenceRule(frequency: .monthly, anchorDay: 31), day(2026, 10, 31), day(2026, 11, 30)),
         ("every first Monday", RecurrenceRule(frequency: .monthly, place: .weekday(2, ordinal: 1)), day(2026, 10, 5),
@@ -232,8 +233,8 @@ final class DayAnchorReviewStoreTests: XCTestCase {
         XCTAssertEqual(try stored(monthly.id).dueDate, DayAnchor.anchor(of: Self.day(2026, 12, 15)))
         XCTAssertEqual(try stored(monthly.id).recurrenceRule?.anchorDay, 15)
         TaskActions.toggleCompletion(timed, in: context, now: TimeZoneStoreTests.local(2026, 11, 11, 12, in: Self.newYork))
-        XCTAssertEqual(try stored(timed.id).dueDate, TimeZoneStoreTests.local(2026, 11, 11, 9, in: Self.newYork),
-                       "the first 09:00 on a day not yet past (today's), in EST: 14:00 UTC, not 13:00")
+        XCTAssertEqual(try stored(timed.id).dueDate, TimeZoneStoreTests.local(2026, 11, 12, 9, in: Self.newYork),
+                       "the first 09:00 still ahead (tomorrow's: today's had passed at noon, brief 208), in EST: 14:00 UTC, not 13:00")
     }
 
     /// Undo of a completion (the toast, the Completed list) puts a repeating day back where it was, byte for byte.
@@ -314,8 +315,9 @@ final class DayAnchorReviewStoreTests: XCTestCase {
     // MARK: - The switch
 
     /// With the switch off (`DayAnchor.isEnabled`, here the hook's own) nothing is anchored, and the writers still put a
-    /// day on its day, in the form 0.9.2 wrote: a repeat rolled across the autumn change lands on Nov 11's midnight here, a
-    /// picked day on its own midnight; an anchor a 0.9.3 device already wrote is kept and reads as its day.
+    /// day on its day, in the form 0.9.2 wrote: a repeat rolled across the autumn change lands on Nov 12's midnight here (the
+    /// first day after Nov 11, brief 208), a picked day on its own midnight; an anchor a 0.9.3 device already wrote is kept
+    /// and reads as its day.
     func testWithTheSwitchOffTheWritersStillPutADayOnItsDay() throws {
         hook = DayAnchoring.SaveHook(container: container, calendar: { Self.newYork }, enabled: false)
         let task = TaskItem(title: "Stretch", dueDate: DayAnchor.anchor(of: Self.day(2026, 10, 30)), recurrence: .daily)
@@ -324,7 +326,7 @@ final class DayAnchorReviewStoreTests: XCTestCase {
         context.insert(anchored)
         try context.save()
         TaskActions.toggleCompletion(task, in: context, now: TimeZoneStoreTests.local(2026, 11, 11, 12, in: Self.newYork))
-        XCTAssertEqual(try stored(task.id).dueDate, DayAnchor.start(of: Self.day(2026, 11, 11), calendar: Self.newYork))
+        XCTAssertEqual(try stored(task.id).dueDate, DayAnchor.start(of: Self.day(2026, 11, 12), calendar: Self.newYork))
         TaskActions.reschedule(task, to: Self.utc("2027-12-01T11:00:00Z"), in: context)
         XCTAssertEqual(try stored(task.id).dueDate, DayAnchor.start(of: Self.day(2027, 12, 1), calendar: Self.newYork))
         anchored.notes = "edited"

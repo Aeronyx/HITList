@@ -471,6 +471,7 @@
 		AF8837AB930B202D39FBE0BD /* QuickAddChipRowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CED8947F361B80B51A331E5 /* QuickAddChipRowUITests.swift */; };
 		AF91F77726263D4D03F3DCD7 /* SharedTasksDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = B90C89E02634D6B5059FF614 /* SharedTasksDebug.swift */; };
 		B00E2C4B5166EBA8287E1B68 /* SchemaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337D61DC8FDB5C8B0075440 /* SchemaTests.swift */; };
+		B019B82A50165A73B6ED8CE3 /* OverdueRepeatCompletionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D8E16C3F982F1EF7A8C697 /* OverdueRepeatCompletionTests.swift */; };
 		B09C1EA7E774D09EF6682495 /* TodoistImportUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A3473EE8FE0512E58CD2A86 /* TodoistImportUITests.swift */; };
 		B0BC21382CAD45DC29FC675F /* WidgetRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669670811BCE08D934276B4E /* WidgetRenderTests.swift */; };
 		B0D421FD02DC86F67BD55973 /* ScreenIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F67BFA78B2D6749106DD883 /* ScreenIntents.swift */; };
@@ -892,6 +893,7 @@
 		43A03011E15E960F636E0936 /* SyncEngineMoveFinish.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncEngineMoveFinish.swift; sourceTree = "<group>"; };
 		443183B5EE4B7772E52AF465 /* SharedTasksCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedTasksCenter.swift; sourceTree = "<group>"; };
 		4488157340A63D860428C503 /* SharedInvite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedInvite.swift; sourceTree = "<group>"; };
+		44D8E16C3F982F1EF7A8C697 /* OverdueRepeatCompletionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverdueRepeatCompletionTests.swift; sourceTree = "<group>"; };
 		44F2839187C4CC2425CAFDE8 /* ICloudZoneIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudZoneIndex.swift; sourceTree = "<group>"; };
 		453738DB09EEE9FAE6BD7859 /* CompanionClockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClockTests.swift; sourceTree = "<group>"; };
 		46C5F20012A7AE765F02805B /* flip.caf */ = {isa = PBXFileReference; path = flip.caf; sourceTree = "<group>"; };
@@ -2073,6 +2075,7 @@
 				6EF88A334EDC934AD5D23005 /* MotionPolishTests.swift */,
 				4D15C3C5BD9ADB239A1C839E /* NotificationActionTests.swift */,
 				0C0ADAE5BCAACCF9A39248AD /* NotificationPlanTests.swift */,
+				44D8E16C3F982F1EF7A8C697 /* OverdueRepeatCompletionTests.swift */,
 				0C53B2F49702EAFDB0EE2192 /* PickerTests.swift */,
 				3A633995ED39BA6F0267CE1B /* PopoutCloseTests.swift */,
 				1FEBAC81C08623384C048A53 /* PopoutQuietTests.swift */,
@@ -3335,6 +3338,7 @@
 				69A27CD0F53ECC4D8DE39D1A /* MoveRedTeamTests.swift in Sources */,
 				891C4984160F34CED4C30C48 /* NotificationActionTests.swift in Sources */,
 				5F6D11E0B403F84E16514362 /* NotificationPlanTests.swift in Sources */,
+				B019B82A50165A73B6ED8CE3 /* OverdueRepeatCompletionTests.swift in Sources */,
 				F22430DD397F1ADD49921A1D /* PickerTests.swift in Sources */,
 				BBD7CB32AEAD061A5673BC29 /* PopoutCloseTests.swift in Sources */,
 				0981B035A91D881C0F582078 /* PopoutQuietTests.swift in Sources */,

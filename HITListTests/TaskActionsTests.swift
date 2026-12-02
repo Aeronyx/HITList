@@ -223,13 +223,18 @@ final class TaskActionsTests: XCTestCase {
         XCTAssertNil(plain.recurrence, "no repeat, nothing to do")
     }
 
-    func testOverdueDailySkipsToTodayNotThePast() throws {
-        let due = cal.date(byAdding: .day, value: -10, to: tomorrow(8, 0))!
-        let t = try task(due: due, hasDueTime: true, recurrence: .daily)
-        TaskActions.toggleCompletion(t, in: context)
-        let next = try XCTUnwrap(t.dueDate)
-        XCTAssertEqual(cal.startOfDay(for: next), cal.startOfDay(for: Date()))
-        XCTAssertEqual(cal.component(.hour, from: next), 8)
+    /// An overdue timed repeat goes to its first occurrence still ahead (brief 208, Todoist's way): today at 8 while 8 is
+    /// still to come, tomorrow at 8 once it has passed (0.9.21 gave today at 8 either way); never a day in the past.
+    func testOverdueDailySkipsToItsNextFutureTime() throws {
+        var ny = Calendar(identifier: .gregorian)
+        ny.timeZone = TimeZone(identifier: "America/New_York")!
+        func at(_ day: Int, _ hour: Int) -> Date { ny.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))! }
+        let before = try task(due: at(1, 8).addingTimeInterval(-9 * 86_400), hasDueTime: true, recurrence: .daily)
+        TaskActions.toggleCompletion(before, in: context, now: at(2, 7), calendar: ny)
+        XCTAssertEqual(before.dueDate, at(2, 8))
+        let after = try task(due: at(1, 8).addingTimeInterval(-9 * 86_400), hasDueTime: true, recurrence: .daily)
+        TaskActions.toggleCompletion(after, in: context, now: at(2, 9), calendar: ny)
+        XCTAssertEqual(after.dueDate, at(3, 8))
     }
 
     func testRecurringTaskWithoutDueDateCompletesNormally() throws {
