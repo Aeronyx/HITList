@@ -27,7 +27,7 @@ final class AppUpdate {
     enum Keys {
         static let lastCheckDay = "appUpdate.lastCheckDay"
         static let lastRelease = "appUpdate.lastRelease"
-        /// When the last check was made, answered or not: after one with no answer, the next waits an hour.
+        /// When the last check with no answer was made: the next waits an hour. An answer removes it (brief 197, F5).
         static let lastAttempt = "appUpdate.lastAttempt"
     }
 
@@ -181,8 +181,6 @@ final class AppUpdate {
         defer { checking = false }
         askedThisLaunch = true
         let attempt = environment.now()
-        lastAttempt = attempt
-        environment.defaults.set(attempt, forKey: Keys.lastAttempt)
         let fetched: AppUpdateFetchOutcome
         if let outcome = environment.outcome {
             fetched = await outcome(url)
@@ -202,9 +200,15 @@ final class AppUpdate {
             } else {
                 environment.defaults.removeObject(forKey: Keys.lastRelease)
             }
+            // The hour's wait is for attempts with no answer (brief 197, F5): an answer at 23:40 does not hold back
+            // the next day's first check at 00:20.
+            lastAttempt = nil
+            environment.defaults.removeObject(forKey: Keys.lastAttempt)
             Self.log.notice("Update check: \(said.map { "\($0.version) (\($0.build.map(String.init) ?? "-"))" } ?? "nothing published", privacy: .public)")
         case .noAnswer:
             // No answer: nothing shown, what the last answer said stands, and an hour on it may ask again.
+            lastAttempt = attempt
+            environment.defaults.set(attempt, forKey: Keys.lastAttempt)
             Self.log.notice("Update check: no answer")
         }
         refresh(.becameActive)

@@ -152,7 +152,8 @@ enum AppUpdateRules {
     }
 
     /// At most one answered check a day (`lastCheckDay` is the day of the last check that got an answer), and after a
-    /// check that got none, no sooner than an hour after it (`lastAttempt`; a clock set back does not wait).
+    /// check that got none, no sooner than an hour after it (`lastAttempt`, the last attempt with no answer, kept only
+    /// until an answer; a clock set back does not wait).
     static func isDue(lastCheckDay: String?, lastAttempt: Date? = nil, now: Date, calendar: Calendar) -> Bool {
         guard lastCheckDay != dayKey(now, calendar: calendar) else { return false }
         guard let lastAttempt else { return true }
