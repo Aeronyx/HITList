@@ -7,11 +7,12 @@ import HITListCore
 ///
 /// **`own` only for a store that was moved** (round 32; George, 2026-11-16: "Please work freely and complete the sync
 /// engine … I also won't feel comfortable launching until we have at least a few days of experience with the new
-/// sync system"). From 0.9.14 a released build may run the engine (`isAvailable`), and nothing moves by itself: a
-/// store syncs on the engine only when its own preference says so (`AppGroup.defaults`, a key per store name), and
-/// only the move writes that preference (`SyncEngine.move(to:)`), from a group in Settings → iCloud that stays hidden
-/// until it is revealed on that device (`isSwitchRevealed`). Every other store, on every device, opens on the mirror
-/// exactly as before.
+/// sync system"). From 0.9.14 a released build may run the engine (`isAvailable`): a store syncs on the engine only
+/// when its own preference says so (`AppGroup.defaults`, a key per store name), and only the move writes that
+/// preference (`SyncEngine.move(to:)`): by hand, from the group "For troubleshooting" at the foot of Settings → iCloud
+/// & data (the Mac's iCloud section), shown after seven taps on Settings → About → Version (`isSwitchRevealed`); and
+/// from 0.9.16 by the app itself, once George has given the word (`movesByItself`, `SyncEngineAutoMove`). Every other
+/// store, on every device, opens on the mirror exactly as before.
 ///
 /// In a Debug build also when launched on a side store with `-syncEngine own` (`-syncEngine mirror` wins the other
 /// way, over the preference). Never under hosted tests (the tests call `decide` themselves), and the engine never
@@ -46,8 +47,11 @@ enum SyncEngineSwitch {
     static func preferenceKey(storeName: String) -> String { "syncEngine.\(storeName)" }
 
     /// Whether this build may run the engine at all: every build, from the release George said switches it on
-    /// (0.9.14, `dev/SYNC-ENGINE.md` section 14, stage 5). The one line that takes every device back to the mirror
-    /// at its next launch, should that ever be needed: answer `isDebug` again. (Until 0.9.13 it did.)
+    /// (0.9.14, `dev/SYNC-ENGINE.md` section 14, stage 5). Until 0.9.13 it answered `isDebug`. Answering that again is
+    /// **not** a way back for everyone on its own (round 39's runbook review, F5): every moved store's preference would
+    /// still name the engine, so the app would read a move as waiting and end or relaunch itself once, the line would
+    /// say "Moving to the new sync" for good, and every device would reopen on the mirror with its own file, which
+    /// holds every item made on the new sync twice (`dev/SYNC-ENGINE.md` section 11). Such a build needs a brief.
     static func isAvailable(isDebug: Bool) -> Bool { true }
 
     /// Whether a store on the mirror moves to the engine by itself (`SyncEngineAutoMove`; `dev/SYNC-ENGINE.md` section
@@ -59,10 +63,12 @@ enum SyncEngineSwitch {
 
     // MARK: - The hidden switch
 
-    /// Whether Settings → iCloud shows the group that moves a store between the engines on this device. Off until
-    /// someone taps the environment row seven times (`SevenTaps`): the engine is George's alone for its first days,
-    /// and a friend who never hears of the gesture never sees the row. A store already on the engine always shows
-    /// the group (it is the way back), and so does a Debug build on a side store.
+    /// Whether Settings → iCloud & data shows the group "For troubleshooting", which holds the rows that move a store
+    /// between the engines, on this device. Off until someone taps Settings → About → Version seven times, each within
+    /// two seconds of the last (`SevenTaps`, `Troubleshooting.reveal`; until round 35 it was the environment row): a
+    /// friend who never hears of the gesture never sees the rows. The group shows elsewhere only on a Debug side store
+    /// or while a move made by hand waits (`SyncEngineSwitchRows.showsTheSwitch`); a store on the engine that was never
+    /// revealed shows no way back.
     static let revealedKey = "syncEngine.switchRevealed"
 
     static func isSwitchRevealed(defaults: UserDefaults = AppGroup.defaults) -> Bool { defaults.bool(forKey: revealedKey) }

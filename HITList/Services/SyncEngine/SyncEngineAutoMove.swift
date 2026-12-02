@@ -18,11 +18,14 @@ import AppKit
 /// anything (`SyncEngineAutoMoveTests` proves it). The rules, each with a test of its name:
 ///
 /// - **R0 George's word.** One record in the public database of the engine's container (`SyncEngineRollout`, brief
-///   170), asked when it is needed and again, at most every half hour, when the app comes forward or the mirror's
-///   state changes while the answer was not yes. No record, a paused one, or no answer: no account starts to move.
-///   This is how one build reaches everyone and still lets George see the engine on his own devices first (he moves
-///   those by hand, from the hidden group), and how he can stop the accounts that have not started if a friend
-///   reports trouble.
+///   170), asked when it is needed and again, at most every half hour, when the app comes forward (on a Mac, its own
+///   activation: `listenForActivation`) or the mirror's state changes while the answer was not yes; and asked again
+///   before a move made on a yes older than half an hour (round 39, brief 201), so a pause reaches a device that heard
+///   "go" and then waited for its mirror. No record, a paused one, or no answer: no account starts to move. A move
+///   already written finishes whatever the word says now (`SyncEngineMoveFinish` never reads it). This is how one
+///   build reaches everyone and still lets George see the engine on his own devices first (he moves those by hand,
+///   from the group "For troubleshooting", shown after seven taps on Settings → About → Version), and how he can stop
+///   the accounts that have not started if a friend reports trouble.
 /// - **R1 When.** Only on a launch on the mirror, with the mirror running on the store's own file, signed in, no move
 ///   waiting, no store reset waiting, never moved by itself before and never moved back by hand, and only once the
 ///   mirror has caught up in this launch: its bolt is filled, or its comparison found only what this device holds
@@ -31,23 +34,28 @@ import AppKit
 ///   device whose mirror never catches up is not left on it alone for good**: seven days and three launches after
 ///   it was first ready, and once the mirror has ended an import in the launch at hand (it had its chance, and
 ///   what it lacks is counted), it moves with what it holds, and the sync log says how many records stay in the
-///   earlier sync's zone (kept there, not deleted). Then the hand move's own steps (`SyncEngine.move`): a backup that
-///   succeeded, the rows that share an `id` merged, the preference written. It takes effect at the next launch, and
+///   earlier sync's zone (kept there, not deleted), or that nobody knows how many. Then the hand move's own steps
+///   (`SyncEngine.move`): a backup that succeeded (an empty store moves with none), the preference written with the
+///   Apple Account it was written under; rows that share an `id` are left for the engine to merge with the mirror off
+///   (round 39, brief 201). It takes effect at the next launch, and
 ///   the app sees to that launch itself at the first quiet moment (`SyncEngineMoveFinish`). At most one try per
 ///   launch; a try that failed is written in the sync log and tried again at a later launch, never in a loop.
 /// - **R2 A device follows its own account.** One look per launch on the mirror for the engine's zone in the
 ///   engine's container (one CloudKit call, no record read), and again no sooner than half an hour later when the
 ///   app comes forward. Found: another device of this account has moved, so this one moves as soon as R1 allows,
 ///   **whatever George's word says now** (a pause must never leave one person's devices on two syncs), and until it
-///   has, the line says it is waiting to join. A device on a build before this one cannot look, so the moved device
-///   says that the other devices need the update.
+///   has, the line says it is waiting to join and that until then what changes here reaches no other device. A
+///   device on a build before this one cannot look, so the moved device says that the other devices need the
+///   update.
 /// - **Always a merge.** A device that moves keeps its own store and merges it with what the engine's zone holds
 ///   (`dev/SYNC-ENGINE.md` section 7). Round 33 had a third rule, by which a freshly installed device set its store
 ///   aside and took the engine's copy; the review of round 34 (brief 171) showed that the merge already does the
 ///   right thing with a stale copy (an item deleted on the engine since stays deleted, an item changed since keeps
 ///   the change), and that taking a copy could hide everything when the engine's zone was not yet whole. It is gone.
-/// - **R4 Words.** One line, nothing to tap (`line`); the hidden group stays as the way back. A move that waits
-///   and is cancelled there is the person's word like a move back: the app never makes it again (the "stay" key).
+/// - **R4 Words.** One line, nothing to tap (`line`); the group "For troubleshooting", shown only where it was
+///   revealed by the seven taps, stays as the way back. A move that waits and is cancelled there is the person's word
+///   like a move back: the app never makes it again (the "stay" key). A move the app takes back because the Apple
+///   Account changed before it finished (`SyncEngineMoveFinish.checkAccount`) is not: the app may make it again.
 ///
 /// A Debug build runs none of this unless it is asked to (`-syncEngineAutoMove YES` on a side store): agents'
 /// stores and a Development build's own would otherwise follow whatever zone a rehearsal left in iCloud's
@@ -75,7 +83,9 @@ enum SyncEngineAutoMove {
         /// No record, or one for a later build.
         case notYet
         case paused
-        /// iCloud could not be asked (offline, busy, the type not yet deployed): known as no.
+        /// iCloud could not be asked (offline, busy, a field that cannot be read): known as no. (A record type not yet
+        /// deployed in Production reads as `notYet`: the fetch by name finds no such record and a failed query adds
+        /// nothing, `CloudKitRollout.answer`.)
         case unknown
     }
 

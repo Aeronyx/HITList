@@ -5,8 +5,8 @@ import HITListCore
 import AppKit
 #endif
 
-/// Settings → iCloud Sync → "Reset local cache and re-download…". Only sets a flag: the store can't be
-/// moved while this process has it open, so `ModelContainerFactory.make()` moves it on the next launch.
+/// Settings → iCloud & data (the Mac: Settings → iCloud) → "Reset local cache…". Only sets a flag: the store can't
+/// be moved while this process has it open, so `ModelContainerFactory.make()` moves it on the next launch.
 enum LocalCacheReset {
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "storage")
 

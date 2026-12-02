@@ -586,7 +586,8 @@ final class SyncEngineAutoMoveTests: XCTestCase {
     /// The hidden group says what George's word is now, in a word a person reads at once.
     func testR4_theHiddenGroupSaysWhatTheWordIs() {
         XCTAssertEqual(SyncEngineWords.everyoneValue(.go), "Moving by themselves")
-        XCTAssertEqual(SyncEngineWords.everyoneValue(.notYet), "Not moving yet: you have not given the word")
+        // Round 39, brief 201: "not yet" is also a record for a later build; it was "you have not given the word".
+        XCTAssertEqual(SyncEngineWords.everyoneValue(.notYet), "Not moving yet: you have not given the word for this build")
         XCTAssertEqual(SyncEngineWords.everyoneValue(.paused), "Paused")
         XCTAssertEqual(SyncEngineWords.everyoneValue(.unknown), "Couldn't ask iCloud")
         XCTAssertEqual(SyncEngineWords.everyoneValue(.notAsked), "Asking iCloud…")

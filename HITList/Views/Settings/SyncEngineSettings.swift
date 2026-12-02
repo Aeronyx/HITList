@@ -529,13 +529,14 @@ enum SyncEngineWords {
 
     /// The hidden group's row for George's word that every device may move (`SyncEngineAutoMove` R0).
     /// Round 35: "Everyone's move: Not released" read to George as his own move having failed; it is the word he
-    /// gives his friends' devices.
+    /// gives his friends' devices. Round 39 (brief 201, the runbook review's F8): "not yet" is also a record that names
+    /// a later build (`minBuild`): the words say "for this build", true of both.
     static let everyoneTitle = "Friends' devices"
     static func everyoneValue(_ word: SyncEngineAutoMove.Word) -> String {
         switch word {
         case .notAsked: return "Asking iCloud…"
         case .go: return "Moving by themselves"
-        case .notYet: return "Not moving yet: you have not given the word"
+        case .notYet: return "Not moving yet: you have not given the word for this build"
         case .paused: return "Paused"
         case .unknown: return "Couldn't ask iCloud"
         }
