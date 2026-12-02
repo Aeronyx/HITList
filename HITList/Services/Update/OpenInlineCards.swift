@@ -7,12 +7,20 @@ import SwiftUI
 /// it. Nothing is kept; one id per screen, gone when its view goes.
 @MainActor
 enum OpenInlineCards {
-    private static var open: Set<UUID> = []
+    /// Observed (round 3): a view that asks redraws when a card opens or closes.
+    @MainActor @Observable
+    final class Registry {
+        fileprivate(set) var open: Set<UUID> = []
+    }
 
-    static var isAnyOpen: Bool { !open.isEmpty }
+    static let registry = Registry()
 
+    static var isAnyOpen: Bool { !registry.open.isEmpty }
+
+    /// Written only when it changes, so the views that read it are told only then.
     static func set(_ id: UUID, open isOpen: Bool) {
-        if isOpen { open.insert(id) } else { open.remove(id) }
+        if isOpen, !registry.open.contains(id) { registry.open.insert(id) }
+        if !isOpen, registry.open.contains(id) { registry.open.remove(id) }
     }
 }
 
