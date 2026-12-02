@@ -868,6 +868,9 @@ failing test first; a reviewer told to break your work; the table at the end of 
     `FilterQuery.swift`; the ordering lines of `Services/Intents/TaskEntity.swift` and `TodayTasksIntent.swift`, of
     `Views/Upcoming/UpcomingSchedule.swift`, the widgets' content and the Claude tools. In `TaskListView.swift` and
     `InboxView.swift` (193's) only a line that must call core differently, named in its report.
+  - **195** (started two hours in): core's `DateExpression.swift`, `QuickAddParser*.swift`,
+    `ReminderSuggestions.swift`, `Views/Help/QuickAddGuide.swift`, and the one line of
+    `Services/Inbox/StreamInbox.swift` where a spoken title is made. Not `SpokenTask.swift` (189's).
   - **Nobody**: the models and the schema, `Services/Sync*`, `Services/SyncEngine/`, core's `Sync/`, entitlements,
     targets and signing.
 - **His store is about to be ten times the size.** Several hundred tasks today, about five thousand if he imports
