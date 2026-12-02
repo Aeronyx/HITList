@@ -190,9 +190,11 @@ struct UpcomingView: View {
         // Rows, headers and the week strip's month on the large title's edge (brief 99).
         .followsSystemListMargin()
         .navigationTitle("Upcoming")
+        // One control beside the magnifying glass or gear, as on every screen (brief 184): the layout is the view
+        // options' first choice.
         .screenChrome {
-            layoutMenu
             ViewOptionsMenu {
+                layoutPicker
                 Toggle(isOn: $overdueExpanded) { Label("Show overdue", systemImage: "exclamationmark.circle") }
                 // The board always shows seven days.
                 if !showsBoard, layout == .tasks {
@@ -244,21 +246,19 @@ struct UpcomingView: View {
 
     // MARK: - Layout (brief 161)
 
-    /// The layouts, one button with a menu of the two, the current one ticked.
-    private var layoutMenu: some View {
-        Menu {
-            Picker(selection: $layoutChoice) {
-                ForEach(UpcomingLayout.allCases) { choice in
-                    Label(choice.title(showsBoard: showsBoard), systemImage: choice.symbol(showsBoard: showsBoard))
-                        .tag(choice.rawValue)
-                }
-            } label: {
-                Text("Layout")
+    /// The layouts, the view options' first section (brief 184; a button of its own beside them until then), the current
+    /// one ticked. The choice takes effect at once and is kept per device (`UpcomingLayout.key`).
+    private var layoutPicker: some View {
+        Picker(selection: $layoutChoice) {
+            ForEach(UpcomingLayout.allCases) { choice in
+                Label(choice.title(showsBoard: showsBoard), systemImage: choice.symbol(showsBoard: showsBoard))
+                    .accessibilityIdentifier("upcomingLayout-\(choice.rawValue)")
+                    .tag(choice.rawValue)
             }
-            .pickerStyle(.inline)
         } label: {
-            Label("Layout", systemImage: layout.symbol(showsBoard: showsBoard))
+            Text("Layout")
         }
+        .pickerStyle(.inline)
         .accessibilityIdentifier("upcomingLayout")
     }
 
