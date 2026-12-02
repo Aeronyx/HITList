@@ -241,23 +241,28 @@ public enum ReminderSuggestions {
     /// words the parser reads as one reminder, or the word itself.
     static func phraseEnd(in ns: NSString, from start: Int, wordEnd: Int) -> Int {
         var words: [String] = []
+        var starts: [Int] = []
         var ends: [Int] = []
-        var index = start
         let spaces = CharacterSet.whitespacesAndNewlines
         func isSpace(_ i: Int) -> Bool { Unicode.Scalar(ns.character(at: i)).map(spaces.contains) ?? false }
-        // A phrase is a handful of words: "!At the time of the task" is the longest.
-        while index < ns.length, words.count < 8 {
+        // The whole text, as the field reads it: a time said in words is read as its digits and covers the words as said
+        // ("!at four thirty"), and only where the text around it lets it be one ("Call mom !Four pm" has a name, not a
+        // time, in the middle of a sentence; brief 185, round 2).
+        var index = 0
+        while index < ns.length, isSpace(index) { index += 1 }
+        while index < ns.length {
             var stop = index
             while stop < ns.length, !isSpace(stop) { stop += 1 }
             words.append(ns.substring(with: NSRange(location: index, length: stop - index)))
+            starts.append(index)
             ends.append(stop)
             index = stop
             while index < ns.length, isSpace(index) { index += 1 }
         }
-        // A time said in words is read as its digits and covers the words as said: "!at four thirty" (brief 185).
         let read = QuickAddParser.readingSpokenTimes(words)
-        guard let (_, n) = ReminderPhrase.match(read.words, at: 0), n > 1, n <= read.lastSaid.count else { return wordEnd }
-        return ends[read.lastSaid[n - 1]]
+        guard let bang = starts.firstIndex(of: start), let r = read.firstSaid.firstIndex(of: bang),
+              let (_, n) = ReminderPhrase.match(read.words, at: r), n > 1, r + n <= read.lastSaid.count else { return wordEnd }
+        return ends[read.lastSaid[r + n - 1]]
     }
 
     /// `text` with `range` (a `BangWord`'s) replaced by `phrase` and one space after it, and where the caret goes: after

@@ -198,7 +198,7 @@ final class SpokenHourTests: XCTestCase {
     /// A number word with nothing that makes it a time is never read; am, pm or o'clock after it make it one without "at".
     func testBareFormsAreNotRead() {
         for line in ["four", "Four", "see four people", "Call mom four", "standup tom nine", "Call mom tomorrow four",
-                     "Call mom four thirty", "Dinner tonight eight", "Call mom tonight at four sharp"] {
+                     "Call mom four thirty", "Dinner tonight eight", "Call mom tonight at four sharp knives"] {
             let r = parser().parse(line)
             XCTAssertFalse(r.hasDueTime, line)
             XCTAssertFalse(r.tokens.contains { $0.kind == .time }, line)
@@ -226,7 +226,7 @@ final class SpokenHourTests: XCTestCase {
             XCTAssertTrue(parser().parse(line).hasDueTime, line)
             XCTAssertTrue(parser().parse(line).tokens.contains { $0.text.hasPrefix("at ") }, line)
         }
-        let unread = ["Call mom at four sharp", "Call mom at four people", "Call mom at four guys tomorrow",
+        let unread = ["Call mom at four sharp knives", "Call mom at four people", "Call mom at four guys tomorrow",
                       "Call mom at four in a row", "Call mom at four to five", "Ask at Four tomorrow"]
         for line in unread {
             XCTAssertFalse(parser().parse(line).tokens.contains { $0.kind == .time }, line)

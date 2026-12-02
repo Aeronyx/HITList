@@ -9,33 +9,55 @@ import Foundation
 // (the open hour, "tonight at 12", a reminder's clock, "!at 5pm") then holds for the words without being written twice.
 //
 // The forms, hours one to twelve and minutes in words:
-//   at four, at four thirty, at four fifteen, at four oh five, at four forty-five, at four forty five, at four-thirty
-//   four pm, four p.m., four PM, four thirty pm (am or pm makes it a time without "at")        as "4 pm", "4:30 pm"
+//   at four, at four thirty, at four fifteen, at four oh five (or "o five"), at four forty-five, at four forty five,
+//   at four-thirty                                                                              as "at 4", "at 4:30"
+//   four pm, four p.m., four PM, four thirty pm                                                 as "4 pm", "4:30 pm"
 //   four o'clock, at four o'clock                                                               as "at 4"
 //   half past four, quarter past four, a quarter to five, with "at" or without                 as "at 4:30", "at 4:45"
 //
-// When the words are a time, so that a name or a count never is ("Dinner at Five Guys", "Stay at Four Seasons", "at one
-// point", "look at three options", "Chapter four"):
+// When the words are a time, so that a name, a count, a score or a price never is (the second round of brief 185):
 //   1. Something makes them one: "at" before them, am or pm or o'clock after them, or "past" or "to" in them. A number
 //      word on its own is never read ("four", "see four people", "standup tom nine").
 //   2. No word of them has a capital in the middle of a sentence ("Lunch at One" is a name); at the start of the text or
-//      after ".", "!", "?" or ":" a capital is the sentence's.
-//   3. With am or pm, nothing more. Otherwise what follows them is one of: the end of the text; a mark ending their last
-//      word, or a dash; a part of the day ("in the morning", "in the afternoon", "in the evening", "this afternoon"); a day
-//      or date the parser reads ("tomorrow", "on friday", "next week"); another phrase it reads (a priority, a Group, a
-//      label, a reminder, a repeat, a time); or a joining word: with, for, to, and, about, then, at, before, please ("to"
-//      not before a number: "at nine to five", "at two to three" are spans, and "at ten to five" may be one).
-//   4. Not the sayings that pass that rule: "be at one with it" (be, feel, become before "at one with"), "at one and the
-//      same time", and the shop "seven eleven" (without am or pm).
-// What the rule misses ("at four sharp", "ten past four", "at FOUR") stays words: a wrong time on a task that had none
-// is worse than a time missed.
+//      after ".", "!", "?" or ":" a capital is the sentence's. A text with no lower-case letter at all has no names.
+//   3. Not after these words:
+//      - o'clock, am or pm or past/to with no "at", after a determiner or a possessive (the, a, an, my, your, his, her,
+//        our, their, this, that, next, each, every): "move my four o'clock", "the one PM candidate";
+//      - "at" after a word that makes the number a count, a score, a price or an oven's heat (look, looking, looked, tied,
+//        leading, trailing, sell, selling, sold, priced, capped, bake, baked, baking, roast, roasted, roasting, broil,
+//        broiled, broiling, preheat, preheated, preheating, oven): "look at two", "tied at two", "bake at four";
+//      - an hour and minutes anywhere after one of the cooking words ("Bake the cookies at three fifty").
+//   4. What follows them:
+//      a. With "at", or past/to, where they open the text or a sentence ("At four call the dentist"), or come right after
+//         a day, date or repeat that does ("Tomorrow at four call the dentist", "Every day at one take vitamins"):
+//         anything, but a number (word or digits), a word with a capital where capitals mean names, a saying's noun
+//         (point, points, time, times, go, once, first, stage, of, or, a, an, the, end, glance, sitting, percent,
+//         hundred, thousand, dollars, bucks, cents, seasons, guys, flags) or the narrowed "and" and "at" of 4c.
+//      b. With am or pm, where they open the text or a sentence or come right after a day: anything.
+//      c. Anywhere else, one of: the end of the text; a mark ending their last word, or a dash; a word with no letter
+//         or digit in it ("&", "🎉", "…") or one that opens with "("; a phrase switched off where it stands (the card's
+//         tap); "in the morning/afternoon/evening/night", "this morning/afternoon/evening"; a day or date the parser
+//         reads; another phrase it reads (a priority, "priority one", a Group, a label, a reminder, a repeat, a time,
+//         counts said in words included); "sharp" with one of these or the end after it; "or so"; "if"; or a joining
+//         word: with, for, to, and, about, then, at, before, please. "to" not before a number ("at nine to five", "at two
+//         to three"); "and" not before a number, "a half", "under", "up" or "over"; "at" not before "once" or "a time".
+//   5. Never the sayings: "at one with" after be, is, am, are, was, were, been, being, feel(s), felt, feeling, become(s),
+//      became, becoming or a contraction ("I'm", "he's", "we're"); "at one and the same"; the shop "seven eleven" or
+//      "seven-eleven" without am or pm.
+// What the rule misses ("ten past four", "at sixteen hundred", "gas at three fifty" read as 15:50) is listed in the
+// report: a wrong time on a task that had none is worse than a time missed.
+//
+// And a count in words right before its unit reads as its digits (the second round): a repeat's interval ("every two
+// weeks", "every six months"), a time from now ("in fifteen minutes", "in two hours"), a reminder's lead ("remind me
+// thirty minutes before", "!thirty minutes before"). One to twelve, fifteen, twenty, thirty, forty-five (or "forty
+// five"), sixty, ninety.
 extension QuickAddParser {
-    /// One time said in words: the words it takes (by index; "at" before it is not one of them) and what the parser reads
-    /// in their place, in order, each with the words as said that it covers (together, all of `range`).
+    /// One time or count said in words: the words it takes (by index; "at" before a time is not one of them) and what
+    /// the parser reads in their place, in order, each with the words as said that it covers (together, all of `range`).
     struct SpokenTime: Equatable {
         struct StandIn: Equatable {
-            /// The digits read instead, lowercased as the parser's words are ("4:30", "at", "!4"), with the marks that
-            /// ended the words.
+            /// The digits read instead, lowercased as the parser's words are ("4:30", "at", "!4", "15"), with the marks
+            /// that ended the words.
             var lower: String
             var covers: Range<Int>
         }
@@ -43,15 +65,17 @@ extension QuickAddParser {
         var standIns: [StandIn]
     }
 
-    /// The times said in words in `said` (the words as typed, any case), left to right.
+    /// The times and counts said in words in `said` (the words as typed, any case), left to right.
     func spokenTimes(in said: [String]) -> [SpokenTime] {
         let lowers = said.map { $0.lowercased() }
         // Most texts hold no number word: nothing to look at.
         guard lowers.contains(where: { Self.mayStartSpokenTime(Self.plain($0)) }) else { return [] }
+        // Capitals in a text with no lower-case letter say nothing ("CALL MOM AT FOUR").
+        let allCaps = !said.contains { $0.contains(where: \.isLowercase) }
         var found: [SpokenTime] = []
         var i = 0
         while i < said.count {
-            if let time = spokenTime(said, lowers, at: i) {
+            if let time = spokenTime(said, lowers, at: i, allCaps: allCaps) ?? Self.spokenCount(lowers, at: i) {
                 found.append(time)
                 i = time.range.upperBound
             } else {
@@ -61,7 +85,7 @@ extension QuickAddParser {
         return found
     }
 
-    /// The words as typed with each time said in words made one word (several, where an "at" stands in), whose
+    /// The words as typed with each time or count said in words made one word (several, where an "at" stands in), whose
     /// lowercased form is the digits (`spokenTimes`).
     func readingSpokenTimes(_ words: [Word], in input: String) -> [Word] {
         let times = spokenTimes(in: words.map(\.text))
@@ -80,53 +104,80 @@ extension QuickAddParser {
         return out
     }
 
-    /// `said` (words as typed) lowercased with each time said in words in digits, and for each word read, the index of the
-    /// last word as said that it covers: for a reminder's words read outside the parser (`ReminderPhrase(token:)`, the "!"
-    /// list's phrase).
-    static func readingSpokenTimes(_ said: [String]) -> (words: [String], lastSaid: [Int]) {
+    /// `said` (words as typed) lowercased with each time or count said in words in digits, and for each word read, the
+    /// indices of the first and last words as said that it covers: for a reminder's words read outside the parser
+    /// (`ReminderPhrase(token:)`, the "!" list's phrase).
+    static func readingSpokenTimes(_ said: [String]) -> (words: [String], firstSaid: [Int], lastSaid: [Int]) {
         var words: [String] = []
+        var firstSaid: [Int] = []
         var lastSaid: [Int] = []
         var k = 0
+        func keep(_ j: Int) { words.append(said[j].lowercased()); firstSaid.append(j); lastSaid.append(j) }
         for time in QuickAddParser().spokenTimes(in: said) {
-            for j in k..<time.range.lowerBound { words.append(said[j].lowercased()); lastSaid.append(j) }
-            for standIn in time.standIns { words.append(standIn.lower); lastSaid.append(standIn.covers.upperBound - 1) }
+            for j in k..<time.range.lowerBound { keep(j) }
+            for standIn in time.standIns {
+                words.append(standIn.lower)
+                firstSaid.append(standIn.covers.lowerBound)
+                lastSaid.append(standIn.covers.upperBound - 1)
+            }
             k = time.range.upperBound
         }
-        for j in k..<said.count { words.append(said[j].lowercased()); lastSaid.append(j) }
-        return (words, lastSaid)
+        for j in k..<said.count { keep(j) }
+        return (words, firstSaid, lastSaid)
     }
 
     // MARK: - One time
 
-    private func spokenTime(_ said: [String], _ lowers: [String], at i: Int) -> SpokenTime? {
+    private func spokenTime(_ said: [String], _ lowers: [String], at i: Int, allCaps: Bool) -> SpokenTime? {
         let first = lowers[i]
         let hasAt = first == "at" || first == "!at"
+        // The words after an "at" were read with it: alone they are no time either.
+        if !hasAt, i > 0, ["at", "!at"].contains(lowers[i - 1]) { return nil }
         let start = hasAt ? i + 1 : i
         // "!four pm", "!half past four": the "!" of a reminder typed in front of the words.
         let bang = !hasAt && first.hasPrefix("!") && !first.hasPrefix("!!")
         guard start < said.count, let body = Self.spokenBody(lowers, at: start, dropBang: bang) else { return nil }
         let end = body.end
         // am or pm after the words, as the parser reads them after digits ("4 pm", "4 p.m.", "4 p. m.").
-        let meridiem = body.punctuated || body.oclock ? nil : DateExpressionParser.meridiem(in: lowers, at: end)
+        var meridiem = body.punctuated || body.oclock ? nil : DateExpressionParser.meridiem(in: lowers, at: end)
+        // "at one am I right": the verb, not the morning.
+        if meridiem != nil, Self.plain(lowers[end]) == "am", end + 1 < lowers.count, Self.plain(lowers[end + 1]) == "i" { meridiem = nil }
         // 1. Something makes them a time.
         guard hasAt || meridiem != nil || body.oclock || body.pastTo else { return nil }
         // 2. A capital in the middle of a sentence is a name.
-        for k in start..<end where Self.isMidSentence(said, k) {
-            let word = said[k].hasPrefix("!") ? String(said[k].dropFirst()) : said[k]
-            if word.contains(where: \.isUppercase) { return nil }
+        if !allCaps {
+            for k in start..<end where Self.isMidSentence(said, k) {
+                let word = said[k].hasPrefix("!") ? String(said[k].dropFirst()) : said[k]
+                if word.contains(where: \.isUppercase) { return nil }
+            }
         }
-        // 4. The sayings.
+        // 3. Not after these words.
         let before = i > 0 ? Self.plain(lowers[i - 1]) : nil
+        if !hasAt, body.oclock || meridiem != nil || body.pastTo, let before, Self.timeDeterminers.contains(before) { return nil }
+        if hasAt, let before, Self.countWordsBeforeAt.contains(before) { return nil }
+        if body.minute != 0, !body.pastTo, lowers[..<i].contains(where: { Self.cookingWords.contains(Self.plain($0)) }) {
+            return nil
+        }
+        // 5. The sayings.
         if !body.pastTo, body.hour == 1, body.minute == 0, !body.punctuated, meridiem == nil {
             let next = end < lowers.count ? Self.plain(lowers[end]) : nil
-            if hasAt, next == "with", let before, Self.beingWords.contains(before) { return nil }
+            if hasAt, next == "with", let before, Self.isBeing(before) { return nil }
             if next == "and", end + 2 < lowers.count, Self.plain(lowers[end + 1]) == "the", Self.plain(lowers[end + 2]) == "same" {
                 return nil
             }
         }
         if body.sevenEleven, meridiem == nil { return nil }
-        // 3. What follows, unless am or pm said it is a time.
-        if meridiem == nil, !follows(said, lowers, at: end) { return nil }
+        // 4. What follows.
+        let opens = !Self.isMidSentence(said, i)
+        let day = dayBefore(lowers, at: i)
+        let leadingDay = day.map { !Self.isMidSentence(said, $0) } ?? false
+        if let meridiem {
+            if !(opens || day != nil), !follows(said, lowers, at: end + meridiem.1) { return nil }
+        } else if (hasAt || body.pastTo) && (opens || leadingDay) {
+            if !followsAnything(said, lowers, at: end, allCaps: allCaps) { return nil }
+        } else if !follows(said, lowers, at: end) {
+            return nil
+        }
         let digits = body.minute == 0 && !body.pastTo ? "\(body.hour)" : String(format: "%d:%02d", body.hour, body.minute)
         let marks = String(lowers[body.end - 1].reversed().prefix(while: { Self.marks.contains($0) }).reversed())
         let prefix = bang ? "!" : ""
@@ -141,24 +192,123 @@ extension QuickAddParser {
         return SpokenTime(range: start..<body.end, standIns: standIns)
     }
 
-    /// Rule 3: what stands at `words[k]` lets the words before it be a time.
+    /// Where a day, date or repeat the parser reads ends right before `words[i]` ("tomorrow", "on friday", "every day"):
+    /// the index of its first word.
+    private func dayBefore(_ lowers: [String], at i: Int) -> Int? {
+        guard i > 0 else { return nil }
+        // The longest that ends there: "on friday", not "friday".
+        for d in max(0, i - 5)..<i {
+            if let found = matchDateOrStart(lowers, at: d), d + found.consumed == i { return d }
+            if let (_, n) = Self.matchRecurrence(lowers, at: d), d + n == i { return d }
+        }
+        return nil
+    }
+
+    /// Rule 4a: after a time that opens the text, a sentence or a leading day, anything follows but a number, a name, a
+    /// saying's noun and the narrowed joins.
+    private func followsAnything(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool) -> Bool {
+        if follows(said, lowers, at: k) { return true }
+        guard k < lowers.count else { return true }
+        let next = Self.plain(lowers[k])
+        if Self.isNumber(next) || Self.sayingNouns.contains(next) || Self.isNarrowedJoin(lowers, at: k) { return false }
+        if !allCaps, said[k].contains(where: \.isUppercase) { return false }
+        return true
+    }
+
+    /// Rule 4c: what stands at `words[k]` lets the words before it be a time.
     private func follows(_ said: [String], _ lowers: [String], at k: Int) -> Bool {
         guard k < lowers.count else { return true }
         if ReminderPhrase.endsClause(said[k - 1]) || ["-", "–", "—"].contains(said[k]) { return true }
+        // A phrase switched off where it stands (the card's tap): it is still a phrase the parser read.
+        if said[k].unicodeScalars.contains(where: { (0xF0000...0xFFFFD).contains($0.value) }) { return true }
+        // A symbol or an emoji, or a word in brackets.
+        if !said[k].contains(where: { $0.isLetter || $0.isNumber }) || said[k].hasPrefix("(") { return true }
         let next = Self.plain(lowers[k])
         let after = k + 1 < lowers.count ? Self.plain(lowers[k + 1]) : nil
+        if Self.isNarrowedJoin(lowers, at: k) { return false }
         if Self.joiningWords.contains(next) {
             // "at nine to five", "at two to three": a span, or "ten to five" said the other way.
             if next == "to", let after, Self.hourWords[after] != nil || Int(after) != nil { return false }
             return true
         }
+        // "at four sharp" where something that may follow, or the end, comes after it; "at four or so"; "at four if …".
+        if next == "sharp" { return follows(said, lowers, at: k + 1) }
+        if next == "if" || (next == "or" && after == "so") { return true }
         // A part of the day: "in the afternoon", "this morning".
         let parts: Set<String> = ["morning", "afternoon", "evening", "night"]
         if next == "in", after == "the", k + 2 < lowers.count, parts.contains(Self.plain(lowers[k + 2])) { return true }
         if next == "this", let after, parts.contains(after) { return true }
-        // A day or date, or another phrase the parser reads.
-        if matchDateOrStart(lowers, at: k) != nil || startsPhrase(lowers, at: k) { return true }
+        // A day or date, or another phrase the parser reads (a count said in words in it read as its digits).
+        if matchDateOrStart(lowers, at: k) != nil { return true }
+        let ahead = Self.countsInDigits(Array(lowers[k..<min(lowers.count, k + 8)]))
+        if startsPhrase(ahead, at: 0) { return true }
         return Self.spokenPriority(lowers, at: k) != nil
+    }
+
+    /// "and" before a number, "a half", "under", "up" or "over" ("at twelve and under", "at two and a half"); "at" before
+    /// "once" or "a time" ("look at three at a time"): a count's, not a joining word.
+    static func isNarrowedJoin(_ lowers: [String], at k: Int) -> Bool {
+        func word(_ j: Int) -> String? { j < lowers.count ? plain(lowers[j]) : nil }
+        switch word(k) {
+        case "and":
+            guard let after = word(k + 1) else { return false }
+            return isNumber(after) || ["under", "up", "over"].contains(after) || (after == "a" && word(k + 2) == "half")
+        case "at":
+            return word(k + 1) == "once" || (word(k + 1) == "a" && word(k + 2) == "time")
+        default:
+            return false
+        }
+    }
+
+    // MARK: - A count before its unit
+
+    /// A count said in words right before its unit, where its digits are read (`spokenTimes`): after "every" before days,
+    /// weeks, months or years ("every two weeks"); after "in" before any unit ("in fifteen minutes", "in sixty days"); and
+    /// before a unit and "before" ("remind me thirty minutes before", "!thirty minutes before").
+    static func spokenCount(_ lowers: [String], at c: Int) -> SpokenTime? {
+        var first = lowers[c]
+        let bang = first.hasPrefix("!") && !first.hasPrefix("!!")
+        if bang { first.removeFirst() }
+        guard let (count, length) = spokenCountWords(lowers, at: c, first: first), c + length < lowers.count,
+              lowers[c..<(c + length)].allSatisfy({ plain($0) == $0 }) else { return nil }
+        let unit = DateExpressionParser.normalize(lowers[c + length])
+        var previous = c > 0 ? plain(lowers[c - 1]) : ""
+        if previous.hasPrefix("!") { previous.removeFirst() }
+        let next = c + length + 1 < lowers.count ? DateExpressionParser.normalize(lowers[c + length + 1]) : nil
+        let reads: Bool
+        if !bang, previous == "every" {
+            reads = DateExpressionParser.unitDays(unit) != nil
+        } else if !bang, previous == "in" {
+            reads = DateExpressionParser.unitDays(unit) != nil || DateExpressionParser.unitMinutes(unit) != nil
+        } else {
+            reads = ReminderPhrase.unitMinutes(unit) != nil && next == "before"
+        }
+        guard reads else { return nil }
+        return SpokenTime(range: c..<(c + length), standIns: [.init(lower: (bang ? "!" : "") + "\(count)", covers: c..<(c + length))])
+    }
+
+    /// The count said in words at `lowers[c]` (`first`, its "!" dropped) and how many words it takes: one to twelve,
+    /// fifteen, twenty, thirty, forty-five or "forty five", sixty, ninety.
+    static func spokenCountWords(_ lowers: [String], at c: Int, first: String) -> (Int, Int)? {
+        if first == "forty", c + 1 < lowers.count, lowers[c + 1] == "five" { return (45, 2) }
+        if let n = hourWords[first] ?? countWords[first] { return (n, 1) }
+        return nil
+    }
+
+    /// `lowers` with each count said in words before its unit in digits (`spokenCount`): what another phrase reads.
+    static func countsInDigits(_ lowers: [String]) -> [String] {
+        var out: [String] = []
+        var i = 0
+        while i < lowers.count {
+            if let count = spokenCount(lowers, at: i) {
+                out += count.standIns.map(\.lower)
+                i = count.range.upperBound
+            } else {
+                out.append(lowers[i])
+                i += 1
+            }
+        }
+        return out
     }
 
     // MARK: - The words
@@ -174,7 +324,7 @@ extension QuickAddParser {
         var pastTo = false
         /// The last word ends in a mark: nothing after it belongs to the time.
         var punctuated = false
-        /// "seven eleven": the shop, said as a time.
+        /// "seven eleven", "seven-eleven": the shop, said as a time.
         var sevenEleven = false
     }
 
@@ -200,10 +350,11 @@ extension QuickAddParser {
         guard let first = word(s) else { return nil }
         let parts = first.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
         guard let hour = hourWords[parts[0]] else { return nil }
-        // "four-thirty", "four-forty-five", "four-oh-five"
+        // "four-thirty", "four-forty-five", "four-oh-five"; "seven-eleven" is the shop
         if parts.count > 1 {
             guard let minute = minute(Array(parts.dropFirst())) else { return nil }
-            return SpokenBody(hour: hour, minute: minute, end: s + 1, hourIndex: s, punctuated: punctuated(s))
+            return SpokenBody(hour: hour, minute: minute, end: s + 1, hourIndex: s, punctuated: punctuated(s),
+                              sevenEleven: hour == 7 && parts.dropFirst().elementsEqual(["eleven"]))
         }
         var body = SpokenBody(hour: hour, minute: 0, end: s + 1, hourIndex: s, punctuated: punctuated(s))
         guard !body.punctuated else { return body }
@@ -215,6 +366,9 @@ extension QuickAddParser {
             body.sevenEleven = hour == 7 && a == "eleven"
         } else if let a = word(s + 1), ["o'clock", "o\u{2019}clock", "oclock"].contains(a) {
             body.oclock = true; body.end = s + 2; body.punctuated = punctuated(s + 1)
+        } else if word(s + 1) == "o", !punctuated(s + 1), word(s + 2) == "clock" {
+            // "five o clock", as dictation sometimes spaces it
+            body.oclock = true; body.end = s + 3; body.punctuated = punctuated(s + 2)
         }
         return body
     }
@@ -246,10 +400,26 @@ extension QuickAddParser {
         return !".!?:".contains(last)
     }
 
-    /// A word that may open a time said in words.
+    /// A word that may open a time or a count said in words.
     static func mayStartSpokenTime(_ word: String) -> Bool {
         let w = word.hasPrefix("!") ? String(word.dropFirst()) : word
-        return hourWords[String(w.split(separator: "-").first ?? "")] != nil || w == "half" || w == "quarter"
+        let head = String(w.split(separator: "-").first ?? "")
+        return hourWords[head] != nil || countWords[head] != nil || head == "forty" || w == "half" || w == "quarter"
+    }
+
+    /// A number in words or digits: what never follows a time said before the task ("Tomorrow at two three bedroom…").
+    static func isNumber(_ word: String) -> Bool {
+        guard let first = word.first else { return false }
+        if first.isNumber { return true }
+        let head = String(word.split(separator: "-").first ?? "")
+        return hourWords[head] != nil || teenWords[head] != nil || tensWords[head] != nil || countWords[head] != nil
+            || ["sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "dozen"].contains(head)
+    }
+
+    /// Before "at one with": "be at one with it", "I'm at one with this".
+    static func isBeing(_ word: String) -> Bool {
+        if beingWords.contains(word) { return true }
+        return ["'s", "'m", "'re", "\u{2019}s", "\u{2019}m", "\u{2019}re"].contains { word.hasSuffix($0) }
     }
 
     static let marks: Set<Character> = [",", ".", ";", ":", "!", "?"]
@@ -259,9 +429,24 @@ extension QuickAddParser {
     static let teenWords = ["ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
                             "seventeen": 17, "eighteen": 18, "nineteen": 19]
     static let tensWords = ["twenty": 20, "thirty": 30, "forty": 40, "fifty": 50]
-    /// Rule 3's joining words: after them the sentence goes on with the task ("at four with Sam", "at four to plan").
+    /// The counts past twelve read before a unit (`spokenCount`).
+    static let countWords = ["fifteen": 15, "twenty": 20, "thirty": 30, "forty-five": 45, "sixty": 60, "ninety": 90]
+    /// Rule 4c's joining words: after them the sentence goes on with the task ("at four with Sam", "at four to plan").
     static let joiningWords: Set<String> = ["with", "for", "to", "and", "about", "then", "at", "before", "please"]
-    /// Before "at one with": "be at one with it", "feel at one with the world".
+    /// Rule 5: before "at one with": "be at one with it", "feel at one with the world".
     static let beingWords: Set<String> = ["be", "is", "am", "are", "was", "were", "been", "being", "feel", "feels", "felt",
                                           "feeling", "become", "becomes", "became", "becoming"]
+    /// Rule 3: o'clock, am or pm with no "at" after these is a thing's name ("my four o'clock", "the one PM candidate").
+    static let timeDeterminers: Set<String> = ["the", "a", "an", "my", "your", "his", "her", "our", "their", "this", "that", "next",
+                                           "each", "every"]
+    /// Rule 3: the oven's words; after them an hour and minutes is a temperature ("Bake the cookies at three fifty").
+    static let cookingWords: Set<String> = ["bake", "baked", "baking", "roast", "roasted", "roasting", "broil", "broiled",
+                                            "broiling", "preheat", "preheated", "preheating", "oven"]
+    /// Rule 3: before "at", the number is a count, a score, a price or an oven's heat ("look at two", "tied at two").
+    static let countWordsBeforeAt: Set<String> = cookingWords.union(["look", "looking", "looked", "tied", "leading", "trailing",
+                                                                     "sell", "selling", "sold", "priced", "capped"])
+    /// Rule 4a: a saying's noun after the hour ("At one point", "Tomorrow at one time"), or a name's word.
+    static let sayingNouns: Set<String> = ["point", "points", "time", "times", "go", "once", "first", "stage", "of", "or", "a", "an",
+                                           "the", "end", "glance", "sitting", "percent", "hundred", "thousand", "dollars", "bucks",
+                                           "cents", "seasons", "guys", "flags", "remove", "plus", "minus", "step", "steps", "am"]
 }
