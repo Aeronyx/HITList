@@ -98,7 +98,7 @@ struct BrowseView: View {
                 Button { creatingLabel = true } label: { Label("New Label…", systemImage: "tag") }
                 Button { creatingFilter = true } label: { Label("New Filter…", systemImage: "line.3.horizontal.decrease.circle") }
             } label: {
-                Label("New", systemImage: "folder.badge.plus").labelStyle(.iconOnly)
+                PillIcon(title: "New", systemImage: "folder.badge.plus").labelStyle(.iconOnly)
             }
             .menuIndicator(.hidden)
             .help("New Group, label or filter")

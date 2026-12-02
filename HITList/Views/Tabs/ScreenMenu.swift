@@ -2,11 +2,12 @@ import SwiftUI
 
 /// Every screen's trailing toolbar, in one place so the same three things sit in the same order on every
 /// screen and every platform: the small sync bolt (`SyncBolt`) alone in the empty space, then two
-/// controls in one pill of ours (`ToolbarPill` on the Mac, `ScreenPill` on iPhone and iPad): the screen's main control
-/// (`viewOptions`: the filter-lines view options on a task list and Upcoming, New… on Browse, the flip sound on the
-/// Flipboard) and the way to Settings. Every screen passes **one** control for the first slot (brief 184: Upcoming's
-/// Layout is a choice inside its view options, not a button beside them), so the pill is the same on every screen of a
-/// device (`ScreenPillUITests` and `MacScreenPillTests` measure each).
+/// controls in one pill (our `ToolbarPill` on the Mac; the system's toolbar group on iPhone and iPad, each glyph a
+/// `PillGlyph` image of one width): the screen's main control (`viewOptions`: the filter-lines view options on a task
+/// list and Upcoming, New… on Browse, the flip sound on the Flipboard) and the way to Settings. Every screen passes **one**
+/// control for the first slot (brief 184: Upcoming's Layout is a choice inside its view options, not a button beside
+/// them), so the pill is the same on every screen of a device (`ScreenPillUITests` and `MacScreenPillTests` measure
+/// each).
 ///
 /// The screen's `menu` items (Review Inbox…, Edit Group…, Jump to today, Add Switch…) live in its
 /// view-options control, under a divider (`ViewOptionsMenu` and `ScreenOptionButton` read them from
@@ -147,27 +148,19 @@ private struct ScreenChrome<Options: View, Items: View>: ViewModifier {
             } else {
                 ToolbarItem(placement: trailing) { SyncBolt(action: openSyncSettings) }
             }
-            // The pill is ours (brief 184), as on the Mac and the Duo: the system's group made each control as wide as its
-            // glyph, so the pill was 97 to 102 pt from screen to screen and ignored a frame we gave its items.
-            if #available(iOS 26, *) {
-                ToolbarItem(placement: trailing) { phonePill }
-                    .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: trailing) { phonePill }
-            }
-        }
-    }
-
-    /// The screen's control and the magnifying glass or gear (iPhone), or the gear (iPad, brief 99), in `ScreenPill`.
-    private var phonePill: some View {
-        ScreenPill {
-            viewOptions()
-                .environment(\.screenMenuItems, AnyView(menu()))
-        } top: {
-            if let mobileChrome {
-                MobileTopButton(control: mobileChrome.control) { topControlTapped(mobileChrome.control) }
-            } else {
-                SettingsGearButton(action: openAppSettings)
+            // The system's own group (its glass, taps, hover, Large Content Viewer and plain glyphs without glass), each
+            // glyph on one width of image (`PillGlyph`, brief 184) so the system makes every control, and the pill, one width.
+            ToolbarItemGroup(placement: trailing) {
+                viewOptions()
+                    .environment(\.screenMenuItems, AnyView(menu()))
+                    .environment(\.pillGlyphs, true)
+                if let mobileChrome {
+                    MobileTopButton(control: mobileChrome.control) { topControlTapped(mobileChrome.control) }
+                        .environment(\.pillGlyphs, true)
+                } else {
+                    SettingsGearButton(action: openAppSettings)
+                        .environment(\.pillGlyphs, true)
+                }
             }
         }
     }
@@ -209,7 +202,7 @@ struct ViewOptionsMenu<Content: View>: View {
             content
             if let screenItems { Section { screenItems } }
         } label: {
-            Label("View options", systemImage: "line.3.horizontal.decrease")
+            PillIcon(title: "View options", systemImage: "line.3.horizontal.decrease")
                 .labelStyle(.iconOnly)
                 #if os(macOS)
                 .foregroundStyle(ToolbarPillMetrics.menuGlyph)
@@ -231,16 +224,124 @@ struct SettingsGearButton: View {
 
     var body: some View {
         Button(action: action) {
+            #if os(macOS)
             Image(systemName: control.symbol)
-                #if os(macOS)
                 .foregroundStyle(ToolbarPillMetrics.menuGlyph)
-                #endif
+            #else
+            PillIcon(title: control.title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
+            #endif
         }
         .accessibilityLabel(control.title)
         .accessibilityIdentifier(control.identifier)
         .help(control.title)
     }
 }
+
+/// A pill control's glyph. In the iPhone's and iPad's toolbar group (`pillGlyphs`) it is `PillGlyph`'s image, so the
+/// system gives every control one width; everywhere else (the Mac, the Duo's title row) the symbol as it always was.
+/// `role` says how 0.9.20's system drew it: a menu's glyph (the screen's control) at medium weight in the system's paler
+/// tint, a button's (the magnifying glass, the gear) at regular weight in the accent.
+struct PillIcon: View {
+    let title: String
+    let systemImage: String
+    var role: PillGlyphRole = .menu
+    @Environment(\.pillGlyphs) private var pillGlyphs
+
+    var body: some View {
+        #if os(iOS)
+        if pillGlyphs {
+            Label {
+                Text(title)
+            } icon: {
+                Image(uiImage: PillGlyph.image(systemImage, role: role, accent: UIColor(Theme.accent)))
+            }
+        } else {
+            Label(title, systemImage: systemImage)
+        }
+        #else
+        Label(title, systemImage: systemImage)
+        #endif
+    }
+}
+
+/// How 0.9.20's toolbar group drew a pill glyph.
+enum PillGlyphRole: Equatable {
+    /// A menu's glyph (the screen's control): medium weight, in the system's paler tint (a template image gets it).
+    case menu
+    /// A button's (the magnifying glass, the gear): regular weight, in the accent (an image drawn in the accent).
+    case button
+}
+
+extension EnvironmentValues {
+    /// Set by `screenChrome` on the iPhone's and iPad's toolbar group: the pill's glyphs are `PillGlyph`'s.
+    @Entry var pillGlyphs = false
+}
+
+#if os(iOS)
+/// The pill's glyphs on iPhone and iPad (brief 184; George, 2026-12-01: "the top right button box on iOS should be a
+/// consistent width"). The system's toolbar group makes each control as wide as its glyph's alignment rectangle plus
+/// 14 pt (on an iPhone 16 the filter lines 41.3, the magnifying glass 39.7, the gear 41, Browse's New 44.7, the flip
+/// speaker 45), and it ignores a frame given to an item, but it keeps an image's size. So each glyph is drawn as the
+/// system drew it, on an image whose alignment rectangle is the widest glyph's (the speaker's, 31 pt): every control is
+/// 45 pt and the pill the same on every screen, and the system keeps its glass, taps, hover, Large Content Viewer and
+/// what it draws without glass. The image reaches past its alignment rectangle where a glyph does (Browse's New, whose
+/// badge overhangs as the symbol's own does), so nothing is clipped.
+enum PillGlyph {
+    /// Every glyph that stands in the pill, and its role.
+    static let glyphs: [(name: String, role: PillGlyphRole)] = [
+        ("line.3.horizontal.decrease", .menu), ("speaker.wave.2", .menu), ("speaker.slash", .menu),
+        ("folder.badge.plus", .menu), (MobileTopControl.browse.symbol, .button), (MobileTopControl.settings.symbol, .button),
+    ]
+    /// The toolbar's glyph size.
+    static let pointSize: CGFloat = 17
+    /// What the system adds to an image's alignment width for a toolbar item (41.33 for the filter lines' 27.33).
+    static let itemPadding: CGFloat = 14
+    /// Every control's width: the widest 0.9.20 drew, the flip speaker's.
+    static let itemWidth: CGFloat = 45
+    /// The alignment rectangle's width every glyph is centred in.
+    static var alignmentWidth: CGFloat { itemWidth - itemPadding }
+    /// Room drawn either side of the alignment rectangle for a glyph that overhangs it.
+    static let overhang: CGFloat = 4
+
+    static func weight(_ role: PillGlyphRole) -> UIImage.SymbolWeight { role == .menu ? .medium : .regular }
+
+    static func symbol(_ name: String, role: PillGlyphRole) -> UIImage? {
+        UIImage(systemName: name,
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight(role), scale: .large))
+    }
+
+    /// Where the symbol is drawn on the image: its alignment rectangle centred in `alignmentWidth`, on the 3x pixel grid.
+    static func origin(of symbol: UIImage) -> CGFloat {
+        let insets = symbol.alignmentRectInsets
+        let alignment = symbol.size.width - insets.left - insets.right
+        return overhang + ((alignmentWidth - alignment) / 2 * 3).rounded(.down) / 3 - insets.left
+    }
+
+    nonisolated(unsafe) private static var cache: [String: UIImage] = [:]
+
+    /// `name` on its image: `alignmentWidth` plus the overhang either side, its own height and vertical insets, so it sits
+    /// where the system sets the symbol; drawn at 3x, as sharp as the symbol. A menu's is a template (the system tints
+    /// it); a button's is drawn in `accent`.
+    static func image(_ name: String, role: PillGlyphRole, accent: UIColor) -> UIImage {
+        let key = "\(name)|\(role)|\(role == .button ? accent.description : "")"
+        if let cached = cache[key] { return cached }
+        guard let symbol = symbol(name, role: role) else { return UIImage() }
+        let insets = symbol.alignmentRectInsets
+        let size = CGSize(width: alignmentWidth + 2 * overhang, height: symbol.size.height)
+        let x = origin(of: symbol)
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = 3
+        format.preferredRange = .standard
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            symbol.withTintColor(role == .button ? accent : .black).draw(at: CGPoint(x: x, y: 0))
+        }
+        .withRenderingMode(role == .button ? .alwaysOriginal : .alwaysTemplate)
+        .withAlignmentRectInsets(UIEdgeInsets(top: insets.top, left: overhang, bottom: insets.bottom, right: overhang))
+        cache[key] = drawn
+        return drawn
+    }
+}
+#endif
 
 /// A screen's view-options control when it is a single action rather than a menu (the Flipboard's flip
 /// sound): a plain button, or, where the screen has items of its own (`screenMenuItems`: the Flipboard's Add
@@ -346,7 +447,7 @@ private struct MobileTopButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: control.symbol)
+            PillIcon(title: control.title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
         }
         .hitTip(control == .browse ? HITTip(.browse) : nil)
         .accessibilityLabel(control.title)
@@ -451,64 +552,6 @@ private struct TitleRowControlStyle: ButtonStyle {
             .imageScale(.medium)
             .foregroundStyle(Theme.accent)
             .frame(width: TitleRowControlMetrics.control, height: TitleRowControlMetrics.control)
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.5 : 1)
-            .animation(HITMotion.quick, value: configuration.isPressed)
-    }
-}
-
-/// The pill at the top right of every iPhone and iPad screen (brief 184; George, 2026-12-01: "the top right button box on
-/// iOS should be a consistent width"). The system's toolbar group made each control as wide as its glyph plus its own
-/// margins (on an iPhone 16 the filter lines 41.3 pt, the magnifying glass 39.7, the gear 41, Browse's New 44.7, the flip
-/// sound 45), so the pill was 97 pt on a tab, 98.3 on a list inside Browse, 100.7 on the Flipboard, 101.7 on Browse, and
-/// it ignored a frame given to its items. Ours has the system's geometry at its widest: two controls of the widest
-/// item's width, the system's 16 pt between them and 4 pt inside the capsule, at a toolbar target's height.
-enum ScreenPillMetrics {
-    /// Each control's frame: the widest system item measured (the flip sound, 45 pt), a toolbar target's height.
-    static let control: CGFloat = 45
-    static let height: CGFloat = 44
-    /// Between the two controls' frames, as the system's group set them.
-    static let spacing: CGFloat = 16
-    /// Inside the capsule, before the first control and after the last.
-    static let padding: CGFloat = 4
-    static var width: CGFloat { 2 * control + spacing + 2 * padding }
-    /// The glyphs: 17 pt at the large scale, the system toolbar's glyphs (the magnifying glass 20.7 pt wide).
-    static let glyphSize: CGFloat = 17
-}
-
-/// The screen's control and the magnifying glass or gear in one capsule of ours (`ScreenPillMetrics`), glass where the
-/// system's toolbar group was, its shared background hidden for it.
-struct ScreenPill<Options: View, Top: View>: View {
-    @ViewBuilder var options: Options
-    @ViewBuilder var top: Top
-
-    var body: some View {
-        let capsule = Capsule(style: .continuous)
-        HStack(spacing: ScreenPillMetrics.spacing) {
-            options
-            top
-        }
-        .menuStyle(.button)
-        .buttonStyle(ScreenPillControlStyle())
-        .padding(.horizontal, ScreenPillMetrics.padding)
-        .frame(height: ScreenPillMetrics.height)
-        .fixedSize()
-        // The system's own toolbar glass, untinted, so the pill looks as the group did.
-        .hitGlass(in: capsule, interactive: true, fallback: Theme.surface, fallbackShadow: .chrome)
-        .contentShape(capsule)
-    }
-}
-
-/// Each control in the pill: its glyph at the toolbar's size in the accent, the same frame whatever the glyph, a soft dip
-/// while pressed. Used for the menus too (`.menuStyle(.button)`), so no system bezel is drawn around them.
-struct ScreenPillControlStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .labelStyle(.iconOnly)
-            .font(.system(size: ScreenPillMetrics.glyphSize))
-            .imageScale(.large)
-            .foregroundStyle(Theme.accent)
-            .frame(width: ScreenPillMetrics.control, height: ScreenPillMetrics.height)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.5 : 1)
             .animation(HITMotion.quick, value: configuration.isPressed)

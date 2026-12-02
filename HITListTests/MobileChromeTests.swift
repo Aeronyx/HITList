@@ -261,42 +261,75 @@ final class MobileChromeTests: XCTestCase {
     }
 
     #if os(iOS)
-    /// Brief 184: the iPhone's and iPad's pill is ours, two controls of one frame whatever their glyphs (the system's group
-    /// made each as wide as its glyph: 39.7 to 45 pt on an iPhone 16), the system's 16 pt between them, 4 inside the
-    /// capsule, a toolbar target's height.
-    func testThePillIsTwoControlsOfOneFrameWhateverTheirGlyphs() {
-        XCTAssertEqual(ScreenPillMetrics.control, 45, "the widest system item measured, the flip sound")
-        XCTAssertGreaterThanOrEqual(ScreenPillMetrics.height, 44, "a toolbar target")
-        XCTAssertEqual(ScreenPillMetrics.width, 2 * 45 + 16 + 2 * 4)
-        let glyphs = ["line.3.horizontal.decrease", "speaker.wave.2", "speaker.slash", "folder.badge.plus",
-                      MobileTopControl.browse.symbol, MobileTopControl.settings.symbol]
-        for first in glyphs {
-            for second in [MobileTopControl.browse.symbol, MobileTopControl.settings.symbol] {
-                let asButtons = ScreenPill {
-                    Button {} label: { Image(systemName: first) }
-                } top: {
-                    Button {} label: { Image(systemName: second) }
-                }
-                let asMenu = ScreenPill {
-                    Menu { Button("x") {} } label: { Label(first, systemImage: first) }
-                } top: {
-                    Button {} label: { Image(systemName: second) }
-                }
-                for (pill, kind) in [(AnyView(asButtons), "button"), (AnyView(asMenu), "menu")] {
-                    let size = UIHostingController(rootView: pill).sizeThatFits(in: CGSize(width: 600, height: 300))
-                    XCTAssertEqual(size.width, ScreenPillMetrics.width, accuracy: 0.5, "\(first) as a \(kind), then \(second)")
-                    XCTAssertEqual(size.height, ScreenPillMetrics.height, accuracy: 0.5, "\(first) as a \(kind)")
-                }
-            }
+    /// Brief 184: the system's toolbar group makes a control as wide as its image's alignment rectangle plus 14 pt. Every
+    /// pill glyph's image has the same alignment width, the widest glyph's (the flip speaker's at medium weight, 31 pt), so
+    /// every control is 45 pt, the widest 0.9.20 drew.
+    func testEveryPillGlyphHasOneAlignmentWidth() throws {
+        XCTAssertEqual(PillGlyph.itemWidth, 45, "the flip speaker's item in 0.9.20")
+        XCTAssertEqual(PillGlyph.alignmentWidth, 31)
+        let speaker = try XCTUnwrap(PillGlyph.symbol("speaker.wave.2", role: .menu))
+        XCTAssertEqual(speaker.size.width - speaker.alignmentRectInsets.left - speaker.alignmentRectInsets.right,
+                       PillGlyph.alignmentWidth, accuracy: 0.01, "the widest glyph sets the width")
+        for (name, role) in PillGlyph.glyphs {
+            let image = PillGlyph.image(name, role: role, accent: .systemBlue)
+            let insets = image.alignmentRectInsets
+            XCTAssertEqual(image.size.width - insets.left - insets.right, PillGlyph.alignmentWidth, accuracy: 0.01, name)
+            XCTAssertEqual(image.scale, 3, "\(name) is drawn at 3x")
         }
     }
 
-    /// The widest glyph, the speaker (30 pt at the pill's size), keeps at least 6 pt either side inside its control.
-    func testThePillsFrameHoldsTheWidestGlyph() {
-        let speaker = Image(systemName: "speaker.wave.2").font(.system(size: ScreenPillMetrics.glyphSize)).imageScale(.large)
-        let size = UIHostingController(rootView: speaker).sizeThatFits(in: CGSize(width: 200, height: 200))
-        XCTAssertLessThanOrEqual(size.width + 12, ScreenPillMetrics.control)
-        XCTAssertLessThanOrEqual(size.height, ScreenPillMetrics.height)
+    /// No glyph is clipped: the symbol, drawn where `PillGlyph` puts it, lies wholly on its image, and its alignment
+    /// rectangle is centred in the image's on the 3x pixel grid.
+    func testNoPillGlyphIsClippedOrOffTheGrid() throws {
+        for (name, role) in PillGlyph.glyphs {
+            let symbol = try XCTUnwrap(PillGlyph.symbol(name, role: role), name)
+            let image = PillGlyph.image(name, role: role, accent: .systemBlue)
+            let x = PillGlyph.origin(of: symbol)
+            XCTAssertGreaterThanOrEqual(x, 0, name)
+            XCTAssertLessThanOrEqual(x + symbol.size.width, image.size.width + 0.01, name)
+            XCTAssertEqual((x * 3).rounded(), x * 3, accuracy: 0.001, "\(name) on the pixel grid")
+            let alignmentMid = x + symbol.alignmentRectInsets.left
+                + (symbol.size.width - symbol.alignmentRectInsets.left - symbol.alignmentRectInsets.right) / 2
+            XCTAssertEqual(alignmentMid, PillGlyph.overhang + PillGlyph.alignmentWidth / 2, accuracy: 0.34, "\(name) centred")
+        }
+    }
+
+    /// As 0.9.20's system drew them: a menu's glyph (the screen's control) at medium weight as a template, which the
+    /// system tints paler; a button's (the magnifying glass, the gear) at regular weight, drawn in the accent.
+    func testPillGlyphsKeepTheirWeightAndColour() throws {
+        XCTAssertEqual(PillGlyph.weight(.menu), .medium)
+        XCTAssertEqual(PillGlyph.weight(.button), .regular)
+        XCTAssertEqual(PillGlyph.glyphs.filter { $0.role == .button }.map(\.name),
+                       [MobileTopControl.browse.symbol, MobileTopControl.settings.symbol])
+        let accent = UIColor(red: 108 / 255, green: 158 / 255, blue: 1, alpha: 1)
+        let menu = PillGlyph.image("line.3.horizontal.decrease", role: .menu, accent: accent)
+        XCTAssertEqual(menu.renderingMode, .alwaysTemplate)
+        let gear = PillGlyph.image(MobileTopControl.settings.symbol, role: .button, accent: accent)
+        XCTAssertEqual(gear.renderingMode, .alwaysOriginal)
+        // The gear's solid pixels are the accent (8-bit sRGB; in whatever byte order, the four bytes are the accent's
+        // three and a full alpha).
+        let cg = try XCTUnwrap(gear.cgImage)
+        XCTAssertEqual(cg.bitsPerPixel, 32)
+        let data = try XCTUnwrap(cg.dataProvider?.data) as Data
+        var solid = 0
+        for i in stride(from: 0, to: data.count - 3, by: 4)
+            where [data[i], data[i + 1], data[i + 2], data[i + 3]].map(Int.init).sorted() == [108, 158, 255, 255] {
+            solid += 1
+        }
+        XCTAssertGreaterThan(solid, 20, "the gear is drawn in the accent")
+        // The menu's glyph is heavier than the same glyph at regular weight (0.9.20's menu look).
+        let regular = try XCTUnwrap(PillGlyph.symbol("line.3.horizontal.decrease", role: .button))
+        let medium = try XCTUnwrap(PillGlyph.symbol("line.3.horizontal.decrease", role: .menu))
+        XCTAssertGreaterThan(medium.size.width, regular.size.width - 0.01)
+    }
+
+    /// The glyphs are `PillGlyph`'s only in the toolbar group; the Duo's title row and the Mac keep the symbol.
+    func testPillIconUsesTheImageOnlyInTheToolbarGroup() {
+        XCTAssertFalse(EnvironmentValues().pillGlyphs, "off unless screenChrome's group sets it")
+        let plain = PillIcon(title: "View options", systemImage: "line.3.horizontal.decrease").labelStyle(.iconOnly)
+        let inGroup = plain.environment(\.pillGlyphs, true)
+        XCTAssertNotNil(ImageRenderer(content: plain).uiImage)
+        XCTAssertNotNil(ImageRenderer(content: inGroup).uiImage)
     }
     #endif
 

@@ -232,7 +232,7 @@ struct FlipboardView: View {
         // iPad, a long press on the sound button on iPhone.
         .screenChrome {
             ScreenOptionButton { soundOn.toggle() } label: {
-                Label(soundOn ? "Flip sound on" : "Flip sound off", systemImage: soundOn ? "speaker.wave.2" : "speaker.slash")
+                PillIcon(title: soundOn ? "Flip sound on" : "Flip sound off", systemImage: soundOn ? "speaker.wave.2" : "speaker.slash")
                     .labelStyle(.iconOnly)
             }
             .help(soundOn ? "Flip sound on" : "Flip sound off")
