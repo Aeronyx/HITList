@@ -877,6 +877,11 @@ failing test first; a reviewer told to break your work; the table at the end of 
   - **198** (started three hours in): `Models/ModelContainerFactory.swift` (`ownsDeviceState` only),
     `Services/LocalBackup.swift` (the race, the count, the comments: 193 has its speed), `Services/AccountSwitch*.swift`,
     two log lines in `NotificationScheduler.swift`.
+  - **199** (started three hours in): `Services/Sharing/**`, the Shared views and their sheet.
+  - **200** (started three hours in): the policy lines of `Services/Intents/TodayTasksIntent.swift` and
+    `TaskEntity.swift`, `NotificationResponder.swift`'s action options, `Services/Inbox/StreamInboxClient.swift`,
+    `Services/Claude/**`, core's `ClaudeTools.swift` and `ShareOutbox.swift`, `Services/SnapshotBuilder.swift`,
+    `Services/Diagnostics.swift`.
   - **Nobody**: the models and the schema, `Services/Sync*`, `Services/SyncEngine/`, core's `Sync/`, entitlements,
     targets and signing.
 - **His store is about to be ten times the size.** Several hundred tasks today, about five thousand if he imports
