@@ -91,6 +91,24 @@ final class QuickAddGuideTests: XCTestCase {
         }
     }
 
+    /// The When section's caption says "at six" in words (brief 185): beside the example's day it is 6 PM, at every moment
+    /// the page is checked at, as "at 6" is.
+    func testTheHourInTheCaptionIsRead() throws {
+        let example = try XCTUnwrap(QuickAddGuide.sections().first?.examples.first { $0.typed == "standup tom 9" })
+        XCTAssertTrue(example.caption.contains("\"at six\" is 6 PM"))
+        for zone in ["America/Los_Angeles", "Europe/London"] {
+            let cal = calendar(zone)
+            for now in moments(cal) {
+                let parser = QuickAddGuide.parser(now: now, calendar: cal, weekStart: 2)
+                let words = parser.parse("standup tom at six"), digits = parser.parse("standup tom at 6")
+                let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now))!
+                XCTAssertEqual(words.dueDate, cal.date(bySettingHour: 18, minute: 0, second: 0, of: tomorrow), "\(now) \(zone)")
+                XCTAssertEqual(words.dueDate, digits.dueDate)
+                XCTAssertEqual(words.title, "standup")
+            }
+        }
+    }
+
     func testTheGroupsAndTheirOrder() {
         XCTAssertEqual(QuickAddGuide.sections().map(\.title),
                        ["When", "Repeats", "Reminders", "Priority, labels and Groups", "Good to know"])

@@ -82,8 +82,9 @@ enum QuickAddGuide {
                         claims: [.title("team lunch"), .day(nextMonday)]),
                 // Brief 175: "at 1" to "at 6" beside a day is the afternoon, and words in the text can say which half of
                 // the day an hour is ("breakfast", "dinner": `QuickAddParser.hour(_:_:words:hasDay:)`); a bare hour after a
-                // day stays on the 24-hour clock.
-                Example(typed: "standup tom 9", caption: "Tomorrow 09:00; but \"at 6\" is 6 PM",
+                // day stays on the 24-hour clock. Brief 185: an hour said in words reads as its digits, so the caption says
+                // it in words (`QuickAddGuideTests.testTheHourInTheCaptionIsRead`); the page keeps its rows.
+                Example(typed: "standup tom 9", caption: "Tomorrow 09:00; \"at six\" is 6 PM",
                         claims: [.title("standup"), .moment(dates.at(dates.day(1), 9))]),
                 // Brief 127: "tonight" is today, with no hour of its own.
                 Example(typed: "dinner tonight 8pm", caption: "Today 8 PM; tonight is a day, not a time",
