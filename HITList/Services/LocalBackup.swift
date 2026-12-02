@@ -214,7 +214,7 @@ enum LocalBackup {
 
     /// Writes a backup now. Returns nil without writing when the store has no tasks, projects or labels:
     /// an empty store (just after a reset or an iCloud sign-out, before the import) is not worth a slot.
-    /// Throws `BackupError.notTheRealStore` when this launch didn't open HITList.store (see `runIfDue`).
+    /// Throws `BackupError.notTheRealStore` when this launch does not own the device's backups (`ownsBackups`, see `runIfDue`).
     @MainActor
     @discardableResult
     static func run(context: ModelContext, defaults: UserDefaults = AppGroup.defaults,
