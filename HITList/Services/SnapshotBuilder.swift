@@ -96,16 +96,16 @@ enum SnapshotBuilder {
     /// Upserts every record by id. A record in the snapshot replaces the local copy only when
     /// its `updatedAt` is newer, so restoring an old backup never clobbers recent edits. `addMissing` false: only
     /// what is on this device is updated, and what is not (`missing`) stays out. A description and a title are cut to
-    /// their limits, and no record is dated later than the file was written or than `now` (brief 200): a record dated in
-    /// the future would otherwise win every later comparison against a change made here, and on every device it syncs to.
+    /// their limits, and no record is dated later than `now` (brief 200): a record kept with a date in the future would
+    /// win every later comparison against a change made here or on another device until that date. (Not the file's own
+    /// `exportedAt`: it is written to the second, so a record changed in the second before the export would lose.)
     @MainActor
     @discardableResult
     static func restore(_ snapshot: Snapshot, into context: ModelContext, addMissing: Bool = true,
                         overwriteNewer: Bool = false, now: Date = Date()) throws -> RestoreSummary {
         var summary = RestoreSummary()
-        /// A record's moment as it is compared and kept: never later than the file was written, nor than now.
-        let latest = min(snapshot.exportedAt, now)
-        func stamp(_ date: Date) -> Date { min(date, latest) }
+        /// A record's moment as it is compared and kept: never later than now.
+        func stamp(_ date: Date) -> Date { min(date, now) }
 
         var projectsByID: [UUID: Project] = [:]
         for p in try context.fetch(FetchDescriptor<Project>()) { projectsByID[p.id] = p }

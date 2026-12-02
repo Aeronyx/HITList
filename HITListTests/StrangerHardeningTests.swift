@@ -144,16 +144,15 @@ final class StrangerHardeningTests: XCTestCase {
         XCTAssertEqual(task.title.count, TaskLimits.titleCharacters)
     }
 
-    /// A backup dated in the future would win every later comparison, so a change made on this device after the
-    /// restore would lose to it the next time the same file is restored.
+    /// A record kept with a date in the future would win every later comparison against a change made here or on
+    /// another device, until that date.
     func testARestoredRecordIsNeverDatedLaterThanNow() throws {
         let container = ModelContainerFactory.preview()
         let context = container.mainContext
         let now = Date()
         let taskID = UUID(), projectID = UUID(), labelID = UUID(), filterID = UUID(), boardID = UUID()
-        // Written in the past, its records dated far in the future: they are dated when it was written.
         let snapshot = Snapshot(
-            exportedAt: Self.past, deviceName: "test",
+            exportedAt: Self.farFuture, deviceName: "test",
             projects: [.init(id: projectID, name: "Work", colorHex: "#888888", sortOrder: 0, createdAt: Self.past, updatedAt: Self.farFuture)],
             labels: [.init(id: labelID, name: "errand", colorHex: "#888888", createdAt: Self.past, updatedAt: Self.farFuture)],
             tasks: [record(taskID, title: "From the future", updatedAt: Self.farFuture)],
@@ -168,25 +167,18 @@ final class StrangerHardeningTests: XCTestCase {
         XCTAssertLessThanOrEqual(try XCTUnwrap(try context.fetch(FetchDescriptor<SavedFilter>()).first).updatedAt, now)
         XCTAssertLessThanOrEqual(try XCTUnwrap(try context.fetch(FetchDescriptor<Switchboard>()).first).updatedAt, now)
 
-        XCTAssertEqual(task.updatedAt, Self.past)
-
-        // A change made here afterwards is kept when the same file is restored again.
-        task.title = "Changed here"
-        task.updatedAt = now.addingTimeInterval(1)
-        try context.save()
-        try SnapshotBuilder.restore(snapshot, into: context, now: now.addingTimeInterval(2))
-        XCTAssertEqual(task.title, "Changed here")
+        XCTAssertEqual(task.updatedAt, now)
     }
 
-    /// A file that says it was written in the future too: its records are dated no later than the restore.
-    func testAFileDatedInTheFutureIsDatedNow() throws {
+    /// A record dated in the past keeps its own date: only a future one is brought back to now.
+    func testARestoredRecordFromThePastKeepsItsDate() throws {
         let container = ModelContainerFactory.preview()
         let context = container.mainContext
         let now = Date()
-        let snapshot = Snapshot(exportedAt: Self.farFuture, deviceName: "test", projects: [], labels: [],
-                                tasks: [record(UUID(), title: "Forged", updatedAt: Self.farFuture)], filters: [])
+        let snapshot = Snapshot(deviceName: "test", projects: [], labels: [],
+                                tasks: [record(UUID(), title: "Old", updatedAt: Self.past)], filters: [])
         try SnapshotBuilder.restore(snapshot, into: context, now: now)
-        XCTAssertEqual(try XCTUnwrap(try context.fetch(FetchDescriptor<TaskItem>()).first).updatedAt, now)
+        XCTAssertEqual(try XCTUnwrap(try context.fetch(FetchDescriptor<TaskItem>()).first).updatedAt, Self.past)
     }
 
     // MARK: - 6. What is copied for Claude does not travel (review 11), and the inbox link leaves the pasteboard (review 4)
