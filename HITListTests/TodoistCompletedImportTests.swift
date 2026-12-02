@@ -1231,7 +1231,12 @@ final class Review188AppTests: XCTestCase {
         try await run(try plan(a, listing(entries)))
         observer.stop()
         print("R188-IMPORT-SAVES \(hints.all.map { $0.map { "\($0.count) keys" } ?? "everything" })")
-        XCTAssertFalse(hints.all.contains { $0 == nil }, "an import save said 'everything'")
+        // Round 3, item 6 (`TodoistSaveHintsOnDiskTests`): so on disk too, and for 0.9.21's open import and any new task:
+        // the rows a save inserts are not registered under their permanent ids at didSave, so the hint cannot name
+        // them. The engine's to change (`SyncSaveHints`), not the import's; this says so until it is, then fails.
+        XCTExpectFailure("an insert's save hints 'everything' (the engine's hint, not the import's)") {
+            XCTAssertFalse(hints.all.contains { $0 == nil }, "an import save said 'everything'")
+        }
     }
 
     // The speed mend: a batch cut by an error leaves every saved completed task with its Group and labels.
@@ -1373,5 +1378,121 @@ final class Review188AppTests: XCTestCase {
         XCTAssertNil(TodoistImportLedger.load(at: ledgerURL).tasks["t2"], "and forgets what it removed")
         XCTAssertNotNil(try fetch(TaskItem.self).first { $0.id == his.id }, "his task stays")
         XCTAssertEqual(try plan(a, nil).tasks.map(\.title), ["Book the venue"], "what Undo removed comes again")
+    }
+}
+
+// MARK: - Round 3, item 6: what an import's saves tell the sync engine, on a store on disk
+
+/// The supervisor's question from the data review: in the hosted in-memory container every save that inserts rows hints
+/// "everything", 0.9.21's open import included. Is it so on a store on disk, opened as the app opens it on the engine
+/// (`ModelContainerFactory.open`, no mirror), watched by the engine's own observer (`SyncSaveHintObserver`)? Nothing
+/// under `Services/Sync*` is changed; this only watches. One line each ("188-HINTS …") for the report.
+@MainActor
+final class TodoistSaveHintsOnDiskTests: XCTestCase {
+    private final class Seen: @unchecked Sendable {
+        var hints: [String] = []
+        var inserted = 0
+        var insertedNotRegistered = 0
+    }
+
+    private struct Measured {
+        var open: [String], completed: [String], undo: [String]
+        var inserted: Int, insertedNotRegistered: Int
+    }
+
+    private func measure(onDisk: Bool) async throws -> Measured {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "todoist-188-hints-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let container: ModelContainer
+        if onDisk {
+            let opened = ModelContainerFactory.open(schema: HITListSchema.schema, url: folder.appending(path: "HITList-r188-hints.store"),
+                                                    useCloudKit: false)
+            XCTAssertEqual(opened.outcome, .localOnly, "a store on disk")
+            container = opened.container
+        } else {
+            container = ModelContainerFactory.preview()
+        }
+        let context = container.mainContext
+        let receiptURL = folder.appending(path: "receipt.json"), ledgerURL = folder.appending(path: "ids.json")
+        let now = Date()
+        let account = try TodoistAccountFixture.account(now: now)
+        let seen = Seen()
+        let observer = SyncSaveHintObserver(container: container, deletions: SyncDeletionLog(ledger: nil)) { keys in
+            seen.hints.append(keys.map { "\($0.count) keys" } ?? "everything")
+        }
+        // What the hint reads at didSave: whether each task the save inserted is registered in the saving context.
+        let token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
+            guard let saving = note.object as? ModelContext, saving === context else { return }
+            let ids = (note.userInfo?[ModelContext.NotificationKey.insertedIdentifiers.rawValue] as? [PersistentIdentifier]) ?? []
+            for id in ids where id.entityName == "TaskItem" {
+                seen.inserted += 1
+                if (saving.registeredModel(for: id) as TaskItem?) == nil { seen.insertedNotRegistered += 1 }
+            }
+        }
+        defer {
+            observer.stop()
+            NotificationCenter.default.removeObserver(token)
+        }
+        func take() -> [String] {
+            defer { seen.hints = [] }
+            return seen.hints
+        }
+        // 0.9.21's open import of the bundled account, then 300 completed tasks (six batches), then their Undo.
+        let first = TodoistAccountMapping.plan(account, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL), now: now)
+        _ = try await TodoistImporter.run(first, in: context, now: now, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        let open = take()
+        let listing = TodoistCompletedScaleTests.listing(count: 300, now: now)
+        let second = TodoistAccountMapping.plan(account, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: true),
+                                                now: now, completed: listing)
+        let receipt = try await TodoistImporter.run(second, in: context, now: now, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        XCTAssertEqual(receipt.madeCompletedIDs.count, 300)
+        let completed = take()
+        try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        let undo = take()
+        return Measured(open: open, completed: completed, undo: undo, inserted: seen.inserted, insertedNotRegistered: seen.insertedNotRegistered)
+    }
+
+    /// What each "everything" costs the engine at George's size: a whole compare reads every record of the store first
+    /// (`SwiftDataSyncStore.records()`, off the main actor). Read here three times on disk after 52 open and 5,000
+    /// completed tasks, with the saves of that import counted.
+    func testItem6_WhatAWholeReadCostsAfterFiveThousandOnDisk() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "todoist-188-whole-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let opened = ModelContainerFactory.open(schema: HITListSchema.schema, url: folder.appending(path: "HITList-r188-whole.store"), useCloudKit: false)
+        let container = opened.container, context = container.mainContext
+        let receiptURL = folder.appending(path: "receipt.json"), ledgerURL = folder.appending(path: "ids.json")
+        let now = Date()
+        let account = try TodoistAccountFixture.account(now: now)
+        _ = try await TodoistImporter.run(TodoistAccountMapping.plan(account, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL), now: now),
+                                          in: context, now: now, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        final class Count: @unchecked Sendable { var everything = 0, keyed = 0 }
+        let count = Count()
+        let observer = SyncSaveHintObserver(container: container, deletions: SyncDeletionLog(ledger: nil)) { keys in
+            if keys == nil { count.everything += 1 } else { count.keyed += 1 }
+        }
+        let plan = TodoistAccountMapping.plan(account, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: true),
+                                              now: now, completed: TodoistCompletedScaleTests.listing(count: 5_000, now: now))
+        _ = try await TodoistImporter.run(plan, in: context, now: now, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        observer.stop()
+        let store = SwiftDataSyncStore(container: container)
+        var seconds: [Double] = []
+        var read = 0
+        for _ in 0..<3 {
+            let start = Date()
+            read = try await store.records().count
+            seconds.append(Date().timeIntervalSince(start))
+        }
+        print("188-HINTS whole read on disk: \(plan.completed.count) completed imported in \(count.everything + count.keyed) saves, \(count.everything) of them 'everything'; one whole read of \(read) records took \(seconds.map { String(format: "%.2f s", $0) })")
+        XCTAssertEqual(count.everything + count.keyed, 100)
+    }
+
+    func testItem6_WhatAnImportsSavesTellTheEngineOnDiskAndInMemory() async throws {
+        for onDisk in [true, false] {
+            let m = try await measure(onDisk: onDisk)
+            print("188-HINTS \(onDisk ? "on disk" : "in memory"): open import \(m.open); completed import \(m.completed); its Undo \(m.undo); tasks inserted \(m.inserted), not registered at didSave \(m.insertedNotRegistered)")
+            XCTAssertFalse(m.undo.contains("everything"), "Undo names its keys (\(onDisk ? "on disk" : "in memory"))")
+        }
     }
 }
