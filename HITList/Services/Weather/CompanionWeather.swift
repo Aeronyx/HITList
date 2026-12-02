@@ -241,7 +241,8 @@ final class CompanionWeather {
         guard !questionSettled else { return }
         if addedHere, hasBeenActive || !started { addedTaskHere = true }
         quietSince = nil
-        if started, hasBeenActive { lookForTheMoment() }
+        // Only while in front: behind another app (a Mac's window in the background), coming forward looks again.
+        if started, hasBeenActive, screen().inFront { lookForTheMoment() }
     }
 
     /// The app is in front: look for the question's moment every `questionRetry` while `LaunchLocationQuestion` says

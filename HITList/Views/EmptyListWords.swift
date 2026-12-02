@@ -159,12 +159,9 @@ struct EmptyListText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // No identifiers: UI tests find these lines by their words, as they always have.
             Text(words.title)
-                .accessibilityIdentifier("emptyListText")
-            if let detail = words.detail {
-                Text(detail)
-                    .accessibilityIdentifier("emptyListDetail")
-            }
+            if let detail = words.detail { Text(detail) }
         }
         .font(HITType.subheadline)
         .foregroundStyle(Theme.secondaryText)

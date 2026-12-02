@@ -7,6 +7,8 @@ import XCTest
 /// .xcresult, and in `HITLIST_SHOTS_DIR` when it is set (`TEST_RUNNER_HITLIST_SHOTS_DIR` in xcodebuild's environment).
 final class EmptyStatesUITests: XCTestCase {
     private var app: XCUIApplication!
+    private let firstTask = "Tap + and type a task, like ‘Call mom tomorrow 5pm’."
+    private let bringing = "Bringing your tasks from iCloud. This can take a minute."
 
     override func setUp() {
         continueAfterFailure = false
@@ -18,24 +20,21 @@ final class EmptyStatesUITests: XCTestCase {
     func testAnEmptyStoreSaysWhatToDoFirst() {
         app.launch()
         go("today")
-        XCTAssertTrue(emptyLine.waitForExistence(timeout: 10), "Today's empty line")
-        XCTAssertEqual(emptyLine.label, "All clear for today")
-        XCTAssertTrue(emptyDetail.waitForExistence(timeout: 3), "the second line")
-        XCTAssertEqual(emptyDetail.label, "Tap + and type a task, like ‘Call mom tomorrow 5pm’.")
+        XCTAssertTrue(line("All clear for today").waitForExistence(timeout: 10), "Today's empty line")
+        XCTAssertTrue(line(firstTask).waitForExistence(timeout: 3), "the second line, on an empty store")
+        XCTAssertFalse(line(bringing).exists, "sync is off: nothing is on its way")
         keep("1 Today, an empty store")
 
         go("inbox")
-        let inbox = text("Nothing here yet")
-        XCTAssertTrue(inbox.waitForExistence(timeout: 5), "the Inbox congratulates nobody")
+        XCTAssertTrue(text("Nothing here yet").waitForExistence(timeout: 5), "the Inbox congratulates nobody")
         XCTAssertFalse(text("Inbox zero").exists)
         keep("2 Inbox, an empty store")
 
         // A task for tomorrow: Today is empty again, with the one quiet line, and the hint is gone.
         addTask("Call the plumber tomorrow")
         go("today")
-        XCTAssertTrue(emptyLine.waitForExistence(timeout: 5))
-        XCTAssertEqual(emptyLine.label, "All clear for today")
-        XCTAssertFalse(emptyDetail.exists, "the store holds a task now: one line")
+        XCTAssertTrue(line("All clear for today").waitForExistence(timeout: 5))
+        XCTAssertFalse(line(firstTask).waitForExistence(timeout: 2), "the store holds a task now: one line")
         keep("3 Today, a store with a task for tomorrow")
     }
 
@@ -43,15 +42,15 @@ final class EmptyStatesUITests: XCTestCase {
         app.launch()
         go("inbox")
         app.buttons["browseButton"].firstMatch.tap()
-        let subtitle = text("Dated tasks, and tasks with no Group")
-        XCTAssertTrue(subtitle.waitForExistence(timeout: 5), "Browse says what the Inbox holds")
+        XCTAssertTrue(text("Dated tasks, and tasks with no Group").waitForExistence(timeout: 5),
+                      "Browse says what the Inbox holds")
         XCTAssertFalse(text("Default Group").exists)
         keep("4 Browse, the Inbox's line")
         let waiting = app.staticTexts["Waiting"].firstMatch
         XCTAssertTrue(waiting.waitForExistence(timeout: 5), "the seeded Waiting filter")
         waiting.tap()
-        XCTAssertTrue(emptyLine.waitForExistence(timeout: 5))
-        XCTAssertEqual(emptyLine.label, "No task matches this filter.")
+        XCTAssertTrue(line("No task matches this filter.").waitForExistence(timeout: 5))
+        XCTAssertFalse(text("Try:").exists, "no task suggested that would not match")
         keep("5 An empty filter")
     }
 
@@ -59,8 +58,8 @@ final class EmptyStatesUITests: XCTestCase {
         app.launchArguments += ["-demoFirstImport", "YES"]
         app.launch()
         go("today")
-        XCTAssertTrue(emptyLine.waitForExistence(timeout: 10))
-        XCTAssertEqual(emptyLine.label, "Bringing your tasks from iCloud. This can take a minute.")
+        XCTAssertTrue(line(bringing).waitForExistence(timeout: 10))
+        XCTAssertFalse(line("All clear for today").exists, "in place of the all-clear")
         keep("6 Today, bringing your tasks from iCloud")
         go("inbox")
         XCTAssertTrue(text("Bringing your tasks from iCloud").waitForExistence(timeout: 5))
@@ -69,8 +68,7 @@ final class EmptyStatesUITests: XCTestCase {
 
     // MARK: Helpers
 
-    private var emptyLine: XCUIElement { app.descendants(matching: .any)["emptyListText"].firstMatch }
-    private var emptyDetail: XCUIElement { app.descendants(matching: .any)["emptyListDetail"].firstMatch }
+    private func line(_ words: String) -> XCUIElement { app.staticTexts[words].firstMatch }
 
     private func text(_ words: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
@@ -103,7 +101,7 @@ final class EmptyStatesUITests: XCTestCase {
         add(shot)
         if let folder = ProcessInfo.processInfo.environment["HITLIST_SHOTS_DIR"], !folder.isEmpty {
             let file = "empty-" + name.lowercased().replacingOccurrences(of: " ", with: "-")
-                .replacingOccurrences(of: ",", with: "") + ".png"
+                .replacingOccurrences(of: ",", with: "").replacingOccurrences(of: "'", with: "") + ".png"
             try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(file))
         }
     }
