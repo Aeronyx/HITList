@@ -124,12 +124,17 @@ enum TodoistImporter {
         let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
             .map { TodoistExisting.OpenTask(title: $0.title, groupName: $0.project?.name) }
         let filters = try context.fetch(FetchDescriptor<SavedFilter>()).map { TodoistExisting.Filter(name: $0.name, query: $0.query) }
-        let brought = try TodoistImportLedger.load(at: ledgerURL).brought(in: context)
+        let ledger = TodoistImportLedger.load(at: ledgerURL)
+        let brought = try ledger.brought(in: context)
         var existing = TodoistExisting(groupNames: groups, labelNames: labels, openTasks: open, filters: filters, brought: brought)
         if completed {
+            // Rule 14 stands in for a missing record only (data review 3): a completed task the record's completions
+            // name is known by its keys, and is not offered to "same title, same second", where it could hide another
+            // task of that title completed in the same bulk action that never came.
+            let recorded = Set(ledger.completions.values.compactMap(\.id))
             var done = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isCompleted })
-            done.propertiesToFetch = [\.title, \.completedAt]
-            for task in try context.fetch(done) {
+            done.propertiesToFetch = [\.id, \.title, \.completedAt]
+            for task in try context.fetch(done) where !recorded.contains(task.id) {
                 guard let at = task.completedAt else { continue }
                 existing.completedTasks.insert(.init(title: task.title, completedAt: at))
             }

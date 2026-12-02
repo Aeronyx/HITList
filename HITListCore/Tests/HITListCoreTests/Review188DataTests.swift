@@ -44,14 +44,21 @@ final class Review188DataTests: XCTestCase {
     func testTwoTasksOfOneTitleCompletedInOneBulkActionAcrossTwoRunsLoseOne() {
         let a = done(item("a", "Water the plants", project: "work"), at: "2026-10-01T10:00:00Z")
         let b = done(item("b", "Water the plants", project: "home"), at: "2026-10-01T10:00:00.400Z")
-        // After run 1 (A only): the record names A, and A is a completed task here.
-        var existing = TodoistExisting(groupNames: ["Work", "Home"],
+        // After run 1 (A only): the record names A, and A is a completed task here. The mend (round 3, mend 3) is in what
+        // the app offers rule 14: only completed rows the record's completions do not name (`TodoistImporter.existing`),
+        // so A's row is not among them. The same input with A's row offered describes another case since: a row saved
+        // and not recorded (a kill between the save and the record), where taking B as here is right.
+        // `testTwoTasksOfOneTitleAcrossAStoppedReadBothCome` proves the sequence through the app's own record.
+        let existing = TodoistExisting(groupNames: ["Work", "Home"],
                                        brought: .init(groups: ["work": "Work", "home": "Home"], completionKeys: Set(a.keys(repeats: false))))
-        existing.completedTasks = [.init(title: "Water the plants", completedAt: a.completedAt)]
         let p = plan(account(), [a, b], existing: existing)
         XCTAssertEqual(p.completedReport?.alreadyBrought, 1, "A, by the record")
         XCTAssertEqual(p.completed.map(\.completionKeys), [b.keys(repeats: false)],
                        "B is another task: the record knows it never came, and it should come")
+        // A row of that title and second the record does not name stands in for a missing record: B is taken as here.
+        var unrecorded = existing
+        unrecorded.completedTasks = [.init(title: "Water the plants", completedAt: b.completedAt)]
+        XCTAssertEqual(plan(account(), [a, b], existing: unrecorded).completedReport?.sameTitleAndMoment, 1)
     }
 
     // F-B: George's path. A Group and a label the first import made, deleted here since. With the switch on, the open part

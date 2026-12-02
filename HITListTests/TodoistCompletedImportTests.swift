@@ -1296,4 +1296,27 @@ final class Review188AppTests: XCTestCase {
         let open = try fetch(TaskItem.self).filter { $0.title == "Call the bank" && !$0.isCompleted }
         XCTAssertEqual(open.count, 0, "the task he completed here today is back open (the button read \(TodoistImportCard.confirmTitle(p)))")
     }
+
+    // Mend 3 through the app's own record: two tasks of one title completed in one bulk action, a read stopped after the
+    // first, then a read of both. The second comes: rule 14 is not offered the first's row, which the record names.
+    func testTwoTasksOfOneTitleAcrossAStoppedReadBothCome() async throws {
+        let a = account([item("o1", "Open one")])
+        try await run(try plan(a, nil))
+        let at = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 86_400).rounded(.down))
+        var stopped = listing([done("a", "Water the plants", project: "work", at: at)])
+        stopped.stop = .cancelled
+        let first = try await run(try plan(a, stopped))
+        XCTAssertEqual(first.madeCompletedIDs.count, 1)
+        let both = listing([done("a", "Water the plants", project: "work", at: at),
+                            done("b", "Water the plants", project: "home", at: at.addingTimeInterval(0.4))])
+        let p = try plan(a, both)
+        XCTAssertEqual(p.completedReport?.alreadyBrought, 1, "A, by the record")
+        XCTAssertEqual(p.completedReport?.sameTitleAndMoment, 0)
+        XCTAssertEqual(p.completed.map(\.projectName), ["Home"], "B comes")
+        try await run(p)
+        XCTAssertEqual(try fetch(TaskItem.self).filter { $0.title == "Water the plants" && $0.isCompleted }.count, 2)
+        // With the record lost, rule 14 stands in for it: both are here by title and second, nothing comes twice.
+        try FileManager.default.removeItem(at: ledgerURL)
+        XCTAssertEqual(try plan(a, both).completed.count, 0)
+    }
 }
