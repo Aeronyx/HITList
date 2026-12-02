@@ -949,7 +949,10 @@ final class CloudSyncMonitor {
         /// `only`: count just these entities (`syncedEntityNames`); nil counts every entity in the notification.
         init(userInfo: [AnyHashable: Any]?, only entityNames: Set<String>? = nil) {
             func ids(_ key: ModelContext.NotificationKey) -> [PersistentIdentifier] {
-                let all = userInfo?[key.rawValue] as? [PersistentIdentifier] ?? []
+                // Observed as an array; the documentation says a set. Either is read, as `SyncSaveHints` does: a set
+                // read as nothing would leave the bolt and the watchdog blind to every local save.
+                let value = userInfo?[key.rawValue]
+                let all = value as? [PersistentIdentifier] ?? (value as? Set<PersistentIdentifier>).map { Array($0) } ?? []
                 guard let entityNames else { return all }
                 return all.filter { entityNames.contains($0.entityName) }
             }

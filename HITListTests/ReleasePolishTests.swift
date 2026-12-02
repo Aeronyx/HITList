@@ -94,6 +94,19 @@ final class ReleasePolishTests: XCTestCase {
         XCTAssertFalse(HITTips.insertsTask(editSave), "an edit is not a new task")
     }
 
+    /// The same save with its identifiers in a set (what the documentation says) settles the tips too.
+    func testASaveDeliveredAsASetSettlesTheTips() throws {
+        let container = ModelContainerFactory.preview()
+        let context = ModelContext(container)
+        let task = TaskItem(title: "Call mom")
+        context.insert(task)
+        try context.save()
+        let note = Notification(name: ModelContext.didSave, object: context, userInfo: [
+            ModelContext.NotificationKey.insertedIdentifiers.rawValue: Set([task.persistentModelID]),
+        ])
+        XCTAssertTrue(HITTips.insertsTask(note), "a new task, its identifiers in a set")
+    }
+
     private func savedNotification(of context: ModelContext) throws -> Notification {
         var received: Notification?
         let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: context, queue: nil) {

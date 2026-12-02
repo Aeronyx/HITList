@@ -255,6 +255,21 @@ final class SyncLogTests: XCTestCase {
         XCTAssertEqual(CloudSyncMonitor.syncedEntityNames, ["TaskItem", "Project", "TaskLabel", "SavedFilter", "Profile", "Switchboard"])
     }
 
+    /// The documentation says a save's identifiers arrive as a set; the systems seen so far deliver an array. Both
+    /// are counted: a set read as nothing left the bolt and the watchdog blind to every local save.
+    func testSaveSummaryReadsIdentifiersDeliveredAsASet() throws {
+        let context = ModelContext(ModelContainerFactory.preview())
+        let task = TaskItem(title: "Ours")
+        context.insert(task)
+        try context.save()
+        let userInfo: [AnyHashable: Any] = [
+            ModelContext.NotificationKey.insertedIdentifiers.rawValue: Set([task.persistentModelID]),
+        ]
+        let summary = CloudSyncMonitor.SaveSummary(userInfo: userInfo, only: CloudSyncMonitor.syncedEntityNames)
+        XCTAssertEqual(summary.inserted, 1)
+        XCTAssertEqual(summary.entities, ["TaskItem": 1])
+    }
+
     func testSaveSummaryWording() {
         var summary = CloudSyncMonitor.SaveSummary(inserted: 1, updated: 2, entities: ["TaskItem": 2, "Project": 1])
         XCTAssertEqual(summary.text, "1 inserted, 2 updated")

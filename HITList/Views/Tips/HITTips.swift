@@ -200,7 +200,9 @@ enum HITTips {
 
     /// Whether a `ModelContext.didSave` inserted a task (not only a Group, label or filter, nor an edit).
     nonisolated static func insertsTask(_ note: Notification) -> Bool {
-        let inserted = note.userInfo?[ModelContext.NotificationKey.insertedIdentifiers.rawValue] as? [PersistentIdentifier] ?? []
+        // Observed as an array; the documentation says a set. Either is read, as `SyncSaveHints` does.
+        let value = note.userInfo?[ModelContext.NotificationKey.insertedIdentifiers.rawValue]
+        let inserted = value as? [PersistentIdentifier] ?? (value as? Set<PersistentIdentifier>).map { Array($0) } ?? []
         return inserted.contains { $0.entityName == String(describing: TaskItem.self) }
     }
 
