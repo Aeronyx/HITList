@@ -61,6 +61,9 @@ final class AppUpdate {
         var open: (String) -> Bool
         /// Opens a URL (the App Store's Updates page); false when the system would not.
         var openURL: (URL) -> Bool = { _ in false }
+        /// The whole answer, as the live request tells it (round 3): an answer, a 404 from the host asked, or none.
+        /// Nil: `fetch`'s data is an answer and its nil is none (the tests' short form).
+        var outcome: ((URL) async -> AppUpdateFetchOutcome)? = nil
     }
 
     @ObservationIgnored private let environment: Environment
@@ -180,18 +183,30 @@ final class AppUpdate {
         let attempt = environment.now()
         lastAttempt = attempt
         environment.defaults.set(attempt, forKey: Keys.lastAttempt)
-        let data = await environment.fetch(url)
+        let fetched: AppUpdateFetchOutcome
+        if let outcome = environment.outcome {
+            fetched = await outcome(url)
+        } else {
+            fetched = await environment.fetch(url).map { .answer($0) } ?? .noAnswer
+        }
         let bundleID = Bundle.main.bundleIdentifier ?? "com.trammells.hitlist"
-        let said = data.flatMap { source == .projectFile ? AppUpdateRules.parseProjectFile($0) : AppUpdateRules.parseLookup($0, bundleID: bundleID) }
-        if let said, let encoded = try? JSONEncoder().encode(said) {
-            // Only a check that got an answer is the day's check.
+        switch AppUpdateRules.interpret(fetched, source: source, bundleID: bundleID) {
+        case .answered(let said):
+            // An answer is the day's check, whatever it says (round 3): a release, nothing newer, nothing published.
             let day = AppUpdateRules.dayKey(environment.now(), calendar: environment.calendar)
             lastCheckDay = day
             release = said
             environment.defaults.set(day, forKey: Keys.lastCheckDay)
-            environment.defaults.set(encoded, forKey: Keys.lastRelease)
+            if let said, let encoded = try? JSONEncoder().encode(said) {
+                environment.defaults.set(encoded, forKey: Keys.lastRelease)
+            } else {
+                environment.defaults.removeObject(forKey: Keys.lastRelease)
+            }
+            Self.log.notice("Update check: \(said.map { "\($0.version) (\($0.build.map(String.init) ?? "-"))" } ?? "nothing published", privacy: .public)")
+        case .noAnswer:
+            // No answer: nothing shown, what the last answer said stands, and an hour on it may ask again.
+            Self.log.notice("Update check: no answer")
         }
-        Self.log.notice("Update check: \(said.map { "\($0.version) (\($0.build.map(String.init) ?? "-"))" } ?? "no answer", privacy: .public)")
         refresh(.becameActive)
     }
 
@@ -303,7 +318,13 @@ enum AppUpdateWords {
 extension AppUpdate.Environment {
     /// This process: its own build, its own bundle, this store's settings, the channel's source.
     @MainActor
-    static var live: AppUpdate.Environment {
+    static var live: AppUpdate.Environment { make() }
+
+    /// The live environment; `relauncher` is the relaunch it uses (`SyncRecovery.relaunch`; tests pass their own).
+    @MainActor
+    static func make(relauncher: @escaping (String, @escaping @MainActor () -> Void) -> Void = { reason, failed in
+        MainActor.assumeIsolated { SyncRecovery.relaunch(reason: reason, failed: failed) }
+    }) -> AppUpdate.Environment {
         let running = AppBuild(version: AppInfo.version, build: Int(AppInfo.build) ?? 0)
         let suffix = SyncStoreGuard.validSuffix(ProcessInfo.processInfo.environment[SyncStoreGuard.suffixVariable])
         #if DEBUG
@@ -329,17 +350,18 @@ extension AppUpdate.Environment {
             source: source,
             feedURL: feed,
             forced: forced,
-            fetch: { url in await AppUpdateFetch.get(url) },
+            fetch: { _ in nil },
             cardOpen: { AppUpdateRules.anyCardOpen },
             somethingPresented: { SyncEngineMoveFinish.isSomethingPresented },
             relaunchReopensStore: AppUpdateRules.relaunchReopensStore(storeName: ModelContainerFactory.storeName, bakedSuffix: baked),
-            relaunch: { failed in SyncRecovery.relaunch(reason: AppUpdate.relaunchReason, failed: failed) },
+            relaunch: { failed in relauncher(AppUpdate.relaunchReason, failed) },
             open: { id in
                 guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return false }
                 NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
                 return true
             },
-            openURL: { url in NSWorkspace.shared.open(url) })
+            openURL: { url in NSWorkspace.shared.open(url) },
+            outcome: { url in await AppUpdateFetch.get(url) })
     }
 }
 
@@ -355,23 +377,33 @@ enum AppUpdateFetch {
         }
     }
 
-    static func get(_ url: URL) async -> Data? {
+    /// `configuration`: the live one is `AppUpdateRules.sessionConfiguration` (ephemeral, no cookies, no cache); tests
+    /// add a stub `URLProtocol` to it. A body over `maxBody` is refused whole, never cut (half a file could parse).
+    static func get(_ url: URL, configuration: URLSessionConfiguration = AppUpdateRules.sessionConfiguration) async -> AppUpdateFetchOutcome {
         if url.isFileURL {
-            guard let data = try? Data(contentsOf: url), data.count <= AppUpdateRules.maxBody else { return nil }
-            return data
+            guard let data = try? Data(contentsOf: url), data.count <= AppUpdateRules.maxBody else { return .noAnswer }
+            return .answer(data)
         }
-        let session = URLSession(configuration: AppUpdateRules.sessionConfiguration)
+        let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
-        guard let (bytes, response) = try? await session.bytes(for: AppUpdateRules.request(for: url), delegate: Redirects(asked: url)),
-              AppUpdateRules.accepts(response, asked: url) else { return nil }
+        guard let (bytes, response) = try? await session.bytes(for: AppUpdateRules.request(for: url), delegate: Redirects(asked: url))
+        else { return .noAnswer }
+        if AppUpdateRules.isNotFound(response, asked: url) {
+            bytes.task.cancel()
+            return .notFound
+        }
+        guard AppUpdateRules.accepts(response, asked: url) else {
+            bytes.task.cancel()
+            return .noAnswer
+        }
         var data = Data()
         do {
             for try await byte in bytes {
                 data.append(byte)
-                if data.count > AppUpdateRules.maxBody { bytes.task.cancel(); return nil }
+                if data.count > AppUpdateRules.maxBody { bytes.task.cancel(); return .noAnswer }
             }
-        } catch { return nil }
-        return data
+        } catch { return .noAnswer }
+        return .answer(data)
     }
 }
 #endif

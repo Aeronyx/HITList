@@ -250,7 +250,7 @@ final class AppUpdateReviewTests: XCTestCase {
 
     // MARK: - 8: SyncRecovery's relaunch for an update
 
-    func testANewInstanceIsOneFromThisBundleStartedAfterTheRequest() {
+    func testANewInstanceIsOneNotRunningBeforeTheRequest() {
         let ours = URL(fileURLWithPath: "/Applications/HITList.app")
         let asked = now
         func isNew(_ pid: Int32, _ url: URL?, _ launched: Date?, before: Set<Int32> = [10]) -> Bool {
@@ -260,11 +260,13 @@ final class AppUpdateReviewTests: XCTestCase {
         XCTAssertTrue(isNew(20, ours, asked.addingTimeInterval(0.5)))
         XCTAssertTrue(isNew(20, URL(fileURLWithPath: "/Applications/HITList.app/"), nil), "no launch date: a pid that wasn't running")
         XCTAssertFalse(isNew(10, ours, asked.addingTimeInterval(1)), "this instance")
-        XCTAssertFalse(isNew(30, URL(fileURLWithPath: "/Users/x/build.noindex/Debug/HITList.app"), asked.addingTimeInterval(1)),
-                       "another copy with the same bundle id (an agent's Debug build, the real app beside a Debug one)")
+        XCTAssertFalse(isNew(30, URL(fileURLWithPath: "/Users/x/build.noindex/Debug/HITList.app"), asked.addingTimeInterval(-600), before: [10, 30]),
+                       "another copy already running (an agent's Debug build beside the real app)")
+        XCTAssertTrue(isNew(31, URL(fileURLWithPath: "/Users/x/HITList.app"), asked.addingTimeInterval(1)),
+                      "round 3: the path is not required (a path spelled another way must not leave two processes on one store)")
         XCTAssertFalse(isNew(40, ours, asked.addingTimeInterval(-60)), "started before the request")
         XCTAssertFalse(isNew(50, ours, asked.addingTimeInterval(1), before: [10, 50]), "running before the request")
-        XCTAssertFalse(isNew(20, nil, asked.addingTimeInterval(1)))
+        XCTAssertTrue(isNew(20, nil, asked.addingTimeInterval(1)), "no path known: not running before is enough")
     }
 
     func testTheRelaunchSaysWhy() {

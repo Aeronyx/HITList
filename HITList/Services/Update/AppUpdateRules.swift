@@ -21,6 +21,20 @@ enum AppUpdateSource: String, Equatable, Codable, Sendable {
     case appleLookup
 }
 
+/// What the request got (round 3): an answer (a 200 from the host asked, within the cap), "not found" from the host
+/// asked (nothing published), or no answer at all (no connection, a timeout, a 5xx, a redirect elsewhere).
+enum AppUpdateFetchOutcome: Equatable, Sendable {
+    case answer(Data)
+    case notFound
+    case noAnswer
+}
+
+/// What a check found: an answer (whatever it says, a release or nothing), or none.
+enum AppUpdateCheckResult: Equatable, Sendable {
+    case answered(AppRelease?)
+    case noAnswer
+}
+
 /// The three states of brief 186. Ready wins over released.
 enum AppUpdateState: Equatable, Sendable {
     case none
@@ -151,6 +165,32 @@ enum AppUpdateRules {
         guard let http = response as? HTTPURLResponse else { return asked.isFileURL }
         guard http.statusCode == 200, http.url?.host?.lowercased() == asked.host?.lowercased() else { return false }
         return http.expectedContentLength <= Int64(maxBody)
+    }
+
+    /// A 404 from the host that was asked: the project's file is not published (yet). An answer, not a failure.
+    static func isNotFound(_ response: URLResponse, asked: URL) -> Bool {
+        guard let http = response as? HTTPURLResponse else { return false }
+        return http.statusCode == 404 && http.url?.host?.lowercased() == asked.host?.lowercased()
+    }
+
+    /// What the check found (round 3). The project's file that parses is an answer whatever it names; a page that is not
+    /// the file (a captive portal's) is none. Apple's lookup that reads as a lookup is an answer, with or without our
+    /// Mac listing. A 404 from the host asked is "nothing published".
+    static func interpret(_ outcome: AppUpdateFetchOutcome, source: AppUpdateSource, bundleID: String) -> AppUpdateCheckResult {
+        switch outcome {
+        case .noAnswer:
+            return .noAnswer
+        case .notFound:
+            return .answered(nil)
+        case .answer(let data):
+            switch source {
+            case .projectFile:
+                return parseProjectFile(data).map { .answered($0) } ?? .noAnswer
+            case .appleLookup:
+                guard (try? JSONDecoder().decode(Lookup.self, from: data)) != nil else { return .noAnswer }
+                return .answered(parseLookup(data, bundleID: bundleID))
+            }
+        }
     }
 
     /// A redirect is followed only to the same host, over the same scheme.
