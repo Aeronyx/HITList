@@ -204,7 +204,7 @@ enum SnapshotBuilder {
                 summary.inserted += 1
             }
             restoredTasks.append((r, target))
-            target.title = TaskLimits.clampedTitle(r.title); target.notes = TaskLimits.clampedNotes(r.notes); target.priority = r.priority
+            target.title = Self.restoredTitle(r.title); target.notes = TaskLimits.clampedNotes(r.notes); target.priority = r.priority
             target.dueDate = r.dueDate; target.hasDueTime = r.hasDueTime
             target.isCompleted = r.isCompleted; target.completedAt = r.completedAt
             target.recurrence = r.recurrence; target.sortOrder = r.sortOrder
@@ -248,6 +248,12 @@ enum SnapshotBuilder {
 
         try context.save()
         return summary
+    }
+
+    /// A restored title as the file holds it, spaces and all (a restore gives back what was there); only one over
+    /// `TaskLimits.titleCharacters` is cut to it (brief 200, review round 1, finding 3).
+    static func restoredTitle(_ title: String) -> String {
+        title.count > TaskLimits.titleCharacters ? String(title.prefix(TaskLimits.titleCharacters)) : title
     }
 }
 
