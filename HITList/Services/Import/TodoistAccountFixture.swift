@@ -9,7 +9,7 @@ import HITListCore
 /// `api.todoist.com` inside the app (`FixtureURLProtocol`): any token reads the account, "wrong" is refused as
 /// Todoist refuses a token, "offline" finds no network.
 ///
-/// It has 58 items in eleven projects three levels deep (with two nested projects of one name), sections, every kind
+/// It has 60 items in twelve projects three levels deep (one a team workspace's, ordered by `order_key`) (with two nested projects of one name), sections, every kind
 /// of due date (a day, a floating time, a time fixed to Madrid and to Lisbon, repeats Todoist's words give and a
 /// postponed one, words HITList cannot read, German, a date that is no date, overdue), every kind of reminder (relative,
 /// absolute to come and past, location on arriving and leaving, one deleted and one that cannot be read), labels worn
@@ -21,6 +21,8 @@ enum TodoistAccountFixture {
     static let tokenMarker = "fixture-token-0123456789abcdef-never-kept"
     /// The archived listing's page: one archived project more than the read itself names.
     static let archivedPage = #"{"results":[{"id":"p-2019","name":"2019 Taxes","is_archived":true}],"next_cursor":null}"#
+    /// The read to catch up (sync/overview.md: an incremental sync): nothing changed since the full one.
+    static let caughtUp = #"{"sync_token":"fixture-caught-up","full_sync":false,"items":[],"projects":[]}"#
 
     static var isRequested: Bool {
         #if DEBUG
@@ -32,6 +34,14 @@ enum TodoistAccountFixture {
 
     /// `-todoistAPIFixtureRead` beside it: the card reads the fixture as soon as it opens.
     static var readsAtOnce: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureRead") }
+
+    /// `-todoistAPIFixtureGrows` beside it (round 2, two runs and two undos on screen): the launch's first read has no
+    /// Reading list tasks, as if they were added in Todoist after it; every later read has them.
+    static var grows: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureGrows") }
+
+    /// `-todoistAPIFixtureOtherDevice` beside it (round 2, the second device's line on screen): this launch keeps its
+    /// record of Todoist ids in a temporary file of its own, empty, as a device that never imported has none.
+    static var isOtherDevice: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureOtherDevice") }
 
     /// The bundled JSON with its dates filled in for `now`.
     static func data(now: Date = .now, calendar: Calendar = .current) throws -> Data {
@@ -101,9 +111,13 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
         } else if request.url?.path == "/api/v1/projects/archived" {
             status = 200
             body = Data(TodoistAccountFixture.archivedPage.utf8)
+        } else if !Self.bodyText(of: request).contains("sync_token=%2A") {
+            // The read to catch up, with the token the full read returned: nothing changed since.
+            status = 200
+            body = Data(TodoistAccountFixture.caughtUp.utf8)
         } else {
             status = 200
-            body = Self.withMany((try? TodoistAccountFixture.data()) ?? Data())
+            body = Self.withMany(Self.grown((try? TodoistAccountFixture.data()) ?? Data()))
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
@@ -113,6 +127,35 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+
+    /// A request's form body: URLSession hands a protocol the body as a stream.
+    static func bodyText(of request: URLRequest) -> String {
+        if let body = request.httpBody { return String(decoding: body, as: UTF8.self) }
+        guard let stream = request.httpBodyStream else { return "" }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            if read <= 0 { break }
+            data.append(buffer, count: read)
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// How many full reads this launch made (`-todoistAPIFixtureGrows`).
+    nonisolated(unsafe) private static var fullReads = 0
+
+    /// The first full read of a launch without the Reading list's tasks, with `-todoistAPIFixtureGrows`.
+    static func grown(_ data: Data) -> Data {
+        guard TodoistAccountFixture.grows else { return data }
+        fullReads += 1
+        guard fullReads == 1, var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let items = json["items"] as? [[String: Any]] else { return data }
+        json["items"] = items.filter { ($0["project_id"] as? String) != "p-reading" }
+        return (try? JSONSerialization.data(withJSONObject: json)) ?? data
+    }
 
     /// `-todoistAPIFixtureMany` (Debug): 3,000 plain tasks more in the Reading list, so the import's progress is on screen
     /// long enough for its picture.

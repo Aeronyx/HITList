@@ -77,16 +77,18 @@ final class TodoistAccountImportTests: XCTestCase {
 
     func testTheFixtureAccountComesInWhole() async throws {
         let plan = try plan(account())
+        // Round 2: Reading list before Errands by `order_key`, the workspace's project after his own.
         XCTAssertEqual(plan.projects.map(\.name), ["Inbox", "Home", "Kitchen", "Pantry", "Garden", "Work", "Work / Admin",
-                                                   "Side Project", "Side Project / Admin", "Errands", "Reading list"])
-        XCTAssertEqual(plan.taskCount, 51)
+                                                   "Side Project", "Side Project / Admin", "Reading list", "Errands", "Launch"])
+        XCTAssertEqual(plan.taskCount, 52)
         XCTAssertEqual(plan.checklistLineCount, 3)
         XCTAssertEqual(plan.subtasksAsTasks, 2)
         XCTAssertEqual(plan.unreadDates.map(\.title), ["Someday, a sailing course"])
         XCTAssertEqual(Set(plan.unreadRepeats.map(\.title)), ["Take out the recycling", "Jeden Tag zehn Minuten üben"])
-        XCTAssertEqual(plan.filters.map(\.name), ["Today and overdue", "Urgent work", "Waiting on others", "Next 7 days", "This week at work"])
+        XCTAssertEqual(plan.filters.map(\.name), ["Today and overdue", "Urgent work", "Waiting on others", "Next 7 days", "This week at work",
+                                                  "Launch this week"])
         XCTAssertEqual(plan.filters.map(\.query), ["( today | overdue ) & ! @Waiting", "(#Work | #\"Work / Admin\") & ( p1 | p2 )",
-                                                   "@Waiting & ! #Inbox", "7 days & ! recurring", "#Work & @\"This week\""])
+                                                   "@Waiting & ! #Inbox", "7 days & ! recurring", "#Work & @\"This week\"", "#Launch & 7 days"])
         XCTAssertEqual(plan.filtersLeft.map(\.name), ["Yesterday and today", "Mine", "Calls", "Anything at home", "Before next week"])
         let report = try XCTUnwrap(plan.account)
         XCTAssertEqual(report.archivedProjects, ["2019 Taxes", "Old apartment"])
@@ -102,18 +104,18 @@ final class TodoistAccountImportTests: XCTestCase {
         XCTAssertEqual(report.tasksWithoutProject, 1)
 
         let receipt = try await run(plan)
-        XCTAssertEqual(receipt.taskIDs.count, 51)
+        XCTAssertEqual(receipt.taskIDs.count, 52)
         XCTAssertEqual(receipt.checklistIDs.count, 3)
-        XCTAssertEqual(receipt.groupIDs.count, 10)
-        XCTAssertEqual(receipt.madeFilterIDs.count, 5)
+        XCTAssertEqual(receipt.groupIDs.count, 11)
+        XCTAssertEqual(receipt.madeFilterIDs.count, 6)
         XCTAssertNotNil(receipt.runID)
 
         // Rule 6: Groups in Todoist's order, with the nearest palette colour.
         let groups = try fetch(Project.self).sorted { $0.sortOrder < $1.sortOrder }
         XCTAssertEqual(groups.map(\.name), ["Home", "Kitchen", "Pantry", "Garden", "Work", "Work / Admin", "Side Project",
-                                            "Side Project / Admin", "Errands", "Reading list"])
+                                            "Side Project / Admin", "Reading list", "Errands", "Launch"])
         typealias P = TodoistColors.Palette
-        XCTAssertEqual(groups.map(\.colorHex), [P.green, P.orange, P.yellow, P.green, P.blue, P.purple, P.purple, P.brown, P.red, P.teal])
+        XCTAssertEqual(groups.map(\.colorHex), [P.green, P.orange, P.yellow, P.green, P.blue, P.purple, P.purple, P.brown, P.teal, P.red, P.red])
         XCTAssertNil(try task("Call the dentist").project, "Todoist's Inbox is HITList's Inbox")
         XCTAssertEqual(try task("Submit expenses").project?.name, "Work / Admin")
         XCTAssertNil(try fetch(TaskItem.self).first { $0.title == "Get the deposit back" }, "an archived project's tasks stay in Todoist")
@@ -230,9 +232,9 @@ final class TodoistAccountImportTests: XCTestCase {
         let counts = (try fetch(TaskItem.self).count, try fetch(Project.self).count, try fetch(TaskLabel.self).count, try fetch(SavedFilter.self).count)
         let second = try plan(account())
         XCTAssertEqual(second.taskCount, 0)
-        XCTAssertEqual(second.account?.alreadyBrought, 54, "51 tasks and 3 checklist lines, by their Todoist ids")
-        XCTAssertEqual(second.alreadyHereCount, 54)
-        XCTAssertEqual(second.filtersAlreadyHere, 5)
+        XCTAssertEqual(second.account?.alreadyBrought, 55, "52 tasks and 3 checklist lines, by their Todoist ids")
+        XCTAssertEqual(second.alreadyHereCount, 55)
+        XCTAssertEqual(second.filtersAlreadyHere, 6)
         XCTAssertEqual(second.labelsToMake, [])
         XCTAssertEqual(second.groupsToMake, [])
         XCTAssertFalse(second.hasWork, "the card's button says Nothing new to import")
@@ -290,17 +292,25 @@ final class TodoistAccountImportTests: XCTestCase {
         try context.save()
 
         let undone = try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
-        XCTAssertEqual(undone, TodoistImporter.Undone(tasks: 51, groups: 9, labels: 9, kept: 1, filters: 4, filtersKept: 1))
+        XCTAssertEqual(undone, TodoistImporter.Undone(tasks: 52, groups: 10, labels: 9, kept: 1, filters: 5, filtersKept: 1))
         XCTAssertEqual(Set(try fetch(TaskItem.self).map(\.title)), ["My own task", "Added later"])
         XCTAssertEqual(try fetch(Project.self).map(\.name), ["Kitchen"])
         XCTAssertEqual(Set(try fetch(SavedFilter.self).map(\.name)), ["Mine before", "Urgent work"])
         XCTAssertEqual(try fetch(TaskLabel.self).map(\.id), [Flipboard.labelID], "Flipboard's own label stays")
         XCTAssertNil(TodoistImporter.loadReceipt(at: receiptURL))
-        XCTAssertEqual(TodoistImportLedger.load(at: ledgerURL), TodoistImportLedger(), "the run's ids are forgotten")
+        // The run's ids are forgotten, but for what stays here (round 2): the Group holding his task, the filter he edited.
+        let ledger = TodoistImportLedger.load(at: ledgerURL)
+        XCTAssertEqual(ledger.tasks, [:])
+        XCTAssertEqual(ledger.labels, [:])
+        XCTAssertEqual(Array(ledger.groups.keys), ["p-kitchen"])
+        XCTAssertEqual(Array(ledger.filters.keys), ["f-2"])
         XCTAssertEqual(TodoistImportModel.undoneMessage(undone),
-                       "Removed 51 tasks, 9 Groups, 9 labels, 4 filters from the last import. 1 that now hold something of yours stayed. 1 filter you edited since stayed.")
-        // And it can come in again.
-        XCTAssertEqual(try plan(account()).taskCount, 51)
+                       "Removed 52 tasks, 10 Groups, 9 labels, 5 filters from the last import. 1 Group or label that now holds something of yours stayed. 1 filter you edited since stayed.")
+        // And it can come in again, into the Kitchen Group that stayed; the filter he edited is not brought again.
+        let again = try plan(account())
+        XCTAssertEqual(again.taskCount, 52)
+        XCTAssertEqual(again.filtersAlreadyHere, 1)
+        XCTAssertFalse(again.groupsToMake.contains("Kitchen"))
     }
 
     func testRule13_UndoForgetsOnlyItsOwnRunsIds() async throws {
@@ -399,8 +409,18 @@ final class TodoistAccountImportTests: XCTestCase {
         func readAccount(token: String) async throws -> TodoistAccount { try result.get() }
     }
 
+    /// Round 2 (B3): the model with harmless closures and temporary files; what it asked for is counted.
+    private var backups = 0
+    private var reschedules = 0
+    private func model(_ reader: Reader) -> TodoistImportModel {
+        TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL, reader: reader,
+                           backup: { [unowned self] _ in backups += 1 },
+                           reschedule: { [unowned self] _ in reschedules += 1 },
+                           isInMemory: { false })
+    }
+
     func testTheModelForgetsTheTokenOnceReadAndSaysWhyInPlainWords() async throws {
-        let failing = TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL, reader: Reader(result: .failure(.wrongToken)))
+        let failing = model(Reader(result: .failure(.wrongToken)))
         failing.openToken()
         failing.token = "secret-token-value"
         await failing.connect(context: context)
@@ -411,20 +431,439 @@ final class TodoistAccountImportTests: XCTestCase {
         failing.closeToken()
         XCTAssertEqual(failing.token, "", "the card closed: forgotten")
 
-        let model = TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL, reader: Reader(result: .success(try account())))
+        let model = model(Reader(result: .success(try account())))
         model.openToken()
         model.token = "secret-token-value"
         await model.connect(context: context)
         XCTAssertEqual(model.token, "", "read once, then forgotten")
         XCTAssertFalse(model.showToken)
         XCTAssertEqual(model.phase, .preview)
-        XCTAssertEqual(model.plan?.taskCount, 51)
+        XCTAssertEqual(model.plan?.taskCount, 52)
         await model.run(context: context)
-        XCTAssertEqual(model.message, "Imported 51 tasks, 10 Groups, 9 labels, 5 filters from Todoist.")
+        XCTAssertEqual(model.message, "Imported 52 tasks, 11 Groups, 9 labels, 6 filters from Todoist.")
         XCTAssertNotNil(model.receipt)
+        XCTAssertEqual(backups, 1, "the backup it was given, not the app's")
+        for _ in 0..<20 where reschedules == 0 { await Task.yield() }
+        XCTAssertEqual(reschedules, 1, "the reminders' planning it was given, not the app's")
         XCTAssertFalse((model.message ?? "").contains("secret"))
         XCTAssertEqual(TodoistImportModel.readError(CancellationError()), "The read stopped before Todoist answered.")
         struct Odd: Error {}
         XCTAssertEqual(TodoistImportModel.readError(Odd()), "HITList could not plan what Todoist sent. Nothing was written.")
+    }
+}
+
+/// Brief 187, round 2: the data reviewer's tests (`TodoistReview187DataTests`, its commit eff549f3), each adapted to the
+/// supervisor's ruling where the ruling chose otherwise, and a test for each ruling the review had none for. Every file
+/// is in a temporary folder and every closure the model takes is harmless: on the Mac the test host is the real app.
+@MainActor
+final class TodoistRound2ImportTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext!
+    private var folder: URL!
+    private var receiptURL: URL!
+    private var ledgerURL: URL!
+    private let now = Date()
+
+    override func setUp() async throws {
+        container = ModelContainerFactory.preview()
+        context = container.mainContext
+        folder = FileManager.default.temporaryDirectory.appending(path: "todoist-rev187-\(UUID().uuidString)")
+        receiptURL = folder.appending(path: "receipts/receipt.json")
+        ledgerURL = folder.appending(path: "ids.json")
+        try FileManager.default.createDirectory(at: receiptURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: receiptURL.deletingLastPathComponent().path)
+        try? FileManager.default.removeItem(at: folder)
+        container = nil
+        context = nil
+    }
+
+    private func fetch<M: PersistentModel>(_ type: M.Type) throws -> [M] { try context.fetch(FetchDescriptor<M>()) }
+    private func account() throws -> TodoistAccount { try TodoistAccountFixture.account(now: now) }
+    private func plan(_ account: TodoistAccount, ledger: URL? = nil) throws -> TodoistPlan {
+        TodoistAccountMapping.plan(account, existing: try TodoistImporter.existing(in: context, ledgerURL: ledger ?? ledgerURL), now: now)
+    }
+    @discardableResult
+    private func run(_ plan: TodoistPlan, ledger: URL? = nil, at date: Date? = nil,
+                     save: (ModelContext) throws -> Void = { try $0.save() },
+                     progress: (Int) -> Void = { _ in }) async throws -> TodoistImporter.Receipt {
+        try await TodoistImporter.run(plan, in: context, now: date ?? now, backup: { _ in }, receiptURL: receiptURL,
+                                      ledgerURL: ledger ?? ledgerURL, save: save, progress: progress)
+    }
+    private func undo(_ receipt: TodoistImporter.Receipt) throws -> TodoistImporter.Undone {
+        try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+    }
+    private func task(_ title: String) throws -> TaskItem {
+        try XCTUnwrap(try fetch(TaskItem.self).first { $0.title == title }, "no task \(title)")
+    }
+    private func withNewItem(_ id: String, in project: String, _ content: String) throws -> TodoistAccount {
+        var later = try account()
+        var item = TodoistAccount.Item(id: id, projectID: project, content: content)
+        item.childOrder = 99
+        later.items.append(item)
+        return later
+    }
+
+    private struct Reader: TodoistAccountReading {
+        var account: TodoistAccount
+        func readAccount(token: String) async throws -> TodoistAccount { account }
+    }
+    private var backups = 0
+    private var reschedules = 0
+    private var inMemory = false
+    private func model() throws -> TodoistImportModel {
+        TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL, reader: Reader(account: try account()),
+                           backup: { [unowned self] _ in backups += 1 },
+                           reschedule: { [unowned self] _ in reschedules += 1 },
+                           isInMemory: { [unowned self] in inMemory })
+    }
+    private func connected() async throws -> TodoistImportModel {
+        let model = try model()
+        model.openToken()
+        model.token = "a stand-in token"
+        await model.connect(context: context)
+        XCTAssertEqual(model.phase, .preview)
+        return model
+    }
+
+    // MARK: A1: Undo goes back one import at a time
+
+    /// F1, as ruled: a second connection never takes away the Undo of the first.
+    func testF1_UndoGoesBackOneImportAtATime() async throws {
+        let first = try await run(plan(account()))
+        let second = try await run(plan(withNewItem("w-99", in: "p-work", "New since the first import")), at: now.addingTimeInterval(86_400))
+        XCTAssertEqual(second.taskIDs.count, 1)
+        XCTAssertEqual(TodoistImporter.loadReceipts(at: receiptURL), [first, second])
+        let undoneSecond = try undo(try XCTUnwrap(TodoistImporter.loadReceipt(at: receiptURL)))
+        XCTAssertEqual(undoneSecond.tasks, 1)
+        XCTAssertEqual(TodoistImporter.loadReceipt(at: receiptURL), first, "the run before becomes the last")
+        XCTAssertEqual(try fetch(TaskItem.self).filter { $0.parent == nil }.count, first.taskIDs.count)
+        let undoneFirst = try undo(try XCTUnwrap(TodoistImporter.loadReceipt(at: receiptURL)))
+        XCTAssertEqual(undoneFirst.tasks, first.taskIDs.count)
+        XCTAssertEqual(try fetch(TaskItem.self).count, 0)
+        XCTAssertNil(TodoistImporter.loadReceipt(at: receiptURL))
+        XCTAssertEqual(TodoistImportLedger.load(at: ledgerURL), TodoistImportLedger())
+    }
+
+    func testTheUndoRowAndQuestionNameTheRunAndWhatGoesAndStays() async throws {
+        let model = try await connected()
+        await model.run(context: context)
+        let first = try XCTUnwrap(model.receipt)
+        XCTAssertTrue(model.undoSubtitle.hasPrefix(first.date.formatted(date: .abbreviated, time: .shortened) + ": 52 tasks"), model.undoSubtitle)
+        let again = try await connected()
+        XCTAssertEqual(again.plan?.taskCount, 0, "nothing new")
+        let later = TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL,
+                                       reader: Reader(account: try withNewItem("w-99", in: "p-work", "New since")),
+                                       backup: { _ in }, reschedule: { _ in }, isInMemory: { false })
+        later.openToken()
+        later.token = "a stand-in token"
+        await later.connect(context: context)
+        await later.run(context: context)
+        XCTAssertEqual(later.receipts.count, 2)
+        XCTAssertTrue(later.undoSubtitle.hasSuffix(": 1 task. Then the import before it"), later.undoSubtitle)
+        XCTAssertTrue(later.undoQuestion.contains("Its tasks go, even ones completed or changed since. A task holding a checklist line you added stays, and so does a Group or label that holds something of yours."), later.undoQuestion)
+        XCTAssertTrue(later.undoQuestion.hasSuffix("Earlier imports stay; Undo takes them back one at a time."))
+        later.undo(context: context)
+        XCTAssertEqual(later.receipt, first, "after it, the run before is the last")
+        later.undo(context: context)
+        XCTAssertNil(later.receipt)
+        XCTAssertEqual(try fetch(TaskItem.self).count, 0)
+    }
+
+    /// The backup before an import has a name of its own, which neither the day's backup nor a second import replaces,
+    /// and the daily rotation never takes away.
+    func testTheBackupBeforeAnImportHasANameOfItsOwn() throws {
+        let backups = folder.appending(path: "backups")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 9, minute: 5, second: 7))!
+        let daily = try LocalBackup.write(Data("before".utf8), in: backups, now: morning)
+        let kept = try TodoistImportBackup.keep(daily, at: morning)
+        XCTAssertEqual(kept.lastPathComponent, "HITList before Todoist import 2026-12-02 09-05-07.json")
+        // The day's ordinary backup later, and a second import that day.
+        let afternoon = morning.addingTimeInterval(5 * 3600)
+        let laterDaily = try LocalBackup.write(Data("after".utf8), in: backups, now: afternoon)
+        try TodoistImportBackup.keep(laterDaily, at: afternoon)
+        XCTAssertEqual(try String(contentsOf: kept, encoding: .utf8), "before", "the day's backup did not replace it")
+        XCTAssertEqual(TodoistImportBackup.kept(in: backups).map(\.lastPathComponent),
+                       ["HITList before Todoist import 2026-12-02 09-05-07.json", "HITList before Todoist import 2026-12-02 14-05-07.json"])
+        for day in 1...20 { try LocalBackup.write(Data("day".utf8), in: backups, now: afternoon.addingTimeInterval(Double(day) * 86_400)) }
+        XCTAssertEqual(LocalBackup.backups(in: backups).count, LocalBackup.keep)
+        XCTAssertEqual(TodoistImportBackup.kept(in: backups).count, 2, "never rotated away")
+    }
+
+    // MARK: A2: Undo keeps a task holding a line of his
+
+    /// F5, as ruled: the imported task holding his line stays, counted as kept, with its lines.
+    func testF5_UndoKeepsATaskHoldingHisOwnChecklistLine() async throws {
+        let receipt = try await run(plan(account()))
+        let report = try task("Finish the quarterly report")
+        let mine = try TaskActions.addSubtask("Ask Sam for the slides", to: report, in: context)
+        let myID = mine.id, reportID = report.id
+        let undone = try undo(receipt)
+        XCTAssertEqual(undone.tasksKept, 1)
+        XCTAssertEqual(undone.tasks, receipt.taskIDs.count - 1)
+        XCTAssertNotNil(try fetch(TaskItem.self).first { $0.id == myID }, "his own line stays")
+        XCTAssertNotNil(try fetch(TaskItem.self).first { $0.id == reportID }, "and the task holding it")
+        XCTAssertTrue(TodoistImportModel.undoneMessage(undone).contains("1 task holding a checklist line you added stayed."))
+        // It stays known, so the next connection does not bring it again.
+        XCTAssertEqual(try plan(account()).tasks.map(\.title).filter { $0 == "Finish the quarterly report" }, [])
+    }
+
+    // MARK: B1: a second device
+
+    /// F3, as ruled: no record here and tasks already here by title: the preview says so in one line.
+    func testF3_ASecondDeviceIsWarnedInOneLineThatCannotBeMissed() async throws {
+        try await run(plan(account()))
+        try task("Clean the windows").isCompleted = true
+        try context.save()
+        let onPhone = try plan(account(), ledger: folder.appending(path: "other-device-ids.json"))
+        let line = try XCTUnwrap(onPhone.secondDeviceWarning)
+        XCTAssertTrue(line.hasPrefix("This device has not imported from Todoist before, and "), line)
+        XCTAssertTrue(line.contains("importing here adds again whatever was renamed, moved or completed since: import on one device."))
+        XCTAssertNil(try plan(account()).secondDeviceWarning, "the device that imported has its record")
+    }
+
+    /// The plan is made again at the press of Import; one that differs shows the preview again and writes nothing.
+    func testImportPlansAgainAtThePressAndWritesNothingWhenTheStoreChanged() async throws {
+        let model = try await connected()
+        let shown = try XCTUnwrap(model.plan)
+        // Another device's sync brings a task of the same title into the same Group while the preview is open.
+        let work = Project(name: "Work")
+        context.insert(work)
+        context.insert(TaskItem(title: "Standup", project: work))
+        try context.save()
+        await model.run(context: context)
+        XCTAssertEqual(model.phase, .preview)
+        XCTAssertEqual(model.previewNote, TodoistImportModel.changedSentence)
+        XCTAssertNotEqual(model.plan, shown)
+        XCTAssertEqual(model.plan?.taskCount, shown.taskCount - 1)
+        XCTAssertNil(model.receipt, "nothing written")
+        XCTAssertEqual(backups, 0, "not even the backup")
+        XCTAssertEqual(try fetch(TaskItem.self).count, 1)
+        await model.run(context: context)
+        XCTAssertEqual(model.receipt?.taskIDs.count, shown.taskCount - 1, "the second press imports what it showed")
+    }
+
+    // MARK: B2: the record of ids maps Todoist ids to HITList ids
+
+    /// F2, as ruled: what was deleted here since is counted apart, and still not brought.
+    func testF2_WhatIsNoLongerHereIsCountedApartAndNotBroughtAgain() async throws {
+        try await run(plan(account()))
+        let all = try fetch(TaskItem.self).filter { $0.parent == nil }
+        let lines = try fetch(TaskItem.self).count - all.count
+        let ledger = TodoistImportLedger.load(at: ledgerURL)
+        XCTAssertEqual(ledger.tasks["w-01"]?.id, try task("Standup").id, "Todoist id to HITList id")
+        for task in all { context.delete(task) }
+        try context.save()
+        let again = try plan(account())
+        XCTAssertEqual(again.alreadyHereCount, 0)
+        XCTAssertEqual(again.deletedHereCount, all.count + lines, "tasks and checklist lines, by their Todoist ids")
+        XCTAssertEqual(again.taskCount, 0, "not brought again")
+        XCTAssertTrue(again.leftBehindText.contains("Brought before and deleted here since, not brought again: \(all.count + lines)"))
+    }
+
+    func testARecordWrittenByTheFirstRoundStillReads() throws {
+        let run = UUID()
+        let old = #"{"tasks":{"w-01":"\#(run.uuidString)"},"filters":{"f-1":"\#(run.uuidString)"},"groups":{},"labels":{}}"#
+        try Data(old.utf8).write(to: ledgerURL)
+        let ledger = TodoistImportLedger.load(at: ledgerURL)
+        XCTAssertEqual(ledger.tasks["w-01"], .init(run: run, id: nil))
+        XCTAssertEqual(try ledger.brought(in: context).taskIDs, ["w-01"], "an id with no place counts as here")
+    }
+
+    // MARK: C1: the in-memory fallback
+
+    /// F6, as ruled: nothing is read, imported or undone there, and one sentence says why; its files are not the
+    /// real store's either.
+    func testF6_InTheInMemoryFallbackNothingIsReadImportedOrUndone() async throws {
+        let real = TodoistImporter.receiptURL, realLedger = TodoistImportLedger.url
+        ModelContainerFactory.isRunningInMemory = true
+        XCTAssertNotEqual(TodoistImporter.receiptURL, real)
+        XCTAssertNotEqual(TodoistImportLedger.url, realLedger)
+        ModelContainerFactory.isRunningInMemory = false
+
+        let receipt = try await run(plan(account()))
+        let model = try model()
+        inMemory = true
+        model.openToken()
+        XCTAssertFalse(model.showToken)
+        XCTAssertEqual(model.message, TodoistImportModel.inMemorySentence)
+        model.token = "a stand-in token"
+        await model.connect(context: context)
+        XCTAssertNil(model.plan, "nothing read")
+        XCTAssertEqual(model.tokenError, TodoistImportModel.inMemorySentence)
+        XCTAssertEqual(model.token, "")
+        model.load(TodoistFixture.files, context: context)
+        XCTAssertNil(model.plan)
+        model.undo(context: context)
+        XCTAssertEqual(model.receipt, receipt, "nothing undone")
+        XCTAssertEqual(try fetch(TaskItem.self).filter { $0.parent == nil }.count, receipt.taskIDs.count)
+    }
+
+    // MARK: C2: a run stamps only the Groups it made
+
+    /// F1b.
+    func testF1b_UndoingASecondRunLeavesTheFirstRunsGroupsKnown() async throws {
+        try await run(plan(account()))
+        try XCTUnwrap(try fetch(Project.self).first { $0.name == "Work" }).name = "Job"
+        try context.save()
+        let second = try await run(plan(withNewItem("r-99", in: "p-reading", "A new book")))
+        try undo(second)
+        XCTAssertNotNil(TodoistImportLedger.load(at: ledgerURL).groups["p-work"], "the first run's Group for Work is known")
+        let third = try plan(withNewItem("w-99", in: "p-work", "New in Work"))
+        XCTAssertEqual(third.groupsToMake, [])
+        XCTAssertEqual(third.tasks.first { $0.todoistID == "w-99" }?.groupName, "Job")
+    }
+
+    // MARK: C3: the receipt names a batch before the store saves it
+
+    /// F4, as ruled: a receipt that cannot be written stops the batch before the store saves it; the receipt on disk
+    /// still undoes the earlier import exactly, and no saved task is in no receipt.
+    func testF4_AReceiptThatCannotBeWrittenStopsTheBatchBeforeItIsSaved() async throws {
+        var small = try account()
+        small.items = small.items.filter { $0.projectID == "p-reading" }
+        let first = try await run(plan(small))
+        var big = TodoistAccount()
+        big.projects = [TodoistAccount.Project(id: "inbox", name: "Inbox", isInbox: true)]
+        big.items = (1...60).map { n in
+            var item = TodoistAccount.Item(id: "t\(n)", projectID: "inbox", content: "Task number \(n)")
+            item.childOrder = n
+            return item
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: receiptURL.deletingLastPathComponent().path)
+        var stoppedAfter = -1
+        do { try await run(plan(big)) } catch let stopped as TodoistImporter.Stopped { stoppedAfter = stopped.written }
+        XCTAssertEqual(stoppedAfter, 0)
+        XCTAssertEqual(try fetch(TaskItem.self).filter { $0.title.hasPrefix("Task number") }.count, 0, "nothing saved in no receipt")
+        XCTAssertEqual(TodoistImporter.loadReceipt(at: receiptURL), first)
+    }
+
+    /// A save that fails after the receipt named its batch: the batch is taken back and the receipt keeps only what
+    /// was saved; Undo passes over ids it does not find.
+    func testAFailedSaveLeavesTheReceiptNamingOnlyWhatWasSaved() async throws {
+        var big = TodoistAccount()
+        big.projects = [TodoistAccount.Project(id: "inbox", name: "Inbox", isInbox: true)]
+        big.items = (1...120).map { n in
+            var item = TodoistAccount.Item(id: "t\(n)", projectID: "inbox", content: "Task number \(n)")
+            item.childOrder = n
+            return item
+        }
+        struct Full: Error {}
+        var saves = 0
+        do {
+            try await run(plan(big), save: { context in
+                saves += 1
+                if saves == 2 { throw Full() }
+                try context.save()
+            })
+        } catch let stopped as TodoistImporter.Stopped { XCTAssertEqual(stopped.written, 50) }
+        let receipt = try XCTUnwrap(TodoistImporter.loadReceipt(at: receiptURL))
+        XCTAssertEqual(receipt.taskIDs.count, 50)
+        XCTAssertEqual(try undo(receipt).tasks, 50)
+        var ghost = receipt
+        ghost.taskIDs = [UUID()]
+        XCTAssertEqual(try undo(ghost).tasks, 0, "an id it does not find is passed over")
+    }
+
+    // MARK: C4: one import at a time
+
+    func testOneImportAtATime() async throws {
+        var big = TodoistAccount()
+        big.projects = [TodoistAccount.Project(id: "inbox", name: "Inbox", isInbox: true)]
+        big.items = (1...120).map { n in
+            var item = TodoistAccount.Item(id: "t\(n)", projectID: "inbox", content: "Task number \(n)")
+            item.childOrder = n
+            return item
+        }
+        let bigPlan = try plan(big)
+        var started = false
+        let receiptURL = self.receiptURL!, ledgerURL = self.ledgerURL!, context = self.context!, now = self.now
+        let first = Task { @MainActor in
+            try await TodoistImporter.run(bigPlan, in: context, now: now, backup: { _ in }, receiptURL: receiptURL,
+                                          ledgerURL: ledgerURL, progress: { _ in started = true })
+        }
+        while !started { await Task.yield() }
+        do {
+            _ = try await run(plan(account()))
+            XCTFail("a second import ran beside the first")
+        } catch is TodoistImporter.Busy {}
+        let pending = try XCTUnwrap(TodoistImporter.loadReceipt(at: receiptURL))
+        XCTAssertThrowsError(try undo(pending), "Undo waits too") { XCTAssertTrue($0 is TodoistImporter.Busy) }
+        let made = try await first.value
+        XCTAssertEqual(made.taskIDs.count, 120)
+
+        // The model: a second press while one runs is refused, and the ways in take no press.
+        let model = try await connected()
+        let one = Task { @MainActor in await model.run(context: context) }
+        while !model.isBusy { await Task.yield() }
+        await model.run(context: context)
+        model.openToken()
+        XCTAssertFalse(model.showToken)
+        await one.value
+        XCTAssertEqual(TodoistImporter.loadReceipts(at: receiptURL).count, 2, "one import from the model, not two")
+    }
+
+    // MARK: C6: the reviewer's two guard tests
+
+    func testGuard_AnExistingGroupKeepsItsColourAndPlace() async throws {
+        let mine = Project(name: "work", colorHex: "#123456", sortOrder: 0)
+        context.insert(mine)
+        try context.save()
+        try await run(plan(account()))
+        XCTAssertEqual(mine.name, "work")
+        XCTAssertEqual(mine.colorHex, "#123456")
+        XCTAssertEqual(mine.sortOrder, 0)
+        XCTAssertEqual(try task("Standup").project?.id, mine.id)
+    }
+
+    func testGuard_UndoDeletesEveryRowWhereTheEngineSeesIt() async throws {
+        let receipt = try await run(plan(account()))
+        var seen = Set<UUID>()
+        let token = NotificationCenter.default.addObserver(forName: ModelContext.willSave, object: context, queue: nil) { note in
+            guard let saving = note.object as? ModelContext else { return }
+            MainActor.assumeIsolated {
+                for case let task as TaskItem in saving.deletedModelsArray { seen.insert(task.id) }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        try undo(receipt)
+        XCTAssertTrue(Set(receipt.taskIDs).isSubset(of: seen), "\(Set(receipt.taskIDs).subtracting(seen).count) deletions the engine never saw")
+    }
+
+    // MARK: D: names, and the copy button
+
+    func testTwoProjectsOfOneNameShareOneGroupAndAnInboxThatIsNotTheInboxIsNamedApart() async throws {
+        var account = TodoistAccount()
+        account.user = TodoistAccount.User(id: "me", inboxProjectID: "inbox")
+        account.projects = [TodoistAccount.Project(id: "inbox", name: "Inbox", isInbox: true),
+                            TodoistAccount.Project(id: "fake", name: "Inbox", childOrder: 1),
+                            TodoistAccount.Project(id: "w1", name: "Work", childOrder: 2),
+                            TodoistAccount.Project(id: "w2", name: "Work", childOrder: 3)]
+        account.items = [TodoistAccount.Item(id: "a", projectID: "w1", content: "First work"),
+                         TodoistAccount.Item(id: "b", projectID: "w2", content: "Second work"),
+                         TodoistAccount.Item(id: "c", projectID: "fake", content: "In the other Inbox")]
+        let planned = try plan(account)
+        XCTAssertEqual(TodoistImportCard.destination(planned.projects[3].destination), "Joins the Group Work above")
+        try await run(planned)
+        XCTAssertEqual(Set(try fetch(Project.self).map(\.name)), ["Inbox (Todoist)", "Work"])
+        XCTAssertEqual(try task("First work").project?.id, try task("Second work").project?.id)
+        XCTAssertEqual(try task("In the other Inbox").project?.name, "Inbox (Todoist)")
+        XCTAssertEqual(TodoistImportModel.copyCaption,
+                       "Copies task titles, filter names and queries, project names and counts, as plain text. Never the token.")
+    }
+
+    // MARK: Fixture (item 23)
+
+    func testTheFixturesNewShapesComeThrough() async throws {
+        let planned = try plan(account())
+        XCTAssertEqual(planned.projects.filter { $0.depth == 0 }.map(\.name), ["Inbox", "Home", "Work", "Side Project", "Reading list", "Errands", "Launch"],
+                       "Reading list before Errands by order_key; the workspace's project after his own")
+        XCTAssertNil(planned.tasks.first { $0.title == "Sort the old shelf" }, "a task in an archived section stays in Todoist")
+        XCTAssertEqual(planned.account?.inArchivedSections, 1)
+        XCTAssertEqual(planned.filters.first { $0.name == "Launch this week" }?.query, "#Launch & 7 days")
+        XCTAssertEqual(planned.tasks.first { $0.title == "Draft the launch checklist" }?.groupName, "Launch")
     }
 }

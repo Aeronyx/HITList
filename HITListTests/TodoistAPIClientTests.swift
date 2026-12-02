@@ -50,7 +50,7 @@ final class TodoistAPIClientTests: XCTestCase {
         XCTAssertEqual(account.archivedProjects, ["p-2019": "2019 Taxes"])
 
         let requests = StubTodoist.requests
-        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.count, 3, "the full read, the read to catch up, the archived listing")
         let sync = requests[0]
         XCTAssertEqual(sync.url?.absoluteString, "https://api.todoist.com/api/v1/sync")
         XCTAssertEqual(sync.httpMethod, "POST")
@@ -62,7 +62,16 @@ final class TodoistAPIClientTests: XCTestCase {
         XCTAssertTrue(body.contains("reminders_location"), body)
         XCTAssertFalse(body.contains("commands"), "HITList never writes to Todoist")
         XCTAssertFalse(body.contains(Self.token), "the token is in the header only")
-        let archived = requests[1]
+        XCTAssertTrue(body.contains("workspace_filters"), "a workspace's filters are asked for (round 2, API review 8)")
+        // Round 2 (API review 2): one more read at once, with the token the full read returned.
+        let again = requests[1]
+        XCTAssertEqual(again.url?.absoluteString, "https://api.todoist.com/api/v1/sync")
+        XCTAssertEqual(again.value(forHTTPHeaderField: "Authorization"), "Bearer \(Self.token)")
+        let againBody = StubTodoist.body(of: again)
+        XCTAssertTrue(againBody.hasSuffix("&sync_token=x"), againBody)
+        XCTAssertFalse(againBody.contains("commands"))
+        XCTAssertEqual(account.caughtUp, true)
+        let archived = requests[2]
         XCTAssertEqual(archived.httpMethod, "GET")
         XCTAssertEqual(archived.url?.host, "api.todoist.com")
         XCTAssertEqual(archived.url?.path, "/api/v1/projects/archived")
@@ -102,7 +111,7 @@ final class TodoistAPIClientTests: XCTestCase {
         StubTodoist.answer = { _ in (401, Data(#"{"error":"Invalid token"}"#.utf8)) }
         await assertFails(.wrongToken)
         StubTodoist.answer = { _ in (403, Data()) }
-        await assertFails(.wrongToken)
+        await assertFails(.forbidden)
         StubTodoist.answer = { _ in (429, Data(#"{"error_extra":{"retry_after":30}}"#.utf8)) }
         await assertFails(.tooManyRequests)
         StubTodoist.answer = { _ in (503, Data()) }
@@ -122,7 +131,7 @@ final class TodoistAPIClientTests: XCTestCase {
     }
 
     func testEachSentenceIsPlainAndCarriesNothingOfTheRequest() {
-        let all: [TodoistAPIError] = [.noToken, .wrongToken, .noNetwork, .tooManyRequests, .serverError, .notTodoist]
+        let all: [TodoistAPIError] = [.noToken, .wrongToken, .forbidden, .noNetwork, .tooManyRequests, .serverError, .notTodoist]
         for error in all {
             let words = error.errorDescription ?? ""
             XCTAssertFalse(words.isEmpty)
@@ -132,6 +141,57 @@ final class TodoistAPIClientTests: XCTestCase {
         }
         XCTAssertEqual(TodoistAPIError.wrongToken.errorDescription,
                        "Todoist did not accept that token. Copy it again from Todoist’s Settings → Integrations → Developer.")
+        // Round 2 (API review 12): a 403 is "forbidden", which the documentation does not tie to the token.
+        XCTAssertFalse((TodoistAPIError.forbidden.errorDescription ?? "").localizedCaseInsensitiveContains("token"))
+    }
+
+    // Round 2 (API review 2): what changed in Todoist between the full read and now is merged by id.
+    func testTheReadToCatchUpIsMergedByID() async throws {
+        StubTodoist.answer = { request in
+            if request.url?.path == "/api/v1/projects/archived" { return (200, Data(#"{"results":[],"next_cursor":null}"#.utf8)) }
+            if StubTodoist.body(of: request).contains("sync_token=%2A") {
+                return (200, Data(#"""
+                {"sync_token":"first","full_sync":true,"projects":[{"id":"p1","name":"Inbox","inbox_project":true}],
+                 "items":[{"id":"i1","project_id":"p1","content":"Ship it"},{"id":"i2","project_id":"p1","content":"Completed a minute ago"}]}
+                """#.utf8))
+            }
+            return (200, Data(#"""
+            {"sync_token":"second","full_sync":false,
+             "items":[{"id":"i2","project_id":"p1","content":"Completed a minute ago","checked":true},
+                      {"id":"i3","project_id":"p1","content":"Added a minute ago"}]}
+            """#.utf8))
+        }
+        let account = try await read()
+        XCTAssertEqual(account.caughtUp, true)
+        XCTAssertEqual(account.syncToken, "second")
+        let plan = TodoistAccountMapping.plan(account, existing: TodoistExisting())
+        XCTAssertEqual(plan.tasks.map(\.title), ["Ship it", "Added a minute ago"])
+    }
+
+    func testAReadToCatchUpThatFailsIsSaidAndStopsNothing() async throws {
+        StubTodoist.answer = { request in
+            if request.url?.path == "/api/v1/projects/archived" { return (200, Data(#"{"results":[],"next_cursor":null}"#.utf8)) }
+            return StubTodoist.body(of: request).contains("sync_token=%2A") ? (200, Data(TodoistAccountReadTestsJSON.small.utf8)) : (503, Data())
+        }
+        let account = try await read()
+        XCTAssertEqual(account.items.map(\.content), ["Ship it"])
+        XCTAssertEqual(account.caughtUp, false)
+        let plan = TodoistAccountMapping.plan(account, existing: TodoistExisting())
+        XCTAssertEqual(plan.accountNotes.first?.hasPrefix("Todoist did not answer a second read to catch up"), true)
+    }
+
+    // Round 2 (API review 12): an archived listing that stops at its last page read says so.
+    func testAnArchivedListingLongerThanHITListReadsIsSaid() async throws {
+        StubTodoist.answer = { request in
+            guard request.url?.path == "/api/v1/projects/archived" else { return (200, Data(TodoistAccountReadTestsJSON.small.utf8)) }
+            let n = StubTodoist.requests.filter { $0.url?.path == "/api/v1/projects/archived" }.count
+            return (200, Data(#"{"results":[{"id":"a\#(n)","name":"Archived \#(n)"}],"next_cursor":"more"}"#.utf8))
+        }
+        let account = try await read()
+        XCTAssertEqual(account.archivedProjects.count, TodoistAPIClient.archivedPages)
+        XCTAssertTrue(account.archivedTruncated)
+        let plan = TodoistAccountMapping.plan(account, existing: TodoistExisting())
+        XCTAssertTrue(plan.accountNotes.contains("Todoist listed more archived projects than HITList reads; only the first were counted."))
     }
 
     func testARedirectIsRefusedSoTheTokenNeverFollowsIt() async {
@@ -161,7 +221,9 @@ final class TodoistAPIClientTests: XCTestCase {
     func testTheFixtureStandInAnswersAsTodoistAndOnlyInsideTheApp() async throws {
         let fixture = FixtureURLProtocol.client
         let account = try await fixture.readAccount(token: "anything")
-        XCTAssertEqual(account.items.count, 57, "58 items, one that cannot be read (the deleted and completed ones are read, then left by the mapping)")
+        XCTAssertEqual(account.items.count, 59, "60 items, one that cannot be read (the deleted and completed ones are read, then left by the mapping)")
+        XCTAssertEqual(account.caughtUp, true, "the stand-in answers the read to catch up: nothing changed")
+        XCTAssertEqual(account.filters.filter(\.isWorkspace).map(\.name), ["Launch this week"])
         XCTAssertEqual(account.unread, ["tasks": 1, "reminders": 1])
         XCTAssertEqual(account.archivedProjects["p-2019"], "2019 Taxes")
         do { _ = try await fixture.readAccount(token: "wrong"); XCTFail() } catch { XCTAssertEqual(error as? TodoistAPIError, .wrongToken) }
@@ -246,7 +308,7 @@ final class StubTodoist: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: failure)
             return
         }
-        let (status, data) = Self.answer?(request) ?? (404, Data())
+        let (status, data) = Self.answer?(copy) ?? (404, Data()) // the copy: its body is already read from the stream
         if let target = Self.redirectTo, (300..<400).contains(status) {
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                                            headerFields: ["Location": target.absoluteString])!

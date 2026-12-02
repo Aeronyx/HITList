@@ -48,7 +48,7 @@ final class TodoistAccountUITests: XCTestCase {
         // A token it takes: the preview.
         readWithAGoodToken()
         let confirm = element("todoist-import-confirm")
-        XCTAssertTrue(confirm.label.contains("Import 51 tasks"), confirm.label)
+        XCTAssertTrue(confirm.label.contains("Import 52 tasks"), confirm.label)
         shotsThroughThePreview()
 
         // The import.
@@ -59,7 +59,7 @@ final class TodoistAccountUITests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 30), "the import finished and offers its undo")
         let message = element("todoist-message")
         scroll(to: message)
-        XCTAssertTrue(message.label.contains("Imported 51 tasks, 10 Groups, 9 labels, 5 filters"), message.label)
+        XCTAssertTrue(message.label.contains("Imported 52 tasks, 11 Groups, 9 labels, 6 filters"), message.label)
         shot("10-imported")
         close()
 
@@ -94,14 +94,14 @@ final class TodoistAccountUITests: XCTestCase {
         let undoRow = element("todoist-undo-row")
         scroll(to: undoRow)
         undoRow.tap()
-        let remove = app.buttons["Remove 51 tasks"].firstMatch
+        let remove = app.buttons["Remove 52 tasks"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 5), "the question names the count")
         shot("17-undo-question")
         remove.tap()
         XCTAssertTrue(undoRow.waitForNonExistence(timeout: 10))
         let removed = element("todoist-message")
         scroll(to: removed)
-        XCTAssertTrue(removed.label.contains("Removed 51 tasks"), removed.label)
+        XCTAssertTrue(removed.label.contains("Removed 52 tasks"), removed.label)
         shot("18-undone")
 
         // Twice in a row: the second brings nothing.
@@ -129,14 +129,100 @@ final class TodoistAccountUITests: XCTestCase {
         readWithAGoodToken()
         let confirm = element("todoist-import-confirm")
         scroll(to: confirm)
-        XCTAssertTrue(confirm.label.contains("Import 3051 tasks"), confirm.label)
+        XCTAssertTrue(confirm.label.contains("Import 3052 tasks"), confirm.label)
         // XCUITest waits for the app to be idle after a tap, so the progress line itself is caught from the Mac
         // (`xcrun simctl io <device> screenshot` in a loop while this runs).
         confirm.tap()
         XCTAssertTrue(element("todoist-undo-row").waitForExistence(timeout: 120))
         let message = element("todoist-message")
         scroll(to: message)
-        XCTAssertTrue(message.label.contains("Imported 3051 tasks"), message.label)
+        XCTAssertTrue(message.label.contains("Imported 3052 tasks"), message.label)
+    }
+
+    /// Brief 187, round 2: two runs (Todoist gains the Reading list's tasks between them), two undos, one run at a time
+    /// and the one before becoming the last, then connected again: everything comes in again.
+    func testTwoRunsTwoUndosAndConnectedAgain() {
+        app.launchArguments += ["-todoistAPIFixtureGrows"]
+        app.launch()
+        openICloudAndData()
+        readWithAGoodToken()
+        let first = element("todoist-import-confirm")
+        scroll(to: first)
+        XCTAssertTrue(first.label.contains("Import 47 tasks"), first.label)
+        first.tap()
+        XCTAssertTrue(element("todoist-undo-row").waitForExistence(timeout: 30))
+
+        readWithAGoodToken()
+        let second = element("todoist-import-confirm")
+        scroll(to: second)
+        XCTAssertTrue(second.label.contains("Import 5 tasks"), second.label)
+        shot("20-second-run-preview")
+        second.tap()
+        let message = element("todoist-message")
+        XCTAssertTrue(message.waitForExistence(timeout: 30))
+        XCTAssertTrue(message.label.contains("Imported 5 tasks"), message.label)
+
+        // Undo names the last run and says the one before follows.
+        let undoRow = element("todoist-undo-row")
+        scroll(to: undoRow)
+        XCTAssertTrue(undoRow.label.contains("5 tasks. Then the import before it"), undoRow.label)
+        shot("21-undo-row-two-runs")
+        undoRow.tap()
+        let removeFive = app.buttons["Remove 5 tasks"].firstMatch
+        XCTAssertTrue(removeFive.waitForExistence(timeout: 5))
+        shot("22-undo-question")
+        removeFive.tap()
+        XCTAssertTrue(element("todoist-message").label.contains("Removed 5 tasks"))
+        scroll(to: undoRow)
+        XCTAssertTrue(undoRow.label.contains("47 tasks"), "the run before is the last now: \(undoRow.label)")
+        XCTAssertFalse(undoRow.label.contains("Then"), undoRow.label)
+        shot("23-undo-row-first-run")
+        undoRow.tap()
+        let removeAll = app.buttons["Remove 47 tasks"].firstMatch
+        XCTAssertTrue(removeAll.waitForExistence(timeout: 5))
+        removeAll.tap()
+        XCTAssertTrue(undoRow.waitForNonExistence(timeout: 10))
+        let removed = element("todoist-message")
+        scroll(to: removed)
+        XCTAssertTrue(removed.label.contains("Removed 47 tasks"), removed.label)
+        shot("24-both-undone")
+
+        // Connected again: what both runs brought comes in again.
+        readWithAGoodToken()
+        let again = element("todoist-import-confirm")
+        scroll(to: again)
+        XCTAssertTrue(again.label.contains("Import 52 tasks"), again.label)
+        shot("25-connected-again")
+    }
+
+    /// Brief 187, round 2: a device with no record of an import, where the tasks are already here by title, says so in
+    /// one line at the top of the preview; and the preview's new lines.
+    func testASecondDeviceSeesItsLine() {
+        app.launch()
+        openICloudAndData()
+        readWithAGoodToken()
+        let confirm = element("todoist-import-confirm")
+        scroll(to: confirm)
+        confirm.tap()
+        XCTAssertTrue(element("todoist-undo-row").waitForExistence(timeout: 30))
+        let notes = element("todoist-preview-notes")
+        app.terminate()
+
+        app.launchArguments += ["-todoistAPIFixtureOtherDevice"]
+        app.launch()
+        openICloudAndData()
+        readWithAGoodToken()
+        let line = element("todoist-preview-second-device")
+        scroll(to: line)
+        XCTAssertTrue(line.label.contains("This device has not imported from Todoist before"), line.label)
+        XCTAssertTrue(line.label.contains("import on one device"), line.label)
+        shot("26-second-device-line")
+        scroll(to: notes)
+        shot("27-preview-new-lines")
+        let copy = element("todoist-preview-copy")
+        scroll(to: copy)
+        XCTAssertTrue(copy.label.contains("Never the token"), copy.label)
+        shot("28-copy-caption")
     }
 
     // MARK: Steps

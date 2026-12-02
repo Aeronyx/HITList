@@ -1,0 +1,57 @@
+import Foundation
+import SwiftData
+import OSLog
+
+/// Brief 187, round 2 (data review A1): the backup taken before a Todoist import has a name of its own,
+/// `HITList before Todoist import 2026-12-02 14-30-05.json`, beside the daily backups. The day's ordinary backup, or a
+/// second import that day, never replaces it, and the daily rotation never takes it away (its name is not theirs), as
+/// with the copy kept before the new sync (`LocalBackup.keepBeforeTheNewSync`). Import JSON reads it like any backup.
+///
+/// Not done here: `LocalBackup.setAside` (an iCloud account change) moves the daily backups and the copy kept before the
+/// new sync into the previous account's folder; these copies would stay where they are. Its two lists would need
+/// `+ TodoistImportBackup.kept(in: directory)` and `+ TodoistImportBackup.kept(in: currentFolder)`.
+enum TodoistImportBackup {
+    private static let log = Logger(subsystem: "com.trammells.hitlist", category: "storage")
+
+    /// `HITList before Todoist import 2026-12-02 14-30-05.json`, in the local day and clock (a file name holds no colon).
+    static func name(for date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        return "HITList before Todoist import \(formatter.string(from: date)).json"
+    }
+
+    /// The copies kept before imports in `directory`, oldest first.
+    static func kept(in directory: URL) -> [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names
+            .filter { $0.wholeMatch(of: #/HITList before Todoist import \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.json/#) != nil }
+            .sorted()
+            .map { directory.appending(path: $0) }
+    }
+
+    /// Copies today's backup, just written, to its own name. One of the same second stays as it is.
+    @discardableResult
+    static func keep(_ backup: URL, at date: Date) throws -> URL {
+        let kept = backup.deletingLastPathComponent().appending(path: name(for: date))
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        try FileManager.default.copyItem(at: backup, to: kept)
+        return kept
+    }
+
+    /// The app's backup before an import: on the real store only (a side store or the in-memory fallback has none to
+    /// take), today's backup written and then kept under its own name. A throw stops the import with nothing written.
+    @MainActor
+    static func take(context: ModelContext) throws {
+        guard ModelContainerFactory.isMainStoreOpen else {
+            log.info("Todoist import: no backup on \(ModelContainerFactory.openedStoreDescription, privacy: .public)")
+            return
+        }
+        let now = Date.now
+        guard let daily = try LocalBackup.run(context: context, now: now) else { return } // nothing in the store yet
+        let kept = try keep(daily, at: now)
+        log.notice("Todoist import: backup kept as \(LocalBackup.shownPath(kept), privacy: .public)")
+    }
+}

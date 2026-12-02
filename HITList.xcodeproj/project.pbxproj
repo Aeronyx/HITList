@@ -119,6 +119,7 @@
 		2D4D92A8CF48D877D679AE58 /* TimeZoneEdgesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92334AF5030B130392220EA0 /* TimeZoneEdgesTests.swift */; };
 		2D559346D0BE5E564D292AC6 /* StreamRingSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4182EDA92B98F3F4D74E992D /* StreamRingSettingsSection.swift */; };
 		2D9B3165524E299CDC86304B /* QuickAddContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5E609CA10C57C69771BB15C /* QuickAddContext.swift */; };
+		2DCFE009996FCA0420899BDC /* TodoistImportBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE7E561A27EE3F601F0327A8 /* TodoistImportBackup.swift */; };
 		2E39FE5716C38EBBB5990001 /* ReminderList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A60AFE155B499E2E1B9C2260 /* ReminderList.swift */; };
 		2E5CE89ADD351A5D1FBE95A6 /* WidgetDeepLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C0C12F7850B1B3F41432001 /* WidgetDeepLinkTests.swift */; };
 		2E788BA8AB8A069A4FF428F7 /* FlipboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD84C1BC8268886C641F3FE3 /* FlipboardTests.swift */; };
@@ -1313,6 +1314,7 @@
 		FD386A4BD2EBC4BD7D42B97B /* RareVisitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RareVisitor.swift; sourceTree = "<group>"; };
 		FDAFDAD4653C94E796C7FAD2 /* HITListShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HITListShortcuts.swift; sourceTree = "<group>"; };
 		FDE419EFB9497F9FB13FE74B /* HITTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HITTokens.swift; sourceTree = "<group>"; };
+		FE7E561A27EE3F601F0327A8 /* TodoistImportBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoistImportBackup.swift; sourceTree = "<group>"; };
 		FEBD86391030BCFC15AD273A /* MacAboutSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAboutSection.swift; sourceTree = "<group>"; };
 		FFECF46968417C8C6D48C8C9 /* QuickAddGuideUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickAddGuideUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -1931,6 +1933,7 @@
 				68D8D9764CCD3CB281A4ED16 /* TodoistAccountFixture.swift */,
 				A4F4F99B24668C0208A5B999 /* TodoistAPIClient.swift */,
 				09FE4817A55070A666AF1377 /* TodoistFixture.swift */,
+				FE7E561A27EE3F601F0327A8 /* TodoistImportBackup.swift */,
 				D7F0B9D052CFF6F6D3A3F83A /* TodoistImporter.swift */,
 				87EE83B628E56A3CEBEF681E /* TodoistImportLedger.swift */,
 				698BA4A2664640A0B7F9F2CC /* TodoistZip.swift */,
@@ -3124,6 +3127,7 @@
 				9583D54DC9BC7841C37561ED /* TodoistAPIClient.swift in Sources */,
 				6C2AEDF900C623C3686FADC0 /* TodoistAccountFixture.swift in Sources */,
 				1EBCC1F0065217E3631D357D /* TodoistFixture.swift in Sources */,
+				2DCFE009996FCA0420899BDC /* TodoistImportBackup.swift in Sources */,
 				DA8B789D4910A21D67B9B0BB /* TodoistImportCard.swift in Sources */,
 				4BDCD1C671BE781F9726EA29 /* TodoistImportLedger.swift in Sources */,
 				9F771CFF3139B84B5BA560D9 /* TodoistImporter.swift in Sources */,

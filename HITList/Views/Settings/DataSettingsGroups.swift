@@ -16,7 +16,7 @@ struct ExportImportGroup: View {
     /// A backup read and waiting on the question about what it holds that is not on this device.
     @State private var pendingImport: (snapshot: Snapshot, missing: SnapshotBuilder.Missing)?
     // Brief 137: Import from Todoist, its preview and Undo last import. Brief 187: its two ways in, the token first.
-    @State private var todoist = TodoistImportModel()
+    @State private var todoist = TodoistImportModel.app()
     @State private var showTodoistPicker = false
     @State private var showTodoistWays = false
     @State private var confirmTodoistUndo = false
@@ -31,10 +31,12 @@ struct ExportImportGroup: View {
                 }
                 HITMenuRow("Import JSON…", systemImage: "square.and.arrow.down", accessory: .none) { showImporter = true }
                 if let importMessage { SettingsMessage(text: importMessage) }
+                // While a read or an import runs, the ways in and Undo take no press (brief 187, round 2, C4).
                 HITMenuRow("Import from Todoist…", systemImage: "tray.and.arrow.down",
                            accessory: .expand(isExpanded: showTodoistWays)) { showTodoistWays.toggle() }
+                    .disabled(todoist.isBusy)
                     .accessibilityIdentifier("todoist-import-row")
-                if showTodoistWays {
+                if showTodoistWays, !todoist.isBusy {
                     HITMenuRow("With your Todoist token", subtitle: "The whole account: repeats on their days, reminders, filters, colours",
                                systemImage: "key", accessory: .none) {
                         showTodoistWays = false
@@ -48,9 +50,10 @@ struct ExportImportGroup: View {
                     }
                     .accessibilityIdentifier("todoist-way-file")
                 }
-                if let receipt = todoist.receipt {
-                    HITMenuRow("Undo last import", subtitle: receipt.summary, systemImage: "arrow.uturn.backward",
+                if todoist.receipt != nil {
+                    HITMenuRow("Undo last import", subtitle: todoist.undoSubtitle, systemImage: "arrow.uturn.backward",
                                role: .destructive, accessory: .none) { confirmTodoistUndo = true }
+                        .disabled(todoist.isBusy)
                         .accessibilityIdentifier("todoist-undo-row")
                 }
                 if let message = todoist.message {

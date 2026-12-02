@@ -9,15 +9,19 @@ final class TodoistImportTests: XCTestCase {
     private var container: ModelContainer!
     private var context: ModelContext!
     private var receiptURL: URL!
+    /// Brief 187, round 2 (B3): the record of ids in a temporary place too; nothing here reaches the app's own files.
+    private var ledgerURL: URL!
 
     override func setUp() async throws {
         container = ModelContainerFactory.preview()
         context = container.mainContext
         receiptURL = FileManager.default.temporaryDirectory.appending(path: "todoist-receipt-\(UUID().uuidString).json")
+        ledgerURL = FileManager.default.temporaryDirectory.appending(path: "todoist-ids-\(UUID().uuidString).json")
     }
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: receiptURL)
+        try? FileManager.default.removeItem(at: ledgerURL)
         container = nil
         context = nil
     }
@@ -25,12 +29,12 @@ final class TodoistImportTests: XCTestCase {
     private func fetch<M: PersistentModel>(_ type: M.Type) throws -> [M] { try context.fetch(FetchDescriptor<M>()) }
 
     private func plan() throws -> TodoistPlan {
-        TodoistMapping.plan(try TodoistFiles.projects(from: TodoistFixture.files), existing: try TodoistImporter.existing(in: context))
+        TodoistMapping.plan(try TodoistFiles.projects(from: TodoistFixture.files), existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL))
     }
 
     @discardableResult
     private func run(_ plan: TodoistPlan, backup: @escaping (ModelContext) throws -> Void = { _ in }) async throws -> TodoistImporter.Receipt {
-        try await TodoistImporter.run(plan, in: context, backup: backup, receiptURL: receiptURL)
+        try await TodoistImporter.run(plan, in: context, backup: backup, receiptURL: receiptURL, ledgerURL: ledgerURL)
     }
 
     /// What the person had before: a Group "home base" (another spelling), a label, and a task.
@@ -123,7 +127,7 @@ final class TodoistImportTests: XCTestCase {
         context.insert(later)
         try context.save()
 
-        let undone = try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL)
+        let undone = try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
         XCTAssertEqual(undone, TodoistImporter.Undone(tasks: 7, groups: 0, labels: 1, kept: 1))
         XCTAssertEqual(Set(try fetch(TaskItem.self).map(\.title)), ["My own task", "Added after"])
         XCTAssertEqual(mine.labelList.map(\.name), ["Shop"])
@@ -133,9 +137,9 @@ final class TodoistImportTests: XCTestCase {
     func testAFewHundredTasksGoInBatchesOfFifty() async throws {
         let rows = (1...230).map { "task,Task number \($0),,4,1" }.joined(separator: "\n")
         let project = try TodoistReader.read(csv: "TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT\n\(rows)\n", fileName: "Big [1].csv")
-        let plan = TodoistMapping.plan([project], existing: try TodoistImporter.existing(in: context))
+        let plan = TodoistMapping.plan([project], existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL))
         var reports: [Int] = []
-        try await TodoistImporter.run(plan, in: context, backup: { _ in }, receiptURL: receiptURL) { reports.append($0) }
+        try await TodoistImporter.run(plan, in: context, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL) { reports.append($0) }
         XCTAssertEqual(reports, [50, 100, 150, 200, 230])
         let tasks = try fetch(TaskItem.self).sorted { $0.createdAt < $1.createdAt }
         XCTAssertEqual(tasks.count, 230)
@@ -148,11 +152,11 @@ final class TodoistImportTests: XCTestCase {
     func testAStoppedImportSaysWhatWasWrittenAndCanBeUndone() async throws {
         let rows = (1...120).map { "task,Task number \($0),,4,1" }.joined(separator: "\n")
         let project = try TodoistReader.read(csv: "TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT\n\(rows)\n", fileName: "Big [1].csv")
-        let plan = TodoistMapping.plan([project], existing: try TodoistImporter.existing(in: context))
+        let plan = TodoistMapping.plan([project], existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL))
         struct DiskFull: Error {}
         var saves = 0
         do {
-            try await TodoistImporter.run(plan, in: context, backup: { _ in }, receiptURL: receiptURL,
+            try await TodoistImporter.run(plan, in: context, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL,
                                           save: { context in
                                               saves += 1
                                               if saves == 2 { throw DiskFull() }
@@ -167,7 +171,7 @@ final class TodoistImportTests: XCTestCase {
         XCTAssertEqual(try fetch(TaskItem.self).count, 50)
         let receipt = try XCTUnwrap(TodoistImporter.loadReceipt(at: receiptURL), "Undo last import is offered")
         XCTAssertEqual(receipt.taskIDs.count, 50)
-        XCTAssertEqual(try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL).tasks, 50)
+        XCTAssertEqual(try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL).tasks, 50)
         XCTAssertEqual(try fetch(TaskItem.self).map(\.title), [], "no blank task left behind by the stopped batch")
         XCTAssertEqual(try fetch(Project.self).count, 0, "the Group it made is empty again and goes")
     }
@@ -186,7 +190,7 @@ final class TodoistImportTests: XCTestCase {
         let receipt = try await run(try plan())
         XCTAssertEqual(try fetch(Project.self).map(\.name), ["Home Base"])
         XCTAssertEqual(receipt.groupIDs.count, 1)
-        try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL)
+        try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
         XCTAssertEqual(try fetch(Project.self).count, 0)
         XCTAssertEqual(try fetch(TaskItem.self).count, 0)
         XCTAssertEqual(try fetch(TaskLabel.self).count, 0)

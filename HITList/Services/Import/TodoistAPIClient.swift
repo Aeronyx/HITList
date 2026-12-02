@@ -4,9 +4,11 @@ import HITListCore
 
 /// Brief 187: reads a whole Todoist account once, with the person's API token, from Todoist's unified API v1:
 /// `POST https://api.todoist.com/api/v1/sync` with `sync_token=*` and the resource types the import needs
-/// (https://developer.todoist.com/api/v1/sync/overview.md), then the archived projects' listing,
-/// `GET https://api.todoist.com/api/v1/projects/archived` (projects.md, pagination.md), to count what stays in Todoist.
-/// Both are reads: no `commands` are ever sent, and HITList never writes to Todoist.
+/// (https://developer.todoist.com/api/v1/sync/overview.md), then at once one incremental read with the `sync_token`
+/// the full one returned, merged by id, so a change made in Todoist minutes before is not missed (round 2, API review
+/// 2), then the archived projects' listing, `GET https://api.todoist.com/api/v1/projects/archived` (projects.md,
+/// pagination.md), to count what stays in Todoist. All are reads: no `commands` are ever sent, and HITList never writes
+/// to Todoist.
 ///
 /// **The token** goes only to `api.todoist.com`, over HTTPS, in the Authorization header (authorization.md: `Bearer`).
 /// It is written nowhere: not the Keychain, not settings, not a cache (an ephemeral session with no URL cache and no
@@ -19,6 +21,8 @@ protocol TodoistAccountReading: Sendable {
 enum TodoistAPIError: Error, LocalizedError, Equatable {
     case noToken
     case wrongToken
+    /// 403: "forbidden", which the documentation does not tie to the token (round 2, API review 12).
+    case forbidden
     case noNetwork
     case tooManyRequests
     case serverError
@@ -28,6 +32,7 @@ enum TodoistAPIError: Error, LocalizedError, Equatable {
         switch self {
         case .noToken: "Paste your Todoist API token first."
         case .wrongToken: "Todoist did not accept that token. Copy it again from Todoist’s Settings → Integrations → Developer."
+        case .forbidden: "Todoist refused this read (it answered “forbidden”). Nothing was read; try again in a little while."
         case .noNetwork: "HITList could not reach Todoist. Check the connection and try again."
         case .tooManyRequests: "Todoist asked HITList to wait. Try again in a few minutes."
         case .serverError: "Todoist had a problem answering. Try again in a little while."
@@ -40,9 +45,9 @@ struct TodoistAPIClient: TodoistAccountReading {
     static let host = "api.todoist.com"
     static let syncURL = URL(string: "https://api.todoist.com/api/v1/sync")!
     static let archivedURL = URL(string: "https://api.todoist.com/api/v1/projects/archived")!
-    /// What the import reads (sync/overview.md's list); both reminder lists, as the docs ask.
-    static let resourceTypes = ["user", "projects", "sections", "items", "labels", "filters", "reminders", "reminders_location",
-                                "notes", "collaborators", "completed_info"]
+    /// What the import reads (sync/overview.md's list); both reminder lists, as the docs ask; a workspace's filters too.
+    static let resourceTypes = ["user", "projects", "sections", "items", "labels", "filters", "workspace_filters", "reminders",
+                                "reminders_location", "notes", "collaborators", "completed_info"]
     /// The archived listing is read at most this many pages of 200.
     static let archivedPages = 20
 
@@ -93,6 +98,24 @@ struct TodoistAPIClient: TodoistAccountReading {
             log("Todoist read: the answer was not Todoist's (\(data.count) bytes)")
             throw TodoistAPIError.notTodoist
         }
+        // One more read, at once: what changed since the full one, merged by id (a newer entry replaces, a deleted or
+        // completed one drops out). Its failing is said in the preview ("read again before importing"), not a stop.
+        if let syncToken = account.syncToken {
+            var again = URLRequest(url: Self.syncURL)
+            again.httpMethod = "POST"
+            again.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            again.httpBody = Self.formBody(["sync_token": syncToken, "resource_types": Self.jsonArray(Self.resourceTypes)])
+            do {
+                let newer = try TodoistAccount.read(sync: try await send(again, token: token, what: "sync, caught up"), incremental: true)
+                account.merge(newer: newer)
+                account.caughtUp = true
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                account.caughtUp = false
+                log("Todoist read: the read to catch up did not answer")
+            }
+        }
         // Archived projects stay in Todoist; the listing only counts them. Its failing is no reason to stop.
         do {
             var cursor: String?
@@ -104,6 +127,10 @@ struct TodoistAPIClient: TodoistAccountReading {
                 cursor = try account.addArchived(page: try await send(page, token: token, what: "archived projects"))
                 if cursor == nil { break }
             }
+            // Pages left after the last one read: the preview says only the first were counted.
+            if cursor != nil { account.archivedTruncated = true }
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             account.archivedCounted = false
             log("Todoist read: archived projects not counted")
@@ -143,7 +170,8 @@ struct TodoistAPIClient: TodoistAccountReading {
         log("Todoist read (\(what)): HTTP \(http.statusCode), \(data.count) bytes")
         switch http.statusCode {
         case 200..<300: return data
-        case 401, 403: throw TodoistAPIError.wrongToken
+        case 401: throw TodoistAPIError.wrongToken
+        case 403: throw TodoistAPIError.forbidden
         case 429: throw TodoistAPIError.tooManyRequests
         case 500..<600: throw TodoistAPIError.serverError
         default: throw TodoistAPIError.notTodoist
