@@ -52,18 +52,7 @@ public struct TodoistDateReader: Sendable {
         words = words.replacingOccurrences(of: #"\bof month\b"#, with: "of the month", options: [.regularExpression, .caseInsensitive])
         // Round 3 (API review N4): the parts of the day at Todoist's documented hours (help, introduction to due dates:
         // "in the morning: At 9 AM", "in the afternoon: At noon", "in the evening: At 7 PM", "tom night: … at 10 PM").
-        if words.lowercased().hasPrefix("ev") {
-            for (part, hour) in [("morning", "9am"), ("afternoon", "12pm"), ("evening", "7pm"), ("night", "10pm")] {
-                if let r = words.range(of: #"^(every|ev)\s+"# + part + #"$"#, options: [.regularExpression, .caseInsensitive]) {
-                    words.replaceSubrange(r, with: "every day at " + hour)
-                    break
-                }
-                if let r = words.range(of: #"(?<=\S)\s+(in the\s+)?"# + part + #"$"#, options: [.regularExpression, .caseInsensitive]) {
-                    words.replaceSubrange(r, with: " at " + hour)
-                    break
-                }
-            }
-        }
+        if words.lowercased().hasPrefix("ev") { words = Self.partsOfTheDay(words) }
         for (holiday, day) in [("halloween", "oct 31"), ("valentine(?:'|’)?s?(?: day)?", "feb 14"), ("new years? eve", "dec 31"),
                                ("new years?(?: day)?", "jan 1"), ("christmas(?: day)?", "dec 25")] {
             if let r = words.range(of: #"^(every|ev)\s+"# + holiday + #"$"#, options: [.regularExpression, .caseInsensitive]) {
@@ -130,6 +119,39 @@ public struct TodoistDateReader: Sendable {
         reading.fromCompletion = fromCompletion
         reading.hasEnd = hasEnd
         return reading
+    }
+
+    /// Round 3 and 4 (API review N4): "every morning", "every! evening", "every monday evening" at Todoist's hours;
+    /// with an hour of their own ("every monday evening at 6", "at 6 in the evening", "at 11 at night") the hour in that
+    /// half of the day.
+    static func partsOfTheDay(_ words: String) -> String {
+        let parts: [(part: String, hour: String, pm: Bool)] = [("morning", "9am", false), ("afternoon", "12pm", true),
+                                                                 ("evening", "7pm", true), ("night", "10pm", true)]
+        func regex(_ pattern: String) -> NSRegularExpression? { try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) }
+        let all = NSRange(words.startIndex..., in: words)
+        func group(_ match: NSTextCheckingResult, _ i: Int) -> String? {
+            Range(match.range(at: i), in: words).map { String(words[$0]) }
+        }
+        for (part, hour, pm) in parts {
+            // "every morning", "every! morning"
+            if let m = regex(#"^(every|ev)(!?)\s+"# + part + "$")?.firstMatch(in: words, range: all) {
+                return "every" + (group(m, 2) ?? "") + " day at " + hour
+            }
+            // An hour with the part: "at 6 in the evening", "6:30 in the morning", "at 11 at night", "evening at 6".
+            let link = #"\s+(?:(?:in|at)\s+(?:the\s+)?)?"#
+            for pattern in [#"\s+(?:at\s+)?(\d{1,2})(:\d{2})?\s*(am|pm)?"# + link + part + "$",
+                            #"\s+"# + part + #"\s+at\s+(\d{1,2})(:\d{2})?\s*(am|pm)?$"#] {
+                guard let m = regex(pattern)?.firstMatch(in: words, range: all), let r = Range(m.range, in: words),
+                      let h = group(m, 1).flatMap(Int.init) else { continue }
+                let half = group(m, 3)?.lowercased() ?? (pm && !(part == "night" && h <= 4) ? "pm" : "am")
+                return words.replacingCharacters(in: r, with: " at \(h)\(group(m, 2) ?? "")\(half)")
+            }
+            // "every monday evening", "every day in the morning"
+            if let m = regex(#"(?<=\S)"# + link + part + "$")?.firstMatch(in: words, range: all), let r = Range(m.range, in: words) {
+                return words.replacingCharacters(in: r, with: " at " + hour)
+            }
+        }
+        return words
     }
 
     private func parse(_ words: String, calendar: Calendar) -> TodoistDateReading? {

@@ -269,6 +269,15 @@ final class TodoistRepeatWordsTableTests: XCTestCase {
         Row(words: "every day at 11", date: "2026-12-03T23:00:00", expected: "2026-12-04 23:00|2026-12-05 23:00", note: "bare hour, night"),
         // Round 3 (API review N5): the help's own spelling, with its apostrophe
         Row(words: "every Valentine's Day", date: "2027-02-14", expected: "2028-02-14|2029-02-14"),
+        // Round 4 (API review, third look): words that say which half keep their time; a part of the day with an hour
+        Row(words: "every day at 9am", date: "2026-12-02T21:00:00", expected: "2026-12-03 09:00|2026-12-04 09:00", note: "says am: this occurrence moved by hand"),
+        Row(words: "every day at 19", date: "2026-12-03T07:00:00", expected: "2026-12-04 19:00|2026-12-05 19:00", note: "24-hour: moved by hand"),
+        Row(words: "every day at noon", date: "2026-12-03T00:00:00", expected: "2026-12-04 12:00|2026-12-05 12:00", note: "noon: moved by hand"),
+        Row(words: "every day at midnight", date: "2026-12-03T12:00:00", expected: "2026-12-04 00:00|2026-12-05 00:00", note: "midnight: moved by hand"),
+        Row(words: "every day at 7 in the evening", date: "2026-12-03T07:00:00", expected: "2026-12-04 19:00|2026-12-05 19:00", note: "says evening: moved by hand"),
+        Row(words: "every monday evening at 6", date: "2026-12-07T18:00:00", expected: "2026-12-14 18:00|2026-12-21 18:00", note: "a part of the day with an hour"),
+        Row(words: "every monday at 6 in the evening", date: "2026-12-07T18:00:00", expected: "2026-12-14 18:00|2026-12-21 18:00", note: "a part of the day with an hour"),
+        Row(words: "every! morning", date: "2026-12-03T09:00:00", expected: "2026-12-04 09:00|2026-12-05 09:00", note: "from completion, morning"),
         // Other languages: refused whatever the words
         Row(words: "jeden Tag", date: "2026-12-02", expected: "U", lang: "de"),
         Row(words: "todos los días", date: "2026-12-02", expected: "U", lang: "es"),
@@ -383,17 +392,22 @@ final class TodoistRepeatWordsTableTests: XCTestCase {
         "every day at 1|2026-12-03T01:00:00": "2026-12-04 01:00|2026-12-05 01:00 Every day",
         "every day at 11|2026-12-03T23:00:00": "2026-12-04 23:00|2026-12-05 23:00 Every day",
         "every day at 12|2026-12-02T12:00:00": "2026-12-03 12:00|2026-12-04 12:00 Every day",
+        "every day at 19|2026-12-03T07:00:00": "2026-12-04 19:00|2026-12-05 19:00 Every day",
         "every day at 21:30|2026-12-02T21:30:00": "2026-12-03 21:30|2026-12-04 21:30 Every day",
         "every day at 4|2026-12-03T04:00:00": "2026-12-04 04:00|2026-12-05 04:00 Every day",
         "every day at 5:30|2026-12-03T05:30:00": "2026-12-04 05:30|2026-12-05 05:30 Every day",
         "every day at 7|2026-12-03T19:00:00": "2026-12-04 19:00|2026-12-05 19:00 Every day",
+        "every day at 7 in the evening|2026-12-03T07:00:00": "2026-12-04 19:00|2026-12-05 19:00 Every day",
         "every day at 9|2026-12-03T09:00:00": "2026-12-04 09:00|2026-12-05 09:00 Every day",
         "every day at 9 am|2026-12-03T09:00:00": "2026-12-04 09:00|2026-12-05 09:00 Every day",
         "every day at 9:00|2026-12-03T09:00:00": "2026-12-04 09:00|2026-12-05 09:00 Every day",
         "every day at 9am|2026-12-02": "2026-12-03|2026-12-04 Every day",
         "every day at 9am|2026-12-02T14:00:00": "2026-12-03 09:00|2026-12-04 09:00 Every day",
+        "every day at 9am|2026-12-02T21:00:00": "2026-12-03 09:00|2026-12-04 09:00 Every day",
         "every day at 9am|2026-12-03T09:00:00": "2026-12-04 09:00|2026-12-05 09:00 Every day",
+        "every day at midnight|2026-12-03T12:00:00": "2026-12-04 00:00|2026-12-05 00:00 Every day",
         "every day at noon|2026-12-02T12:00:00": "2026-12-03 12:00|2026-12-04 12:00 Every day",
+        "every day at noon|2026-12-03T00:00:00": "2026-12-04 12:00|2026-12-05 12:00 Every day",
         "every day except sunday|2026-12-02": "U",
         "every day for 3 weeks|2026-12-02": "U",
         "every day from aug 3|2026-12-02": "2026-12-03|2026-12-04 Every day",
@@ -438,7 +452,9 @@ final class TodoistRepeatWordsTableTests: XCTestCase {
         "every monday|2026-12-07": "2026-12-14|2026-12-21 Every Mon",
         "every monday|2026-12-08": "2026-12-14|2026-12-21 Every Mon",
         "every monday and friday|2026-12-04": "2026-12-07|2026-12-11 Every Mon and Fri",
+        "every monday at 6 in the evening|2026-12-07T18:00:00": "2026-12-14 18:00|2026-12-21 18:00 Every Mon",
         "every monday at 9am|2026-12-07T09:00:00": "2026-12-14 09:00|2026-12-21 09:00 Every Mon",
+        "every monday evening at 6|2026-12-07T18:00:00": "2026-12-14 18:00|2026-12-21 18:00 Every Mon",
         "every monday until 2027-03-01|2026-12-07": "2026-12-14|2026-12-21 Every Mon",
         "every monday, friday|2026-12-04": "2026-12-07|2026-12-11 Every Mon and Fri",
         "every month|2026-12-02": "2027-01-02|2027-02-02 Every month",
@@ -504,6 +520,7 @@ final class TodoistRepeatWordsTableTests: XCTestCase {
         "every! day|2026-12-02": "2026-12-03|2026-12-04 Every day",
         "every! monday|2026-12-07": "2026-12-14|2026-12-21 Every Mon",
         "every! month|2026-12-02": "2027-01-02|2027-02-02 Every month",
+        "every! morning|2026-12-03T09:00:00": "2026-12-04 09:00|2026-12-05 09:00 Every day",
         "every! week|2026-12-02": "2026-12-09|2026-12-16 Every week",
         "everyday|2026-12-02": "2026-12-03|2026-12-04 Every day",
         "everyday ending aug 3|2026-12-02": "2026-12-03|2026-12-04 Every day",
@@ -549,7 +566,7 @@ final class TodoistRepeatWordsTableTests: XCTestCase {
             let expected = Self.refusedAndSaid.contains(Self.key(row)) ? "U" : row.expected
             if next != expected { wrong.append("\(row.words) @ \(row.date): Todoist \(row.expected), HITList \(next)") }
         }
-        XCTAssertEqual(Self.rows.count, 232, "the reviewer's 225, its six bare hours (round 3) and Valentine's Day")
+        XCTAssertEqual(Self.rows.count, 240, "the reviewer's 225, its six bare hours and Valentine's Day (round 3), eight of round 4")
         XCTAssertTrue(wrong.isEmpty, "\n" + wrong.joined(separator: "\n"))
     }
 

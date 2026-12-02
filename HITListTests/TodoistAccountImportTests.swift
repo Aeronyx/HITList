@@ -1200,7 +1200,8 @@ final class TodoistRound3ImportTests: XCTestCase {
         try context.save()
         let first = try plan(account())
         XCTAssertNil(first.secondDeviceWarning)
-        XCTAssertEqual(first.skippedByTitleLine, "1 task already here under the same title and Group is skipped.")
+        XCTAssertEqual(first.skippedByTitleLine,
+                       "1 task already here under the same title and Group is skipped. If another of your devices already imported, connect there instead.")
         XCTAssertEqual(first.skipped.map(\.title), ["Call the dentist"])
     }
 }

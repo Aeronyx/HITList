@@ -103,22 +103,28 @@ extension TodoistPlan {
 
     /// Round 3 (data review N3): what is known, plainly: tasks already here under the same title and Group are skipped.
     /// Their titles are `skipped`; the preview shows them on a tap.
+    /// Round 4 (data review T1): with no record on this device it ends by saying where to connect instead.
     public var skippedByTitleLine: String? {
         guard !skipped.isEmpty else { return nil }
         let n = skipped.count
-        return "\(TodoistMapping.count(n, "task")) already here under the same title and Group \(n == 1 ? "is" : "are") skipped."
+        let line = "\(TodoistMapping.count(n, "task")) already here under the same title and Group \(n == 1 ? "is" : "are") skipped."
+        guard account?.secondDevice == true else { return line }
+        return line + " If another of your devices already imported, connect there instead."
     }
 
-    /// The warning about another device, only where it is likely (round 3, ruling 8): this device has no record of an
-    /// import, at least `secondDeviceAtLeast` tasks are already here by title, and they are at least half of what the
-    /// account would bring. One task of his that matches Todoist's never raises it.
+    /// The warning about another device, where it is likely (round 3, ruling 8; round 4, data review T1): this device has
+    /// no record of an import, and at least `secondDeviceAtLeast` tasks are already here by title, or at least
+    /// `secondDeviceSmallAtLeast` are and they are at least half of the tasks the account holds. It never asks that they
+    /// outnumber what would come: the device whose first device moved on most would double the most. One or two tasks of
+    /// his that match Todoist's raise only the plain line.
     public static let secondDeviceAtLeast = 10
+    public static let secondDeviceSmallAtLeast = 3
 
     public var secondDeviceWarning: String? {
-        guard let report = account, report.secondDevice, skipped.count >= Self.secondDeviceAtLeast,
-              skipped.count >= taskCount else { return nil }
-        let all = skipped.count + taskCount
-        return "This device has not imported from Todoist before, yet \(skipped.count) of the \(all) tasks it would bring are already here. If another of your devices imported, importing here adds again whatever was renamed, moved or completed there since: import on one device."
+        guard let report = account, report.secondDevice else { return nil }
+        let here = skipped.count, all = skipped.count + taskCount
+        guard here >= Self.secondDeviceAtLeast || (here >= Self.secondDeviceSmallAtLeast && here * 2 >= all) else { return nil }
+        return "This device has not imported from Todoist before, yet \(here) of the \(all) tasks it would bring are already here. If another of your devices imported, importing here adds again whatever was renamed, moved or completed there since: import on one device."
     }
 
     /// What HITList could not carry, as plain text to copy: the repeats' and dates' words, the filters' names, queries

@@ -134,7 +134,7 @@ public enum TodoistDue {
         // guess; Todoist's date says which half of the day Todoist read it as. When the words' clock and the date's clock
         // have the same minute and the same hour on a twelve-hour face, the date's half of the day is the repeat's; only a
         // clock that differs otherwise was moved by hand. (A true twelve-hour move by hand is the rare cost.)
-        if hasTime, let words = wordsClock {
+        if hasTime, let words = wordsClock, !Self.saysWhichHalf(due.string ?? "") {
             var frame = calendar
             if let zone { frame.timeZone = zone }
             let parts = frame.dateComponents([.hour, .minute], from: date)
@@ -170,6 +170,24 @@ public enum TodoistDue {
             reading.notes.append("Todoist repeated it at \(clockWords(clock)) \(zone.identifier) time.")
         }
         return reading
+    }
+
+    /// Round 4 (API review): whether the words say which half of the day their time is in ("9am", "at 19", "07:00",
+    /// "noon", "midnight", "in the evening"). Only a bare hour of 1 to 12 ("at 7") leaves the half to Todoist's date.
+    static func saysWhichHalf(_ words: String) -> Bool {
+        let named = #"(?i)\d\s*[ap]\.?m\.?(?![a-z])|\b(am|pm|noon|midday|midnight|morning|afternoon|evening|night|tonight)\b"#
+        if words.range(of: named, options: .regularExpression) != nil { return true }
+        let time = try? NSRegularExpression(pattern: #"(?i)\bat\s+(\d{1,2})(?::\d{2})?\b|\b(\d{1,2}):\d{2}\b"#)
+        let range = NSRange(words.startIndex..., in: words)
+        for match in time?.matches(in: words, range: range) ?? [] {
+            for group in [1, 2] {
+                guard let r = Range(match.range(at: group), in: words) else { continue }
+                let hour = String(words[r])
+                if hour.count == 2, hour.hasPrefix("0") { return true } // "07:00": the 24-hour clock
+                if let value = Int(hour), value == 0 || value >= 13 { return true }
+            }
+        }
+        return false
     }
 
     /// A deadline's day (deadlines.md: a day, never a time), as `TaskActions.create` makes one.

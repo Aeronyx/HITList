@@ -33,25 +33,38 @@ final class TodoistReview187Round2Tests: XCTestCase {
         XCTAssertEqual(differing, [], "shown: \(first.filters.first?.query ?? "?")")
     }
 
-    /// The files' words are read against the clock: the plan made at the press (a second or a minute after the preview)
-    /// must equal the one shown for words a person types, or Import shows the preview again forever.
-    /// Round 3 (ruling 9), adapted by the builder: the clock is frozen at the preview, so the plan made at the press reads
-    /// the words as of the preview's moment (`TodoistImportModel.previewMoment`); the model's own test presses Import a
-    /// minute later on the app's side (`testTheClockIsFrozenAtThePreview`).
-    func testAFilesPlanMadeAMinuteLaterIsTheSame() {
-        let words = ["today", "tomorrow", "today at 5pm", "every day", "every monday at 9am", "in 2 hours", "in 30 minutes",
-                     "Dec 20", "every 3 days", "2026-12-20 14:00"]
-        var differing: [String] = []
-        let shownAt = Date()
-        for word in words {
-            var task = TodoistTask(content: "A task")
-            task.date = word
-            let projects = [TodoistProject(name: "Inbox", sections: [TodoistSection(name: nil, tasks: [task])])]
-            let shown = TodoistMapping.plan(projects, existing: TodoistExisting(), dates: TodoistDateReader(now: shownAt))
-            // Pressed a minute later, read with the preview's moment.
-            let pressed = TodoistMapping.plan(projects, existing: TodoistExisting(), dates: TodoistDateReader(now: shownAt))
-            if shown != pressed { differing.append(word) }
+    // Round 4: the files test that compared two plans made at the same moment held nothing by itself (data review, third
+    // look) and is gone; the rule that the clock is frozen at the preview is held by the model's
+    // `testTheClockIsFrozenAtThePreview` (an Import pressed ninety seconds later imports the preview's dates).
+
+    // MARK: Third look: the second-device warning's thresholds
+
+    /// An account of `count` tasks in one project, all of it imported on another device; of those, `open` are still open
+    /// there under the same title and Group (the rest completed, renamed or moved there since). This device has no record.
+    private func secondDevice(count: Int, open: Int) -> TodoistPlan {
+        var a = TodoistAccount()
+        a.projects = [TodoistAccount.Project(id: "inbox", name: "Inbox", isInbox: true),
+                      TodoistAccount.Project(id: "work", name: "Work", childOrder: 1)]
+        a.items = (1...count).map { n in
+            var item = TodoistAccount.Item(id: "t\(n)", projectID: "work", content: "Task \(n)")
+            item.childOrder = n
+            return item
         }
-        XCTAssertEqual(differing, [], "these words make a new plan at every press")
+        let here = (1...open).map { TodoistExisting.OpenTask(title: "Task \($0)", groupName: "Work") }
+        return TodoistAccountMapping.plan(a, existing: TodoistExisting(groupNames: ["Work"], openTasks: here))
+    }
+
+    /// A second device whose first device has moved on most (here 30 of 50 completed or renamed there): the doubling is
+    /// largest exactly here, and the warning does not show ("at least half already here" fails).
+    func testASecondDeviceThatDivergedMostIsWarned() {
+        let plan = secondDevice(count: 50, open: 20)
+        XCTAssertEqual(plan.taskCount, 30, "thirty would come again")
+        XCTAssertNotNil(plan.secondDeviceWarning, "only: \(plan.skippedByTitleLine ?? "nothing")")
+    }
+
+    /// A small account on a real second device: eight of eight here by title.
+    func testASmallAccountOnASecondDeviceIsWarned() {
+        let plan = secondDevice(count: 8, open: 6)
+        XCTAssertNotNil(plan.secondDeviceWarning, "only: \(plan.skippedByTitleLine ?? "nothing")")
     }
 }
