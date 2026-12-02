@@ -10,7 +10,7 @@ public enum ListSort: String, CaseIterable, Sendable, Identifiable {
     /// A section per Group in sidebar order, "Ungrouped" last; priority then date inside each.
     case group
     /// A section per due day ("Overdue", "Today", "Tomorrow", the week's days, "Later", "No date");
-    /// priority then time inside each. The Inbox only.
+    /// priority then, inside one day, timed by time before untimed (brief 194). The Inbox only.
     case date
 
     public var id: String { rawValue }

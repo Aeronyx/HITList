@@ -468,7 +468,7 @@ final class DayAnchorReviewTests: XCTestCase {
 
     /// The same at both ends of a clock-change day: the anchor of Sunday Nov 1, 2026 in New York, at 00:00, 00:01, the
     /// first and second 01:30, and 23:59, and of Sunday Mar 8 at 00:00, 01:59, 03:00 and 23:59; and Today's and the Date
-    /// sort's order (a day before that day's timed tasks) in every served zone.
+    /// sort's order (a day after that day's timed tasks, brief 194; it was before them) in every served zone.
     func testADayOnAClockChangeNightAndItsOrderRead() throws {
         let newYork = Self.calendar("America/New_York")
         for (day, moments) in [(Self.d(2026, 11, 1), [(0, 0), (0, 1), (1, 30), (23, 59)]),
@@ -487,9 +487,9 @@ final class DayAnchorReviewTests: XCTestCase {
             let timed = PlainTask(title: "Timed", dueDate: early, hasDueTime: true, createdDate: Date(timeIntervalSince1970: 0))
             let day = PlainTask(title: "Day", dueDate: DayAnchor.anchor(of: thursday), createdDate: Date(timeIntervalSince1970: 1))
             let noon = zone.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 12))!
-            XCTAssertEqual(TaskOrdering.today([timed, day], now: noon, calendar: zone).today.map(\.filterTitle), ["Day", "Timed"],
+            XCTAssertEqual(TaskOrdering.today([timed, day], now: noon, calendar: zone).today.map(\.filterTitle), ["Timed", "Day"],
                            zone.timeZone.identifier)
-            XCTAssertEqual(FilterQuery.defaultSort([timed, day], now: noon, calendar: zone).map(\.filterTitle), ["Day", "Timed"],
+            XCTAssertEqual(FilterQuery.defaultSort([timed, day], now: noon, calendar: zone).map(\.filterTitle), ["Timed", "Day"],
                            zone.timeZone.identifier)
         }
     }

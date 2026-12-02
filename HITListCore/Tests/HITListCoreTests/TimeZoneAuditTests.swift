@@ -172,9 +172,10 @@ final class TimeZoneAuditTests: XCTestCase {
         }
     }
 
-    /// Ordering: within a day a date-only task comes before the day's timed ones, at every hour, in every zone, in
-    /// every list order (priority-then-due, the filters' due-then-priority, Today, Upcoming, the Date sort).
-    func testADaysDateOnlyTasksSortBeforeItsTimedOnesInEveryZone() {
+    /// Ordering: within a day a date-only task comes after the day's timed ones (brief 194; before it, before them), at
+    /// every hour, in every zone, in every list order (priority-then-due, the filters' due-then-priority, Today,
+    /// Upcoming, the Date sort).
+    func testADaysDateOnlyTasksSortAfterItsTimedOnesInEveryZone() {
         for zone in Self.zones {
             let id = zone.timeZone.identifier
             let created = Self.local(2026, 11, 1, in: zone)
@@ -187,15 +188,15 @@ final class TimeZoneAuditTests: XCTestCase {
             let tasks = [late, early, allDay]
             let now = Self.local(2026, 11, 12, 0, 5, in: zone)
             let titles: ([PlainTask]) -> [String] = { $0.map(\.filterTitle) }
-            XCTAssertEqual(titles(TaskOrdering.sorted(tasks, now: now, calendar: zone)), ["all day", "early", "late"], id)
-            XCTAssertEqual(titles(tasks.sorted { TaskOrdering.priorityThenDue($0, $1, calendar: zone) }), ["all day", "early", "late"], id)
-            XCTAssertEqual(titles(FilterQuery.defaultSort(tasks, now: now, calendar: zone)), ["all day", "early", "late"], id)
-            XCTAssertEqual(titles(TaskOrdering.today(tasks, now: now, calendar: zone).today), ["all day", "early", "late"], id)
+            XCTAssertEqual(titles(TaskOrdering.sorted(tasks, now: now, calendar: zone)), ["early", "late", "all day"], id)
+            XCTAssertEqual(titles(tasks.sorted { TaskOrdering.priorityThenDue($0, $1, calendar: zone) }), ["early", "late", "all day"], id)
+            XCTAssertEqual(titles(FilterQuery.defaultSort(tasks, now: now, calendar: zone)), ["early", "late", "all day"], id)
+            XCTAssertEqual(titles(TaskOrdering.today(tasks, now: now, calendar: zone).today), ["early", "late", "all day"], id)
             let upcoming = UpcomingDays.days(tasks, now: now, dayCount: 3, calendar: zone)
-            XCTAssertEqual(upcoming.map { titles($0.tasks) }, [["all day", "early", "late"]], id)
+            XCTAssertEqual(upcoming.map { titles($0.tasks) }, [["early", "late", "all day"]], id)
             let sections = GroupedOrdering.sections(tasks, by: .date, groupOrder: [String](), now: now, calendar: zone,
                                                     groupOf: { _ in nil })
-            XCTAssertEqual(sections.map { titles($0.tasks) }, [["all day", "early", "late"]], id)
+            XCTAssertEqual(sections.map { titles($0.tasks) }, [["early", "late", "all day"]], id)
         }
     }
 
