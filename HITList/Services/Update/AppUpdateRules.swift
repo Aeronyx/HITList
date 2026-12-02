@@ -155,6 +155,23 @@ enum AppUpdateRules {
         var version: String
         var build: Int
         var released: String
+
+        private enum Keys: String, CodingKey { case version, build, released }
+
+        /// The build is a number; a number written as text ("36") is taken too, so a quoting slip in the release script
+        /// does not silence every Mac's dot.
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: Keys.self)
+            version = try container.decode(String.self, forKey: .version)
+            released = try container.decode(String.self, forKey: .released)
+            if let number = try? container.decode(Int.self, forKey: .build) {
+                build = number
+            } else if let text = try? container.decode(String.self, forKey: .build), let number = Int(text) {
+                build = number
+            } else {
+                throw DecodingError.dataCorruptedError(forKey: .build, in: container, debugDescription: "no build number")
+            }
+        }
     }
 
     private static func date(_ text: String?) -> Date? {

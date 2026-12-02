@@ -173,6 +173,14 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertNil(AppUpdateRules.parseProjectFile(Data("<html>404</html>".utf8)))
         XCTAssertNil(AppUpdateRules.parseProjectFile(Data(#"{"version": "0.9.22"}"#.utf8)))
         XCTAssertNil(AppUpdateRules.parseLookup(Data(#"{"resultCount": 0, "results": []}"#.utf8)))
+        XCTAssertNil(AppUpdateRules.parseProjectFile(Data(#"{"version": "0.9.22", "build": "x", "released": "2026-12-02T03:10:00Z"}"#.utf8)))
+        XCTAssertNil(AppUpdateRules.parseProjectFile(Data(#"{"version": "0.9.22", "build": 37, "released": "yesterday"}"#.utf8)))
+    }
+
+    func testABuildWrittenAsTextIsStillRead() {
+        XCTAssertEqual(AppUpdateRules.parseProjectFile(Data(#"{"version": "0.9.22", "build": "37", "released": "2026-12-02T03:10:00Z"}"#.utf8))?.build, 37)
+        XCTAssertEqual(AppUpdateRules.parseProjectFile(Data(#"{"version": "0.9.22", "build": 37, "released": "2026-12-02T03:10:00.250Z", "notes": "x"}"#.utf8))?.build, 37,
+                       "fractional seconds and extra keys are fine")
     }
 
     func testTheFormats() {
