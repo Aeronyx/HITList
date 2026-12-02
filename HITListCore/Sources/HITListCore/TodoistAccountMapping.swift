@@ -664,6 +664,11 @@ private struct Planner {
         let ordered = listing.entries.sorted { ($0.completedAt, $0.item.id) < ($1.completedAt, $1.item.id) }
         for entry in ordered {
             let item = entry.item
+            // Deleted in Todoist: left there, as the open import leaves a deleted task.
+            if item.isDeleted {
+                counts.deletedInTodoist += 1
+                continue
+            }
             if !entry.isRepeatCompletion, last[item.id] != entry {
                 counts.completedAgain += 1
                 continue

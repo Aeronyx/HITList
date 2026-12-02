@@ -321,6 +321,8 @@ public struct TodoistPlan: Equatable, Sendable {
         public var accountRepeats = false
         /// Completions of repeating tasks the listing held, whether they come or are here already.
         public var repeatsListed = 0
+        /// Listed with `is_deleted`: deleted in Todoist, as the open import leaves its deleted tasks, left there.
+        public var deletedInTodoist = 0
         /// Why the read stopped before the account's first day; nil when it did not.
         public var stop: TodoistCompletedListing.Stop?
         public init() {}

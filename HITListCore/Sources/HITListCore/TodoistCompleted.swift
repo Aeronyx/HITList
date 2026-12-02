@@ -290,6 +290,7 @@ extension TodoistPlan {
         if done.stillOpen > 0 { lines.append("Completed and reopened in Todoist, open there now: \(done.stillOpen)") }
         if done.completedAgain > 0 { lines.append("Completed more than once, brought once: \(done.completedAgain)") }
         if done.servedTwice > 0 { lines.append("Listed twice by Todoist, read once: \(done.servedTwice)") }
+        if done.deletedInTodoist > 0 { lines.append("Completed tasks deleted in Todoist, left there: \(done.deletedInTodoist)") }
         if !done.labelsNotHere.isEmpty { lines.append("Labels completed tasks wear that are not here: \(done.labelsNotHere.joined(separator: ", "))") }
         if done.clampedTitles > 0 { lines.append("Completed tasks' titles shortened: \(done.clampedTitles)") }
         if done.clampedNotes > 0 { lines.append("Completed tasks' descriptions shortened: \(done.clampedNotes)") }

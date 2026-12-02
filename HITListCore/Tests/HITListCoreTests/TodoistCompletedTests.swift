@@ -402,6 +402,15 @@ final class TodoistCompletedTests: XCTestCase {
         XCTAssertEqual(p.completedReport?.stillOpen, 1)
     }
 
+    func testRule11_OneDeletedInTodoistIsLeftThereAsTheOpenImportLeavesIt() {
+        var gone = item("g", "Deleted there")
+        gone.isDeleted = true
+        let p = plan(account(), [done(gone, at: "2026-10-01T07:00:00Z"), done(item("k", "Kept"), at: "2026-10-01T07:00:00Z")])
+        XCTAssertEqual(p.completed.map(\.title), ["Kept"])
+        XCTAssertEqual(p.completedReport?.deletedInTodoist, 1)
+        XCTAssertTrue(p.leftBehindText.contains("Completed tasks deleted in Todoist, left there: 1"))
+    }
+
     func testRule13_ATaskThatDidNotRepeatCompletedTwiceComesOnceWithItsLastCompletion() throws {
         let x = item("x", "Twice")
         let p = plan(account(), [done(x, at: "2026-10-01T07:00:00Z"), done(x, at: "2026-10-09T07:00:00Z")])
