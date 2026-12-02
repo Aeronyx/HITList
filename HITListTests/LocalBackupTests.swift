@@ -62,7 +62,8 @@ final class LocalBackupTests: XCTestCase {
 
     /// The device's clock set to an earlier day, with fourteen backups dated after it: the file just written has the
     /// oldest name, and rotation used to delete it and return it as written, success recorded, so the move to the new
-    /// sync made no kept copy and moved a store with no backup. It is never rotated out, and nothing else goes for it.
+    /// sync made no kept copy and moved a store with no backup. It is never rotated out; since round 1 the earliest of
+    /// those dated more than a day after it goes instead (they were written before it, while the clock was right).
     func testABackupWrittenUnderAClockSetInThePastIsNeverRotatedOut() throws {
         let dir = try tempDir()
         let later = (1...14).map { LocalBackup.fileName(for: day($0)) }
@@ -71,7 +72,9 @@ final class LocalBackupTests: XCTestCase {
         let url = try LocalBackup.write(Data("today".utf8), in: dir, now: t0)
         XCTAssertTrue(fm.fileExists(atPath: url.path), "write returns a file that is there")
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "today")
-        XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent), [LocalBackup.fileName(for: t0)] + later)
+        // Round 1: tomorrow's name is within a day of now and stays; the earliest of those dated after it goes first.
+        XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent),
+                       [LocalBackup.fileName(for: t0)] + later.filter { $0 != LocalBackup.fileName(for: day(2)) })
 
         // The backup before a move: it is there, so the copy kept before the new sync can be made from it.
         let container = ModelContainerFactory.preview()
@@ -99,8 +102,30 @@ final class LocalBackupTests: XCTestCase {
         let today = dir.appending(path: LocalBackup.fileName(for: t0))
         XCTAssertTrue(fm.fileExists(atPath: today.path))
         XCTAssertEqual(try Snapshot.from(json: try Data(contentsOf: today)).tasks.map(\.title), ["Buy milk"])
-        XCTAssertEqual(LocalBackup.backups(in: dir).count, 15)
+        XCTAssertEqual(LocalBackup.backups(in: dir).count, 14)
+        XCTAssertFalse(fm.fileExists(atPath: dir.appending(path: LocalBackup.fileName(for: day(2))).path),
+                       "the earliest of those dated more than a day ahead went first")
         XCTAssertEqual(defaults.object(forKey: LocalBackup.lastBackupKey) as? Date, t0)
+    }
+
+    // MARK: Brief 198, round 1 (review finding 2): backups dated in the future go first
+
+    /// A clock that ran ahead for a fortnight and was then put right leaves fourteen files dated in the future, and each
+    /// day's real backup, the oldest name, was the one removed: a person asking for last Tuesday had nothing. A name
+    /// dated more than a day after now goes first; the file just written never does.
+    func testBackupsDatedInTheFutureRotateOutFirst() throws {
+        let dir = try tempDir()
+        let future = (30..<44).map { LocalBackup.fileName(for: day($0)) }
+        for name in future { try Data("ahead".utf8).write(to: dir.appending(path: name)) }
+
+        for n in 0..<3 { try LocalBackup.write(Data("day \(n)".utf8), in: dir, now: day(n)) }
+        XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent),
+                       (0..<3).map { LocalBackup.fileName(for: day($0)) } + future.suffix(11),
+                       "the three real days are kept, and the earliest of the future files went")
+
+        for n in 3..<14 { try LocalBackup.write(Data("day \(n)".utf8), in: dir, now: day(n)) }
+        XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent), (0..<14).map { LocalBackup.fileName(for: day($0)) },
+                       "after a fortnight the folder holds fourteen real days")
     }
 
     func testDueOnlyAfter24Hours() {

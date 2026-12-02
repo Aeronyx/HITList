@@ -47,17 +47,23 @@ enum LocalBackup {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appending(path: fileName(for: now))
         try data.write(to: url, options: .atomic)
-        return try rotate(directory, keeping: url, keep: keep)
+        return try rotate(directory, keeping: url, now: now, keep: keep)
     }
 
-    /// Deletes all but the newest `keep` backups in `directory`, by name, and never `written`, which it returns once it
-    /// is sure the file is there. Brief 198 (roundtrip review finding 10): with the device's clock set to an earlier
-    /// day, the file just written has the oldest name, and rotation deleted it and returned it as written, success
-    /// recorded; the move to the new sync then made no kept copy and moved a store with no backup. While the clock is
-    /// behind, the folder holds one more than `keep`.
-    private static func rotate(_ directory: URL, keeping written: URL, keep: Int) throws -> URL {
+    /// Deletes all but the newest `keep` backups in `directory`, and never `written`, which it returns once it is sure
+    /// the file is there. Newest by name (the day), except that a name dated more than a day after `now` counts as the
+    /// oldest, so such files go first (brief 198, round 1, review finding 2): a clock that ran ahead for a fortnight and
+    /// was then put right left fourteen of them, and each real day's file, the oldest name, was the one removed. Brief
+    /// 198 (roundtrip review finding 10): with the device's clock set to an earlier day, the file just written has the
+    /// oldest name, and rotation deleted it and returned it as written, success recorded; the move to the new sync then
+    /// made no kept copy and moved a store with no backup.
+    private static func rotate(_ directory: URL, keeping written: URL, now: Date, keep: Int) throws -> URL {
         let fm = FileManager.default
-        for old in backups(in: directory).dropLast(keep) where old.lastPathComponent != written.lastPathComponent {
+        // A name after tomorrow's is from a clock that ran ahead (tomorrow's itself may be a trip east): oldest of all.
+        let tomorrow = fileName(for: now.addingTimeInterval(86_400))
+        let all = backups(in: directory)
+        let ordered = all.filter { $0.lastPathComponent > tomorrow } + all.filter { $0.lastPathComponent <= tomorrow }
+        for old in ordered.dropLast(keep) where old.lastPathComponent != written.lastPathComponent {
             try? fm.removeItem(at: old)
         }
         guard fm.fileExists(atPath: written.path) else { throw BackupError.notThere(written.lastPathComponent) }
@@ -170,7 +176,7 @@ enum LocalBackup {
                     break
                 }
                 do {
-                    recordSuccess(url: try place(written.0, in: directory), tasks: written.1, now: now, defaults: defaults)
+                    recordSuccess(url: try place(written.0, in: directory, now: now), tasks: written.1, now: now, defaults: defaults)
                 } catch {
                     recordFailure(error, defaults: defaults, syncLog: syncLog)
                 }
@@ -188,7 +194,7 @@ enum LocalBackup {
     /// day, then deletes all but the newest `keep`: what `write` does in place (brief 198). On the main actor, where
     /// `setAside` runs, so an account change comes before it or after it, never during.
     @MainActor
-    private static func place(_ written: URL, in directory: URL, keep: Int = keep) throws -> URL {
+    private static func place(_ written: URL, in directory: URL, now: Date, keep: Int = keep) throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = directory.appending(path: written.lastPathComponent)
@@ -197,7 +203,7 @@ enum LocalBackup {
         } else {
             try fm.moveItem(at: written, to: target)
         }
-        return try rotate(directory, keeping: target, keep: keep)
+        return try rotate(directory, keeping: target, now: now, keep: keep)
     }
 
     /// Builds, encodes and writes a backup of what `context` holds; nil when there is nothing to back up. Runs on any
