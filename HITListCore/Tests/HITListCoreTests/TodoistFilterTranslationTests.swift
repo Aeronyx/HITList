@@ -130,7 +130,7 @@ final class TodoistFilterTranslationTests: XCTestCase {
 
     // Row: next week, this week, weekdays, months, written dates
     func testDaysByRulesTodoistsHelpDoesNotGive() {
-        assertNotBrought("date before: next week", because: "names a day")
+        assertNotBrought("date before: next week", because: "the one day its Settings name")
         assertNotBrought("next week", because: "is not HITList")
         assertNotBrought("this week", because: "is not HITList")
         assertNotBrought("date before: sat", because: "names a day")

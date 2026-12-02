@@ -119,6 +119,16 @@ final class TodoistDueTests: XCTestCase {
         assertDate(timed.recurrence?.nextOccurrence(after: timed.due, calendar: Fixed.calendar), 2026, 11, 30, 18)
     }
 
+    /// Read on 31 Oct, the words "every month" alone would anchor to the 31st; Todoist has the task on 30 Nov, so it
+    /// returns to the 30th (Dec 30), not the 31st.
+    func testAMonthlyRepeatReadAtAMonthsEndStillTakesTodoistsDay() throws {
+        let reader = TodoistDateReader(now: Fixed.date(2026, 10, 31, 12), calendar: Fixed.calendar)
+        let reading = try XCTUnwrap(TodoistDue.read(.init(date: "2026-11-30", string: "every month", lang: "en", isRecurring: true),
+                                                    reader: reader))
+        XCTAssertEqual(reading.recurrence?.anchorDay, 30)
+        assertDate(reading.recurrence?.nextOccurrence(after: reading.due, calendar: Fixed.calendar), 2026, 12, 30)
+    }
+
     func testOverdueStaysOverdue() throws {
         let old = try read(.init(date: "2025-03-01", string: "1 Mar 2025"))
         assertDate(old.due, 2025, 3, 1)

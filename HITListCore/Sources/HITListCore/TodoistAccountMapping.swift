@@ -573,7 +573,9 @@ private struct Planner {
         if plan.subtasksAsTasks > 0 {
             lines.append("\(TodoistMapping.count(plan.subtasksAsTasks, "sub-task")) with a date, priority, label or reminder of \(plan.subtasksAsTasks == 1 ? "its" : "their") own become\(plan.subtasksAsTasks == 1 ? "s a task" : " tasks"), with “Under:” in the notes.")
         }
-        if plan.headingCount > 0 { lines.append("\(TodoistMapping.count(plan.headingCount, "heading")) come in as tasks.") }
+        if plan.headingCount > 0 {
+            lines.append(plan.headingCount == 1 ? "1 heading comes in as a task." : "\(plan.headingCount) headings come in as tasks.")
+        }
         lines.append("Comments, durations and assignees go in each task’s notes.")
         return lines
     }

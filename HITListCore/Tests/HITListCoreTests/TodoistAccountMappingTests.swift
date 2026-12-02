@@ -191,6 +191,7 @@ final class TodoistAccountMappingTests: XCTestCase {
         let heading = try task(p, "Spring cleaning")
         XCTAssertEqual(heading.labels, [])
         XCTAssertTrue(heading.notes.contains("Heading in Todoist"))
+        XCTAssertTrue(p.choices.contains("1 heading comes in as a task."), "\(p.choices)")
     }
 
     // MARK: Rule 8

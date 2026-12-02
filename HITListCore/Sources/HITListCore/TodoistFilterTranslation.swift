@@ -239,7 +239,7 @@ public enum TodoistFilterTranslation {
             case "search": throw Refused(reason: "it searches text, and HITList’s search reads the notes too")
             case "created", "created before", "created after":
                 throw Refused(reason: "HITList’s tasks are created on the day they are imported")
-            case "assigned to", "assigned by", "added by": throw Refused(reason: "HITList is one person’s")
+            case "assigned to", "assigned by", "added by": throw Refused(reason: "it asks about other people, and HITList is one person’s")
             case "workspace": throw Refused(reason: "HITList has no workspaces")
             case "deadline", "deadline before", "deadline after": throw Refused(reason: "HITList’s filters cannot ask for a deadline")
             default: throw Refused(reason: "HITList does not read “\(raw)”")
@@ -249,17 +249,17 @@ public enum TodoistFilterTranslation {
             return field.hasPrefix("due") ? try dueSemantics(translated) : translated
         }
         switch phrase {
-        case "assigned", "shared": throw Refused(reason: "HITList is one person’s")
+        case "assigned", "shared": throw Refused(reason: "it asks about other people, and HITList is one person’s")
         case "subtask": throw Refused(reason: "HITList’s filters cannot ask for sub-tasks")
         case "no deadline": throw Refused(reason: "HITList’s filters cannot ask for a deadline")
         case "uncompletable": throw Refused(reason: "HITList has no uncompletable tasks")
         case "this week", "next week", "weekend", "this weekend", "next weekend":
-            throw Refused(reason: "Todoist’s “\(raw)” is not HITList’s")
+            throw Refused(reason: "Todoist’s “\(raw)” is not HITList’s: Todoist’s next week is the one day its Settings name")
         default: break
         }
         if words.contains(where: { DateExpressionParser.weekday(named: $0) != nil }) || words.contains(where: isMonth)
             || phrase.range(of: #"\d+/\d+"#, options: .regularExpression) != nil {
-            throw Refused(reason: "it names a day (“\(raw)”) by rules Todoist’s help does not give")
+            throw Refused(reason: "it names a day (“\(raw)”) by rules Todoist’s help does not give, so HITList could read it as another day")
         }
         throw Refused(reason: "HITList does not read “\(raw)”")
     }
@@ -301,10 +301,13 @@ public enum TodoistFilterTranslation {
         if rest.count == 2, let n = Int(rest[0]), n >= 0, n <= 9999, let u = unit(rest[1]) {
             return (sign < 0 ? "-" : "+") + "\(n) \(u)"
         }
+        if value.contains("week") {
+            throw Refused(reason: "Todoist’s “\(value)” is not HITList’s: Todoist’s next week is the one day its Settings name")
+        }
         // "today at 2pm", "tomorrow at 9:30am"
         if value.range(of: #"^(today|tomorrow|yesterday) at \d{1,2}(:\d{2})? ?(am|pm)?$"#, options: .regularExpression) != nil {
             return value
         }
-        throw Refused(reason: "it names a day (“\(raw)”) by rules Todoist’s help does not give")
+        throw Refused(reason: "it names a day (“\(raw)”) by rules Todoist’s help does not give, so HITList could read it as another day")
     }
 }
