@@ -42,6 +42,9 @@ public enum TodoistFilterTranslation {
         public var labels: [String: String]
         /// A task brought has a deadline and no date (Todoist's `due` words would read its deadline).
         public var deadlinesWithoutDates: Bool
+        /// Sections come in as labels and some task brought is in a section: it wears its section's label here, so
+        /// `no labels` would leave it out (round 2, API review 6).
+        public var tasksWearSectionLabels = false
 
         public init(projects: [String: [String?]] = [:], projectTrees: [String: [String?]] = [:],
                     sectionLabels: [String: String]? = [:], labels: [String: String] = [:], deadlinesWithoutDates: Bool = false) {
@@ -183,6 +186,10 @@ public enum TodoistFilterTranslation {
             }
             return groups(list)
         case "@":
+            // A section of that name becomes the same label here: @X would also find the section's tasks.
+            if let sections = context.sectionLabels, sections[key] != nil {
+                throw Refused(reason: "a section named “\(name)” becomes the same label here, so it would find that section's tasks too")
+            }
             return "@" + quoted(context.labels[key] ?? name)
         default: // "/"
             guard let sections = context.sectionLabels else {
@@ -208,7 +215,11 @@ public enum TodoistFilterTranslation {
         case "priority 1", "priority 2", "priority 3", "priority 4", "priority: 1", "priority: 2", "priority: 3", "priority: 4":
             return "p" + String(phrase.last!)
         case "no priority": return "p4"
-        case "no labels", "no label": return "no labels"
+        case "no labels", "no label":
+            if context.tasksWearSectionLabels {
+                throw Refused(reason: "a task in a section wears its section's label here, so “no labels” would leave it out")
+            }
+            return "no labels"
         case "all", "view all": return "all"
         case "recurring": return "recurring"
         case "overdue", "od", "over due": return try dueSemantics("overdue")

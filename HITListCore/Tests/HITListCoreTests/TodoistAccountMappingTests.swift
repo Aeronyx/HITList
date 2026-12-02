@@ -186,12 +186,13 @@ final class TodoistAccountMappingTests: XCTestCase {
         XCTAssertEqual(p.account?.clampedNotes, 1)
     }
 
-    func testRule7_AHeadingLosesItsStar() throws {
+    /// Round 2 (API review 7): an uncompletable task ("* ") keeps its labels, and its note uses Todoist's word.
+    func testRule7_AnUncompletableTaskLosesItsStarAndKeepsItsLabels() throws {
         let p = plan(account([item("1", "* Spring cleaning", labels: ["home"])]))
         let heading = try task(p, "Spring cleaning")
-        XCTAssertEqual(heading.labels, [])
-        XCTAssertTrue(heading.notes.contains("Heading in Todoist"))
-        XCTAssertTrue(p.choices.contains("1 heading comes in as a task."), "\(p.choices)")
+        XCTAssertEqual(heading.labels, ["home"])
+        XCTAssertTrue(heading.notes.contains("Uncompletable in Todoist"))
+        XCTAssertTrue(p.choices.contains("1 uncompletable task comes in as an ordinary task."), "\(p.choices)")
     }
 
     // MARK: Rule 8

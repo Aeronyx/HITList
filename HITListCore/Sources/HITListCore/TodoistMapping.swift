@@ -24,20 +24,29 @@ public struct TodoistExisting: Sendable {
     /// What earlier connections to Todoist's API brought to this store (brief 187, rule 12: the device's own record,
     /// beside the receipt). Empty for the files.
     public struct Brought: Equatable, Sendable {
-        /// Todoist item ids made tasks or checklist lines here.
+        /// Todoist item ids made tasks or checklist lines here, and still here.
         public var taskIDs: Set<String>
-        /// Todoist filter ids made saved filters here.
+        /// Todoist filter ids made saved filters here, and still here.
         public var filterIDs: Set<String>
+        /// Round 2 (data review B2): ones brought before and deleted here since. Not brought again, and counted apart.
+        public var deletedTaskIDs: Set<String> = []
+        public var deletedFilterIDs: Set<String> = []
         /// A Todoist project's id → the name its Group has now (renamed since, perhaps).
         public var groups: [String: String]
         /// A Todoist label's name (lowercased) → the name its label has now.
         public var labels: [String: String]
         public init(taskIDs: Set<String> = [], filterIDs: Set<String> = [], groups: [String: String] = [:],
-                    labels: [String: String] = [:]) {
+                    labels: [String: String] = [:], deletedTaskIDs: Set<String> = [], deletedFilterIDs: Set<String> = []) {
             self.taskIDs = taskIDs
             self.filterIDs = filterIDs
             self.groups = groups
             self.labels = labels
+            self.deletedTaskIDs = deletedTaskIDs
+            self.deletedFilterIDs = deletedFilterIDs
+        }
+        /// This device has no record of an import from Todoist's API (round 2, data review B1).
+        public var isEmpty: Bool {
+            taskIDs.isEmpty && filterIDs.isEmpty && groups.isEmpty && labels.isEmpty && deletedTaskIDs.isEmpty && deletedFilterIDs.isEmpty
         }
     }
     public var groupNames: [String]
@@ -90,6 +99,10 @@ public struct TodoistPlannedTask: Equatable, Sendable, Identifiable {
     public var locationName: String?
     /// The repeat's words HITList could not read: the task comes in on its date, not repeating.
     public var unreadRepeat: String?
+    /// "every!": Todoist counted the repeat from completion (round 2: counted and copied).
+    public var repeatFromCompletion = false
+    /// "until": Todoist stopped the repeat on a day.
+    public var repeatHasEnd = false
 }
 
 public struct TodoistPlan: Equatable, Sendable {
@@ -97,6 +110,8 @@ public struct TodoistPlan: Equatable, Sendable {
         case inbox
         case newGroup(String)
         case existingGroup(String)
+        /// A second Todoist project of the same name: it joins the Group the first is making (round 2, data review D).
+        case joins(String)
     }
     public struct ProjectLine: Equatable, Sendable, Identifiable {
         public var name: String
@@ -177,6 +192,24 @@ public struct TodoistPlan: Equatable, Sendable {
         public var deadlineWithoutDate = 0
         /// Projects inside other projects.
         public var nestedProjects = 0
+        // Round 2.
+        /// This device has no record of an import and some tasks are already here by title: perhaps another device
+        /// imported (data review B1).
+        public var secondDevice = false
+        /// Brought before and deleted here since: not brought again (data review B2).
+        public var deletedHereSince = 0
+        public var filtersDeletedHereSince = 0
+        /// Tasks in archived sections: they stay in Todoist (API review 5).
+        public var inArchivedSections = 0
+        /// Tasks assigned to someone else in Todoist: they come in as his, with a note (API review 8).
+        public var assignedToOthers = 0
+        /// Repeats Todoist counted from completion ("every!") and ones with an end ("until") (data review C5).
+        public var repeatsFromCompletion = 0
+        public var repeatsWithEnd = 0
+        /// Todoist listed more archived projects than were read.
+        public var archivedTruncated = false
+        /// The incremental read after the full one: nil when none was made, false when it did not answer.
+        public var caughtUp: Bool?
         public init() {}
     }
 
@@ -407,6 +440,7 @@ public enum TodoistMapping {
             case .inbox: lines.append("\(project.name) goes to your Inbox.")
             case .newGroup(let name): lines.append("\(project.name) becomes a new Group, \(name).")
             case .existingGroup(let name): lines.append("\(project.name) goes into your Group \(name).")
+            case .joins(let name): lines.append("\(project.name) joins the Group \(name).")
             }
         }
         if !sectionLabels.isEmpty { lines.append("Sections become labels: \(sectionLabels.joined(separator: ", ")).") }

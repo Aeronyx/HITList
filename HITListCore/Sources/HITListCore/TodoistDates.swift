@@ -7,6 +7,10 @@ public struct TodoistDateReading: Equatable, Sendable {
     public var recurrence: RecurrenceRule?
     /// What HITList cannot hold of it, in plain words for the task's notes.
     public var notes: [String] = []
+    /// "every!" or "after": Todoist counted the repeat from the day it was completed.
+    public var fromCompletion = false
+    /// "until" or "ending": Todoist stopped the repeat on a day.
+    public var hasEnd = false
 }
 
 /// Brief 137: Todoist writes a date the way a person typed it ("every day", "Nov 20", "every mon, wed at 9am",
@@ -33,31 +37,84 @@ public struct TodoistDateReader: Sendable {
         guard lang.isEmpty || lang == "en" || lang.hasPrefix("en_") || lang.hasPrefix("en-") else { return nil }
         let original = words
         var notes: [String] = []
+        var fromCompletion = false
+        var hasEnd = false
 
+        // Brief 187, round 2: words Todoist's help writes that quick add does not read as they are.
+        // "everyday" is "every day"; "every 15" a day of the month ("every 2, 15, 27" lists them); "of month" is "of the
+        // month"; the named days of the year are their dates.
+        if let r = words.range(of: #"^(every|ev)day\b"#, options: [.regularExpression, .caseInsensitive]) {
+            words.replaceSubrange(r, with: "every day")
+        }
+        if let match = words.wholeMatch(of: #/(?i)(every|ev)\s+([1-9]|[12]\d|3[01])/#) {
+            words = "every " + RecurrenceRule.ordinal(Int(match.2) ?? 1)
+        }
+        words = words.replacingOccurrences(of: #"\bof month\b"#, with: "of the month", options: [.regularExpression, .caseInsensitive])
+        for (holiday, day) in [("halloween", "oct 31"), ("valentines?(?: day)?", "feb 14"), ("new years? eve", "dec 31"),
+                               ("new years?(?: day)?", "jan 1"), ("christmas(?: day)?", "dec 25")] {
+            if let r = words.range(of: #"^(every|ev)\s+"# + holiday + #"$"#, options: [.regularExpression, .caseInsensitive]) {
+                words.replaceSubrange(r, with: "every " + day)
+                break
+            }
+        }
         if let r = words.range(of: #"^ev(?=!|\s)"#, options: [.regularExpression, .caseInsensitive]) {
             words.replaceSubrange(r, with: "every")
         }
         if let r = words.range(of: #"^every!"#, options: [.regularExpression, .caseInsensitive]) {
             words.replaceSubrange(r, with: "every")
             notes.append("Todoist repeated it from the day it was completed (\(original)).")
+            fromCompletion = true
         } else if let r = words.range(of: #"^after(?=\s+(\d+|other|a|an|one|two|three)?\s*\w)"#, options: [.regularExpression, .caseInsensitive]) {
             words.replaceSubrange(r, with: "every")
             notes.append("Todoist repeated it from the day it was completed (\(original)).")
+            fromCompletion = true
+            // "after a week" is every week.
+            if let one = words.range(of: #"^every\s+(a|an|one)\s+"#, options: [.regularExpression, .caseInsensitive]) {
+                words.replaceSubrange(one, with: "every ")
+            }
         }
         if let r = words.range(of: #"\s+(until|ending)\s+.+$"#, options: [.regularExpression, .caseInsensitive]),
            words.lowercased().hasPrefix("every") {
             let end = words[r].trimmingCharacters(in: .whitespaces)
             notes.append("Todoist stopped the repeat: \(end).")
             words.removeSubrange(r)
+            hasEnd = true
+        }
+        // "from <date>", "starting <date>", "starting on <date>": the start is Todoist's own date, which is kept; a time
+        // said inside it ("starting tomorrow at 7am") stays with the repeat.
+        // A CSV has only the words, so the start is its first day there.
+        var startDay: String?
+        if words.lowercased().hasPrefix("every"),
+           let r = words.range(of: #"\s+(from|starting(\s+on)?)\s+.+$"#, options: [.regularExpression, .caseInsensitive]) {
+            let start = String(words[r])
+            words.removeSubrange(r)
+            let time = #"\b(at\s+)?\d{1,2}(:\d{2})?\s?(am|pm)\b|\bat\s+\d{1,2}(:\d{2})?\b|\bat\s+(noon|midnight)\b"#
+            var day = start.replacingOccurrences(of: #"^\s+(from|starting(\s+on)?)\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
+            if let t = start.range(of: time, options: [.regularExpression, .caseInsensitive]) {
+                words += " " + start[t]
+                day = day.replacingOccurrences(of: String(start[t]), with: "").trimmingCharacters(in: .whitespaces)
+            }
+            startDay = day
         }
 
         guard var reading = parse(words, calendar: calendar) else { return nil }
+        if let startDay, let start = parse(startDay, calendar: calendar), start.recurrence == nil, let first = start.due {
+            var day = calendar.dateComponents([.year, .month, .day], from: first)
+            if reading.hasTime, let due = reading.due {
+                let clock = calendar.dateComponents([.hour, .minute], from: due)
+                day.hour = clock.hour
+                day.minute = clock.minute
+            }
+            reading.due = calendar.date(from: day) ?? reading.due
+        }
         if reading.hasTime, reading.recurrence == nil, let zone = TimeZone(identifier: timeZone), zone != calendar.timeZone {
             var zoned = calendar
             zoned.timeZone = zone
             if let inZone = parse(words, calendar: zoned) { reading = inZone }
         }
         reading.notes = notes
+        reading.fromCompletion = fromCompletion
+        reading.hasEnd = hasEnd
         return reading
     }
 

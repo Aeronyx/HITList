@@ -7,6 +7,9 @@ extension TodoistPlan {
     public var accountNotes: [String] {
         guard let report = account else { return [] }
         var lines: [String] = []
+        if report.caughtUp == false {
+            lines.append("Todoist did not answer a second read to catch up: what changed there in the last minutes may be missing. Read again before importing.")
+        }
         var parts: [String] = []
         if report.remindersAsOffset > 0 { parts.append("\(report.remindersAsOffset) before a task’s time") }
         if report.remindersAsMoment > 0 { parts.append("\(report.remindersAsMoment) at a moment of \(report.remindersAsMoment == 1 ? "its" : "their") own") }
@@ -18,13 +21,21 @@ extension TodoistPlan {
             lines.append(report.remindersPast == 1 ? "1 reminder already past is left out." : "\(report.remindersPast) reminders already past are left out.")
         }
         if report.timedWithoutReminder > 0 {
-            lines.append("\(TodoistMapping.count(report.timedWithoutReminder, "task")) with a time \(report.timedWithoutReminder == 1 ? "has" : "have") no reminder in Todoist; HITList reminds at a task’s time (Settings → Reminders).")
+            lines.append("\(TodoistMapping.count(report.timedWithoutReminder, "task")) with a time \(report.timedWithoutReminder == 1 ? "has" : "have") no reminder at \(report.timedWithoutReminder == 1 ? "its" : "their") time in Todoist; HITList reminds at a task’s time (Settings → Reminders).")
         }
         if let auto = report.autoReminderMinutes, auto > 0 {
             lines.append("Todoist gives each new timed task a reminder \(TodoistAccountMapping.offsetWords(auto)); HITList’s own default reminder is in Settings → Reminders.")
         }
         if let flip = report.flipboardTasks, flip > 0 {
             lines.append("Todoist’s label “flipboard” is HITList’s Flipboard label: \(flip == 1 ? "its 1 task becomes a switch" : "its \(flip) tasks become switches") on the Flipboard.")
+        }
+        if report.repeatsFromCompletion > 0 {
+            let n = report.repeatsFromCompletion
+            lines.append("\(TodoistMapping.count(n, "repeat")) Todoist counted from completion (“every!”) \(n == 1 ? "repeats" : "repeat") on a fixed schedule here; \(n == 1 ? "its" : "their") notes say so.")
+        }
+        if report.repeatsWithEnd > 0 {
+            let n = report.repeatsWithEnd
+            lines.append("\(TodoistMapping.count(n, "repeat")) with an end (“until”) \(n == 1 ? "does" : "do") not stop here; \(n == 1 ? "its" : "their") notes say when Todoist stopped \(n == 1 ? "it" : "them").")
         }
         if report.repeatsInAnotherZone > 0 {
             lines.append("\(TodoistMapping.count(report.repeatsInAnotherZone, "repeat")) fixed to another time zone repeat\(report.repeatsInAnotherZone == 1 ? "s" : "") at this device’s clock; the notes say Todoist’s time.")
@@ -38,6 +49,14 @@ extension TodoistPlan {
         if report.tasksWithoutProject > 0 {
             lines.append("\(TodoistMapping.count(report.tasksWithoutProject, "task")) in a project Todoist did not send come\(report.tasksWithoutProject == 1 ? "s" : "") into your Inbox.")
         }
+        if report.assignedToOthers > 0 {
+            let n = report.assignedToOthers
+            lines.append("\(TodoistMapping.count(n, "task")) assigned to someone else in Todoist \(n == 1 ? "comes" : "come") in as yours, with a note saying who.")
+        }
+        if report.inArchivedSections > 0 {
+            let n = report.inArchivedSections
+            lines.append("\(TodoistMapping.count(n, "task")) in archived sections \(n == 1 ? "stays" : "stay") in Todoist.")
+        }
         if let done = report.completedLeft {
             lines.append(done == 1 ? "1 completed task stays in Todoist." : "\(done) completed tasks stay in Todoist.")
         } else {
@@ -47,13 +66,28 @@ extension TodoistPlan {
             lines.append(report.projectComments == 1 ? "1 comment on a project stays in Todoist." : "\(report.projectComments) comments on projects stay in Todoist.")
         }
         if !report.archivedCounted { lines.append("Todoist’s archived projects could not be counted; they stay in Todoist.") }
+        if report.archivedTruncated { lines.append("Todoist listed more archived projects than HITList reads; only the first were counted.") }
+        if report.filtersDeletedHereSince > 0 {
+            let n = report.filtersDeletedHereSince
+            lines.append("\(TodoistMapping.count(n, "filter")) brought before and deleted here since \(n == 1 ? "is" : "are") not brought again.")
+        }
         lines += report.unreadLines.map { $0 + "." }
         return lines
     }
 
-    /// Tasks and checklist lines already here: brought by an earlier connection, or an open task of the same title in
-    /// the same Group.
+    /// Tasks and checklist lines already here: brought by an earlier connection and still here, or an open task of the
+    /// same title in the same Group. Ones deleted here since are counted apart (`deletedHereCount`).
     public var alreadyHereCount: Int { skipped.count + (account?.alreadyBrought ?? 0) }
+
+    /// Brought by an earlier connection and deleted here since: not brought again (round 2, data review B2).
+    public var deletedHereCount: Int { account?.deletedHereSince ?? 0 }
+
+    /// The line that cannot be missed (round 2, data review B1): this device has no record of an import, and tasks are
+    /// already here by title.
+    public var secondDeviceWarning: String? {
+        guard let report = account, report.secondDevice else { return nil }
+        return "This device has not imported from Todoist before, and \(TodoistMapping.count(skipped.count, "task")) \(skipped.count == 1 ? "is" : "are") already here by title. If another of your devices imported, importing here adds again whatever was renamed, moved or completed since: import on one device."
+    }
 
     /// What HITList could not carry, as plain text to copy: the repeats' and dates' words, the filters' names, queries
     /// and why, the archived projects' names, and the counts.
@@ -64,6 +98,18 @@ extension TodoistPlan {
             lines.append("")
             lines.append("Repeats HITList could not read (they come in on their dates, not repeating):")
             lines += repeats.map { "- \($0.title): “\($0.unreadRepeat ?? "")”" }
+        }
+        let fromCompletion = tasks.filter(\.repeatFromCompletion)
+        if !fromCompletion.isEmpty {
+            lines.append("")
+            lines.append("Repeats Todoist counted from completion (“every!”), on a fixed schedule here:")
+            lines += fromCompletion.map { "- \($0.title)" }
+        }
+        let withEnd = tasks.filter(\.repeatHasEnd)
+        if !withEnd.isEmpty {
+            lines.append("")
+            lines.append("Repeats with an end (“until”), which do not stop here:")
+            lines += withEnd.map { "- \($0.title)" }
         }
         let dates = unreadDates
         if !dates.isEmpty {
@@ -89,6 +135,9 @@ extension TodoistPlan {
             if report.clampedTitles > 0 { counts.append("Titles shortened: \(report.clampedTitles)") }
             if report.clampedNotes > 0 { counts.append("Descriptions shortened: \(report.clampedNotes)") }
             if report.tasksWithoutProject > 0 { counts.append("Tasks whose project Todoist did not send: \(report.tasksWithoutProject)") }
+            if report.inArchivedSections > 0 { counts.append("Tasks in archived sections, left in Todoist: \(report.inArchivedSections)") }
+            if report.assignedToOthers > 0 { counts.append("Tasks assigned to someone else, brought as yours: \(report.assignedToOthers)") }
+            if report.deletedHereSince > 0 { counts.append("Brought before and deleted here since, not brought again: \(report.deletedHereSince)") }
             counts += report.unreadLines
             if !counts.isEmpty {
                 lines.append("")

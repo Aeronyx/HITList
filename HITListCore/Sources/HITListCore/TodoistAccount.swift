@@ -39,10 +39,14 @@ public struct TodoistAccount: Equatable, Sendable {
         public var isArchived = false
         public var isDeleted = false
         public var isInbox = false
+        /// A team workspace's project (`workspace_id`): ordered by folders, never by `order_key`.
+        public var workspaceID: String?
         public init(id: String, name: String, color: String? = nil, parentID: String? = nil, childOrder: Int? = nil,
-                    orderKey: String? = nil, isArchived: Bool = false, isDeleted: Bool = false, isInbox: Bool = false) {
+                    orderKey: String? = nil, isArchived: Bool = false, isDeleted: Bool = false, isInbox: Bool = false,
+                    workspaceID: String? = nil) {
             self.id = id; self.name = name; self.color = color; self.parentID = parentID; self.childOrder = childOrder
             self.orderKey = orderKey; self.isArchived = isArchived; self.isDeleted = isDeleted; self.isInbox = isInbox
+            self.workspaceID = workspaceID
         }
     }
 
@@ -107,10 +111,12 @@ public struct TodoistAccount: Equatable, Sendable {
         public var order: Int?
         public var orderKey: String?
         public var isDeleted = false
+        /// A team workspace's filter (`workspace_filters`, round 2): treated as his own are.
+        public var isWorkspace = false
         public init(id: String, name: String, query: String, color: String? = nil, order: Int? = nil, orderKey: String? = nil,
-                    isDeleted: Bool = false) {
+                    isDeleted: Bool = false, isWorkspace: Bool = false) {
             self.id = id; self.name = name; self.query = query; self.color = color; self.order = order; self.orderKey = orderKey
-            self.isDeleted = isDeleted
+            self.isDeleted = isDeleted; self.isWorkspace = isWorkspace
         }
     }
 
@@ -194,8 +200,14 @@ public struct TodoistAccount: Equatable, Sendable {
     public var completedCount: Int?
     /// Archived projects (id → name): from the read's own `is_archived`, and from `GET /api/v1/projects/archived`.
     public var archivedProjects: [String: String] = [:]
-    /// Whether the archived projects could be counted (the second read answered).
+    /// Whether the archived projects could be counted (the listing answered).
     public var archivedCounted = true
+    /// The listing had more pages than HITList reads (`TodoistAPIClient.archivedPages`): only the first were counted.
+    public var archivedTruncated = false
+    /// The token the read returned (`sync_token`), for the incremental read that catches up (sync/overview.md).
+    public var syncToken: String?
+    /// Whether an incremental read after the full one answered (round 2): nil when none was made.
+    public var caughtUp: Bool?
     /// Entries that would not decode, by kind ("reminders": 2). The rest were read.
     public var unread: [String: Int] = [:]
 
@@ -209,11 +221,14 @@ public struct TodoistAccount: Equatable, Sendable {
     /// The kinds named in the preview, in the order it names them.
     public static let kinds = ["projects", "sections", "tasks", "labels", "filters", "reminders", "comments"]
 
-    /// Reads a sync answer (`sync_token=*`). Throws only when the answer is not Todoist's.
-    public static func read(sync data: Data) throws -> TodoistAccount {
+    /// Reads a sync answer (`sync_token=*`). Throws only when the answer is not Todoist's. An incremental answer (round 2)
+    /// may leave out a list nothing changed in.
+    public static func read(sync data: Data, incremental: Bool = false) throws -> TodoistAccount {
         let answer: SyncAnswer
         do { answer = try JSONDecoder().decode(SyncAnswer.self, from: data) } catch { throw ReadError.notTodoist }
-        guard let projects = answer.projects, let items = answer.items else { throw ReadError.notTodoist }
+        if incremental, answer.syncToken == nil { throw ReadError.notTodoist }
+        guard let projects = answer.projects ?? (incremental ? Lossy() : nil),
+              let items = answer.items ?? (incremental ? Lossy() : nil) else { throw ReadError.notTodoist }
         var account = TodoistAccount()
         account.user = answer.user
         var unread: [String: Int] = [:]
@@ -227,13 +242,15 @@ public struct TodoistAccount: Equatable, Sendable {
         account.sections = take(answer.sections, "sections")
         account.labels = take(answer.labels, "labels")
         account.filters = take(answer.filters, "filters")
+            + take(answer.workspaceFilters, "filters").map { var filter = $0; filter.isWorkspace = true; return filter }
+        account.syncToken = answer.syncToken
         // Location reminders are a resource type of their own (`reminders_location`, sync/overview.md); whichever list
         // holds a reminder, it is read once.
         var seen = Set<String>()
         account.reminders = (take(answer.reminders, "reminders") + take(answer.remindersLocation, "reminders"))
             .filter { seen.insert($0.id).inserted }
         account.comments = take(answer.notes, "comments")
-        account.collaborators = answer.collaborators?.elements ?? []
+        account.collaborators = answer.collaborators?.people ?? []
         account.projectCommentCount = answer.projectNotes?.count ?? 0
         if let info = answer.completedInfo?.elements {
             let projectRows = info.filter { $0.projectID != nil && $0.sectionID == nil && $0.itemID == nil }
@@ -244,6 +261,36 @@ public struct TodoistAccount: Equatable, Sendable {
         }
         account.unread = unread
         return account
+    }
+
+    /// Brings in an incremental read made with this read's `sync_token` (round 2, API review 2; sync/overview.md: "For
+    /// big accounts, the data in the initial sync may be returned with some delay"): an entry of the newer answer
+    /// replaces the one of the same id (a deleted or completed one too, so it drops out where the plan leaves those out),
+    /// a new one is added. Counts of what could not be read add up.
+    public mutating func merge(newer: TodoistAccount) {
+        func merged<T>(_ old: [T], _ new: [T], _ id: (T) -> String) -> [T] {
+            var out = old
+            var index: [String: Int] = [:]
+            for (i, element) in out.enumerated() { index[id(element)] = i }
+            for element in new {
+                if let i = index[id(element)] { out[i] = element } else { index[id(element)] = out.count; out.append(element) }
+            }
+            return out
+        }
+        if let user = newer.user { self.user = user }
+        projects = merged(projects, newer.projects) { $0.id }
+        sections = merged(sections, newer.sections) { $0.id }
+        items = merged(items, newer.items) { $0.id }
+        labels = merged(labels, newer.labels) { $0.id }
+        filters = merged(filters, newer.filters) { ($0.isWorkspace ? "w:" : "") + $0.id }
+        reminders = merged(reminders, newer.reminders) { $0.id }
+        comments = merged(comments, newer.comments) { $0.id }
+        collaborators = merged(collaborators, newer.collaborators) { $0.id }
+        for project in newer.projects {
+            if project.isArchived, !project.isDeleted { archivedProjects[project.id] = project.name } else { archivedProjects[project.id] = nil }
+        }
+        for (kind, count) in newer.unread { unread[kind, default: 0] += count }
+        if let token = newer.syncToken { syncToken = token }
     }
 
     /// Adds the projects of an archived listing's page (`GET /api/v1/projects/archived`: `results`, `next_cursor`), and
@@ -275,6 +322,8 @@ struct Lossy<T: Decodable & Sendable>: Decodable, Sendable {
 
     private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
 
+    init() {}
+
     init(from decoder: Decoder) throws {
         var list = try decoder.unkeyedContainer()
         while !list.isAtEnd {
@@ -301,8 +350,31 @@ private struct SyncAnswer: Decodable {
     var remindersLocation: Lossy<TodoistAccount.Reminder>?
     var notes: Lossy<TodoistAccount.Comment>?
     var projectNotes: Lossy<Ignored>?
-    var collaborators: Lossy<TodoistAccount.Collaborator>?
+    var collaborators: People?
     var completedInfo: Lossy<CompletedInfo>?
+    var workspaceFilters: Lossy<TodoistAccount.Filter>?
+    var syncToken: String?
+
+    /// `collaborators`: a list (sync/sharing.md, the example answers) or, as sync/overview.md calls it, "a JSON object":
+    /// people are read from either, at any depth of lists and objects, by their `id` and `full_name`.
+    struct People: Decodable, Sendable {
+        var people: [TodoistAccount.Collaborator] = []
+        init(from decoder: Decoder) throws {
+            if let list = try? Lossy<TodoistAccount.Collaborator>(from: decoder), list.count > 0 {
+                people = list.elements
+                return
+            }
+            if let one = try? TodoistAccount.Collaborator(from: decoder) {
+                people = [one]
+                return
+            }
+            if let object = try? decoder.container(keyedBy: AnyKey.self) {
+                for key in object.allKeys {
+                    if let inner = try? object.decode(People.self, forKey: key) { people += inner.people }
+                }
+            }
+        }
+    }
 
     struct Ignored: Decodable, Sendable { init(from decoder: Decoder) throws {} }
     struct CompletedInfo: Decodable, Sendable {
@@ -333,8 +405,10 @@ private struct SyncAnswer: Decodable {
         remindersLocation = list("reminders_location")
         notes = list("notes")
         projectNotes = list("project_notes")
-        collaborators = list("collaborators")
+        collaborators = try? c.decodeIfPresent(People.self, forKey: AnyKey("collaborators"))
         completedInfo = list("completed_info")
+        workspaceFilters = list("workspace_filters")
+        syncToken = c.flexibleString("sync_token")
     }
 }
 
@@ -416,7 +490,8 @@ extension TodoistAccount.Project: Decodable {
         self.init(id: try c.required("id"), name: try c.required("name"), color: c.flexibleString("color"),
                   parentID: c.flexibleString("parent_id"), childOrder: c.flexibleInt("child_order"),
                   orderKey: c.flexibleString("order_key"), isArchived: c.flexibleBool("is_archived") ?? false,
-                  isDeleted: c.flexibleBool("is_deleted") ?? false, isInbox: c.flexibleBool("inbox_project") ?? false)
+                  isDeleted: c.flexibleBool("is_deleted") ?? false, isInbox: c.flexibleBool("inbox_project") ?? false,
+                  workspaceID: c.flexibleString("workspace_id"))
     }
 }
 

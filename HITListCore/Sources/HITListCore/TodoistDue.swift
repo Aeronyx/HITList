@@ -17,6 +17,12 @@ public struct TodoistDueReading: Equatable, Sendable {
     public var notes: [String] = []
     /// A repeat fixed to a zone other than this device's: HITList repeats it at this device's clock.
     public var repeatsInAnotherZone = false
+    /// "every!" / "after": Todoist counted it from completion; HITList repeats on a fixed schedule.
+    public var fromCompletion = false
+    /// "until" / "ending": Todoist stopped it on a day; HITList's repeat does not stop.
+    public var hasEnd = false
+    /// Exactly one of the words and this occurrence has a time (round 2): said in the notes.
+    public var timeDiffers = false
 }
 
 public enum TodoistDue {
@@ -83,22 +89,74 @@ public enum TodoistDue {
         guard due.isRecurring else { return reading }
 
         let words = (due.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // "every weekend": Todoist's help names it without saying whether it is Saturday or both days (its "this weekend"
+        // is one day); HITList would read both and might double the task. Not read until an account shows what it means.
+        if words.range(of: #"^(every|ev)!?\s.*\bweekends?\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            reading.unreadRepeat = words
+            return reading
+        }
         // The words give the rule only; the date they would give from today is not used (Todoist's date wins).
         guard !words.isEmpty, let fromWords = reader.read(words, language: due.lang ?? ""), let rule = fromWords.recurrence else {
             reading.unreadRepeat = words.isEmpty ? due.date : words
             return reading
         }
-        // Quick add anchored and timed the rule to the day it found from today; Todoist's date is the one to keep.
-        let fresh = RecurrenceRule(frequency: rule.frequency, interval: rule.interval, weekdays: rule.weekdays, place: rule.place)
-        reading.recurrence = fresh.anchored(to: date, calendar: calendar).timed(to: date, hasTime: hasTime, calendar: calendar)
         reading.notes = fromWords.notes
-        if hasTime, case .moment = parsed, let zoneName = due.timezone, let zone = TimeZone(identifier: zoneName),
-           zone.identifier != calendar.timeZone.identifier {
+        reading.fromCompletion = fromWords.fromCompletion
+        reading.hasEnd = fromWords.hasEnd
+        // Quick add anchored the rule to the day it found from today; Todoist's date is the one to keep.
+        let fresh = RecurrenceRule(frequency: rule.frequency, interval: rule.interval, weekdays: rule.weekdays, place: rule.place)
+            .anchored(to: date, calendar: calendar)
+
+        // Round 2: the repeat's time is its words' time; this occurrence is Todoist's date ("Setting a time with the Time
+        // option only changes the time of the next occurrence", Todoist's help on recurring dates).
+        var wordsClock: RecurrenceRule.TimeOfDay?
+        if fromWords.hasTime {
+            if let time = fromWords.recurrence?.time { wordsClock = time }
+            else if let parsedDue = fromWords.due {
+                let parts = calendar.dateComponents([.hour, .minute], from: parsedDue)
+                wordsClock = .init(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
+            }
+        }
+        // A moment fixed to a zone: the words' clock is that zone's; HITList's rule keeps this device's clock.
+        var zone: TimeZone?
+        if case .moment = parsed, let zoneName = due.timezone, let named = TimeZone(identifier: zoneName),
+           named.identifier != calendar.timeZone.identifier { zone = named }
+        func hereClock(_ clock: RecurrenceRule.TimeOfDay) -> RecurrenceRule.TimeOfDay {
+            guard let zone else { return clock }
             var there = calendar
             there.timeZone = zone
-            let clock = there.dateComponents([.hour, .minute], from: date)
+            guard let moment = there.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: date) else { return clock }
+            let parts = calendar.dateComponents([.hour, .minute], from: moment)
+            return .init(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
+        }
+        func clockWords(_ clock: RecurrenceRule.TimeOfDay) -> String { String(format: "%02d:%02d", clock.hour, clock.minute) }
+        switch (hasTime, wordsClock) {
+        case (true, let clock?):
+            let here = hereClock(clock)
+            reading.recurrence = fresh.withTime(hour: here.hour, minute: here.minute)
+        case (true, nil):
+            // A time given to this occurrence only: HITList's repeat takes a timed task's time on its first roll.
+            reading.recurrence = fresh.timed(to: date, hasTime: true, calendar: calendar)
+            let parts = calendar.dateComponents([.hour, .minute], from: date)
+            reading.timeDiffers = true
+            reading.notes.append("Todoist gave only this occurrence a time (\(clockWords(.init(hour: parts.hour ?? 0, minute: parts.minute ?? 0)))); HITList repeats it at that time.")
+        case (false, let clock?):
+            // This occurrence made all-day: HITList's repeat of an all-day task has no time.
+            reading.recurrence = fresh.withoutTime
+            reading.timeDiffers = true
+            reading.notes.append("Todoist repeats it at \(clockWords(clock)); this occurrence has no time, so HITList repeats it without one.")
+        case (false, nil):
+            reading.recurrence = fresh.withoutTime
+        }
+        if hasTime, let zone {
+            var there = calendar
+            there.timeZone = zone
+            let clock = wordsClock ?? {
+                let parts = there.dateComponents([.hour, .minute], from: date)
+                return RecurrenceRule.TimeOfDay(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
+            }()
             reading.repeatsInAnotherZone = true
-            reading.notes.append(String(format: "Todoist repeated it at %02d:%02d %@ time.", clock.hour ?? 0, clock.minute ?? 0, zoneName))
+            reading.notes.append("Todoist repeated it at \(clockWords(clock)) \(zone.identifier) time.")
         }
         return reading
     }

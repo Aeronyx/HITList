@@ -25,13 +25,31 @@ public enum TodoistAccountMapping {
         return planner.run()
     }
 
-    /// Todoist's order: `child_order` (tasks.md, projects.md), then `order_key`, then the id, so it is the same each time.
-    static func before(_ a: (Int?, String?, String), _ b: (Int?, String?, String)) -> Bool {
-        let oa = a.0 ?? Int.max, ob = b.0 ?? Int.max
-        if oa != ob { return oa < ob }
-        let ka = a.1 ?? "", kb = b.1 ?? ""
-        if ka != kb { return ka < kb }
-        return a.2 < b.2
+    /// Siblings in Todoist's order (round 2, API review 3): by `order_key` when every one of them has one (tasks.md,
+    /// projects.md, sections.md, labels.md, filters.md: "sort by comparing keys lexicographically"; the reorder commands
+    /// that rewrote `child_order` are deprecated), otherwise by `child_order` (workspace projects have no key); then the
+    /// id, so it is the same each time. One rule for the whole group of siblings, so the order is a true order.
+    static func ordered<T>(_ list: [T], _ key: (T) -> (order: Int?, orderKey: String?, id: String)) -> [T] {
+        let keys = list.map(key)
+        let allKeyed = keys.allSatisfy { !($0.orderKey ?? "").isEmpty }
+        let sortedIndices = list.indices.sorted { i, j in
+            let a = keys[i], b = keys[j]
+            if allKeyed, let ka = a.orderKey, let kb = b.orderKey, ka != kb { return ka.unicodeScalars.lexicographicallyPrecedes(kb.unicodeScalars) }
+            let oa = a.order ?? Int.max, ob = b.order ?? Int.max
+            if oa != ob { return oa < ob }
+            return a.id < b.id
+        }
+        return sortedIndices.map { list[$0] }
+    }
+
+    static func ordered(_ projects: [TodoistAccount.Project]) -> [TodoistAccount.Project] {
+        ordered(projects) { ($0.childOrder, $0.orderKey, $0.id) }
+    }
+    static func ordered(_ items: [TodoistAccount.Item]) -> [TodoistAccount.Item] {
+        ordered(items) { ($0.childOrder, $0.orderKey, $0.id) }
+    }
+    static func ordered(_ sections: [TodoistAccount.Section]) -> [TodoistAccount.Section] {
+        ordered(sections) { ($0.order, $0.orderKey, $0.id) }
     }
 
     /// "1 day before", "2 hours before", "30 minutes before", "at its time".
@@ -94,6 +112,8 @@ private struct Planner {
     /// Archived projects, id → name: from the read's `is_archived` and Todoist's archived listing.
     var archived: [String: String] = [:]
     var deletedProjects = Set<String>()
+    /// Archived sections: their tasks stay in Todoist with them (sync/sections.md, `section_archive`).
+    var archivedSections = Set<String>()
 
     init(account: TodoistAccount, existing: TodoistExisting, options: TodoistImportOptions, now: Date, calendar: Calendar) {
         self.account = account
@@ -104,7 +124,8 @@ private struct Planner {
         self.reader = TodoistDateReader(now: now, calendar: calendar)
     }
 
-    static func key(_ s: String) -> String { s.lowercased() }
+    /// Names match as a person reads them: case and spaces around a name do not count (round 2, data review D).
+    static func key(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
     mutating func run() -> TodoistPlan {
         for name in existing.groupNames where groupSpelling[Self.key(name)] == nil { groupSpelling[Self.key(name)] = name }
@@ -131,8 +152,10 @@ private struct Planner {
         for project in activeProjects.values {
             if let parent = project.parentID, activeProjects[parent] != nil { projectChildren[parent, default: []].append(project) }
         }
-        for key in projectChildren.keys { projectChildren[key]?.sort(by: Self.projectOrder) }
-        for section in account.sections where !section.isDeleted && !section.isArchived { sectionsByID[section.id] = section }
+        for key in projectChildren.keys { projectChildren[key] = TodoistAccountMapping.ordered(projectChildren[key] ?? []) }
+        for section in account.sections where !section.isDeleted {
+            if section.isArchived { archivedSections.insert(section.id) } else { sectionsByID[section.id] = section }
+        }
         for item in account.items where !item.isDeleted {
             allItems[item.id] = item
             if !item.checked { openItems[item.id] = item }
@@ -140,25 +163,13 @@ private struct Planner {
         for item in openItems.values {
             if let parent = item.parentID, openItems[parent] != nil { itemChildren[parent, default: []].append(item) }
         }
-        for key in itemChildren.keys { itemChildren[key]?.sort(by: Self.itemOrder) }
+        for key in itemChildren.keys { itemChildren[key] = TodoistAccountMapping.ordered(itemChildren[key] ?? []) }
         for reminder in account.reminders where !reminder.isDeleted { remindersByItem[reminder.itemID, default: []].append(reminder) }
         for comment in account.comments where !comment.isDeleted { commentsByItem[comment.itemID, default: []].append(comment) }
         for key in commentsByItem.keys {
             commentsByItem[key]?.sort { ($0.postedAt ?? "", $0.id) < ($1.postedAt ?? "", $1.id) }
         }
         for person in account.collaborators { collaborators[person.id] = person.name }
-    }
-
-    static func projectOrder(_ a: TodoistAccount.Project, _ b: TodoistAccount.Project) -> Bool {
-        TodoistAccountMapping.before((a.childOrder, a.orderKey, a.id), (b.childOrder, b.orderKey, b.id))
-    }
-
-    static func itemOrder(_ a: TodoistAccount.Item, _ b: TodoistAccount.Item) -> Bool {
-        TodoistAccountMapping.before((a.childOrder, a.orderKey, a.id), (b.childOrder, b.orderKey, b.id))
-    }
-
-    static func sectionOrder(_ a: TodoistAccount.Section, _ b: TodoistAccount.Section) -> Bool {
-        TodoistAccountMapping.before((a.order, a.orderKey, a.id), (b.order, b.orderKey, b.id))
     }
 
     /// The active projects in Todoist's order: the Inbox, then each project followed by the ones inside it.
@@ -168,9 +179,13 @@ private struct Planner {
             out.append((project, depth, path + [project.name]))
             for child in projectChildren[project.id] ?? [] { walk(child, depth + 1, path + [project.name]) }
         }
-        let roots = activeProjects.values.filter { p in p.parentID.map { activeProjects[$0] == nil } ?? true }.sorted(by: Self.projectOrder)
+        // Personal projects first, then a workspace's (API review 3: theirs are ordered by folders, not with these).
+        let roots = activeProjects.values.filter { p in p.parentID.map { activeProjects[$0] == nil } ?? true }
+        let personal = TodoistAccountMapping.ordered(roots.filter { $0.workspaceID == nil })
+        let team = TodoistAccountMapping.ordered(roots.filter { $0.workspaceID != nil })
+        let ordered = personal + team
         if let inboxID, let inbox = activeProjects[inboxID] { walk(inbox, 0, []) }
-        for root in roots where root.id != inboxID { walk(root, 0, []) }
+        for root in ordered where root.id != inboxID { walk(root, 0, []) }
         return out
     }
 
@@ -192,12 +207,14 @@ private struct Planner {
                 name = entry.path.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: " / ")
             }
             if name.isEmpty { name = "Todoist" }
+            // A project of his named Inbox is not the Inbox: HITList's #Inbox means the Inbox (round 2, data review D).
+            if Self.key(name) == Self.key(TodoistMapping.inboxName) { name = "Inbox (Todoist)" }
             let destination: TodoistPlan.Destination
             if let renamed = existing.brought.groups[project.id] {
                 destination = .existingGroup(renamed)
                 groupOf[project.id] = .some(renamed)
             } else if let spelled = groupSpelling[Self.key(name)] {
-                destination = madeGroups.contains(Self.key(name)) ? .newGroup(spelled) : .existingGroup(spelled)
+                destination = madeGroups.contains(Self.key(name)) ? .joins(spelled) : .existingGroup(spelled)
                 groupOf[project.id] = .some(spelled)
             } else {
                 destination = .newGroup(name)
@@ -232,8 +249,9 @@ private struct Planner {
     }
 
     mutating func planLabels() {
-        let personal = account.labels.filter { !$0.isDeleted && !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
-            .sorted { TodoistAccountMapping.before(($0.order, $0.orderKey, $0.id), ($1.order, $1.orderKey, $1.id)) }
+        let personal = TodoistAccountMapping.ordered(account.labels.filter { !$0.isDeleted && !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            ($0.order, $0.orderKey, $0.id)
+        }
         for label in personal { addLabel(label.name, colorHex: TodoistColors.hex(for: label.color)) }
     }
 
@@ -250,6 +268,10 @@ private struct Planner {
                 lost.append(item)
                 continue
             }
+            if let section = item.sectionID, archivedSections.contains(section) {
+                report.inArchivedSections += 1
+                continue
+            }
             projectTasks[projectID, default: []].append(item)
         }
         let checkedHere = allItems.values.filter(\.checked).count
@@ -259,18 +281,18 @@ private struct Planner {
         for (index, line) in plan.projects.enumerated() {
             guard let projectID = line.todoistID else { continue }
             let roots = projectTasks[projectID] ?? []
-            let sections = sectionsByID.values.filter { $0.projectID == projectID }.sorted(by: Self.sectionOrder)
-            let unsectioned = roots.filter { $0.sectionID.flatMap { sectionsByID[$0] } == nil }.sorted(by: Self.itemOrder)
+            let sections = TodoistAccountMapping.ordered(sectionsByID.values.filter { $0.projectID == projectID })
+            let unsectioned = TodoistAccountMapping.ordered(roots.filter { $0.sectionID.flatMap { sectionsByID[$0] } == nil })
             var made = 0
             made += planRoots(unsectioned, groupName: groupOf[projectID] ?? nil, projectName: line.name, section: nil)
             for section in sections {
-                let inSection = roots.filter { $0.sectionID == section.id }.sorted(by: Self.itemOrder)
+                let inSection = TodoistAccountMapping.ordered(roots.filter { $0.sectionID == section.id })
                 made += planRoots(inSection, groupName: groupOf[projectID] ?? nil, projectName: line.name, section: section.name)
             }
             plan.projects[index].taskCount = made
         }
         if !lost.isEmpty {
-            let made = planRoots(lost.sorted(by: Self.itemOrder), groupName: nil, projectName: TodoistMapping.inboxName,
+            let made = planRoots(TodoistAccountMapping.ordered(lost), groupName: nil, projectName: TodoistMapping.inboxName,
                                  section: nil, extraNote: "In Todoist, in a project Todoist did not send.")
             report.tasksWithoutProject = made
         }
@@ -286,10 +308,11 @@ private struct Planner {
             var queue: [(item: TodoistAccount.Item, under: String?)] = [(root, parentTitle)]
             while !queue.isEmpty {
                 let (item, under) = queue.removeFirst()
-                if existing.brought.taskIDs.contains(item.id) {
-                    // Brought before (renamed, moved or completed here since, perhaps): not again. What is new under it
-                    // comes in as tasks of their own.
-                    report.alreadyBrought += 1
+                let broughtHere = existing.brought.taskIDs.contains(item.id)
+                if broughtHere || existing.brought.deletedTaskIDs.contains(item.id) {
+                    // Brought before (renamed, moved or completed here since, perhaps; or deleted here since): not again.
+                    // What is new under it comes in as tasks of their own.
+                    if broughtHere { report.alreadyBrought += 1 } else { report.deletedHereSince += 1 }
                     let children = itemChildren[item.id] ?? []
                     queue.insert(contentsOf: children.map { ($0, TaskLimits.clampedTitle(TaskLimits.singleLine(item.content))) }, at: 0)
                     continue
@@ -328,9 +351,10 @@ private struct Planner {
         if task.title.isEmpty { task.title = TaskLimits.clampedTitle(TaskLimits.singleLine(item.content)) }
         task.priority = Priority(clamping: 5 - max(1, min(4, item.priority)))
 
-        var labels: [String] = isHeading ? [] : item.labels.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        // An uncompletable task ("* ") keeps its labels (round 2, API review 7).
+        var labels: [String] = item.labels.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         let sectionName = section.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
-        if let sectionName, !isHeading, options.sectionsAsLabels { labels.append(sectionName) }
+        if let sectionName, options.sectionsAsLabels { labels.append(sectionName) }
 
         var first: [String] = []
         var notes: [String] = []
@@ -346,6 +370,10 @@ private struct Planner {
                 }
                 tail += reading.notes
                 if reading.repeatsInAnotherZone { report.repeatsInAnotherZone += 1 }
+                task.repeatFromCompletion = reading.fromCompletion
+                task.repeatHasEnd = reading.hasEnd
+                if reading.fromCompletion { report.repeatsFromCompletion += 1 }
+                if reading.hasEnd { report.repeatsWithEnd += 1 }
             } else {
                 let words = due.string.flatMap { $0.isEmpty ? nil : $0 } ?? due.date
                 task.unreadDate = words
@@ -359,7 +387,7 @@ private struct Planner {
         // Sub-tasks: nothing of their own → a checklist line ("A › B"); anything of their own → a task, "Under:".
         func walk(_ children: [TodoistAccount.Item], path: [String], into notes: inout [String]) {
             for child in children {
-                if existing.brought.taskIDs.contains(child.id) || hasOwn(child) {
+                if existing.brought.taskIDs.contains(child.id) || existing.brought.deletedTaskIDs.contains(child.id) || hasOwn(child) {
                     queued.append((child, task.title))
                     continue
                 }
@@ -371,6 +399,7 @@ private struct Planner {
                 if !childDescription.isEmpty { notes.append("\(line): \(childDescription)") }
                 notes += commentLines(child.id, prefix: "\(line): ")
                 if let person = assignee(child) { notes.append("\(line): Assigned in Todoist to \(person)") }
+                if let words = durationWords(child) { notes.append("\(line): \(words)") }
                 walk(itemChildren[child.id] ?? [], path: path + [childTitle], into: &notes)
             }
         }
@@ -381,13 +410,13 @@ private struct Planner {
             if let day = TodoistDue.deadline(deadline, calendar: calendar) { task.deadline = day } else { notes.append("Todoist deadline: \(deadline)") }
         }
         notes += tail
-        if let amount = item.durationAmount, amount > 0 {
-            let unit = (item.durationUnit ?? "minute").lowercased().hasPrefix("day") ? "day" : "minute"
-            notes.append("Duration in Todoist: \(TodoistMapping.count(amount, unit))")
+        if let words = durationWords(item) { notes.append(words) }
+        if let person = assignee(item) {
+            notes.append("Assigned in Todoist to \(person)")
+            report.assignedToOthers += 1
         }
-        if let person = assignee(item) { notes.append("Assigned in Todoist to \(person)") }
         if let under { notes.append("Under: \(under)") }
-        if isHeading { notes.append("Heading in Todoist") }
+        if isHeading { notes.append("Uncompletable in Todoist") }
         if let sectionName, !options.sectionsAsLabels { notes.append("Section in Todoist: \(sectionName)") }
         if let extraNote { notes.append(extraNote) }
         let joined = (first + notes).joined(separator: "\n")
@@ -415,9 +444,16 @@ private struct Planner {
         if isHeading { plan.headingCount += 1 }
         if let sectionName {
             if !options.sectionsAsLabels { sectionsInNotes += 1 }
-            else if !isHeading, !sectionLabels.contains(sectionName) { sectionLabels.append(sectionName) }
+            else if !sectionLabels.contains(sectionName) { sectionLabels.append(sectionName) }
         }
         return task
+    }
+
+    /// "Duration in Todoist: 45 minutes".
+    func durationWords(_ item: TodoistAccount.Item) -> String? {
+        guard let amount = item.durationAmount, amount > 0 else { return nil }
+        let unit = (item.durationUnit ?? "minute").lowercased().hasPrefix("day") ? "day" : "minute"
+        return "Duration in Todoist: \(TodoistMapping.count(amount, unit))"
     }
 
     func assignee(_ item: TodoistAccount.Item) -> String? {
@@ -443,40 +479,52 @@ private struct Planner {
         }
     }
 
-    /// Rule 8: what HITList can hold of the task's reminders, and the lines for the notes.
+    /// Rule 8: what HITList can hold of the task's reminders, and the lines for the notes. Round 2 (API review 9): the
+    /// documentation gives the list no order, so of several the smallest lead becomes the offset and the soonest moment
+    /// still to come becomes the moment (it goes off once); the rest are lines.
     mutating func reminders(for item: TodoistAccount.Item, task: inout TodoistPlannedTask) -> [String] {
         let list = remindersByItem[item.id] ?? []
         var lines: [String] = []
-        var anyTimed = false
+        func urgent(_ reminder: TodoistAccount.Reminder) -> String { reminder.isUrgent ? " (urgent)" : "" }
+
+        let relatives = list.filter { $0.kind == .relative }
+            .sorted { (max(0, $0.minuteOffset ?? 0), $0.id) < (max(0, $1.minuteOffset ?? 0), $1.id) }
+        for reminder in relatives {
+            let minutes = max(0, reminder.minuteOffset ?? 0)
+            if task.reminderOffsetMinutes == nil, task.hasDueTime {
+                task.reminderOffsetMinutes = minutes
+                report.remindersAsOffset += 1
+            } else {
+                lines.append("Also reminded in Todoist: \(TodoistAccountMapping.offsetWords(minutes))\(urgent(reminder))")
+                report.remindersInNotes += 1
+            }
+        }
+
+        var moments: [(at: Date, reminder: TodoistAccount.Reminder)] = []
+        for reminder in list where reminder.kind == .absolute {
+            guard let due = reminder.due, let parsed = TodoistDue.parse(due.date),
+                  let at = TodoistDue.date(of: parsed, calendar: calendar) else {
+                lines.append("Also reminded in Todoist: \(reminder.due?.string ?? reminder.due?.date ?? "at a time HITList could not read")")
+                report.remindersInNotes += 1
+                continue
+            }
+            if at <= now { report.remindersPast += 1 } else { moments.append((at, reminder)) }
+        }
+        moments.sort { ($0.at, $0.reminder.id) < ($1.at, $1.reminder.id) }
+        for (index, moment) in moments.enumerated() {
+            if index == 0 {
+                task.reminderDate = moment.at
+                report.remindersAsMoment += 1
+            } else {
+                lines.append("Also reminded in Todoist: \(TodoistAccountMapping.momentWords(moment.at, now: now, calendar: calendar))\(urgent(moment.reminder))")
+                report.remindersInNotes += 1
+            }
+        }
+
         for reminder in list {
             switch reminder.kind {
-            case .relative:
-                anyTimed = true
-                let minutes = max(0, reminder.minuteOffset ?? 0)
-                if task.reminderOffsetMinutes == nil, task.hasDueTime {
-                    task.reminderOffsetMinutes = minutes
-                    report.remindersAsOffset += 1
-                } else {
-                    lines.append("Also reminded in Todoist: \(TodoistAccountMapping.offsetWords(minutes))\(reminder.isUrgent ? " (urgent)" : "")")
-                    report.remindersInNotes += 1
-                }
-            case .absolute:
-                anyTimed = true
-                guard let due = reminder.due, let parsed = TodoistDue.parse(due.date),
-                      let at = TodoistDue.date(of: parsed, calendar: calendar) else {
-                    lines.append("Also reminded in Todoist: \(reminder.due?.string ?? reminder.due?.date ?? "at a time HITList could not read")")
-                    report.remindersInNotes += 1
-                    continue
-                }
-                if at <= now {
-                    report.remindersPast += 1
-                } else if task.reminderDate == nil {
-                    task.reminderDate = at
-                    report.remindersAsMoment += 1
-                } else {
-                    lines.append("Also reminded in Todoist: \(TodoistAccountMapping.momentWords(at, now: now, calendar: calendar))\(reminder.isUrgent ? " (urgent)" : "")")
-                    report.remindersInNotes += 1
-                }
+            case .relative, .absolute:
+                continue
             case .location:
                 let place = (reminder.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let leaving = reminder.trigger?.lowercased() == "on_leave"
@@ -493,7 +541,8 @@ private struct Planner {
                 report.remindersInNotes += 1
             }
         }
-        if task.hasDueTime, !anyTimed { report.timedWithoutReminder += 1 }
+        // HITList reminds every timed task at its time (`NotificationPlan`); Todoist did only with a relative reminder.
+        if task.hasDueTime, relatives.isEmpty { report.timedWithoutReminder += 1 }
         return lines
     }
 
@@ -519,13 +568,19 @@ private struct Planner {
             for section in sectionsByID.values { map[Self.key(section.name)] = labelName(section.name) }
             sections = map
         }
-        let context = TodoistFilterTranslation.Context(projects: projects, projectTrees: trees, sectionLabels: sections,
+        var context = TodoistFilterTranslation.Context(projects: projects, projectTrees: trees, sectionLabels: sections,
                                                        labels: labels, deadlinesWithoutDates: report.deadlineWithoutDate > 0)
+        // While sections become labels, a task in a section wears its section's label here (round 2, API review 6).
+        context.tasksWearSectionLabels = options.sectionsAsLabels
+            && openItems.values.contains { $0.sectionID.map { sectionsByID[$0] != nil } ?? false }
         var names = Set<String>()
-        let ordered = account.filters.filter { !$0.isDeleted }
-            .sorted { TodoistAccountMapping.before(($0.order, $0.orderKey, $0.id), ($1.order, $1.orderKey, $1.id)) }
+        // His own filters, then a workspace's (`workspace_filters`, round 2), each in Todoist's order.
+        let live = account.filters.filter { !$0.isDeleted }
+        let ordered = TodoistAccountMapping.ordered(live.filter { !$0.isWorkspace }) { ($0.order, $0.orderKey, $0.id) }
+            + TodoistAccountMapping.ordered(live.filter(\.isWorkspace)) { ($0.order, $0.orderKey, $0.id) }
         for filter in ordered {
             if existing.brought.filterIDs.contains(filter.id) { plan.filtersAlreadyHere += 1; continue }
+            if existing.brought.deletedFilterIDs.contains(filter.id) { report.filtersDeletedHereSince += 1; continue }
             let name = filter.name.trimmingCharacters(in: .whitespacesAndNewlines)
             switch TodoistFilterTranslation.translate(filter.query, context: context, calendar: calendar, now: now) {
             case .notBrought(let reason):
@@ -556,6 +611,10 @@ private struct Planner {
         report.autoReminderMinutes = account.user?.autoReminder
         report.projectComments = account.projectCommentCount
         report.unreadLines = account.unreadLines
+        report.archivedTruncated = account.archivedTruncated
+        report.caughtUp = account.caughtUp
+        // No record of an import on this device, and tasks already here by title: another device may have imported.
+        report.secondDevice = existing.brought.isEmpty && !plan.skipped.isEmpty
         plan.account = report
         plan.choices = choices()
     }
@@ -577,7 +636,8 @@ private struct Planner {
             lines.append("\(TodoistMapping.count(plan.subtasksAsTasks, "sub-task")) with a date, priority, label or reminder of \(plan.subtasksAsTasks == 1 ? "its" : "their") own become\(plan.subtasksAsTasks == 1 ? "s a task" : " tasks"), with “Under:” in the notes.")
         }
         if plan.headingCount > 0 {
-            lines.append(plan.headingCount == 1 ? "1 heading comes in as a task." : "\(plan.headingCount) headings come in as tasks.")
+            lines.append(plan.headingCount == 1 ? "1 uncompletable task comes in as an ordinary task."
+                         : "\(plan.headingCount) uncompletable tasks come in as ordinary tasks.")
         }
         lines.append("Comments, durations and assignees go in each task’s notes.")
         return lines
