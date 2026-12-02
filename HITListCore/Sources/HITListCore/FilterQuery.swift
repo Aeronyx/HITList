@@ -731,8 +731,8 @@ public struct FilterQuery: Sendable, Equatable {
     /// Each task's place read once (`TaskOrdering.OrderKey`), as the Inbox's order does (round 34); the keys are what
     /// is sorted. A test holds the order equal to `TaskOrdering.dueThenPriority`'s on random lists.
     private static func dueThenPriority<T: FilterableTask>(_ tasks: [T], calendar: Calendar) -> [T] {
-        let days = TaskOrdering.DayStarts(calendar)
-        return tasks.map { (key: TaskOrdering.OrderKey($0, days: days), task: $0) }
+        let zone = calendar.timeZone
+        return tasks.map { (key: TaskOrdering.OrderKey($0, zone: zone), task: $0) }
             .sorted { $0.key.precedesByDue($1.key) }
             .map(\.task)
     }

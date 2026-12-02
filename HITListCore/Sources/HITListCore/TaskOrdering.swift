@@ -38,18 +38,13 @@ public enum TaskOrdering {
         /// Its moment, when it has a time; nil for a day without one.
         public let time: Date?
 
-        public init(due: Date?, hasTime: Bool, calendar: Calendar) {
-            self.init(due: due, hasTime: hasTime, start: { calendar.startOfDay(for: $0) })
-        }
-
         public init<T: FilterableTask>(_ task: T, calendar: Calendar) {
             let due = task.filterDueDate
             self.init(due: due, hasTime: due != nil && task.filterHasDueTime, calendar: calendar)
         }
 
-        /// The place with the day's start read by `start` (a sort's `DayStarts`).
-        init(due: Date?, hasTime: Bool, start: (Date) -> Date) {
-            day = due.map(start)
+        public init(due: Date?, hasTime: Bool, calendar: Calendar) {
+            day = due.map { calendar.startOfDay(for: $0) }
             time = hasTime ? due : nil
         }
 
@@ -104,29 +99,6 @@ public enum TaskOrdering {
         return createdThenTitle(a, b)
     }
 
-    /// The start of each day a sort meets, read once per day (brief 194's review: reading it for every timed task
-    /// made `sorted` a quarter slower than 0.9.21's, which read it only for the untimed ones). Keyed by the local
-    /// date, from the zone's offset at the moment, so two moments share a key exactly when they share a day here: the
-    /// memo is exact in every zone, on 23- and 25-hour days and where the day starts at 01:00.
-    final class DayStarts {
-        private let calendar: Calendar
-        private let zone: TimeZone
-        private var starts: [Int: Date] = [:]
-
-        init(_ calendar: Calendar) {
-            self.calendar = calendar
-            zone = calendar.timeZone
-        }
-
-        func start(of moment: Date) -> Date {
-            let key = UpcomingDays.DayNumber(moment, zone: zone).value
-            if let start = starts[key] { return start }
-            let start = calendar.startOfDay(for: moment)
-            starts[key] = start
-            return start
-        }
-    }
-
     /// When a task falls due for the filter language's `due:`, `due before:` and `due after:` (brief 82, brief 92): a
     /// timed task at its moment; a date with no time from the start of its day here. A day is stored at 10:00 UTC
     /// (`DayAnchor`), which is 04:00 in Chicago and 19:00 in Tokyo, and an older build's day at a local midnight; both
@@ -154,26 +126,36 @@ public enum TaskOrdering {
     /// a store of 1,500 tasks on George's phone). The order is `priorityThenDue`'s exactly (a test holds the two
     /// equal on random lists).
     public static func sorted<T: FilterableTask>(_ tasks: [T], now: Date = Date(), calendar: Calendar = .current) -> [T] {
-        let days = DayStarts(calendar)
+        let zone = calendar.timeZone
         return tasks.map { task -> (key: OrderKey, task: T) in
-            (OrderKey(FlipboardSwitch.listed(task, now: now, calendar: calendar), days: days), task)
+            (OrderKey(FlipboardSwitch.listed(task, now: now, calendar: calendar), zone: zone), task)
         }
         .sorted { $0.key.precedes($1.key) }
         .map(\.task)
     }
 
-    /// What `priorityThenDue`, `dueThenPriority` and `createdThenTitle` ask of a task, read once.
+    /// What `priorityThenDue`, `dueThenPriority` and `createdThenTitle` ask of a task, read once, as plain numbers
+    /// (brief 194's review: reading each timed task's start of day made `sorted` a quarter slower than 0.9.21's). The
+    /// day is the local date as a whole number (`UpcomingDays.DayNumber`, from the zone's offset at the moment: no
+    /// start of day is read at all), which orders and ties exactly as `DuePlace.day` does in every zone; undated is
+    /// after every day, and no time after every time. A test holds both sorts equal to the pairwise rules in twelve
+    /// zones.
     struct OrderKey {
         let priority: Int
-        let place: DuePlace
+        let day: Int
+        let time: Double
         let created: Date
         let title: String
 
-        /// The day's start from the sort's `days`, read once per day.
-        init<T: FilterableTask>(_ task: T, days: DayStarts) {
+        init<T: FilterableTask>(_ task: T, zone: TimeZone) {
             priority = task.filterPriority
-            let due = task.filterDueDate
-            place = DuePlace(due: due, hasTime: due != nil && task.filterHasDueTime, start: days.start(of:))
+            if let due = task.filterDueDate {
+                day = UpcomingDays.DayNumber(due, zone: zone).value
+                time = task.filterHasDueTime ? due.timeIntervalSinceReferenceDate : .infinity
+            } else {
+                day = .max
+                time = .infinity
+            }
             created = task.filterCreatedDate ?? .distantPast
             title = task.filterTitle
         }
@@ -181,15 +163,16 @@ public enum TaskOrdering {
         /// `priorityThenDue(_:_:calendar:)`, line for line.
         func precedes(_ other: OrderKey) -> Bool {
             if priority != other.priority { return priority < other.priority }
-            if place != other.place { return place < other.place }
+            if day != other.day { return day < other.day }
+            if time != other.time { return time < other.time }
             return addedBefore(other)
         }
 
         /// `dueThenPriority(_:_:calendar:)`, line for line.
         func precedesByDue(_ other: OrderKey) -> Bool {
-            if place.day != other.place.day { return DuePlace.dayPrecedes(place.day, other.place.day) }
+            if day != other.day { return day < other.day }
             if priority != other.priority { return priority < other.priority }
-            if place != other.place { return DuePlace.withinDayPrecedes(place, other.place) }
+            if time != other.time { return time < other.time }
             return addedBefore(other)
         }
 
