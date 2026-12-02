@@ -40,9 +40,9 @@ struct DuoNextDays: View {
     }
 
     var body: some View {
-        // Each day in Upcoming's order (brief 194: `TaskOrdering`, read once): grouping keeps it.
-        let open = TaskOrdering.sorted(Self.listed(dated, now: now), now: now)
-        let days = Self.group(open, due: \.dueDate, now: now)
+        let open = Self.listed(dated, now: now)
+        // Each day in Upcoming's order (brief 194: `TaskOrdering`), sorting only the week's tasks.
+        let days = Self.group(open, due: \.dueDate, now: now).map { (day: $0.day, items: TaskOrdering.sorted($0.items, now: now)) }
         VStack(alignment: .leading, spacing: 0) {
             Text("Next days")
                 .font(HITType.title3)
