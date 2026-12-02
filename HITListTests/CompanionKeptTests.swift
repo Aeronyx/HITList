@@ -42,6 +42,9 @@ final class CompanionKeptTests: XCTestCase {
         XCTAssertEqual(Set(Self.hushWet).subtracting(hush.frames.map(\.name)), [], "every rain frame named is one of Hush's")
         XCTAssertEqual(digest(hush.frames.sorted { $0.name < $1.name }.map { $0.name + "\n" + $0.rows.joined(separator: "\n") }),
                        "73ac9cf22248359831107e70ac08c9d4117046c800a669db9ffb3a8695ee0123", "all 98 frames are round 39's")
+        // Its own colours (pinned here, with the drawing, since round 39; until then in `CompanionSpriteTests`, with the
+        // accent's shade where frost is now).
+        XCTAssertEqual(hush.inks, [.ink, .dark, .mid, .light, .accent, .frost])
     }
 
     /// Round 39 (brief 192): the finish changed inks, never a pose. In every frame the pixels that are not clear are
