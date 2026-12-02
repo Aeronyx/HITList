@@ -57,8 +57,8 @@ Sessions are Claude Code sessions the desktop app starts from the supervisor's s
 `dev/SUPERVISOR.md`) on George's subscription, or, since round 28, agents the supervisor starts with the Agent
 tool: each in its own git worktree on a branch of its own. The supervisor reads each final report, merges, tests
 and prepares the release; George runs `scripts/release.sh`. Which build is on TestFlight, the round's version and
-any schema to deploy are in the newest round's block (round 38: 0.9.20, build 35, is released; the round is
-0.9.21; no schema changes).
+any schema to deploy are in the newest round's block (round 39: 0.9.21, build 36, is released; the round is
+0.9.22; no schema changes).
 
 **Your own simulator.** Several sessions run at once and the shared "iPhone 17" simulator would get every
 session's build installed over the others'. Make your own at the start and delete it at the end:
@@ -823,6 +823,61 @@ holds (you are an agent; nobody answers a question; your final message is your r
 - **Anything that could delete, hide or fail to carry over a tester's data** goes at the top of your report.
 - **Changes in behaviour a person will notice** are listed in your report, each in one line: George asked to be
   told of every one.
+
+## Round 39 (2026-12-02; briefs 188 to 194, seven Opus 5.5 agents at once beside the supervisor; `ROUND-39.md` will say how it went)
+
+0.9.21 (build 36) was released on 2026-12-02, and that morning George imported his whole Todoist account into it on
+his Mac: **from today HITList is his real task system**, on his Mac and his iPhone 16 (iOS 27.2.1), with iCloud on.
+This round is 0.9.22, in his words "the build I will start using before 1.0 release later this week". The supervisor
+is a Fable 5.2 session. Everything in the Round 38 block and the Round 38 record holds (you are an agent; nobody
+answers a question; your final message is your report; commit each item the moment it is whole; `git merge --ff-only
+master` first; a store of its own for every app you launch; nothing reaches his relay, Stream, Cloudflare, TestFlight
+or Todoist; the real app is never started, stopped or opened; a simulator and a derived-data folder of your own; a
+failing test first; a reviewer told to break your work; the table at the end of your report). What is new:
+
+- **Power.** This Mac starts the round on battery. `pmset -g batt` before every build and every suite. On battery
+  below 25%: read, design, write tests, draw, and start no build, no suite and no simulator; wait for power with
+  `until pmset -g batt | grep -q "AC Power"; do sleep 20; done` (give the command a ten-minute timeout and run it
+  again until it returns). Say in your report how long you waited. Never change a power setting.
+- **Seven agents share this Mac**: derived data in `build.noindex/<brief number>` inside your worktree, a simulator
+  named `HITList-<brief number>` made by you and deleted by you, one simulator booted at a time, boot it before a
+  suite (`xcrun simctl bootstatus <id> -b`). Build only the platforms your proof names. A drawing brief renders its
+  sheets with the Python tools and needs the app only for its last pictures.
+- **A brief in two parts stops after part one.** Briefs 190, 191 and 192 show concepts first: write the sheet, end
+  your turn with a report that names it, and wait. The supervisor resumes you with the choice (a message; your
+  context is kept). Do not start part two on your own pick.
+- **Who owns what** (touch nothing else; where your work needs a change elsewhere, write the diff in your notes
+  folder and say so in your report):
+  - **The supervisor, as every round**: `dev/`, `docs/`, `scripts/`, `CHANGELOG.md`, `WhatsNew.swift`, `README.md`,
+    `project.yml` (you may add a file to it and run `xcodegen generate`; brief 189 also has the app target's `info`
+    properties; the generated project file is settled at the merge).
+  - **188**: core's `Todoist*.swift`, `HITList/Services/Import/**`, `HITList/Views/Import/**`, the Todoist rows of
+    `Views/Settings/DataSettingsGroups.swift`; its tests and fixtures.
+  - **189**: `HITList/Services/Intents/HITListShortcuts.swift`, `AddTaskIntent.swift` and new files beside them;
+    core's `SpokenTask.swift` if a word needs it; `HITListUITests/SiriPhraseUITests.swift`.
+  - **190**: `HITList/Support/Companions/Characters/Quill.swift` and the lines about Quill in the companion tests.
+  - **191**: `Characters/Phase.swift`, `CompanionPhaseTests`, the lines about Phase in the shared companion tests.
+  - **192**: `Characters/Hush.swift`, `CompanionKeptTests`, the lines about Hush in the shared companion tests.
+    190, 191 and 192 share the companion test files and never the same lines; each may append one ink at the end of
+    `CompanionInk` and change none.
+  - **193**: `HITList/Support/MacWindowKeeper.swift`, the scene-phase hook of `HITListApp.swift`,
+    `Services/ResponseProbe.swift`, the seeding function beside `seedSyncLoad` in `TaskActions.swift`, and the
+    app-side list code its measurement names (`Views/TaskListView.swift`, `ListCache.swift`,
+    `SidebarCountsModel.swift`, `Views/Search/**`, `Views/Inbox/InboxView.swift`, the snapshot and backup writers).
+  - **194**: core's `TaskOrdering.swift`, `GroupedOrdering.swift`, `UpcomingDays.swift`, the sorting in
+    `FilterQuery.swift`; the ordering lines of `Services/Intents/TaskEntity.swift` and `TodayTasksIntent.swift`, of
+    `Views/Upcoming/UpcomingSchedule.swift`, the widgets' content and the Claude tools. In `TaskListView.swift` and
+    `InboxView.swift` (193's) only a line that must call core differently, named in its report.
+  - **Nobody**: the models and the schema, `Services/Sync*`, `Services/SyncEngine/`, core's `Sync/`, entitlements,
+    targets and signing.
+- **His store is about to be ten times the size.** Several hundred tasks today, about five thousand if he imports
+  his completed ones. Anything you add that walks every task, on the main thread, on every change, is a finding
+  against your own work: say what your change costs on a store of 5,000.
+- **Pictures** go in `round-39/<brief number>/` in the notes folder
+  (`~/Library/Application Support/Claude/side-session-notes/local_8995b93d-4779-400a-855f-77db7b4e0b1d/`), an iPhone 16
+  simulator for anything George will hold in his hand (393 × 852 pt), named in your report with a line each.
+- **Read**: the two sections at the top of this file, the Round 33 block, the Round 38 block and record, this
+  block, your brief, then what it names. Not the older blocks, unless your brief names them.
 
 ## Round 38 (2026-12-01; briefs 183 to 187, five Opus 5.5 agents at once beside the supervisor; `ROUND-38.md` will say how it went)
 
