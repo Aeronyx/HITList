@@ -23,7 +23,8 @@ enum TaskRescheduling {
         guard target >= calendar.startOfDay(for: now) else { return [] }
         let ids = Set(taskIDs(in: payload))
         let moving = tasks.filter { task in
-            guard ids.contains(task.id), !task.isCompleted else { return false }
+            // A Flipboard switch's date is the board's (brief 196): a card dropped on a day moves it no more than a swipe.
+            guard ids.contains(task.id), !task.isCompleted, movesDate(of: task) else { return false }
             return task.dueDate.map { calendar.startOfDay(for: $0) } != target
         }
         for task in moving { TaskActions.reschedule(task, to: target, in: context) }
@@ -31,11 +32,11 @@ enum TaskRescheduling {
     }
 
     /// The Overdue column's Reschedule (and Upcoming's "Reschedule all to today"): every open task in
-    /// `tasks` to `day`, each keeping its time of day and its repeat's time.
+    /// `tasks` to `day`, each keeping its time of day and its repeat's time. A Flipboard switch stays (brief 196).
     @MainActor
     static func reschedule(_ tasks: [TaskItem], to day: Date, calendar: Calendar = .current, in context: ModelContext) {
         let target = calendar.startOfDay(for: day)
-        for task in tasks where !task.isCompleted { TaskActions.reschedule(task, to: target, in: context) }
+        for task in tasks where !task.isCompleted && movesDate(of: task) { TaskActions.reschedule(task, to: target, in: context) }
     }
 
     /// The day `offset` days from the task's due day, or from today for an undated task (⌘← / ⌘→).

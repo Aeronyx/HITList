@@ -239,6 +239,14 @@ final class RowSwipeUITests: XCTestCase {
         openRowCalendar(on: .today, title: Demo.todayMenu, case: "on its side")
     }
 
+    /// The same at the default text size on whatever this runs on: the Duo's outer display (its own simulator, upright),
+    /// an iPad, an iPhone. A row low on the screen, so the card has the less room of the two sides to choose from too.
+    func test11TheRowsCalendarFitsThisScreen() throws {
+        launch(confirmDelete: false)
+        openRowCalendar(on: .today, title: Demo.todayMenu, case: "default size, \(Int(app.windows.firstMatch.frame.width)) pt across")
+        openRowCalendar(on: .today, title: Demo.today, case: "default size, a lower row")
+    }
+
     /// Pick Date… twice on the same row, and once from Upcoming: the calendar opens each time (the flag never sticks).
     func test9PickDateOpensEveryTime() throws {
         launch(confirmDelete: false)
@@ -285,6 +293,25 @@ final class RowSwipeUITests: XCTestCase {
         }
         assertWhole(today, "\(name): today's day, inside the card")
         XCTAssertTrue(popover.insetBy(dx: -1, dy: -1).contains(today.frame), "\(name): today's day \(today.frame) in the card \(popover)")
+        // The month's last day, on the grid's last rows: reached inside the card, never cut off below it.
+        let calendar = Calendar.current
+        let start = calendar.dateInterval(of: .month, for: Date())!
+        let last = calendar.date(byAdding: .day, value: -1, to: start.end)!
+        let lastDay = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@",
+                                                       last.formatted(.dateTime.weekday(.wide).month(.wide).day()))).firstMatch
+        XCTAssertTrue(lastDay.waitForExistence(timeout: 3), "\(name): the month's last day")
+        for _ in 0..<6 where !(lastDay.isHittable && popover.contains(lastDay.frame)) {
+            card.swipeUp(velocity: .slow)
+            pause(0.6)
+        }
+        XCTAssertTrue(lastDay.isHittable && popover.insetBy(dx: -1, dy: -1).contains(lastDay.frame),
+                      "\(name): the month's last day \(lastDay.frame) reached inside the card \(popover)")
+        // The size cap (`HITType.controlSizeCap`, the first accessibility size): the month's name in the card's headline
+        // at that size is about 40 pt tall; at the largest size it was over 60, and the days' numbers ran into each other.
+        let month = app.staticTexts[Date().formatted(.dateTime.month(.wide).year())].firstMatch
+        if month.exists {
+            XCTAssertLessThan(month.frame.height, 52, "\(name): the card's text stops at the cap (\(month.frame.height) pt)")
+        }
         dismissPopover()
     }
 

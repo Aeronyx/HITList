@@ -195,6 +195,26 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         XCTAssertTrue(TaskRescheduling.movesDate(of: labelled), "the label without a repeat is no switch")
     }
 
+    /// Upcoming's other ways to move a day's tasks (a card dropped on a day on the Mac, Reschedule all to today) leave a
+    /// switch where it is and move the rest as before.
+    func testUpcomingsDropAndRescheduleAllLeaveASwitch() throws {
+        let now = Date()
+        let cal = Calendar.current
+        let red = try Flipboard.createSwitch(title: "Red switch", rule: .weekly, in: context)
+        let switchDue = red.dueDate
+        let plain = task("Plain", due: cal.startOfDay(for: now))
+        let later = cal.date(byAdding: .day, value: 3, to: cal.startOfDay(for: now))!
+        let moved = TaskRescheduling.drop([red.id.uuidString, plain.id.uuidString], on: later, among: [red, plain],
+                                          now: now, in: context)
+        XCTAssertEqual(moved.map(\.title), ["Plain"])
+        XCTAssertEqual(red.dueDate, switchDue, "the switch stays")
+        XCTAssertEqual(plain.dueDate, later)
+
+        TaskRescheduling.reschedule([red, plain], to: cal.startOfDay(for: now), in: context)
+        XCTAssertEqual(red.dueDate, switchDue, "the switch stays")
+        XCTAssertEqual(plain.dueDate, cal.startOfDay(for: now))
+    }
+
     /// The swipes by side: an ordinary row's Tomorrow (and Upcoming's Pick Date); nothing on the leading side of a
     /// switch's row; Delete on the trailing side of both; nothing where the row may not be written.
     func testTheSwipesOfASwitchsRow() {
@@ -217,6 +237,37 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         let menu = try menu(of: TaskRow(task: red, now: Date(), onToggleCompletion: {}))
         XCTAssertEqual(menu.top, ["Priority", "Add to Calendar", "—", "Delete"])
         XCTAssertEqual(menu.reschedule, [])
+    }
+    #endif
+
+    // MARK: The row's calendar fits (brief 196)
+
+    #if os(iOS)
+    /// The room a row's calendar gets on the short screens, from the editor's own placement (`PhonePickerPlacement`): no
+    /// wider than the screen less the popover's margins, on the side of the row with more room, and short (its compact
+    /// layout, scrolling inside the card) wherever that side holds less than the regular 313 pt card.
+    func testTheRowsCalendarTakesTheRoomItHas() {
+        let card = PickerKind.date.width
+        func check(_ name: String, area: CGRect, row: CGRect, short: Bool, narrower: Bool) {
+            let placed = PhonePickerPlacement.place(anchor: row, area: area)
+            let width = min(card, placed.width ?? .infinity)
+            XCTAssertLessThanOrEqual(width, area.width - 2 * PhonePickerPlacement.margin, name)
+            XCTAssertEqual(width < card, narrower, "\(name): narrower than the card (\(width))")
+            XCTAssertGreaterThan(placed.room, 0, name)
+            XCTAssertEqual(DatePickerCardLayout(room: placed.room, hasFoot: false).isShort, short, "\(name): room \(placed.room)")
+        }
+        // An iPhone 16 upright: a row in the middle of Today has the whole card's room on either side.
+        check("iPhone 16 upright", area: CGRect(x: 0, y: 59, width: 393, height: 852 - 59 - 34),
+              row: CGRect(x: 0, y: 300, width: 393, height: 64), short: false, narrower: false)
+        // On its side: 852 × 393 inside a 59 pt safe area on either side and 21 below; a row mid-list has under 313 pt.
+        check("iPhone 16 on its side", area: CGRect(x: 59, y: 15, width: 852 - 118, height: 393 - 15 - 21),
+              row: CGRect(x: 59, y: 170, width: 734, height: 56), short: true, narrower: false)
+        // The Duo's outer display upright: 376 pt beside the bar column, so the 360 pt card is 356 at most.
+        check("the Duo's outer display upright", area: CGRect(x: 0, y: 15, width: 376, height: 648),
+              row: CGRect(x: 0, y: 300, width: 376, height: 64), short: true, narrower: true)
+        // On its side: 678 × 466 less the column, a row in the middle has about 170 pt either side.
+        check("the Duo's outer display on its side", area: CGRect(x: 0, y: 15, width: 588, height: 436),
+              row: CGRect(x: 0, y: 200, width: 588, height: 64), short: true, narrower: false)
     }
     #endif
 
