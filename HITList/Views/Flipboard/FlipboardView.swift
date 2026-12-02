@@ -13,6 +13,8 @@ import HITListCore
 /// its header as Ungrouped does, per board, on this device (brief 182, `SwitchboardFolds`).
 struct FlipboardView: View {
     @Binding var selectedTask: TaskItem?
+    /// Tests (brief 186): the switch card open from the start, read at appear. Nil in the app.
+    var initialCard: SwitchCardRequest? = nil
 
     @Environment(\.modelContext) private var context
     /// Optional: a board drawn outside the app shell (previews) deletes without asking.
@@ -223,6 +225,7 @@ struct FlipboardView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { boardWidth = $0 }
         #if os(macOS)
         .countsAsOpenCard(hasInlineCard) // brief 186: the app never ends or relaunches itself over this card
+        .onAppear { if inlineCard == nil, let initialCard { inlineCard = initialCard } }
         #endif
         .background(Theme.background)
         .followsSystemListMargin()

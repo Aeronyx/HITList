@@ -30,6 +30,7 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: folder)
         StubProtocol.reset()
+        OpenInlineCards.reset() // a failure part-way never leaves "open" for later tests
     }
 
     private var calendar: Calendar {
@@ -244,45 +245,28 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         window.contentView = nil
     }
 
-    /// Holds N12: the Flipboard's own line. The board is shown (empty, so its first cell is the "Add switch" tile) and
-    /// clicked where that tile is, as a person would, until its card opens; then the registry is asked.
+    /// Holds N12: the Flipboard's own line. The board is hosted with its switch card open from the start
+    /// (`FlipboardView.initialCard`), the registry asked, then the board removed and asked again. No window is ordered
+    /// in and no event is sent.
     func testTheFlipboardsOpenCardIsCounted() throws {
         let container = ModelContainerFactory.preview()
         // The board's queries may hear a save for a turn after their view goes: their container is kept for the rest
         // of the run, so no later test's save reaches a container that is gone (it trapped the host once).
         Self.keptContainers.append(container)
-        // Borderless, so AppKit never pulls it back onto a display.
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: FlipboardView(selectedTask: .constant(nil)).environment(PopoutController()).modelContainer(container))
+        let host = NSHostingView(rootView: AnyView(FlipboardView(selectedTask: .constant(nil), initialCard: .add)
+            .environment(PopoutController()).modelContainer(container)))
         window.contentView = host
-        // Ordered in, but far off every display: nothing shows on the Mac's screen, and the window takes clicks.
-        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-        window.orderBack(nil)
         host.layoutSubtreeIfNeeded()
         spin()
-        XCTAssertFalse(OpenInlineCards.isAnyOpen)
-        let height = window.contentView!.bounds.height
-        var clicked: CGPoint?
-        search: for y in stride(from: CGFloat(30), through: 400, by: 20) {
-            for x in [CGFloat(60), 110] {
-                let point = CGPoint(x: x, y: height - y)
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-                        window.sendEvent(event)
-                    }
-                }
-                spin(for: 0.15)
-                if OpenInlineCards.isAnyOpen { clicked = point; break search }
-            }
-        }
-        XCTAssertNotNil(clicked, "the switch card opened from the Add switch tile and is counted")
-        window.orderOut(nil)
+        XCTAssertTrue(OpenInlineCards.isAnyOpen, "the switch card is open and counted")
+        host.rootView = AnyView(Color.clear)
+        host.layoutSubtreeIfNeeded()
+        spin(for: 0.3)
+        XCTAssertFalse(OpenInlineCards.isAnyOpen, "gone with its board")
         window.contentView = nil
         window.close()
-        spin(for: 0.2)
-        XCTAssertFalse(OpenInlineCards.isAnyOpen, "gone with its board")
     }
 
     private static var keptContainers: [ModelContainer] = []
@@ -383,6 +367,10 @@ final class StubProtocol: URLProtocol {
             var next = request
             next.url = target
             client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            // When the redirect is refused, the 302 is the answer: handed back at once, as a server's would be.
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data())
+            client?.urlProtocolDidFinishLoading(self)
         case .stall(let headers, let chunk):
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

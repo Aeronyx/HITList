@@ -17,6 +17,11 @@ enum OpenInlineCards {
 
     static var isAnyOpen: Bool { !registry.open.isEmpty }
 
+    /// Tests: forget every card (a failure part-way never leaves "open" for later tests).
+    static func reset() {
+        if !registry.open.isEmpty { registry.open = [] }
+    }
+
     /// Written only when it changes, so the views that read it are told only then.
     static func set(_ id: UUID, open isOpen: Bool) {
         if isOpen, !registry.open.contains(id) { registry.open.insert(id) }
