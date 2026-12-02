@@ -13,6 +13,12 @@ struct TaskListView: View {
     var body: some View {
         TaskListContent(selection: selection, showCompleted: $showCompleted, day: day)
             .onReceive(CalendarChange.moments) { day = $0 }
+            #if DEBUG || RESPONSE_PROBE
+            // Brief 193: the autopilot's Show completed, as the view options' switch sets it.
+            .onChange(of: ProbeDriver.shared.order) { _, order in
+                if case .showCompleted(let on)? = order?.command { showCompleted = on }
+            }
+            #endif
     }
 
     private static let topLevel = #Predicate<TaskItem> { task in task.parent == nil }

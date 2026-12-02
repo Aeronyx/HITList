@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import QuartzCore
 import SwiftUI
 
 extension View {
@@ -29,9 +30,21 @@ final class MacWindowKeeper {
     private var proxies: [ObjectIdentifier: DelegateProxy] = [:]
     /// The window put away by the last close, until it is shown again.
     private weak var hidden: NSWindow?
+    /// The first window adopted, while it lives: the one the red button puts away.
+    private(set) weak var mainWindow: NSWindow?
+
+    #if DEBUG || RESPONSE_PROBE
+    /// When SwiftUI's scene phase changed (`CACurrentMediaTime`), for the autopilot's close and return (brief 193).
+    private(set) var phaseChanges: [CFTimeInterval] = []
+    func scenePhaseChanged() { if ResponseProbe.isAsked { phaseChanges.append(CACurrentMediaTime()) } }
+    #endif
 
     func adopt(_ window: NSWindow) {
         if let proxy = window.delegate as? DelegateProxy, proxy.keeper === self { return }
+        if mainWindow == nil { mainWindow = window }
+        #if DEBUG || RESPONSE_PROBE
+        ResponseProbe.startIfAsked() // brief 193: `-responseAutopilot YES` on the Mac
+        #endif
         let proxy = DelegateProxy(keeper: self, original: window.delegate)
         proxies[ObjectIdentifier(window)] = proxy
         window.delegate = proxy

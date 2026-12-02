@@ -58,6 +58,7 @@ struct HITListApp: App {
         TaskActions.seedDemoDataIfRequested(in: context) // screenshots and sessions: a believable week on a side store
         #if DEBUG
         TaskActions.seedSyncLoadIfRequested(in: context) // a store of a few thousand tasks, to time a first sync
+        TaskActions.seedGrownStoreIfRequested(in: context) // brief 193: a store shaped like his after the import
         TaskActions.seedFromNewestBackupIfRequested(in: context) // the move's rehearsal: a side store from the newest backup
         #endif
         // Imports arrive in bursts (one event per zone fetch); dedupe once the burst settles.
@@ -100,6 +101,9 @@ struct HITListApp: App {
                 .keepsWindowOnClose()
                 #endif
                 .onChange(of: scenePhase) { _, phase in
+                    #if os(macOS) && (DEBUG || RESPONSE_PROBE)
+                    MacWindowKeeper.shared.scenePhaseChanged()
+                    #endif
                     if !isTesting { CloudSyncMonitor.shared.sceneChanged(to: phase) }
                     guard phase == .active else { return }
                     SyncEngine.shared?.cameForward() // brief 143: everything compared, then a sync (nil on the mirror)

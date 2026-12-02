@@ -16,6 +16,12 @@ struct InboxView: View {
 
     var body: some View {
         InboxContent(selectedTask: $selectedTask, showCompleted: $showCompleted)
+            #if DEBUG || RESPONSE_PROBE
+            // Brief 193: the autopilot's Show completed, as the view options' switch sets it.
+            .onChange(of: ProbeDriver.shared.order) { _, order in
+                if case .showCompleted(let on)? = order?.command { showCompleted = on }
+            }
+            #endif
     }
 }
 
