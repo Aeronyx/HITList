@@ -11,13 +11,13 @@ struct TaskListView: View {
     @State private var showCompleted = false
     /// The day Today's query reaches from (`tasks(for:showCompleted:today:)`): a new day, zone or clock builds it again.
     @State private var day = Date()
-    /// How many of the newest completed tasks Completed fetches (brief 193, `CompletedPaging`): a page more each time
+    /// How many of the newest completed tasks Completed fetches (brief 193, `CompletedPaging`): twice as many each time
     /// its last row comes on screen; back to one page when another list is chosen.
     @State private var completedLimit = CompletedPaging.page
 
     var body: some View {
         TaskListContent(selection: selection, showCompleted: $showCompleted, day: day, filterQuery: filterQuery,
-                        completedLimit: completedLimit, showMoreCompleted: { completedLimit += CompletedPaging.page })
+                        completedLimit: completedLimit, showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
             .onReceive(CalendarChange.moments) { day = $0 }
             .onChange(of: selection) { _, _ in completedLimit = CompletedPaging.page }
             #if DEBUG || RESPONSE_PROBE
@@ -339,7 +339,7 @@ private struct TaskListContent: View {
         return try FilterQuery(source, now: now).apply(to: tasks, now: now)
     }
 
-    /// Completed's last row came on screen: a page more, when the last fetch was a full page.
+    /// Completed's last row came on screen: more of them (`CompletedPaging.next`), when the last fetch was full.
     private func completedRowAppeared(_ id: UUID, in group: Group) {
         guard selection == .completed, id == group.rows.last?.id, allTasks.count >= completedLimit else { return }
         showMoreCompleted()
