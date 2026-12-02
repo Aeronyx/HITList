@@ -40,10 +40,15 @@ struct SharingSheet: View {
                 sets
             } else {
                 HITSection {
-                    Text(SharedTasksOff.sentence)
-                        .font(HITType.callout)
-                        .foregroundStyle(HITColor.text)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: HITSpacing.s) {
+                        Text(SharedTasksOff.sentence)
+                            .font(HITType.callout)
+                            .foregroundStyle(HITColor.text)
+                        Text(SharedTasksOff.perDevice)
+                            .font(HITType.footnote)
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let error {
@@ -86,12 +91,29 @@ struct SharingSheet: View {
         let store = center.store
         let me = store?.me
         let lists = SharedSets.ordered(store?.lists ?? [], me: me)
-        if lists.isEmpty {
-            // Nobody yet: the first Invite makes the set underneath as the share sheet asks for it.
-            HITGroup(footer: "People you invite see the tasks you put in Shared Tasks, and you see theirs.") {
-                SharedInviteLink(list: nil) { Self.actionLabel("Invite People…", systemImage: "person.badge.plus") }
-                    .buttonStyle(HITRowButtonStyle())
-                    .accessibilityIdentifier("sharedInvite")
+        if lists.isEmpty, center.phase != .noAccount {
+            if center.hasFetchedOnce {
+                // Nobody yet: the first Invite makes the set underneath as the share sheet asks for it.
+                HITGroup(footer: "People you invite see the tasks you put in Shared Tasks, and you see theirs.") {
+                    SharedInviteLink(list: nil) { Self.actionLabel("Invite People…", systemImage: "person.badge.plus") }
+                        .buttonStyle(HITRowButtonStyle())
+                        .accessibilityIdentifier("sharedInvite")
+                }
+            } else {
+                // Brief 199: not before this device knows which sets exist, or a second device makes one beside them.
+                HITGroup(footer: Self.lookingFooter) {
+                    HStack(spacing: HITSpacing.m) {
+                        ProgressView().controlSize(.small)
+                        Text(Self.lookingTitle)
+                            .font(HITType.body)
+                            .foregroundStyle(Theme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .hitRowPadding()
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("sharedLooking")
+                }
             }
         }
         ForEach(lists) { list in
@@ -104,10 +126,13 @@ struct SharingSheet: View {
                 Label("Share With Other People…", systemImage: "plus")
             }
             .buttonStyle(.hitSecondary)
-            .disabled(working || center.phase == .noAccount)
+            .disabled(working || !center.hasFetchedOnce)
             .accessibilityIdentifier("sharedNewSet")
         }
     }
+
+    static let lookingTitle = "Looking for your shared tasks in iCloud…"
+    static let lookingFooter = "Invite People… shows once this device has them, so it doesn't start a second set beside one you already have."
 
     private func setGroup(_ list: SharedList, me: SharedMemberID?) -> some View {
         let people = SharedPeople.people(in: list, me: me)
@@ -115,6 +140,9 @@ struct SharingSheet: View {
         let others = SharedPeople.others(in: list, me: me)
         return HITGroup(others.isEmpty ? "Not shared yet" : SharedSets.names(others),
                         footer: footer(list, isOwner: isOwner, others: others)) {
+            if let line = unsentLine(list, people: people, isOwner: isOwner) {
+                unsentRow(line)
+            }
             ForEach(people) { person in
                 personRow(person, canRemove: isOwner && !person.isOwner && !person.isMe, in: list)
             }
@@ -160,7 +188,36 @@ struct SharingSheet: View {
         let open = list.tasks.filter { !$0.isCompleted }.count
         let tasks = open == 0 ? "No open tasks" : "\(open) open \(open == 1 ? "task" : "tasks")"
         if !isOwner { return "\(tasks). Shared with you by \(SharedPeople.people(in: list, me: center.store?.me).first(where: \.isOwner)?.name ?? SharedPeople.someone)." }
+        if center.isOpenToAnyoneWithLink(list.id) {
+            // Brief 199: a share made before invitations were for the people named only.
+            return "\(tasks). \(Self.openLinkSentence)"
+        }
         return others.isEmpty ? "\(tasks). Invite people to share them." : "\(tasks)."
+    }
+
+    static let openLinkSentence = "Anyone with the link can join these. To share with only the people you name, Stop Sharing and invite them again."
+
+    /// Brief 199: changes iCloud refused for this set of people, worded for the reader; nil when there are none.
+    private func unsentLine(_ list: SharedList, people: [SharedPerson], isOwner: Bool) -> String? {
+        guard let refused = center.store?.refusedChanges(in: list.id), !refused.isEmpty else { return nil }
+        let owner = people.first(where: \.isOwner).map(SharedSets.firstName) ?? SharedPeople.someone
+        return SharedSendProblem.setLine(refused, isOwner: isOwner, ownerName: owner)
+    }
+
+    /// The line and Try Again, at the top of the set's group, where the person looks.
+    private func unsentRow(_ line: String) -> some View {
+        VStack(alignment: .leading, spacing: HITSpacing.s) {
+            Label(line, systemImage: "exclamationmark.icloud")
+                .font(HITType.footnote)
+                .foregroundStyle(HITColor.dueTomorrow)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("sharedUnsentLine")
+            Button("Try Again") { run { await center.retryUnsent() } }
+                .buttonStyle(HITButtonStyle(.secondary, size: .small))
+                .accessibilityIdentifier("sharedTryAgain")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hitRowPadding()
     }
 
     private func personRow(_ person: SharedPerson, canRemove: Bool, in list: SharedList) -> some View {
@@ -206,7 +263,12 @@ struct SharingSheet: View {
 
     private var statusLine: (text: String, symbol: String, tint: Color)? {
         guard center.isOn else { return nil }
-        if center.phase == .noAccount { return ("Sign in to iCloud to use Shared Tasks.", "icloud.slash", HITColor.dueTomorrow) }
+        if center.phase == .noAccount {
+            return (center.account?.sentence ?? SharedTasksAccount.signedOut.sentence ?? "", "icloud.slash", HITColor.dueTomorrow)
+        }
+        if center.phase == .connecting, let line = center.account?.sentence {
+            return (line, "icloud.slash", HITColor.dueTomorrow)
+        }
         if let problem = center.problem { return (problem, "exclamationmark.icloud", HITColor.dueTomorrow) }
         if center.isSyncing || center.phase == .connecting { return ("Syncing…", "arrow.triangle.2.circlepath.icloud", Theme.secondaryText) }
         return nil
@@ -280,16 +342,24 @@ struct SharedTasksOff: View {
     #endif
 
     static let sentence = "Share tasks with friends: they show up in everyone's lists like their own, and anyone can add, complete and edit them."
+    /// Brief 199: a second device of someone already sharing shows this screen until it is switched on there.
+    static let perDevice = "Already sharing on another device? Shared Tasks is switched on device by device: turn it on here to see those tasks too."
 
     var body: some View {
         // In a scroll view: measured at any width it never asks the window for more height (the Mac's split view
         // measures its detail column narrow first, and a text fixed to its ideal height pushed the window's content up).
         ScrollView {
             VStack(alignment: .leading, spacing: HITSpacing.l) {
-                Text(Self.sentence)
-                    .font(HITType.callout)
-                    .foregroundStyle(HITColor.text)
-                    .frame(maxWidth: 520, alignment: .leading)
+                VStack(alignment: .leading, spacing: HITSpacing.s) {
+                    Text(Self.sentence)
+                        .font(HITType.callout)
+                        .foregroundStyle(HITColor.text)
+                    Text(Self.perDevice)
+                        .font(HITType.footnote)
+                        .foregroundStyle(Theme.secondaryText)
+                        .accessibilityIdentifier("sharedPerDevice")
+                }
+                .frame(maxWidth: 520, alignment: .leading)
                 HStack(spacing: HITSpacing.s) {
                     Button("Turn On and Share…", action: onShare)
                         .buttonStyle(.hitPrimary)

@@ -121,6 +121,14 @@ struct SharedTaskPopout: View {
                     VStack(alignment: .leading, spacing: HITSpacing.l) {
                         titleCard(row, draft: draft)
                         pillRow(row)
+                        if let line = unsentLine(row) {
+                            // Brief 199: its last change isn't in iCloud, said where the person looks.
+                            Label(line, systemImage: "exclamationmark.icloud")
+                                .font(HITType.footnote)
+                                .foregroundStyle(HITColor.dueTomorrow)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("sharedEditorUnsent")
+                        }
                         if let refusal {
                             Text(refusal).font(HITType.footnote).foregroundStyle(HITColor.dueTomorrow).transition(.opacity)
                         }
@@ -216,6 +224,13 @@ struct SharedTaskPopout: View {
         .accessibilityLabel("More")
         .accessibilityIdentifier("popoutMore")
         .help("Move a day or delete")
+    }
+
+    /// Why its last change isn't in iCloud, worded for the reader (the owner's own storage, or the owner's).
+    private func unsentLine(_ row: SharedRow) -> String? {
+        guard let problem = row.sendProblem, let list = rows.list(row.listID) else { return nil }
+        let owner = SharedPeople.people(in: list, me: rows.me).first(where: \.isOwner).map(SharedSets.firstName) ?? SharedPeople.someone
+        return problem.taskLine(isOwner: list.isOwned, ownerName: owner)
     }
 
     /// Who added it and when; who completed it.

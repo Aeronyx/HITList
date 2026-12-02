@@ -151,7 +151,7 @@ struct SharedTaskListRow: View {
             #endif
         }
         .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion)
-        .taskRowSpeech(label: task.title.value, value: TaskRowSpeech.value(speechParts),
+        .taskRowSpeech(label: task.title.value, value: speechValue,
                        actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false),
                        canToggle: row.canWrite, toggle: onToggleCompletion)
         .contextMenu { menu }
@@ -168,6 +168,13 @@ struct SharedTaskListRow: View {
     }
 
     private var pickDateShown: Binding<Bool> { pickingDate ?? $picksDate }
+
+    /// "Not in iCloud" first when iCloud refused its change (brief 199), then the row as `TaskRowSpeech` reads it.
+    private var speechValue: String {
+        let rest = TaskRowSpeech.value(speechParts)
+        guard row.sendProblem != nil else { return rest }
+        return rest.isEmpty ? SharedSendProblem.rowWords : "\(SharedSendProblem.rowWords), \(rest)"
+    }
 
     /// What the row shows, for VoiceOver (`TaskRowSpeech`).
     private var speechParts: TaskRowSpeech.Parts {
@@ -230,12 +237,17 @@ struct SharedTaskListRow: View {
     }
 
     private var showsDue: Bool {
+        if row.sendProblem != nil { return true }
         guard let due = task.due.value else { return false }
         return !hidesDay || due.hasTime
     }
 
     @ViewBuilder
     private var dueItem: some View {
+        // Brief 199: a change iCloud refused, said first where the person looks.
+        if row.sendProblem != nil {
+            MetaItem(SharedSendProblem.rowWords, systemImage: "exclamationmark.icloud", tint: HITColor.dueTomorrow)
+        }
         if let due = task.due.value {
             let tint = task.isCompleted ? Theme.secondaryText : HITColor.due(due.date, hasTime: due.hasTime, now: now)
             if !hidesDay {
