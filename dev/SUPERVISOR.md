@@ -194,8 +194,8 @@ How George works with you:
   rewritten the same day (the rule above).
 - HITList's own sync engine: **a store syncs on it only when it was moved** (from 0.9.14: every build may run it,
   `SyncEngineSwitch.isAvailable`; the store's own preference decides, only the move writes it, and the group that
-  moves a store is hidden behind seven taps; nothing moves by itself until the release George says moves
-  everyone). **Apple's engine runs with its own scheduling off** (`automaticallySync: false`): switched on, a fetch
+  moves a store by hand is hidden behind seven taps on Settings → About → Version; from 0.9.16 every device
+  moves by itself once George's `HLRollout` record says so, and he has not made it). **Apple's engine runs with its own scheduling off** (`automaticallySync: false`): switched on, a fetch
   after a relaunch asks iCloud nothing, and what another device changed while the app was closed is missed until a
   later push (round 32, found only with George's phone beside the Mac). Never switch it on; the app's engine asks
   for each sync itself (`SyncEngine.pumpAfter`) and keeps its own push subscription. **Prove the mode that
@@ -907,7 +907,17 @@ files" is obeyed; one that does not produces merge conflicts.
   through Beta App Review; nobody waits for it. Do not jump the minor or major number unless George asks.
 - **`scripts/release.sh` writes `docs/version.json`** (round 38) in the release's own commit, after a real upload:
   the version, the build and the time, which the Mac's update dot reads from the project's site once George has
-  pushed. Nothing else publishes it; a release that is not pushed lights no dot.
+  pushed. Nothing else publishes it; a release that is not pushed lights no dot. Since round 39 it is written
+  only when the Mac's build was among the uploads (an iPhone-only release used to announce itself to every Mac).
+  **The push is the announcement: he pushes once App Store Connect → TestFlight shows the macOS build as Ready to
+  Test** (a good upload can still fail Apple's processing, and every Mac that checks that day would show a dot for
+  a build nobody can install). **To withdraw a release**: put `docs/version.json` back to the build before
+  (`git checkout <the release before's tag> -- docs/version.json`), commit, push; a Mac that already heard keeps
+  its dot until its next day's check. Say both in the hand-over's release steps.
+- **`release.sh` stops when the iPhone app carries no Siri phrase data** (`Metadata.appintents/nlu`, round 39): an
+  incremental build after any Swift edit leaves it out (Xcode's doing), and Siri then knows none of the app's
+  phrases. The cure it names: delete the derived data folder and run it again. Any build put on George's phone to
+  try Siri is built from a clean derived-data folder for the same reason.
 - **A build-only release** (two builds of one version, as 0.9.0 (20) and (21)) is still possible with
   `scripts/release.sh --quick`: it needs a `## X.Y.Z (N)` section in `CHANGELOG.md` (unstamped; the script stamps the
   date), an `Entry(version:build:items:)` in `WhatsNew.swift` and the pin `current.label == "X.Y.Z (N)"`; the
@@ -933,8 +943,10 @@ files" is obeyed; one that does not produces merge conflicts.
   (Shared Tasks, its record types reach Development through `-sharedTasksSchemaPush YES` runs). Each is deployed on its
   own in the console: pick the container in the menu at the top first. `release.sh` checks both; 0.7.0's release
   stopped because only the first had been deployed. **A third since round 30:** `iCloud.com.trammells.hitlist.sync`,
-  the sync engine's own, which no released build opens: nothing is deployed for it and `release.sh` leaves it out
-  until its `SYNC_ENGINE_LIVE` is 1 (the release that switches the engine on; its `HL` types are deployed then).
+  the sync engine's own, opened by every build from 0.9.14 (`release.sh`'s `SYNC_ENGINE_LIVE` is 1). Its
+  Production schema is the file `dev/cloudkit/sync-engine.ckdb` (63 fields); `release.sh` compares fields only,
+  not grants or indexes (making the `HLRollout` record by a Console name relies on that type's `recordName` index
+  in Production, and any signed-in person may create one until George narrows the type's CREATE role).
   The tasks' container's Development still holds round 28's `HL` types: **no Deploy Schema Changes there until
   George has reset it.** Check any of them yourself, read-only:
   `xcrun cktool export-schema --team-id UC8N98H3RT --container-id <container> --environment production --output-file x.ckdb`.

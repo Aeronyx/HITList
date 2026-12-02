@@ -482,10 +482,11 @@ guessing; Check iCloud… stays as the person's own audit.
   of experience with the new sync system"). Every build may run the engine (`SyncEngineSwitch.isAvailable`); which
   engine a store opens on is the store's own preference (`AppGroup.defaults`, a key per store name), and only the
   move writes it. Every store that was not moved opens on the mirror exactly as before.
-- **The switch is hidden.** Settings → iCloud's "Sync engine" group shows after seven taps on the environment row
-  ("Production · TestFlight build N"; `SevenTaps`, `SyncEngineSwitch.revealSwitch`), always on a store that is on
-  the engine (the way back), and in a Debug build on a side store. Its words speak of "the new sync" and "the
-  earlier sync".
+- **The switch is hidden.** Seven taps on Settings → About → Version (within two seconds each; `SevenTaps`,
+  `Troubleshooting.reveal`; since 0.9.17) show the group "For troubleshooting" at the foot of Settings → iCloud &
+  data (the Mac's iCloud section), which holds Syncs through, Friends' devices and the move. It shows elsewhere
+  only on a Debug side store or while a hand move waits. A device on the new sync where the group was never
+  revealed shows no way back. Its words speak of "the new sync" and "the earlier sync".
 - **Moving a device**: a backup; the rows that share an `id` merged; the preference written; the Mac relaunches,
   the iPhone and iPad ask to be reopened (until then the app goes on with the engine it runs, and a move that is
   still waiting can be taken back). The same store file then opens without the mirror
@@ -499,9 +500,9 @@ guessing; Check iCloud… stays as the person's own audit.
   still on the mirror comes back** (the mirror writes no marker the engine reads), and so does a task moved to
   Shared Tasks there, which then stands in both places. `SyncCoreMoveFromTheMirrorTests` holds each (round 34). The move to the engine warns, and offers "Move anyway", while the mirror's bolt is not filled on that
   device (what it has not yet received would be missing from what it sends).
-- **A reinstalled or new device comes up on the mirror**, with the data as it was at the move (the preference lives
-  in the App Group's defaults, which go with the app): it is moved like any other device. From the release that
-  moves everyone this is no longer so.
+- **A reinstalled or new device comes up on the mirror** (the preference lives in the App Group's defaults, which
+  go with the app), downloads the copy as it was at the move, finds the engine's zone and follows its account
+  (section 14, R2).
 - **The way back** (rehearsed, section 9): moving back asks which device this is. **The first device back sends**:
   it keeps its file and the mirror, reopened, sends everything that changed while it was off (SwiftData records
   history on a store open without the mirror). **Every other device downloads**: its store is set aside at the
@@ -521,7 +522,8 @@ guessing; Check iCloud… stays as the person's own audit.
   second road (one zone-changes fetch with no token, nothing shared with the engine's bookmark) and compared with
   the device field by field. It repairs nothing; the sync log names each record that differs, by key and field.
 - The engine's container's Production schema is deployed before the release that lets a store move (section 3):
-  George deployed it on 2026-11-18, and Production holds exactly the schema file's 61 fields (checked that day).
+  George deployed it on 2026-11-18 and once more for 0.9.16 (round 34's `HLRollout` type): Production holds the
+  schema file's 63 fields.
   The tasks' container needs nothing for the engine, ever.
 - **A store set aside is kept thirty days whatever came after it** (`ModelContainerFactory.trashKeepsFor`, round 33;
   brief 167's finding: two later Reset local cache runs used to delete it the same afternoon, and after a move
@@ -634,9 +636,13 @@ owners, and items iCloud never held travelling into another account.
   reinstall forgets it; the zone carries no mark that it was left), and two devices that both came back with
   their own file hold the items made on the engine twice (nothing merges them: see section 11). The smallest
   fix for the first is a field on the zone's `Meta` record that R2 reads as "not there". Until then the way back
-  is George's alone (the row shows only after the seven taps), and the way back for everyone, should the engine
-  fail in the field, is a build: `SyncEngineSwitch.isAvailable` answering `isDebug` again, with the word paused
-  first. After any way back, the supervisor is told before another build goes out.
+  is George's alone (the row shows only after the seven taps). **The way back for everyone has no build yet**
+  (round 39's review of 0.9.21): `SyncEngineSwitch.isAvailable` answering `isDebug` alone leaves every moved
+  device's preference at the new sync (the status line says it is moving, for good), ends each process once, and
+  reopens every device on the mirror with its own file, which holds every item made on the new sync twice. It
+  needs a brief of its own (brief 201's report sketches one: a mark on the zone that one device per account wins,
+  that device sends, every other takes a fresh copy, and R2 stops following a zone that was left). After any way
+  back, the supervisor is told before another build goes out.
 - **"Only here" counts as caught up** (R1): a record this device holds and the earlier sync's iCloud lacks is
   either one not yet sent, or one deleted elsewhere whose deletion never arrived here. The move sends it either
   way: a task deleted on another device can come back once. Waiting instead would hold such a device for the
@@ -674,17 +680,18 @@ built in round 33).
 **Stage 4. The move, rehearsed. Done in round 32** (section 9, item 5): two real devices, the mirror to the engine
 and back, a copy of his own tasks from each device's backup, every comparison by the audit and not by eye.
 
-**Stage 5. Live for George only: ready.** 0.9.16 lets a store be moved (0.9.14 and 0.9.15, which did, were prepared
-and not released). In order:
+**Stage 5. Live for George only: done, 2026-11-20 (0.9.16).** 0.9.16 lets a store be moved (0.9.14 and 0.9.15, which
+did, were prepared and not released). In order, as it was done:
 
 1. The engine's container's Production schema: deployed by George on 2026-11-18 as it then was (61 fields). Round
    34 added one record type to the file (`HLRollout`, stage 6's word: 63 fields), imported into Development the
    same day; **he deploys once more** (CloudKit Console → `iCloud.com.trammells.hitlist.sync` → Development →
    Deploy Schema Changes…), and `scripts/release.sh` stops until Production holds it.
 2. He releases 0.9.16 and installs it on the Mac and the iPhone.
-3. With the bolt filled on both: Settings → iCloud (iPhone: iCloud & data), seven taps on the row that reads
-   "Production · TestFlight build …", then the "Sync engine" group at the foot of the page → Move to the new sync.
-   The Mac first (it relaunches), then the iPhone at once (it asks to be reopened), changing nothing in between.
+3. With the bolt filled on both: the hidden group → Move to the new sync (in 0.9.16 seven taps on the row of
+   Settings → iCloud that read "Production · TestFlight build …"; since 0.9.17 Settings → About → Version seven
+   times, then Settings → iCloud & data (Mac: iCloud) → For troubleshooting). The Mac first (it relaunches), then
+   the iPhone at once (it asks to be reopened), changing nothing in between.
 4. A week of use. Each day or so: Check iCloud… on both. The sync log holds every fetch, send and push.
 
 Exit: a week with no hold he did not cause, no change stranded, the bolt true, and Check iCloud… finding iCloud
@@ -744,9 +751,10 @@ forward. No timer. Each rule has a test named after it (`SyncEngineAutoMoveTests
 - **R4 Words.** One line, nothing to tap: "Moving to the new sync: HITList finishes the next time you leave it.
   Nothing to do." (a Mac: "when you switch to another app"). A move back, or Cancel the move, is the person's
   word and is never undone by the app (both write the "stay" key). **On a device where the group was never
-  revealed by hand it only tells**: which sync, that the device moved by itself, the check it made. The row that
-  moves the store back shows only after the seven taps: one device moved back alone no longer syncs with the
-  person's others, and every moved tester would have had that row one tap away.
+  revealed by hand it only tells**, in the Sync group and for fourteen days: that the device moved by itself and
+  the check it made. Which sync a device is on is only in For troubleshooting. The row that moves the store back
+  shows only after the seven taps: one device moved back alone no longer syncs with the person's others, and
+  every moved tester would have had that row one tap away.
 - **Reset local cache is not offered while a move waits** (`LocalCacheReset.isAvailable`): the next launch opens
   on the other engine, and on the first device of an account the reset would set every task aside there with
   nothing in iCloud yet to download (brief 172).
@@ -783,8 +791,9 @@ own devices moving: something deleted on the device that has not moved yet comes
 keeps only the later change; a task moved to Shared Tasks on the device that has not moved yet stands in both
 places. So: update every device the same day and open HITList on each. A device left on a build before 0.9.16
 goes on looking synced and reaches nobody until it is updated. Deleting the app on an iPhone deletes HITList's
-own backups with it (the system's doing), so anyone who wants a copy outside the app exports first (Settings →
-iCloud & data → Export JSON…) and saves the file elsewhere. Exit: every tester's devices moved; two weeks without
+own backups with it (the system's doing), so anyone who wants a copy outside the app exports first (iPhone and
+iPad: Settings → iCloud & data → Export & Import → Export JSON…; Mac: Settings → Data → Export & Import → Export
+JSON…) and saves the file outside HITList's own folder. Exit: every tester's devices moved; two weeks without
 a sync report.
 
 **Stage 7. The mirror retires.** Removed: the mirror's configuration, the instruments built to guess what it knows
