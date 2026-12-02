@@ -193,31 +193,84 @@ final class RowSwipeUITests: XCTestCase {
         }
     }
 
-    // MARK: 5. A full swipe asks even with the question off; a tap on Delete does not
+    // MARK: 5. The swipe's Delete always asks, however it is reached (round 38's ruling)
 
-    func test5AFullSwipeAsksEvenWithConfirmOff() throws {
-        launch(confirmDelete: false)
-        open(.today)
-        let target = try XCTUnwrap(pickRow(on: .today, avoiding: [], forMove: false))
-        let title = RowState(target, in: app).title
-        drag(target, .trailing, .fast)
-        XCTAssertTrue(app.staticTexts[Self.question(title)].waitForExistence(timeout: 5),
-                      "a full swipe asks, though Confirm before deleting is off")
-        snapshot("Confirm off: the question after a full swipe")
-        cancelQuestion()
-        pause()
-        XCTAssertTrue(row(titled: title).exists, "Cancel keeps it")
-        putAway()
+    /// The three ways a finger reaches the swipe's Delete, each with Confirm before deleting off and on: the question
+    /// shows; Cancel leaves the row at rest and the task in place; Delete removes that task and no other. The third way
+    /// is the review's finding 1: a touch that begins on the system's red button, dragged on across the row.
+    func test5TheSwipesDeleteAlwaysAsks() throws {
+        for confirm in [false, true] {
+            launch(confirmDelete: confirm)
+            open(.inbox)
+            for way in DeleteWay.allCases {
+                let setting = "setting \(confirm ? "on" : "off"), \(way)"
+                let target = try XCTUnwrap(pickRow(on: .inbox, avoiding: [], forMove: false), setting)
+                let before = RowState(target, in: app)
+                let titles = Set(rows.allElementsBoundByIndex.map(\.label))
 
-        let other = try XCTUnwrap(pickRow(on: .today, avoiding: [], forMove: false))
-        let otherTitle = RowState(other, in: app).title
-        drag(other, .trailing, .short)
-        let delete = swipeButton("Delete")
-        XCTAssertTrue(delete.waitForExistence(timeout: 3))
-        pause(0.8)
-        delete.tap()
-        XCTAssertTrue(row(titled: otherTitle).waitForNonExistence(timeout: 5), "a tap on Delete deletes at once")
-        XCTAssertFalse(app.staticTexts[Self.question(otherTitle)].exists, "with no question")
+                reach(target, way)
+                XCTAssertTrue(app.staticTexts[Self.question(before.title)].waitForExistence(timeout: 5), "\(setting): it asks")
+                XCTAssertTrue(row(titled: before.title).exists, "\(setting): nothing goes before the answer")
+                if way == .dragTheButton { snapshot("\(setting): the question") }
+                cancelQuestion()
+                XCTAssertTrue(app.staticTexts[Self.question(before.title)].waitForNonExistence(timeout: 5))
+                pause(0.8)
+                putAway()
+                let kept = row(titled: before.title)
+                XCTAssertTrue(kept.exists, "\(setting): Cancel keeps the task")
+                XCTAssertEqual(kept.frame.minX, before.frame.minX, accuracy: 2, "\(setting): the row is back at rest")
+                XCTAssertTrue(titles.isSubset(of: Set(rows.allElementsBoundByIndex.map(\.label))), "\(setting): every task still there")
+
+                reach(row(titled: before.title), way)
+                XCTAssertTrue(app.staticTexts[Self.question(before.title)].waitForExistence(timeout: 5), "\(setting): it asks again")
+                confirmQuestion()
+                XCTAssertTrue(row(titled: before.title).waitForNonExistence(timeout: 5), "\(setting): Delete removes it")
+                pause(0.8)
+                let after = Set(rows.allElementsBoundByIndex.map(\.label))
+                XCTAssertFalse(after.contains(before.title), "\(setting): that task is gone")
+                XCTAssertTrue(titles.subtracting([before.title]).isSubset(of: after), "\(setting): and no other")
+                putAway()
+            }
+        }
+    }
+
+    enum DeleteWay: CaseIterable, CustomStringConvertible {
+        /// Carried through from the row.
+        case fullSwipe
+        /// A short swipe, a pause, a tap on the red Delete.
+        case revealThenTap
+        /// A short swipe, a pause, then the red Delete itself dragged on across the row.
+        case dragTheButton
+
+        var description: String {
+            switch self {
+            case .fullSwipe: "a full swipe from the row"
+            case .revealThenTap: "revealed, then a tap on Delete"
+            case .dragTheButton: "revealed, then the red button dragged across"
+            }
+        }
+    }
+
+    private func reach(_ target: XCUIElement, _ way: DeleteWay) {
+        switch way {
+        case .fullSwipe:
+            drag(target, .trailing, .fast)
+        case .revealThenTap, .dragTheButton:
+            let y = target.frame.midY
+            drag(target, .trailing, .short)
+            let delete = swipeButton("Delete")
+            XCTAssertTrue(delete.waitForExistence(timeout: 3), "a short swipe shows Delete")
+            pause(1.0)
+            if way == .revealThenTap {
+                delete.tap()
+            } else {
+                let origin = app.coordinate(withNormalizedOffset: .zero)
+                origin.withOffset(CGVector(dx: delete.frame.midX, dy: y))
+                    .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: app.frame.width * 0.03, dy: y)),
+                           withVelocity: XCUIGestureVelocity(1200), thenHoldForDuration: 0.05)
+            }
+        }
+        pause(0.6)
     }
 
     // MARK: Screens
