@@ -547,6 +547,7 @@
 		D2601EFDBCB0C0B693B066B4 /* FlipboardDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 363D84949DE2B865D22C93BF /* FlipboardDebug.swift */; };
 		D2658BD25B0FA2D4A55C7FC7 /* SyncEngineAuditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C2843524A103EC139813BF2 /* SyncEngineAuditTests.swift */; };
 		D2ACE61BEE0D441EEDB488BB /* SchemaVersions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FE59DCFEB4D91117840B506 /* SchemaVersions.swift */; };
+		D2C6D66D5F0338588E52C41D /* SiriPhraseUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BEBD3441260C6ECBD00912D /* SiriPhraseUITests.swift */; };
 		D2F00A6B085AFE5F8C171000 /* Deduplicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08BB24F8F65457496F557A04 /* Deduplicator.swift */; };
 		D35AC129407851B7BCADF5A5 /* SharedTasksSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7622E79F19BE12C0FCCBF12F /* SharedTasksSchema.swift */; };
 		D369B93ED3DC6FD760E265E1 /* ShareCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 675B4794555E7045EFF1B2D1 /* ShareCard.swift */; };
@@ -997,6 +998,7 @@
 		6ADFFB2A9A1BF3CD82513AE1 /* SharedRowsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedRowsTests.swift; sourceTree = "<group>"; };
 		6B913CB4E59C18F8AEF313C3 /* WidgetHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetHost.swift; sourceTree = "<group>"; };
 		6BC723FC9CBCD716C406511B /* AppInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppInfo.swift; sourceTree = "<group>"; };
+		6BEBD3441260C6ECBD00912D /* SiriPhraseUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriPhraseUITests.swift; sourceTree = "<group>"; };
 		6C0C9D8F95D8022D7D5929F4 /* StreamInboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamInboxTests.swift; sourceTree = "<group>"; };
 		6C324AB2C4BA4BBB0B7AD717 /* PanelTabKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelTabKey.swift; sourceTree = "<group>"; };
 		6C465CF288740B05ADBF45DE /* SharedGroupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedGroupTests.swift; sourceTree = "<group>"; };
@@ -1882,6 +1884,7 @@
 				EE874329A609F401C90AEE96 /* ScreenTourUITests.swift */,
 				DACD23C3CE315DB27A101BC8 /* SettingsTidyUITests.swift */,
 				DCB76AF4D5676AE6F706E206 /* ShareExtensionUITests.swift */,
+				6BEBD3441260C6ECBD00912D /* SiriPhraseUITests.swift */,
 				36A25B102EC0BFDC83288E9A /* SpokenHourUITests.swift */,
 				D892E34A58AFF7A3EE9A321B /* StrangerSweepUITests.swift */,
 				A9F1F5A5C2C03720A29535AD /* StreamRingUITests.swift */,
@@ -2815,6 +2818,7 @@
 				0AC460CA744488B40EE66866 /* ScreenTourUITests.swift in Sources */,
 				E2FAA51761481A222F151CE0 /* SettingsTidyUITests.swift in Sources */,
 				84FF1E12F4EAB33D5B5CCB6E /* ShareExtensionUITests.swift in Sources */,
+				D2C6D66D5F0338588E52C41D /* SiriPhraseUITests.swift in Sources */,
 				9E2109005F0996B1EC90511F /* SpokenHourUITests.swift in Sources */,
 				06C17DE0827B597034271AB7 /* StrangerSweepUITests.swift in Sources */,
 				2FFEC76751E26126C8739C25 /* StreamRingUITests.swift in Sources */,
