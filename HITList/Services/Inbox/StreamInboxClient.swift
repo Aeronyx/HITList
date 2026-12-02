@@ -3,17 +3,46 @@ import HITListCore
 
 /// Talks to the Stream ring's relay (brief 176; `InboxAPI` builds each request): 15 s a request, no retries. A refusal
 /// or a failure comes back as a `StreamInboxProblem`, which says it in a person's words.
+///
+/// Every request carries the inbox key, so a redirect is refused (brief 200): the key never follows one to another
+/// address, and a relay that answers with one is a relay in trouble (`relayTrouble(3xx)`).
 struct StreamInboxClient {
     let session: URLSession
 
-    static func live() -> StreamInboxClient {
+    /// `protocolClasses`: the tests' stand-in for the relay; nil is the network.
+    static func live(protocolClasses: [AnyClass]? = nil) -> StreamInboxClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = InboxAPI.timeout
         configuration.timeoutIntervalForResource = InboxAPI.timeout
         configuration.waitsForConnectivity = false
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
-        return StreamInboxClient(session: URLSession(configuration: configuration))
+        if let protocolClasses { configuration.protocolClasses = protocolClasses }
+        return StreamInboxClient(session: URLSession(configuration: configuration, delegate: RefusesRedirects(), delegateQueue: nil))
+    }
+
+    /// The relay's own Stream sign-in page and nothing else (brief 200; the round-39 security review, item 7): the
+    /// link's scheme, host and port, the path `/stream/connect`, no user, no password, no fragment. The one-time code
+    /// rides in the query. The scheme is the link's, which is https but for a relay on this Mac for its own tests.
+    static func isConnectPage(_ url: URL, of link: InboxLink) -> Bool {
+        guard let page = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let relay = URLComponents(url: link.origin, resolvingAgainstBaseURL: false),
+              let scheme = page.scheme?.lowercased(), scheme == relay.scheme?.lowercased(),
+              let host = page.host?.lowercased(), host == relay.host?.lowercased(),
+              page.user == nil, page.password == nil, page.fragment == nil,
+              page.percentEncodedPath == connectPath
+        else { return false }
+        return (page.port ?? defaultPort(scheme)) == (relay.port ?? defaultPort(scheme))
+    }
+
+    static let connectPath = "/stream/connect"
+
+    private static func defaultPort(_ scheme: String) -> Int? {
+        switch scheme {
+        case "https": 443
+        case "http": 80
+        default: nil
+        }
     }
 
     func claim(device: String, push: InboxPushRegistration?, link: InboxLink) async throws -> InboxClaimReply {
@@ -42,8 +71,12 @@ struct StreamInboxClient {
         _ = try await data(InboxAPI.test(link: link))
     }
 
+    /// A one-time link to Stream's sign-in, opened in the browser: only ever the relay's own connect page
+    /// (`isConnectPage`); any other address is an answer that couldn't be read.
     func connectLink(link: InboxLink) async throws -> InboxConnectLink {
-        try await send(InboxAPI.connectLink(link: link), as: InboxConnectLink.self)
+        let reply = try await send(InboxAPI.connectLink(link: link), as: InboxConnectLink.self)
+        guard Self.isConnectPage(reply.url, of: link) else { throw StreamInboxProblem.unreadable }
+        return reply
     }
 
     private func send<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws -> T {
