@@ -85,7 +85,7 @@ final class ScreenPillUITests: XCTestCase {
         // lighter band behind the glass (the capsule's fill there takes about 5% off the ink; its glyphs are the Inbox's).
         for m in measures where m.screen != "upcoming" {
             for (id, look) in m.looks {
-                guard let reference = GlyphLook.reference0920[id] else { continue }
+                guard let reference = GlyphLook.references[id] else { continue }
                 XCTAssertEqual(look.ink, reference.ink, accuracy: reference.ink * 0.04,
                                "\(id) on \(m.screen) is drawn at 0.9.20's weight: \(look) against \(reference)")
                 XCTAssertTrue(look.peakMatches(reference), "\(id) on \(m.screen) in 0.9.20's colour: \(look) against \(reference)")
@@ -94,6 +94,11 @@ final class ScreenPillUITests: XCTestCase {
         // Two controls on every screen.
         for m in measures {
             XCTAssertEqual(m.controls.count, 2, "\(m.screen) has \(m.controls.count) controls in its pill: \(m)")
+            // Each 45 pt, the widest control 0.9.20 drew (the flip speaker); wider and Browse's gear falls into the
+            // system's overflow menu.
+            for control in m.controls {
+                XCTAssertEqual(control.frame.width, 45, accuracy: 0.5, "\(control.id) on \(m.screen)")
+            }
         }
         // The same pill, the same two frames and the same bolt on every screen.
         guard let first = measures.first else { return XCTFail("nothing measured") }
@@ -246,8 +251,9 @@ final class ScreenPillUITests: XCTestCase {
         let screenshot = XCUIScreen.main.screenshot()
         var looks: [String: GlyphLook] = [:]
         if let image = screenshot.image.cgImage, let last = controls.last {
-            // The capsule's own fill, inside its right end.
-            let fillAt = CGPoint(x: last.frame.maxX - 2.3, y: 66.7)
+            // The capsule's own fill, inside its right end, a little under the control's top: taken from the control's
+            // frame, so the bar may sit anywhere (3 pt lower on an iPhone 17 than on a 16).
+            let fillAt = CGPoint(x: last.frame.maxX - 2.3, y: last.frame.minY + 3.7)
             for control in controls {
                 looks[control.id] = GlyphLook(in: image, scale: CGFloat(image.width) / app.frame.width, around: control.frame,
                                                fillAt: fillAt)
@@ -361,6 +367,21 @@ struct GlyphLook: CustomStringConvertible {
 
     /// 0.9.20's, measured on an iPhone 16 (3x) in the Slate theme: the menus' glyphs at medium weight in the system's
     /// paler tint, the magnifying glass and gear at regular weight in the accent.
+    /// The references for this run: 0.9.20's under Bold Text when the simulator has it on (the walk is told with
+    /// `HITLIST_BOLD_TEXT=1`, through `TEST_RUNNER_HITLIST_BOLD_TEXT`; a UI test cannot switch Bold Text itself).
+    static var references: [String: GlyphLook] {
+        ProcessInfo.processInfo.environment["HITLIST_BOLD_TEXT"] == "1" ? reference0920Bold : reference0920
+    }
+
+    /// 0.9.20's under Bold Text, measured the same way on the review's pictures (iPhone 16): the menus' glyphs heavier
+    /// (the filter lines' stroke 3.10 pt), the magnifying glass and gear a semibold. The flip speaker was not pictured.
+    static let reference0920Bold: [String: GlyphLook] = [
+        "viewOptions": GlyphLook(ink: 1082, peak: (141, 192, 255)),
+        "browseNew": GlyphLook(ink: 1966, peak: (141, 192, 255)),
+        "browseButton": GlyphLook(ink: 833, peak: (108, 158, 255)),
+        "settingsButton": GlyphLook(ink: 1225, peak: (108, 158, 255)),
+    ]
+
     static let reference0920: [String: GlyphLook] = [
         "viewOptions": GlyphLook(ink: 570, peak: (141, 192, 255)),
         "flipSound": GlyphLook(ink: 830, peak: (141, 192, 255)),
@@ -389,7 +410,8 @@ struct GlyphLook: CustomStringConvertible {
         let fill = pixel(Int(fillAt.x * scale), Int(fillAt.y * scale))
         var ink = 0.0, peak = (0, 0, 0)
         let x0 = max(0, Int((frame.minX - 3) * scale)), x1 = min(width, Int((frame.maxX + 3) * scale))
-        let y0 = max(0, Int(60 * scale)), y1 = min(height, Int(103.3 * scale))
+        // From 3 pt above the control's frame to 4.3 below it (60 to 103.3 pt on an iPhone 16).
+        let y0 = max(0, Int((frame.minY - 3) * scale)), y1 = min(height, Int((frame.maxY + 4.3) * scale))
         for y in y0..<y1 {
             for x in x0..<x1 {
                 let (r, g, b) = pixel(x, y)
