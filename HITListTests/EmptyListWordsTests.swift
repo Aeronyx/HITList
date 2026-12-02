@@ -1,0 +1,112 @@
+import XCTest
+import CloudKit
+@testable import HITList
+
+/// Brief 209: what an empty list says. A device still receiving its tasks says so (review item 4); the iPhone's empty
+/// screens say what to do first, the Inbox never congratulates a person who has done nothing, a filter never suggests
+/// a task that would not match it (review item 7); Browse never calls the Inbox a Group (review item 9).
+final class EmptyListWordsTests: XCTestCase {
+    typealias Words = EmptyListWords
+
+    // MARK: - The iPhone
+
+    func testTodayOnAnEmptyStoreSaysWhatToDoFirst() {
+        let first = Words.phone(.today, storeIsEmpty: true, bringing: false)
+        XCTAssertEqual(first.title, "All clear for today")
+        XCTAssertEqual(first.detail, "Tap + and type a task, like ‘Call mom tomorrow 5pm’.")
+        let later = Words.phone(.today, storeIsEmpty: false, bringing: false)
+        XCTAssertEqual(later.title, "All clear for today")
+        XCTAssertNil(later.detail, "a person with tasks elsewhere gets the one quiet line")
+    }
+
+    func testAFilterNeverSuggestsATaskThatWouldNotMatchIt() {
+        for empty in [true, false] {
+            XCTAssertEqual(Words.phone(.filter, storeIsEmpty: empty, bringing: false).title, "No task matches this filter.")
+            let card = Words.card(.filter, storeIsEmpty: empty, bringing: false)
+            XCTAssertEqual(card.detail, "No task matches this filter.")
+            XCTAssertFalse((card.detail ?? "").contains("Try:"))
+        }
+    }
+
+    // MARK: - The Inbox
+
+    func testTheInboxCongratulatesOnlyAPersonWhoEmptiedIt() {
+        let nothing = Words.inbox(storeIsEmpty: true, bringing: false)
+        XCTAssertEqual(nothing.title, "Nothing here yet")
+        XCTAssertFalse(nothing.celebrates, "no check or sparkles over a tray nobody emptied")
+        XCTAssertFalse((nothing.detail ?? "").contains("Everything has a home"))
+        let emptied = Words.inbox(storeIsEmpty: false, bringing: false)
+        XCTAssertEqual(emptied.title, "Inbox zero. Nice.")
+        XCTAssertTrue(emptied.celebrates)
+        XCTAssertEqual(Words.phone(.inbox, storeIsEmpty: true, bringing: false).title, "Nothing here yet")
+        XCTAssertEqual(Words.card(.inbox, storeIsEmpty: true, bringing: false).title, "Nothing here yet")
+        XCTAssertEqual(Words.card(.inbox, storeIsEmpty: false, bringing: false).title, "Inbox zero")
+    }
+
+    // MARK: - Bringing your tasks from iCloud
+
+    func testAnEmptyTodayInboxOrUpcomingSaysTheTasksAreOnTheirWay() {
+        for list in [Words.List.today, .inbox, .upcoming] {
+            for empty in [true, false] {
+                XCTAssertEqual(Words.phone(list, storeIsEmpty: empty, bringing: true).title,
+                               "Bringing your tasks from iCloud. This can take a minute.", "\(list)")
+                let card = Words.card(list, storeIsEmpty: empty, bringing: true)
+                XCTAssertEqual(card.title, "Bringing your tasks from iCloud")
+                XCTAssertEqual(card.detail, "This can take a minute.")
+            }
+        }
+        let inbox = Words.inbox(storeIsEmpty: true, bringing: true)
+        XCTAssertEqual(inbox.title, "Bringing your tasks from iCloud")
+        XCTAssertEqual(inbox.detail, "This can take a minute.")
+        XCTAssertFalse(inbox.celebrates)
+    }
+
+    func testOtherListsKeepTheirOwnWordsWhileTasksArrive() {
+        XCTAssertEqual(Words.phone(.filter, storeIsEmpty: true, bringing: true).title, "No task matches this filter.")
+        XCTAssertEqual(Words.phone(.completed, storeIsEmpty: true, bringing: true).title, "Nothing completed yet")
+        XCTAssertEqual(Words.card(.sharedTasks, storeIsEmpty: true, bringing: true).title, "No shared tasks yet")
+    }
+
+    // MARK: - When a device is still receiving its tasks
+
+    private func signals(_ change: (inout FirstImportWait.Signals) -> Void = { _ in }) -> FirstImportWait.Signals {
+        var signals = FirstImportWait.Signals(cloudKitEnabled: true, account: .available, onEngine: false)
+        change(&signals)
+        return signals
+    }
+
+    func testANewDeviceOnTheMirrorIsBringingUntilItsFirstImportEnds() {
+        XCTAssertTrue(FirstImportWait.isBringing(signals()), "signed in, no import on this store yet")
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.mirrorImportEndedThisLaunch = true }),
+                       "the first import ended (well or badly): the ordinary words")
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.mirrorImportedBefore = true }),
+                       "imported in an earlier launch: never again on this store")
+    }
+
+    func testANewDeviceOnTheEngineIsBringingUntilItsFirstFetchEnds() {
+        XCTAssertTrue(FirstImportWait.isBringing(signals { $0.onEngine = true; $0.engineStarted = true }))
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.onEngine = true; $0.engineStarted = true
+                                                            $0.engineFirstFetchDone = true }))
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.onEngine = true }),
+                       "the engine not started yet: nothing is claimed")
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.onEngine = true; $0.engineStarted = true
+                                                            $0.mirrorImportedBefore = false; $0.engineFirstFetchDone = true }))
+    }
+
+    func testICloudOffOrSignedOutSaysTheOrdinaryWords() {
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.cloudKitEnabled = false }))
+        for account in [CKAccountStatus.noAccount, .restricted, .couldNotDetermine, .temporarilyUnavailable] {
+            XCTAssertFalse(FirstImportWait.isBringing(signals { $0.account = account }), "\(account.rawValue)")
+        }
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.account = nil }), "not known yet: claims nothing")
+    }
+
+    // MARK: - Browse (iPhone, iPad)
+
+    #if os(iOS)
+    func testBrowseSaysWhatTheInboxHolds() {
+        XCTAssertEqual(BrowseView.inboxSubtitle, "Dated tasks, and tasks with no Group")
+        XCTAssertFalse(BrowseView.inboxSubtitle.contains("Default"))
+    }
+    #endif
+}

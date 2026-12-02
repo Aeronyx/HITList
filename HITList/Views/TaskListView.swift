@@ -457,24 +457,29 @@ private struct TaskListContent: View {
                             showSharing = true
                         }
                     } else if groups.isEmpty, events.isEmpty, isCompact {
-                        // iPhone: one quiet grey line; the "+" is right there. It starts where the rows and headers
-                        // do, under the title.
-                        Text(emptyTitle)
-                            .font(HITType.subheadline)
-                            .foregroundStyle(Theme.secondaryText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .listMarginPadding()
-                            .padding(.top, HITSpacing.l)
-                            .frame(maxHeight: .infinity, alignment: .top)
+                        // iPhone: one quiet grey line (two while the store is empty); the "+" is right there. It
+                        // starts where the rows and headers do, under the title. Brief 209: `EmptyListWords`.
+                        StoreEmptiness { storeIsEmpty in
+                            EmptyListText(words: EmptyListWords.phone(emptyList, storeIsEmpty: storeIsEmpty,
+                                                                      bringing: FirstImportWait.isBringing))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .listMarginPadding()
+                        .padding(.top, HITSpacing.l)
+                        .frame(maxHeight: .infinity, alignment: .top)
                     } else if groups.isEmpty, events.isEmpty {
-                        ContentUnavailableView {
-                            Label(emptyTitle, systemImage: "checkmark.circle")
-                        } description: {
-                            Text(emptyDescription)
-                        } actions: {
-                            if selection != .completed {
-                                Button("Add Task") { popouts.openQuickAdd(addContext) }
-                                    .buttonStyle(.hitPrimary)
+                        StoreEmptiness { storeIsEmpty in
+                            let words = EmptyListWords.card(emptyList, storeIsEmpty: storeIsEmpty,
+                                                            bringing: FirstImportWait.isBringing)
+                            ContentUnavailableView {
+                                Label(words.title, systemImage: words.symbol)
+                            } description: {
+                                Text(words.detail ?? "")
+                            } actions: {
+                                if selection != .completed {
+                                    Button("Add Task") { popouts.openQuickAdd(addContext) }
+                                        .buttonStyle(.hitPrimary)
+                                }
                             }
                         }
                         .frame(maxHeight: .infinity)
@@ -768,18 +773,17 @@ private struct TaskListContent: View {
         }
     }
 
-    private var emptyTitle: String {
+    /// Which list's words an empty screen shows (`EmptyListWords`, brief 209).
+    private var emptyList: EmptyListWords.List {
         switch selection {
-        case .today: return "All clear for today"
-        case .project where isSharedTasks: return "No shared tasks yet"
-        case .inbox: return "Inbox zero"
-        case .completed: return "Nothing completed yet"
-        default: return "No tasks"
+        case .today: return .today
+        case .inbox: return .inbox
+        case .upcoming: return .upcoming
+        case .completed: return .completed
+        case .filter: return .filter
+        case .project where isSharedTasks: return .sharedTasks
+        case .project, .label: return .other
         }
-    }
-    private var emptyDescription: String {
-        if isSharedTasks { return "Tasks you add here show up in everyone's lists. Choose who sees them in Sharing…" }
-        return selection == .completed ? "Completed tasks show up here." : "Try: Call mom tomorrow 5pm p2 #Family"
     }
 
     /// What a task added here defaults to: Today's date in Today, this project in a project, and so on.
