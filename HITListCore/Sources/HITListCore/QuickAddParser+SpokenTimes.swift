@@ -70,13 +70,42 @@ extension QuickAddParser {
         var standIns: [StandIn]
     }
 
-    /// The times and counts said in words in `said` (the words as typed, any case), left to right.
+    /// The times, counts, days and spans said in words in `said` (the words as typed, any case), left to right. The days
+    /// and spans are read first (`spokenDays`, brief 195), and the times and counts on the words with their digits in place.
     func spokenTimes(in said: [String]) -> [SpokenTime] {
         let lowers = said.map { $0.lowercased() }
-        // Most texts hold no number word: nothing to look at.
-        guard lowers.contains(where: { Self.mayStartSpokenTime(Self.plain($0)) }) else { return [] }
         // Capitals in a text with no lower-case letter say nothing ("CALL MOM AT FOUR").
         let allCaps = !said.contains { $0.contains(where: \.isLowercase) }
+        let days = spokenDays(said, lowers, allCaps: allCaps)
+        guard !days.isEmpty else { return timesAndCounts(said, lowers, allCaps: allCaps) }
+        // The words with each day's digits in place, and the words as said each one stands for.
+        var saidRead: [String] = [], lowersRead: [String] = [], origin: [Range<Int>] = []
+        func keep(_ range: Range<Int>) { for j in range { saidRead.append(said[j]); lowersRead.append(lowers[j]); origin.append(j..<(j + 1)) } }
+        var k = 0
+        for day in days {
+            keep(k..<day.range.lowerBound)
+            for standIn in day.standIns {
+                saidRead.append(said[standIn.covers].joined(separator: " "))
+                lowersRead.append(standIn.lower)
+                origin.append(standIn.covers)
+            }
+            k = day.range.upperBound
+        }
+        keep(k..<said.count)
+        func saidRange(_ read: Range<Int>) -> Range<Int> { origin[read.lowerBound].lowerBound..<origin[read.upperBound - 1].upperBound }
+        let times = timesAndCounts(saidRead, lowersRead, allCaps: allCaps).map { time in
+            SpokenTime(range: saidRange(time.range),
+                       standIns: time.standIns.map { .init(lower: $0.lower, covers: saidRange($0.covers)) })
+        }
+        return (days.filter { day in !times.contains { $0.range.overlaps(day.range) } } + times)
+            .sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    /// The times and counts said in words in `said`, whose lowercased words are `lowers` (a day said in words already in
+    /// digits there), left to right.
+    private func timesAndCounts(_ said: [String], _ lowers: [String], allCaps: Bool) -> [SpokenTime] {
+        // Most texts hold no number word: nothing to look at.
+        guard lowers.contains(where: { Self.mayStartSpokenTime(Self.plain($0)) }) else { return [] }
         var found: [SpokenTime] = []
         var i = 0
         while i < said.count {

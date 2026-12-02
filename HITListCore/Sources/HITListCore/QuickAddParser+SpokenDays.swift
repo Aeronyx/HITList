@@ -1,0 +1,157 @@
+import Foundation
+
+// What else speech writes that typing does not (brief 195): a day of the month said as an ordinal in words. George speaks
+// his tasks to a ring and to Siri, and nobody is at a keyboard to mend a capture: a wrong date on a task is worse than a
+// date missed.
+//
+// How, as for hours said in words (`QuickAddParser+SpokenTimes`): before the words are read, each is swapped for the
+// digits that say the same, the words as said kept for the highlight and the title. Everything the parser does with the
+// digits then holds for the words without being written twice. These are swapped first, and the times and counts said
+// in words are read on what they leave ("January first at nine" is a day before "at nine", as "January 1st at 9" is).
+//
+// A day of the month said as an ordinal, first to thirty-first ("twentieth", "twenty-first", "twenty first"), reads as
+// its digits ("20th", "21st") only where the parser reads those digits as a day with a month: beside a month's full name
+// ("December twentieth", "on December twentieth", "twentieth December", "every March third", "annually on the third of
+// March") or in a monthly repeat's place ("every month on the fifth", "on the fifth of every month"). Nowhere else: "the
+// twentieth", "on the fifth" and "the twentieth of December" are not read, as "the 20th", "on the 5th" and "the 20th of
+// December" are not. And not where it can be a name:
+//   - a capital on the ordinal in the middle of a sentence ("December Third Street");
+//   - "every third day", "every second": no month in the phrase (their digits read as a day of every month);
+//   - a month's short name beside it ("Call Jan first thing");
+//   - "may" and "march" in lower case are verbs ("we march first", "Sam may second it");
+//   - April, May, June and August are names too: with "first" or "second" beside one as a date, the month (or the
+//     ordinal, when it comes first) opens the text or a sentence or comes after a word that says a day is coming (on,
+//     by, due, until, till, from, starting, before, after, for): "Dentist on June first", "June first call the
+//     dentist"; not "Ask June first about the car", "Plan the first June meeting".
+//   - What is already read as said stays as it was: "every first Monday", "every first day of the month".
+extension QuickAddParser {
+    /// The days and spans said in words in `said` (their lowercased words `lowers`), left to right: what is read before
+    /// the times and counts (`spokenTimes`).
+    func spokenDays(_ said: [String], _ lowers: [String], allCaps: Bool) -> [SpokenTime] {
+        guard lowers.contains(where: { Self.mayStartSpokenDay(Self.plain($0)) }) else { return [] }
+        var found: [SpokenTime] = []
+        var k = 0
+        while k < said.count {
+            if let day = spokenDay(said, lowers, at: k, allCaps: allCaps) {
+                found.append(day)
+                k = day.range.upperBound
+            } else {
+                k += 1
+            }
+        }
+        return found
+    }
+
+    // MARK: - A day of the month
+
+    /// The ordinal said in words at `lowers[k]`, read as its digits where those digits are a day the parser reads.
+    func spokenDay(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool) -> SpokenTime? {
+        guard let (day, length) = Self.spokenOrdinal(lowers, at: k) else { return nil }
+        let end = k + length
+        // A capital in the middle of a sentence is a name ("December Third Street").
+        if !allCaps, (k..<end).contains(where: { Self.isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
+            return nil
+        }
+        // Read already as said: "every first Monday", "the first day of the month".
+        if length == 1, day <= 5, end < lowers.count {
+            let next = Self.plain(lowers[end])
+            if DateExpressionParser.weekdayNames[next] != nil || next == "day" { return nil }
+        }
+        let marks = String(lowers[end - 1].reversed().prefix(while: { Self.marks.contains($0) }).reversed())
+        let digits = "\(day)\(Self.ordinalSuffix(day))" + marks
+        // The words around it with the digits in place: is there a day or a repeat the parser reads that takes them?
+        let before = Self.countsInDigits(Array(lowers[max(0, k - 5)..<k]))
+        let trial = before + [digits] + Array(lowers[end..<min(lowers.count, end + 4)])
+        let at = before.count
+        var phrase: ArraySlice<String>? = nil
+        var isDate = false
+        for d in 0...at {
+            if let match = matchDateOrStart(trial, at: d), d + match.consumed > at {
+                phrase = trial[d..<(d + match.consumed)]; isDate = true; break
+            }
+            if let (_, n) = Self.matchRecurrence(trial, at: d), d + n > at {
+                phrase = trial[d..<(d + n)]; break
+            }
+        }
+        guard let phrase else { return nil }
+        // The month beside it, as said: before it, after it, or after "of".
+        var month: (name: String, said: Int)? = nil
+        for (t, s) in [(at - 1, k - 1), (at + 1, end), (at + 2, end + 1)] where t >= 0 && t < trial.count {
+            let word = DateExpressionParser.normalize(trial[t])
+            guard DateExpressionParser.monthNames[word] != nil else { continue }
+            if t == at + 2, DateExpressionParser.normalize(trial[at + 1]) != "of" { continue }
+            month = (word, s)
+            break
+        }
+        if let month {
+            // "Call Jan first thing": speech writes a month's full name.
+            guard Self.fullMonthNames.contains(month.name) else { return nil }
+            // "we march first", "Sam may second it": the verbs.
+            if Self.monthsThatAreVerbs.contains(month.name), !allCaps, !said[month.said].contains(where: \.isUppercase) {
+                return nil
+            }
+            // "Ask June first about the car", "Plan the first June meeting": the names.
+            if isDate, Self.monthsThatAreNames.contains(month.name), day <= 2 {
+                let first = min(month.said, k)
+                let lead = first > 0 ? Self.plain(lowers[first - 1]) : nil
+                guard !Self.isMidSentence(said, first) || lead.map({ Self.dayLeads.contains($0) }) == true else { return nil }
+            }
+        } else {
+            // "every third day", "every second": no day of the month without a month in the phrase.
+            let monthWords: Set<String> = ["month", "months", "monthly", "quarter", "quarterly"]
+            guard phrase.contains(where: { monthWords.contains(DateExpressionParser.normalize($0)) }) else { return nil }
+        }
+        return SpokenTime(range: k..<end, standIns: [.init(lower: digits, covers: k..<end)])
+    }
+
+    /// The ordinal from first to thirty-first said in words at `lowers[k]` and how many words it takes: "twentieth",
+    /// "twenty-first", "twenty first" (the tens without a mark after them).
+    static func spokenOrdinal(_ lowers: [String], at k: Int) -> (day: Int, length: Int)? {
+        let word = plain(lowers[k])
+        if let day = ordinalDayWords[word] { return (day, 1) }
+        let parts = word.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 2, let tens = ordinalTensWords[parts[0]], let one = ordinalDayWords[parts[1]], one < 10, tens + one <= 31 {
+            return (tens + one, 1)
+        }
+        guard parts.count == 1, let tens = ordinalTensWords[word], lowers[k] == word, k + 1 < lowers.count,
+              let one = ordinalDayWords[plain(lowers[k + 1])], one < 10, tens + one <= 31 else { return nil }
+        return (tens + one, 2)
+    }
+
+    /// "st", "nd", "rd" or "th" after a day's digits.
+    static func ordinalSuffix(_ day: Int) -> String {
+        if (11...13).contains(day % 100) { return "th" }
+        switch day % 10 {
+        case 1: return "st"
+        case 2: return "nd"
+        case 3: return "rd"
+        default: return "th"
+        }
+    }
+
+    /// A word that may open a day or a span said in words.
+    static func mayStartSpokenDay(_ word: String) -> Bool {
+        let head = String(word.split(separator: "-").first ?? "")
+        return ordinalDayWords[head] != nil || ordinalTensWords[head] != nil
+    }
+
+    /// The ordinals said in words that are a day of the month by themselves; "twenty-first" and the like are the tens
+    /// before one of the first nine (`spokenOrdinal`).
+    static let ordinalDayWords = ["first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7,
+                                  "eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "thirteenth": 13,
+                                  "fourteenth": 14, "fifteenth": 15, "sixteenth": 16, "seventeenth": 17, "eighteenth": 18,
+                                  "nineteenth": 19, "twentieth": 20, "thirtieth": 30]
+    /// The tens before "first" to "ninth": "twenty-first", "thirty first".
+    static let ordinalTensWords = ["twenty": 20, "thirty": 30]
+    /// A month's full name, which speech writes; beside a short name ("Jan first") an ordinal is not read.
+    static let fullMonthNames = ["january", "february", "march", "april", "may", "june", "july", "august", "september",
+                                 "october", "november", "december"]
+    /// Months that are people's names too: "first" or "second" beside one is a date only after a word in `dayLeads`, or
+    /// where it opens the text or a sentence ("Ask June first").
+    static let monthsThatAreNames: Set<String> = ["april", "may", "june", "august"]
+    /// Months that are verbs too: in lower case, they are ("we march first").
+    static let monthsThatAreVerbs: Set<String> = ["may", "march"]
+    /// Words after which a date is coming: "on June first", "by April second".
+    static let dayLeads: Set<String> = ["on", "by", "due", "until", "till", "from", "starting", "before", "after", "for",
+                                        "every", "annually", "yearly"]
+}
