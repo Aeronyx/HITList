@@ -57,8 +57,8 @@ Sessions are Claude Code sessions the desktop app starts from the supervisor's s
 `dev/SUPERVISOR.md`) on George's subscription, or, since round 28, agents the supervisor starts with the Agent
 tool: each in its own git worktree on a branch of its own. The supervisor reads each final report, merges, tests
 and prepares the release; George runs `scripts/release.sh`. Which build is on TestFlight, the round's version and
-any schema to deploy are in the newest round's block (round 37: 0.9.19, build 34, is released; the round is
-0.9.20; no schema changes).
+any schema to deploy are in the newest round's block (round 38: 0.9.20, build 35, is released; the round is
+0.9.21; no schema changes).
 
 **Your own simulator.** Several sessions run at once and the shared "iPhone 17" simulator would get every
 session's build installed over the others'. Make your own at the start and delete it at the end:
@@ -823,6 +823,64 @@ holds (you are an agent; nobody answers a question; your final message is your r
 - **Anything that could delete, hide or fail to carry over a tester's data** goes at the top of your report.
 - **Changes in behaviour a person will notice** are listed in your report, each in one line: George asked to be
   told of every one.
+
+## Round 38 (2026-12-01; briefs 183 to 187, five Opus 5.5 agents at once beside the supervisor; `ROUND-38.md` will say how it went)
+
+0.9.20 (build 35) was released on 2026-11-30. This round is 0.9.21: George's notes on 0.9.20 from his iPhone 16 and
+his Mac, and the import of his whole Todoist account. His words: "Work freely on 0.9.21, the version I will hopefully
+begin using myself for real"; 1.0 is "later this week". The supervisor is a Fable 5.2 session. Everything in the Round
+33 block holds except its clock (you are an agent; nobody answers a question; your final message is your report;
+commit each item the moment it is whole; a simulator and a derived-data folder of your own; never a system dialog;
+what is not yours; George judges a build by its pictures; changes a person will notice are listed in your report), and
+so does the Round 34 block's "There is time". What is new, and what holds from round 37:
+
+- **Your worktree was cut from `origin/master`, which may be behind local master**: run `git merge --ff-only master`
+  in it before anything else (the briefs and this block are on local master). If it refuses, stop and say so.
+- **Every app you launch on this Mac names a store of its own, every time**: `HITLIST_STORE_SUFFIX=r<brief number>`
+  (letters, digits and "-" only), plus `-disableCloudKit YES`, and on the Mac `-ApplePersistenceIgnoreState YES`.
+  From 0.9.20 a Development build's settings follow its store, but a Debug Mac app still shares the real app's window
+  state and extensions, and a "before" build of 0.9.19 or earlier still writes George's real settings without a
+  suffix. Not once, not "just to look". The hosted unit tests and a simulator of your own are safe as they are.
+- **Nothing a session does reaches George's relay, Stream, Cloudflare, Apple's services, TestFlight or Todoist.** No
+  sign-in anywhere, no token asked for or used, no request to a `workers.dev` or `todoist.com` address. Public
+  documentation may be read. The real app (`/Applications/HITList.app`) is never started, stopped or opened, and
+  nothing is installed on George's iPhone by an agent (the supervisor runs device checks itself).
+- **Who owns what** (touch nothing else; where your work needs a change elsewhere, write the diff in your notes
+  folder and say so in your report):
+  - **The supervisor, as every round**: `dev/`, `docs/`, `scripts/`, `CHANGELOG.md`, `WhatsNew.swift`, `README.md`,
+    `project.yml` (you may add a file to it and run `xcodegen generate`; the generated project file is settled at
+    the merge).
+  - **183**: `HITList/Views/TaskRow.swift`, `Views/Upcoming/TaskRescheduling.swift`; the row functions, swipes, row
+    menus and calendar popovers inside `TaskListView.swift`, `Inbox/InboxView.swift` and `Upcoming/UpcomingView.swift`;
+    the shared task rows' file; the Delete section of `Views/Popouts/PopoutController.swift`; its tests.
+  - **184**: `HITList/Views/Tabs/ScreenMenu.swift`, `MobileShell.swift`, `BrowseView.swift`; the toolbar pill's files
+    in the design system; every `.screenChrome { … }` call, and `UpcomingView.swift`'s `layoutMenu` and layout state;
+    its tests. 183 and 184 share three files and never the same lines: stay in your region.
+  - **185**: core's `QuickAddParser*.swift`, `DateExpression.swift`, `ReminderSuggestions.swift`, `SpokenTask.swift`,
+    `HITList/Views/Help/QuickAddGuide.swift`, and their tests.
+  - **186**: new `HITList/Services/Update/` and `HITList/Views/Update/`, `SidebarView.swift`'s Settings button,
+    `Views/Settings/Mac/MacAboutSection.swift` and `AboutSettingsGroup.swift` (one row), one line in
+    `HITListApp.swift`; its tests. macOS only.
+  - **187**: core's `Todoist*.swift`, `HITList/Services/Import/**`, `HITList/Views/Import/**`, the Todoist rows of
+    `Views/Settings/DataSettingsGroups.swift`; its tests and fixture.
+- **A failing test first, wherever there is logic**: write the test, see it fail on the tree as it is, then mend.
+  Say in your report which tests failed first. End your report with a table: each rule you added or changed, and
+  whether a test would fail if it were broken.
+- **Your work goes to a reviewer told to break it, and comes back to you**: expect a list of findings as a message,
+  each a sequence of steps; mend, or say why it is by design, and report again. Budget for it.
+- **Five agents share this Mac**: derived data in `build.noindex/<brief number>` inside your worktree, a simulator
+  named `HITList-<brief number>` made by you and deleted by you, one simulator booted at a time, your first build
+  started early. `SIMULATOR=HITList-<brief number> scripts/test.sh ios`. All three suites green on your branch
+  before you report (`scripts/test.sh`), and the UI classes your brief names. `pmset -g batt` before a long run. A
+  test host that crashes leaves "HITList quit unexpectedly" on George's screen: never click it; name it in your
+  report with the test that caused it.
+- **Pictures** go in `round-38/<brief number>/` in the notes folder
+  (`~/Library/Application Support/Claude/side-session-notes/local_8995b93d-4779-400a-855f-77db7b4e0b1d/`), an iPhone 16
+  simulator for anything George will hold in his hand (393 × 852 pt), named in your report with a line each.
+- **Commits** end `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. The repository is public: no person's
+  address, surname, home folder, device id or real task in a file or a commit message.
+- **Read**: the two sections at the top of this file, the Round 33 block, this block, the Round 37 record, your
+  brief, then what it names. Not the older blocks.
 
 ## Round 37 (2026-11-30; briefs 177 to 182, five Opus 5.5 agents at once beside the supervisor; `ROUND-37.md` says why)
 
