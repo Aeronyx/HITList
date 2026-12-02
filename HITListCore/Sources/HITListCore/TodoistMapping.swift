@@ -215,6 +215,11 @@ public struct TodoistPlan: Equatable, Sendable {
         public var favouritesLeft = 0
         /// Sub-tasks that became checklist lines with a duration: kept in the parent's notes.
         public var subtaskDurations = 0
+        /// Round 3 (API review N2): tasks whose parent was completed or deleted, or whose section was deleted, in Todoist:
+        /// Todoist took them with it, and they stay there.
+        public var goneWithParentOrSection = 0
+        /// Round 3 (API review N5): tasks Todoist orders by hand in Today (`day_order`): that order does not come across.
+        public var dayOrdered = 0
         public init() {}
     }
 

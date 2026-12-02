@@ -90,6 +90,8 @@ public struct TodoistAccount: Equatable, Sendable {
         public var checked = false
         public var isDeleted = false
         public var responsibleUID: String?
+        /// Todoist's own order in Today (`day_order`; -1 when none): it does not come across (round 3, API review N5).
+        public var dayOrder: Int?
         public init(id: String, projectID: String?, content: String) {
             self.id = id; self.projectID = projectID; self.content = content
         }
@@ -216,6 +218,14 @@ public struct TodoistAccount: Equatable, Sendable {
     public var syncToken: String?
     /// Whether an incremental read after the full one answered (round 2): nil when none was made.
     public var caughtUp: Bool?
+    /// `full_sync` (sync/overview.md: "Whether the response contains all data"): a second answer that says true replaces
+    /// the first (round 3, API review N3).
+    public var isFullSync: Bool?
+    /// Entries answered as an id and `is_deleted` or `checked` alone (the documentation does not promise the whole
+    /// object): not unread, but a removal, which the merge applies (round 3, API review N3).
+    public var removedItemIDs: Set<String> = []
+    public var removedSectionIDs: Set<String> = []
+    public var removedProjectIDs: Set<String> = []
     /// Entries that would not decode, by kind ("reminders": 2). The rest were read.
     public var unread: [String: Int] = [:]
 
@@ -252,6 +262,10 @@ public struct TodoistAccount: Equatable, Sendable {
         account.filters = take(answer.filters, "filters")
             + take(answer.workspaceFilters, "filters").map { var filter = $0; filter.isWorkspace = true; return filter }
         account.syncToken = answer.syncToken
+        account.isFullSync = answer.fullSync
+        account.removedItemIDs = Set(items.removedIDs)
+        account.removedSectionIDs = Set(answer.sections?.removedIDs ?? [])
+        account.removedProjectIDs = Set(projects.removedIDs)
         // Location reminders are a resource type of their own (`reminders_location`, sync/overview.md); whichever list
         // holds a reminder, it is read once.
         var seen = Set<String>()
@@ -276,6 +290,11 @@ public struct TodoistAccount: Equatable, Sendable {
     /// replaces the one of the same id (a deleted or completed one too, so it drops out where the plan leaves those out),
     /// a new one is added. Counts of what could not be read add up.
     public mutating func merge(newer: TodoistAccount) {
+        // A second answer that is a full one replaces the first: what it leaves out is gone from Todoist.
+        if newer.isFullSync == true {
+            self = newer
+            return
+        }
         func merged<T>(_ old: [T], _ new: [T], _ id: (T) -> String) -> [T] {
             var out = old
             var index: [String: Int] = [:]
@@ -299,6 +318,13 @@ public struct TodoistAccount: Equatable, Sendable {
         }
         for (kind, count) in newer.unread { unread[kind, default: 0] += count }
         if let token = newer.syncToken { syncToken = token }
+        // Removals answered with the id alone.
+        for i in items.indices where newer.removedItemIDs.contains(items[i].id) { items[i].isDeleted = true }
+        for i in sections.indices where newer.removedSectionIDs.contains(sections[i].id) { sections[i].isDeleted = true }
+        for i in projects.indices where newer.removedProjectIDs.contains(projects[i].id) {
+            projects[i].isDeleted = true
+            archivedProjects[projects[i].id] = nil
+        }
     }
 
     /// Adds the projects of an archived listing's page (`GET /api/v1/projects/archived`: `results`, `next_cursor`), and
@@ -326,9 +352,20 @@ public struct TodoistAccount: Equatable, Sendable {
 struct Lossy<T: Decodable & Sendable>: Decodable, Sendable {
     var elements: [T] = []
     var failed = 0
+    /// Entries that would not decode but carry an `id` and `is_deleted` or `checked` true: removals, not unread.
+    var removedIDs: [String] = []
     var count: Int { elements.count + failed }
 
     private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+    private struct Removal: Decodable {
+        var id: String?
+        var gone = false
+        init(from decoder: Decoder) throws {
+            guard let c = try? decoder.container(keyedBy: AnyKey.self) else { return }
+            id = c.flexibleString("id")
+            gone = (c.flexibleBool("is_deleted") ?? false) || (c.flexibleBool("checked") ?? false)
+        }
+    }
 
     init() {}
 
@@ -338,6 +375,9 @@ struct Lossy<T: Decodable & Sendable>: Decodable, Sendable {
             let before = list.currentIndex
             if let element = try? list.decode(T.self) {
                 elements.append(element)
+            } else if list.currentIndex == before, let removal = try? list.decode(Removal.self) {
+                if removal.gone, let id = removal.id { removedIDs.append(id) } else { failed += 1 }
+                if list.currentIndex == before { break }
             } else {
                 failed += 1
                 if list.currentIndex == before { _ = try? list.decode(Skip.self) }
@@ -362,6 +402,7 @@ private struct SyncAnswer: Decodable {
     var completedInfo: Lossy<CompletedInfo>?
     var workspaceFilters: Lossy<TodoistAccount.Filter>?
     var syncToken: String?
+    var fullSync: Bool?
 
     /// `collaborators`: a list (sync/sharing.md, the example answers) or, as sync/overview.md calls it, "a JSON object":
     /// people are read from either, at any depth of lists and objects, by their `id` and `full_name`.
@@ -417,6 +458,7 @@ private struct SyncAnswer: Decodable {
         completedInfo = list("completed_info")
         workspaceFilters = list("workspace_filters")
         syncToken = c.flexibleString("sync_token")
+        fullSync = c.flexibleBool("full_sync")
     }
 }
 
@@ -533,6 +575,7 @@ extension TodoistAccount.Item: Decodable {
         sectionID = c.flexibleString("section_id")
         parentID = c.flexibleString("parent_id")
         description = c.flexibleString("description") ?? ""
+        dayOrder = c.flexibleInt("day_order")
         priority = c.flexibleInt("priority") ?? 1
         due = c.object(TodoistAccount.Due.self, "due")
         deadline = c.object(DateOnly.self, "deadline")?.date

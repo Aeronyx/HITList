@@ -57,6 +57,13 @@ extension TodoistPlan {
             let n = report.inArchivedSections
             lines.append("\(TodoistMapping.count(n, "task")) in archived sections \(n == 1 ? "stays" : "stay") in Todoist.")
         }
+        if report.goneWithParentOrSection > 0 {
+            let n = report.goneWithParentOrSection
+            lines.append("\(TodoistMapping.count(n, "task")) whose parent task was completed or deleted, or whose section was deleted, in Todoist \(n == 1 ? "stays" : "stay") there with \(n == 1 ? "it" : "them").")
+        }
+        if report.dayOrdered > 0 {
+            lines.append("Todoist’s own order for Today does not come across.")
+        }
         if report.descriptionsLeft > 0 {
             let n = report.descriptionsLeft
             lines.append("\(n) \(n == 1 ? "description" : "descriptions") of projects, sections, labels or filters \(n == 1 ? "stays" : "stay") in Todoist.")
@@ -94,11 +101,24 @@ extension TodoistPlan {
     /// Brought by an earlier connection and deleted here since: not brought again (round 2, data review B2).
     public var deletedHereCount: Int { account?.deletedHereSince ?? 0 }
 
-    /// The line that cannot be missed (round 2, data review B1): this device has no record of an import, and tasks are
-    /// already here by title.
+    /// Round 3 (data review N3): what is known, plainly: tasks already here under the same title and Group are skipped.
+    /// Their titles are `skipped`; the preview shows them on a tap.
+    public var skippedByTitleLine: String? {
+        guard !skipped.isEmpty else { return nil }
+        let n = skipped.count
+        return "\(TodoistMapping.count(n, "task")) already here under the same title and Group \(n == 1 ? "is" : "are") skipped."
+    }
+
+    /// The warning about another device, only where it is likely (round 3, ruling 8): this device has no record of an
+    /// import, at least `secondDeviceAtLeast` tasks are already here by title, and they are at least half of what the
+    /// account would bring. One task of his that matches Todoist's never raises it.
+    public static let secondDeviceAtLeast = 10
+
     public var secondDeviceWarning: String? {
-        guard let report = account, report.secondDevice else { return nil }
-        return "This device has not imported from Todoist before, and \(TodoistMapping.count(skipped.count, "task")) \(skipped.count == 1 ? "is" : "are") already here by title. If another of your devices imported, importing here adds again whatever was renamed, moved or completed since: import on one device."
+        guard let report = account, report.secondDevice, skipped.count >= Self.secondDeviceAtLeast,
+              skipped.count >= taskCount else { return nil }
+        let all = skipped.count + taskCount
+        return "This device has not imported from Todoist before, yet \(skipped.count) of the \(all) tasks it would bring are already here. If another of your devices imported, importing here adds again whatever was renamed, moved or completed there since: import on one device."
     }
 
     /// What HITList could not carry, as plain text to copy: the repeats' and dates' words, the filters' names, queries
@@ -150,6 +170,10 @@ extension TodoistPlan {
             if report.inArchivedSections > 0 { counts.append("Tasks in archived sections, left in Todoist: \(report.inArchivedSections)") }
             if report.assignedToOthers > 0 { counts.append("Tasks assigned to someone else, brought as yours: \(report.assignedToOthers)") }
             if report.deletedHereSince > 0 { counts.append("Brought before and deleted here since, not brought again: \(report.deletedHereSince)") }
+            if report.goneWithParentOrSection > 0 {
+                counts.append("Tasks whose parent or section went in Todoist, left there: \(report.goneWithParentOrSection)")
+            }
+            if report.dayOrdered > 0 { counts.append("Todoist’s order for Today, not carried: \(report.dayOrdered) tasks") }
             if report.descriptionsLeft > 0 { counts.append("Descriptions of projects, sections, labels and filters, left in Todoist: \(report.descriptionsLeft)") }
             if report.favouritesLeft > 0 { counts.append("Favourites, left in Todoist: \(report.favouritesLeft)") }
             if report.subtaskDurations > 0 { counts.append("Sub-tasks’ durations, kept in their parent’s notes: \(report.subtaskDurations)") }

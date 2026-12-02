@@ -130,6 +130,17 @@ public enum TodoistDue {
             return .init(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
         }
         func clockWords(_ clock: RecurrenceRule.TimeOfDay) -> String { String(format: "%02d:%02d", clock.hour, clock.minute) }
+        // Round 3 (API review N1): a bare hour ("every day at 7") is read by quick add as morning or afternoon, by its own
+        // guess; Todoist's date says which half of the day Todoist read it as. When the words' clock and the date's clock
+        // have the same minute and the same hour on a twelve-hour face, the date's half of the day is the repeat's; only a
+        // clock that differs otherwise was moved by hand. (A true twelve-hour move by hand is the rare cost.)
+        if hasTime, let words = wordsClock {
+            var frame = calendar
+            if let zone { frame.timeZone = zone }
+            let parts = frame.dateComponents([.hour, .minute], from: date)
+            let dateClock = RecurrenceRule.TimeOfDay(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
+            if dateClock.minute == words.minute, dateClock.hour % 12 == words.hour % 12 { wordsClock = dateClock }
+        }
         switch (hasTime, wordsClock) {
         case (true, let clock?):
             let here = hereClock(clock)

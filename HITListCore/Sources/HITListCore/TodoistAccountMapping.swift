@@ -156,9 +156,31 @@ private struct Planner {
         for section in account.sections where !section.isDeleted {
             if section.isArchived { archivedSections.insert(section.id) } else { sectionsByID[section.id] = section }
         }
+        // Round 3 (API review N2): what Todoist takes with a thing, the plan takes too. sync/sections.md: "Delete a section
+        // and all its child tasks."; sync/tasks.md: "Delete a task and all its sub-tasks.", item_complete "Completes a
+        // task and its sub-tasks". An answer may carry only the section or the parent the person acted on.
+        let everyItem = Dictionary(account.items.map { ($0.id, $0) }) { first, _ in first }
+        let deletedSections = Set(account.sections.filter(\.isDeleted).map(\.id))
+        func goneWithItsParentOrSection(_ item: TodoistAccount.Item) -> Bool {
+            if let section = item.sectionID, deletedSections.contains(section) { return true }
+            var parent = item.parentID
+            var hops = 0
+            while let id = parent, hops < 100, let up = everyItem[id] {
+                if up.isDeleted || up.checked { return true }
+                if let section = up.sectionID, deletedSections.contains(section) { return true }
+                parent = up.parentID
+                hops += 1
+            }
+            return false
+        }
         for item in account.items where !item.isDeleted {
             allItems[item.id] = item
-            if !item.checked { openItems[item.id] = item }
+            guard !item.checked else { continue }
+            if goneWithItsParentOrSection(item) {
+                report.goneWithParentOrSection += 1
+                continue
+            }
+            openItems[item.id] = item
         }
         for item in openItems.values {
             if let parent = item.parentID, openItems[parent] != nil { itemChildren[parent, default: []].append(item) }
@@ -616,6 +638,7 @@ private struct Planner {
         report.unreadLines = account.unreadLines
         report.archivedTruncated = account.archivedTruncated
         report.caughtUp = account.caughtUp
+        report.dayOrdered = openItems.values.filter { ($0.dayOrder ?? -1) >= 0 }.count
         func said(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let projects = account.projects.filter { !$0.isDeleted && !$0.isArchived }
         let labels = account.labels.filter { !$0.isDeleted }

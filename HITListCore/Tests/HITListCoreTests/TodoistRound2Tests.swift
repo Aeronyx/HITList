@@ -159,18 +159,33 @@ final class TodoistRound2Tests: XCTestCase {
 
     // MARK: Item 3: a second device
 
-    func testASecondDeviceIsWarnedInOneLine() throws {
+    /// Round 3 (ruling 8): one task here that matches Todoist's is a plain line with its title, never the warning; the
+    /// warning only when it is likely: no record here, at least ten already here, and at least half of what would come.
+    func testASecondDeviceIsWarnedOnlyWhenItIsLikely() throws {
         let here = TodoistExisting(groupNames: ["Work"], openTasks: [.init(title: "already", groupName: "work")])
-        let plan = TodoistAccountMapping.plan(account([item("a", "Already", order: 1), item("b", "Other", order: 2)]),
-                                              existing: here, now: Fixed.now, calendar: Fixed.calendar)
-        let line = try XCTUnwrap(plan.secondDeviceWarning)
-        XCTAssertTrue(line.hasPrefix("This device has not imported from Todoist before, and 1 task is already here by title."), line)
+        let one = TodoistAccountMapping.plan(account([item("a", "Already", order: 1), item("b", "Other", order: 2)]),
+                                             existing: here, now: Fixed.now, calendar: Fixed.calendar)
+        XCTAssertNil(one.secondDeviceWarning, "one matching task")
+        XCTAssertEqual(one.skippedByTitleLine, "1 task already here under the same title and Group is skipped.")
+        XCTAssertEqual(one.skipped.map(\.title), ["Already"])
+
+        let titles = (1...12).map { "Task \($0)" }
+        let many = TodoistExisting(groupNames: ["Work"], openTasks: titles.prefix(10).map { .init(title: $0, groupName: "work") })
+        let items = titles.enumerated().map { item("t\($0.offset)", $0.element, order: $0.offset) }
+        let likely = TodoistAccountMapping.plan(account(items), existing: many, now: Fixed.now, calendar: Fixed.calendar)
+        let line = try XCTUnwrap(likely.secondDeviceWarning, "10 of 12 already here")
+        XCTAssertTrue(line.hasPrefix("This device has not imported from Todoist before, yet 10 of the 12 tasks it would bring are already here."), line)
         XCTAssertTrue(line.hasSuffix("import on one device."))
-        let recorded = TodoistExisting(groupNames: ["Work"], openTasks: here.openTasks, brought: .init(taskIDs: ["x"]))
-        XCTAssertNil(TodoistAccountMapping.plan(account([item("a", "Already")]), existing: recorded, now: Fixed.now,
+        let more = titles + (13...40).map { "Task \($0)" }
+        let unlikely = TodoistAccountMapping.plan(account(more.enumerated().map { item("t\($0.offset)", $0.element, order: $0.offset) }),
+                                                  existing: many, now: Fixed.now, calendar: Fixed.calendar)
+        XCTAssertNil(unlikely.secondDeviceWarning, "10 of 40: less than half")
+        XCTAssertEqual(unlikely.skippedByTitleLine, "10 tasks already here under the same title and Group are skipped.")
+        let recorded = TodoistExisting(groupNames: ["Work"], openTasks: many.openTasks, brought: .init(taskIDs: ["x"]))
+        XCTAssertNil(TodoistAccountMapping.plan(account(items), existing: recorded, now: Fixed.now,
                                                 calendar: Fixed.calendar).secondDeviceWarning, "this device imported before")
         XCTAssertNil(TodoistAccountMapping.plan(account([item("b", "Other")]), existing: TodoistExisting(), now: Fixed.now,
-                                                calendar: Fixed.calendar).secondDeviceWarning, "nothing already here")
+                                                calendar: Fixed.calendar).skippedByTitleLine, "nothing already here")
     }
 
     // MARK: Item 11: names

@@ -50,7 +50,21 @@ public struct TodoistDateReader: Sendable {
             words = "every " + RecurrenceRule.ordinal(Int(match.2) ?? 1)
         }
         words = words.replacingOccurrences(of: #"\bof month\b"#, with: "of the month", options: [.regularExpression, .caseInsensitive])
-        for (holiday, day) in [("halloween", "oct 31"), ("valentines?(?: day)?", "feb 14"), ("new years? eve", "dec 31"),
+        // Round 3 (API review N4): the parts of the day at Todoist's documented hours (help, introduction to due dates:
+        // "in the morning: At 9 AM", "in the afternoon: At noon", "in the evening: At 7 PM", "tom night: … at 10 PM").
+        if words.lowercased().hasPrefix("ev") {
+            for (part, hour) in [("morning", "9am"), ("afternoon", "12pm"), ("evening", "7pm"), ("night", "10pm")] {
+                if let r = words.range(of: #"^(every|ev)\s+"# + part + #"$"#, options: [.regularExpression, .caseInsensitive]) {
+                    words.replaceSubrange(r, with: "every day at " + hour)
+                    break
+                }
+                if let r = words.range(of: #"(?<=\S)\s+(in the\s+)?"# + part + #"$"#, options: [.regularExpression, .caseInsensitive]) {
+                    words.replaceSubrange(r, with: " at " + hour)
+                    break
+                }
+            }
+        }
+        for (holiday, day) in [("halloween", "oct 31"), ("valentine(?:'|’)?s?(?: day)?", "feb 14"), ("new years? eve", "dec 31"),
                                ("new years?(?: day)?", "jan 1"), ("christmas(?: day)?", "dec 25")] {
             if let r = words.range(of: #"^(every|ev)\s+"# + holiday + #"$"#, options: [.regularExpression, .caseInsensitive]) {
                 words.replaceSubrange(r, with: "every " + day)
