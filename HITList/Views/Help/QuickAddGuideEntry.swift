@@ -1,7 +1,7 @@
 import SwiftUI
 import Observation
 
-/// The quick add guide's ways in (brief 98). iPhone and iPad: Browse's "Quick add guide" row under Settings opens the
+/// The quick add guide's ways in (brief 98). iPhone and iPad: Browse's "Quick add guide" row above Settings opens the
 /// Settings sheet on the guide (a "?" beside the gear did not fit: the bar folded it and the gear into a "…"), and
 /// Settings → General has the same row, which opens it as a page of the sheet. Mac: the
 /// same row in Settings → General shows the guide below it, as About shows What's New, and Help ▸ Quick Add Guide

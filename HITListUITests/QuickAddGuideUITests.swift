@@ -20,7 +20,7 @@ final class QuickAddGuideUITests: XCTestCase {
         shot("00 Browse's top bar, unchanged")
         let row = element("browse-quick-add-guide")
         scroll(to: row)
-        XCTAssertTrue(row.isHittable, "the row under Settings")
+        XCTAssertTrue(row.isHittable, "the row above Settings (brief 184)")
         shot("01 Browse with the row")
         row.tap()
         XCTAssertTrue(element("guide-example").waitForExistence(timeout: 5), "the guide opened")
