@@ -372,7 +372,9 @@ if (( BUMP )); then
   # uploaded, and when. It goes out with the push that carries the tag. The app believes it only once it is thirty
   # minutes old, by which time TestFlight has the build, and counts it only when it is newer than itself. Written
   # only after a real upload: a file naming a build nobody can get would light the dot on every Mac for nothing.
-  if (( UPLOAD )); then
+  # And only when the Mac's build was among the uploads (round 39, a review of the dot): an iPhone-only release
+  # would otherwise tell every Mac that a version is out which TestFlight never offers there.
+  if (( UPLOAD )) && (( ${PLATFORMS[(Ie)macos]} )); then
     printf '{"version": "%s", "build": %s, "released": "%s"}\n' "$MARKETING" "$NEXT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > docs/version.json
     git add docs/version.json
   fi
