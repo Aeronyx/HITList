@@ -86,14 +86,39 @@ final class TimedBeforeUntimedListTests: XCTestCase {
         }
     }
 
-    /// A Group's list (the filter's due-then-priority order): inside the day, the timed tasks by time, then the
-    /// untimed ones by priority.
-    func testAGroupsListPutsTheDaysTimedTasksFirst() throws {
+    /// A Group's list and a saved filter's (the filters' order, day first): a day's tasks in Today's order (the
+    /// supervisor's ruling on round 1: by priority, then timed before untimed), so a p4 task at 7 AM stays below the
+    /// day's p2 tasks.
+    func testAGroupsAndAFiltersDayReadAsToday() throws {
         try typed(lines)
-        let home = try FilterQuery("#Home", calendar: calendar, now: now).apply(to: try all(), now: now, calendar: calendar)
-        XCTAssertEqual(home.map(\.title), ["Walk", "Stretch", "Send the invoice",
-                                           "Pick up the parcel", "Water the fern", "Sort the mail", "Call the plumber",
-                                           "Read a chapter"])
+        for source in ["#Home", "today", "7 days", "(today | overdue) & #Home"] {
+            let list = try FilterQuery(source, calendar: calendar, now: now).apply(to: try all(), now: now, calendar: calendar)
+            XCTAssertEqual(list.map(\.title), byPriority, source)
+        }
+    }
+
+    /// Brief 194's review: Upcoming orders and files by its own calendar, in a zone that is not this Mac's or the
+    /// simulator's (Tokyo), so a schedule that used the device's calendar would fail here.
+    func testUpcomingUsesItsOwnCalendarInTokyo() throws {
+        var tokyo = Calendar(identifier: .gregorian)
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let now = tokyo.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 10))!
+        func at(_ hour: Int, minute: Int = 0) -> Date {
+            tokyo.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: hour, minute: minute))!
+        }
+        // An older build's Tokyo midnight: 10:00 the day before in New York, so the device's calendar there would
+        // file it a day before the tasks at 18:00 and 23:30 and put it above them.
+        let day = DayAnchor.start(of: DayAnchor.Day(year: 2026, month: 12, day: 2), calendar: tokyo)
+        let tasks = [
+            PlainTask(title: "Untimed p3", priority: 3, dueDate: day, createdDate: at(0, minute: 1)),
+            PlainTask(title: "At 18:00 p3", priority: 3, dueDate: at(18), hasDueTime: true, createdDate: at(0, minute: 2)),
+            PlainTask(title: "At 00:30 p3", priority: 3, dueDate: at(0, minute: 30), hasDueTime: true, createdDate: at(0, minute: 3)),
+            PlainTask(title: "At 23:30 p3", priority: 3, dueDate: at(23, minute: 30), hasDueTime: true, createdDate: at(0, minute: 4)),
+        ]
+        let schedule = UpcomingSchedule(items: tasks, now: now, dayCount: 2, calendar: tokyo)
+        XCTAssertEqual(schedule.days.map { $0.items.map(\.filterTitle) },
+                       [["At 00:30 p3", "At 18:00 p3", "At 23:30 p3", "Untimed p3"], []])
+        XCTAssertEqual(schedule.days.first?.date, tokyo.startOfDay(for: now))
     }
 
     /// Upcoming's day, in its list and its Week layout's all-day band, and Siri's list of Today.

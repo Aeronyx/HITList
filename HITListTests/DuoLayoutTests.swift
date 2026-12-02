@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import HITListCore
 @testable import HITList
 
 /// The iPhone Duo (brief 45): which shell each display gets, that folding and unfolding keeps the list
@@ -182,6 +183,48 @@ final class DuoLayoutTests: XCTestCase {
         XCTAssertEqual(days.map(\.day), [at(5, 0), at(6, 0), at(11, 0)])
         XCTAssertEqual(days.map { $0.items.map(\.0) }, [["tomorrow"], ["fri late", "fri"], ["a week out"]],
                        "within a day, the order given (the query's, by date)")
+    }
+
+    /// Brief 194: each day of the Next days is in Upcoming's order (his example, tomorrow): priority first, then a
+    /// day's tasks with a time by time, then those without, in the order they were added. The query's order (by
+    /// moment) is given to it, as the view's `@Query` gives it.
+    func testEachNextDayIsInUpcomingsOrder() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 10))!
+        func at(_ hour: Int?) -> Date {
+            hour.map { calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: $0))! }
+                ?? DayAnchor.anchor(of: DayAnchor.Day(year: 2026, month: 12, day: 3))
+        }
+        func task(_ title: String, _ priority: Int, _ hour: Int?, added: Int) -> PlainTask {
+            PlainTask(title: title, priority: priority, dueDate: at(hour), hasDueTime: hour != nil, isRecurring: title == "Stretch",
+                      createdDate: now.addingTimeInterval(Double(added) * 60))
+        }
+        let byMoment = [
+            task("Water the fern", 3, nil, added: 0), task("Sort the mail", 3, nil, added: 1),
+            task("Call the plumber", 3, nil, added: 2), task("Read a chapter", 4, nil, added: 6),
+            task("Pick up the parcel", 2, nil, added: 5), task("Walk", 4, 7, added: 7),
+            task("Stretch", 3, 13, added: 3), task("Send the invoice", 2, 16, added: 4),
+        ]
+        let days = DuoNextDays.days(byMoment, now: now, calendar: calendar)
+        XCTAssertEqual(days.map(\.day), [calendar.date(from: DateComponents(year: 2026, month: 12, day: 3))!])
+        XCTAssertEqual(days.first?.items.map(\.filterTitle),
+                       ["Send the invoice", "Pick up the parcel", "Stretch", "Water the fern", "Sort the mail",
+                        "Call the plumber", "Walk", "Read a chapter"])
+    }
+
+    /// Brief 194's review: where the clocks jump at midnight (Santiago, 2026-09-06, a day that starts at 01:00),
+    /// tomorrow is still tomorrow, and a task at 00:30 on it is listed.
+    func testNextDaysCountLocalDaysAcrossAMidnightClockChange() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Santiago")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 9, day: 6, hour: 12))!
+        XCTAssertEqual(calendar.component(.hour, from: calendar.startOfDay(for: now)), 1, "the day starts at 01:00")
+        let early = calendar.date(from: DateComponents(year: 2026, month: 9, day: 7, hour: 0, minute: 30))!
+        let today = calendar.date(from: DateComponents(year: 2026, month: 9, day: 6, hour: 18))!
+        let days = DuoNextDays.group([("tomorrow 00:30", early), ("today", today)], due: \.1, now: now, calendar: calendar)
+        XCTAssertEqual(days.map { $0.items.map(\.0) }, [["tomorrow 00:30"]])
+        XCTAssertEqual(days.map(\.day), [calendar.startOfDay(for: early)])
     }
 
     // MARK: Popouts per shell

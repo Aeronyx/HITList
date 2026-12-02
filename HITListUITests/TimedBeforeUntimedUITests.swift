@@ -51,11 +51,16 @@ final class TimedBeforeUntimedUITests: XCTestCase {
         shot("upcoming")
         assertOrder(byPriority, "today in Upcoming")
 
-        openGroup("Home")
+        openFromBrowse("Home")
         shot("group")
-        // A Group's day: the timed tasks by time, then the untimed ones by priority.
-        assertOrder(["Walk", "Stretch", "Send the invoice", "Pick up the parcel", "Water the fern", "Sort the mail",
-                     "Call the plumber", "Read a chapter"], "the Group")
+        // A Group's day reads as Today (the ruling on round 1): by priority, then timed before untimed.
+        assertOrder(byPriority, "the Group")
+
+        app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
+        pause()
+        openFromBrowse("This week")
+        shot("filter")
+        assertOrder(byPriority, "the saved filter This week")
     }
 
     // MARK: - Helpers
@@ -92,13 +97,18 @@ final class TimedBeforeUntimedUITests: XCTestCase {
         pause(1.2)
     }
 
-    private func openGroup(_ name: String) {
-        let browse = app.buttons["browseButton"].firstMatch
-        if browse.waitForExistence(timeout: 3) { browse.tap() } else { app.buttons["tab-browse"].firstMatch.tap() }
-        pause()
-        let group = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        XCTAssertTrue(group.waitForExistence(timeout: 5), "the Group \(name) in Browse")
-        group.tap()
+    /// A Group or a saved filter, from Browse.
+    private func openFromBrowse(_ name: String) {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        if !(row.exists && row.isHittable) {
+            let browse = app.buttons["browseButton"].firstMatch
+            XCTAssertTrue(browse.waitForExistence(timeout: 3), "Browse")
+            browse.tap()
+            pause()
+        }
+        if !row.waitForExistence(timeout: 5) || !row.isHittable { app.swipeUp(); pause() }
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "\(name) in Browse")
+        row.tap()
         pause(1.2)
     }
 

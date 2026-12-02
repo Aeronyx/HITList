@@ -64,7 +64,7 @@ struct UpcomingWeekModel<Item: FilterableTask> {
         let starts = shown.map { calendar.startOfDay(for: $0) }
         let first = max(today, starts.min() ?? today)
         let last = starts.max() ?? today
-        let count = last < first ? 0 : (calendar.dateComponents([.day], from: first, to: last).day ?? 0) + 1
+        let count = last < first ? 0 : UpcomingDays.days(from: first, to: last, calendar: calendar) + 1
         let schedule = UpcomingSchedule(items: items, now: now, start: first, dayCount: count, calendar: calendar)
         var byDay: [Date: [Item]] = [:]
         for day in schedule.days { byDay[day.date] = day.items }
