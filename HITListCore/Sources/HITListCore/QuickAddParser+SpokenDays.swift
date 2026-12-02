@@ -23,7 +23,8 @@ import Foundation
 //     ordinal, when it comes first) opens the text or a sentence or comes after a word that says a day is coming (on,
 //     by, due, until, till, from, starting, before, after, for): "Dentist on June first", "June first call the
 //     dentist"; not "Ask June first about the car", "Plan the first June meeting".
-//   - What is already read as said stays as it was: "every first Monday", "every first day of the month".
+//   - What is already read as said stays as it was: "every first Monday", "every first day of the month";
+//   - "first thing" is the saying ("December first thing in the morning call Sam").
 //
 // A span said with "from now" ("two weeks from now", "an hour from now") reads as the same span with "in" before it
 // ("in 2 weeks", "in an hour"), which 0.9.21 reads (`spokenSpan`). No new meaning: "a week from Friday" is read as 0.9.21
@@ -56,11 +57,16 @@ extension QuickAddParser {
         if !allCaps, (k..<end).contains(where: { Self.isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
             return nil
         }
-        // Read already as said: "every first Monday", "the first day of the month".
-        if length == 1, day <= 5, end < lowers.count {
+        // Read already as said: "every first Monday", "the first day of the month". And "first thing" is the saying
+        // ("December first thing in the morning call Sam").
+        if length == 1, day <= 5, end < lowers.count, lowers[end - 1] == Self.plain(lowers[end - 1]) {
             let next = Self.plain(lowers[end])
             if DateExpressionParser.weekdayNames[next] != nil || next == "day" { return nil }
+            if day == 1, ["thing", "things"].contains(next) { return nil }
         }
+        // Only near a month's name or "month" can it be a day: most ordinals ("first aid kit") stop here.
+        let near = lowers[max(0, k - 5)..<min(lowers.count, end + 4)].map(DateExpressionParser.normalize)
+        guard near.contains(where: { DateExpressionParser.monthNames[$0] != nil || Self.monthWords.contains($0) }) else { return nil }
         let marks = String(lowers[end - 1].reversed().prefix(while: { Self.marks.contains($0) }).reversed())
         let digits = "\(day)\(Self.ordinalSuffix(day))" + marks
         // The words around it with the digits in place: is there a day or a repeat the parser reads that takes them?
@@ -102,8 +108,7 @@ extension QuickAddParser {
             }
         } else {
             // "every third day", "every second": no day of the month without a month in the phrase.
-            let monthWords: Set<String> = ["month", "months", "monthly", "quarter", "quarterly"]
-            guard phrase.contains(where: { monthWords.contains(DateExpressionParser.normalize($0)) }) else { return nil }
+            guard phrase.contains(where: { Self.monthWords.contains(DateExpressionParser.normalize($0)) }) else { return nil }
         }
         return SpokenTime(range: k..<end, standIns: [.init(lower: digits, covers: k..<end)])
     }
@@ -206,6 +211,9 @@ extension QuickAddParser {
     static let monthsThatAreNames: Set<String> = ["april", "may", "june", "august"]
     /// Months that are verbs too: in lower case, they are ("we march first").
     static let monthsThatAreVerbs: Set<String> = ["may", "march"]
+    /// A monthly repeat's words: without one of them or a month's name in its phrase, an ordinal is no day ("every third
+    /// day", "every second").
+    static let monthWords: Set<String> = ["month", "months", "monthly", "quarter", "quarterly"]
     /// Words after which a date is coming: "on June first", "by April second".
     static let dayLeads: Set<String> = ["on", "by", "due", "until", "till", "from", "starting", "before", "after", "for",
                                         "every", "annually", "yearly"]

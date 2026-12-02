@@ -158,6 +158,12 @@ final class SpokenDayTests: XCTestCase {
             XCTAssertFalse(r.tokens.contains { $0.text.lowercased().contains("third") || $0.text.lowercased().contains("second")
                 || $0.text.lowercased().contains("first") }, line)
         }
+        // "first thing" is the saying, not the 1st (the corpus: "December first thing in the morning call Sam").
+        for line in ["December first thing in the morning call Sam", "Call Sam on December first thing tomorrow",
+                     "Pay rent January first things first"] {
+            XCTAssertFalse(p.parse(line).tokens.contains { $0.text.lowercased().contains("first") }, line)
+        }
+        XCTAssertNil(p.parse("December first thing in the morning call Sam").dueDate)
         // What is read as it was: "every first Monday", "every second Tuesday", "every first day of the month".
         XCTAssertEqual(p.parse("Book club every first Monday").recurrence?.place, .weekday(2, ordinal: 1))
         XCTAssertEqual(p.parse("Book club every second Tuesday").recurrence?.place, .weekday(3, ordinal: 2))
