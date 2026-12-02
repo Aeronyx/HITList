@@ -2,6 +2,7 @@
 import XCTest
 import SwiftUI
 import Observation
+import SwiftData
 @testable import HITList
 
 /// Brief 186, round 3 (`ROUND-3.md`, the reviewer's `REVIEW-2.md`): an answer of "nothing newer" spends the day; the
@@ -247,6 +248,9 @@ final class AppUpdateRoundThreeTests: XCTestCase {
     /// clicked where that tile is, as a person would, until its card opens; then the registry is asked.
     func testTheFlipboardsOpenCardIsCounted() throws {
         let container = ModelContainerFactory.preview()
+        // The board's queries may hear a save for a turn after their view goes: their container is kept for the rest
+        // of the run, so no later test's save reaches a container that is gone (it trapped the host once).
+        Self.keptContainers.append(container)
         // Borderless, so AppKit never pulls it back onto a display.
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -276,9 +280,12 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         XCTAssertNotNil(clicked, "the switch card opened from the Add switch tile and is counted")
         window.orderOut(nil)
         window.contentView = nil
+        window.close()
         spin(for: 0.2)
         XCTAssertFalse(OpenInlineCards.isAnyOpen, "gone with its board")
     }
+
+    private static var keptContainers: [ModelContainer] = []
 
     private func spin(for seconds: TimeInterval = 0.6) {
         let deadline = Date().addingTimeInterval(seconds)
