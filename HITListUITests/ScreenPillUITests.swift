@@ -127,6 +127,24 @@ final class ScreenPillUITests: XCTestCase {
         XCTAssertTrue(element("upcomingWeek").waitForNonExistence(timeout: 5), "List takes effect at once")
     }
 
+    // MARK: - Browse's last section (item 3)
+
+    /// Completed, Quick add guide, Settings: Settings is the last row.
+    func testBrowseEndsWithTheGuideThenSettings() throws {
+        app.launch()
+        go("inbox")
+        openBrowse()
+        let settings = app.buttons["browse-settings-row"].firstMatch
+        // To the end of Browse.
+        for _ in 0..<4 { app.collectionViews.firstMatch.swipeUp(velocity: .fast); pause(0.8) }
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings in Browse")
+        let guide = app.buttons["browse-quick-add-guide"].firstMatch, completed = browseRow("Completed")
+        XCTAssertTrue(guide.exists && completed.exists, "the last section's rows")
+        XCTAssertLessThan(completed.frame.minY, guide.frame.minY, "Completed first")
+        XCTAssertLessThan(guide.frame.minY, settings.frame.minY, "the guide above Settings")
+        shot("browse-last-section")
+    }
+
     // MARK: - Helpers
 
     private func measure(_ screen: String) -> Measure {
