@@ -11,7 +11,9 @@ struct TodoistTokenCard: View {
     @FocusState private var focused: Bool
 
     static let whereItIs = "Your token is in Todoist on the web → Settings → Integrations → Developer → Copy API token."
-    static let footer = "HITList reads your Todoist account once and writes nothing to it. The token is used for this read only and is kept nowhere."
+    /// Brief 188: the token also reads the completed tasks when the preview's switch asks, so it is held in memory until
+    /// that read ends or the preview closes.
+    static let footer = "HITList reads your Todoist account and writes nothing to it. The token stays in memory only until the preview closes, and is kept nowhere."
 
     var body: some View {
         HITGroup("Import with your Todoist token", footer: Self.footer) {

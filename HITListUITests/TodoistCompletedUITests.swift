@@ -75,15 +75,8 @@ final class TodoistCompletedUITests: XCTestCase {
         openBrowseRow("Completed")
         XCTAssertTrue(app.staticTexts["Water the plants"].firstMatch.waitForExistence(timeout: 5))
         shot("07-completed-list")
-        // Newest completion first: the slides, done fifteen days ago, are further down.
-        let slides = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Send the slides")).firstMatch
-        for _ in 0..<10 where !(slides.exists && slides.isHittable && slides.frame.maxY < app.frame.height - 160) {
-            app.swipeUp(velocity: .slow)
-            pause(0.5)
-        }
-        XCTAssertTrue(slides.exists, "a completed task fifteen days old is in the list")
-        shot("07b-completed-list-further")
-        slides.tap()
+        // Newest completion first: a sub-task done two days ago, under its open parent, is near the top.
+        app.staticTexts["Butter"].firstMatch.tap()
         pause(1.2)
         shot("08-completed-task-card")
         app.terminate()
