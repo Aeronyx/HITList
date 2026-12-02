@@ -674,10 +674,12 @@ final class CompanionPhaseTests: XCTestCase {
     /// rounds "tiny adjustments to his body (not his face!) … I really do like him so don't ruin him please". The detail
     /// is in the cloth and nowhere else: against 0.9.21 (the `v0.9.21` tag, digests in the generated block at the end of
     /// this file), in every frame his face (every `k` and `l`) and his outline (the pixels that are not clear) are
-    /// 0.9.21's; the pixels the detail recoloured are listed frame by frame, each a pixel of cloth turned into one of
-    /// his own inks, at most as many in a frame as the detail has; and with those put back, every frame is 0.9.21's
-    /// pixel for pixel. `rest` and `sleep` carry the whole detail, and it rides the cloth through most of his moves.
-    /// The way back to 0.9.21's Phase is in the commit that added this test.
+    /// 0.9.21's; the pixels the detail recoloured are listed frame by frame, each his body's `a` turned into his
+    /// shade `r`, three at most in a frame; and with those put back, every frame is 0.9.21's pixel for pixel. The
+    /// detail is one fold, the third, down his right (the supervisor's rulings after the first review): a pixel of it
+    /// never makes an edge (nothing clear beside it in its row) and is never alone (another fold pixel touches it);
+    /// asleep he is 0.9.21's in every frame; so are his back mid-turn and the boo. It rides the cloth through most of
+    /// his moves. The way back to 0.9.21's Phase is in the last commit of brief 191.
     func testTheClothHasItsDetailAndNothingElseMoved() throws {
         func digest(_ s: String) -> String {
             SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -692,34 +694,43 @@ final class CompanionPhaseTests: XCTestCase {
         XCTAssertEqual(every(now) { "kl".contains($0) ? $0 : "." }, Self.v0921.face, "not one pixel of his face moved")
         XCTAssertEqual(every(now) { $0 == "." ? "." : "#" }, Self.v0921.outline, "his outline did not move")
 
-        let cloth: Set<Character> = ["a", "r", "e", "v"]
-        let most = max(Self.detailOnRest.count, Self.detailOnSleep.count)
         var undone: [(name: String, rows: [String])] = []
         for frame in now {
-            var rows = frame.rows.map(Array.init)
+            let drawn = frame.rows.map(Array.init)
+            var rows = drawn
             let carried = (Self.carried[frame.name] ?? "").split(separator: " ")
-            XCTAssertLessThanOrEqual(carried.count, most, "\(frame.name): a few pixels at most")
+            XCTAssertLessThanOrEqual(carried.count, 3, "\(frame.name): three pixels at most")
+            func at(_ x: Int, _ y: Int) -> Character {
+                drawn.indices.contains(y) && drawn[y].indices.contains(x) ? drawn[y][x] : "."
+            }
             for entry in carried {
                 let part = entry.split(separator: ",")
                 let x = try XCTUnwrap(Int(part[0])), y = try XCTUnwrap(Int(part[1]))
                 let was = Character(String(part[2])), ink = Character(String(part[3]))
-                XCTAssertTrue(cloth.contains(was) && cloth.contains(ink), "\(frame.name) \(x),\(y): cloth into cloth")
+                XCTAssertEqual(was, "a", "\(frame.name) \(x),\(y): only his body's own ink is recoloured")
+                XCTAssertEqual(ink, "r", "\(frame.name) \(x),\(y): into his shade, as his folds are")
                 XCTAssertEqual(rows[y][x], ink, "\(frame.name) \(x),\(y) carries the detail")
+                XCTAssertTrue(at(x - 1, y) != "." && at(x + 1, y) != ".", "\(frame.name) \(x),\(y): never an edge")
+                let touching = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
+                    .contains { at(x + $0.0, y + $0.1) == "r" }
+                XCTAssertTrue(touching, "\(frame.name) \(x),\(y): never alone")
                 rows[y][x] = was
             }
             undone.append((frame.name, rows.map { String($0) }))
         }
         XCTAssertEqual(every(undone), Self.v0921.every, "with the detail taken off, every frame is 0.9.21's")
 
-        for (still, detail) in [("rest", Self.detailOnRest), ("sleep", Self.detailOnSleep)] {
-            let rows = try XCTUnwrap(phase.rows(still)).map(Array.init)
-            XCTAssertFalse(detail.isEmpty, "\(still): the cloth has its detail")
-            for pixel in detail {
-                XCTAssertEqual(rows[pixel.y][pixel.x], pixel.ink, "\(still) \(pixel.x),\(pixel.y)")
-            }
-            XCTAssertEqual(Self.carried[still]?.split(separator: " ").count, detail.count, "\(still): all of it")
+        let rest = try XCTUnwrap(phase.rows("rest")).map(Array.init)
+        XCTAssertEqual(Self.detailOnRest.count, 3, "one fold of three pixels")
+        for pixel in Self.detailOnRest {
+            XCTAssertEqual(rest[pixel.y][pixel.x], "r", "rest \(pixel.x),\(pixel.y)")
         }
-        XCTAssertGreaterThan(Self.carried.count, 120, "it rides the cloth through most of his \(now.count) frames")
+        XCTAssertEqual(Self.carried["rest"]?.split(separator: " ").count, 3, "rest carries all of it")
+        XCTAssertEqual(Self.carried.keys.filter { $0.hasPrefix("sleep") }, [], "asleep he is 0.9.21's in every frame")
+        for kept in ["back", "turnR", "turnL", "boo", "booDuck"] {
+            XCTAssertNil(Self.carried[kept], "\(kept) is 0.9.21's")
+        }
+        XCTAssertGreaterThan(Self.carried.count, 100, "it rides the cloth through most of his \(now.count) frames")
     }
 
     private func render<V: View>(_ view: V, scale: CGFloat) throws -> Pixels {
@@ -760,7 +771,7 @@ final class CompanionPhaseTests: XCTestCase {
 }
 
 // BEGIN GENERATED by brief 191's carry191.py (notes folder round-39/191/workshop): do not edit by hand.
-// Candidate A; 0.9.21's digests are of the `v0.9.21` tag's frames.
+// Candidate A1; 0.9.21's digests are of the `v0.9.21` tag's frames.
 extension CompanionPhaseTests {
     /// 0.9.21's Phase (the `v0.9.21` tag): its frame count, and the digests of every frame (each name and its
     /// rows, in name order, by newlines), of its face (every pixel but `k` and `l` cleared) and of its outline
@@ -768,156 +779,123 @@ extension CompanionPhaseTests {
     static let v0921 = (frames: 165, every: "3573e3728e5c5ca3a2c4d00fced51310abab6054b41c6eba1388a639d21b4311",
                         face: "5d5181a607825e2554b8e96cecb2c8b30944dc8b52ea8d1659aa708b82ad4f1c",
                         outline: "60111020a3d257c2af69a37fe5f0ba61a7aa4fc49494df5712d55002ecf35c96")
-    /// The detail on `rest` and on `sleep` (x, y, ink); the hot day's is the rest's, moved with its cloth.
-    static let detailOnRest: [(x: Int, y: Int, ink: Character)] = [(6, 13, "r"), (14, 13, "r"), (15, 14, "r"), (16, 15, "r")]
-    static let detailOnSleep: [(x: Int, y: Int, ink: Character)] = [(6, 15, "r"), (15, 15, "r"), (16, 16, "r")]
+    /// The detail on `rest` and on `sleep` (x, y, ink).
+    static let detailOnRest: [(x: Int, y: Int, ink: Character)] = [(14, 13, "r"), (15, 14, "r"), (16, 15, "r")]
+    static let detailOnSleep: [(x: Int, y: Int, ink: Character)] = []
     /// Every frame the detail is carried onto, with each pixel it recoloured: "x,y,was,now" by spaces.
     static let carried: [String: String] = [
-        "along": "4,13,a,r 12,13,a,r 13,14,a,r 14,15,a,r",
-        "alongL": "4,13,a,r 12,13,a,r 13,14,a,r 14,15,a,r",
-        "alongR": "4,13,a,r 12,13,a,r 13,14,a,r 14,15,a,r",
-        "back": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "back3": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "blink": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "blink@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "blink@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "blink@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "blink@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "blink@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "bobDown": "6,14,a,r 14,14,a,r 15,15,a,r 16,16,a,r",
-        "bobUp": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "boo": "14,13,a,r",
-        "dip": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "flake0": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "flake1": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "flake2": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "flake3": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "flake4": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "half": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "half@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "half@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "half@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "half@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "half@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "heatSag": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "home1": "5,13,a,r 13,13,a,r 14,14,a,r 15,15,a,r",
-        "home2": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "lookL": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "lookL@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "lookL@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "lookL@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "lookL@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "lookL@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "lookR": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "lookR@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "lookR@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "lookR@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "lookR@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "lookR@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "lookUp": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "lookUp@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainDrop0": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainDrop1": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainDrop2": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainDrop3": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainDrop4": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainFall0": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainFall1": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainFall2": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainFall3": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rainShiver": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "rest": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "ripple1": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "ripple1@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "ripple1@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "ripple1@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "ripple1@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "ripple1@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "ripple2": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "ripple2@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "ripple2@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "ripple2@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "ripple2@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "ripple2@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "rise1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "rise2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "shiver1": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "shiver1@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "shiver1@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "shiver1@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "shiver1@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "shiver1@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "shiver2": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "shiver2@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "shiver2@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "shiver2@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "shiver2@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "shiver2@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "shiver3": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "shiver3@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "shiver3@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "shiver3@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "shiver3@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "shiver3@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "sinkA": "6,16,a,r 14,16,a,r 15,17,a,r 16,18,a,r",
-        "sleep": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepDrip0": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepDrip1": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepDrip2": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepIn": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepIn@sleepRain": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepPeek": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepPeek@sleepRain": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepPeekOpen": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepPeekOpen@sleepRain": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepRain": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepRipple": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepRipple@sleepRain": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepSnow": "6,15,a,r 15,15,a,r 16,16,a,r",
-        "sleepSway": "5,15,a,r 14,15,a,r 15,16,a,r",
-        "sleepSway@sleepRain": "5,15,a,r 14,15,a,r 15,16,a,r",
-        "sly": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "sly@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "sly@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "sly@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "sly@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "sly@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "slyL": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "slyL@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "slyL@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "slyL@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "slyL@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "slyL@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "slyR": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "slyR@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "slyR@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "slyR@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "slyR@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "slyR@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "stormBack": "5,13,a,r 13,13,a,r 14,14,a,r",
-        "stormPeek": "3,13,a,r 11,13,a,r 12,14,a,r",
-        "stormStart": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "sweep0": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
-        "sweep1": "5,13,a,r 13,13,a,r 14,14,a,r",
-        "sweep2": "4,12,a,r 12,12,a,r 13,13,a,r",
+        "along": "12,13,a,r 13,14,a,r 14,15,a,r",
+        "alongL": "12,13,a,r 13,14,a,r 14,15,a,r",
+        "alongR": "12,13,a,r 13,14,a,r 14,15,a,r",
+        "back3": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "blink": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "blink@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "blink@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "blink@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "blink@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "bobDown": "14,14,a,r 15,15,a,r 16,16,a,r",
+        "bobUp": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "dip": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "flake0": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "flake1": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "flake2": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "flake3": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "flake4": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "half": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "half@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "half@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "half@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "half@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "home1": "13,13,a,r 14,14,a,r 15,15,a,r",
+        "home2": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "lookL": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "lookL@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "lookL@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "lookL@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "lookL@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "lookR": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "lookR@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "lookR@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "lookR@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "lookR@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "lookUp": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "lookUp@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainDrop0": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainDrop1": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainDrop2": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainDrop3": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainDrop4": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainFall0": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainFall1": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainFall2": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainFall3": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rainShiver": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "rest": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "ripple1": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "ripple1@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "ripple1@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "ripple1@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "ripple1@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "ripple2": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "ripple2@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "ripple2@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "ripple2@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "ripple2@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "rise1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "rise2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "shiver1": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "shiver1@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "shiver1@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "shiver1@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "shiver1@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "shiver2": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "shiver2@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "shiver2@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "shiver2@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "shiver2@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "shiver3": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "shiver3@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "shiver3@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "shiver3@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "shiver3@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "sinkA": "14,16,a,r 15,17,a,r 16,18,a,r",
+        "sly": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "sly@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "sly@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "sly@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "sly@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "slyL": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "slyL@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "slyL@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "slyL@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "slyL@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "slyR": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "slyR@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "slyR@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "slyR@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "slyR@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "stormBack": "13,13,a,r 14,14,a,r",
+        "stormPeek": "11,13,a,r 12,14,a,r",
+        "stormStart": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "sweep0": "14,11,a,r 15,12,a,r 16,13,a,r",
+        "sweep1": "13,13,a,r 14,14,a,r",
+        "sweep2": "12,12,a,r 13,13,a,r",
         "sweep3": "13,12,a,r 14,13,a,r 15,14,a,r",
-        "sweep4": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "swoopL": "4,11,a,r 12,11,a,r 13,12,a,r",
-        "swoopLow": "3,14,a,r 11,14,a,r 12,15,a,r",
-        "swoopUp": "4,12,a,r 12,12,a,r 13,13,a,r 14,14,a,r",
-        "thin1": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "upA": "4,16,a,r 12,16,a,r 13,17,a,r",
-        "wide": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "wide@heat": "7,14,a,r 15,14,a,r 16,15,a,r",
-        "wide@rain": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "wide@snow": "6,13,a,r 14,13,a,r 15,14,a,r 16,15,a,r",
-        "wide@snowDeep1": "6,12,a,r 14,12,a,r 15,13,a,r 16,14,a,r",
-        "wide@snowDeep2": "6,11,a,r 14,11,a,r 15,12,a,r 16,13,a,r",
+        "sweep4": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "swoopL": "12,11,a,r 13,12,a,r",
+        "swoopLow": "11,14,a,r 12,15,a,r",
+        "swoopUp": "12,12,a,r 13,13,a,r 14,14,a,r",
+        "thin1": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "upA": "12,16,a,r 13,17,a,r",
+        "wide": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "wide@rain": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "wide@snow": "14,13,a,r 15,14,a,r 16,15,a,r",
+        "wide@snowDeep1": "14,12,a,r 15,13,a,r 16,14,a,r",
+        "wide@snowDeep2": "14,11,a,r 15,12,a,r 16,13,a,r",
     ]
 }
 // END GENERATED by brief 191's carry191.py.
