@@ -148,7 +148,8 @@ final class TodoistCompletedUITests: XCTestCase {
         shot("14-read-stopped")
         let confirm = element("todoist-import-confirm")
         scroll(to: confirm)
-        XCTAssertTrue(confirm.label.hasPrefix("Import 5,"), confirm.label)
+        // However far it got: the open tasks and what was read, together.
+        XCTAssertTrue(confirm.label.hasPrefix("Import ") && confirm.label.hasSuffix(" tasks"), confirm.label)
         XCTAssertTrue(confirm.isEnabled, "what it read can be imported")
     }
 
