@@ -20,6 +20,8 @@ final class ScreenPillUITests: XCTestCase {
         let screen: String
         let controls: [(id: String, frame: CGRect)]
         let bolt: CGRect
+        /// Each control's glyph as drawn (`GlyphLook`), by identifier.
+        var looks: [String: GlyphLook] = [:]
 
         var pill: CGRect { controls.map(\.frame).reduce(CGRect.null) { $0.union($1) } }
 
@@ -27,7 +29,8 @@ final class ScreenPillUITests: XCTestCase {
             func f(_ r: CGRect) -> String {
                 String(format: "x %.1f y %.1f w %.1f h %.1f", r.minX, r.minY, r.width, r.height)
             }
-            let each = controls.map { "\($0.id) [\(f($0.frame))]" }.joined(separator: ", ")
+            let each = controls.map { "\($0.id) [\(f($0.frame))] \(looks[$0.id].map(\.description) ?? "")" }
+                .joined(separator: ", ")
             return "\(screen): pill [\(f(pill))] bolt [\(f(bolt))] controls \(controls.count): \(each)"
         }
     }
@@ -78,6 +81,16 @@ final class ScreenPillUITests: XCTestCase {
         save(measures.map(\.description).joined(separator: "\n") + "\n", as: "pill-frames.txt")
         print(measures.map(\.description).joined(separator: "\n"))
 
+        // Every glyph as 0.9.20 drew it: its weight (ink) and its colour. Not on Upcoming's list, whose week strip is a
+        // lighter band behind the glass (the capsule's fill there takes about 5% off the ink; its glyphs are the Inbox's).
+        for m in measures where m.screen != "upcoming" {
+            for (id, look) in m.looks {
+                guard let reference = GlyphLook.reference0920[id] else { continue }
+                XCTAssertEqual(look.ink, reference.ink, accuracy: reference.ink * 0.04,
+                               "\(id) on \(m.screen) is drawn at 0.9.20's weight: \(look) against \(reference)")
+                XCTAssertTrue(look.peakMatches(reference), "\(id) on \(m.screen) in 0.9.20's colour: \(look) against \(reference)")
+            }
+        }
         // Two controls on every screen.
         for m in measures {
             XCTAssertEqual(m.controls.count, 2, "\(m.screen) has \(m.controls.count) controls in its pill: \(m)")
@@ -96,8 +109,11 @@ final class ScreenPillUITests: XCTestCase {
 
     // MARK: - Upcoming's layout in its view options (item 1)
 
-    /// Upcoming's layout is the first thing in the menu behind the filter lines, the current one ticked, and taking
-    /// effect at once; nothing else in the bar chooses it.
+    /// Upcoming's layout is the first thing in the menu behind the filter lines, under its heading, the current one ticked
+    /// and taking effect at once; then Show overdue, then Days shown under its heading (List only), then Jump to today.
+    /// Nothing else in the bar chooses it. iOS gives a menu's rows no identifiers of their own (an identifier on the
+    /// picker or on a choice is not in the menu's accessibility tree), so the rows are found by their words: "Layout",
+    /// "List", "Week", "Show overdue", "Days shown", "2 weeks", "1 month", "2 months", "Jump to today".
     func testUpcomingsLayoutIsTheFirstChoiceInItsViewOptions() throws {
         app.launch()
         go("upcoming")
@@ -105,26 +121,95 @@ final class ScreenPillUITests: XCTestCase {
 
         open("viewOptions")
         shot("menu-upcoming-list")
+        let layoutHeading = app.staticTexts["Layout"].firstMatch, daysHeading = app.staticTexts["Days shown"].firstMatch
         let list = app.buttons["List"].firstMatch, week = app.buttons["Week"].firstMatch
         let overdue = app.buttons["Show overdue"].firstMatch, jump = app.buttons["Jump to today"].firstMatch
-        for (item, name) in [(list, "List"), (week, "Week"), (overdue, "Show overdue"), (jump, "Jump to today")] {
+        let lengths = ["2 weeks", "1 month", "2 months"].map { app.buttons[$0].firstMatch }
+        let order: [(XCUIElement, String)] = [(layoutHeading, "Layout"), (list, "List"), (week, "Week"),
+                                              (overdue, "Show overdue"), (daysHeading, "Days shown"),
+                                              (lengths[0], "2 weeks"), (lengths[1], "1 month"), (lengths[2], "2 months"),
+                                              (jump, "Jump to today")]
+        for (item, name) in order {
             XCTAssertTrue(item.waitForExistence(timeout: 5), "\(name) in Upcoming's view options")
         }
-        // Days shown, inline: its three lengths.
-        XCTAssertTrue(app.buttons["1 month"].firstMatch.exists, "Days shown in the List layout")
-        XCTAssertLessThan(list.frame.minY, overdue.frame.minY, "the layouts come first")
-        XCTAssertLessThan(week.frame.minY, overdue.frame.minY, "the layouts come first")
-        XCTAssertLessThan(overdue.frame.minY, jump.frame.minY, "the screen's own items come last")
-        XCTAssertTrue(list.isSelected || (list.value as? String) == "1", "the current layout is ticked")
+        for (above, below) in zip(order, order.dropFirst()) {
+            XCTAssertLessThan(above.0.frame.minY, below.0.frame.minY, "\(above.1) above \(below.1)")
+        }
+        XCTAssertTrue(ticked(list), "the current layout, List, is ticked")
+        XCTAssertFalse(ticked(week), "Week is not")
         week.tap()
         XCTAssertTrue(element("upcomingWeek").waitForExistence(timeout: 5), "Week takes effect at once")
 
         open("viewOptions")
         shot("menu-upcoming-week")
         XCTAssertTrue(app.buttons["Week"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(ticked(app.buttons["Week"].firstMatch), "the tick moved to Week")
+        XCTAssertFalse(ticked(app.buttons["List"].firstMatch), "and left List")
+        XCTAssertTrue(app.staticTexts["Layout"].firstMatch.exists, "the layouts keep their heading")
         XCTAssertFalse(app.buttons["1 month"].firstMatch.exists, "Days shown only where it applies")
+        XCTAssertFalse(app.staticTexts["Days shown"].firstMatch.exists, "and its heading with it")
         app.buttons["List"].firstMatch.tap()
         XCTAssertTrue(element("upcomingWeek").waitForNonExistence(timeout: 5), "List takes effect at once")
+    }
+
+    // MARK: - The controls themselves
+
+    /// The pill is the system's toolbar group, so a tap lands as it did in 0.9.20 (the review's four points on the
+    /// Inbox): just left of the filter lines and just right of them open the menu; the gap's middle and just right of the
+    /// magnifying glass push Browse.
+    func testATapAroundTheControlsLandsAsIn0920() throws {
+        app.launch()
+        go("inbox")
+        let options = app.buttons["viewOptions"].firstMatch, browse = app.buttons["browseButton"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 10) && browse.exists)
+        let first = options.frame, second = browse.frame
+        let y = first.midY
+        let taps: [(String, CGFloat, Bool)] = [
+            ("2 pt left of the filter lines", first.minX - 2, true),
+            ("4 pt right of the filter lines", first.maxX + 4, true),
+            ("the gap's middle", (first.maxX + second.minX) / 2, false),
+            ("2 pt right of the magnifying glass", second.maxX + 2, false),
+        ]
+        for (name, x, opensMenu) in taps {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
+            pause(0.8)
+            if opensMenu {
+                XCTAssertTrue(app.buttons["Show completed"].firstMatch.waitForExistence(timeout: 3), "\(name) opens the menu")
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 400)).tap()
+                pause(0.8)
+            } else {
+                XCTAssertTrue(element("browseSearch").waitForExistence(timeout: 3), "\(name) pushes Browse")
+                let back = app.navigationBars.buttons["BackButton"].firstMatch
+                (back.exists ? back : app.navigationBars.buttons.firstMatch).tap()
+                pause()
+            }
+        }
+    }
+
+    /// Each control is one accessibility element, as the system's bar items were in 0.9.20: a button with the control's
+    /// name and no button inside it.
+    func testEachControlIsOneButtonWithItsName() throws {
+        app.launch()
+        let expected: [(screen: String?, id: String, label: String)] = [
+            ("inbox", "viewOptions", "View options"), ("inbox", "browseButton", "Browse"),
+            ("flipboard", "flipSound", "Flip sound"),
+        ]
+        for (screen, id, label) in expected {
+            if let screen { go(screen) }
+            let control = app.buttons.matching(identifier: id).allElementsBoundByIndex.first { $0.frame.minY < 140 }
+            XCTAssertNotNil(control, id)
+            guard let control else { continue }
+            XCTAssertTrue(control.label.hasPrefix(label), "\(id): \(control.label)")
+            XCTAssertEqual(control.descendants(matching: .button).count, 0, "\(id) holds no second button")
+        }
+        go("inbox")
+        openBrowse()
+        for (id, label) in [("browseNew", "New"), ("settingsButton", "Settings")] {
+            let control = app.buttons.matching(identifier: id).allElementsBoundByIndex.first { $0.frame.minY < 140 }
+            XCTAssertNotNil(control, id)
+            XCTAssertEqual(control?.label, label, id)
+            XCTAssertEqual(control?.descendants(matching: .button).count, 0, "\(id) holds no second button")
+        }
     }
 
     // MARK: - Browse's last section (item 3)
@@ -158,9 +243,22 @@ final class ScreenPillUITests: XCTestCase {
             if let control { controls.append((id, control.frame)) }
         }
         controls.sort { $0.frame.minX < $1.frame.minX }
+        let screenshot = XCUIScreen.main.screenshot()
+        var looks: [String: GlyphLook] = [:]
+        if let image = screenshot.image.cgImage, let last = controls.last {
+            // The capsule's own fill, inside its right end.
+            let fillAt = CGPoint(x: last.frame.maxX - 2.3, y: 66.7)
+            for control in controls {
+                looks[control.id] = GlyphLook(in: image, scale: CGFloat(image.width) / app.frame.width, around: control.frame,
+                                               fillAt: fillAt)
+            }
+        }
         shot("top-\(screen)")
-        return Measure(screen: screen, controls: controls, bolt: bolt.frame)
+        return Measure(screen: screen, controls: controls, bolt: bolt.frame, looks: looks)
     }
+
+    /// Whether a menu row carries its tick.
+    private func ticked(_ row: XCUIElement) -> Bool { row.isSelected || (row.value as? String) == "1" }
 
     private func assertSame(_ a: CGRect, _ b: CGRect, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
         let close = abs(a.minX - b.minX) <= 0.5 && abs(a.minY - b.minY) <= 0.5
@@ -253,4 +351,60 @@ final class ScreenPillUITests: XCTestCase {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         try? text.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name), atomically: true, encoding: .utf8)
     }
+}
+
+/// A pill glyph as drawn: its ink (each bluish pixel's blue above the capsule's fill, summed, in 3x pixels; it follows
+/// the stroke's weight) and its brightest pixel's colour.
+struct GlyphLook: CustomStringConvertible {
+    let ink: Double
+    let peak: (r: Int, g: Int, b: Int)
+
+    /// 0.9.20's, measured on an iPhone 16 (3x) in the Slate theme: the menus' glyphs at medium weight in the system's
+    /// paler tint, the magnifying glass and gear at regular weight in the accent.
+    static let reference0920: [String: GlyphLook] = [
+        "viewOptions": GlyphLook(ink: 570, peak: (141, 192, 255)),
+        "flipSound": GlyphLook(ink: 830, peak: (141, 192, 255)),
+        "browseNew": GlyphLook(ink: 1370, peak: (141, 192, 255)),
+        "browseButton": GlyphLook(ink: 585, peak: (108, 158, 255)),
+        "settingsButton": GlyphLook(ink: 935, peak: (108, 158, 255)),
+    ]
+
+    init(ink: Double, peak: (Int, Int, Int)) {
+        self.ink = ink
+        self.peak = peak
+    }
+
+    /// The glyph inside `frame` (points), on the screenshot `image` at `scale`.
+    init(in image: CGImage, scale: CGFloat, around frame: CGRect, fillAt: CGPoint) {
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        func pixel(_ x: Int, _ y: Int) -> (Int, Int, Int) {
+            let i = (y * width + x) * 4
+            return (Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]))
+        }
+        let fill = pixel(Int(fillAt.x * scale), Int(fillAt.y * scale))
+        var ink = 0.0, peak = (0, 0, 0)
+        let x0 = max(0, Int((frame.minX - 3) * scale)), x1 = min(width, Int((frame.maxX + 3) * scale))
+        let y0 = max(0, Int(60 * scale)), y1 = min(height, Int(103.3 * scale))
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let (r, g, b) = pixel(x, y)
+                guard b - r > 40, b > 120 else { continue }
+                ink += Double(max(0, b - fill.2)) / 255
+                if b + g > peak.2 + peak.1 { peak = (r, g, b) }
+            }
+        }
+        self.ink = ink
+        self.peak = peak
+    }
+
+    func peakMatches(_ other: GlyphLook) -> Bool {
+        abs(peak.r - other.peak.r) <= 6 && abs(peak.g - other.peak.g) <= 6 && abs(peak.b - other.peak.b) <= 6
+    }
+
+    var description: String { String(format: "ink %.0f peak (%d,%d,%d)", ink, peak.r, peak.g, peak.b) }
 }
