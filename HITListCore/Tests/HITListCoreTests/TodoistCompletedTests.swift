@@ -390,6 +390,8 @@ final class TodoistCompletedTests: XCTestCase {
         XCTAssertTrue(p.completed.isEmpty)
         XCTAssertEqual(p.completedReport?.broughtOpen, 1)
         XCTAssertEqual(p.completedReport?.deletedHereSince, 1)
+        XCTAssertTrue(p.leftBehindText.hasSuffix("Completed in Todoist since they were brought open (here as you left them):\n- Brought open"),
+                      "the copy names it, so he can tick it off here")
     }
 
     func testRule13_OneOpenInTodoistAgainIsNotACompletedTask() {

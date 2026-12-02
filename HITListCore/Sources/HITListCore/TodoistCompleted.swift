@@ -295,6 +295,11 @@ extension TodoistPlan {
         if done.clampedNotes > 0 { lines.append("Completed tasks' descriptions shortened: \(done.clampedNotes)") }
         if done.read > 0 { lines.append("Comments on completed tasks, left in Todoist") }
         if done.unread > 0 { lines.append("Completed tasks that could not be read: \(done.unread)") }
+        if !done.broughtOpenTitles.isEmpty {
+            lines.append("")
+            lines.append("Completed in Todoist since they were brought open (here as you left them):")
+            lines += done.broughtOpenTitles.map { "- \($0)" }
+        }
         return lines
     }
 }

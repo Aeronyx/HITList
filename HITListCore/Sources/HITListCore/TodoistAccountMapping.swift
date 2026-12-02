@@ -671,7 +671,11 @@ private struct Planner {
             if existing.brought.completionKeys.contains(entry.key) { counts.alreadyBrought += 1; continue }
             if existing.brought.deletedCompletionKeys.contains(entry.key) { counts.deletedHereSince += 1; continue }
             if !entry.isRepeatCompletion {
-                if existing.brought.taskIDs.contains(item.id) { counts.broughtOpen += 1; continue }
+                if existing.brought.taskIDs.contains(item.id) {
+                    counts.broughtOpen += 1
+                    counts.broughtOpenTitles.append(Self.title(of: item).title)
+                    continue
+                }
                 if existing.brought.deletedTaskIDs.contains(item.id) { counts.deletedHereSince += 1; continue }
                 if comingOpen.contains(item.id) || (allItems[item.id].map { !$0.checked } ?? false) { counts.stillOpen += 1; continue }
             }

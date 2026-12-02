@@ -299,6 +299,9 @@ public struct TodoistPlan: Equatable, Sendable {
         public var alreadyBrought = 0
         public var sameTitleAndMoment = 0
         public var broughtOpen = 0
+        /// Their titles: completed in Todoist since an earlier connection brought them open; here as he left them. The
+        /// copy lists them, so he can tick them off here if they are done.
+        public var broughtOpenTitles: [String] = []
         /// Brought before and deleted here since: not brought again.
         public var deletedHereSince = 0
         /// Did not repeat and is open in Todoist now (completed, then reopened): it is not a completed task.
