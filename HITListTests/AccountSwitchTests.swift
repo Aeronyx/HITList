@@ -270,6 +270,25 @@ final class AccountSwitchTests: XCTestCase {
         XCTAssertEqual(LocalBackup.backups(in: LocalBackup.setAsideFolder(for: bob, in: root)).count, 2)
     }
 
+    /// Round 38: the copy kept before a Todoist import holds the same account's tasks as the daily backups do, so it
+    /// leaves with them and comes back with them.
+    func testTheCopyKeptBeforeATodoistImportFollowsItsAccountToo() throws {
+        let documents = try tempDir(), root = try tempDir()
+        let kept = "HITList before Todoist import 2026-12-02 14-30-05.json"
+        try backup("HITList-2026-12-02.json", in: documents, "alice daily")
+        try backup(kept, in: documents, "alice before her import")
+        XCTAssertEqual(TodoistImportBackup.kept(in: documents).map(\.lastPathComponent), [kept])
+
+        let toBob = LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: documents, root: root, defaults: defaults)
+        XCTAssertEqual(toBob, LocalBackup.SetAside(movedAside: 2, restored: 0))
+        XCTAssertTrue(TodoistImportBackup.kept(in: documents).isEmpty, "Bob's folder holds none of Alice's tasks")
+        XCTAssertEqual(TodoistImportBackup.kept(in: LocalBackup.setAsideFolder(for: alice, in: root)).count, 1)
+
+        let toAlice = LocalBackup.setAside(previousAccount: bob, currentAccount: alice, directory: documents, root: root, defaults: defaults)
+        XCTAssertEqual(toAlice, LocalBackup.SetAside(movedAside: 0, restored: 2))
+        XCTAssertEqual(try String(contentsOf: documents.appending(path: kept), encoding: .utf8), "alice before her import")
+    }
+
     func testABackupNeverOverwritesOneOfTheSameName() throws {
         let documents = try tempDir(), root = try tempDir()
         let aliceFolder = LocalBackup.setAsideFolder(for: alice, in: root)

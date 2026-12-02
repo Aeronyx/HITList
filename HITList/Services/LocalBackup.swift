@@ -209,8 +209,9 @@ enum LocalBackup {
         let fm = FileManager.default
         var result = SetAside()
         let previousFolder = setAsideFolder(for: previousAccount, in: root)
-        // The daily backups and the copy kept before the new sync: all of them are the previous account's tasks.
-        let leaving = backups(in: directory) + keptBeforeTheNewSync(in: directory)
+        // The daily backups, the copy kept before the new sync and the copies kept before Todoist imports (round 38):
+        // all of them are the previous account's tasks.
+        let leaving = backups(in: directory) + keptBeforeTheNewSync(in: directory) + TodoistImportBackup.kept(in: directory)
         if !leaving.isEmpty {
             do {
                 try fm.createDirectory(at: previousFolder, withIntermediateDirectories: true)
@@ -226,6 +227,7 @@ enum LocalBackup {
         }
         let currentFolder = setAsideFolder(for: currentAccount, in: root)
         let returning = backups(in: currentFolder) + keptBeforeTheNewSync(in: currentFolder)
+            + TodoistImportBackup.kept(in: currentFolder)
         if !returning.isEmpty { try? fm.createDirectory(at: directory, withIntermediateDirectories: true) }
         for file in returning {
             let target = directory.appending(path: file.lastPathComponent)
