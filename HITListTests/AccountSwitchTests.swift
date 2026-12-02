@@ -178,6 +178,30 @@ final class AccountSwitchTests: XCTestCase {
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 1, "a side store's run leaves the real backups alone")
     }
 
+    /// Brief 198, round 1 (review finding 5): on the engine the monitor's switch line leaves the backups to the engine,
+    /// so a backup that could not move reaches the person's sync log from the engine's own setting aside, as an error;
+    /// when every one moved, nothing more is written.
+    func testOnTheEngineABackupThatCouldNotMoveReachesTheSyncLog() throws {
+        let dir = try tempDir(), root = try tempDir()
+        let aliceFolder = LocalBackup.setAsideFolder(for: alice, in: root)
+        try fm.createDirectory(at: aliceFolder, withIntermediateDirectories: true)
+        try backup("HITList-2026-11-16.json", in: aliceFolder, "alice earlier")
+        try backup("HITList-2026-11-16.json", in: dir, "alice today")
+        try backup("HITList-2026-11-17.json", in: dir, "alice next day")
+        var lines: [(String, SyncLogEntry.Level, [String: String])] = []
+
+        SyncEngineHost.setAsideBackups(previous: "_alice", current: "_bob", ownsBackups: true, directory: dir, root: root,
+                                       defaults: defaults, syncLog: { lines.append(($0, $1, $2)) })
+        XCTAssertEqual(lines.map(\.0), ["Account changed: 1 backup(s) could not be moved"])
+        XCTAssertEqual(lines.first?.1, .error)
+        XCTAssertEqual(lines.first?.2, ["backups": "1 set aside, 0 restored, 1 of the previous account's still in the backups folder"])
+
+        lines = []
+        SyncEngineHost.setAsideBackups(previous: "_bob", current: "_carol", ownsBackups: true, directory: dir, root: root,
+                                       defaults: defaults, syncLog: { lines.append(($0, $1, $2)) })
+        XCTAssertTrue(lines.isEmpty, "everything moved: the engine's own line in the system log is enough")
+    }
+
     func testASideStoreClearsOnlyItsOwnDraft() async {
         let calls = Calls()
         let report = await AccountSwitch.handleSwitch(from: alice, to: bob, ownsDeviceState: false, cleanup: cleanup(calls, hadDraft: false),
