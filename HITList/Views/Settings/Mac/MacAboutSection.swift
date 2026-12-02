@@ -9,6 +9,9 @@ struct MacAboutSection: View {
     var body: some View {
         AppLongName()
         HITGroup {
+            #if os(macOS)
+            AppUpdateLiveRow() // brief 186: an update ready or out, above the version; nothing otherwise
+            #endif
             // Seven clicks reveal the troubleshooting rows in iCloud (round 35); a row then hides them again.
             VersionAndTroubleshootingRows()
             HITMenuRow("Built", systemImage: "hammer", value: AboutInfo.buildDate().map(AboutInfo.buildDateText) ?? "Unknown")
