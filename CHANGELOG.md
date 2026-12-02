@@ -5,7 +5,7 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
-## 0.9.21
+## 0.9.21 — build 36, 2026-12-02
 
 George, 2026-12-01, the day after releasing 0.9.20: six notes from his iPhone and his Mac, and "I want to import my
 Todoist tasks over into HITList before we release 1.0 later this week so I can really start using the app … Try to
