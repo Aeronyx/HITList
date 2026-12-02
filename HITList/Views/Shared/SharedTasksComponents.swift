@@ -104,7 +104,14 @@ struct SharedTaskListRow: View {
     /// Under a header that names the day: the row shows only the time (or nothing for an all-day task).
     var hidesDay = false
     var completionPhase: CompletionPhase? = nil
+    /// Pick Date…'s calendar on this row, where the list opens it from elsewhere too (Upcoming's swipe); nil: the row
+    /// keeps its own.
+    var pickingDate: Binding<Bool>? = nil
+    /// How the list moves the task (Upcoming's, with its word when the list refuses); nil: the shared store's
+    /// `reschedule`. Nil `Date`: no date.
+    var onMove: ((Date?) -> Void)? = nil
     var onToggleCompletion: () -> Void
+    @State private var picksDate = false
     /// Optional: a row drawn outside the app shell (tests) deletes at once.
     @Environment(PopoutController.self) private var popouts: PopoutController?
     @AppStorage(Preferences.compactRows, store: AppGroup.defaults) private var compactRows = Preferences.compactRowsDefault
@@ -148,7 +155,19 @@ struct SharedTaskListRow: View {
                        actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false),
                        canToggle: row.canWrite, toggle: onToggleCompletion)
         .contextMenu { menu }
+        // Pick Date…: the app's calendar on the row, as on a row of yours (brief 183).
+        .popover(isPresented: pickDateShown) {
+            PickDatePopover(selected: task.due.value?.date, now: now) { day in
+                pickDateShown.wrappedValue = false
+                move(to: day)
+            } onRemove: {
+                pickDateShown.wrappedValue = false
+                move(to: nil)
+            }
+        }
     }
+
+    private var pickDateShown: Binding<Bool> { pickingDate ?? $picksDate }
 
     /// What the row shows, for VoiceOver (`TaskRowSpeech`).
     private var speechParts: TaskRowSpeech.Parts {
@@ -242,8 +261,8 @@ struct SharedTaskListRow: View {
 
     // MARK: The menu
 
-    /// Priority, Reschedule and Delete, as on a row of yours, through the shared store; nothing for a member who can
-    /// only look.
+    /// Priority, Reschedule (ending in Pick Date…, brief 183) and Delete, as on a row of yours, through the shared store;
+    /// nothing for a member who can only look.
     @ViewBuilder
     private var menu: some View {
         if row.canWrite {
@@ -252,15 +271,7 @@ struct SharedTaskListRow: View {
                     Button { try? SharedRows.shared.setPriority(p.rawValue, row) } label: { Label(p.displayName, systemImage: p.symbol) }
                 }
             }
-            Menu("Reschedule") {
-                Button("Today") { move(to: Calendar.current.startOfDay(for: now)) }
-                Button("Tomorrow") { move(to: Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))) }
-                Button("Next Week") {
-                    let p = DateExpressionParser(now: now, weekStart: Preferences.weekStartWeekday())
-                    move(to: p.day(7, from: p.startOfWeek(containing: now)))
-                }
-                Button("Remove Date") { move(to: nil) }
-            }
+            RescheduleMenu(now: now, move: { move(to: $0) }, pickDate: { pickDateShown.wrappedValue = true })
             Divider()
             Button(role: .destructive) {
                 let delete = { try? SharedRows.shared.delete(row) }
@@ -270,7 +281,7 @@ struct SharedTaskListRow: View {
     }
 
     private func move(to day: Date?) {
-        try? SharedRows.shared.reschedule(row, to: day)
+        if let onMove { onMove(day) } else { _ = try? SharedRows.shared.reschedule(row, to: day) }
     }
 }
 

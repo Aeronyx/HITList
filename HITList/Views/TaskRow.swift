@@ -11,8 +11,16 @@ struct TaskRow: View {
     var hidesDay: Bool = false
     /// Set while the list animates this row's completion (see `CompletionAnimator`).
     var completionPhase: CompletionPhase? = nil
+    /// Pick Date…'s calendar on this row, where the list opens it from elsewhere too (Upcoming's swipe); nil: the row
+    /// keeps its own.
+    var pickingDate: Binding<Bool>? = nil
+    /// How the list moves a task (Upcoming's animation); nil: `TaskActions.reschedule`. Nil `Date`: no date.
+    var onMove: ((Date?) -> Void)? = nil
+    /// What the list does when the menu's Delete goes through, before the task goes (Upcoming clears its selection).
+    var onDelete: (() -> Void)? = nil
     /// Completes or un-completes the task; the list owns this so it can animate the row out.
     var onToggleCompletion: () -> Void
+    @State private var picksDate = false
     @Environment(\.modelContext) private var context
     /// Optional: a row rendered outside the app shell (tests, previews) deletes at once.
     @Environment(PopoutController.self) private var popouts: PopoutController?
@@ -79,23 +87,46 @@ struct TaskRow: View {
                     } label: { Label(p.displayName, systemImage: p.symbol) }
                 }
             }
-            Menu("Reschedule") {
-                Button("Today") { TaskActions.reschedule(task, to: Calendar.current.startOfDay(for: now), in: context) }
-                Button("Tomorrow") { TaskActions.reschedule(task, to: Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)), in: context) }
-                Button("Next Week") {
-                    let p = DateExpressionParser(now: now, weekStart: Preferences.weekStartWeekday())
-                    TaskActions.reschedule(task, to: p.day(7, from: p.startOfWeek(containing: now)), in: context)
-                }
-                Button("Remove Date") { TaskActions.reschedule(task, to: nil, in: context) }
-            }
+            // Today, Tomorrow, Next Week, Pick Date… (brief 183): the calendar's own No date removes the date.
+            RescheduleMenu(now: now, move: { move(to: $0) }, pickDate: { pickDateShown.wrappedValue = true })
             // One event on the calendar, by choice (brief 136); only for a dated task.
             AddToCalendarButton(task: task)
             Divider()
             Button(role: .destructive) {
-                let delete = { TaskActions.delete(task, in: context) }
-                if let popouts { popouts.requestDelete(task, perform: delete) } else { delete() }
+                Self.deleteFromMenu(task, popouts: popouts, in: context, then: onDelete)
             } label: { Label("Delete", systemImage: "trash") }
         }
+        // Pick Date…: the app's calendar on the row, the task's day ringed; a day moves it there, No date removes it.
+        .popover(isPresented: pickDateShown) {
+            PickDatePopover(selected: task.dueDate, now: now) { day in
+                pickDateShown.wrappedValue = false
+                move(to: day)
+            } onRemove: {
+                pickDateShown.wrappedValue = false
+                move(to: nil)
+            }
+        }
+    }
+
+    /// The menu's Delete: it asks as Settings → General → Confirm before deleting says (as in 0.9.20; only the swipe's
+    /// Delete always asks), and on the answer runs the list's tidy-up (`then`, Upcoming's selection) and deletes. A row
+    /// drawn outside the app shell (tests, previews) deletes at once.
+    static func deleteFromMenu(_ task: TaskItem, popouts: PopoutController?, in context: ModelContext,
+                               then: (() -> Void)? = nil) {
+        let delete = {
+            then?()
+            TaskActions.delete(task, in: context)
+        }
+        if let popouts { popouts.requestDelete(task, perform: delete) } else { delete() }
+    }
+
+    /// The row's calendar is open: the list's flag where it opens it from elsewhere too, else the row's own.
+    private var pickDateShown: Binding<Bool> { pickingDate ?? $picksDate }
+
+    /// A move from the menu or the calendar: the list's way where it has one, else `TaskActions.reschedule`, whose save
+    /// plans the reminders again (`NotificationScheduler.triggers`).
+    private func move(to day: Date?) {
+        if let onMove { onMove(day) } else { TaskActions.reschedule(task, to: day, in: context) }
     }
 
     /// What the row shows, for VoiceOver (`TaskRowSpeech`): the day or time as the meta line has it.
@@ -436,6 +467,50 @@ extension View {
             .contentShape(Rectangle())
             .offset(x: slide)
             .animation(CompletionMotion.slideAway(calmMotion: calmMotion), value: slide)
+    }
+}
+
+// MARK: - The swipes
+
+extension View {
+    /// A task row's swipes on every list (brief 183), yours and a shared task's where it may be written: on the leading
+    /// side an orange Tomorrow (and, where `pickDate` is given, Upcoming's Pick Date beside it), on the trailing side a
+    /// red Delete. Carried through, a swipe runs its side's first button with no press: Tomorrow moves the task, Delete
+    /// asks. The swipe's Delete always asks, however it was reached (a tap on the button, a swipe carried through from
+    /// the row or from the button, a trackpad): `PopoutController.requestSwipeDelete` (round 38's ruling).
+    ///
+    /// Plain buttons, never `role: .destructive`: a destructive one slid the row away (and on a full swipe deleted it,
+    /// as far as the list could tell) before the question was answered, as Browse's Groups found (brief 73).
+    func taskRowSwipes(canWrite: Bool = true, tomorrow: @escaping () -> Void, pickDate: (() -> Void)? = nil,
+                       delete: @escaping () -> Void) -> some View {
+        modifier(TaskRowSwipes(canWrite: canWrite, tomorrow: tomorrow, pickDate: pickDate, delete: delete))
+    }
+}
+
+private struct TaskRowSwipes: ViewModifier {
+    let canWrite: Bool
+    let tomorrow: () -> Void
+    let pickDate: (() -> Void)?
+    let delete: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if canWrite {
+                    Button(action: delete) { Label("Delete", systemImage: "trash") }
+                        .tint(.red)
+                }
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                if canWrite {
+                    Button(action: tomorrow) { Label("Tomorrow", systemImage: "sunrise") }
+                        .tint(.orange)
+                    if let pickDate {
+                        Button(action: pickDate) { Label("Pick Date", systemImage: "calendar") }
+                            .tint(Theme.accent)
+                    }
+                }
+            }
     }
 }
 

@@ -1,0 +1,533 @@
+import XCTest
+
+/// Brief 183 on the iPhone: a task row's swipes and its menu's calendar.
+///
+/// George, 2026-12-01: "Swiping far enough left on a task should move it without an extra button press, and same thing
+/// for far enough right to delete (except a confirmation prompt/box should pop up to confirm deletions)." The sides stay
+/// as they are: carried through on the leading side, a swipe moves the task to tomorrow; on the trailing side it asks to
+/// delete (the one question every delete asks) and deletes on its yes.
+///
+/// Everything runs on a store of its own with the demo week (`-seedDemoData`), no iCloud, nothing that needs a
+/// permission, so the supervisor can run it on a phone too:
+///
+///     xcodebuild test -project HITList.xcodeproj -scheme HITListUITests -destination 'platform=iOS,name=<phone>' \
+///       -allowProvisioningUpdates -only-testing:HITListUITests/RowSwipeUITests
+///
+/// Rows are found as VoiceOver reads them (`-voiceOverRows YES`: one element per row, its title the label and the rest of
+/// the row its value), and dragged by screen coordinates, as a finger would, never with `swipeLeft()`.
+final class RowSwipeUITests: XCTestCase {
+    private var app: XCUIApplication!
+    /// What each drag did, one line each, kept as a text attachment ("What a full swipe does").
+    private var findings: [String] = []
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+    }
+
+    override func tearDown() {
+        if !findings.isEmpty {
+            let report = XCTAttachment(string: findings.joined(separator: "\n"))
+            report.name = "What a full swipe does"
+            report.lifetime = .keepAlways
+            add(report)
+            print("RowSwipe findings:\n" + findings.joined(separator: "\n"))
+        }
+        super.tearDown()
+    }
+
+    private func launch(confirmDelete: Bool? = nil, extra: [String] = []) {
+        app.terminate()
+        app.launchEnvironment["HITLIST_STORE_SUFFIX"] = "r183-\(UUID().uuidString.prefix(8))"
+        app.launchArguments = ["-disableCloudKit", "YES", "-hideTips", "YES", "-seedDemoData", "YES",
+                               "-voiceOverRows", "YES"] + extra
+        // Settings → General → Confirm before deleting, as a property-list Bool (the setting is read `as? Bool`, and
+        // "YES" on the command line arrives as a string).
+        if let confirmDelete { app.launchArguments += ["-pref.confirmDelete", confirmDelete ? "<true/>" : "<false/>"] }
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-inbox"].waitForExistence(timeout: 30), "the app is up")
+        pause(1.5)
+    }
+
+    // MARK: The rules (always run, one or two launches each)
+
+    /// Rows of the demo week by title, mid-screen on an iPhone 16 and larger: no walk over every row.
+    private enum Demo {
+        static let undated = "Read the article Alex sent"
+        static let alsoUndated = "Birthday present ideas for Mum"
+        static let deletable = ["Gym", "Buy groceries", "Book flights for the trip"]
+        static let today = "Buy groceries"
+        static let todayMenu = "Reply to Sam about the lease"
+        static let upcoming = "Reply to Sam about the lease"
+        static let upcomingMenu = "Call the dentist"
+    }
+
+    /// Carried through to the right, a swipe moves the task to tomorrow with no press (Inbox, then once on Today); a short
+    /// one shows Tomorrow and a tap on it moves the task; carried through to the left it asks (once on Upcoming, Cancel
+    /// keeps the row at rest). Every row function shares one modifier: Inbox proves the system's swipe.
+    func test1AFullSwipeDoesItsAction() throws {
+        launch(confirmDelete: false)
+        open(.inbox)
+        let undated = row(titled: Demo.undated)
+        XCTAssertTrue(undated.waitForExistence(timeout: 10))
+        drag(undated, .leading, .fast)
+        XCTAssertTrue(waitUntil { self.value(of: Demo.undated).hasPrefix("Tomorrow") },
+                      "a full swipe right moves it to tomorrow, no press: \(value(of: Demo.undated))")
+        XCTAssertFalse(swipeButton("Tomorrow").isHittable, "and leaves no button showing")
+
+        let other = row(titled: Demo.alsoUndated)
+        drag(other, .leading, .short)
+        let tomorrow = swipeButton("Tomorrow")
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 3), "a short swipe shows Tomorrow")
+        XCTAssertFalse(value(of: Demo.alsoUndated).hasPrefix("Tomorrow"), "and moves nothing by itself")
+        snapshot("Inbox, half swiped toward Tomorrow")
+        tomorrow.tap()
+        XCTAssertTrue(waitUntil { self.value(of: Demo.alsoUndated).hasPrefix("Tomorrow") }, "Tomorrow moves it")
+
+        open(.today)
+        let today = row(titled: Demo.today)
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        drag(today, .leading, .fast)
+        XCTAssertTrue(today.waitForNonExistence(timeout: 5), "Today: a full swipe right moves it out of Today")
+
+        open(.upcoming)
+        let upcoming = row(titled: Demo.upcoming)
+        XCTAssertTrue(upcoming.waitForExistence(timeout: 5))
+        let rest = upcoming.frame.minX
+        drag(upcoming, .trailing, .fast)
+        XCTAssertTrue(app.staticTexts[Self.question(Demo.upcoming)].waitForExistence(timeout: 5), "Upcoming: a full swipe left asks")
+        cancelQuestion()
+        XCTAssertTrue(app.staticTexts[Self.question(Demo.upcoming)].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntil { upcoming.exists && abs(upcoming.frame.minX - rest) < 2 }, "Cancel: the row back at rest")
+    }
+
+    /// The row's menu on Today and Upcoming (Upcoming had a menu of its own until brief 183): Priority, Reschedule (Today,
+    /// Tomorrow, Next Week, Pick Date…; no Remove Date), and Pick Date… opens the app's calendar on the row with the
+    /// task's day ringed; on Today a tap on a day moves the task there (it leaves Today).
+    func test4RescheduleEndsInACalendar() throws {
+        launch(confirmDelete: false)
+        for (screen, title) in [(Screen.today, Demo.todayMenu), (.upcoming, Demo.upcomingMenu)] {
+            open(screen)
+            let target = row(titled: title)
+            XCTAssertTrue(target.waitForExistence(timeout: 10), "\(screen): \(title)")
+            openMenu(on: target)
+            XCTAssertTrue(app.buttons["Priority"].exists, "\(screen): Priority in the menu")
+            XCTAssertFalse(app.buttons["Remove Date"].exists, "\(screen): no Remove Date in the menu")
+            XCTAssertFalse(app.buttons["Pick Date…"].exists, "\(screen): the dates are under Reschedule, not loose in the menu")
+            app.buttons["Reschedule"].firstMatch.tap()
+            for word in ["Tomorrow", "Next Week", "Pick Date…"] {
+                XCTAssertTrue(menuItem(word).waitForExistence(timeout: 3), "\(screen): \(word) under Reschedule")
+            }
+            XCTAssertFalse(app.buttons["Remove Date"].exists, "\(screen): no Remove Date under Reschedule")
+            let ys = ["Tomorrow", "Next Week", "Pick Date…"].map { menuItem($0).frame.midY }
+            XCTAssertEqual(ys, ys.sorted(), "\(screen): Tomorrow, Next Week, Pick Date… in order")
+            let todayItem = app.buttons.matching(NSPredicate(format: "label == 'Today' AND NOT (identifier BEGINSWITH 'tab-')"))
+                .allElementsBoundByIndex.map(\.frame.midY).filter { $0 < ys[0] && ys[0] - $0 < 80 }
+            XCTAssertFalse(todayItem.isEmpty, "\(screen): Today just above Tomorrow")
+            if screen == .today { snapshot("Today, the row's menu with Reschedule open") }
+            menuItem("Pick Date…").tap()
+            let card = app.descendants(matching: .any)["pickDateCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5), "\(screen): Pick Date… opens our calendar")
+            XCTAssertFalse(app.datePickers.firstMatch.exists, "\(screen): never the system's date picker")
+            snapshot("\(screen): the calendar on a row")
+            if screen == .today {
+                let ringed = app.buttons.matching(NSPredicate(format: "label ENDSWITH ', Today'")).firstMatch
+                XCTAssertTrue(ringed.waitForExistence(timeout: 3) && ringed.isSelected, "the task's day (today) is ringed")
+                let later = try XCTUnwrap(dayButton(daysFromNow: 2), "a day two days on")
+                later.tap()
+                XCTAssertTrue(card.waitForNonExistence(timeout: 5), "a day applies at once")
+                XCTAssertTrue(target.waitForNonExistence(timeout: 5), "the task moved off Today")
+            } else {
+                dismissPopover()
+                XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+            }
+        }
+    }
+
+    // MARK: The swipe's Delete always asks, however it is reached (round 38's ruling)
+
+    /// The three ways a finger reaches the swipe's Delete, with Confirm before deleting off (the default, and the case a
+    /// guess got wrong; `requestSwipeDelete` never reads the setting, and the unit test holds both): the question shows;
+    /// Cancel leaves the row at rest and the task in place; Delete removes that task and no other. The third way is the
+    /// review's finding 1: a touch that begins on the system's red button, dragged on across the row.
+    func test5TheSwipesDeleteAlwaysAsks() throws {
+        launch(confirmDelete: false)
+        open(.inbox)
+        var left = Demo.deletable
+        for (way, title) in zip(DeleteWay.allCases, Demo.deletable) {
+            let target = row(titled: title)
+            XCTAssertTrue(target.waitForExistence(timeout: 10), "\(way): \(title)")
+            let rest = target.frame.minX
+            let question = app.staticTexts[Self.question(title)]
+
+            reach(target, way)
+            XCTAssertTrue(question.waitForExistence(timeout: 5), "\(way): it asks")
+            XCTAssertTrue(target.exists, "\(way): nothing goes before the answer")
+            if way == .dragTheButton { snapshot("Confirm off, \(way): the question") }
+            cancelQuestion()
+            XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(waitUntil { target.exists && abs(target.frame.minX - rest) < 2 }, "\(way): Cancel, the row at rest")
+            XCTAssertTrue(waitUntil { !self.swipeButton("Delete").isHittable }, "\(way): no Delete left showing")
+
+            reach(target, way)
+            XCTAssertTrue(question.waitForExistence(timeout: 5), "\(way): it asks again")
+            confirmQuestion()
+            XCTAssertTrue(target.waitForNonExistence(timeout: 5), "\(way): Delete removes it")
+            left.removeAll { $0 == title }
+            for kept in left + [Demo.undated] {
+                XCTAssertTrue(row(titled: kept).exists, "\(way): and no other (\(kept) is there)")
+            }
+        }
+    }
+
+    enum DeleteWay: CaseIterable, CustomStringConvertible {
+        /// Carried through from the row.
+        case fullSwipe
+        /// A short swipe, a pause, a tap on the red Delete.
+        case revealThenTap
+        /// A short swipe, a pause, then the red Delete itself dragged on across the row.
+        case dragTheButton
+
+        var description: String {
+            switch self {
+            case .fullSwipe: "a full swipe from the row"
+            case .revealThenTap: "revealed, then a tap on Delete"
+            case .dragTheButton: "revealed, then the red button dragged across"
+            }
+        }
+    }
+
+    private func reach(_ target: XCUIElement, _ way: DeleteWay) {
+        switch way {
+        case .fullSwipe:
+            drag(target, .trailing, .fast)
+        case .revealThenTap, .dragTheButton:
+            let y = target.frame.midY
+            drag(target, .trailing, .short)
+            let delete = swipeButton("Delete")
+            XCTAssertTrue(delete.waitForExistence(timeout: 3), "a short swipe shows Delete")
+            pause(0.8) // the button settles in; a person's finger comes back to it
+            if way == .revealThenTap {
+                delete.tap()
+            } else {
+                let origin = app.coordinate(withNormalizedOffset: .zero)
+                origin.withOffset(CGVector(dx: delete.frame.midX, dy: y))
+                    .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: app.frame.width * 0.03, dy: y)),
+                           withVelocity: XCUIGestureVelocity(1200), thenHoldForDuration: 0.05)
+            }
+        }
+    }
+
+
+    // MARK: On demand: what a swipe carried through does (item 1 of the brief, for George's phone)
+
+    /// On Today, Inbox, Upcoming and a Group pushed from Browse, each side dragged slowly and fast across most of the row,
+    /// and flicked across half of it; every line of what happened is kept as the attachment "What a full swipe does". A
+    /// measurement, not a rule: the rules are the tests above. On demand:
+    ///
+    ///     TEST_RUNNER_HITLIST_SWIPE_PROBE=1 xcodebuild test … -only-testing:HITListUITests/RowSwipeUITests/testProbeWhatASwipeCarriedThroughDoes
+    func testProbeWhatASwipeCarriedThroughDoes() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HITLIST_SWIPE_PROBE"] == "1",
+                          "the swipe probe runs on demand (TEST_RUNNER_HITLIST_SWIPE_PROBE=1)")
+        // Four screens, six drags each, a fresh launch per screen: about a quarter of an hour on a simulator.
+        executionTimeAllowance = 1800
+        for screen in Screen.allCases {
+            launch(confirmDelete: true)
+            open(screen)
+            var moved: Set<String> = []
+            for side in [Side.trailing, .leading] {
+                for speed in [Speed.slow, .fast, .flick] {
+                    let judged = speed != .flick
+                    guard let target = pickRow(on: screen, avoiding: side == .leading ? moved : [],
+                                               forMove: side == .leading) else {
+                        findings.append("\(screen) \(side) \(speed): no row left to drag")
+                        if judged { XCTFail("\(screen): no row to drag") }
+                        continue
+                    }
+                    let before = RowState(target, in: app)
+                    drag(target, side, speed)
+                    pause(1.2)
+                    let outcome = observe(before, side: side, on: screen)
+                    snapshot("\(screen) \(side) \(speed): after the drag")
+                    findings.append("\(screen) \(side) \(speed) on “\(before.title)”: \(outcome.words)")
+                    if case .moved = outcome { moved.insert(before.title) }
+                    if judged {
+                        XCTAssertEqual(outcome, side == .leading ? .moved : .asked, "\(screen) \(side) \(speed): \(outcome.words)")
+                    }
+                    if outcome == .asked {
+                        snapshot("\(screen) \(side) \(speed): the question")
+                        cancelQuestion()
+                        XCTAssertTrue(app.staticTexts[Self.question(before.title)].waitForNonExistence(timeout: 5))
+                        pause(0.8)
+                        let after = row(titled: before.title)
+                        XCTAssertTrue(after.exists, "\(screen): Cancel keeps “\(before.title)”")
+                        // Back at rest: where it was, and no swipe button left showing.
+                        XCTAssertEqual(after.frame.minX, before.frame.minX, accuracy: 2, "\(screen): the row is back at rest")
+                        XCTAssertFalse(swipeButton("Delete").isHittable, "\(screen): no Delete left showing")
+                    }
+                    putAway()
+                }
+            }
+        }
+    }
+
+    // MARK: Screens
+
+    enum Screen: String, CaseIterable, CustomStringConvertible {
+        case today, inbox, upcoming, group
+        var description: String { self == .group ? "a Group (Work, from Browse)" : rawValue.capitalized }
+    }
+
+    private func open(_ screen: Screen) {
+        switch screen {
+        case .today, .inbox, .upcoming:
+            let tab = app.buttons["tab-\(screen.rawValue)"]
+            XCTAssertTrue(tab.waitForExistence(timeout: 10))
+            tab.tap()
+            _ = tab.wait(for: \.isSelected, toEqual: true, timeout: 5)
+        case .group:
+            let browse = app.buttons["browseButton"].firstMatch
+            XCTAssertTrue(browse.waitForExistence(timeout: 10))
+            browse.tap()
+            let work = app.collectionViews.firstMatch.buttons
+                .matching(NSPredicate(format: "label == 'Work' OR label BEGINSWITH 'Work,'")).firstMatch
+            XCTAssertTrue(work.waitForExistence(timeout: 5), "Work in Browse")
+            work.tap()
+            XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5), "the Work Group")
+        }
+        pause(1.2)
+    }
+
+    /// Whether the screen is still the one the drag started on (no tab switched, no back gesture taken).
+    private func stillOn(_ screen: Screen) -> Bool {
+        switch screen {
+        case .group: return app.navigationBars["Work"].exists
+        default: return app.buttons["tab-\(screen.rawValue)"].isSelected
+        }
+    }
+
+    // MARK: Rows
+
+    private var rows: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "taskRow") }
+
+    private func row(titled title: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'taskRow' AND label == %@", title)).firstMatch
+    }
+
+    /// A row of yours mid-screen (clear of the title above and the island below) that a move to tomorrow visibly changes:
+    /// no switch, no repeat, not already tomorrow's.
+    private func pickRow(on screen: Screen, avoiding: Set<String>, forMove: Bool = true) -> XCUIElement? {
+        let top: CGFloat = 140
+        let bottom = app.frame.height - 170
+        for candidate in rows.allElementsBoundByIndex where candidate.exists {
+            let frame = candidate.frame
+            guard frame.minY > top, frame.maxY < bottom, candidate.isHittable else { continue }
+            let value = (candidate.value as? String) ?? ""
+            guard !avoiding.contains(candidate.label), !value.contains("Flipboard switch"), !value.contains("Shared"),
+                  !forMove || (!value.contains("repeats") && !value.hasPrefix("Tomorrow")) else { continue }
+            return candidate
+        }
+        return nil
+    }
+
+    struct RowState {
+        let title: String
+        let value: String
+        let frame: CGRect
+        /// The day heading the row sits under ("Dec 2 · Tomorrow · Wednesday"), where the row itself hides its day.
+        let heading: String?
+
+        init(_ row: XCUIElement, in app: XCUIApplication) {
+            title = row.label
+            value = (row.value as? String) ?? ""
+            frame = row.frame
+            heading = RowSwipeUITests.heading(above: frame, in: app)
+        }
+    }
+
+    /// The nearest day heading above `frame`: a line with " · " in it.
+    static func heading(above frame: CGRect, in app: XCUIApplication) -> String? {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' · '")).allElementsBoundByIndex
+            .filter { $0.exists && $0.frame.maxY <= frame.minY + 1 }
+            .max { $0.frame.maxY < $1.frame.maxY }?.label
+    }
+
+    enum Side: CustomStringConvertible {
+        case leading, trailing
+        var description: String { self == .leading ? "leading (finger to the right)" : "trailing (finger to the left)" }
+    }
+
+    enum Speed: CustomStringConvertible {
+        /// Across most of the row slowly or fast; `flick`: half the row, fast, as a thumb does; `short`: a quarter, slowly.
+        case slow, fast, flick, short
+        var description: String {
+            switch self {
+            case .slow: "slow, three quarters of the width"
+            case .fast: "fast, three quarters of the width"
+            case .flick: "a flick, half the width"
+            case .short: "short"
+            }
+        }
+    }
+
+    /// A finger on the row, a fifth of the way in from the side it leaves (clear of the screen's edge, where the back
+    /// gesture lives), dragged across to the far side; `.short` stops a quarter of the way.
+    private func drag(_ row: XCUIElement, _ side: Side, _ speed: Speed) {
+        let width = app.frame.width
+        let y = row.frame.midY
+        let (from, to): (CGFloat, CGFloat)
+        switch (side, speed) {
+        case (.leading, .short): (from, to) = (width * 0.2, width * 0.45)
+        case (.trailing, .short): (from, to) = (width * 0.8, width * 0.55)
+        case (.leading, .flick): (from, to) = (width * 0.3, width * 0.8)
+        case (.trailing, .flick): (from, to) = (width * 0.7, width * 0.2)
+        case (.leading, _): (from, to) = (width * 0.05, width * 0.98)
+        case (.trailing, _): (from, to) = (width * 0.95, width * 0.02)
+        }
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: from, dy: y))
+        let end = origin.withOffset(CGVector(dx: to, dy: y))
+        switch speed {
+        case .slow, .short:
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.1)
+        case .fast, .flick:
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(2500), thenHoldForDuration: 0.05)
+        }
+    }
+
+    enum Outcome: Equatable {
+        case moved, asked, deleted, hidden, revealed(String), nothing, leftScreen
+        var words: String {
+            switch self {
+            case .moved: "the action ran: the task moved to tomorrow"
+            case .asked: "the action ran: the delete question opened"
+            case .deleted: "the row went without a question"
+            case .hidden: "the row slid away and came back with no question"
+            case .revealed(let button): "only the button was revealed (\(button)); a press is still needed"
+            case .nothing: "the row did not move and nothing ran"
+            case .leftScreen: "a tab or the back gesture took the drag"
+            }
+        }
+    }
+
+    private func observe(_ before: RowState, side: Side, on screen: Screen) -> Outcome {
+        if !stillOn(screen) { return .leftScreen }
+        if app.staticTexts[Self.question(before.title)].exists { return .asked }
+        var now = row(titled: before.title)
+        if !now.exists, side == .trailing {
+            // A row slid away may come back once the list redraws: look again before calling it deleted.
+            pause(2)
+            if app.staticTexts[Self.question(before.title)].exists { return .asked }
+            now = row(titled: before.title)
+            if now.exists { return .hidden }
+        }
+        if !now.exists { return side == .leading ? .moved : .deleted }
+        let value = (now.value as? String) ?? ""
+        if value != before.value || abs(now.frame.midY - before.frame.midY) > 4
+            || Self.heading(above: now.frame, in: app) != before.heading { return .moved }
+        for button in ["Tomorrow", "Pick Date", "Delete"] where swipeButton(button).isHittable { return .revealed(button) }
+        return .nothing
+    }
+
+    /// A swipe's button (not the question's, which is checked first).
+    private func swipeButton(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
+    }
+
+    static func question(_ title: String) -> String { "Delete “\(title)”?" }
+
+    private func cancelQuestion() {
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.exists, cancel.isHittable { cancel.tap(); return }
+        let outside = app.otherElements["PopoverDismissRegion"].firstMatch
+        if outside.exists { outside.tap() }
+    }
+
+    private func confirmQuestion() {
+        // The question's own Delete: the last one (a swipe's Delete may still be laid out under it).
+        let deletes = app.buttons.matching(NSPredicate(format: "label == 'Delete'")).allElementsBoundByIndex
+        (deletes.last { $0.isHittable } ?? app.buttons["Delete"].firstMatch).tap()
+    }
+
+    /// Closes any swipe left open: a tap on the screen's title.
+    /// Closes a swipe left open: a tap on the list (the system takes it to close the swipe, and opens nothing), at the
+    /// row's height a third of the way in. A row left open would take the next drag to close itself.
+    private func putAway() {
+        for _ in 0..<3 where swipeShowing {
+            let open = ["Tomorrow", "Delete", "Pick Date"].map(swipeButton).first { $0.isHittable }
+            let y = open?.frame.midY ?? app.frame.midY
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.33, dy: y)).tap()
+            pause(0.8)
+        }
+        XCTAssertFalse(swipeShowing, "the swipe is put away")
+    }
+
+    private var swipeShowing: Bool {
+        swipeButton("Tomorrow").isHittable || swipeButton("Delete").isHittable || swipeButton("Pick Date").isHittable
+    }
+
+    /// A menu's item by its words (not the tab of the same name).
+    private func menuItem(_ words: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ AND NOT (identifier BEGINSWITH 'tab-')", words)).firstMatch
+    }
+
+    /// A long press on the row: its menu.
+    private func openMenu(on row: XCUIElement) {
+        row.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Reschedule"].waitForExistence(timeout: 5)
+                          || app.buttons["Pick Date…"].waitForExistence(timeout: 1), "the row's menu")
+    }
+
+    /// The calendar's button for the day `daysFromNow` days on (the next month shown first if it is there).
+    private func dayButton(daysFromNow: Int) -> XCUIElement? {
+        let calendar = Calendar.current
+        let day = calendar.date(byAdding: .day, value: daysFromNow, to: calendar.startOfDay(for: Date()))!
+        let label = day.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        if !button.exists, calendar.component(.month, from: day) != calendar.component(.month, from: Date()) {
+            app.buttons["Next month"].firstMatch.tap()
+            pause()
+        }
+        return button.exists ? button : nil
+    }
+
+    /// A tap just outside the open popover, which its dismissal layer takes.
+    private func dismissPopover() {
+        let outside = app.otherElements["PopoverDismissRegion"].firstMatch
+        if outside.exists { outside.tap(); return }
+        let popover = app.popovers.firstMatch
+        if popover.exists {
+            let card = popover.frame
+            let y = card.minY > 90 ? card.minY - 30 : min(card.maxY + 30, app.frame.height - 40)
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: card.midX, dy: y)).tap()
+        }
+    }
+
+    // MARK: Helpers
+
+    /// The row's value as VoiceOver reads it ("Tomorrow, Personal"), "" when it is not there.
+    private func value(of title: String) -> String {
+        let element = row(titled: title)
+        return element.exists ? (element.value as? String) ?? "" : ""
+    }
+
+    /// Waits for `condition`, checking every fifth of a second.
+    @discardableResult
+    private func waitUntil(_ timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if condition() { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return condition()
+    }
+
+    private func pause(_ seconds: TimeInterval = 0.6) { Thread.sleep(forTimeInterval: seconds) }
+
+    private func snapshot(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

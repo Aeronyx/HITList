@@ -395,116 +395,56 @@ struct UpcomingView: View {
 
     private func row(_ task: TaskItem) -> some View {
         let phase = completions.phase(of: task.id)
-        return TaskRow(task: task, now: now, completionPhase: phase, onToggleCompletion: { toggleCompletion(task) })
+        // The row's own menu and calendar (brief 183: one menu for a task row everywhere), opened here by the swipe's
+        // Pick Date too, and moving through this list's way (animated).
+        return TaskRow(task: task, now: now, completionPhase: phase,
+                       pickingDate: pickingDate(task.id), onMove: { move(task, to: $0) },
+                       onDelete: { if selectedTask?.id == task.id { selectedTask = nil } },
+                       onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.task(task))
             .completionRowBackground(flashing: phase == .pending)
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                    popouts.requestDelete(task) {
-                        if selectedTask?.id == task.id { selectedTask = nil }
-                        TaskActions.delete(task, in: context)
-                    }
-                } label: { Label("Delete", systemImage: "trash") }
-            }
-            .swipeActions(edge: .leading) {
-                Button {
-                    move(task, to: calendar.date(byAdding: .day, value: 1, to: today)!)
-                } label: { Label("Tomorrow", systemImage: "sunrise") }
-                .tint(.orange)
-                Button { pickingDateFor = task.id } label: { Label("Pick Date", systemImage: "calendar") }
-                    .tint(Theme.accent)
-            }
+            .taskRowSwipes(tomorrow: {
+                move(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now, calendar: calendar))
+            }, pickDate: { pickingDateFor = task.id }, delete: {
+                popouts.requestSwipeDelete(task) {
+                    if selectedTask?.id == task.id { selectedTask = nil }
+                    TaskActions.delete(task, in: context)
+                }
+            })
             // iPhone: a long press is the context menu, so rows don't drag there (swipe → Pick Date instead).
             #if os(macOS)
             .draggable(TaskRescheduling.dragPayload(for: task.id)) { DragPreview(title: task.title) }
             #endif
-            .contextMenu { rowMenu(task) }
-            .popover(isPresented: Binding(get: { pickingDateFor == task.id },
-                                          set: { if !$0, pickingDateFor == task.id { pickingDateFor = nil } })) {
-                PickDatePopover(selected: task.dueDate, now: now) { day in
-                    pickingDateFor = nil
-                    move(task, to: day)
-                } onRemove: {
-                    pickingDateFor = nil
-                    withAnimation(reduceMotion ? nil : .snappy) { TaskActions.reschedule(task, to: nil, in: context) }
-                    rescheduleNotifications()
-                }
-            }
     }
 
-    /// A shared task (brief 62): drawn as yours, its list's name where a Group's sits; the same swipes and menu,
-    /// through the shared store; selecting it opens its editor.
+    /// A shared task (brief 62): drawn as yours, its list's name where a Group's sits; the same swipes, menu and
+    /// calendar, through the shared store; selecting it opens its editor.
     private func sharedRow(_ row: SharedRow) -> some View {
         let phase = completions.phase(of: row.id)
-        return SharedTaskListRow(row: row, now: now, completionPhase: phase, onToggleCompletion: { toggleCompletion(row) })
+        return SharedTaskListRow(row: row, now: now, completionPhase: phase,
+                                 pickingDate: pickingDate(row.id), onMove: { move(row, to: $0) },
+                                 onToggleCompletion: { toggleCompletion(row) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.shared(SharedTaskRef(row)))
             .completionRowBackground(flashing: phase == .pending)
-            .swipeActions(edge: .trailing) {
-                if row.canWrite {
-                    Button(role: .destructive) {
-                        popouts.requestDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
-                    } label: { Label("Delete", systemImage: "trash") }
-                }
-            }
-            .swipeActions(edge: .leading) {
-                if row.canWrite {
-                    Button {
-                        move(row, to: calendar.date(byAdding: .day, value: 1, to: today)!)
-                    } label: { Label("Tomorrow", systemImage: "sunrise") }
-                    .tint(.orange)
-                    Button { pickingDateFor = row.id } label: { Label("Pick Date", systemImage: "calendar") }
-                        .tint(Theme.accent)
-                }
-            }
+            .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
+                move(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now, calendar: calendar))
+            }, pickDate: { pickingDateFor = row.id }, delete: {
+                popouts.requestSwipeDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
+            })
             // iPhone: a long press is the context menu, so rows don't drag there (swipe → Pick Date instead).
             #if os(macOS)
             .draggable(TaskRescheduling.dragPayload(for: row.id)) { DragPreview(title: row.filterTitle) }
             #endif
-            .popover(isPresented: Binding(get: { pickingDateFor == row.id },
-                                          set: { if !$0, pickingDateFor == row.id { pickingDateFor = nil } })) {
-                PickDatePopover(selected: row.filterDueDate, now: now) { day in
-                    pickingDateFor = nil
-                    move(row, to: day)
-                } onRemove: {
-                    pickingDateFor = nil
-                    move(row, to: nil)
-                }
-            }
     }
 
-    @ViewBuilder
-    private func rowMenu(_ task: TaskItem) -> some View {
-        ForEach(TaskRescheduling.QuickDate.allCases, id: \.self) { quick in
-            Button(quick.title, systemImage: quick.symbol) { move(task, to: quick.date(now: now, calendar: calendar)) }
-        }
-        Button("Pick Date…", systemImage: "calendar") {
-            // Let the menu finish closing before the popover anchors to the row.
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(150))
-                pickingDateFor = task.id
-            }
-        }
-        if task.dueDate != nil {
-            Button("Remove Date", systemImage: "calendar.badge.minus") {
-                withAnimation(reduceMotion ? nil : .snappy) { TaskActions.reschedule(task, to: nil, in: context) }
-                rescheduleNotifications()
-            }
-        }
-        Divider()
-        Menu("Priority") {
-            ForEach(Priority.allCases, id: \.self) { p in
-                Button { task.priorityValue = p; task.touch(); try? context.save() } label: { Label(p.displayName, systemImage: p.symbol) }
-            }
-        }
-        Divider()
-        Button("Delete", systemImage: "trash", role: .destructive) {
-            popouts.requestDelete(task) {
-                if selectedTask?.id == task.id { selectedTask = nil }
-                TaskActions.delete(task, in: context)
-            }
-        }
+    /// Whether the row with this id has its calendar open (the swipe's Pick Date, or its menu's Pick Date…).
+    private func pickingDate(_ id: UUID) -> Binding<Bool> {
+        Binding(get: { pickingDateFor == id },
+                set: { open in
+                    if open { pickingDateFor = id } else if pickingDateFor == id { pickingDateFor = nil }
+                })
     }
 
     private func overdueHeader(_ overdue: [Entry]) -> some View {
@@ -706,9 +646,10 @@ struct UpcomingView: View {
         if hovering, day >= today { dropTarget = day } else if dropTarget == day { dropTarget = nil }
     }
 
-    private func move(_ task: TaskItem, to day: Date) {
+    /// A task of yours to `day` (nil: no date) from its row (swipe, menu, calendar), animated; its save plans its
+    /// reminders again (`NotificationScheduler.triggers`), as on every list (brief 183).
+    private func move(_ task: TaskItem, to day: Date?) {
         withAnimation(reduceMotion ? nil : .snappy) { TaskActions.reschedule(task, to: day, in: context) }
-        rescheduleNotifications()
     }
 
     /// "Reschedule all to today" and the board's Overdue Reschedule: yours, and the shared ones you may change.
