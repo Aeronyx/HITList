@@ -42,9 +42,11 @@ struct HITListApp: App {
         #endif
         IntentStore.register(container) // Siri and Shortcuts write through this one container (brief 46).
         HITTips.configure() // first-run tips, once, on this store's own datastore (brief 52).
-        // Briefs 80, 83: the companions' sky and local time when the app comes forward, and the location question
-        // once, after the first screen has settled in front (never in a Debug build without -askLocationAtLaunch YES).
-        CompanionWeather.shared.start()
+        // Briefs 80, 83, 209: the companions' sky and local time when the app comes forward, and the location question
+        // once, a moment after the first task (never on an empty first screen; never in a Debug build without
+        // -askLocationAtLaunch YES or dryrun).
+        let questionContext = container.mainContext
+        CompanionWeather.shared.start(holdsTasks: { CompanionWeather.holdsTasks(in: questionContext) })
         if ModelContainerFactory.didResetStore { CloudSyncMonitor.shared.forgetLastSync() }
         let context = container.mainContext
         DateServices.start(container: container) // brief 82: one day in every zone, and catching up when the zone or day changes

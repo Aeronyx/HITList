@@ -19,8 +19,9 @@ enum LaunchScreenProbe {
         #endif
     }
 
-    /// Nothing over the first screen: no sheet, popover (a tip's included), alert, What's New card, keyboard (the
-    /// iPhone's quick-add card rides it) or Mac sheet, modal or child window.
+    /// Nothing over the screen: no sheet, popover (a tip's included), alert, What's New card, keyboard (the iPhone's
+    /// quick-add card rides it), or Mac sheet, modal, child window, inline card that holds typing (`OpenInlineCards`)
+    /// or field being typed in (the Mac's quick-add card and add rows: brief 209).
     static func isScreenClear() -> Bool {
         #if os(iOS)
         guard let scene = activeScene() else { return false }
@@ -31,11 +32,42 @@ enum LaunchScreenProbe {
         return true
         #else
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return false }
+        if OpenInlineCards.isAnyOpen { return false }
         if NSApp.modalWindow != nil || window.attachedSheet != nil { return false }
         if let children = window.childWindows, children.contains(where: \.isVisible) { return false }
+        if window.firstResponder is NSText { return false }
         return true
         #endif
     }
+
+    /// `-askLocationAtLaunch dryrun` (Debug): an alert of the app's own, titled `dryRunTitle`, where the system's
+    /// location question would have shown. Never a system dialog, so a UI test or the supervisor on the Mac can see
+    /// the moment.
+    static func showDryRunAlert() {
+        #if DEBUG
+        #if os(iOS)
+        guard let scene = activeScene(),
+              var top = (scene.windows.first { $0.isKeyWindow } ?? scene.windows.first)?.rootViewController else { return }
+        while let presented = top.presentedViewController { top = presented }
+        let alert = UIAlertController(title: dryRunTitle, message: dryRunMessage, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        top.present(alert, animated: true)
+        #else
+        let alert = NSAlert()
+        alert.messageText = dryRunTitle
+        alert.informativeText = dryRunMessage
+        alert.addButton(withTitle: "OK")
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+        #endif
+        #endif
+    }
+
+    static let dryRunTitle = "Location question (dry run)"
+    static let dryRunMessage = "HITList would ask for your approximate location now. Nothing was asked."
 
     #if os(iOS)
     private static func activeScene() -> UIWindowScene? {

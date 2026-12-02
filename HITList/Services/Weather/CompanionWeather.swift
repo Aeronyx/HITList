@@ -2,6 +2,7 @@ import Foundation
 import CoreLocation
 import Observation
 import OSLog
+import SwiftData
 import HITListCore
 #if os(iOS)
 import UIKit
@@ -16,8 +17,8 @@ import AppKit
 ///
 /// - **On by default, asked once** (brief 83). Settings → Extras → Weather is on for everyone who never switched it
 ///   off (a key never written reads on). The system's question (location while in use, reduced accuracy) comes once,
-///   at the first launch (`LaunchLocationQuestion`), or from the switch for someone who refused and switches it on
-///   again. Off, never asked, refused or restricted, or with Companions off: the sky is `unknown` and the app makes no
+///   once (`LaunchLocationQuestion`: since brief 209 a moment after the first task, never on an empty first screen),
+///   or from the switch for someone who refused and switches it on again. Off, never asked, refused or restricted, or with Companions off: the sky is `unknown` and the app makes no
 ///   location or weather call. Until the question has been asked, Core Location is never touched (the location
 ///   source is made lazily); after that, Settings reads the permission (no prompt, no fix) to say why it is off.
 /// - **Cheap.** One reduced-accuracy fix, one current-conditions request and one reverse geocode (for the zone) when
@@ -59,13 +60,24 @@ final class CompanionWeather {
     @ObservationIgnored private let run: LaunchLocationQuestion.Run
     @ObservationIgnored private let screen: @MainActor () -> (inFront: Bool, clear: Bool)
     @ObservationIgnored private var question: Task<Void, Never>?
-    /// The first launch's question is settled for this run (asked, or not to be asked).
+    /// Which look is current, so a look cancelled by the app going away never clears the next one's place.
+    @ObservationIgnored private var questionLook = UUID()
+    /// The question is settled for this run (asked, or not to be asked).
     @ObservationIgnored private var questionSettled = false
+    /// Whether the store holds any task (brief 209): the question waits for the first one. Nil reads no.
+    @ObservationIgnored private var holdsTasks: (@MainActor () -> Bool)?
+    /// A task was added on this device in this run, while the app was in front (brief 209).
+    @ObservationIgnored private(set) var addedTaskHere = false
+    /// Since when the app has been in front with nothing over its screen and no task arriving; nil while covered.
+    @ObservationIgnored private var quietSince: Date?
+    /// The app has come to the front in this run: a task saved before that (a seed, a Shortcut in the background) was
+    /// not added by a person looking at the screen.
+    @ObservationIgnored private var hasBeenActive = false
+    /// The app's own alert in place of the system's question (`-askLocationAtLaunch dryrun`, Debug).
+    @ObservationIgnored private let dryRunAlert: @MainActor () -> Void
 
-    /// After the first scene is active, the first screen settles this long before the question may show.
-    static let questionSettle: Duration = .seconds(2)
-    /// While something covers the first screen, it looks again this often.
-    static let questionRetry: Duration = .milliseconds(1500)
+    /// While the question waits for its moment, it looks this often.
+    static let questionRetry: Duration = .milliseconds(1000)
 
     /// The setting (`Preferences.companionWeather`): on unless someone switched it off.
     private(set) var isOn: Bool
@@ -89,7 +101,9 @@ final class CompanionWeather {
     ///   - onForTheRun: on whatever the setting says, without saving it (the demo, `-seedDemoSky`).
     ///   - offForTheRun: off whatever the setting says, without saving it (the refused demo, as after a refusal).
     ///   - askedForTheRun: as if the person had been asked (the demo, which has no prompt).
-    ///   - launch, screen: the run and what is on screen, for the first launch's question (`LaunchLocationQuestion`).
+    ///   - launch, screen: the run and what is on screen, for the question (`LaunchLocationQuestion`).
+    ///   - holdsTasks: whether the store holds a task (`start(holdsTasks:)` gives the app's).
+    ///   - dryRunAlert: what stands in for the system's question under `-askLocationAtLaunch dryrun`.
     init(location: @escaping () -> any WeatherLocationSource,
          weather: @escaping () -> any WeatherConditionSource,
          zone: @escaping () -> any WeatherZoneSource,
@@ -102,7 +116,9 @@ final class CompanionWeather {
          launch: LaunchLocationQuestion.Run = .current,
          screen: @escaping @MainActor () -> (inFront: Bool, clear: Bool) = { @MainActor in
              (LaunchScreenProbe.isInFront(), LaunchScreenProbe.isScreenClear())
-         }) {
+         },
+         holdsTasks: (@MainActor () -> Bool)? = nil,
+         dryRunAlert: @escaping @MainActor () -> Void = { @MainActor in LaunchScreenProbe.showDryRunAlert() }) {
         makeLocation = location
         makeWeather = weather
         makeZone = zone
@@ -114,6 +130,8 @@ final class CompanionWeather {
         self.askedForTheRun = onForTheRun || offForTheRun || askedForTheRun
         run = launch
         self.screen = screen
+        self.holdsTasks = holdsTasks
+        self.dryRunAlert = dryRunAlert
     }
 
     /// Showing the weather: switched on and allowed.
@@ -148,10 +166,12 @@ final class CompanionWeather {
 
     // MARK: - Triggers
 
-    /// Once, at launch: listens for the app coming to the front and going away. Makes no call by itself.
-    func start() {
+    /// Once, at launch: listens for the app coming to the front and going away, and (brief 209) for tasks saved here
+    /// or arriving from iCloud, which the question waits for. Makes no call by itself.
+    func start(holdsTasks: (@MainActor () -> Bool)? = nil) {
         guard !started else { return }
         started = true
+        if let holdsTasks { self.holdsTasks = holdsTasks }
         #if os(iOS)
         let active = UIApplication.didBecomeActiveNotification
         let inactive = UIApplication.willResignActiveNotification
@@ -166,14 +186,26 @@ final class CompanionWeather {
         observers.append(center.addObserver(forName: inactive, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.resignedActive() }
         })
+        // On the posting thread (no queue), so the saving context's author is still the one it saved with: the
+        // engine's saves bring tasks from iCloud, a person's add them here.
+        observers.append(center.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [weak self] note in
+            guard HITTips.insertsTask(note) else { return }
+            let byEngine = Self.isEnginesSave(note)
+            Task { @MainActor in self?.tasksArrived(addedHere: !byEngine) }
+        })
+        observers.append(center.addObserver(forName: .cloudKitImportSucceeded, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tasksArrived(addedHere: false) }
+        })
         // The demo has no location or network to wait for: its sky shows at once, even in a window opened behind
         // others (`open -g`) for screenshots. A real run waits for the app to come forward.
         if askedForTheRun { Task { await cameForward() } }
     }
 
     private func becameActive() {
+        hasBeenActive = true
+        quietSince = nil
         Task { await cameForward() }
-        askAtLaunchWhenSettled()
+        lookForTheMoment()
         // While the app stays in front (a Mac can for a whole day), the same rule once an hour.
         hourly?.cancel()
         hourly = Task { [weak self] in
@@ -190,39 +222,62 @@ final class CompanionWeather {
         hourly = nil
         question?.cancel()
         question = nil
+        quietSince = nil
     }
 
-    // MARK: - The first launch's question (brief 83)
+    // MARK: - The question, after the first task (briefs 83, 209)
 
-    /// The app is in front: once its first screen has settled, ask if `LaunchLocationQuestion` says so, looking
-    /// again while something covers the screen. Going to the background stops looking until it comes back.
-    private func askAtLaunchWhenSettled() {
+    /// A task was saved here or arrived from iCloud: the lists change, so the quiet moment starts again, and a
+    /// question that waited for the first task looks again. `addedHere` (a person's save, once the app has been in
+    /// front) asks sooner than tasks that arrived (`LaunchLocationQuestion.moment`).
+    func tasksArrived(addedHere: Bool) {
+        guard !questionSettled else { return }
+        if addedHere, hasBeenActive || !started { addedTaskHere = true }
+        quietSince = nil
+        if started, hasBeenActive { lookForTheMoment() }
+    }
+
+    /// The app is in front: look for the question's moment every `questionRetry` while `LaunchLocationQuestion` says
+    /// `.later`. Waiting for a first task, settled, or the app going away stops looking (a task, or the app coming
+    /// back, looks again).
+    private func lookForTheMoment() {
         guard !questionSettled, question == nil else { return }
+        let look = UUID()
+        questionLook = look
         question = Task { [weak self] in
-            try? await Task.sleep(for: Self.questionSettle)
             while !Task.isCancelled {
-                guard let self else { return }
+                try? await Task.sleep(for: Self.questionRetry)
+                guard !Task.isCancelled, let self else { return }
                 let decision = await self.considerAskingAtLaunch()
                 guard decision == .later else { break }
-                try? await Task.sleep(for: Self.questionRetry)
             }
-            self?.question = nil
+            guard let self, self.questionLook == look else { return }
+            self.question = nil
         }
     }
 
     /// Looks once: asks now if everything says so (and then starts the weather, or switches it off if refused).
-    /// `.later` while the app is behind or its screen is covered; `.never` for the rest of the run.
+    /// `.later` while the app is behind, its screen is covered, or the screen has not been quiet long enough;
+    /// `.waitForTask` while the store holds no task; `.never` for the rest of the run.
     @discardableResult
     func considerAskingAtLaunch() async -> LaunchLocationQuestion.Decision {
         guard !questionSettled else { return .never }
         let shown = screen()
+        let now = clock()
+        if shown.inFront && shown.clear {
+            if quietSince == nil { quietSince = now }
+        } else {
+            quietSince = nil
+        }
         let situation = LaunchLocationQuestion.Situation(build: run.build, arguments: run.arguments,
                                                          isTestHost: run.isTestHost, companionsOn: companionsOn,
                                                          weatherOn: isOn, asked: hasAsked,
-                                                         isInFront: shown.inFront, isScreenClear: shown.clear)
+                                                         holdsTasks: holdsTasks?() ?? false, addedTaskHere: addedTaskHere,
+                                                         isInFront: shown.inFront, isScreenClear: shown.clear,
+                                                         quietFor: quietSince.map { now.timeIntervalSince($0) } ?? 0)
         let decision = LaunchLocationQuestion.decide(situation) { location.access() }
         switch decision {
-        case .later: return .later
+        case .later, .waitForTask: return decision
         case .never:
             questionSettled = true
             return .never
@@ -240,13 +295,20 @@ final class CompanionWeather {
 
     /// The system's question, once. Marked asked before it shows, so a launch killed meanwhile never asks twice.
     /// Allowed: the weather starts. Refused: the switch goes off (as when refused from the switch) and Extras says
-    /// why, with the way to the system's settings.
+    /// why, with the way to the system's settings. Under `-askLocationAtLaunch dryrun` (Debug) the app's own alert
+    /// stands in for it, and nothing else changes.
     private func askAtLaunch() async {
         defaults.set(true, forKey: Preferences.companionWeatherAsked)
-        Self.log.info("Location question at launch: asking")
+        let moment = addedTaskHere ? "after a task added here" : "on a store that holds tasks"
+        if LaunchLocationQuestion.dryRun(run) {
+            Self.log.info("Location question: the moment, \(moment, privacy: .public) (dry run: nothing asked)")
+            dryRunAlert()
+            return
+        }
+        Self.log.info("Location question: asking, \(moment, privacy: .public)")
         let answer = await location.requestAccess()
         access = answer
-        Self.log.info("Location question at launch: \(String(describing: answer), privacy: .public)")
+        Self.log.info("Location question: \(String(describing: answer), privacy: .public)")
         guard answer == .allowed else {
             if answer.isRefused {
                 isOn = false
@@ -419,6 +481,19 @@ final class CompanionWeather {
 }
 
 extension CompanionWeather {
+    /// Whether the store holds any task, open or done (brief 209): one row counted at most, whatever the store's size.
+    @MainActor
+    static func holdsTasks(in context: ModelContext) -> Bool {
+        var any = FetchDescriptor<TaskItem>()
+        any.fetchLimit = 1
+        return ((try? context.fetchCount(any)) ?? 0) > 0
+    }
+
+    /// A save by HITList's own sync engine (tasks from iCloud), told by the saving context's author.
+    nonisolated static func isEnginesSave(_ note: Notification) -> Bool {
+        (note.object as? ModelContext)?.author == SwiftDataSyncStore.author
+    }
+
     /// Core Location, WeatherKit and Apple's geocoder on a device; the demo under `-seedDemoSky` (Debug builds).
     static func makeShared(arguments: [String] = CommandLine.arguments, sky: CompanionSkySource = .shared,
                            defaults: UserDefaults = AppGroup.defaults) -> CompanionWeather {
