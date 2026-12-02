@@ -235,9 +235,10 @@ final class UpcomingWeekUITests: XCTestCase {
         pause()
     }
 
+    /// Upcoming's layout, the first choice in its view options (brief 184).
     private func choose(_ layout: String) {
-        let menu = element("upcomingLayout")
-        XCTAssertTrue(menu.waitForExistence(timeout: 5), "the layout button")
+        let menu = element("viewOptions")
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "the view options")
         hit(menu)
         let item = app.buttons[layout].firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 5), "\(layout) in the menu")

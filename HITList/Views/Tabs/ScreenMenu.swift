@@ -2,9 +2,12 @@ import SwiftUI
 
 /// Every screen's trailing toolbar, in one place so the same three things sit in the same order on every
 /// screen and every platform: the small sync bolt (`SyncBolt`) alone in the empty space, then two
-/// controls in the toolbar's own group: the screen's main control (`viewOptions`: the filter-lines view
-/// options on a task list and Upcoming, New… on Browse, the flip sound on the Flipboard) and the way to
-/// Settings. Every screen passes both, so the bar never has a gap.
+/// controls in one pill (our `ToolbarPill` on the Mac; the system's toolbar group on iPhone and iPad, each glyph a
+/// `PillGlyph` image of one width): the screen's main control (`viewOptions`: the filter-lines view options on a task
+/// list and Upcoming, New… on Browse, the flip sound on the Flipboard) and the way to Settings. Every screen passes **one**
+/// control for the first slot (brief 184: Upcoming's Layout is a choice inside its view options, not a button beside
+/// them), so the pill is the same on every screen of a device (`ScreenPillUITests` and `MacScreenPillTests` measure
+/// each).
 ///
 /// The screen's `menu` items (Review Inbox…, Edit Group…, Jump to today, Add Switch…) live in its
 /// view-options control, under a divider (`ViewOptionsMenu` and `ScreenOptionButton` read them from
@@ -145,16 +148,18 @@ private struct ScreenChrome<Options: View, Items: View>: ViewModifier {
             } else {
                 ToolbarItem(placement: trailing) { SyncBolt(action: openSyncSettings) }
             }
+            // The system's own group (its glass, taps, hover, Large Content Viewer and plain glyphs without glass), each
+            // glyph on one width of image (`PillGlyph`, brief 184) so the system makes every control, and the pill, one width.
             ToolbarItemGroup(placement: trailing) {
+                viewOptions()
+                    .environment(\.screenMenuItems, AnyView(menu()))
+                    .environment(\.pillGlyphs, true)
                 if let mobileChrome {
-                    viewOptions()
-                        .environment(\.screenMenuItems, AnyView(menu()))
                     MobileTopButton(control: mobileChrome.control) { topControlTapped(mobileChrome.control) }
+                        .environment(\.pillGlyphs, true)
                 } else {
-                    // iPad: the Mac's pair, the screen's items in the view options and the gear (brief 99).
-                    viewOptions()
-                        .environment(\.screenMenuItems, AnyView(menu()))
                     SettingsGearButton(action: openAppSettings)
+                        .environment(\.pillGlyphs, true)
                 }
             }
         }
@@ -197,7 +202,7 @@ struct ViewOptionsMenu<Content: View>: View {
             content
             if let screenItems { Section { screenItems } }
         } label: {
-            Label("View options", systemImage: "line.3.horizontal.decrease")
+            PillIcon(title: "View options", systemImage: "line.3.horizontal.decrease")
                 .labelStyle(.iconOnly)
                 #if os(macOS)
                 .foregroundStyle(ToolbarPillMetrics.menuGlyph)
@@ -219,16 +224,183 @@ struct SettingsGearButton: View {
 
     var body: some View {
         Button(action: action) {
+            #if os(macOS)
             Image(systemName: control.symbol)
-                #if os(macOS)
                 .foregroundStyle(ToolbarPillMetrics.menuGlyph)
-                #endif
+            #else
+            PillIcon(title: control.title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
+            #endif
         }
         .accessibilityLabel(control.title)
         .accessibilityIdentifier(control.identifier)
         .help(control.title)
     }
 }
+
+/// A pill control's glyph. In the iPhone's and iPad's toolbar group (`pillGlyphs`) it is `PillGlyph`'s image, so the
+/// system gives every control one width; everywhere else (the Mac, the Duo's title row) the symbol as it always was.
+/// `role` says how 0.9.20's system drew it: a menu's glyph (the screen's control) at medium weight in the system's paler
+/// tint, a button's (the magnifying glass, the gear) at regular weight in the accent.
+struct PillIcon: View {
+    let title: String
+    let systemImage: String
+    var role: PillGlyphRole = .menu
+    @Environment(\.pillGlyphs) private var pillGlyphs
+    #if os(iOS)
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.displayScale) private var displayScale
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        if pillGlyphs {
+            let look = PillGlyph.Look(role: role, bold: legibilityWeight == .bold, scale: displayScale,
+                                      accent: UIColor(Theme.accent))
+            Label {
+                Text(title)
+            } icon: {
+                Image(uiImage: PillGlyph.image(systemImage, look: look))
+            }
+            // Held at the accessibility text sizes the system's Large Content Viewer shows the symbol large, with the
+            // label's name under it.
+        } else {
+            Label(title, systemImage: systemImage)
+        }
+        #else
+        Label(title, systemImage: systemImage)
+        #endif
+    }
+}
+
+/// How 0.9.20's toolbar group drew a pill glyph.
+enum PillGlyphRole: Hashable {
+    /// A menu's glyph (the screen's control): medium weight, in the system's paler tint (a template image gets it).
+    case menu
+    /// A button's (the magnifying glass, the gear): regular weight, in the accent (an image drawn in the accent).
+    case button
+}
+
+extension EnvironmentValues {
+    /// Set by `screenChrome` on the iPhone's and iPad's toolbar group: the pill's glyphs are `PillGlyph`'s.
+    @Entry var pillGlyphs = false
+}
+
+#if os(iOS)
+/// The pill's glyphs on iPhone and iPad (brief 184; George, 2026-12-01: "the top right button box on iOS should be a
+/// consistent width"). The system's toolbar group makes each control as wide as its image's alignment rectangle plus
+/// 14 pt (on an iPhone 16 the filter lines 41.3, the magnifying glass 39.7, the gear 41, Browse's New 44.7, the flip
+/// speaker 45), and it ignores a frame given to an item, but it keeps an image's alignment rectangle. So each glyph is
+/// the symbol itself, as the system drew it, its alignment rectangle widened to the widest glyph's (the speaker's,
+/// 31 pt): every control is 45 pt and the pill the same on every screen. Being the symbol, it is drawn by the system at
+/// the screen's scale, takes Bold Text's step as a symbol does, and shows large in the Large Content Viewer; the system
+/// keeps its glass, taps, hover and what it draws without glass.
+enum PillGlyph {
+    /// Every glyph that stands in the pill, and its role.
+    static let glyphs: [(name: String, role: PillGlyphRole)] = [
+        ("line.3.horizontal.decrease", .menu), ("speaker.wave.2", .menu), ("speaker.slash", .menu),
+        ("folder.badge.plus", .menu), (MobileTopControl.browse.symbol, .button), (MobileTopControl.settings.symbol, .button),
+    ]
+    /// The toolbar's glyph size.
+    static let pointSize: CGFloat = 17
+    /// What the system adds to an image's alignment width for a toolbar item (41.33 for the filter lines' 27.33).
+    static let itemPadding: CGFloat = 14
+    /// Every control's width: the widest 0.9.20 drew, the flip speaker's.
+    static let itemWidth: CGFloat = 45
+    /// The alignment rectangle's width every glyph is centred in.
+    static var alignmentWidth: CGFloat { itemWidth - itemPadding }
+
+    /// How a glyph is drawn: its role, Bold Text, the screen's scale and the theme's accent (a button's colour). The
+    /// cache is keyed by all of them, so a change of any (Bold Text switched while the app is open, a 2x iPad, a theme)
+    /// makes the image afresh.
+    struct Look: Hashable {
+        var role: PillGlyphRole
+        var bold = false
+        var scale: CGFloat = 3
+        var accent: UIColor = .systemBlue
+
+        var weight: UIImage.SymbolWeight { PillGlyph.weight(role, bold: bold) }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(role)
+            hasher.combine(bold)
+            hasher.combine(scale)
+            if role == .button { hasher.combine(accent.description) }
+        }
+
+        static func == (a: Look, b: Look) -> Bool {
+            a.role == b.role && a.bold == b.bold && a.scale == b.scale
+                && (a.role == .menu || a.accent.description == b.accent.description)
+        }
+    }
+
+    /// The weight each role is asked for. 0.9.20's system drew the menus' glyphs at medium and the buttons' at regular;
+    /// under Bold Text the menus' at black and the buttons' at semibold (measured on its pictures: the filter lines' item
+    /// 41.33 → 42.33 pt, New's 44.67 → 45.67, their ink nearly doubled; the magnifying glass 39.67 → 40, the gear
+    /// 41 → 41.33). A symbol takes Bold Text's own step of two weights wherever it is drawn, so under Bold Text the menus'
+    /// is asked for at bold (bold and the step make black) and the buttons' stays regular (regular and the step make
+    /// semibold).
+    static func weight(_ role: PillGlyphRole, bold: Bool = false) -> UIImage.SymbolWeight {
+        switch (role, bold) {
+        case (.menu, false): .medium
+        case (.menu, true): .bold
+        case (.button, _): .regular
+        }
+    }
+
+    /// The symbol as the system will draw it: the look's weight, Bold Text's step when it is on, the screen's scale.
+    static func symbol(_ name: String, look: Look) -> UIImage? {
+        let traits = UITraitCollection {
+            $0.legibilityWeight = look.bold ? .bold : .regular
+            $0.displayScale = look.scale
+        }
+        let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: look.weight, scale: .large)
+            .withTraitCollection(traits)
+        return UIImage(systemName: name, withConfiguration: configuration)
+    }
+
+    static func symbol(_ name: String, role: PillGlyphRole) -> UIImage? { symbol(name, look: Look(role: role)) }
+
+    /// How far the symbol's alignment rectangle is widened on its left and right to reach `alignmentWidth`, the left on
+    /// the screen's pixel grid (so the glyph is drawn as sharp as before) and the right taking the rest.
+    static func widening(of symbol: UIImage, scale: CGFloat) -> (left: CGFloat, right: CGFloat) {
+        let insets = symbol.alignmentRectInsets
+        let alignment = symbol.size.width - insets.left - insets.right
+        // (A hair added before rounding down: 8 pixels must not come out as 7.999.)
+        let left = ((alignmentWidth - alignment) / 2 * scale + 0.001).rounded(.down) / scale
+        return (left, alignmentWidth - alignment - left)
+    }
+
+    nonisolated(unsafe) private static var cache: [CacheKey: UIImage] = [:]
+
+    struct CacheKey: Hashable {
+        let name: String
+        let look: Look
+    }
+
+    /// Whether `name` in `look` has been drawn and kept.
+    static func isCached(_ name: String, look: Look) -> Bool { cache[CacheKey(name: name, look: look)] != nil }
+
+    /// `name` as the pill shows it: the symbol, its alignment rectangle `alignmentWidth` wide. A menu's is a template (the
+    /// system tints it paler, as it tinted 0.9.20's menu glyphs); a button's is drawn in the accent.
+    static func image(_ name: String, look: Look) -> UIImage {
+        let key = CacheKey(name: name, look: look)
+        if let cached = cache[key] { return cached }
+        guard let symbol = symbol(name, look: look) else { return UIImage() }
+        let insets = symbol.alignmentRectInsets
+        let widening = widening(of: symbol, scale: look.scale)
+        let tinted = look.role == .button ? symbol.withTintColor(look.accent, renderingMode: .alwaysOriginal)
+            : symbol.withRenderingMode(.alwaysTemplate)
+        let image = tinted.withAlignmentRectInsets(UIEdgeInsets(top: insets.top, left: insets.left - widening.left,
+                                                                bottom: insets.bottom, right: insets.right - widening.right))
+        cache[key] = image
+        return image
+    }
+
+    static func image(_ name: String, role: PillGlyphRole, accent: UIColor) -> UIImage {
+        image(name, look: Look(role: role, accent: accent))
+    }
+}
+#endif
 
 /// A screen's view-options control when it is a single action rather than a menu (the Flipboard's flip
 /// sound): a plain button, or, where the screen has items of its own (`screenMenuItems`: the Flipboard's Add
@@ -334,7 +506,7 @@ private struct MobileTopButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: control.symbol)
+            PillIcon(title: control.title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
         }
         .hitTip(control == .browse ? HITTip(.browse) : nil)
         .accessibilityLabel(control.title)

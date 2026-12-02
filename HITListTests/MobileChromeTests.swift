@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import SwiftData
 @testable import HITList
 
 /// The iPhone chrome (brief 20): the island's measurements, the glass decision, the start tab, and that
@@ -260,6 +261,178 @@ final class MobileChromeTests: XCTestCase {
                        "Browse and the lists pushed from it never push a second Browse")
     }
 
+    #if os(iOS)
+    /// Brief 184: the system's toolbar group makes a control as wide as its image's alignment rectangle plus 14 pt. Every
+    /// pill glyph's image has the same alignment width, the widest glyph's (the flip speaker's at medium weight, 31 pt), so
+    /// every control is 45 pt, the widest 0.9.20 drew.
+    func testEveryPillGlyphHasOneAlignmentWidth() throws {
+        XCTAssertEqual(PillGlyph.itemWidth, 45, "the flip speaker's item in 0.9.20")
+        XCTAssertEqual(PillGlyph.alignmentWidth, 31)
+        let speaker = try XCTUnwrap(PillGlyph.symbol("speaker.wave.2", role: .menu))
+        XCTAssertEqual(speaker.size.width - speaker.alignmentRectInsets.left - speaker.alignmentRectInsets.right,
+                       PillGlyph.alignmentWidth, accuracy: 0.01, "the widest glyph sets the width")
+        for (name, role) in PillGlyph.glyphs {
+            for bold in [false, true] {
+                for scale in [CGFloat(2), 3] {
+                    let image = PillGlyph.image(name, look: PillGlyph.Look(role: role, bold: bold, scale: scale))
+                    let insets = image.alignmentRectInsets
+                    XCTAssertEqual(image.size.width - insets.left - insets.right, PillGlyph.alignmentWidth, accuracy: 0.01,
+                                   "\(name)\(bold ? " bold" : "") at \(Int(scale))x")
+                }
+            }
+        }
+    }
+
+    /// Each glyph is the symbol itself (so the system draws it at the screen's scale and shows it large in the Large
+    /// Content Viewer), its alignment rectangle widened on the screen's pixel grid and centred on the symbol's, so the
+    /// glyph stands where the system set it.
+    func testPillGlyphsAreTheSymbolsWidenedOnThePixelGrid() throws {
+        for (name, role) in PillGlyph.glyphs {
+            for bold in [false, true] {
+                for scale in [CGFloat(2), 3] {
+                    let look = PillGlyph.Look(role: role, bold: bold, scale: scale)
+                    let what = "\(name)\(bold ? " bold" : "") at \(Int(scale))x"
+                    let symbol = try XCTUnwrap(PillGlyph.symbol(name, look: look), what)
+                    let image = PillGlyph.image(name, look: look)
+                    XCTAssertTrue(image.isSymbolImage, "\(what) is the symbol")
+                    XCTAssertEqual(image.size, symbol.size, what)
+                    XCTAssertEqual(image.scale, scale, "\(what) at the screen's scale")
+                    let widening = PillGlyph.widening(of: symbol, scale: scale)
+                    XCTAssertEqual((widening.left * scale).rounded(), widening.left * scale, accuracy: 0.001,
+                                   "\(what) on the pixel grid")
+                    XCTAssertEqual(widening.left, widening.right, accuracy: 1 / scale + 0.001, "\(what) centred")
+                    // A glyph wider than the rectangle (the speaker under Bold Text, 35.33 pt) overhangs it evenly, and
+                    // keeps 4 pt either side inside its 45 pt control.
+                    let insets = symbol.alignmentRectInsets
+                    XCTAssertLessThanOrEqual(symbol.size.width - insets.left - insets.right, PillGlyph.itemWidth - 8, what)
+                }
+            }
+        }
+    }
+
+    /// As 0.9.20's system drew them: a menu's glyph (the screen's control) at medium weight as a template, which the
+    /// system tints paler; a button's (the magnifying glass, the gear) at regular weight, drawn in the accent.
+    func testPillGlyphsKeepTheirWeightAndColour() throws {
+        XCTAssertEqual(PillGlyph.weight(.menu), .medium)
+        XCTAssertEqual(PillGlyph.weight(.button), .regular)
+        XCTAssertEqual(PillGlyph.glyphs.filter { $0.role == .button }.map(\.name),
+                       [MobileTopControl.browse.symbol, MobileTopControl.settings.symbol])
+        let accent = UIColor(red: 108 / 255, green: 158 / 255, blue: 1, alpha: 1)
+        let menu = PillGlyph.image("line.3.horizontal.decrease", role: .menu, accent: accent)
+        XCTAssertEqual(menu.renderingMode, .alwaysTemplate)
+        let gear = PillGlyph.image(MobileTopControl.settings.symbol, role: .button, accent: accent)
+        XCTAssertEqual(gear.renderingMode, .alwaysOriginal)
+        // Drawn, the gear's solid pixels are the accent (8-bit sRGB; in whatever byte order, the four bytes are the
+        // accent's three and a full alpha).
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.preferredRange = .standard
+        let drawn = UIGraphicsImageRenderer(size: gear.size, format: format).image { _ in gear.draw(at: .zero) }
+        let cg = try XCTUnwrap(drawn.cgImage)
+        XCTAssertEqual(cg.bitsPerPixel, 32)
+        let data = try XCTUnwrap(cg.dataProvider?.data) as Data
+        var solid = 0
+        for i in stride(from: 0, to: data.count - 3, by: 4)
+            where [data[i], data[i + 1], data[i + 2], data[i + 3]].map(Int.init).sorted() == [108, 158, 255, 255] {
+            solid += 1
+        }
+        XCTAssertGreaterThan(solid, 20, "the gear is drawn in the accent")
+        // The menu's glyph is heavier than the same glyph at regular weight (0.9.20's menu look).
+        let regular = try XCTUnwrap(PillGlyph.symbol("line.3.horizontal.decrease", role: .button))
+        let medium = try XCTUnwrap(PillGlyph.symbol("line.3.horizontal.decrease", role: .menu))
+        XCTAssertGreaterThan(medium.size.width, regular.size.width - 0.01)
+    }
+
+    /// Under Bold Text 0.9.20's system drew the menus' glyphs at black and the buttons' at semibold. Its items grew by
+    /// exactly what those weights add to each glyph's alignment width (measured: the filter lines 41.33 → 42.33 pt, New
+    /// 44.67 → 45.67, the magnifying glass 39.67 → 40, the gear 41 → 41.33), so the glyphs, with Bold Text's own step of
+    /// two weights, are those weights: the menus' asked for at bold, the buttons' at regular.
+    func testUnderBoldTextTheGlyphsAre0920sWeights() throws {
+        XCTAssertEqual(PillGlyph.weight(.menu, bold: true), .bold)
+        XCTAssertEqual(PillGlyph.weight(.button, bold: true), .regular)
+        let measured0920: [(String, PillGlyphRole, CGFloat, CGFloat)] = [
+            ("line.3.horizontal.decrease", .menu, 41.33, 42.33), ("folder.badge.plus", .menu, 44.67, 45.67),
+            (MobileTopControl.browse.symbol, .button, 39.67, 40), (MobileTopControl.settings.symbol, .button, 41, 41.33),
+        ]
+        func alignment(_ image: UIImage) -> CGFloat {
+            image.size.width - image.alignmentRectInsets.left - image.alignmentRectInsets.right
+        }
+        for (name, role, plainItem, boldItem) in measured0920 {
+            let plain = try XCTUnwrap(PillGlyph.symbol(name, look: PillGlyph.Look(role: role)))
+            let bold = try XCTUnwrap(PillGlyph.symbol(name, look: PillGlyph.Look(role: role, bold: true)))
+            XCTAssertEqual(alignment(bold) - alignment(plain), boldItem - plainItem, accuracy: 0.34, "\(name) under Bold Text")
+        }
+        // Bold Text's step is in the symbol, as the system will draw it.
+        let regular = try XCTUnwrap(PillGlyph.symbol("magnifyingglass", look: PillGlyph.Look(role: .button)))
+        let bold = try XCTUnwrap(PillGlyph.symbol("magnifyingglass", look: PillGlyph.Look(role: .button, bold: true)))
+        XCTAssertNotEqual(regular.size, bold.size, "Bold Text draws the magnifying glass at semibold")
+    }
+
+    /// Each image is at the screen's own scale (an iPad's 2x gear was a 3x image resampled, and soft), and the cache is
+    /// keyed by Bold Text and the scale as well as the glyph, role and accent: switching Bold Text while the app is open
+    /// makes the image afresh at once.
+    func testPillGlyphsFollowTheScreensScaleAndBoldTextAndAreKeyedByThem() {
+        let name = "line.3.horizontal.decrease"
+        let plain = PillGlyph.Look(role: .menu, bold: false, scale: 3)
+        let bold = PillGlyph.Look(role: .menu, bold: true, scale: 3)
+        let twoX = PillGlyph.Look(role: .menu, bold: false, scale: 2)
+        XCTAssertNotEqual(plain, bold)
+        XCTAssertNotEqual(plain, twoX)
+        XCTAssertEqual(PillGlyph.Look(role: .menu, accent: .red), PillGlyph.Look(role: .menu, accent: .green),
+                       "a menu's glyph is a template: the accent does not change it")
+        XCTAssertNotEqual(PillGlyph.Look(role: .button, accent: .red), PillGlyph.Look(role: .button, accent: .green))
+        let first = PillGlyph.image(name, look: plain)
+        XCTAssertTrue(PillGlyph.isCached(name, look: plain))
+        let heavier = PillGlyph.image(name, look: bold)
+        XCTAssertFalse(first === heavier, "Bold Text makes a new image")
+        XCTAssertNotEqual(first.size, heavier.size, "at Bold Text's weight")
+        XCTAssertEqual(first.scale, 3)
+        XCTAssertEqual(PillGlyph.image(name, look: twoX).scale, 2, "at the iPad's 2x")
+        XCTAssertEqual(PillGlyph.image("gearshape", look: PillGlyph.Look(role: .button, scale: 2)).scale, 2)
+    }
+
+    /// Brief 184 (N5): each control is 45 pt in the system's own bar, and Browse keeps both of its controls in it (a
+    /// wider control pushed the gear into the system's overflow menu). Browse is hosted in a window as the iPhone shows
+    /// it and its bar's buttons are measured.
+    func testEachControlIs45PtAndBrowseKeepsBoth() throws {
+        let container = ModelContainerFactory.preview()
+        let root = NavigationStack {
+            BrowseView()
+                .environment(\.mobileChrome, MobileChrome(control: .settings))
+        }
+        .environment(PopoutController())
+        .modelContainer(container)
+        // A window in the test host's own scene: a window with none shows no bar.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.rootViewController = UIHostingController(rootView: root)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let bar = try XCTUnwrap(all(window).compactMap { $0 as? UINavigationBar }.first, "Browse's bar")
+        let identified = all(bar).filter { ["browseNew", "settingsButton"].contains($0.accessibilityIdentifier ?? "") }
+        let buttons = all(bar).filter { String(describing: type(of: $0)).contains("ButtonBarButton") }
+            .map { $0.convert($0.bounds, to: window) }
+            .filter { $0.minX > 200 && $0.width > 30 }
+        XCTAssertEqual(buttons.count, 2, "Browse keeps both controls in its bar: \(buttons), \(identified)")
+        for frame in buttons {
+            XCTAssertEqual(frame.width, PillGlyph.itemWidth, accuracy: 0.5, "\(frame)")
+        }
+    }
+
+    /// The glyphs are `PillGlyph`'s only in the toolbar group; the Duo's title row and the Mac keep the symbol.
+    func testPillIconUsesTheImageOnlyInTheToolbarGroup() {
+        XCTAssertFalse(EnvironmentValues().pillGlyphs, "off unless screenChrome's group sets it")
+        let plain = PillIcon(title: "View options", systemImage: "line.3.horizontal.decrease").labelStyle(.iconOnly)
+        let inGroup = plain.environment(\.pillGlyphs, true)
+        XCTAssertNotNil(ImageRenderer(content: plain).uiImage)
+        XCTAssertNotNil(ImageRenderer(content: inGroup).uiImage)
+    }
+    #endif
+
     func testTopRightControlsLookAndRead() {
         XCTAssertEqual(MobileTopControl.browse.symbol, "magnifyingglass")
         XCTAssertEqual(MobileTopControl.browse.title, "Browse")
@@ -324,10 +497,11 @@ final class MobileChromeTests: XCTestCase {
     #if os(iOS)
     // MARK: Browse (brief 35)
 
-    func testBrowseEndsWithCompletedThenSettings() {
-        XCTAssertEqual(BrowseView.lastRows, [.completed, .settings, .quickAddGuide], "no Flipboard row: it is a tab now")
-        XCTAssertEqual(BrowseView.lastRows.map(\.title), ["Completed", "Settings", "Quick add guide"])
-        XCTAssertEqual(BrowseView.lastRows.map(\.symbol), ["checkmark.circle", "gearshape", "questionmark.circle"])
+    /// Brief 184 (George, 2026-12-01: "Put Settings below the Quick Add guide on iOS"): Settings is Browse's last row.
+    func testBrowseEndsWithCompletedThenTheGuideThenSettings() {
+        XCTAssertEqual(BrowseView.lastRows, [.completed, .quickAddGuide, .settings], "no Flipboard row: it is a tab now")
+        XCTAssertEqual(BrowseView.lastRows.map(\.title), ["Completed", "Quick add guide", "Settings"])
+        XCTAssertEqual(BrowseView.lastRows.map(\.symbol), ["checkmark.circle", "questionmark.circle", "gearshape"])
     }
 
     // MARK: Browse's top left (brief 40)

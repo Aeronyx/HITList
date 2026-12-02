@@ -190,19 +190,15 @@ struct UpcomingView: View {
         // Rows, headers and the week strip's month on the large title's edge (brief 99).
         .followsSystemListMargin()
         .navigationTitle("Upcoming")
+        // One control beside the magnifying glass or gear, as on every screen (brief 184): the layout is the view
+        // options' first choice.
         .screenChrome {
-            layoutMenu
             ViewOptionsMenu {
+                layoutPicker
                 Toggle(isOn: $overdueExpanded) { Label("Show overdue", systemImage: "exclamationmark.circle") }
                 // The board always shows seven days.
                 if !showsBoard, layout == .tasks {
-                    Picker(selection: $dayCount) {
-                        Text("2 weeks").tag(14)
-                        Text("1 month").tag(30)
-                        Text("2 months").tag(60)
-                    } label: {
-                        Label("Days shown", systemImage: "calendar.day.timeline.leading")
-                    }
+                    daysShownPicker
                 }
             }
         } menu: {
@@ -244,22 +240,62 @@ struct UpcomingView: View {
 
     // MARK: - Layout (brief 161)
 
-    /// The layouts, one button with a menu of the two, the current one ticked.
-    private var layoutMenu: some View {
-        Menu {
-            Picker(selection: $layoutChoice) {
-                ForEach(UpcomingLayout.allCases) { choice in
+    /// The layouts, the view options' first section (brief 184; a button of its own beside them until then), the current
+    /// one ticked. The choice takes effect at once and is kept per device (`UpcomingLayout.key`). On the Mac an inline
+    /// picker, headed by its label; on the iPhone a section of ticked rows under "Layout" (iOS heads a menu's section only
+    /// when its rows are its own: an inline picker's rows came with no heading).
+    private var layoutPicker: some View {
+        #if os(iOS)
+        Section {
+            ForEach(UpcomingLayout.allCases) { choice in
+                Toggle(isOn: ticks(layout == choice) { layoutChoice = choice.rawValue }) {
                     Label(choice.title(showsBoard: showsBoard), systemImage: choice.symbol(showsBoard: showsBoard))
-                        .tag(choice.rawValue)
                 }
-            } label: {
-                Text("Layout")
             }
-            .pickerStyle(.inline)
-        } label: {
-            Label("Layout", systemImage: layout.symbol(showsBoard: showsBoard))
+        } header: {
+            Text("Layout")
         }
-        .accessibilityIdentifier("upcomingLayout")
+        #else
+        Picker(selection: $layoutChoice) {
+            ForEach(UpcomingLayout.allCases) { choice in
+                Label(choice.title(showsBoard: showsBoard), systemImage: choice.symbol(showsBoard: showsBoard))
+                    .tag(choice.rawValue)
+            }
+        } label: {
+            Text("Layout")
+        }
+        .pickerStyle(.inline)
+        #endif
+    }
+
+    /// How far the list reaches. On the iPhone, under its own heading as the layouts are (the three lengths sat
+    /// unlabelled under them); the Mac's menu keeps it a submenu, named.
+    private var daysShownPicker: some View {
+        #if os(iOS)
+        Section {
+            ForEach(Self.dayCounts, id: \.days) { length in
+                Toggle(length.title, isOn: ticks(dayCount == length.days) { dayCount = length.days })
+            }
+        } header: {
+            Text("Days shown")
+        }
+        #else
+        Picker(selection: $dayCount) {
+            ForEach(Self.dayCounts, id: \.days) { Text($0.title).tag($0.days) }
+        } label: {
+            Label("Days shown", systemImage: "calendar.day.timeline.leading")
+        }
+        #endif
+    }
+
+    /// The lengths Upcoming's list can reach.
+    struct DayCount: Hashable { let days: Int; let title: String }
+    static let dayCounts = [DayCount(days: 14, title: "2 weeks"), DayCount(days: 30, title: "1 month"),
+                            DayCount(days: 60, title: "2 months")]
+
+    /// A menu row ticked while `isOn`; choosing it runs `choose` (choosing a ticked row keeps it).
+    private func ticks(_ isOn: Bool, choose: @escaping () -> Void) -> Binding<Bool> {
+        Binding(get: { isOn }, set: { if $0 { choose() } })
     }
 
     /// The Week layout: three days on an iPhone, the week's seven where the board would be.

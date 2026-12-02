@@ -738,10 +738,10 @@ final class StrangerSweepUITests: XCTestCase {
         if toggle.exists { toggle.tap(); pause() }
     }
 
-    /// Upcoming's layout from its menu (`nil`: the list).
+    /// Upcoming's layout from its view options (`nil`: the list; brief 184 moved it there from a button of its own).
     private func chooseLayout(_ name: String?) {
-        let menu = element("upcomingLayout")
-        guard menu.waitForExistence(timeout: 3) else { return note("no layout menu") }
+        let menu = element("viewOptions")
+        guard menu.waitForExistence(timeout: 3) else { return note("no view options") }
         menu.tap()
         pause(0.6)
         let option: XCUIElement

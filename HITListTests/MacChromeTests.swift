@@ -32,9 +32,9 @@ final class MacChromeTests: XCTestCase {
         XCTAssertLessThanOrEqual(speaker.height, ScreenControlMetrics.height)
     }
 
-    /// Round 34, brief 169's pictures: Upcoming's pill holds three controls since its Layout button, and in a capsule
-    /// fixed at two controls' width the Layout button hung out over the sync bolt and the gear touched the "+". The
-    /// capsule is as wide as its controls: two are still 67.5 pt, three 101.
+    /// Round 34, brief 169's pictures: Upcoming's pill held three controls (its Layout button, in its view options since
+    /// brief 184), and in a capsule fixed at two controls' width the Layout button hung out over the sync bolt and the gear
+    /// touched the "+". The capsule is as wide as its controls: two are 67.5 pt, three would be 101.
     func testThePillIsAsWideAsItsControls() {
         XCTAssertEqual(ToolbarPill<EmptyView>.width(controls: 2), ToolbarPillMetrics.width)
         XCTAssertEqual(ToolbarPill<EmptyView>.width(controls: 3), 101)
