@@ -393,7 +393,7 @@ final class DayAnchorReviewTests: XCTestCase {
         var due = DayAnchor.anchor(of: Self.d(2026, 10, 25))
         var evening = newYork.date(from: DateComponents(year: 2026, month: 10, day: 25, hour: 18))!
         for round in 0..<14 {
-            let next = RecurrenceRule.daily.nextDueDate(from: due, now: evening, calendar: newYork)
+            let next = RecurrenceRule.daily.nextDueDate(from: due, hasTime: false, now: evening, calendar: newYork)
             let shownThere = Self.shown(next, in: newYork)
             XCTAssertEqual(shownThere, Self.plus(Self.d(2026, 10, 25), round + 1), "round \(round), on 0.9.2")
             due = Self.stored(next, in: newYork)
@@ -405,14 +405,15 @@ final class DayAnchorReviewTests: XCTestCase {
     /// Every repeat a date-only task can have, completed in New York on Nov 11, 2026 from an anchor before the autumn
     /// change (Nov 1): the next day the rule names, as the store keeps it after the one place, shows on that day. The rule
     /// steps the stored value's own time of day, so the app's roll-over must not let the next one be taken for a day later.
+    /// The first day after today (brief 208): a rule with an occurrence on Nov 11 itself goes on to the one after it.
     func testEveryDateOnlyRepeatRolledFromAnAnchorAcrossTheAutumnChangeLandsOnItsDay() {
         let newYork = Self.calendar("America/New_York")
         let now = newYork.date(from: DateComponents(year: 2026, month: 11, day: 11, hour: 12))!
         let cases: [(String, RecurrenceRule, Day, Day)] = [
-            ("every day", .daily, Self.d(2026, 10, 30), Self.d(2026, 11, 11)),
-            ("every week", .weekly, Self.d(2026, 10, 28), Self.d(2026, 11, 11)),
-            ("every Wednesday", RecurrenceRule(frequency: .weekly, weekdays: [4]), Self.d(2026, 10, 28), Self.d(2026, 11, 11)),
-            ("every weekday", .weekdays, Self.d(2026, 10, 30), Self.d(2026, 11, 11)),
+            ("every day", .daily, Self.d(2026, 10, 30), Self.d(2026, 11, 12)),
+            ("every week", .weekly, Self.d(2026, 10, 28), Self.d(2026, 11, 18)),
+            ("every Wednesday", RecurrenceRule(frequency: .weekly, weekdays: [4]), Self.d(2026, 10, 28), Self.d(2026, 11, 18)),
+            ("every weekday", .weekdays, Self.d(2026, 10, 30), Self.d(2026, 11, 12)),
             ("every month on the 15th", RecurrenceRule(frequency: .monthly, anchorDay: 15), Self.d(2026, 10, 15), Self.d(2026, 11, 15)),
             ("every month from the 31st", RecurrenceRule(frequency: .monthly, anchorDay: 31), Self.d(2026, 10, 31), Self.d(2026, 11, 30)),
             ("every first Monday", RecurrenceRule(frequency: .monthly, place: .weekday(2, ordinal: 1)), Self.d(2026, 10, 5),
@@ -421,7 +422,7 @@ final class DayAnchorReviewTests: XCTestCase {
              Self.d(2024, 2, 29), Self.d(2027, 2, 28)),
         ]
         for (name, rule, from, expected) in cases {
-            let next = rule.nextDueDate(from: DayAnchor.anchor(of: from), now: now, calendar: newYork)
+            let next = rule.nextDueDate(from: DayAnchor.anchor(of: from), hasTime: false, now: now, calendar: newYork)
             XCTAssertEqual(Self.shown(next, in: newYork), expected, "\(name): the rule's own day")
             XCTAssertEqual(Self.shown(Self.stored(next, in: newYork), in: newYork), expected, "\(name): as stored")
         }
