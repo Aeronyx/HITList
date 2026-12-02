@@ -116,6 +116,29 @@ final class StreamInboxTests: XCTestCase {
         }
     }
 
+    /// A spoken title begins with a capital once quick add has taken its words out (brief 195; brief 189's review found
+    /// it): "Task, tomorrow call mom" is "Call mom", not "call mom". A first word with capitals of its own stays as said,
+    /// and the note written before the save names the title the task gets.
+    func testASpokenTitleBeginsWithACapital() async throws {
+        relay.add("int-1", "Task, tomorrow call mom.")
+        relay.add("int-2", "Task, at 4pm pick up the kids.")
+        relay.add("int-3", "Task: tomorrow iPhone case")
+        relay.add("int-4", "Task, p2 email the landlord")
+        let inbox = try await connected()
+        let result = await inbox.check(.checkNow)
+        XCTAssertEqual(result.added, 4)
+        let calendar = Calendar.current
+        let mom = try task("Call mom")
+        XCTAssertEqual(mom.dueDate, calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())))
+        XCTAssertTrue(try tasks().contains { $0.title == "Pick up the kids" && $0.hasDueTime })
+        XCTAssertNotNil(try? task("iPhone case"))
+        XCTAssertEqual(try task("Email the landlord").priorityValue, .p2)
+        XCTAssertFalse(try tasks().contains { $0.title.first?.isLowercase == true && $0.title != "iPhone case" })
+        // The note's title is the task's: a kill between the save and the ack finds the task by it.
+        let said = QuickAddParser().capitalizingTitle(in: "Tomorrow call mom")
+        XCTAssertEqual(StreamInbox.expectedTitle(said, now: Date(), in: container.mainContext), "Call mom")
+    }
+
     func testTheAckCarriesExactlyTheHandledIDs() async throws {
         relay.add("a", "Task: call mom")
         relay.add("b", "Remember where I parked")

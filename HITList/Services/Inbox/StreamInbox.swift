@@ -609,7 +609,10 @@ final class StreamInbox {
                 result.skipped += 1
                 continue
             }
-            guard let text = SpokenTask.text(from: item.text, onlyStartingWithTask: onlyStartingWithTask && !item.isTest) else {
+            // A spoken title begins with a capital once quick add has taken its words out ("Task, tomorrow call mom" is
+            // "Call mom"; brief 195), as of when it was said. A typed title is never recapitalised: this is the ring's road.
+            guard let text = SpokenTask.text(from: item.text, onlyStartingWithTask: onlyStartingWithTask && !item.isTest)
+                .map({ QuickAddParser(now: min(item.saidAt ?? clock(), clock())).capitalizingTitle(in: IntentActions.dictationNormalized($0)) }) else {
                 // Left in Stream by the rule, or nothing to add.
                 handled.append(item.id)
                 result.skipped += 1
