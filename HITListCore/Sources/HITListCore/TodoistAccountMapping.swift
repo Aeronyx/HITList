@@ -899,6 +899,9 @@ private struct Planner {
         }
         counts.labelsNotHere = labelsNotHere
         plan.completedReport = counts
+        // Data review 5: no record on this device, and completed tasks here of the same title and second: perhaps
+        // another device imported them. The preview's line for a second device counts them too.
+        if existing.brought.isEmpty, counts.sameTitleAndMoment > 0 { plan.account?.secondDevice = true }
     }
 
     // MARK: Filters (rule 10)

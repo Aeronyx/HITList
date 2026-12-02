@@ -145,8 +145,14 @@ extension TodoistPlan {
 
     public var secondDeviceWarning: String? {
         guard let report = account, report.secondDevice else { return nil }
-        let here = skipped.count, all = skipped.count + taskCount
+        // Brief 188 (data review 5): completed tasks here of the same title and second count as tasks already here, and
+        // the completed tasks it would bring as tasks it would bring.
+        let completedHere = completedReport?.sameTitleAndMoment ?? 0
+        let here = skipped.count + completedHere, all = here + taskCount + completed.count
         guard here >= Self.secondDeviceAtLeast || (here >= Self.secondDeviceSmallAtLeast && here * 2 >= all) else { return nil }
+        if completedHere > 0 {
+            return "This device has not imported from Todoist before, yet \(TodoistCompleted.number(here)) of the \(TodoistCompleted.number(all)) tasks it would bring, completed ones among them, are already here. If another of your devices imported, importing here adds again whatever was renamed, moved, completed or reopened there since: import on one device."
+        }
         return "This device has not imported from Todoist before, yet \(here) of the \(all) tasks it would bring are already here. If another of your devices imported, importing here adds again whatever was renamed, moved or completed there since: import on one device."
     }
 
