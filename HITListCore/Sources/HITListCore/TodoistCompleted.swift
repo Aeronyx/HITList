@@ -227,7 +227,7 @@ extension TodoistPlan {
         if done.repeatCompletions > 0 {
             let r = done.repeatCompletions
             lines.append("\(number(r)) of them \(r == 1 ? "is a completion" : "are completions") of a task that repeats: each comes on its own, with no date and no repeat.")
-        } else if done.accountRepeats {
+        } else if done.accountRepeats, done.repeatsListed == 0 {
             lines.append("Todoist listed no past completions of your repeating tasks: those stay in Todoist.")
         }
         if done.withoutGroup > 0 {
@@ -283,7 +283,7 @@ extension TodoistPlan {
         if let counted = done.todoistCount { lines.append("Todoist's count of completed tasks (active projects): \(counted)") }
         if let stop = done.stop { lines.append("The read stopped part way: \(TodoistPlan.why(stop))") }
         if done.repeatCompletions > 0 { lines.append("Completions of repeating tasks, with no date and no repeat: \(done.repeatCompletions)") }
-        if done.repeatCompletions == 0, done.accountRepeats { lines.append("Past completions of repeating tasks: none listed by Todoist") }
+        if done.repeatsListed == 0, done.accountRepeats { lines.append("Past completions of repeating tasks: none listed by Todoist") }
         if done.withoutGroup > 0 { lines.append("Completed tasks without a Group: \(done.withoutGroup)") }
         if done.alreadyHere > 0 { lines.append("Completed tasks already here: \(done.alreadyHere)") }
         if done.deletedHereSince > 0 { lines.append("Completed tasks deleted here since, not brought again: \(done.deletedHereSince)") }

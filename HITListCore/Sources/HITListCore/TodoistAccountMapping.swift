@@ -640,6 +640,7 @@ private struct Planner {
         counts.stop = listing.stop
         counts.todoistCount = account.completedCount
         counts.accountRepeats = openItems.values.contains { $0.due?.isRecurring == true }
+        counts.repeatsListed = listing.entries.filter(\.isRepeatCompletion).count
 
         // A task that did not repeat is one task: of its completions read, the last (rule 13).
         var last: [String: TodoistCompletedEntry] = [:]

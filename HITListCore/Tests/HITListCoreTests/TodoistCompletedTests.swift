@@ -487,6 +487,12 @@ final class TodoistCompletedTests: XCTestCase {
         let a = account([item("w", "Water", due: .init(date: "2026-10-24", string: "every 3 days", lang: "en", isRecurring: true))])
         let p = plan(a, [done(item("1", "Once"), at: "2026-10-01T10:00:00Z")])
         XCTAssertTrue(p.completedNotes.contains("Todoist listed no past completions of your repeating tasks: those stay in Todoist."))
+        // Listed, but all here already (George's second connection): Todoist did list them, so the line is not said.
+        let water = item("w", "Water", due: .init(date: "2026-10-24", string: "every 3 days", lang: "en", isRecurring: true))
+        let done = done(water, at: "2026-10-18T07:00:00Z")
+        let again = plan(account([water]), [done], existing: TodoistExisting(brought: .init(completionKeys: [done.key])))
+        XCTAssertTrue(again.completed.isEmpty)
+        XCTAssertFalse(again.completedNotes.contains { $0.hasPrefix("Todoist listed no past completions") }, "\(again.completedNotes)")
         XCTAssertEqual(TodoistCompleted.number(4396), "4,396")
         XCTAssertEqual(TodoistCompleted.number(12), "12")
         XCTAssertEqual(TodoistCompleted.number(1_234_567), "1,234,567")
