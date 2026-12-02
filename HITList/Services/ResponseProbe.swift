@@ -434,6 +434,9 @@ enum ResponseAutopilot {
         ticker.start()
         await pause(window)
         ticker.stop()
+        // One more turn, so a run that ended as this one began (the new screen built in the turn that resumed it) is
+        // counted: a run is counted when it ends.
+        await pause(0.02)
         // The answering frame: the first after the step's longest main-thread run (SwiftUI may build the new screen a
         // turn after the change, so the very first tick can come before it).
         let all = ResponseProbe.work(from: t0, to: t0 + window)
@@ -583,19 +586,22 @@ enum ResponseAutopilot {
             }
         }
 
-        /// The detail column's list: the widest scroll view of the main window that is not the sidebar's.
+        /// The detail column's list: the widest scroll view of the main window (the sidebar's is narrower).
         static func front() -> ScrollTarget? {
-            guard let window = MacWindowKeeper.shared.mainWindow, let root = window.contentView else { return nil }
+            guard let window = MacWindowKeeper.shared.mainWindow, let root = window.contentView?.superview ?? window.contentView
+            else { return nil }
             var best: NSScrollView?
+            var seen: [String] = []
             func visit(_ view: NSView) {
                 if view.isHidden { return }
-                if let scroll = view as? NSScrollView, scroll.frame.height > 200 {
-                    let frame = scroll.convert(scroll.bounds, to: nil)
-                    if frame.minX > 120, frame.width > (best?.frame.width ?? 0) { best = scroll }
+                if let scroll = view as? NSScrollView {
+                    seen.append("\(type(of: scroll)) \(Int(scroll.frame.width))x\(Int(scroll.frame.height))")
+                    if scroll.frame.height > 200, scroll.frame.width > (best?.frame.width ?? 0) { best = scroll }
                 }
                 view.subviews.forEach(visit)
             }
             visit(root)
+            if best == nil { ResponseAutopilot.say("scroll views: \(seen.joined(separator: ", "))") }
             return best.map(ScrollTarget.init)
         }
         #endif
