@@ -138,7 +138,8 @@ enum LocalBackup {
     /// shares this folder and `lastBackupKey` with the TestFlight app, so it backs nothing up: its data would replace
     /// the day's real backup, and marking the day done would leave the real data unsaved for 24 hours.
     ///
-    /// Brief 198 (review 2): `write` writes into a folder of its own, out of `directory`, and the file is moved into
+    /// Brief 198 (review 2): `write` writes into a folder of its own in `staging` (the app's tmp; tests pass their own),
+    /// out of `directory`, and one left there by a kill is removed later (`removeLeftStaging`); the file is moved into
     /// `directory` (`place`, which replaces the day's earlier file and keeps the newest `keep`, as `write` does) on the
     /// main actor. If the account changed while it was written (`accountChanges`), it may hold the previous account's
     /// tasks: it is not kept, nothing is marked done, and the sync log says so (`discardedAfterAccountChange`). It used to
@@ -150,17 +151,19 @@ enum LocalBackup {
     static func runIfDue(context: ModelContext, defaults: UserDefaults = AppGroup.defaults,
                          directory: URL = directory, now: Date = .now, ownsBackups: Bool = ModelContainerFactory.ownsDeviceState,
                          syncLog: @escaping ProfileStore.Log = LocalBackup.syncLog,
+                         staging stagingRoot: URL = FileManager.default.temporaryDirectory,
                          write: @escaping (Data, URL, Date) throws -> URL = { try LocalBackup.write($0, in: $1, now: $2) }) -> Task<Void, Never>? {
         guard ownsBackups else {
             log.info("Local backup skipped: this run uses \(ModelContainerFactory.openedStoreDescription, privacy: .public); backups are HITList.store's")
             return nil
         }
-        guard dailyInFlight == nil, isDue(lastBackup: defaults.object(forKey: lastBackupKey) as? Date, now: now) else { return nil }
+        guard dailyInFlight == nil else { return nil }
+        removeLeftStaging(in: stagingRoot)
+        guard isDue(lastBackup: defaults.object(forKey: lastBackupKey) as? Date, now: now) else { return nil }
         let container = context.container
         let device = SnapshotBuilder.deviceName()
         let account = accountChanges
-        let staging = FileManager.default.temporaryDirectory
-            .appending(path: "HITList daily backup \(UUID().uuidString)", directoryHint: .isDirectory)
+        let staging = stagingRoot.appending(path: "\(stagingPrefix)\(UUID().uuidString)", directoryHint: .isDirectory)
         let work = Task.detached(priority: .utility) { () -> Result<(URL, Int)?, Error> in
             Result { try backUp(ModelContext(container), deviceName: device, directory: staging, now: now, write: write) }
         }
@@ -188,6 +191,35 @@ enum LocalBackup {
         }
         dailyInFlight = task
         return task
+    }
+
+    /// The start of the name of the daily backup's own folder in tmp (`runIfDue`).
+    static let stagingPrefix = "HITList daily backup "
+    /// How old such a folder must be before `removeLeftStaging` takes it away.
+    static let stagingLeftAfter: TimeInterval = 3600
+
+    /// Brief 198, round 1 (review finding 4b): a kill between the write and the move (iOS ending a suspended app, ⌘Q, a
+    /// crash) skips the daily backup's `defer` and leaves its own folder in tmp, a whole copy of the person's tasks, for
+    /// good and across an account change. At each activation of a launch that owns the backups, while no daily backup
+    /// is in flight, every such folder older than `stagingLeftAfter` (by the later of its creation and modification
+    /// dates; one with no date stays) is removed. Its cost: one listing of tmp, a handful of entries, on the main
+    /// thread. Finding 4a stays as it is: iOS may empty tmp while the app is suspended between the write and the move;
+    /// the move then fails, Settings and the sync log say so, and the next activation writes the backup again.
+    @MainActor
+    @discardableResult
+    static func removeLeftStaging(in root: URL, now: Date = Date()) -> Int {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey]
+        let entries = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
+        var removed = 0
+        for entry in entries where entry.lastPathComponent.hasPrefix(stagingPrefix) {
+            let values = try? entry.resourceValues(forKeys: keys)
+            guard let made = [values?.creationDate, values?.contentModificationDate].compactMap({ $0 }).max(),
+                  now.timeIntervalSince(made) > stagingLeftAfter else { continue }
+            if (try? fm.removeItem(at: entry)) != nil { removed += 1 }
+        }
+        if removed > 0 { log.notice("Local backup: \(removed) folder(s) left in tmp by an interrupted daily backup removed") }
+        return removed
     }
 
     /// Moves the daily backup written in its own folder into `directory` under its own name, replacing one of the same

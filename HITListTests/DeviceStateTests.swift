@@ -15,14 +15,19 @@ final class DeviceStateTests: XCTestCase {
     private let bob = AccountIdentity.key(recordName: "_bob")
     private var suiteName: String!
     private var defaults: UserDefaults!
+    /// Where the daily backup writes before it moves its file in (round 1): the test's own, never the app's tmp.
+    private var stagingRoot: URL!
 
     override func setUp() async throws {
         suiteName = "HITListTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
+        stagingRoot = FileManager.default.temporaryDirectory.appending(path: "HITListTests-staging-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: stagingRoot, withIntermediateDirectories: true)
     }
 
     override func tearDown() async throws {
         defaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: stagingRoot)
     }
 
     private func tempDir() throws -> URL {
@@ -103,7 +108,7 @@ final class DeviceStateTests: XCTestCase {
 
         // The daily backup, at an activation.
         await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: owns,
-                                   syncLog: { _, _, _ in })?.value
+                                   syncLog: { _, _, _ in }, staging: stagingRoot)?.value
         XCTAssertEqual(LocalBackup.backups(in: dir).map(\.lastPathComponent), [LocalBackup.fileName(for: t0)])
         XCTAssertEqual(defaults.object(forKey: LocalBackup.lastBackupKey) as? Date, t0)
         // The backup before a move, a repair or a day's anchoring, and Settings' "Back up now".
