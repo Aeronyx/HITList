@@ -172,7 +172,8 @@ final class TodoistAccountUITests: XCTestCase {
         XCTAssertTrue(removeFive.waitForExistence(timeout: 5))
         shot("22-undo-question")
         removeFive.tap()
-        XCTAssertTrue(element("todoist-message").label.contains("Removed 5 tasks"))
+        // Undo says it is working first (brief 188, data review 4), then what it removed.
+        XCTAssertTrue(waitForLabel(element("todoist-message"), containing: "Removed 5 tasks"), element("todoist-message").label)
         scroll(to: undoRow)
         XCTAssertTrue(undoRow.label.contains("47 tasks"), "the run before is the last now: \(undoRow.label)")
         XCTAssertFalse(undoRow.label.contains("Then"), undoRow.label)
@@ -313,6 +314,12 @@ final class TodoistAccountUITests: XCTestCase {
     // MARK: Helpers
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+
+    /// Waits until the element's label holds the words (a message that replaces another under the same identifier).
+    private func waitForLabel(_ element: XCUIElement, containing words: String, timeout: TimeInterval = 20) -> Bool {
+        let predicate = NSPredicate(format: "label CONTAINS %@", words)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: timeout) == .completed
+    }
 
     private func tab(_ name: String) {
         let button = app.buttons["tab-\(name)"]

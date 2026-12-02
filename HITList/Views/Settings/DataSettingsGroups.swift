@@ -64,7 +64,12 @@ struct ExportImportGroup: View {
                         .disabled(todoist.isBusy)
                         .accessibilityIdentifier("todoist-undo-row")
                 }
-                if let message = todoist.message {
+                if let going = todoist.undoing {
+                    // Brief 188 (data review 4): Undo of thousands takes seconds; this is drawn before it begins.
+                    SettingsMessage(text: going == 0 ? "Undoing the last import…"
+                                    : "Removing \(TodoistCompleted.number(going)) \(going == 1 ? "task" : "tasks") from the last import…")
+                        .accessibilityIdentifier("todoist-undoing")
+                } else if let message = todoist.message {
                     SettingsMessage(text: message).accessibilityIdentifier("todoist-message")
                 }
             }
@@ -117,7 +122,7 @@ struct ExportImportGroup: View {
         }
         .confirmationDialog("Undo the last Todoist import?", isPresented: $confirmTodoistUndo, titleVisibility: .visible) {
             Button(todoistUndoButton, role: .destructive) {
-                todoist.undo(context: context)
+                Task { await todoist.undoShowingWork(context: context) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {

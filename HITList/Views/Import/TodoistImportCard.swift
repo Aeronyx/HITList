@@ -136,7 +136,7 @@ final class TodoistImportModel {
     /// Reading, or importing: the ways in and Undo take no press (round 2, C4). Reading the completed listing too
     /// (brief 188).
     var isBusy: Bool {
-        if completedReading != nil { return true }
+        if completedReading != nil || undoing != nil { return true }
         switch phase {
         case .connecting, .importing: return true
         case .idle, .preview: return false
@@ -449,8 +449,26 @@ final class TodoistImportModel {
     /// opened during an import) is refused, and the page reads the list again.
     static let changedReceiptSentence = "The last import changed since this page opened, so nothing was undone. Undo last import now shows it as it is; press it again if you mean to."
 
+    /// Brief 188 (data review 4): Undo of thousands holds the main thread for seconds (its deletes are 0.9.21's, so the
+    /// sync engine is told each key). The row says it is working first, drawn before the work begins.
+    var undoing: Int?
+
+    func undoShowingWork(context: ModelContext) async {
+        guard !isBusy, let receipt else { return }
+        undoing = (try? TodoistImporter.tasksUndoWouldRemove(receipt, in: context)) ?? 0
+        // A few frames, so the row is on screen before the main thread is held; no other press is taken meanwhile.
+        try? await Task.sleep(for: .milliseconds(80))
+        performUndo(context: context)
+        undoing = nil
+    }
+
     func undo(context: ModelContext) {
-        guard !isBusy, let held = receipt else { return }
+        guard !isBusy else { return }
+        performUndo(context: context)
+    }
+
+    private func performUndo(context: ModelContext) {
+        guard let held = receipt else { return }
         guard !refusedInMemory() else { return }
         guard let receipt = TodoistImporter.loadReceipt(at: receiptURL), receipt == held else {
             receipts = TodoistImporter.loadReceipts(at: receiptURL)

@@ -661,6 +661,22 @@ final class TodoistCompletedImportTests: XCTestCase {
         XCTAssertEqual(try plan(completed: read).completed.count, 22)
     }
 
+    /// Data review 4: Undo deletes as 0.9.21 did, so a run of thousands holds the main thread for seconds: the card says
+    /// it is working before it begins, and takes no other press meanwhile.
+    func testUndoSaysItIsWorkingFirstAndTakesNoOtherPressMeanwhile() async throws {
+        try await run(plan(completed: nil))
+        try await run(plan(completed: try await listing()))
+        let model = model(Reader(account: try account(), completed: { TodoistCompletedListing() }))
+        let working = Task { await model.undoShowingWork(context: context) }
+        for _ in 0..<200 where model.undoing == nil { await Task.yield() }
+        XCTAssertEqual(model.undoing, 22, "the row says how many go")
+        XCTAssertTrue(model.isBusy, "no other press is taken while Undo works")
+        await working.value
+        XCTAssertNil(model.undoing)
+        XCTAssertEqual(model.message, "Removed 22 completed tasks from the last import.")
+        XCTAssertEqual(model.receipts.count, 1, "the open run is the last again")
+    }
+
     func testRule19_AStopPartWayLeavesUndoExactForWhatWasSaved() async throws {
         try await run(plan(completed: nil))
         let before = try rows()
@@ -947,5 +963,337 @@ final class TodoistCompletedScaleTests: XCTestCase {
         XCTAssertLessThan(planned, 30)
         XCTAssertLessThan(written, 300)
         XCTAssertLessThan(undid, 120)
+    }
+}
+
+// MARK: - The data reviewer's sequences (brief 188, round 3), kept in the suite
+
+@MainActor
+final class Review188AppTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext!
+    private var folder: URL!
+    private var receiptURL: URL!
+    private var ledgerURL: URL!
+
+    override func setUp() async throws {
+        container = ModelContainerFactory.preview()
+        context = container.mainContext
+        folder = FileManager.default.temporaryDirectory.appending(path: "todoist-rev188-\(UUID().uuidString)")
+        receiptURL = folder.appending(path: "receipt.json")
+        ledgerURL = folder.appending(path: "ids.json")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: folder)
+        container = nil
+        context = nil
+    }
+
+    typealias A = TodoistAccount
+
+    private func fetch<M: PersistentModel>(_ type: M.Type) throws -> [M] { try context.fetch(FetchDescriptor<M>()) }
+
+    private func item(_ id: String, _ content: String, project: String = "work", parent: String? = nil,
+                      labels: [String] = []) -> A.Item {
+        var item = A.Item(id: id, projectID: project, content: content)
+        item.parentID = parent
+        item.labels = labels
+        return item
+    }
+
+    private func account(_ items: [A.Item]) -> A {
+        var account = A()
+        account.user = A.User(id: "me", inboxProjectID: "inbox")
+        account.projects = [A.Project(id: "inbox", name: "Inbox", childOrder: 0, isInbox: true),
+                            A.Project(id: "work", name: "Work", color: "blue", childOrder: 1),
+                            A.Project(id: "home", name: "Home", color: "green", childOrder: 2)]
+        account.items = items
+        account.labels = [A.Label(id: "l-focus", name: "Focus"), A.Label(id: "l-err", name: "Errands")]
+        return account
+    }
+
+    private func done(_ id: String, _ content: String, project: String = "work", labels: [String] = [], at moment: Date) -> TodoistCompletedEntry {
+        var item = item(id, content, project: project, labels: labels)
+        item.checked = true
+        return TodoistCompletedEntry(item: item, completedAtText: TodoistCompleted.queryText(moment), completedAt: moment)
+    }
+
+    private func listing(_ entries: [TodoistCompletedEntry]) -> TodoistCompletedListing {
+        var listing = TodoistCompletedListing()
+        for entry in entries { listing.add(entry) }
+        return listing
+    }
+
+    private func plan(_ account: A, _ completed: TodoistCompletedListing?) throws -> TodoistPlan {
+        TodoistAccountMapping.plan(account, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: completed != nil),
+                                   now: Date(), completed: completed)
+    }
+
+    @discardableResult
+    private func run(_ plan: TodoistPlan, save: (ModelContext) throws -> Void = { try $0.save() }) async throws -> TodoistImporter.Receipt {
+        try await TodoistImporter.run(plan, in: context, now: Date(), backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL, save: save)
+    }
+
+    /// Every row, field for field, with its relationships both ways.
+    private func rows() throws -> [UUID: String] {
+        var out: [UUID: String] = [:]
+        func d(_ date: Date?) -> String { date.map { String($0.timeIntervalSinceReferenceDate) } ?? "-" }
+        func ids(_ list: [TaskItem]?) -> String { (list ?? []).map(\.id.uuidString).sorted().joined(separator: ",") }
+        for t in try fetch(TaskItem.self) {
+            out[t.id] = [t.title, t.notes, "\(t.priority)", d(t.dueDate), "\(t.hasDueTime)", "\(t.isCompleted)", d(t.completedAt),
+                         t.recurrence ?? "-", "\(t.sortOrder)", d(t.createdAt), d(t.updatedAt), t.project?.id.uuidString ?? "-",
+                         (t.labels ?? []).map(\.id.uuidString).sorted().joined(separator: ","), "\(t.reminderOffsetMinutes ?? -1)",
+                         d(t.deadline), t.locationName ?? "-", t.parent?.id.uuidString ?? "-", d(t.reminderDate), ids(t.subtasks)]
+                .joined(separator: "|")
+        }
+        for p in try fetch(Project.self) { out[p.id] = [p.name, p.colorHex, "\(p.sortOrder)", d(p.createdAt), d(p.updatedAt), ids(p.tasks)].joined(separator: "|") }
+        for l in try fetch(TaskLabel.self) { out[l.id] = [l.name, l.colorHex, d(l.createdAt), d(l.updatedAt), ids(l.tasks)].joined(separator: "|") }
+        for f in try fetch(SavedFilter.self) {
+            out[f.id] = [f.name, f.query, f.colorHex, "\(f.sortOrder)", d(f.createdAt), d(f.updatedAt)].joined(separator: "|")
+        }
+        return out
+    }
+
+    /// A row with the ids in `gone` taken out of its relationship lists.
+    private func without(_ gone: Set<String>, _ row: String) -> String {
+        row.split(separator: "|", omittingEmptySubsequences: false).map { field in
+            field.contains(",") || gone.contains(String(field))
+                ? field.split(separator: ",").filter { !gone.contains(String($0)) }.joined(separator: ",") : String(field)
+        }.joined(separator: "|")
+    }
+
+    private final class Hints: @unchecked Sendable {
+        let lock = NSLock()
+        var all: [Set<SyncKey>?] = []
+        func add(_ keys: Set<SyncKey>?) { lock.lock(); all.append(keys); lock.unlock() }
+    }
+
+    private func task(_ title: String) throws -> TaskItem {
+        try XCTUnwrap(try fetch(TaskItem.self).first { $0.title == title }, title)
+    }
+
+    // His morning: 0.9.21's import (R1), then his day; then the completed run (R2); Undo R2, then Undo R1.
+    func testUndoOfBothRunsAfterHisDayTakesExactlyTheRunAndTheEngineSeesEveryDeletion() async throws {
+        let mine = Project(name: "Mine")
+        context.insert(mine)
+        let mineTask = TaskItem(title: "Mine task", project: mine)
+        context.insert(mineTask)
+        try context.save()
+
+        let a = account([item("o-done", "Book flights"), item("o-rename", "Draft memo"), item("o-move", "Buy paint", project: "home"),
+                         item("o-line", "Pack", project: "home"), item("o-sock", "Socks", project: "home", parent: "o-line"),
+                         item("o-repeat", "Stretch"), item("o-shared", "Plan party"), item("o-label", "Read book", project: "home", labels: ["Focus"]),
+                         item("o-plain", "Call plumber")])
+        let r1 = try await run(try plan(a, nil))
+        XCTAssertEqual(r1.taskIDs.count, 8)
+
+        // His day.
+        let work = try XCTUnwrap(try fetch(Project.self).first { $0.name == "Work" })
+        let focus = try XCTUnwrap(try fetch(TaskLabel.self).first { $0.name == "Focus" })
+        let personal = TaskLabel(name: "Personal")
+        context.insert(personal)
+        TaskActions.toggleCompletion(try task("Book flights"), in: context, now: Date().addingTimeInterval(60))
+        try task("Draft memo").title = "Draft the memo"
+        try task("Buy paint").project = mine
+        _ = try TaskActions.addSubtask("Charger", to: try task("Pack"), in: context)
+        try task("Stretch").recurrence = RecurrenceRule(frequency: .daily).encoded
+        context.delete(try task("Plan party")) // moved to Shared Tasks: the row here is deleted
+        try task("Read book").labels = [focus, personal]
+        let hisInWork = TaskItem(title: "His in Work", project: work)
+        context.insert(hisInWork)
+        let hisFocus = TaskItem(title: "His focus", labels: [focus])
+        context.insert(hisFocus)
+        try context.save()
+        let afterHisDay = try rows()
+
+        // R2: completed tasks only (the switch on).
+        let base = Date().addingTimeInterval(-86_400 * 30)
+        var entries: [TodoistCompletedEntry] = []
+        for n in 0..<120 {
+            let project: String = n % 2 == 0 ? "work" : "home"
+            let labels: [String] = n % 3 == 0 ? ["Focus"] : []
+            let at: Date = base.addingTimeInterval(Double(n) * 600)
+            entries.append(done("c\(n)", "Done \(n)", project: project, labels: labels, at: at))
+        }
+        let p2 = try plan(a, listing(entries))
+        XCTAssertEqual(p2.taskCount, 0, "nothing open is new")
+        XCTAssertEqual(p2.completed.count, 120)
+        let r2 = try await run(p2)
+        XCTAssertEqual(r2.madeCompletedIDs.count, 120)
+        let afterR2 = try rows()
+        let newIDs = Set(r2.madeCompletedIDs.map(\.uuidString))
+        for (id, row) in afterHisDay {
+            XCTAssertEqual(without(newIDs, try XCTUnwrap(afterR2[id])), row, "rule 11: an earlier row changed")
+        }
+
+        // Undo R2, watched as the engine watches.
+        let hints = Hints()
+        let deletions = SyncDeletionLog(ledger: nil)
+        let observer = SyncSaveHintObserver(container: container, deletions: deletions) { keys in hints.add(keys) }
+        let undone2 = try TodoistImporter.undo(r2, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        XCTAssertEqual(undone2.completed, 120)
+        XCTAssertEqual(try rows(), afterHisDay, "Undo of the completed run leaves his day exactly")
+        XCTAssertFalse(hints.all.contains { $0 == nil }, "no save said 'everything': \(hints.all.count) saves")
+        let taken = Set(deletions.all().filter { $0.type == "TaskItem" }.map(\.name))
+        XCTAssertEqual(taken, newIDs, "every deletion taken down before it was saved")
+        XCTAssertEqual(TodoistImporter.loadReceipts(at: receiptURL), [r1], "the open run's receipt is intact")
+        XCTAssertEqual(TodoistImportLedger.load(at: ledgerURL).tasks.count, 9, "the open run's record is intact")
+
+        // Undo R1, his real one, after his day.
+        let beforeR1Undo = try rows()
+        let undone1 = try TodoistImporter.undo(r1, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        observer.stop()
+        XCTAssertEqual(undone1.tasksKept, 1, "Pack holds his Charger")
+        let after = try rows()
+        let goneIDs = Set(beforeR1Undo.keys).subtracting(after.keys)
+        let goneTitles = Set(goneIDs.compactMap { beforeR1Undo[$0]?.split(separator: "|").first.map(String.init) })
+        XCTAssertEqual(goneTitles, ["Book flights", "Draft the memo", "Buy paint", "Stretch", "Read book", "Call plumber", "Errands"])
+        XCTAssertEqual(try task("Mine task").project?.id, mine.id)
+        XCTAssertEqual(try task("His in Work").project?.name, "Work")
+        XCTAssertEqual(try task("His focus").labels?.map(\.name), ["Focus"])
+        XCTAssertEqual((try task("Pack").subtasks ?? []).map(\.title).sorted(), ["Charger", "Socks"])
+        XCTAssertEqual(try task("Pack").project?.name, "Home")
+        XCTAssertEqual(personal.tasks ?? [], [], "his label lets go only of the imported task")
+        let named = Set(r1.taskIDs + r1.checklistIDs + r1.groupIDs + r1.labelIDs)
+        let goneNames = Set(goneIDs.map(\.uuidString))
+        for (id, row) in beforeR1Undo where !named.contains(id) {
+            guard let now = after[id] else { XCTFail("a row he did not import went: \(row.prefix(40))"); continue }
+            XCTAssertEqual(now, without(goneNames, row), "a row he did not import changed")
+        }
+        let takenAll = Set(deletions.all().map(\.name))
+        for id in goneIDs { XCTAssertTrue(takenAll.contains(id.uuidString), "a deletion not taken down: \(beforeR1Undo[id]?.prefix(30) ?? "")") }
+        XCTAssertFalse(hints.all.contains { $0 == nil }, "no save said 'everything'")
+    }
+
+    // Why an Undo's save is a hint of "everything": what didSave names, and what the observer took down at willSave.
+    func testWhatUndosSaveTellsTheEngine() async throws {
+        let a = account([item("o1", "Open one", labels: ["Focus"])])
+        try await run(try plan(a, nil))
+        let base = Date().addingTimeInterval(-86_400 * 30)
+        var entries: [TodoistCompletedEntry] = []
+        for n in 0..<6 {
+            let labels: [String] = n % 2 == 0 ? ["Focus"] : []
+            entries.append(done("c\(n)", "Done \(n)", project: "work", labels: labels, at: base.addingTimeInterval(Double(n) * 600)))
+        }
+        let r2 = try await run(try plan(a, listing(entries)))
+        final class Seen: @unchecked Sendable { var lines: [String] = [] }
+        let seen = Seen()
+        let ctx = context!
+        let token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
+            guard let saving = note.object as? ModelContext, saving === ctx else { return }
+            func ids(_ key: ModelContext.NotificationKey) -> [PersistentIdentifier] {
+                (note.userInfo?[key.rawValue] as? [PersistentIdentifier]) ?? Array((note.userInfo?[key.rawValue] as? Set<PersistentIdentifier>) ?? [])
+            }
+            let updated = ids(.updatedIdentifiers)
+            let unregistered = updated.filter { id in
+                if id.entityName == "TaskItem" { return (saving.registeredModel(for: id) as TaskItem?) == nil }
+                if id.entityName == "Project" { return (saving.registeredModel(for: id) as Project?) == nil }
+                if id.entityName == "TaskLabel" { return (saving.registeredModel(for: id) as TaskLabel?) == nil }
+                return false
+            }
+            seen.lines.append("inserted=\(ids(.insertedIdentifiers).count) updated=\(updated.map(\.entityName)) deleted=\(ids(.deletedIdentifiers).count) invalidated=\(ids(.invalidatedAllIdentifiers).count) unregisteredUpdated=\(unregistered.map(\.entityName))")
+        }
+        let hints = Hints()
+        let deletions = SyncDeletionLog(ledger: nil)
+        let observer = SyncSaveHintObserver(container: container, deletions: deletions) { keys in hints.add(keys) }
+        try TodoistImporter.undo(r2, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        observer.stop()
+        NotificationCenter.default.removeObserver(token)
+        print("R188-UNDO-SAVES \(seen.lines) hints=\(hints.all.map { $0.map { "\($0.count) keys" } ?? "everything" }) taken=\(deletions.all().count)")
+        XCTAssertFalse(hints.all.contains { $0 == nil }, "\(seen.lines)")
+    }
+
+    // What the import's own saves tell the engine (the Group and labels given after insert).
+    func testWhatTheImportsSavesTellTheEngine() async throws {
+        var openItems: [A.Item] = [item("o1", "Open one", labels: ["Focus"])]
+        for n in 0..<60 { openItems.append(item("op\(n)", "Open \(n)", project: n % 2 == 0 ? "work" : "home", labels: n % 3 == 0 ? ["Focus"] : [])) }
+        let a = account(openItems)
+        let openHints = Hints()
+        let openObserver = SyncSaveHintObserver(container: container, deletions: SyncDeletionLog(ledger: nil)) { keys in openHints.add(keys) }
+        try await run(try plan(a, nil))
+        openObserver.stop()
+        print("R188-OPEN-IMPORT-SAVES \(openHints.all.map { $0.map { "\($0.count) keys" } ?? "everything" })")
+        let base = Date().addingTimeInterval(-86_400 * 30)
+        var entries: [TodoistCompletedEntry] = []
+        for n in 0..<120 {
+            let labels: [String] = n % 2 == 0 ? ["Focus"] : []
+            let project: String = n % 3 == 0 ? "home" : "work"
+            entries.append(done("c\(n)", "Done \(n)", project: project, labels: labels, at: base.addingTimeInterval(Double(n) * 600)))
+        }
+        let hints = Hints()
+        let deletions = SyncDeletionLog(ledger: nil)
+        let observer = SyncSaveHintObserver(container: container, deletions: deletions) { keys in hints.add(keys) }
+        try await run(try plan(a, listing(entries)))
+        observer.stop()
+        print("R188-IMPORT-SAVES \(hints.all.map { $0.map { "\($0.count) keys" } ?? "everything" })")
+        XCTAssertFalse(hints.all.contains { $0 == nil }, "an import save said 'everything'")
+    }
+
+    // The speed mend: a batch cut by an error leaves every saved completed task with its Group and labels.
+    func testABatchCutByAnErrorLeavesEverySavedCompletedTaskWithItsGroupAndLabels() async throws {
+        let a = account([item("o1", "Open one", labels: ["Focus"])])
+        try await run(try plan(a, nil))
+        let base = Date().addingTimeInterval(-86_400 * 30)
+        var entries: [TodoistCompletedEntry] = []
+        for n in 0..<130 {
+            let project: String = n % 2 == 0 ? "work" : "home"
+            let labels: [String] = n % 3 == 0 ? ["Focus", "Errands"] : []
+            let at: Date = base.addingTimeInterval(Double(n) * 600)
+            entries.append(done("c\(n)", "Done \(n)", project: project, labels: labels, at: at))
+        }
+        let p = try plan(a, listing(entries))
+        var saves = 0
+        do {
+            try await run(p) { context in
+                saves += 1
+                if saves == 2 { throw CocoaError(.fileWriteOutOfSpace) }
+                try context.save()
+            }
+            XCTFail("should stop")
+        } catch is TodoistImporter.Stopped {}
+        var byTitle: [String: TodoistPlannedTask] = [:]
+        for planned in p.completed where byTitle[planned.title] == nil { byTitle[planned.title] = planned }
+        let saved = try fetch(TaskItem.self).filter(\.isCompleted)
+        XCTAssertEqual(saved.count, 50)
+        for task in saved {
+            let planned = try XCTUnwrap(byTitle[task.title])
+            XCTAssertEqual(task.project?.name, planned.groupName, task.title)
+            XCTAssertEqual(Set((task.labels ?? []).map(\.name)), Set(planned.labels), task.title)
+        }
+        XCTAssertFalse(try fetch(TaskItem.self).contains { $0.title.isEmpty })
+    }
+
+    // F-B in the app: a Group and a label the first import made, deleted here; the completed run makes them again.
+    func testAGroupAndLabelHeDeletedComeBackWithTheCompletedRun() async throws {
+        let a = account([item("o1", "Open one")])
+        try await run(try plan(a, nil))
+        for group in try fetch(Project.self) where group.name == "Home" { context.delete(group) }
+        for label in try fetch(TaskLabel.self) where label.name == "Errands" { context.delete(label) }
+        try context.save()
+        let p = try plan(a, listing([done("c1", "Mow the lawn", project: "home", labels: ["Errands"], at: Date().addingTimeInterval(-86_400))]))
+        XCTAssertEqual(TodoistImportCard.confirmTitle(p), "Import 1 completed")
+        try await run(p)
+        XCTAssertNil(try fetch(Project.self).first { $0.name == "Home" }, "a Group he deleted came back")
+        XCTAssertNil(try fetch(TaskLabel.self).first { $0.name == "Errands" }, "a label he deleted came back")
+        XCTAssertEqual(try task("Mow the lawn").project?.name, nil)
+    }
+
+    // F-C in the app: his own task matched a Todoist one by title and Group on day 1; he completed it today.
+    func testHisTaskCompletedHereComesBackOpenWithTheCompletedRun() async throws {
+        let work = Project(name: "Work")
+        context.insert(work)
+        let his = TaskItem(title: "Call the bank", project: work)
+        context.insert(his)
+        try context.save()
+        let a = account([item("t1", "Call the bank")])
+        let r1 = try await run(try plan(a, nil))
+        XCTAssertEqual(r1.taskIDs.count, 0, "day 1: already here by title and Group")
+        TaskActions.toggleCompletion(his, in: context, now: Date())
+        let p = try plan(a, listing([done("c1", "Something old", at: Date().addingTimeInterval(-86_400))]))
+        try await run(p)
+        let open = try fetch(TaskItem.self).filter { $0.title == "Call the bank" && !$0.isCompleted }
+        XCTAssertEqual(open.count, 0, "the task he completed here today is back open (the button read \(TodoistImportCard.confirmTitle(p)))")
     }
 }
