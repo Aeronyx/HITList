@@ -4,8 +4,9 @@ import HITListCore
 /// Talks to the Stream ring's relay (brief 176; `InboxAPI` builds each request): 15 s a request, no retries. A refusal
 /// or a failure comes back as a `StreamInboxProblem`, which says it in a person's words.
 ///
-/// Every request carries the inbox key, so a redirect is refused (brief 200): the key never follows one to another
-/// address, and a relay that answers with one is a relay in trouble (`relayTrouble(3xx)`).
+/// Every request carries the inbox key, so this client refuses a redirect (brief 200): from here the key never follows
+/// one to another address, and a relay that answers with one is a relay in trouble (`relayTrouble(3xx)`). The iPhone's
+/// background acks (`BackgroundAck`, below) cannot refuse one: see there.
 struct StreamInboxClient {
     let session: URLSession
 
@@ -115,6 +116,11 @@ protocol StreamInboxAckSender: AnyObject {
 /// acked (`StreamInboxSettings.ackFinished`, on the main actor); anything else leaves them for the next check. One
 /// session per store (a Debug side store's is its own). The request carries the inbox key in its header, as every
 /// request to the relay does, and iOS keeps it with the upload until it is sent.
+///
+/// Redirects (brief 200, review round 1, finding 4): a background session follows them whatever its delegate says
+/// (Apple: "Tasks in background sessions automatically follow redirects"), so unlike `StreamInboxClient` an ack sent
+/// here cannot refuse one. It relies on the relay answering JSON or 404 and never a redirect (`route()` in
+/// `relay/stream-inbox/worker.js`); a relay that began redirecting could take this ack's key with it.
 final class BackgroundAck: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     static let shared = BackgroundAck()
 

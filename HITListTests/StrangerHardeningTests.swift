@@ -64,9 +64,10 @@ final class StrangerHardeningTests: XCTestCase {
         XCTAssertEqual(reply.url.absoluteString, "https://relay.example.dev/stream/connect?c=abc")
     }
 
-    // MARK: - 3. The relay's key never follows a redirect (review 8)
+    // MARK: - 3. The foreground client never lets the relay's key follow a redirect (review 8). The iPhone's background
+    // acks cannot refuse one (a background session follows redirects whatever its delegate says): `BackgroundAck`.
 
-    func testTheInboxKeyNeverFollowsARedirect() async throws {
+    func testTheForegroundClientNeverLetsTheKeyFollowARedirect() async throws {
         HardeningRelayStub.reset()
         HardeningRelayStub.redirectTo = URL(string: "https://elsewhere.example/inbox/status")
         HardeningRelayStub.answer = { request in
