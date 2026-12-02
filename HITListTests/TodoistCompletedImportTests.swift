@@ -1,0 +1,716 @@
+import XCTest
+import SwiftData
+import HITListCore
+@testable import HITList
+
+// Brief 188: completed tasks from Todoist's completed listing, through the reviewed path. Every file goes to a temporary
+// folder and every closure the model takes is harmless: on the Mac the test host is the real app.
+
+// MARK: - The read (rules 2 and 3), against a stubbed URLProtocol
+
+final class TodoistCompletedReadTests: XCTestCase {
+    static let token = "0123456789abcdef0123456789abcdef-test-token"
+    let now = Date(timeIntervalSince1970: 1_796_223_600) // 2026-12-02 15:00 UTC
+
+    override func setUp() { StubTodoist.reset() }
+    override func tearDown() { StubTodoist.reset() }
+
+    private func client(_ lines: LogLines) -> TodoistAPIClient {
+        TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]), log: { lines.append($0) })
+    }
+
+    /// An account that began `days` ago, with a team workspace's project when `workspace` is given.
+    private func account(days: Double, workspace: String? = nil) -> TodoistAccount {
+        var account = TodoistAccount()
+        account.user = .init(id: "u1", inboxProjectID: "inbox", joinedAt: now.addingTimeInterval(-days * 86_400))
+        account.projects = [.init(id: "inbox", name: "Inbox", isInbox: true), .init(id: "work", name: "Work")]
+        if let workspace { account.projects.append(.init(id: "team", name: "Team", workspaceID: workspace)) }
+        return account
+    }
+
+    static func entry(_ id: String, at moment: String, project: String = "work") -> String {
+        #"{"id":"\#(id)","project_id":"\#(project)","content":"Done \#(id)","checked":true,"completed_at":"\#(moment)"}"#
+    }
+
+    static func page(_ entries: [String], next: String? = nil) -> Data {
+        Data(("{\"items\":[" + entries.joined(separator: ",") + "],\"next_cursor\":" + (next.map { "\"\($0)\"" } ?? "null") + "}").utf8)
+    }
+
+    static func query(_ request: URLRequest) -> [String: String] {
+        var out: [String: String] = [:]
+        for item in URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? [] { out[item.name] = item.value }
+        return out
+    }
+
+    private final class Counts: @unchecked Sendable {
+        var seen: [Int] = []
+    }
+
+    // Rule 2: the documented listing, window by window and page by page, the token in the header only.
+    func testRule2_TheListingIsReadWindowByWindowAndPageByPageWithTheTokenInTheHeaderOnly() async throws {
+        StubTodoist.answer = { request in
+            let q = Self.query(request)
+            // The newest window holds two pages; the rest are empty.
+            guard q["until"] == TodoistCompleted.queryText(Date(timeIntervalSince1970: 1_796_223_600)), q["workspace_id"] == nil else {
+                return (200, Self.page([]))
+            }
+            if q["cursor"] == "first.page" { return (200, Self.page([Self.entry("c", at: "2026-11-20T10:00:00Z")])) }
+            return (200, Self.page([Self.entry("a", at: "2026-12-01T10:00:00Z"), Self.entry("b", at: "2026-11-30T10:00:00.5Z")], next: "first.page"))
+        }
+        let lines = LogLines()
+        let counts = Counts()
+        let listing = await client(lines).readCompleted(token: Self.token, account: account(days: 200, workspace: "4242"), now: now) { n in
+            counts.seen.append(n)
+        }
+        XCTAssertNil(listing.stop, "read to the account's first day")
+        XCTAssertEqual(listing.entries.map(\.item.id), ["a", "b", "c"])
+        XCTAssertEqual(counts.seen.last, 3)
+        XCTAssertEqual(counts.seen, counts.seen.sorted(), "how far, only ever forward")
+
+        let requests = StubTodoist.requests
+        // 201 days in windows of 89: three windows, the first with two pages; then the workspace's three.
+        XCTAssertEqual(requests.count, 7)
+        var untilBefore: String?
+        for (n, request) in requests.enumerated() {
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.scheme, "https")
+            XCTAssertEqual(request.url?.host, "api.todoist.com")
+            XCTAssertEqual(request.url?.path, "/api/v1/tasks/completed/by_completion_date")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer \(Self.token)")
+            XCTAssertFalse(request.url!.absoluteString.contains(Self.token), "never in an address")
+            XCTAssertNil(request.httpBody, "a read: nothing is sent")
+            let q = Self.query(request)
+            XCTAssertEqual(q["limit"], "200")
+            if n == 1 {
+                XCTAssertEqual(q["cursor"], "first.page")
+                XCTAssertEqual(q["since"], Self.query(requests[0])["since"], "a cursor goes with the same parameters")
+                continue
+            }
+            if n == 4 { untilBefore = nil }
+            if let untilBefore { XCTAssertEqual(q["until"], untilBefore, "windows meet: no gap, no overlap") }
+            untilBefore = q["since"]
+        }
+        XCTAssertEqual(Self.query(requests[0])["until"], "2026-12-02T15:00:00Z", "the first window ends now")
+        XCTAssertEqual(requests[4...].map { Self.query($0)["workspace_id"] }, ["4242", "4242", "4242"], "then the team workspace")
+        XCTAssertNil(Self.query(requests[0])["workspace_id"])
+        XCTAssertFalse(lines.all.contains { $0.contains(Self.token) }, "the token is in no log line")
+        XCTAssertTrue(lines.all.contains { $0.hasPrefix("Todoist read (completed): 3 read in 7 requests") }, "\(lines.all)")
+    }
+
+    // Rule 3: a short wait is waited, a long one (or one not said) stops with what was read.
+    func testRule3_AShortWaitIsWaitedAndALongOneStopsWithWhatWasRead() async throws {
+        let calls = Counts()
+        StubTodoist.headers = { request in
+            switch StubTodoist.requests.count {
+            case 2: ["Retry-After": "1"]
+            case 4: ["Retry-After": "3600"]
+            default: [:]
+            }
+        }
+        StubTodoist.answer = { request in
+            calls.seen.append(StubTodoist.requests.count)
+            switch StubTodoist.requests.count {
+            case 1: return (200, Self.page([Self.entry("a", at: "2026-12-01T10:00:00Z")]))
+            case 2: return (429, Data(#"{"error":"Too many requests"}"#.utf8))
+            case 3: return (200, Self.page([Self.entry("b", at: "2026-08-01T10:00:00Z")]))
+            default: return (429, Data())
+            }
+        }
+        let started = Date()
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 400), now: now) { _ in }
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 1, "it waited as told")
+        XCTAssertEqual(listing.entries.map(\.item.id), ["a", "b"], "what was read before it stopped stays")
+        XCTAssertEqual(listing.stop, .toldToWait)
+        XCTAssertEqual(StubTodoist.requests.count, 4)
+
+        // Told to wait without saying how long: it stops.
+        StubTodoist.reset()
+        StubTodoist.answer = { _ in (429, Data()) }
+        let unsaid = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 400), now: now) { _ in }
+        XCTAssertEqual(unsaid.stop, .toldToWait)
+        XCTAssertEqual(StubTodoist.requests.count, 1)
+    }
+
+    func testRule3_NeverMoreThanFiveWaitsInOneRead() async throws {
+        StubTodoist.headers = { _ in ["Retry-After": "0"] }
+        StubTodoist.answer = { _ in (429, Data()) }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 10), now: now) { _ in }
+        XCTAssertEqual(listing.stop, .toldToWait)
+        XCTAssertEqual(StubTodoist.requests.count, TodoistCompleted.mostWaits + 1)
+    }
+
+    // Rule 2: a failure part way keeps what was read and says why, in a few plain words.
+    func testRule2_AFailurePartWayKeepsWhatWasReadAndSaysWhy() async throws {
+        StubTodoist.answer = { _ in
+            StubTodoist.requests.count == 1 ? (200, Self.page([Self.entry("a", at: "2026-12-01T10:00:00Z")])) : (503, Data("down".utf8))
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 400), now: now) { _ in }
+        XCTAssertEqual(listing.entries.map(\.item.id), ["a"])
+        XCTAssertEqual(listing.stop, .failed("Todoist had a problem answering"))
+
+        StubTodoist.reset()
+        StubTodoist.answer = { _ in (200, Data("<html>Captive portal</html>".utf8)) }
+        let odd = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 400), now: now) { _ in }
+        XCTAssertEqual(odd.stop, .failed("an answer did not come from Todoist as expected"))
+
+        StubTodoist.reset()
+        StubTodoist.failure = URLError(.notConnectedToInternet)
+        let offline = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 400), now: now) { _ in }
+        XCTAssertEqual(offline.stop, .failed("HITList could not reach Todoist"))
+
+        let noToken = await client(LogLines()).readCompleted(token: "a b", account: account(days: 400), now: now) { _ in }
+        XCTAssertEqual(noToken.stop, .failed("Todoist did not accept the token"))
+    }
+
+    // Rule 2: Cancel stops it at once.
+    func testRule2_CancelStopsTheReadAtOnceAndKeepsWhatItRead() async throws {
+        StubTodoist.answer = { _ in (200, Self.page([Self.entry("x\(StubTodoist.requests.count)", at: "2026-12-01T10:00:00Z")], next: "more.pages")) }
+        final class Box: @unchecked Sendable { var task: Task<TodoistCompletedListing, Never>? }
+        let box = Box()
+        let client = client(LogLines())
+        let account = account(days: 4_000)
+        let now = now
+        box.task = Task {
+            await client.readCompleted(token: Self.token, account: account, now: now) { n in
+                if n == 3 { box.task?.cancel() }
+            }
+        }
+        let listing = await box.task!.value
+        XCTAssertEqual(listing.stop, .cancelled)
+        XCTAssertEqual(listing.count, 3)
+        XCTAssertEqual(StubTodoist.requests.count, 3, "no request after Cancel")
+    }
+
+    // Rule 15, and a cursor that loops: a cursor served twice ends its window.
+    func testRule15_ACursorServedAgainEndsItsWindowAndAnEntryServedTwiceIsOne() async throws {
+        StubTodoist.answer = { request in
+            Self.query(request)["until"] == "2026-12-02T15:00:00Z"
+                ? (200, Self.page([Self.entry("same", at: "2026-12-01T10:00:00Z")], next: "same.cursor")) : (200, Self.page([]))
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 30), now: now) { _ in }
+        XCTAssertNil(listing.stop)
+        XCTAssertEqual(listing.entries.map(\.item.id), ["same"])
+        XCTAssertEqual(listing.servedTwice, 1)
+        XCTAssertEqual(StubTodoist.requests.count, 2, "the cursor came back: that window ends")
+    }
+
+    // Rule 22: the fixture's stand-in serves the bundled listing in windows and pages, inside the app.
+    func testRule22_TheFixtureServesTheCompletedListing() async throws {
+        let client = FixtureURLProtocol.client
+        let account = try await client.readAccount(token: "fixture")
+        XCTAssertNotNil(account.user?.joinedAt)
+        let listing = await client.readCompleted(token: "fixture", account: account, now: Date()) { _ in }
+        XCTAssertNil(listing.stop)
+        XCTAssertEqual(listing.count, 23, "24 entries, one that will not decode")
+        XCTAssertEqual(listing.unread, 1)
+        XCTAssertGreaterThan(listing.servedTwice, 0, "a page boundary served twice")
+        XCTAssertEqual(listing.entries.filter { $0.item.id == "h-01" }.count, 5, "a repeating task's five completions")
+        XCTAssertTrue(listing.entries.contains { $0.item.id == "c-launch" }, "a team workspace's, from its own read")
+        XCTAssertTrue(listing.entries.allSatisfy { $0.item.checked })
+    }
+}
+
+// MARK: - The plan and the write (rules 11 to 19), on a store of its own
+
+@MainActor
+final class TodoistCompletedImportTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext!
+    private var folder: URL!
+    private var receiptURL: URL!
+    private var ledgerURL: URL!
+    private let now = Date()
+
+    override func setUp() async throws {
+        container = ModelContainerFactory.preview()
+        context = container.mainContext
+        folder = FileManager.default.temporaryDirectory.appending(path: "todoist-188-\(UUID().uuidString)")
+        receiptURL = folder.appending(path: "receipt.json")
+        ledgerURL = folder.appending(path: "ids.json")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: folder)
+        container = nil
+        context = nil
+    }
+
+    private func fetch<M: PersistentModel>(_ type: M.Type) throws -> [M] { try context.fetch(FetchDescriptor<M>()) }
+    private func account() throws -> TodoistAccount { try TodoistAccountFixture.account(now: now) }
+
+    /// The bundled completed listing, read through the real client from the fixture's stand-in.
+    private func listing() async throws -> TodoistCompletedListing {
+        await FixtureURLProtocol.client.readCompleted(token: "fixture", account: try account(), now: Date()) { _ in }
+    }
+
+    private func plan(completed: TodoistCompletedListing?, account: TodoistAccount? = nil) throws -> TodoistPlan {
+        TodoistAccountMapping.plan(try account ?? self.account(),
+                                   existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: completed != nil),
+                                   now: now, completed: completed)
+    }
+
+    @discardableResult
+    private func run(_ plan: TodoistPlan, save: (ModelContext) throws -> Void = { try $0.save() }) async throws -> TodoistImporter.Receipt {
+        try await TodoistImporter.run(plan, in: context, now: now, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL, save: save)
+    }
+
+    private func completed() throws -> [TaskItem] {
+        try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isCompleted }))
+    }
+
+    /// Every row of every kind, field for field, by id (rule 11).
+    private func rows() throws -> [UUID: String] {
+        var out: [UUID: String] = [:]
+        func d(_ date: Date?) -> String { date.map { String($0.timeIntervalSinceReferenceDate) } ?? "-" }
+        for t in try fetch(TaskItem.self) {
+            out[t.id] = [t.title, t.notes, "\(t.priority)", d(t.dueDate), "\(t.hasDueTime)", "\(t.isCompleted)", d(t.completedAt),
+                         t.recurrence ?? "-", "\(t.sortOrder)", d(t.createdAt), d(t.updatedAt), t.project?.id.uuidString ?? "-",
+                         (t.labels ?? []).map(\.id.uuidString).sorted().joined(separator: ","), "\(t.reminderOffsetMinutes ?? -1)",
+                         d(t.deadline), t.locationName ?? "-", "\(t.flipTarget)", "\(t.flipCount)", d(t.flipPeriodStart),
+                         t.parent?.id.uuidString ?? "-", d(t.reminderDate), t.switchboard?.id.uuidString ?? "-",
+                         "\(t.overdueBecomesTask)"].joined(separator: "|")
+        }
+        for p in try fetch(Project.self) { out[p.id] = [p.name, p.colorHex, "\(p.sortOrder)", d(p.createdAt), d(p.updatedAt)].joined(separator: "|") }
+        for l in try fetch(TaskLabel.self) { out[l.id] = [l.name, l.colorHex, d(l.createdAt), d(l.updatedAt)].joined(separator: "|") }
+        for f in try fetch(SavedFilter.self) {
+            out[f.id] = [f.name, f.query, f.colorHex, "\(f.sortOrder)", d(f.createdAt), d(f.updatedAt)].joined(separator: "|")
+        }
+        return out
+    }
+
+    // MARK: Rule 17: George's path, and a first import with the switch on
+
+    func testRule17_HeImportedBeforeAndNowOnlyTheCompletedTasksComeAndTheButtonWorks() async throws {
+        try await run(plan(completed: nil))
+        let tasksBefore = try fetch(TaskItem.self).count
+        let plan = try plan(completed: try await listing())
+        XCTAssertEqual(plan.taskCount, 0, "his open tasks are all already here")
+        XCTAssertEqual(plan.alreadyHereCount, 55)
+        XCTAssertEqual(plan.completed.count, 22)
+        XCTAssertTrue(plan.hasWork, "the button works with nothing else new")
+        XCTAssertEqual(TodoistImportCard.confirmTitle(plan), "Import 22 completed tasks")
+        XCTAssertEqual(plan.completedReport?.broughtOpen, 1, "the passport, brought open and completed since")
+        let receipt = try await run(plan)
+        XCTAssertEqual(receipt.taskIDs, [])
+        XCTAssertEqual(receipt.madeCompletedIDs.count, 22)
+        XCTAssertEqual(receipt.summary, "22 completed tasks")
+        XCTAssertEqual(try fetch(TaskItem.self).count, tasksBefore + 22)
+        XCTAssertEqual(try TodoistImporter.loadReceipts(at: receiptURL).count, 2, "a run of its own, undone on its own")
+    }
+
+    func testRule17_AFirstImportWithTheSwitchOnBringsBothInOneRun() async throws {
+        let plan = try plan(completed: try await listing())
+        XCTAssertEqual(plan.taskCount, 52)
+        XCTAssertEqual(plan.completed.count, 22)
+        XCTAssertEqual(plan.completedReport?.stillOpen, 1, "the passport is open in Todoist: it comes open, once")
+        XCTAssertEqual(TodoistImportCard.confirmTitle(plan), "Import 52 tasks and 22 completed")
+        let receipt = try await run(plan)
+        XCTAssertEqual(receipt.taskIDs.count, 52)
+        XCTAssertEqual(receipt.madeCompletedIDs.count, 22)
+        XCTAssertEqual(try fetch(TaskItem.self).filter { $0.title == "Renew the passport" }.count, 1)
+        XCTAssertEqual(try TodoistImporter.loadReceipts(at: receiptURL).count, 1)
+    }
+
+    // MARK: Rules 4 to 9, written
+
+    func testRules4To9_EachCompletedTaskAsWritten() async throws {
+        try await run(plan(completed: nil))
+        try await run(plan(completed: try await listing()))
+        let done = try completed().filter { $0.parent == nil }
+        func one(_ title: String) throws -> TaskItem { try XCTUnwrap(done.first { $0.title == title }, title) }
+
+        // Rule 4: Todoist's moment, when it was added, its own fields.
+        let slides = try one("Send the slides")
+        XCTAssertTrue(slides.isCompleted)
+        XCTAssertEqual(slides.priority, 1)
+        XCTAssertEqual(slides.project?.name, "Work")
+        XCTAssertEqual(Set((slides.labels ?? []).map(\.name)), ["Focus", "This week"])
+        XCTAssertEqual(slides.notes, "The deck from Monday\nDuration in Todoist: 45 minutes\nAssigned in Todoist to Sam")
+        XCTAssertNotNil(slides.deadline)
+        XCTAssertNotNil(slides.completedAt)
+        XCTAssertLessThan(slides.createdAt, slides.completedAt!, "created when Todoist says it was added")
+
+        // Rule 5: no completed task repeats; a repeat's completion has no date; one that did not repeat keeps its due.
+        XCTAssertTrue(try completed().allSatisfy { $0.recurrence == nil })
+        let plants = done.filter { $0.title == "Water the plants" }
+        XCTAssertEqual(plants.count, 5)
+        XCTAssertTrue(plants.allSatisfy { $0.dueDate == nil && $0.notes == "Repeated in Todoist: every 3 days" })
+        XCTAssertEqual(Set(plants.compactMap(\.completedAt)).count, 5)
+        let tokyo = try one("Call the Tokyo office")
+        XCTAssertTrue(tokyo.hasDueTime)
+        XCTAssertEqual(tokyo.dueDate.map { TodoistCompleted.second(of: $0) },
+                       try XCTUnwrap(tokyo.completedAt).addingTimeInterval(-3600).timeIntervalSince1970.rounded().asSecond,
+                       "the moment in Tokyo, an hour before it was done")
+
+        // Rule 6: the Group here, none for an archived, deleted or unknown project, with "Was in:" when known.
+        XCTAssertNil(try one("File the 2019 return").project)
+        XCTAssertEqual(try one("File the 2019 return").notes, "Was in: 2019 Taxes")
+        XCTAssertEqual(try one("Hand back the keys").notes, "Was in: Old apartment")
+        XCTAssertNil(try one("Return the old router").project)
+        XCTAssertEqual(try one("Return the old router").notes, "")
+        XCTAssertNil(try one("Book the dentist").project, "the Inbox")
+        XCTAssertEqual(try one("Write the press note").project?.name, "Launch", "a team workspace's, in its Group")
+
+        // Rule 7: labels here only, the rest named; a completed switch is no switch.
+        XCTAssertEqual((try one("Pick up the dry cleaning").labels ?? []).map(\.name), ["Focus"])
+        XCTAssertEqual(try one("Pick up the dry cleaning").notes, "Labels in Todoist: Old errands")
+        XCTAssertNil(try fetch(TaskLabel.self).first { $0.name == "Old errands" }, "no label is made")
+        let vitamins = done.filter { $0.title == "Take vitamins" && $0.isCompleted }
+        XCTAssertEqual(vitamins.count, 2)
+        for switchDone in vitamins {
+            XCTAssertTrue((switchDone.labels ?? []).contains { $0.name == FlipboardSwitch.labelName })
+            XCTAssertFalse(Flipboard.isMember(switchDone), "a completed import is never a switch")
+        }
+
+        // Rule 8: each sub-task a task of its own, under its parent.
+        XCTAssertEqual(try one("Butter").notes, "Under: Groceries")
+        XCTAssertNil(try one("Butter").parent, "a task of its own, no checklist line")
+        XCTAssertEqual(try one("Send the invitations").notes, "Under: Plan the birthday party")
+
+        // Rule 9: a section that is a label here.
+        XCTAssertEqual((try one("Clean the gutters").labels ?? []).map(\.name), ["Weekend"])
+        XCTAssertEqual((try one("Get the flu shot").labels ?? []).map(\.name), ["Pharmacy"])
+    }
+
+    // MARK: Rule 11: this import only adds
+
+    func testRule11_NothingAlreadyHereIsChangedFieldForField() async throws {
+        try await run(plan(completed: nil))
+        // One of his own besides, and one completed by him.
+        let mine = TaskItem(title: "Mine")
+        context.insert(mine)
+        let doneByMe = TaskItem(title: "Water the plants")
+        doneByMe.isCompleted = true
+        doneByMe.completedAt = Date(timeIntervalSinceNow: -3600)
+        context.insert(doneByMe)
+        try context.save()
+        let before = try rows()
+        let counts = (try fetch(Project.self).count, try fetch(TaskLabel.self).count, try fetch(SavedFilter.self).count)
+
+        let receipt = try await run(plan(completed: try await listing()))
+        let after = try rows()
+        for (id, row) in before { XCTAssertEqual(after[id], row, "an earlier row changed: \(row.prefix(60))") }
+        XCTAssertEqual(Set(after.keys).subtracting(before.keys), Set(receipt.madeCompletedIDs), "only the completed tasks were added")
+        XCTAssertEqual(try fetch(Project.self).count, counts.0, "no Group")
+        XCTAssertEqual(try fetch(TaskLabel.self).count, counts.1, "no label")
+        XCTAssertEqual(try fetch(SavedFilter.self).count, counts.2, "no filter")
+    }
+
+    // MARK: Rules 12 to 15: nothing twice
+
+    func testRule12_ConnectingAgainBringsNothingAndTheOpenRepeatIsUntouched() async throws {
+        try await run(plan(completed: nil))
+        let open = try XCTUnwrap(try fetch(TaskItem.self).first { $0.title == "Water the plants" && !$0.isCompleted })
+        let openRow = try rows()[open.id]
+        try await run(plan(completed: try await listing()))
+        XCTAssertEqual(try rows()[open.id], openRow, "the completions do not touch the open task")
+        let ledger = TodoistImportLedger.load(at: ledgerURL)
+        XCTAssertEqual(ledger.tasks["h-01"]?.id, open.id, "the open task's record is its own still")
+        XCTAssertEqual(ledger.completions.keys.filter { $0.hasPrefix("h-01@") }.count, 5)
+
+        let again = try plan(completed: try await listing())
+        XCTAssertTrue(again.completed.isEmpty)
+        XCTAssertEqual(again.completedReport?.alreadyBrought, 22)
+        XCTAssertEqual(again.completedReport?.broughtOpen, 1)
+        XCTAssertFalse(again.hasWork)
+    }
+
+    func testRule13_DeletedHereSinceIsNotBroughtAgainWhetherOpenOrCompleted() async throws {
+        try await run(plan(completed: nil))
+        try await run(plan(completed: try await listing()))
+        for task in try fetch(TaskItem.self) where task.title == "Renew the passport" || task.title == "Paint the fence" { context.delete(task) }
+        try context.save()
+        let again = try plan(completed: try await listing())
+        XCTAssertTrue(again.completed.isEmpty)
+        XCTAssertEqual(again.completedReport?.deletedHereSince, 2, "the passport (brought open) and the fence (brought completed)")
+    }
+
+    func testRule14_WithNoRecordNothingIsAddedTwice() async throws {
+        try await run(plan(completed: try await listing()))
+        let count = try completed().count
+        try FileManager.default.removeItem(at: ledgerURL)
+        let again = try plan(completed: try await listing())
+        XCTAssertTrue(again.completed.isEmpty)
+        XCTAssertEqual(again.completedReport?.sameTitleAndMoment, 22)
+        let receipt = try await run(again)
+        XCTAssertEqual(try completed().count, count, "imported again: no completed task added")
+        XCTAssertNil(receipt.completedTaskIDs)
+    }
+
+    // MARK: Rule 19: the write path, and Undo at this size
+
+    func testRule19_UndoTakesBackExactlyTheCompletedTasksOfItsRun() async throws {
+        try await run(plan(completed: nil))
+        let before = try rows()
+        let receipt = try await run(plan(completed: try await listing()))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ledgerURL.path))
+        let undone = try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        XCTAssertEqual(undone.completed, 22)
+        XCTAssertEqual(undone.tasks, 0)
+        XCTAssertEqual(try rows(), before, "back exactly as it was")
+        XCTAssertTrue(TodoistImportLedger.load(at: ledgerURL).completions.isEmpty)
+        XCTAssertEqual(TodoistImportLedger.load(at: ledgerURL).tasks.count, 55, "the open run's record stays (52 tasks, 3 checklist lines)")
+        XCTAssertEqual(TodoistImporter.loadReceipts(at: receiptURL).count, 1, "the run before is the last again")
+        XCTAssertEqual(TodoistImportModel.undoneMessage(undone), "Removed 22 completed tasks from the last import.")
+        // And the completions come again on the next connection.
+        let read = try await listing()
+        XCTAssertEqual(try plan(completed: read).completed.count, 22)
+    }
+
+    func testRule19_AStopPartWayLeavesUndoExactForWhatWasSaved() async throws {
+        try await run(plan(completed: nil))
+        let before = try rows()
+        let many = TodoistCompletedScaleTests.listing(count: 180, now: now)
+        var saves = 0
+        do {
+            try await run(plan(completed: many)) { context in
+                saves += 1
+                if saves == 3 { throw CocoaError(.fileWriteOutOfSpace) }
+                try context.save()
+            }
+            XCTFail("the import should have stopped")
+        } catch let stopped as TodoistImporter.Stopped {
+            XCTAssertEqual(stopped.written, 100)
+        }
+        let receipt = try XCTUnwrap(TodoistImporter.loadReceipt(at: receiptURL))
+        XCTAssertEqual(receipt.madeCompletedIDs.count, 100, "the receipt names what was saved")
+        XCTAssertEqual(try completed().count, 100, "the batch in hand was taken back")
+        XCTAssertEqual(Set(try completed().map(\.id)), Set(receipt.madeCompletedIDs))
+        XCTAssertEqual(TodoistImportLedger.load(at: ledgerURL).completions.count, 100)
+        try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        XCTAssertEqual(try rows(), before)
+        XCTAssertTrue(TodoistImportLedger.load(at: ledgerURL).completions.isEmpty)
+        // A later run brings what the stop left.
+        XCTAssertEqual(try plan(completed: many).completed.count, 180)
+    }
+
+    func testRule19_AReceiptWrittenBefore0922StillReadsWithNoCompletedTasks() throws {
+        try Data(TodoistAccountImportTests.receiptFrom0920.utf8).write(to: receiptURL)
+        let receipt = try XCTUnwrap(TodoistImporter.loadReceipt(at: receiptURL))
+        XCTAssertNil(receipt.completedTaskIDs)
+        XCTAssertEqual(receipt.summary, "2 tasks, 1 Group, 1 label")
+        // A record written by 0.9.21 (no completions) reads, and is written back as 0.9.21 wrote it.
+        let record = #"{"tasks":{"i-01":{"run":"11111111-1111-4111-8111-111111111111","id":"22222222-2222-4222-8222-222222222222"}},"filters":{},"groups":{},"labels":{}}"#
+        try Data(record.utf8).write(to: ledgerURL)
+        let ledger = TodoistImportLedger.load(at: ledgerURL)
+        XCTAssertEqual(ledger.tasks.count, 1)
+        XCTAssertTrue(ledger.completions.isEmpty)
+        try ledger.save(at: ledgerURL)
+        let written = try XCTUnwrap(String(data: Data(contentsOf: ledgerURL), encoding: .utf8))
+        XCTAssertFalse(written.contains("completions"))
+    }
+
+    // MARK: The card's model: the switch, the token, Cancel
+
+    private struct Reader: TodoistAccountReading {
+        var account: TodoistAccount
+        var completed: @Sendable () -> TodoistCompletedListing
+        final class Tokens: @unchecked Sendable { var seen: [String] = [] }
+        let tokens = Tokens()
+        func readAccount(token: String) async throws -> TodoistAccount { account }
+        func readCompleted(token: String, account: TodoistAccount, now: Date,
+                           progress: @escaping @MainActor @Sendable (Int) -> Void) async -> TodoistCompletedListing {
+            tokens.seen.append(token)
+            await progress(7)
+            return completed()
+        }
+    }
+
+    private var reschedules = 0
+    private func model(_ reader: Reader) -> TodoistImportModel {
+        TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL, reader: reader, backup: { _ in },
+                           reschedule: { [unowned self] _ in reschedules += 1 }, isInMemory: { false })
+    }
+
+    private func waitForRead(_ model: TodoistImportModel) async {
+        for _ in 0..<200 where model.completedReading != nil { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    func testRules1And2_TheSwitchReadsWithTheTokenTheCardHoldsThenForgetsIt() async throws {
+        let listing = try await listing()
+        let reader = Reader(account: try account(), completed: { listing })
+        let model = model(reader)
+        model.openToken()
+        model.token = "  secret-token-value \n"
+        await model.connect(context: context)
+        XCTAssertEqual(model.token, "", "the field forgets it at once, as before")
+        XCTAssertTrue(model.holdsToken, "the card holds it for the completed listing")
+        XCTAssertFalse(model.bringCompleted, "off by default")
+        let off = try XCTUnwrap(model.plan)
+        XCTAssertTrue(off.completed.isEmpty)
+        XCTAssertNil(off.completedReport)
+
+        model.setBringCompleted(true, context: context)
+        await waitForRead(model)
+        XCTAssertEqual(reader.tokens.seen, ["secret-token-value"])
+        XCTAssertFalse(model.holdsToken, "read once, then forgotten")
+        XCTAssertEqual(model.plan?.completed.count, 22)
+        XCTAssertEqual(model.completedSubtitle, "23 read from Todoist")
+
+        // Off again: 0.9.21's plan, and the read is kept for the switch to come back to.
+        model.setBringCompleted(false, context: context)
+        XCTAssertEqual(model.plan, off)
+        model.setBringCompleted(true, context: context)
+        XCTAssertEqual(model.plan?.completed.count, 22)
+        XCTAssertEqual(reader.tokens.seen.count, 1, "no second read")
+
+        await model.run(context: context)
+        XCTAssertEqual(model.message, "Imported 52 tasks, 22 completed tasks, 11 Groups, 9 labels, 6 filters from Todoist.")
+        XCTAssertNil(model.completedRead)
+        XCTAssertFalse(model.bringCompleted)
+    }
+
+    func testTheTokenGoesWithThePreviewAndASwitchWithNoTokenSaysConnectAgain() async throws {
+        let model = model(Reader(account: try account(), completed: { TodoistCompletedListing() }))
+        model.openToken()
+        model.token = "secret-token-value"
+        await model.connect(context: context)
+        XCTAssertTrue(model.holdsToken)
+        model.cancel()
+        XCTAssertFalse(model.holdsToken, "the preview closed: forgotten")
+
+        model.openToken()
+        model.token = "secret-token-value"
+        await model.connect(context: context)
+        model.setBringCompleted(true, context: context)
+        await waitForRead(model)
+        model.setBringCompleted(false, context: context)
+        model.completedRead = nil
+        model.setBringCompleted(true, context: context)
+        XCTAssertFalse(model.bringCompleted)
+        XCTAssertEqual(model.previewNote, TodoistImportModel.connectAgainSentence)
+    }
+
+    func testCancelOnTheReadStopsItAndWhatItReadCanStillBeImported() async throws {
+        StubTodoist.reset()
+        StubTodoist.answer = { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/sync" { return (200, Data(TodoistAccountReadTestsJSON.small.utf8)) }
+            if path == "/api/v1/projects/archived" { return (200, Data(#"{"results":[],"next_cursor":null}"#.utf8)) }
+            // Slow enough to be stopped part way.
+            Thread.sleep(forTimeInterval: 0.02)
+            let n = StubTodoist.requests.count
+            return (200, TodoistCompletedReadTests.page([TodoistCompletedReadTests.entry("x\(n)", at: "2026-11-01T10:00:00Z", project: "p1")],
+                                                         next: "more.pages"))
+        }
+        defer { StubTodoist.reset() }
+        let client = TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]))
+        let model = TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL, reader: client, backup: { _ in },
+                                       reschedule: { _ in }, isInMemory: { false })
+        model.openToken()
+        model.token = TodoistCompletedReadTests.token
+        await model.connect(context: context)
+        XCTAssertEqual(model.phase, .preview)
+        model.setBringCompleted(true, context: context)
+        for _ in 0..<500 where (model.completedReading ?? 0) < 5 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(model.isBusy, "while it reads, the ways in and Undo wait")
+        model.stopCompletedRead()
+        XCTAssertEqual(model.completedSubtitle, "Stopping…")
+        await waitForRead(model)
+        let read = try XCTUnwrap(model.completedRead)
+        XCTAssertEqual(read.stop, .cancelled)
+        XCTAssertGreaterThanOrEqual(read.count, 5)
+        XCTAssertTrue(model.plan?.completedNotes.first?.hasPrefix("The read stopped after") ?? false)
+        XCTAssertTrue(model.plan?.completedNotes.first?.contains("(you stopped it)") ?? false)
+        XCTAssertEqual(model.plan?.completed.count, read.count, "what it read can still be imported")
+        XCTAssertFalse(model.holdsToken)
+    }
+}
+
+private extension TimeInterval {
+    var asSecond: Int64 { Int64(self) }
+}
+
+// MARK: - Item 20: a run of 5,000, measured
+
+@MainActor
+final class TodoistCompletedScaleTests: XCTestCase {
+    /// `count` generated completed entries (not bundled), as the listing would hold them.
+    nonisolated static func listing(count: Int, now: Date) -> TodoistCompletedListing {
+        var listing = TodoistCompletedListing()
+        let decoder = JSONDecoder()
+        for entry in TodoistCompletedFixture.generated(count, now: now) {
+            if let decoded = try? decoder.decode(TodoistCompletedEntry.self, from: entry.json) { listing.add(decoded) }
+        }
+        return listing
+    }
+
+    static func residentMegabytes() -> Double {
+        var info = mach_task_basic_info()
+        var size = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &size) }
+        }
+        return result == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : 0
+    }
+
+    /// The numbers item 20 asks for, printed as one line each ("188-MEASURE …") for the report; the bounds are loose,
+    /// only there to catch a run that has gone wrong by an order of magnitude.
+    func testItem20_FiveThousandCompletedOnAStoreHoldingTheActiveImport() async throws {
+        let container = ModelContainerFactory.preview()
+        let context = container.mainContext
+        let folder = FileManager.default.temporaryDirectory.appending(path: "todoist-188-scale-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let receiptURL = folder.appending(path: "receipt.json"), ledgerURL = folder.appending(path: "ids.json")
+        let now = Date()
+        let account = try TodoistAccountFixture.account(now: now)
+        _ = try await TodoistImporter.run(TodoistAccountMapping.plan(account, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL), now: now),
+                                          in: context, now: now, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        let listing = Self.listing(count: 5_000, now: now)
+        XCTAssertEqual(listing.count, 5_000)
+
+        var clock = ContinuousClock.now
+        func lap() -> Double {
+            let end = ContinuousClock.now
+            let seconds = Double((end - clock).components.attoseconds) / 1e18 + Double((end - clock).components.seconds)
+            clock = end
+            return seconds
+        }
+        let memoryBefore = Self.residentMegabytes()
+        _ = lap()
+        let existing = try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: true)
+        let plan = TodoistAccountMapping.plan(account, existing: existing, now: now, completed: listing)
+        let planned = lap()
+        XCTAssertEqual(plan.completed.count, 5_000)
+
+        // Every save of this store, when it came, and how long the main thread was held at once.
+        final class Saves: @unchecked Sendable { var at: [Date] = [] }
+        let saveTimes = Saves()
+        let observer = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: context, queue: nil) { _ in
+            saveTimes.at.append(Date())
+        }
+        var progressCalls = 0
+        var peak = memoryBefore
+        var longestStep = 0.0
+        var stepStart = ContinuousClock.now
+        _ = lap()
+        let receipt = try await TodoistImporter.run(plan, in: context, now: now, backup: { _ in }, receiptURL: receiptURL,
+                                                    ledgerURL: ledgerURL) { _ in
+            progressCalls += 1
+            peak = max(peak, Self.residentMegabytes())
+            let end = ContinuousClock.now
+            let step = end - stepStart
+            longestStep = max(longestStep, Double(step.components.seconds) + Double(step.components.attoseconds) / 1e18)
+            stepStart = end
+        }
+        let written = lap()
+        NotificationCenter.default.removeObserver(observer)
+        let saves = saveTimes.at
+        XCTAssertEqual(receipt.madeCompletedIDs.count, 5_000)
+        let gaps = zip(saves.dropFirst(), saves).map { $0.timeIntervalSince($1) }
+        let receiptBytes = (try? Data(contentsOf: receiptURL).count) ?? 0
+        let ledgerBytes = (try? Data(contentsOf: ledgerURL).count) ?? 0
+
+        _ = lap()
+        let undone = try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        let undid = lap()
+        XCTAssertEqual(undone.completed, 5_000)
+
+        print(String(format: "188-MEASURE plan %.2f s; import %.2f s in %d saves, %d progress steps, longest step %.3f s, widest gap between saves %.3f s; memory %.0f MB before, %.0f MB at most; receipt %d bytes, record %d bytes; undo %.2f s",
+                     planned, written, saves.count, progressCalls, longestStep, gaps.max() ?? 0, memoryBefore, peak, receiptBytes, ledgerBytes, undid))
+        XCTAssertLessThan(planned, 30)
+        XCTAssertLessThan(written, 300)
+        XCTAssertLessThan(undid, 120)
+    }
+}

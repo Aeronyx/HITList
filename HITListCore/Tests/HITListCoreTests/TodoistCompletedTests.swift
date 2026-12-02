@@ -100,6 +100,15 @@ final class TodoistCompletedTests: XCTestCase {
         XCTAssertEqual(TodoistCompleted.ceiling, 50_000)
     }
 
+    func testRule2_TheAccountsFirstDayIsReadFromItsUser() throws {
+        let account = try A.read(sync: Data(#"""
+        {"user":{"id":"u1","joined_at":"2015-07-31T18:32:06.000000Z","token":"never-kept"},"projects":[],"items":[]}
+        """#.utf8))
+        XCTAssertEqual(account.user?.joinedAt, Fixed.date(2015, 7, 31, 18, 32).addingTimeInterval(6))
+        let none = try A.read(sync: Data(#"{"user":{"id":"u1"},"projects":[],"items":[]}"#.utf8))
+        XCTAssertNil(none.user?.joinedAt)
+    }
+
     func testRule2_APageIsReadLenientlyAndAnEntryThatWillNotDecodeIsCounted() throws {
         var listing = TodoistCompletedListing()
         let cursor = try listing.add(page: Data(#"""
