@@ -182,11 +182,23 @@ final class RowCalendarOpener {
         isShowing = true
     }
 
-    /// The calendar's card has gone, whichever way: its flag goes too.
+    /// The calendar's card has gone, whichever way: its flag goes too, once the card has stayed gone for `settleWait`. A
+    /// card drawn again while still presented (the Week layout's Overdue sheet rebuilt it a moment after it opened)
+    /// leaves and comes back at once; clearing the flag at the first leaving closed the calendar the moment it showed.
     func cardDisappeared(_ flag: Binding<Bool>) {
         isShowing = false
-        if flag.wrappedValue { flag.wrappedValue = false }
+        settling?.cancel()
+        settling = Task { @MainActor [weak self] in
+            await self?.sleep(Self.settleWait)
+            guard let self, !Task.isCancelled, !self.isShowing, flag.wrappedValue else { return }
+            flag.wrappedValue = false
+        }
     }
+
+    /// How long a card that has gone must stay gone before its flag is cleared.
+    static let settleWait: Duration = .milliseconds(300)
+    /// The wait after a card went, in progress.
+    private(set) var settling: Task<Void, Never>?
 
     /// The row is in its list again.
     func rowAppeared() { rowIsShown = true }

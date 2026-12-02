@@ -355,6 +355,23 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         XCTAssertFalse(flag.value)
     }
 
+    /// A card drawn again while it is still presented (it leaves and comes straight back, as the Week layout's Overdue
+    /// sheet made it) keeps its flag: clearing it at the leaving closed the calendar as it opened (found on the iPhone
+    /// simulator, brief 196's item 4).
+    func testACardDrawnAgainStaysOpen() async {
+        let opener = RowCalendarOpener()
+        var waits = 0
+        // The comeback lands during the wait, as it does on a device.
+        opener.sleep = { _ in waits += 1; if waits == 1 { opener.cardAppeared() }; await Task.yield() }
+        let flag = Flag()
+        flag.value = true
+        opener.cardAppeared()
+        opener.cardDisappeared(flag.binding)
+        await opener.settling?.value
+        XCTAssertTrue(flag.value, "still open")
+        XCTAssertTrue(opener.isShowing)
+    }
+
     /// However the calendar goes, the flag goes: the card gone, or the row gone (the task moved or completed, the list
     /// closed); a row that has gone is not asked for a calendar, and a flag left set never brings one back with it.
     func testTheFlagGoesWithTheCalendarAndTheRow() async {
@@ -362,6 +379,7 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         flag.value = true
         opener.cardAppeared()
         opener.cardDisappeared(flag.binding)
+        await opener.settling?.value
         XCTAssertFalse(flag.value, "the card gone")
 
         flag.value = true

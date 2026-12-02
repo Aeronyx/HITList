@@ -237,6 +237,10 @@ private struct PickerPopoverCard<Card: View>: View {
 
     private var width: CGFloat { min(kind.width(room: room), widest ?? .infinity) }
 
+    /// The largest text size of a card with less room than its regular layout takes (`PickerKind.isShort`): the largest
+    /// of the standard sizes, where its calendar's 28 pt days still hold two figures.
+    static var shortSizeCap: DynamicTypeSize { .xxxLarge }
+
     var body: some View {
         Group {
             if let room, !kind.selfScrolls {
@@ -252,8 +256,10 @@ private struct PickerPopoverCard<Card: View>: View {
         .environment(\.pickerRoom, room)
         // A card of a fixed width packed with controls (a month's 42 days, a time field and Repeat side by side): past
         // the first accessibility size the month's numbers ran into each other and the time read "1…" (round 34,
-        // brief 173). Every chip's card, here once.
-        .dynamicTypeSize(...HITType.controlSizeCap)
+        // brief 173). Every chip's card, here once. A card in its short layout stops lower still (brief 196): its calendar's
+        // 28 pt days held "8" but not "28" at the first accessibility size, and showed "…" for every two-figure day (the
+        // row's calendar at the largest text size, on a row mid-list on an iPhone 16).
+        .dynamicTypeSize(...(kind.isShort(room: room) ? Self.shortSizeCap : HITType.controlSizeCap))
         .background(Theme.surface)
         .preferredColorScheme(.dark)
         .tint(Theme.accent)

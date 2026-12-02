@@ -24,6 +24,7 @@ final class RowSwipeUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
     }
 
     override func tearDown() {
@@ -159,17 +160,26 @@ final class RowSwipeUITests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 10), "the opted-in switch is in Today")
         XCTAssertTrue(value(of: water).contains("Flipboard switch"), "and reads as a switch: \(value(of: water))")
 
+        // An ordinary row on the same list keeps its Tomorrow.
+        let ordinary = row(titled: Demo.today)
+        XCTAssertTrue(ordinary.waitForExistence(timeout: 5))
+        drag(ordinary, .leading, .short)
+        XCTAssertTrue(swipeButton("Tomorrow").waitForExistence(timeout: 3), "an ordinary row still shows Tomorrow")
+        putAway()
+
         drag(target, .leading, .fast)
         pause(1.2)
+        XCTAssertFalse(swipeButton("Tomorrow").isHittable, "no Tomorrow")
+        closeCardIfADragOpenedIt("a full swipe right")
         XCTAssertTrue(target.exists, "a full swipe right leaves the switch in Today")
         XCTAssertTrue(value(of: water).contains("Flipboard switch"), "still red: \(value(of: water))")
-        XCTAssertFalse(swipeButton("Tomorrow").isHittable, "no Tomorrow")
         putAway()
 
         drag(target, .leading, .short)
         pause(0.8)
         XCTAssertFalse(swipeButton("Tomorrow").isHittable, "a short swipe right shows no Tomorrow")
-        snapshot("A switch's row, swiped right: nothing to move it")
+        closeCardIfADragOpenedIt("a short swipe right")
+        snapshot("A switch's row, after a swipe right: nothing to move it, still red")
         putAway()
 
         drag(target, .trailing, .short)
@@ -184,13 +194,6 @@ final class RowSwipeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Pick Date…"].exists, "the switch's menu: no Pick Date…")
         snapshot("A switch's row, its menu")
         dismissMenu()
-
-        // An ordinary row on the same list is unchanged.
-        let ordinary = row(titled: Demo.today)
-        XCTAssertTrue(ordinary.waitForExistence(timeout: 5))
-        drag(ordinary, .leading, .short)
-        XCTAssertTrue(swipeButton("Tomorrow").waitForExistence(timeout: 3), "an ordinary row still shows Tomorrow")
-        putAway()
     }
 
     /// The Flipboard tab, the switch's tile → Edit switch… → Overdue becomes task on → Save (as `HITListUITests` does).
@@ -210,6 +213,21 @@ final class RowSwipeUITests: XCTestCase {
         toggle.tap()
         app.buttons["switchSave"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["switchName"].firstMatch.waitForNonExistence(timeout: 5))
+        pause()
+    }
+
+    /// A drag across a row with nothing on that side is an ordinary touch: where it lifted as a tap, the switch's card
+    /// opened (as a tap on the row does). Noted as a finding, and the card closed so the next step starts from the list.
+    private func closeCardIfADragOpenedIt(_ what: String) {
+        let editor = app.descendants(matching: .any)["editorTitle"].firstMatch
+        guard editor.waitForExistence(timeout: 1.5) else {
+            findings.append("A switch's row, \(what): nothing happened")
+            return
+        }
+        findings.append("A switch's row, \(what): the switch's card opened, as a tap on the row does")
+        let close = app.buttons["Close"].firstMatch
+        if close.exists, close.isHittable { close.tap() } else { app.swipeDown() }
+        _ = editor.waitForNonExistence(timeout: 5)
         pause()
     }
 
@@ -288,8 +306,7 @@ final class RowSwipeUITests: XCTestCase {
         let today = app.buttons.matching(NSPredicate(format: "label ENDSWITH ', Today'")).firstMatch
         XCTAssertTrue(today.waitForExistence(timeout: 3), "\(name): today's day")
         for _ in 0..<4 where !(today.isHittable && popover.contains(today.frame)) {
-            card.swipeUp(velocity: .slow)
-            pause(0.6)
+            scrollCard(up: false)
         }
         assertWhole(today, "\(name): today's day, inside the card")
         XCTAssertTrue(popover.insetBy(dx: -1, dy: -1).contains(today.frame), "\(name): today's day \(today.frame) in the card \(popover)")
@@ -301,8 +318,7 @@ final class RowSwipeUITests: XCTestCase {
                                                        last.formatted(.dateTime.weekday(.wide).month(.wide).day()))).firstMatch
         XCTAssertTrue(lastDay.waitForExistence(timeout: 3), "\(name): the month's last day")
         for _ in 0..<6 where !(lastDay.isHittable && popover.contains(lastDay.frame)) {
-            card.swipeUp(velocity: .slow)
-            pause(0.6)
+            scrollCard(up: false)
         }
         XCTAssertTrue(lastDay.isHittable && popover.insetBy(dx: -1, dy: -1).contains(lastDay.frame),
                       "\(name): the month's last day \(lastDay.frame) reached inside the card \(popover)")
@@ -349,11 +365,35 @@ final class RowSwipeUITests: XCTestCase {
         let plus = app.buttons["quickAddButton"].firstMatch
         XCTAssertTrue(plus.waitForExistence(timeout: 10), "the +")
         plus.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["quickAddTitle"].firstMatch.waitForExistence(timeout: 5))
+        let title = app.descendants(matching: .any)["quickAddTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { title.tap() }
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
         app.typeText(line + " ")
-        app.buttons["quickAddSave"].tap()
-        _ = app.descendants(matching: .any)["quickAddTitle"].firstMatch.waitForNonExistence(timeout: 5)
+        let save = app.buttons["quickAddSave"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        // The line's p1 is on its chip until the line is saved; a busy machine may drop the first tap.
+        let unsaved = app.buttons.matching(NSPredicate(format: "identifier == 'quickAddPriorityChip' AND label == 'Priority: P1'"))
+            .firstMatch
+        pause(3)
+        if unsaved.exists, save.exists, save.isHittable { save.tap(); pause(3) }
+        let close = app.buttons["xmark"].firstMatch
+        if close.exists, close.isHittable { close.tap() }
+        _ = title.waitForNonExistence(timeout: 5)
         pause()
+    }
+
+    /// A finger inside the open card, dragged a third of its height (toward its top unless `up`), as a person scrolls it.
+    private func scrollCard(up: Bool) {
+        let frame = app.popovers.firstMatch.exists ? app.popovers.firstMatch.frame
+            : app.descendants(matching: .any)["pickerCard"].firstMatch.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let low = origin.withOffset(CGVector(dx: frame.midX, dy: frame.maxY - frame.height * 0.2))
+        let high = origin.withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * 0.35))
+        (up ? high : low).press(forDuration: 0.05, thenDragTo: up ? low : high, withVelocity: XCUIGestureVelocity(300),
+                                thenHoldForDuration: 0.2)
+        pause(0.6)
     }
 
     /// On screen, tappable and inside the window.
@@ -366,8 +406,12 @@ final class RowSwipeUITests: XCTestCase {
 
     /// The screen as it is, attached, and written to `HITLIST_ROWCAL_SHOTS` when that is set.
     private func keep(_ name: String) {
-        let shot = app.screenshot()
-        snapshot("The row's calendar, \(name)")
+        // The screen's, which is drawn the way the device is held (the app's came back half black on its side).
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = "The row's calendar, \(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
         if let folder = ProcessInfo.processInfo.environment["HITLIST_ROWCAL_SHOTS"] {
             try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
             try? shot.pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
