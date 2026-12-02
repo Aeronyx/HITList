@@ -1,7 +1,5 @@
 import XCTest
 import SwiftData
-import AppIntents
-import UserNotifications
 import HITListCore
 @testable import HITList
 #if os(iOS)
@@ -16,24 +14,7 @@ import AppKit
 @MainActor
 final class StrangerHardeningTests: XCTestCase {
 
-    // MARK: - 1. A locked phone does not read out or complete tasks (review 3)
-
-    func testReadingAndCompletingTasksAskForAnUnlockedDeviceAndAddingDoesNot() {
-        XCTAssertEqual(TodayTasksIntent.authenticationPolicy, .requiresAuthentication)
-        XCTAssertEqual(CompleteTaskIntent.authenticationPolicy, .requiresAuthentication)
-        // Adding stays hands-free: a locked phone in a pocket or a car still takes a task.
-        XCTAssertEqual(AddTaskIntent.authenticationPolicy, .alwaysAllowed)
-    }
-
-    func testAReminderIsCompletedOnlyFromAnUnlockedDeviceAndSnoozedFromAny() throws {
-        let actions = NotificationResponder.category.actions
-        let complete = try XCTUnwrap(actions.first { $0.identifier == NotificationResponder.completeAction })
-        let snooze = try XCTUnwrap(actions.first { $0.identifier == NotificationResponder.snoozeAction })
-        XCTAssertTrue(complete.options.contains(.authenticationRequired))
-        // Neither opens the app: iOS runs them in the background once the person has unlocked.
-        XCTAssertFalse(complete.options.contains(.foreground))
-        XCTAssertFalse(snooze.options.contains(.authenticationRequired))
-    }
+    // Item 1 (a locked phone and Siri) waits for George's word: its commit is kept as a patch, with its tests.
 
     // MARK: - 2. The app opens only the relay's own connect page (review 7)
 

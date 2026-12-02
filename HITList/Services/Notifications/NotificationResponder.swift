@@ -34,14 +34,12 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
         self.container = container
     }
 
-    /// Neither action opens the app: iOS launches it in the background to run them. Complete asks for the device to be
-    /// unlocked first (brief 200: a locked phone completes nothing for whoever holds it); Snooze only moves a reminder
-    /// the lock screen already shows, so it works locked.
+    /// Neither action opens the app: iOS launches it in the background to run them.
     static var category: UNNotificationCategory {
         UNNotificationCategory(
             identifier: categoryIdentifier,
             actions: [
-                UNNotificationAction(identifier: completeAction, title: "Complete", options: [.authenticationRequired]),
+                UNNotificationAction(identifier: completeAction, title: "Complete", options: []),
                 UNNotificationAction(identifier: snoozeAction, title: "Snooze 1 hour", options: []),
             ],
             intentIdentifiers: [], options: [])

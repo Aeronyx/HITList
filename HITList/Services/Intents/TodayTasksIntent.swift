@@ -12,8 +12,6 @@ struct TodayTasksIntent: AppIntent {
         "Lists today’s open tasks in HITList, overdue ones first, the way the Today screen orders them.",
         categoryName: "Tasks")
     static let openAppWhenRun = false
-    /// Brief 200: titles are read out only from an unlocked device (Siri asks to unlock first); adding stays hands-free.
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<[TaskEntity]> & ProvidesDialog & ShowsSnippetView {
