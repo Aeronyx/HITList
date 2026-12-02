@@ -221,6 +221,9 @@ struct FlipboardView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { boardWidth = $0 }
+        #if os(macOS)
+        .countsAsOpenCard(hasInlineCard) // brief 186: the app never ends or relaunches itself over this card
+        #endif
         .background(Theme.background)
         .followsSystemListMargin()
         .navigationTitle("Flipboard")
