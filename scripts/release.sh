@@ -296,6 +296,13 @@ for p in $PLATFORMS; do
   if [[ $p == macos ]]; then
     echo "$ENT" | grep -q "com.apple.security.app-sandbox</key><true" || fail "macOS build is not sandboxed"
   fi
+  # Siri's phrases (round 39, brief 189's review): Xcode trains them in a build step of its own, and an incremental
+  # build that skips the step ships an app whose phrases Siri cannot match, HITList's own included. The iPhone app
+  # must carry the trained data (the Mac's build has no such step).
+  if [[ $p == ios ]]; then
+    [[ -e "$APP/Metadata.appintents/nlu" || -e "$APP/Metadata.appintents/nlu.lzfse" ]] \
+      || fail "ios: the app carries no Siri phrase data (Metadata.appintents/nlu): delete the derived data folder and run this again"
+  fi
   # The extensions ship inside the app: the widgets (0.9.1, brief 74) and the share sheet's "Add to HITList"
   # (0.9.3, brief 90). Each has the app's version and build, its own app group (and sandbox on the Mac), and none
   # of the app's iCloud, push or network keys.
