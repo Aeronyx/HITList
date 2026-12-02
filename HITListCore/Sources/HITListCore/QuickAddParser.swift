@@ -154,7 +154,8 @@ public struct QuickAddParser: Sendable {
 
     /// One reading of the text, word by word (`parse` adds what reads the whole result).
     func scan(_ input: String, mode: Mode) -> QuickAddResult {
-        let words = Self.words(in: input)
+        // A time said in words is read as its digits ("at four thirty" as "at 4:30"; brief 185).
+        let words = readingSpokenTimes(Self.words(in: input), in: input)
         let lowers = words.map(\.lower)
         var consumed = [Bool](repeating: false, count: words.count)
         var result = QuickAddResult()
@@ -312,7 +313,7 @@ public struct QuickAddParser: Sendable {
             // "Remind me friday 5pm to call Sam", "Remind me tomorrow p1 to …", "Remind me every day to stretch": whatever
             // phrases stand between an opening "remind me" and "to", the "to" is the phrase's (brief 180, round 2).
             if i == 0, !leadIsTitle, day.map({ $0.length != $0.dayLength + 3 }) ?? true,
-               let to = remindMeThenTo(lowers, at: lead, toIsTyped: toIsTyped) {
+               let to = remindMeThenTo(lowers, at: lead, toIsTyped: toIsTyped, said: words.map(\.text)) {
                 mark(0, lead + 2, .reminder); remindMeTo = true; spokenStart = words[0].range.lowerBound; pendingTo = to
                 i = lead + 2; continue
             }
@@ -642,8 +643,10 @@ public struct QuickAddParser: Sendable {
 
     /// "remind me" opening the words (at `k`, after any lead-in), then phrases and nothing else, then "to": the index of
     /// that "to" ("Remind me friday 5pm to call Sam", "Remind me tomorrow p1 to", "Remind me every day to"; brief 180,
-    /// round 2). Nil when a word between them is not a phrase's, or the "to" is still being typed (`toIsTyped`).
-    func remindMeThenTo(_ words: [String], at k: Int, toIsTyped: (Int) -> Bool) -> Int? {
+    /// round 2). Nil when a word between them is not a phrase's, or the "to" is still being typed (`toIsTyped`). `said`: the
+    /// same words as typed, which are what is read between them (a time said in words is read as typed, capitals and all;
+    /// brief 185).
+    func remindMeThenTo(_ words: [String], at k: Int, toIsTyped: (Int) -> Bool, said: [String]? = nil) -> Int? {
         guard k + 3 < words.count, DateExpressionParser.normalize(words[k]) == "remind",
               DateExpressionParser.normalize(words[k + 1]) == "me", DateExpressionParser.normalize(words[k + 2]) != "to",
               startsPhrase(words, at: k + 2),
@@ -651,7 +654,7 @@ public struct QuickAddParser: Sendable {
               !toIsTyped(to) else { return nil }
         var between = self
         between.leadIsTitle = false
-        let read = between.scan(words[(k + 2)..<to].joined(separator: " "), mode: .final)
+        let read = between.scan((said ?? words)[(k + 2)..<to].joined(separator: " "), mode: .final)
         guard read.title.isEmpty, !read.tokens.isEmpty else { return nil }
         return to
     }
@@ -783,7 +786,8 @@ public enum ReminderPhrase: Equatable, Sendable {
     /// The phrase a reminder token's words stand for, one word or several ("!15m", "!10 minutes before", "remind me in
     /// an hour", "Remind me in 30 minutes to"; case and trailing ",.;" ignored), or nil if they aren't one.
     public init?(token text: String) {
-        let words = text.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
+        // A time said in words, as its digits: "remind me at four" is "remind me at 4" (brief 185).
+        let words = QuickAddParser.readingSpokenTimes(text.split(whereSeparator: \.isWhitespace).map(String.init)).words
         // A dictated lead-in opens it too: "Can you remind me in 10 minutes to".
         let lead = Self.leadIn(words, at: 0)
         if let (phrase, n) = Self.match(words, at: lead, atStart: true), lead + n == words.count {

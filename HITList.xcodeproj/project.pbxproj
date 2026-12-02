@@ -49,6 +49,7 @@
 		109F1063E4CA1A1EC234AE79 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 659074BDF3973B67D923222D /* Models.swift */; };
 		117FA49E92BFA5B844C1A54D /* XCUIElement+Still.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C9B1CC78BD1A59DD7FC8135 /* XCUIElement+Still.swift */; };
 		11834305F8792A025BA77206 /* HingeCreak.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6A8FD3E80D2B70455F4FF69 /* HingeCreak.swift */; };
+		119B638FFE83230DF6293A9B /* SpokenHourInboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 168E46664788C90E8D15F8C9 /* SpokenHourInboxTests.swift */; };
 		11ACEC665C24375E2CCF97EC /* GroupsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82A0C7F15C10E980AB8102DB /* GroupsTests.swift */; };
 		11EC1BA80A760B16BB6B4595 /* AccountSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1C596DE872D32372F5F68A /* AccountSettingsSection.swift */; };
 		12C2AEC0C6C88E1E64EC78BB /* ICloudSettingsGroups.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68E88EA4F6FA56F39D594F41 /* ICloudSettingsGroups.swift */; };
@@ -406,6 +407,7 @@
 		9BDB10C54213061AD4DEBDF7 /* FlipboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32E6B3699676B4892851C4C9 /* FlipboardView.swift */; };
 		9C99912454DD44480CCEE61E /* QuickAddEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 872E52408155EDE930C89CC6 /* QuickAddEntry.swift */; };
 		9CD7C69A149A107DC361C668 /* FlipboardWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 800D283FA57FFEF42C028679 /* FlipboardWidget.swift */; };
+		9E2109005F0996B1EC90511F /* SpokenHourUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A25B102EC0BFDC83288E9A /* SpokenHourUITests.swift */; };
 		9ED2174DC9764D3298357D09 /* SwiftDataSyncStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A63469CE09FF74292351C28B /* SwiftDataSyncStore.swift */; };
 		9F1C9E2110E9E76ADDC960EA /* IntentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534E4471994C0817E19A2419 /* IntentsTests.swift */; };
 		9F771CFF3139B84B5BA560D9 /* TodoistImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7F0B9D052CFF6F6D3A3F83A /* TodoistImporter.swift */; };
@@ -766,6 +768,7 @@
 		1580A6775F17A4AA95915339 /* SyncEngineMoveCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncEngineMoveCheckTests.swift; sourceTree = "<group>"; };
 		159F9D2C8C7F116BCEFB32EF /* CompanionIslandUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionIslandUITests.swift; sourceTree = "<group>"; };
 		165FA6D62560AF712E0AB48D /* HITSegmented.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HITSegmented.swift; sourceTree = "<group>"; };
+		168E46664788C90E8D15F8C9 /* SpokenHourInboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenHourInboxTests.swift; sourceTree = "<group>"; };
 		169BE4AB60BCA488B1D30CF1 /* CalendarAdds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarAdds.swift; sourceTree = "<group>"; };
 		172507FC4FF599F803EE8248 /* TaskPopout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskPopout.swift; sourceTree = "<group>"; };
 		1783B0C50F9E3DBF2734E065 /* CompanionCastFlavorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionCastFlavorTests.swift; sourceTree = "<group>"; };
@@ -830,6 +833,7 @@
 		33CC15F6A065400DDD7DE9FE /* ReminderPickerCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderPickerCard.swift; sourceTree = "<group>"; };
 		3451EE4C9CA375501D13F549 /* UpcomingWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpcomingWidget.swift; sourceTree = "<group>"; };
 		363D84949DE2B865D22C93BF /* FlipboardDebug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlipboardDebug.swift; sourceTree = "<group>"; };
+		36A25B102EC0BFDC83288E9A /* SpokenHourUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenHourUITests.swift; sourceTree = "<group>"; };
 		36F862657166AD5243F378BC /* QASweepUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QASweepUITests.swift; sourceTree = "<group>"; };
 		375E32E41FE3F4D67D47DEED /* QuickAddCreateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickAddCreateTests.swift; sourceTree = "<group>"; };
 		3783E88E4A60B77996B2D788 /* AppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdate.swift; sourceTree = "<group>"; };
@@ -1849,6 +1853,7 @@
 				EE874329A609F401C90AEE96 /* ScreenTourUITests.swift */,
 				DACD23C3CE315DB27A101BC8 /* SettingsTidyUITests.swift */,
 				DCB76AF4D5676AE6F706E206 /* ShareExtensionUITests.swift */,
+				36A25B102EC0BFDC83288E9A /* SpokenHourUITests.swift */,
 				D892E34A58AFF7A3EE9A321B /* StrangerSweepUITests.swift */,
 				A9F1F5A5C2C03720A29535AD /* StreamRingUITests.swift */,
 				8A9B7362FAFC8FF6FF427357 /* SweepPolishUITests.swift */,
@@ -2064,6 +2069,7 @@
 				126C99FBFF4429EE860C1DD3 /* SidebarCountsModelTests.swift */,
 				E3B995BCBE5A70A04406E507 /* SnapshotRoundTripTests.swift */,
 				CFFB73EA220E7DD77461E00A /* SpacingTests.swift */,
+				168E46664788C90E8D15F8C9 /* SpokenHourInboxTests.swift */,
 				DC0FEE2153047070EE100183 /* SpotlightTests.swift */,
 				EAEC76EA04E09F604DA0DDA5 /* StoreResetTests.swift */,
 				6C0C9D8F95D8022D7D5929F4 /* StreamInboxTests.swift */,
@@ -2767,6 +2773,7 @@
 				0AC460CA744488B40EE66866 /* ScreenTourUITests.swift in Sources */,
 				E2FAA51761481A222F151CE0 /* SettingsTidyUITests.swift in Sources */,
 				84FF1E12F4EAB33D5B5CCB6E /* ShareExtensionUITests.swift in Sources */,
+				9E2109005F0996B1EC90511F /* SpokenHourUITests.swift in Sources */,
 				06C17DE0827B597034271AB7 /* StrangerSweepUITests.swift in Sources */,
 				2FFEC76751E26126C8739C25 /* StreamRingUITests.swift in Sources */,
 				BAB2DFFF8F69A96BC781ED9D /* SweepPolishUITests.swift in Sources */,
@@ -3311,6 +3318,7 @@
 				1376092ABC9903A3F8345A34 /* SidebarCountsModelTests.swift in Sources */,
 				0DA2417C68E733465E2C7079 /* SnapshotRoundTripTests.swift in Sources */,
 				435AA48F7B71EC4CCF7428F4 /* SpacingTests.swift in Sources */,
+				119B638FFE83230DF6293A9B /* SpokenHourInboxTests.swift in Sources */,
 				BE49E81DF41EEBDFC398FED3 /* SpotlightTests.swift in Sources */,
 				0F9EB6A121578D72E6DCBDFB /* StoreResetTests.swift in Sources */,
 				F9C4ECE7321E1C451EA57FF7 /* StreamInboxTests.swift in Sources */,
