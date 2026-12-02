@@ -105,6 +105,26 @@ final class StrangerHardeningTests: XCTestCase {
         XCTAssertEqual(task.notes.count, TaskLimits.notesCharacters)
     }
 
+    /// Review round 1, finding 8: Claude is told the description was cut, so it never says it kept the whole thing.
+    func testClaudeIsToldWhenADescriptionWasCutAndOnlyThen() throws {
+        let container = ModelContainerFactory.preview()
+        let context = container.mainContext
+        let long = String(repeating: "d", count: TaskLimits.notesCharacters + 1)
+        let cut = claude(context).call(ClaudeTools.addTask, ["text": "Long one", "description": .string(long)])
+        XCTAssertEqual(try JSONValue.decode(Data(cut.text.utf8))["description_cut"]?.stringValue,
+                       ClaudeToolHandler.descriptionCut)
+        let whole = claude(context).call(ClaudeTools.addTask, ["text": "Short one", "description": "a few words"])
+        XCTAssertNil(try JSONValue.decode(Data(whole.text.utf8))["description_cut"])
+
+        let task = try XCTUnwrap(try context.fetch(FetchDescriptor<TaskItem>()).first { $0.title == "Short one" })
+        let updated = claude(context).call(ClaudeTools.updateTask, ["id": .string(task.id.uuidString), "description": .string(long)])
+        XCTAssertEqual(try JSONValue.decode(Data(updated.text.utf8))["description_cut"]?.stringValue,
+                       ClaudeToolHandler.descriptionCut)
+        let kept = claude(context).call(ClaudeTools.updateTask, ["id": .string(task.id.uuidString), "description": "new words"])
+        XCTAssertNil(try JSONValue.decode(Data(kept.text.utf8))["description_cut"])
+        XCTAssertTrue(ClaudeToolHandler.descriptionCut.contains("100,000"))
+    }
+
     private static let past = Date(timeIntervalSince1970: 1_790_000_000) // 2026-09
     private static let farFuture = Date(timeIntervalSince1970: 4_000_000_000) // 2096
 
@@ -122,7 +142,79 @@ final class StrangerHardeningTests: XCTestCase {
                                 filters: [])
         try SnapshotBuilder.restore(snapshot, into: container.mainContext)
         let task = try XCTUnwrap(try container.mainContext.fetch(FetchDescriptor<TaskItem>()).first)
-        XCTAssertEqual(task.title.count, TaskLimits.titleCharacters)
+        XCTAssertEqual(task.title, String(repeating: "t", count: TaskLimits.titleCharacters))
+    }
+
+    /// Review round 1, finding 3: a restore gives back what was there. Only a title over the limit is cut; spaces stay.
+    func testARestoredTitleIsCutNeverTrimmed() throws {
+        let container = ModelContainerFactory.preview()
+        let spaced = UUID(), blank = UUID(), long = UUID()
+        let longTitle = " " + String(repeating: "t", count: 599)
+        let snapshot = Snapshot(deviceName: "test", projects: [], labels: [],
+                                tasks: [record(spaced, title: "  Call Mom ", updatedAt: Self.past),
+                                        record(blank, title: "   ", updatedAt: Self.past),
+                                        record(long, title: longTitle, updatedAt: Self.past)],
+                                filters: [])
+        try SnapshotBuilder.restore(snapshot, into: container.mainContext)
+        let tasks = try container.mainContext.fetch(FetchDescriptor<TaskItem>())
+        XCTAssertEqual(tasks.first { $0.id == spaced }?.title, "  Call Mom ")
+        XCTAssertEqual(tasks.first { $0.id == blank }?.title, "   ")
+        XCTAssertEqual(tasks.first { $0.id == long }?.title, String(longTitle.prefix(TaskLimits.titleCharacters)))
+    }
+
+    /// Review round 1, finding 2: the file's copy wins on its own date. A device whose clock is behind holds a copy
+    /// (synced from a device whose clock is right) dated after this device's "now"; the backup's edit is newer still.
+    func testANewerRecordWinsOnTheFilesOwnDateWhenThisClockIsBehind() throws {
+        let container = ModelContainerFactory.preview()
+        let context = container.mainContext
+        let now = Self.past
+        let taskID = UUID(), projectID = UUID()
+        let local = TaskItem(title: "Old words")
+        local.id = taskID
+        local.updatedAt = now.addingTimeInterval(3_600)
+        let group = Project(name: "Old name", colorHex: "#888888", sortOrder: 0)
+        group.id = projectID
+        group.updatedAt = now.addingTimeInterval(3_600)
+        context.insert(local)
+        context.insert(group)
+        try context.save()
+
+        let newer = now.addingTimeInterval(7_200)
+        let snapshot = Snapshot(
+            exportedAt: newer, deviceName: "test",
+            projects: [.init(id: projectID, name: "New name", colorHex: "#888888", sortOrder: 0, createdAt: now, updatedAt: newer)],
+            labels: [], tasks: [record(taskID, title: "Newer words", updatedAt: newer)], filters: [])
+        let summary = try SnapshotBuilder.restore(snapshot, into: context, now: now)
+        XCTAssertEqual(summary.updated, 2)
+        XCTAssertEqual(local.title, "Newer words")
+        XCTAssertEqual(group.name, "New name")
+        // Never dated before the copy it replaced, never later than that or now.
+        XCTAssertEqual(local.updatedAt, now.addingTimeInterval(3_600))
+        XCTAssertEqual(group.updatedAt, now.addingTimeInterval(3_600))
+    }
+
+    /// The forged 2096 file wins the restore, but an edit made a minute later on another device still beats it.
+    func testAForgedFutureRecordWinsTheRestoreAndLosesToTheNextEdit() throws {
+        let container = ModelContainerFactory.preview()
+        let context = container.mainContext
+        let now = Date()
+        let taskID = UUID()
+        let local = TaskItem(title: "Mine")
+        local.id = taskID
+        local.updatedAt = Self.past
+        context.insert(local)
+        try context.save()
+
+        let forged = Snapshot(exportedAt: Self.farFuture, deviceName: "test", projects: [], labels: [],
+                              tasks: [record(taskID, title: "Forged", updatedAt: Self.farFuture)], filters: [])
+        try SnapshotBuilder.restore(forged, into: context, now: now)
+        XCTAssertEqual(local.title, "Forged")
+        XCTAssertEqual(local.updatedAt, now)
+
+        let edit = Snapshot(deviceName: "other", projects: [], labels: [],
+                            tasks: [record(taskID, title: "Edited elsewhere", updatedAt: now.addingTimeInterval(60))], filters: [])
+        try SnapshotBuilder.restore(edit, into: context, now: now)
+        XCTAssertEqual(local.title, "Edited elsewhere")
     }
 
     /// A record kept with a date in the future would win every later comparison against a change made here or on
@@ -165,11 +257,14 @@ final class StrangerHardeningTests: XCTestCase {
     // MARK: - 6. What is copied for Claude does not travel (review 11), and the inbox link leaves the pasteboard (review 4)
 
     #if os(iOS)
-    func testWhatIsCopiedForClaudeStaysOnThisPhoneAndExpires() throws {
+    /// Review round 1, finding 7: George copies on the iPhone and pastes into Claude on the Mac, so the copy keeps
+    /// Universal Clipboard (no local-only marking) and keeps its ten minutes.
+    func testWhatIsCopiedForClaudeReachesTheMacAndExpires() throws {
         let now = Date()
         let options = Diagnostics.privateCopyOptions(now: now)
-        XCTAssertEqual(options[.localOnly] as? Bool, true)
+        XCTAssertNil(options[.localOnly])
         XCTAssertEqual(options[.expirationDate] as? Date, now.addingTimeInterval(Diagnostics.privateCopyLifetime))
+        XCTAssertEqual(Diagnostics.privateCopyLifetime, 10 * 60)
 
         let board = try XCTUnwrap(UIPasteboard.withUniqueName())
         defer { UIPasteboard.remove(withName: board.name) }
@@ -177,7 +272,7 @@ final class StrangerHardeningTests: XCTestCase {
         XCTAssertEqual(board.string, "{\"tasks\":[]}")
     }
     #else
-    func testWhatIsCopiedForClaudeIsConcealedAndStaysOnThisMac() throws {
+    func testWhatIsCopiedForClaudeIsConcealedFromClipboardHistories() throws {
         let board = NSPasteboard(name: NSPasteboard.Name("HITListTests.\(UUID().uuidString)"))
         defer { board.releaseGlobally() }
         Diagnostics.copyPrivately("{\"tasks\":[]}", to: board)

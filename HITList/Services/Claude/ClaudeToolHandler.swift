@@ -26,6 +26,8 @@ struct ClaudeToolHandler {
         static let noTask = ToolError("No task with that id. List tasks to get current ids.")
     }
 
+    static let descriptionCut = ""
+
     func call(_ tool: String, _ arguments: [String: JSONValue]) -> MCPToolResult {
         do {
             switch tool {
