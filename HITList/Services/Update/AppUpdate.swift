@@ -40,6 +40,8 @@ final class AppUpdate {
     /// Why the state was read again: written into the sighting's line, so the supervisor learns which event saw it.
     enum Moment: String {
         case launch, becameActive = "became active", wake = "the Mac woke", bundleChanged = "the bundle changed"
+        /// The outside check came back, answered or not (brief 197, F7): the fetch may end seconds after becoming active.
+        case checked = "the update check ended"
     }
 
     struct Environment {
@@ -223,7 +225,7 @@ final class AppUpdate {
             environment.defaults.set(attempt, forKey: Keys.lastAttempt)
             Self.log.notice("Update check: no answer")
         }
-        refresh(.becameActive)
+        refresh(.checked)
     }
 
     // MARK: - Acting
