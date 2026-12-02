@@ -5,7 +5,32 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 0.9.21, the build George means to live in, with his Todoist in it (round 38, 2026-12-02)
+## Now: 0.9.22, the build George uses before 1.0 (round 39, 2026-12-02)
+
+0.9.21 (build 36) was released on 2026-12-02 and George imported his Todoist account into it on his Mac that morning
+("quite successful … I am quite happy with the import and am ready to officially start using HITList for myself").
+His notes the same day are round 39 (`dev/briefs/ROUND-39.md`, briefs 188 to 194): his 4,396 completed tasks brought
+from Todoist too ("for bookkeeping's sake"); Siri taking a task by the ring's names, "Task" and "Tars"; Quill made
+cuter and more its own, Phase given a little more detail, Hush's colours and frames finished; the Mac's window, which
+lags for a moment at the red button; a task with a time before the day's tasks without one, inside each priority;
+and a test of the build on his iPhone 16 on iOS 27.2.1.
+
+**For 1.0, in his order** (2026-12-02: "Later this week, we'll ensure all my friends migrate to the new engine as
+well. Keep that as one of our priority roadmap tasks after this/for 1.0 release"):
+
+1. **His friends move to the new engine** (stage 6 in the table below). It is built, switched on since 0.9.16 and
+   waiting for his word: one `HLRollout` record he makes in the CloudKit Console (`dev/SUPERVISOR.md` section 3 and
+   `dev/SYNC-ENGINE.md` section 14 say where), after which each friend's devices move by themselves; a device that
+   has not opened the app has not moved, and `paused` 1 on the record holds the accounts that have not started.
+   Before he makes it: every friend on the newest build (App Store Connect → TestFlight shows who is), each told
+   beforehand so they can export first, and the move never yet having run in Production said plainly to him. After
+   it: his Mac's revealed group reads "Friends' devices: Moving by themselves"; a moved device says what happened.
+2. Whether 1.0 waits for the mirror's removal (stage 7 wanted two weeks without a sync report after the last friend
+   moved) or ships with both engines in it.
+3. The App Store's paperwork (support and privacy URLs, privacy answers, screenshots).
+4. What was never proven: iOS 18 and macOS 15, Shared Tasks with two accounts, VoiceOver with a person.
+
+## Before: 0.9.21, the build George means to live in, with his Todoist in it (round 38, 2026-12-02)
 
 0.9.20 was released on 2026-11-30. His notes on it the next day, and "I want to import my Todoist tasks over into
 HITList before we release 1.0 later this week so I can really start using the app", are round 38
