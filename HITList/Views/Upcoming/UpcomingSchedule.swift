@@ -56,7 +56,8 @@ struct UpcomingDay<Item>: Identifiable {
 /// `dayCount` days, empty days included. Undated, completed, sub-tasks and tasks outside the days are
 /// left out, and so are Flipboard switches (brief 59): a green one is on the Flipboard only and a red one
 /// is Today's, every day, not a dated task. Each group is in `TaskOrdering` order, the same as Today:
-/// priority first (P1 on top), then all-day before timed and timed in time order, then title.
+/// priority first (P1 on top), then the day, then the day's timed tasks by time before its untimed ones (brief 194),
+/// then the order they were added in.
 struct UpcomingSchedule<Item: FilterableTask> {
     let overdue: [Item]
     let days: [UpcomingDay<Item>]
@@ -76,10 +77,10 @@ struct UpcomingSchedule<Item: FilterableTask> {
             let index = calendar.dateComponents([.day], from: first, to: day).day ?? 0
             if day >= first, index < dayCount { buckets[index, default: []].append(item) }
         }
-        self.overdue = TaskOrdering.sorted(overdue)
+        self.overdue = TaskOrdering.sorted(overdue, now: now, calendar: calendar)
         self.days = (0..<max(dayCount, 0)).map { index in
             UpcomingDay(date: calendar.date(byAdding: .day, value: index, to: first)!,
-                        items: TaskOrdering.sorted(buckets[index] ?? []))
+                        items: TaskOrdering.sorted(buckets[index] ?? [], now: now, calendar: calendar))
         }
     }
 

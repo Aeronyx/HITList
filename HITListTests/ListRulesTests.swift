@@ -102,7 +102,8 @@ final class ListRulesTests: XCTestCase {
 
         let list = TaskOrdering.today(try allTasks(), now: now, calendar: calendar)
         XCTAssertEqual(list.overdue.map(\.title), ["overdue p1", "overdue p4"])
-        XCTAssertEqual(list.today.map(\.title), ["today p1", "today all day p3", "today 5pm p3"])
+        // Brief 194: inside one priority, the day's timed tasks before its untimed ones (it was all day first).
+        XCTAssertEqual(list.today.map(\.title), ["today p1", "today 5pm p3", "today all day p3"])
     }
 
     /// A day reads one way in every list (brief 99): the date, then Today, Tomorrow or Yesterday when it is one, then

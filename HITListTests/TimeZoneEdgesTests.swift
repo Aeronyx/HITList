@@ -92,8 +92,8 @@ final class TimeZoneEdgesTests: XCTestCase {
     // MARK: - Widgets
 
     /// The widgets' snapshot carries the anchor, and the widget's Today (core's rules) shows the day's date-only task on
-    /// that day, before its timed one, in Tokyo where the anchor is 19:00.
-    func testTheWidgetsSnapshotShowsADayOnItsDayAndFirst() throws {
+    /// that day, after its timed one (brief 194; it was before it), in Tokyo where the anchor is 19:00.
+    func testTheWidgetsSnapshotShowsADayOnItsDayAfterItsTimedTasks() throws {
         zone = Self.tokyo
         let allDay = TaskItem(title: "All day", dueDate: midnight(Self.thursday, in: Self.tokyo))
         let nine = TaskItem(title: "Nine", dueDate: local(12, 9, in: Self.tokyo), hasDueTime: true)
@@ -104,7 +104,7 @@ final class TimeZoneEdgesTests: XCTestCase {
                                                        now: local(12, 8, in: Self.tokyo))
         XCTAssertEqual(snapshot.tasks.first { $0.title == "All day" }?.due, DayAnchor.anchor(of: Self.thursday))
         let today = WidgetContent.today(snapshot, at: local(12, 8, in: Self.tokyo), calendar: Self.tokyo)
-        XCTAssertEqual(today.today.map(\.title), ["All day", "Nine"])
+        XCTAssertEqual(today.today.map(\.title), ["Nine", "All day"])
         let wednesday = WidgetContent.today(snapshot, at: local(11, 23, in: Self.tokyo), calendar: Self.tokyo)
         XCTAssertTrue(wednesday.isEmpty)
     }

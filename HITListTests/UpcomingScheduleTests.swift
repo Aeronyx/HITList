@@ -45,8 +45,8 @@ final class UpcomingScheduleTests: XCTestCase {
             task("Call mom", date(2026, 10, 28, 17), time: true),
             task("Late night", date(2026, 10, 28, 23, 59), time: true),
         ])
-        XCTAssertEqual(s.days[0].items.map(\.filterTitle), ["Groceries", "Call mom", "Late night"],
-                       "all-day first, then timed tasks in time order")
+        XCTAssertEqual(s.days[0].items.map(\.filterTitle), ["Call mom", "Late night", "Groceries"],
+                       "timed tasks in time order, then all-day (brief 194; it was all-day first)")
         XCTAssertEqual(s.days[1].items.map(\.filterTitle), ["Dentist"])
     }
 
