@@ -246,15 +246,23 @@ struct PillIcon: View {
     let systemImage: String
     var role: PillGlyphRole = .menu
     @Environment(\.pillGlyphs) private var pillGlyphs
+    #if os(iOS)
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.displayScale) private var displayScale
+    #endif
 
     var body: some View {
         #if os(iOS)
         if pillGlyphs {
+            let look = PillGlyph.Look(role: role, bold: legibilityWeight == .bold, scale: displayScale,
+                                      accent: UIColor(Theme.accent))
             Label {
                 Text(title)
             } icon: {
-                Image(uiImage: PillGlyph.image(systemImage, role: role, accent: UIColor(Theme.accent)))
+                Image(uiImage: PillGlyph.image(systemImage, look: look))
             }
+            // Held at the accessibility text sizes the system's Large Content Viewer shows the symbol large, with the
+            // label's name under it.
         } else {
             Label(title, systemImage: systemImage)
         }
@@ -265,7 +273,7 @@ struct PillIcon: View {
 }
 
 /// How 0.9.20's toolbar group drew a pill glyph.
-enum PillGlyphRole: Equatable {
+enum PillGlyphRole: Hashable {
     /// A menu's glyph (the screen's control): medium weight, in the system's paler tint (a template image gets it).
     case menu
     /// A button's (the magnifying glass, the gear): regular weight, in the accent (an image drawn in the accent).
@@ -279,13 +287,13 @@ extension EnvironmentValues {
 
 #if os(iOS)
 /// The pill's glyphs on iPhone and iPad (brief 184; George, 2026-12-01: "the top right button box on iOS should be a
-/// consistent width"). The system's toolbar group makes each control as wide as its glyph's alignment rectangle plus
+/// consistent width"). The system's toolbar group makes each control as wide as its image's alignment rectangle plus
 /// 14 pt (on an iPhone 16 the filter lines 41.3, the magnifying glass 39.7, the gear 41, Browse's New 44.7, the flip
-/// speaker 45), and it ignores a frame given to an item, but it keeps an image's size. So each glyph is drawn as the
-/// system drew it, on an image whose alignment rectangle is the widest glyph's (the speaker's, 31 pt): every control is
-/// 45 pt and the pill the same on every screen, and the system keeps its glass, taps, hover, Large Content Viewer and
-/// what it draws without glass. The image reaches past its alignment rectangle where a glyph does (Browse's New, whose
-/// badge overhangs as the symbol's own does), so nothing is clipped.
+/// speaker 45), and it ignores a frame given to an item, but it keeps an image's alignment rectangle. So each glyph is
+/// the symbol itself, as the system drew it, its alignment rectangle widened to the widest glyph's (the speaker's,
+/// 31 pt): every control is 45 pt and the pill the same on every screen. Being the symbol, it is drawn by the system at
+/// the screen's scale, takes Bold Text's step as a symbol does, and shows large in the Large Content Viewer; the system
+/// keeps its glass, taps, hover and what it draws without glass.
 enum PillGlyph {
     /// Every glyph that stands in the pill, and its role.
     static let glyphs: [(name: String, role: PillGlyphRole)] = [
@@ -300,45 +308,96 @@ enum PillGlyph {
     static let itemWidth: CGFloat = 45
     /// The alignment rectangle's width every glyph is centred in.
     static var alignmentWidth: CGFloat { itemWidth - itemPadding }
-    /// Room drawn either side of the alignment rectangle for a glyph that overhangs it.
-    static let overhang: CGFloat = 4
 
-    static func weight(_ role: PillGlyphRole) -> UIImage.SymbolWeight { role == .menu ? .medium : .regular }
+    /// How a glyph is drawn: its role, Bold Text, the screen's scale and the theme's accent (a button's colour). The
+    /// cache is keyed by all of them, so a change of any (Bold Text switched while the app is open, a 2x iPad, a theme)
+    /// makes the image afresh.
+    struct Look: Hashable {
+        var role: PillGlyphRole
+        var bold = false
+        var scale: CGFloat = 3
+        var accent: UIColor = .systemBlue
 
-    static func symbol(_ name: String, role: PillGlyphRole) -> UIImage? {
-        UIImage(systemName: name,
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight(role), scale: .large))
+        var weight: UIImage.SymbolWeight { PillGlyph.weight(role, bold: bold) }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(role)
+            hasher.combine(bold)
+            hasher.combine(scale)
+            if role == .button { hasher.combine(accent.description) }
+        }
+
+        static func == (a: Look, b: Look) -> Bool {
+            a.role == b.role && a.bold == b.bold && a.scale == b.scale
+                && (a.role == .menu || a.accent.description == b.accent.description)
+        }
     }
 
-    /// Where the symbol is drawn on the image: its alignment rectangle centred in `alignmentWidth`, on the 3x pixel grid.
-    static func origin(of symbol: UIImage) -> CGFloat {
+    /// The weight each role is asked for. 0.9.20's system drew the menus' glyphs at medium and the buttons' at regular;
+    /// under Bold Text the menus' at black and the buttons' at semibold (measured on its pictures: the filter lines' item
+    /// 41.33 → 42.33 pt, New's 44.67 → 45.67, their ink nearly doubled; the magnifying glass 39.67 → 40, the gear
+    /// 41 → 41.33). A symbol takes Bold Text's own step of two weights wherever it is drawn, so under Bold Text the menus'
+    /// is asked for at bold (bold and the step make black) and the buttons' stays regular (regular and the step make
+    /// semibold).
+    static func weight(_ role: PillGlyphRole, bold: Bool = false) -> UIImage.SymbolWeight {
+        switch (role, bold) {
+        case (.menu, false): .medium
+        case (.menu, true): .bold
+        case (.button, _): .regular
+        }
+    }
+
+    /// The symbol as the system will draw it: the look's weight, Bold Text's step when it is on, the screen's scale.
+    static func symbol(_ name: String, look: Look) -> UIImage? {
+        let traits = UITraitCollection {
+            $0.legibilityWeight = look.bold ? .bold : .regular
+            $0.displayScale = look.scale
+        }
+        let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: look.weight, scale: .large)
+            .withTraitCollection(traits)
+        return UIImage(systemName: name, withConfiguration: configuration)
+    }
+
+    static func symbol(_ name: String, role: PillGlyphRole) -> UIImage? { symbol(name, look: Look(role: role)) }
+
+    /// How far the symbol's alignment rectangle is widened on its left and right to reach `alignmentWidth`, the left on
+    /// the screen's pixel grid (so the glyph is drawn as sharp as before) and the right taking the rest.
+    static func widening(of symbol: UIImage, scale: CGFloat) -> (left: CGFloat, right: CGFloat) {
         let insets = symbol.alignmentRectInsets
         let alignment = symbol.size.width - insets.left - insets.right
-        return overhang + ((alignmentWidth - alignment) / 2 * 3).rounded(.down) / 3 - insets.left
+        // (A hair added before rounding down: 8 pixels must not come out as 7.999.)
+        let left = ((alignmentWidth - alignment) / 2 * scale + 0.001).rounded(.down) / scale
+        return (left, alignmentWidth - alignment - left)
     }
 
-    nonisolated(unsafe) private static var cache: [String: UIImage] = [:]
+    nonisolated(unsafe) private static var cache: [CacheKey: UIImage] = [:]
 
-    /// `name` on its image: `alignmentWidth` plus the overhang either side, its own height and vertical insets, so it sits
-    /// where the system sets the symbol; drawn at 3x, as sharp as the symbol. A menu's is a template (the system tints
-    /// it); a button's is drawn in `accent`.
-    static func image(_ name: String, role: PillGlyphRole, accent: UIColor) -> UIImage {
-        let key = "\(name)|\(role)|\(role == .button ? accent.description : "")"
+    struct CacheKey: Hashable {
+        let name: String
+        let look: Look
+    }
+
+    /// Whether `name` in `look` has been drawn and kept.
+    static func isCached(_ name: String, look: Look) -> Bool { cache[CacheKey(name: name, look: look)] != nil }
+
+    /// `name` as the pill shows it: the symbol, its alignment rectangle `alignmentWidth` wide. A menu's is a template (the
+    /// system tints it paler, as it tinted 0.9.20's menu glyphs); a button's is drawn in the accent.
+    static func image(_ name: String, look: Look) -> UIImage {
+        let key = CacheKey(name: name, look: look)
         if let cached = cache[key] { return cached }
-        guard let symbol = symbol(name, role: role) else { return UIImage() }
+        guard let symbol = symbol(name, look: look) else { return UIImage() }
         let insets = symbol.alignmentRectInsets
-        let size = CGSize(width: alignmentWidth + 2 * overhang, height: symbol.size.height)
-        let x = origin(of: symbol)
-        let format = UIGraphicsImageRendererFormat.preferred()
-        format.scale = 3
-        format.preferredRange = .standard
-        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            symbol.withTintColor(role == .button ? accent : .black).draw(at: CGPoint(x: x, y: 0))
-        }
-        .withRenderingMode(role == .button ? .alwaysOriginal : .alwaysTemplate)
-        .withAlignmentRectInsets(UIEdgeInsets(top: insets.top, left: overhang, bottom: insets.bottom, right: overhang))
-        cache[key] = drawn
-        return drawn
+        let widening = widening(of: symbol, scale: look.scale)
+        let tinted = look.role == .button ? symbol.withTintColor(look.accent, renderingMode: .alwaysOriginal)
+            : symbol.withRenderingMode(.alwaysTemplate)
+        let image = tinted.withAlignmentRectInsets(UIEdgeInsets(top: insets.top, left: insets.left - widening.left,
+                                                                bottom: insets.bottom, right: insets.right - widening.right))
+        cache[key] = image
+        return image
+    }
+
+    static func image(_ name: String, role: PillGlyphRole, accent: UIColor) -> UIImage {
+        image(name, look: Look(role: role, accent: accent))
     }
 }
 #endif
