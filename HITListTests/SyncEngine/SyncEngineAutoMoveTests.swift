@@ -2,6 +2,9 @@ import XCTest
 import SwiftData
 import HITListCore
 @testable import HITList
+#if os(macOS)
+import AppKit
+#endif
 
 /// Brief 167 and round 34: the move to the new sync made by the app itself (`SyncEngineAutoMove`), one test per rule,
 /// and the proof that with the move off a launch makes nothing. Nothing here talks to iCloud: George's word and the
@@ -604,6 +607,41 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertEqual(asker.asked, 2, "one try per launch: nothing is asked after it")
         XCTAssertEqual(moves, 1)
     }
+
+    #if os(macOS)
+    /// Round 39, brief 201 (runbook F3): on a Mac the scene stays "active" when the app is left, so coming back never
+    /// reached the runner through the scene hook. The app's own activation does, with the same half-hour floor: a Mac
+    /// left open for days hears George's word when the person next comes back to it.
+    func testOnTheMacTheAppsOwnActivationAsksAgainNoSoonerThanHalfAnHour() async throws {
+        let center = NotificationCenter()
+        let clock = Clock()
+        let asker = Asker(.notYet)
+        var moves = 0
+        let run = runner(asker: asker, clock: clock) { moves += 1 }
+        run.begin()
+        run.listenForActivation(center: center)
+        run.listenForActivation(center: center) // once: a second call adds no second listener
+        await settle(run)
+        XCTAssertEqual(asker.asked, 1)
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        await settle(run)
+        XCTAssertEqual(asker.asked, 1, "not again within half an hour")
+        clock.now.addTimeInterval(SyncEngineAutoMove.askAgainAfter)
+        asker.answer = .go
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        for _ in 0..<100 where asker.asked < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        await settle(run)
+        XCTAssertEqual(asker.asked, 2, "the person came back to the Mac half an hour on: asked again")
+        XCTAssertEqual(moves, 1, "and the word given meanwhile moves it")
+        // The launch wires it (the rules' tests call it themselves).
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appending(path: "HITList/Services/SyncEngine/SyncEngineAutoMove.swift")
+        guard let text = try? String(contentsOf: source, encoding: .utf8) else { throw XCTSkip("the sources are out of reach") }
+        XCTAssertTrue(text.contains("runner.begin()\n            runner.listenForActivation()"))
+        XCTAssertTrue(text.contains("NSApplication.didBecomeActiveNotification"))
+    }
+    #endif
 
     /// The words of a move that waits say what is true since the app finishes it itself: nothing to quit, nothing
     /// to swipe away (brief 172's finding 9).

@@ -3,6 +3,9 @@ import CloudKit
 import OSLog
 import SwiftData
 import HITListCore
+#if os(macOS)
+import AppKit
+#endif
 
 /// The move to the new sync made by the app itself (round 33, brief 167; made fit for everyone in round 34;
 /// `dev/SYNC-ENGINE.md` section 14, stage 6). George, 2026-11-18: "I'd even rather the update just automatically move
@@ -375,6 +378,8 @@ extension SyncEngineAutoMove {
         @ObservationIgnored private var isAsking = false
         @ObservationIgnored private var countedThisLaunch = false
         @ObservationIgnored private var watching = false
+        /// The Mac's own activation, heard (`listenForActivation`).
+        @ObservationIgnored private var activation: NSObjectProtocol?
         /// Whether the launch was signed in when it last decided: what a look found belongs to that account.
         @ObservationIgnored private var wasSignedIn: Bool?
         /// The move, the look and the question in flight (the tests wait for them).
@@ -416,7 +421,23 @@ extension SyncEngineAutoMove {
                                 asker: CloudKitWord())
             shared = runner
             runner.begin()
+            runner.listenForActivation()
             return runner
+        }
+
+        /// The Mac: a person coming back to the app is its own activation (round 39, brief 201: runbook F3). A Mac app
+        /// left for another keeps its scene "active" (round 35, as `StreamInbox` and `CloudSyncMonitor` found), so
+        /// SwiftUI's scene hook never told the runner, and a Mac left open for days asked again only when the mirror's
+        /// marks changed. Each activation is a `cameForward`, under the same half-hour floor (`shouldAsk`,
+        /// `shouldLook`). The iPhone and iPad come forward through the scene hook, as before: nothing here.
+        func listenForActivation(center: NotificationCenter = .default) {
+            #if os(macOS)
+            guard activation == nil else { return }
+            activation = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+                                            queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.cameForward() }
+            }
+            #endif
         }
 
         /// The first decision (which starts the look where the rules want it), and the watch on the mirror's state.
