@@ -1,6 +1,7 @@
 import XCTest
 import CloudKit
 import SwiftData
+import SwiftUI
 import HITListCore
 @testable import HITList
 
@@ -369,4 +370,50 @@ final class SyncEngineMoveFinishTests: XCTestCase {
 
     private struct NoZone: SyncEngineZoneLooking { func zoneExists() async throws -> Bool { false } }
     private struct Go: SyncEngineWordAsking { func ask() async -> SyncEngineAutoMove.Word { .go } }
+
+    #if os(iOS)
+    /// Round 39, brief 201, on demand (`HITLIST_SHOTS_DIR`; on a simulator `TEST_RUNNER_HITLIST_SHOTS_DIR`): the words this
+    /// brief changed, drawn at an iPhone 16's width (393 pt) in the rows that carry them. The states that show them (a
+    /// device waiting to join, a sync paused, a first send) need iCloud, which no session reaches: these stand in for
+    /// the page. Only views are drawn; nothing is written but the pictures.
+    func testPicturesOfTheWordsBrief201Changed() throws {
+        let path = ProcessInfo.processInfo.environment["HITLIST_SHOTS_DIR"]
+        try XCTSkipUnless(path != nil, "pictures on demand")
+        let dir = URL(fileURLWithPath: path!)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func draw(_ name: String, @ViewBuilder _ content: () -> some View) throws {
+            let page = VStack(alignment: .leading, spacing: HITSpacing.xl) { content() }
+                .padding(.vertical, HITSpacing.xl)
+                .padding(.horizontal, HITSpacing.l)
+                .frame(width: 393, alignment: .leading)
+                .background(Theme.background)
+                .foregroundStyle(HITColor.text)
+                .environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: page)
+            renderer.scale = 3
+            let png = try XCTUnwrap(renderer.uiImage?.pngData())
+            let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+            attachment.name = "201 \(name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            try? png.write(to: dir.appendingPathComponent("201 \(name).png"))
+        }
+        try draw("waiting to join") {
+            HITGroup {
+                SettingsNote(text: SyncEngineAutoMove.line(zone: .found, moved: false) ?? "")
+            }
+        }
+        for (name, subtitle) in [("reset, offered", ResetLocalCacheGroup.subtitle),
+                                 ("reset, sync paused", ResetLocalCacheGroup.pausedSubtitle),
+                                 ("reset, not yet in iCloud", ResetLocalCacheGroup.notYetSubtitle)] {
+            try draw(name) {
+                HITGroup {
+                    HITMenuRow("Reset local cache…", subtitle: subtitle, systemImage: "arrow.counterclockwise",
+                               role: .destructive, accessory: .none) {}
+                        .disabled(name != "reset, offered")
+                }
+            }
+        }
+    }
+    #endif
 }
