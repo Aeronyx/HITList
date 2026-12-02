@@ -99,7 +99,8 @@ enum QuickAddGuide {
                         claims: [.title("vacuum"), .repeats("weekly;1;3,5,7")]),
                 Example(typed: "standup weekdays 9am", caption: "Monday to Friday at 9:00",
                         claims: [.title("standup"), .repeats("weekly;1;2,3,4,5,6;;09:00")]),
-                Example(typed: "rent every month on the 28th", caption: "Monthly on the 28th",
+                // Brief 195: a day of the month said as an ordinal reads as its digits ("the twenty-eighth").
+                Example(typed: "rent every month on the 28th", caption: "Monthly; \"the twenty-eighth\" works too",
                         claims: [.title("rent"), .repeats("monthly;1;;28;;d28")]),
                 Example(typed: "book club every last fri", caption: "The last Friday of each month",
                         claims: [.title("book club"), .repeats("monthly;1;;;;w6#-1")]),

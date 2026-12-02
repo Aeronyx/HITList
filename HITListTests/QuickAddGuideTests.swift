@@ -109,6 +109,23 @@ final class QuickAddGuideTests: XCTestCase {
         }
     }
 
+    /// The Repeats section's caption says "the twenty-eighth" in words (brief 195): it reads as "the 28th" does, at every
+    /// moment the page is checked at.
+    func testTheDayInTheCaptionIsRead() throws {
+        let example = try XCTUnwrap(QuickAddGuide.sections().flatMap(\.examples).first { $0.typed == "rent every month on the 28th" })
+        XCTAssertTrue(example.caption.contains("\"the twenty-eighth\""))
+        for zone in ["America/Los_Angeles", "Europe/London"] {
+            let cal = calendar(zone)
+            for now in moments(cal) {
+                let parser = QuickAddGuide.parser(now: now, calendar: cal, weekStart: 2)
+                let words = parser.parse("rent every month on the twenty-eighth"), typed = parser.parse(example.typed)
+                XCTAssertEqual(words.recurrence?.encoded, "monthly;1;;28;;d28", "\(now) \(zone)")
+                XCTAssertEqual(words.dueDate, typed.dueDate)
+                XCTAssertEqual(words.title, "rent")
+            }
+        }
+    }
+
     func testTheGroupsAndTheirOrder() {
         XCTAssertEqual(QuickAddGuide.sections().map(\.title),
                        ["When", "Repeats", "Reminders", "Priority, labels and Groups", "Good to know"])
