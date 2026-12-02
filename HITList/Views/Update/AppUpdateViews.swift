@@ -134,10 +134,15 @@ struct AppUpdateLiveDot: View {
 }
 
 struct AppUpdateLiveRow: View {
+    /// What it shows; the app's own unless a test gives one.
+    var update: AppUpdate? = AppUpdate.shared
+
     var body: some View {
-        if let update = AppUpdate.shared, !update.state.isNone {
+        if let update, !update.state.isNone {
             AppUpdateRow(state: update.state, running: AppUpdate.runningBuild, problem: update.shownProblem,
                          act: { AppUpdateLiveDot.act(update) })
+                // As the dot's card does when it opens (round 3): About shows the row afresh.
+                .onAppear { update.cardOpened() }
         }
     }
 }
