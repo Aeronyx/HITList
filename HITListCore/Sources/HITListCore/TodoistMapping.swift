@@ -15,14 +15,53 @@ public struct TodoistExisting: Sendable {
         public var groupName: String?
         public init(title: String, groupName: String?) { self.title = title; self.groupName = groupName }
     }
+    /// A saved filter already here.
+    public struct Filter: Hashable, Sendable {
+        public var name: String
+        public var query: String
+        public init(name: String, query: String) { self.name = name; self.query = query }
+    }
+    /// What earlier connections to Todoist's API brought to this store (brief 187, rule 12: the device's own record,
+    /// beside the receipt). Empty for the files.
+    public struct Brought: Equatable, Sendable {
+        /// Todoist item ids made tasks or checklist lines here, and still here.
+        public var taskIDs: Set<String>
+        /// Todoist filter ids made saved filters here, and still here.
+        public var filterIDs: Set<String>
+        /// Round 2 (data review B2): ones brought before and deleted here since. Not brought again, and counted apart.
+        public var deletedTaskIDs: Set<String> = []
+        public var deletedFilterIDs: Set<String> = []
+        /// A Todoist project's id → the name its Group has now (renamed since, perhaps).
+        public var groups: [String: String]
+        /// A Todoist label's name (lowercased) → the name its label has now.
+        public var labels: [String: String]
+        public init(taskIDs: Set<String> = [], filterIDs: Set<String> = [], groups: [String: String] = [:],
+                    labels: [String: String] = [:], deletedTaskIDs: Set<String> = [], deletedFilterIDs: Set<String> = []) {
+            self.taskIDs = taskIDs
+            self.filterIDs = filterIDs
+            self.groups = groups
+            self.labels = labels
+            self.deletedTaskIDs = deletedTaskIDs
+            self.deletedFilterIDs = deletedFilterIDs
+        }
+        /// This device has no record of an import from Todoist's API (round 2, data review B1).
+        public var isEmpty: Bool {
+            taskIDs.isEmpty && filterIDs.isEmpty && groups.isEmpty && labels.isEmpty && deletedTaskIDs.isEmpty && deletedFilterIDs.isEmpty
+        }
+    }
     public var groupNames: [String]
     public var labelNames: [String]
     /// Tasks not completed, any level.
     public var openTasks: [OpenTask]
-    public init(groupNames: [String] = [], labelNames: [String] = [], openTasks: [OpenTask] = []) {
+    public var filters: [Filter]
+    public var brought: Brought
+    public init(groupNames: [String] = [], labelNames: [String] = [], openTasks: [OpenTask] = [], filters: [Filter] = [],
+                brought: Brought = Brought()) {
         self.groupNames = groupNames
         self.labelNames = labelNames
         self.openTasks = openTasks
+        self.filters = filters
+        self.brought = brought
     }
 }
 
@@ -46,6 +85,24 @@ public struct TodoistPlannedTask: Equatable, Sendable, Identifiable {
     public var unreadDate: String?
     /// The Todoist project it came from.
     public var projectName: String
+
+    // Brief 187: what Todoist's API gives and its files do not.
+    /// Todoist's id, remembered on this device so a second connection brings nothing twice.
+    public var todoistID: String?
+    /// The Todoist ids of the sub-tasks that became its checklist lines.
+    public var checklistTodoistIDs: [String] = []
+    /// Minutes before its time (a task with a time only): Todoist's first relative reminder.
+    public var reminderOffsetMinutes: Int?
+    /// Todoist's first absolute reminder still to come.
+    public var reminderDate: Date?
+    /// The place of Todoist's first location reminder.
+    public var locationName: String?
+    /// The repeat's words HITList could not read: the task comes in on its date, not repeating.
+    public var unreadRepeat: String?
+    /// "every!": Todoist counted the repeat from completion (round 2: counted and copied).
+    public var repeatFromCompletion = false
+    /// "until": Todoist stopped the repeat on a day.
+    public var repeatHasEnd = false
 }
 
 public struct TodoistPlan: Equatable, Sendable {
@@ -53,18 +110,117 @@ public struct TodoistPlan: Equatable, Sendable {
         case inbox
         case newGroup(String)
         case existingGroup(String)
+        /// A second Todoist project of the same name: it joins the Group the first is making (round 2, data review D).
+        case joins(String)
     }
     public struct ProjectLine: Equatable, Sendable, Identifiable {
         public var name: String
         public var destination: Destination
         /// Tasks to be made from it (skipped ones not counted).
         public var taskCount: Int
-        public var id: String { name }
-        public init(name: String, destination: Destination, taskCount: Int) {
+        /// The palette colour a new Group gets (Todoist's API); nil: the palette's next, as for the files.
+        public var colorHex: String?
+        /// Todoist's project id (the API), for the device's record of what came from where.
+        public var todoistID: String?
+        /// How deep it sat in Todoist (0: a project of its own).
+        public var depth = 0
+        public var id: String { todoistID ?? name }
+        public init(name: String, destination: Destination, taskCount: Int, colorHex: String? = nil, todoistID: String? = nil,
+                    depth: Int = 0) {
             self.name = name
             self.destination = destination
             self.taskCount = taskCount
+            self.colorHex = colorHex
+            self.todoistID = todoistID
+            self.depth = depth
         }
+    }
+
+    /// A Todoist saved filter HITList will make (brief 187, rule 10).
+    public struct PlannedFilter: Equatable, Sendable, Identifiable {
+        public var name: String
+        /// In HITList's language, parsed by `FilterQuery`.
+        public var query: String
+        /// As Todoist had it.
+        public var todoistQuery: String
+        public var colorHex: String
+        public var todoistID: String
+        public var id: String { todoistID }
+    }
+
+    /// A Todoist saved filter not brought, and why.
+    public struct FilterLeft: Equatable, Sendable, Identifiable {
+        public var name: String
+        public var query: String
+        public var reason: String
+        public var id: String { name + "\u{1}" + query }
+    }
+
+    /// What a connection to Todoist's API found that the files cannot say (brief 187). Nil for the files.
+    public struct AccountReport: Equatable, Sendable {
+        /// Todoist tasks and sub-tasks an earlier connection already brought (by their ids).
+        public var alreadyBrought = 0
+        /// Archived projects' names: they stay in Todoist.
+        public var archivedProjects: [String] = []
+        /// Whether Todoist's list of archived projects answered.
+        public var archivedCounted = true
+        /// Completed tasks: they stay in Todoist. Nil when Todoist did not say how many.
+        public var completedLeft: Int?
+        /// Comments on projects: Groups hold no notes.
+        public var projectComments = 0
+        /// "2 reminders could not be read".
+        public var unreadLines: [String] = []
+        public var remindersAsOffset = 0
+        public var remindersAsMoment = 0
+        public var remindersAsPlace = 0
+        public var remindersInNotes = 0
+        /// Moments already past: dropped, and counted here.
+        public var remindersPast = 0
+        /// Tasks with a time and no time reminder in Todoist: HITList reminds at a task's time.
+        public var timedWithoutReminder = 0
+        /// Todoist's automatic reminder (minutes before), as its settings have it.
+        public var autoReminderMinutes: Int?
+        /// Tasks wearing a label "flipboard", when the account has one: they become Flipboard switches.
+        public var flipboardTasks: Int?
+        public var clampedTitles = 0
+        public var clampedNotes = 0
+        /// Repeats fixed to a zone other than this device's.
+        public var repeatsInAnotherZone = 0
+        /// Tasks in a project HITList did not find: they come into the Inbox.
+        public var tasksWithoutProject = 0
+        /// Open tasks with a deadline and no date.
+        public var deadlineWithoutDate = 0
+        /// Projects inside other projects.
+        public var nestedProjects = 0
+        // Round 2.
+        /// This device has no record of an import and some tasks are already here by title: perhaps another device
+        /// imported (data review B1).
+        public var secondDevice = false
+        /// Brought before and deleted here since: not brought again (data review B2).
+        public var deletedHereSince = 0
+        public var filtersDeletedHereSince = 0
+        /// Tasks in archived sections: they stay in Todoist (API review 5).
+        public var inArchivedSections = 0
+        /// Tasks assigned to someone else in Todoist: they come in as his, with a note (API review 8).
+        public var assignedToOthers = 0
+        /// Repeats Todoist counted from completion ("every!") and ones with an end ("until") (data review C5).
+        public var repeatsFromCompletion = 0
+        public var repeatsWithEnd = 0
+        /// Todoist listed more archived projects than were read.
+        public var archivedTruncated = false
+        /// The incremental read after the full one: nil when none was made, false when it did not answer.
+        public var caughtUp: Bool?
+        /// Descriptions of projects, sections, labels and filters, and favourites: they stay in Todoist (API review 12).
+        public var descriptionsLeft = 0
+        public var favouritesLeft = 0
+        /// Sub-tasks that became checklist lines with a duration: kept in the parent's notes.
+        public var subtaskDurations = 0
+        /// Round 3 (API review N2): tasks whose parent was completed or deleted, or whose section was deleted, in Todoist:
+        /// Todoist took them with it, and they stay there.
+        public var goneWithParentOrSection = 0
+        /// Round 3 (API review N5): tasks Todoist orders by hand in Today (`day_order`): that order does not come across.
+        public var dayOrdered = 0
+        public init() {}
     }
 
     public var projects: [ProjectLine] = []
@@ -80,13 +236,40 @@ public struct TodoistPlan: Equatable, Sendable {
     /// Every choice the mapping made, in plain words, for the preview.
     public var choices: [String] = []
 
+    // Brief 187: Todoist's API.
+    /// A label to make (lowercased name) → its palette colour; one not here keeps the default.
+    public var labelColors: [String: String] = [:]
+    /// A label's name here (lowercased) → the Todoist label's name, for the device's record.
+    public var labelTodoistNames: [String: String] = [:]
+    public var filters: [PlannedFilter] = []
+    public var filtersLeft: [FilterLeft] = []
+    /// Saved filters already here (the same name and query, or brought by an earlier connection).
+    public var filtersAlreadyHere = 0
+    public var account: AccountReport?
+
+    public init() {}
+
     public var taskCount: Int { tasks.count }
     public var repeatingCount: Int { tasks.filter { $0.recurrence != nil }.count }
     public var unreadDates: [TodoistPlannedTask] { tasks.filter { $0.unreadDate != nil } }
-    /// The files held no tasks at all.
-    public var isEmpty: Bool { tasks.isEmpty && skipped.isEmpty }
+    /// Repeats whose words HITList could not read: they come in on their dates, not repeating.
+    public var unreadRepeats: [TodoistPlannedTask] { tasks.filter { $0.unreadRepeat != nil } }
+    /// The files held no tasks at all (an account, nothing to bring and nothing already here).
+    public var isEmpty: Bool {
+        tasks.isEmpty && skipped.isEmpty && filters.isEmpty && labelsToMake.isEmpty && filtersAlreadyHere == 0
+            && (account?.alreadyBrought ?? 0) == 0
+    }
+    /// Something will be written.
+    public var hasWork: Bool { !tasks.isEmpty || !filters.isEmpty || !labelsToMake.isEmpty || !groupsToMake.isEmpty }
+    /// New Groups, each once. From the files only those that get a task; from an account every project, as Todoist
+    /// has them.
     public var groupsToMake: [String] {
-        projects.compactMap { if case .newGroup(let name) = $0.destination, $0.taskCount > 0 { return name } else { return nil } }
+        var seen = Set<String>()
+        return projects.compactMap {
+            guard case .newGroup(let name) = $0.destination, $0.taskCount > 0 || account != nil,
+                  seen.insert(name.lowercased()).inserted else { return nil }
+            return name
+        }
     }
 }
 
@@ -267,6 +450,7 @@ public enum TodoistMapping {
             case .inbox: lines.append("\(project.name) goes to your Inbox.")
             case .newGroup(let name): lines.append("\(project.name) becomes a new Group, \(name).")
             case .existingGroup(let name): lines.append("\(project.name) goes into your Group \(name).")
+            case .joins(let name): lines.append("\(project.name) joins the Group \(name).")
             }
         }
         if !sectionLabels.isEmpty { lines.append("Sections become labels: \(sectionLabels.joined(separator: ", ")).") }

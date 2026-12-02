@@ -1,0 +1,118 @@
+import Foundation
+import SwiftData
+import HITListCore
+
+/// Brief 187, rule 12: which Todoist ids this store has brought, so connecting again brings only what is new in Todoist
+/// since, even where the person has renamed, moved or completed what came before. A file beside the receipt, per store,
+/// in the app's own Application Support (never the App Group, never iCloud): a Debug run on a side store keeps its own.
+/// Each id names the run that brought it (`Receipt.runID`) and what it became here (round 2, data review B2), so the
+/// next connection counts as "already here" only what is still in the store, and Undo forgets only what it removed.
+struct TodoistImportLedger: Codable, Equatable {
+    /// What a Todoist id became here, and which run brought it.
+    struct Place: Codable, Equatable {
+        var run: UUID
+        /// The task's, checklist line's, filter's, Group's or label's id here. Nil in a record written before round 2,
+        /// which kept only the run: such an id counts as still here.
+        var id: UUID?
+    }
+
+    /// Todoist item id (a task or a checklist line) → what it became.
+    var tasks: [String: Place] = [:]
+    /// Todoist filter id → the saved filter.
+    var filters: [String: Place] = [:]
+    /// Todoist project id → its Group.
+    var groups: [String: Place] = [:]
+    /// Todoist label name (lowercased) → its label.
+    var labels: [String: Place] = [:]
+
+    init() {}
+
+    private enum Keys: String, CodingKey { case tasks, filters, groups, labels }
+
+    /// A record from the first round kept a task's and a filter's run only (`[String: UUID]`): read as places with no id.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        func places(_ key: Keys) throws -> [String: Place] {
+            if let places = try? c.decodeIfPresent([String: Place].self, forKey: key) { return places }
+            let runs = try c.decodeIfPresent([String: UUID].self, forKey: key) ?? [:]
+            return runs.mapValues { Place(run: $0, id: nil) }
+        }
+        tasks = try places(.tasks)
+        filters = try places(.filters)
+        groups = try places(.groups)
+        labels = try places(.labels)
+    }
+
+    var isEmpty: Bool { tasks.isEmpty && filters.isEmpty && groups.isEmpty && labels.isEmpty }
+
+    /// Per store; in the in-memory fallback a file of its own, so nothing there can touch the real store's record (data
+    /// review F6; the model refuses to read or import there anyway).
+    nonisolated static var url: URL {
+        let store = ModelContainerFactory.storeName.replacingOccurrences(of: ".store", with: "")
+        let name = ModelContainerFactory.isRunningInMemory ? "\(store), in memory" : store
+        return URL.applicationSupportDirectory.appending(path: "Todoist ids (\(name)).json")
+    }
+
+    static func load(at url: URL) -> TodoistImportLedger {
+        guard let data = try? Data(contentsOf: url) else { return TodoistImportLedger() }
+        return (try? JSONDecoder().decode(TodoistImportLedger.self, from: data)) ?? TodoistImportLedger()
+    }
+
+    func save(at url: URL) throws {
+        guard !isEmpty else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
+    }
+
+    /// Forgets what `run` brought and Undo removed: only the ids the receipt names (round 3: a receipt read part way never
+    /// forgets the rest of its run); what it brought that is still here (a task holding a line of his, a Group or label
+    /// holding something of his, a filter he edited) stays known, so it is not brought again. A place written before round
+    /// 2 has no id: it goes with its run.
+    mutating func forget(run: UUID, named: Set<UUID>, stillHere: Set<UUID>) {
+        func keep(_ place: Place) -> Bool {
+            guard place.run == run else { return true }
+            guard let id = place.id else { return false }
+            return !named.contains(id) || stillHere.contains(id)
+        }
+        tasks = tasks.filter { keep($0.value) }
+        filters = filters.filter { keep($0.value) }
+        groups = groups.filter { keep($0.value) }
+        labels = labels.filter { keep($0.value) }
+    }
+
+    /// What the plan needs: the ids brought and still here, the ones deleted here since (counted apart, not brought
+    /// again), and the names the Groups and labels have now (one deleted since is forgotten here, so its project or
+    /// label is matched by name again).
+    @MainActor
+    func brought(in context: ModelContext) throws -> TodoistExisting.Brought {
+        var taskIDs = Set<String>(), deletedTaskIDs = Set<String>()
+        if !tasks.isEmpty {
+            let here = Set(try context.fetch(FetchDescriptor<TaskItem>()).map(\.id))
+            for (todoistID, place) in tasks {
+                if place.id.map(here.contains) ?? true { taskIDs.insert(todoistID) } else { deletedTaskIDs.insert(todoistID) }
+            }
+        }
+        var filterIDs = Set<String>(), deletedFilterIDs = Set<String>()
+        if !filters.isEmpty {
+            let here = Set(try context.fetch(FetchDescriptor<SavedFilter>()).map(\.id))
+            for (todoistID, place) in filters {
+                if place.id.map(here.contains) ?? true { filterIDs.insert(todoistID) } else { deletedFilterIDs.insert(todoistID) }
+            }
+        }
+        var groupNames: [String: String] = [:]
+        if !groups.isEmpty {
+            let byID = Dictionary(try context.fetch(FetchDescriptor<Project>()).map { ($0.id, $0.name) }) { a, _ in a }
+            for (todoistID, place) in groups { if let id = place.id, let name = byID[id] { groupNames[todoistID] = name } }
+        }
+        var labelNames: [String: String] = [:]
+        if !labels.isEmpty {
+            let byID = Dictionary(try context.fetch(FetchDescriptor<TaskLabel>()).map { ($0.id, $0.name) }) { a, _ in a }
+            for (name, place) in labels { if let id = place.id, let now = byID[id] { labelNames[name] = now } }
+        }
+        return TodoistExisting.Brought(taskIDs: taskIDs, filterIDs: filterIDs, groups: groupNames, labels: labelNames,
+                                       deletedTaskIDs: deletedTaskIDs, deletedFilterIDs: deletedFilterIDs)
+    }
+}

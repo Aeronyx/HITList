@@ -15,12 +15,15 @@ struct ExportImportGroup: View {
     @State private var importMessage: String?
     /// A backup read and waiting on the question about what it holds that is not on this device.
     @State private var pendingImport: (snapshot: Snapshot, missing: SnapshotBuilder.Missing)?
-    // Brief 137: Import from Todoist, its preview and Undo last import.
-    @State private var todoist = TodoistImportModel()
+    // Brief 137: Import from Todoist, its preview and Undo last import. Brief 187: its two ways in, the token first.
+    @State private var todoist = TodoistImportModel.app()
     @State private var showTodoistPicker = false
+    @State private var showTodoistWays = false
     @State private var confirmTodoistUndo = false
+    /// Undo's button, counted when its row is pressed (round 3, ruling 10).
+    @State private var todoistUndoButton = "Undo this import"
 
-    static let todoistFooter = "From Todoist: Settings → Backups → Download (a .zip), or a project's ⋯ → Import & export → Export to CSV."
+    static let todoistFooter = "From Todoist: your API token reads the whole account; a backup is Settings → Backups → Download (a .zip), or a project's ⋯ → Import & export → Export to CSV."
 
     var body: some View {
         Group {
@@ -30,16 +33,40 @@ struct ExportImportGroup: View {
                 }
                 HITMenuRow("Import JSON…", systemImage: "square.and.arrow.down", accessory: .none) { showImporter = true }
                 if let importMessage { SettingsMessage(text: importMessage) }
-                HITMenuRow("Import from Todoist…", systemImage: "tray.and.arrow.down", accessory: .none) { showTodoistPicker = true }
+                // While a read or an import runs, the ways in and Undo take no press (brief 187, round 2, C4).
+                HITMenuRow("Import from Todoist…", systemImage: "tray.and.arrow.down",
+                           accessory: .expand(isExpanded: showTodoistWays)) { showTodoistWays.toggle() }
+                    .disabled(todoist.isBusy)
                     .accessibilityIdentifier("todoist-import-row")
-                if let receipt = todoist.receipt {
-                    HITMenuRow("Undo last import", subtitle: receipt.summary, systemImage: "arrow.uturn.backward",
-                               role: .destructive, accessory: .none) { confirmTodoistUndo = true }
+                if showTodoistWays, !todoist.isBusy {
+                    HITMenuRow("With your Todoist token", subtitle: "The whole account: repeats on their days, reminders, filters, colours",
+                               systemImage: "key", accessory: .none) {
+                        showTodoistWays = false
+                        todoist.openToken()
+                    }
+                    .accessibilityIdentifier("todoist-way-token")
+                    HITMenuRow("From a backup file…", subtitle: "A backup .zip, or a project's CSV", systemImage: "doc.zipper",
+                               accessory: .none) {
+                        showTodoistWays = false
+                        showTodoistPicker = true
+                    }
+                    .accessibilityIdentifier("todoist-way-file")
+                }
+                if todoist.receipt != nil {
+                    HITMenuRow("Undo last import", subtitle: todoist.undoSubtitle, systemImage: "arrow.uturn.backward",
+                               role: .destructive, accessory: .none) {
+                        todoistUndoButton = todoist.undoButtonTitle(context: context)
+                        confirmTodoistUndo = true
+                    }
+                        .disabled(todoist.isBusy)
                         .accessibilityIdentifier("todoist-undo-row")
                 }
                 if let message = todoist.message {
                     SettingsMessage(text: message).accessibilityIdentifier("todoist-message")
                 }
+            }
+            if todoist.showToken {
+                TodoistTokenCard(model: todoist)
             }
             if let plan = todoist.plan {
                 TodoistImportCard(model: todoist, plan: plan)
@@ -81,7 +108,7 @@ struct ExportImportGroup: View {
             todoist.load(files, context: context)
         }
         .confirmationDialog("Undo the last Todoist import?", isPresented: $confirmTodoistUndo, titleVisibility: .visible) {
-            Button("Remove \(TodoistMapping.count(todoist.receipt?.taskIDs.count ?? 0, "task"))", role: .destructive) {
+            Button(todoistUndoButton, role: .destructive) {
                 todoist.undo(context: context)
             }
             Button("Cancel", role: .cancel) {}
@@ -89,9 +116,22 @@ struct ExportImportGroup: View {
             Text(todoist.undoQuestion)
         }
         .onAppear {
-            guard TodoistFixture.isRequested, !TodoistImportModel.fixtureShown else { return }
-            TodoistImportModel.fixtureShown = true
-            todoist.load(TodoistFixture.files, context: context)
+            // The receipts as they are on disk now (round 3, data review N1).
+            todoist.reloadReceipts()
+            guard !TodoistImportModel.fixtureShown else { return }
+            if TodoistFixture.isRequested {
+                TodoistImportModel.fixtureShown = true
+                todoist.load(TodoistFixture.files, context: context)
+            } else if TodoistAccountFixture.isRequested {
+                // Brief 187: the token's card, reading the bundled account through the real client and no network;
+                // with -todoistAPIFixtureRead, read at once (a stand-in token), for a look with no typing.
+                TodoistImportModel.fixtureShown = true
+                todoist.openToken()
+                if TodoistAccountFixture.readsAtOnce {
+                    todoist.token = "fixture"
+                    Task { await todoist.connect(context: context) }
+                }
+            }
         }
     }
 }
