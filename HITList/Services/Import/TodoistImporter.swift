@@ -277,8 +277,7 @@ enum TodoistImporter {
                 for (index, planned) in plan.completed.enumerated() {
                     let task = TaskItem(title: TaskLimits.clampedTitle(planned.title), notes: TaskLimits.clampedNotes(planned.notes),
                                         priority: planned.priority.rawValue, dueDate: planned.due, hasDueTime: planned.hasDueTime,
-                                        project: planned.groupName.flatMap { groups[$0.lowercased()] },
-                                        labels: planned.labels.compactMap { labels[$0.lowercased()] }, recurrence: nil)
+                                        recurrence: nil)
                     if let deadline = planned.deadline { task.deadline = Calendar.current.startOfDay(for: deadline) }
                     task.isCompleted = true
                     task.completedAt = planned.completedAt ?? now
@@ -286,6 +285,11 @@ enum TodoistImporter {
                     task.createdAt = planned.addedAt ?? now.addingTimeInterval(Double(plan.tasks.count + index) / 1000)
                     task.updatedAt = now
                     context.insert(task)
+                    // Its Group and labels once it is in the store: given to a task not yet inserted, a Group holding
+                    // hundreds of tasks made each insert about five times slower (measured, brief 188, item 20).
+                    task.project = planned.groupName.flatMap { groups[$0.lowercased()] }
+                    let worn = planned.labels.compactMap { labels[$0.lowercased()] }
+                    if !worn.isEmpty { task.labels = worn }
                     receipt.completedTaskIDs?.append(task.id)
                     if let key = planned.completionKey { ledger.completions[key] = .init(run: runID, id: task.id) }
                     made += 1
@@ -354,6 +358,7 @@ enum TodoistImporter {
         var stillHere = Set<UUID>()
         // Top tasks first: their checklists go with them (cascade); a line moved elsewhere goes on its own. Row by row,
         // so the sync engine sees every deletion at `willSave` (round 2, C6).
+        var going: [TaskItem] = []
         for task in tasks where task.parent == nil || !taskIDs.contains(task.parent!.id) {
             let hisLines = (task.subtasks ?? []).filter { !lineIDs.contains($0.id) }
             if !hisLines.isEmpty, madeIDs.contains(task.id) || completedIDs.contains(task.id) {
@@ -364,8 +369,28 @@ enum TodoistImporter {
             }
             if madeIDs.contains(task.id) { undone.tasks += 1 }
             if completedIDs.contains(task.id) { undone.completed += 1 }
-            context.delete(task)
+            going.append(task)
         }
+        // Brief 188, item 20: each Group and label lets go of what goes once, before the deletions; deleted one by one,
+        // each took the task out of its Group's list on its own, and 5,000 completed tasks in a few Groups took 4.7 s of
+        // the main thread to save (0.7 s this way, measured on the Mac). What stays in a Group or a label stays there.
+        var goingIDs = Set<UUID>()
+        for task in going {
+            goingIDs.insert(task.id)
+            for line in task.subtasks ?? [] { goingIDs.insert(line.id) }
+        }
+        var groupsSeen = Set<UUID>(), labelsSeen = Set<UUID>()
+        for task in going {
+            for row in [task] + (task.subtasks ?? []) {
+                if let group = row.project, groupsSeen.insert(group.id).inserted {
+                    group.tasks = (group.tasks ?? []).filter { !goingIDs.contains($0.id) }
+                }
+                for label in row.labels ?? [] where labelsSeen.insert(label.id).inserted {
+                    label.tasks = (label.tasks ?? []).filter { !goingIDs.contains($0.id) }
+                }
+            }
+        }
+        for task in going { context.delete(task) }
         let filterIDs = Set(receipt.madeFilterIDs)
         if !filterIDs.isEmpty {
             for filter in try context.fetch(FetchDescriptor<SavedFilter>()) where filterIDs.contains(filter.id) {
