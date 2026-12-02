@@ -9,7 +9,8 @@ import AppKit
 /// Moving a device's store from one engine to the other (`dev/SYNC-ENGINE.md` section 11; `SyncEngineBoard.Actions.move`).
 ///
 /// The store file itself never changes hands: the next launch opens the same file with the mirror or without it. In
-/// order: a backup (none, nothing moves: the move throws), the preference (`SyncEngineSwitch`), then the relaunch. A
+/// order: a backup and, moving to the engine, the copy of it kept before the new sync (either one not written, nothing
+/// moves: the move throws), the preference (`SyncEngineSwitch`), then the relaunch. A
 /// crash between the two leaves either the old engine with a backup written or the new preference, which the next
 /// launch reads. **Rows that share an `id` are not merged here** (round 39, brief 201): while the move runs the
 /// container is still the mirror's, and on the mirror such rows are never merged (`Deduplicator.run` says why: two
@@ -50,6 +51,14 @@ extension SyncEngine {
         }
     }
 
+    /// The copy kept before the new sync ("HITList before the new sync <day>.json") could not be written, so nothing was
+    /// moved (round 39, brief 201, from brief 198). Not a `MoveError`: the hand move's row reads every `MoveError` but
+    /// `inMemory` as "made, waiting for a reopen", and this one moved nothing. Its words follow "Nothing moved:" in
+    /// Settings and "The move to the new sync didn't happen:" in the sync log.
+    struct KeptCopyNotWritten: Error, LocalizedError, Equatable {
+        var errorDescription: String? { "the copy of this device's tasks kept before the new sync couldn't be saved." }
+    }
+
     private static let moveLog = Logger(subsystem: "com.trammells.hitlist", category: "sync")
 
     /// Moves this store to `engine` and relaunches (the Mac's real store) or asks to be reopened (`reopenToFinish`).
@@ -86,8 +95,13 @@ extension SyncEngine {
         let backup = try backUp(context)
         moveLog.notice("move to \(engine.rawValue, privacy: .public): backup \(backup?.lastPathComponent ?? "not needed (empty store)", privacy: .public)")
         // 1b. Moving to the engine, that backup is also kept under a name the daily rotation never removes: the
-        //     person's tasks as they were on this device before the new sync touched anything.
-        if engine == .own, let backup { LocalBackup.keepBeforeTheNewSync(backup) }
+        //     person's tasks as they were on this device before the new sync touched anything. A copy that cannot be
+        //     written stops the move, as a failed backup does (round 39, brief 201, from brief 198): the friends are
+        //     told it is there. Nothing has changed yet; the daily backup just written stays.
+        if engine == .own, let backup, LocalBackup.keepBeforeTheNewSync(backup) == nil {
+            moveLog.error("move to the engine: the copy kept before the new sync was not written; nothing moved")
+            throw KeptCopyNotWritten()
+        }
         // 2. Rows that share an id are left as they are (round 39, brief 201: lose-data finding 1). Merged here they
         //    were merged on the mirror's own context, and the mirror took each deletion to every device still on it:
         //    a phone and a Mac that heard the word in the same minute could each keep the row it listed first and

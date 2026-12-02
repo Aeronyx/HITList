@@ -286,4 +286,55 @@ final class SyncEngineMoveFinishTests: XCTestCase {
                                   relaunch: false)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 3, "the way back keeps no second copy")
     }
+
+    /// Round 39, brief 201 (from brief 198): a copy kept before the new sync that cannot be written stops the move, as
+    /// a failed backup does. Nothing is moved (no preference, no account remembered, no stay key); the app's own move
+    /// logs that it didn't happen and tries again at its next launch; the hand move says "Nothing moved: …".
+    func testAMoveWhoseKeptCopyCannotBeWrittenMovesNothing() async throws {
+        let container = ModelContainerFactory.preview()
+        // A backup whose folder is gone by the time the copy is made: the copy cannot be written.
+        let nowhere = FileManager.default.temporaryDirectory.appending(path: "t201-gone-\(UUID().uuidString)")
+            .appending(path: "HITList-2026-12-02.json")
+        do {
+            try await SyncEngine.move(to: .own, container: container, storeName: store, defaults: defaults, current: .mirror,
+                                      backUp: { _ in nowhere }, account: { "acct1:aaaa" }, relaunch: false)
+            XCTFail("no kept copy, no move")
+        } catch let error as SyncEngine.KeptCopyNotWritten {
+            XCTAssertEqual("Nothing moved: \(SyncEngineWords.error(error))",
+                           "Nothing moved: the copy of this device's tasks kept before the new sync couldn't be saved.")
+        }
+        XCTAssertEqual(SyncEngineSwitch.nextEngine(storeName: store, defaults: defaults), .mirror)
+        XCTAssertNil(defaults.string(forKey: SyncEngineMoveFinish.accountKey(store)))
+        XCTAssertFalse(defaults.bool(forKey: SyncEngineAutoMove.stayKey(store)))
+        // The app's own move: logged, not remembered as moved, tried at a later launch (R1's failure rule).
+        var lines: [String] = []
+        let run = SyncEngineAutoMove.Runner(
+            storeName: store, defaults: defaults,
+            live: SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false }, mirrorRunning: { true },
+                                          signedIn: { true }, caughtUp: { true }, log: { lines.append($0) },
+                                          move: { [store, defaults] in
+                                              try await SyncEngine.move(to: .own, container: container, storeName: store,
+                                                                        defaults: defaults!, current: .mirror,
+                                                                        backUp: { _ in nowhere }, relaunch: false)
+                                          }),
+            look: NoZone(), asker: Go())
+        run.evaluate()
+        for _ in 0..<4 {
+            await run.looking?.value
+            await run.asking?.value
+            await run.moving?.value
+        }
+        XCTAssertTrue(run.tried)
+        XCTAssertTrue(lines.contains { $0.hasPrefix("The move to the new sync didn't happen: the copy of this device's tasks kept")
+            && $0.hasSuffix("HITList tries again at its next launch") }, "\(lines)")
+        XCTAssertFalse(SyncEngineAutoMove.movedByItself(store: store, defaults: defaults))
+        XCTAssertEqual(SyncEngineSwitch.nextEngine(storeName: store, defaults: defaults), .mirror)
+        // An empty store has no backup and so no copy to keep: it moves, as before.
+        try await SyncEngine.move(to: .own, container: container, storeName: store, defaults: defaults, current: .mirror,
+                                  backUp: { _ in nil }, relaunch: false)
+        XCTAssertEqual(SyncEngineSwitch.nextEngine(storeName: store, defaults: defaults), .own)
+    }
+
+    private struct NoZone: SyncEngineZoneLooking { func zoneExists() async throws -> Bool { false } }
+    private struct Go: SyncEngineWordAsking { func ask() async -> SyncEngineAutoMove.Word { .go } }
 }
