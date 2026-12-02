@@ -171,4 +171,160 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         wait(for: [saved], timeout: 2)
         XCTAssertEqual(moving.reminderDate, reminder, "its own reminder moment stays")
     }
+
+    // MARK: A Flipboard switch's row moves no date (brief 196)
+
+    /// A switch, red or green, moves no date from its row; every other task does, a repeating one and one that only
+    /// carries the flipboard label without a repeat (not a switch) included.
+    func testOnlyASwitchsDateStaysPut() throws {
+        let red = try Flipboard.createSwitch(title: "Red switch", rule: .weekly, in: context)
+        XCTAssertEqual(Flipboard.side(of: red), .red)
+        XCTAssertFalse(TaskRescheduling.movesDate(of: red), "a red switch")
+        let green = try Flipboard.createSwitch(title: "Green switch", rule: .weekly, in: context)
+        Flipboard.flip(green, in: context)
+        XCTAssertEqual(Flipboard.side(of: green), .green)
+        XCTAssertFalse(TaskRescheduling.movesDate(of: green), "a green switch: a move would change when it turns red")
+
+        XCTAssertTrue(TaskRescheduling.movesDate(of: task("Plain", due: Date())), "an ordinary task")
+        let repeating = task("Repeating", due: Date())
+        repeating.recurrenceRule = .weekly
+        XCTAssertTrue(TaskRescheduling.movesDate(of: repeating), "a repeating task that is not a switch")
+        let labelled = task("Labelled, no repeat", due: Date())
+        labelled.labels = [try Flipboard.label(in: context)]
+        XCTAssertFalse(Flipboard.isMember(labelled))
+        XCTAssertTrue(TaskRescheduling.movesDate(of: labelled), "the label without a repeat is no switch")
+    }
+
+    /// The swipes by side: an ordinary row's Tomorrow (and Upcoming's Pick Date); nothing on the leading side of a
+    /// switch's row; Delete on the trailing side of both; nothing where the row may not be written.
+    func testTheSwipesOfASwitchsRow() {
+        typealias B = TaskRowSwipeButton
+        XCTAssertEqual(B.leading(canWrite: true, movesDate: true, hasPickDate: false), [.tomorrow], "an ordinary row")
+        XCTAssertEqual(B.leading(canWrite: true, movesDate: true, hasPickDate: true), [.tomorrow, .pickDate], "Upcoming's")
+        XCTAssertEqual(B.leading(canWrite: true, movesDate: false, hasPickDate: false), [], "a switch's row")
+        XCTAssertEqual(B.leading(canWrite: true, movesDate: false, hasPickDate: true), [], "a switch's row in Upcoming")
+        XCTAssertEqual(B.leading(canWrite: false, movesDate: true, hasPickDate: true), [], "a shared task you may only read")
+        XCTAssertEqual(B.trailing(canWrite: true), [.delete], "Delete on every row you may write, a switch's too")
+        XCTAssertEqual(B.trailing(canWrite: false), [])
+        XCTAssertTrue(TaskRowMovesDateKey.defaultValue, "a row that says nothing (a shared task's) moves its date")
+    }
+
+    #if os(macOS)
+    /// A switch's right-click menu: Priority, Add to Calendar and Delete; no Reschedule. An ordinary row's is unchanged
+    /// (`testTheMacRowMenu`).
+    func testTheMacMenuOfASwitchsRow() throws {
+        let red = try Flipboard.createSwitch(title: "Water the plants", rule: .weekly, in: context)
+        let menu = try menu(of: TaskRow(task: red, now: Date(), onToggleCompletion: {}))
+        XCTAssertEqual(menu.top, ["Priority", "Add to Calendar", "—", "Delete"])
+        XCTAssertEqual(menu.reschedule, [])
+    }
+    #endif
+
+    // MARK: Pick Date… cannot stick (brief 196)
+
+    /// A flag as a row's `@State` is, recording each value it is given; `onAsk` runs as each ask sets it.
+    private final class Flag {
+        var value = false
+        var asks = 0
+        var onAsk: ((Int) -> Void)?
+        var binding: Binding<Bool> {
+            Binding(get: { self.value }, set: { new in
+                self.value = new
+                if new { self.asks += 1; self.onAsk?(self.asks) }
+            })
+        }
+    }
+
+    private func opener() -> RowCalendarOpener {
+        let opener = RowCalendarOpener()
+        opener.sleep = { _ in await Task.yield() }
+        return opener
+    }
+
+    /// The calendar shows at the first ask: one ask, the flag set, nothing taken back.
+    func testPickDateAsksOnceWhenTheCalendarShows() async {
+        let opener = opener(), flag = Flag()
+        flag.onAsk = { _ in opener.cardAppeared() }
+        opener.open(flag.binding)
+        await opener.asking?.value
+        XCTAssertEqual(flag.asks, 1)
+        XCTAssertTrue(flag.value)
+    }
+
+    /// The menu is still closing at the first two asks (no calendar): each is taken back and made again, and the third
+    /// shows it.
+    func testPickDateAsksAgainUntilTheCalendarShows() async {
+        let opener = opener(), flag = Flag()
+        flag.onAsk = { ask in if ask == 3 { opener.cardAppeared() } }
+        opener.open(flag.binding)
+        await opener.asking?.value
+        XCTAssertEqual(flag.asks, 3)
+        XCTAssertTrue(flag.value)
+    }
+
+    /// A calendar that never shows: a few asks, then the flag left cleared, so Pick Date… chosen again is a change and
+    /// opens it (the review's finding 7: the flag stayed set and a second Pick Date… did nothing).
+    func testAFlagNeverSticks() async {
+        let opener = opener(), flag = Flag()
+        opener.open(flag.binding)
+        await opener.asking?.value
+        XCTAssertEqual(flag.asks, RowCalendarOpener.tries)
+        XCTAssertFalse(flag.value, "no calendar: the flag says so")
+
+        flag.onAsk = { _ in opener.cardAppeared() }
+        opener.open(flag.binding)
+        await opener.asking?.value
+        XCTAssertTrue(flag.value, "Pick Date… again opens it")
+    }
+
+    /// A flag left set with no calendar showing (Upcoming's swipe sets it directly) is cleared before the ask, so the ask
+    /// is a change SwiftUI acts on.
+    func testAStaleFlagIsClearedBeforeTheAsk() async {
+        let opener = opener(), flag = Flag()
+        flag.value = true
+        var seen: [Bool] = []
+        flag.onAsk = { _ in opener.cardAppeared() }
+        let recording = Binding(get: { flag.value }, set: { seen.append($0); flag.binding.wrappedValue = $0 })
+        opener.open(recording)
+        await opener.asking?.value
+        XCTAssertEqual(seen, [false, true])
+    }
+
+    /// Shown and then closed at once (a tap outside before the opener looked): never opened again unasked.
+    func testAClosedCalendarIsNotOpenedAgain() async {
+        let opener = opener(), flag = Flag()
+        flag.onAsk = { _ in
+            opener.cardAppeared()
+            flag.value = false
+            opener.cardDisappeared(flag.binding)
+        }
+        opener.open(flag.binding)
+        await opener.asking?.value
+        XCTAssertEqual(flag.asks, 1)
+        XCTAssertFalse(flag.value)
+    }
+
+    /// However the calendar goes, the flag goes: the card gone, or the row gone (the task moved or completed, the list
+    /// closed); a row that has gone is not asked for a calendar, and a flag left set never brings one back with it.
+    func testTheFlagGoesWithTheCalendarAndTheRow() async {
+        let opener = opener(), flag = Flag()
+        flag.value = true
+        opener.cardAppeared()
+        opener.cardDisappeared(flag.binding)
+        XCTAssertFalse(flag.value, "the card gone")
+
+        flag.value = true
+        opener.rowDisappeared(flag.binding)
+        XCTAssertFalse(flag.value, "the row gone, no calendar showing")
+        opener.open(flag.binding)
+        await opener.asking?.value
+        XCTAssertEqual(flag.asks, 0, "a row that is not in its list is never asked")
+        XCTAssertFalse(flag.value)
+
+        opener.rowAppeared()
+        flag.onAsk = { _ in opener.cardAppeared() }
+        opener.open(flag.binding)
+        await opener.asking?.value
+        XCTAssertTrue(flag.value, "back in its list, it opens")
+    }
 }

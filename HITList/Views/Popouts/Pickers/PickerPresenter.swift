@@ -88,6 +88,27 @@ extension View {
         modifier(PickerAnchorModifier(kind: kind, isPresented: isPresented, card: content))
     }
 
+    /// Opens `content` as a picker card on something that is not a popout's chip, where nothing draws a picker layer
+    /// (a task row's calendar on every list, brief 196). iPhone and iPad: exactly a chip's popover (`pickerAnchor`: the
+    /// side of the row with the more room, the card no wider than the screen, its short layout and scrolling inside when
+    /// that side is short, the size cap), so the row's calendar fits wherever the editor's does. Mac: a system popover
+    /// at the card's width, as before (a list has no `pickerOverlay`, and the Mac has no Dynamic Type).
+    @ViewBuilder
+    func pickerPopover<Card: View>(_ kind: PickerKind, isPresented: Binding<Bool>,
+                                   @ViewBuilder content: @escaping () -> Card) -> some View {
+        #if os(macOS)
+        popover(isPresented: isPresented) {
+            content()
+                .frame(width: kind.width)
+                .background(Theme.surface)
+                .preferredColorScheme(.dark)
+                .tint(Theme.accent)
+        }
+        #else
+        modifier(PickerAnchorModifier(kind: kind, isPresented: isPresented, card: content))
+        #endif
+    }
+
     /// Draws the open picker card of any `pickerAnchor` inside this view. Apply once, at the popout's root.
     func pickerOverlay() -> some View {
         modifier(PickerOverlayModifier())

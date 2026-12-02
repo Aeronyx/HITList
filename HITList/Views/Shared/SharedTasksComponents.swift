@@ -112,6 +112,8 @@ struct SharedTaskListRow: View {
     var onMove: ((Date?) -> Void)? = nil
     var onToggleCompletion: () -> Void
     @State private var picksDate = false
+    /// Pick Date…'s ask, kept honest (brief 196).
+    @State private var calendar = RowCalendarOpener()
     /// Optional: a row drawn outside the app shell (tests) deletes at once.
     @Environment(PopoutController.self) private var popouts: PopoutController?
     @AppStorage(Preferences.compactRows, store: AppGroup.defaults) private var compactRows = Preferences.compactRowsDefault
@@ -155,16 +157,9 @@ struct SharedTaskListRow: View {
                        actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false),
                        canToggle: row.canWrite, toggle: onToggleCompletion)
         .contextMenu { menu }
-        // Pick Date…: the app's calendar on the row, as on a row of yours (brief 183).
-        .popover(isPresented: pickDateShown) {
-            PickDatePopover(selected: task.due.value?.date, now: now) { day in
-                pickDateShown.wrappedValue = false
-                move(to: day)
-            } onRemove: {
-                pickDateShown.wrappedValue = false
-                move(to: nil)
-            }
-        }
+        // Pick Date…: the app's calendar on the row, as on a row of yours (brief 183), fitted as the editor's (brief 196).
+        .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.due.value?.date, now: now,
+                     onPick: { move(to: $0) }, onRemove: { move(to: nil) })
     }
 
     private var pickDateShown: Binding<Bool> { pickingDate ?? $picksDate }
@@ -271,7 +266,7 @@ struct SharedTaskListRow: View {
                     Button { try? SharedRows.shared.setPriority(p.rawValue, row) } label: { Label(p.displayName, systemImage: p.symbol) }
                 }
             }
-            RescheduleMenu(now: now, move: { move(to: $0) }, pickDate: { pickDateShown.wrappedValue = true })
+            RescheduleMenu(now: now, move: { move(to: $0) }, pickDate: { calendar.open(pickDateShown) })
             Divider()
             Button(role: .destructive) {
                 let delete = { try? SharedRows.shared.delete(row) }

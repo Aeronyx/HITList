@@ -97,13 +97,16 @@ enum TaskRescheduling {
 
     static let menuChoices: [MenuChoice] = QuickDate.allCases.map(MenuChoice.quick) + [.pickDate]
 
-    /// How long Pick Date… waits for the row's menu to finish closing before the calendar anchors to the row (a popover
-    /// asked for while the menu is still on screen does not show).
-    static let pickDateDelay: Duration = .milliseconds(150)
+    /// Whether a task row offers anything that moves the task's date (brief 196): every task except a Flipboard switch,
+    /// green or red. A switch's date is the board's: it moves when the switch is flipped (`Flipboard.flip`, which records
+    /// and counts the flip); a move from a row made a red switch green with no flip at all. A switch's row keeps Priority,
+    /// Add to Calendar and Delete.
+    static func movesDate(of task: TaskItem) -> Bool { !Flipboard.isMember(task) }
 }
 
 /// Reschedule in a task row's menu (`TaskRescheduling.menuChoices`): a quick date moves the task at once
-/// (`move`); Pick Date… opens the app's calendar on the row (`pickDate`).
+/// (`move`); Pick Date… opens the app's calendar on the row (`pickDate`: the row's `RowCalendarOpener`, which waits for
+/// the menu to close).
 struct RescheduleMenu: View {
     let now: Date
     let move: (Date) -> Void
@@ -115,11 +118,7 @@ struct RescheduleMenu: View {
                 Button(choice.title, systemImage: choice.symbol) {
                     switch choice {
                     case .quick(let quick): move(quick.date(now: now))
-                    case .pickDate:
-                        Task { @MainActor in
-                            try? await Task.sleep(for: TaskRescheduling.pickDateDelay)
-                            pickDate()
-                        }
+                    case .pickDate: pickDate()
                     }
                 }
             }
@@ -127,10 +126,103 @@ struct RescheduleMenu: View {
     }
 }
 
-/// Pick Date (every task row's menu, Upcoming's swipe, Review Inbox): our date card in a popover, as everywhere else (brief 97;
-/// the system's graphical picker it used began its weeks on Sunday whatever Settings said): the presets (Today,
-/// Tomorrow, Next week, Weekend, No date) and `HITCalendar` from the first day of the week in Settings. A day applies
-/// as soon as it is picked; No date removes the date where `onRemove` is given, and is off where it is not.
+/// Pick Date… from a row's menu (brief 196): asks for the row's calendar once the menu has had time to close, and makes
+/// sure it showed. A popover asked for while the menu is still on screen does not show, and its flag stayed set, so a
+/// second Pick Date… changed nothing for that row (the review a day after 0.9.21, finding 7). SwiftUI says nothing when a
+/// row's menu has finished closing, so the calendar says when it has appeared (`cardAppeared`): an ask it has not
+/// answered within `answerWait` is taken back (the flag cleared, so the next ask is a change SwiftUI acts on) and made
+/// again, up to `tries` times, then left cleared. However long a device takes to close its menu, within those tries the
+/// calendar opens, and the flag never says the calendar is open when it is not. However the calendar goes (a day picked,
+/// a tap outside, the row leaving its list), the flag goes with it (`cardDisappeared`, `rowDisappeared`).
+@MainActor
+final class RowCalendarOpener {
+    /// The first wait, for the menu to close: 0.9.20's 150 ms, timed on an iPhone.
+    static let firstWait: Duration = .milliseconds(150)
+    /// How long an ask has to show the calendar before it is taken back and made again.
+    static let answerWait: Duration = .milliseconds(450)
+    /// Between taking an ask back and making it again: a few frames, so SwiftUI sees the flag change both ways.
+    static let retakeWait: Duration = .milliseconds(60)
+    /// About two and a half seconds in all before Pick Date… gives up (the flag cleared, so it can be chosen again).
+    static let tries = 5
+
+    /// The calendar is on screen.
+    private(set) var isShowing = false
+    /// The calendar has appeared since the last Pick Date….
+    private(set) var answered = false
+    /// The row is in its list (a row scrolled away or gone is not asked for a calendar).
+    private(set) var rowIsShown = true
+    /// The ask in progress.
+    private(set) var asking: Task<Void, Never>?
+    /// How the opener waits; tests pass one that only yields.
+    var sleep: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+
+    /// Pick Date…: the calendar on the row, once the menu has closed.
+    func open(_ flag: Binding<Bool>) {
+        asking?.cancel()
+        answered = false
+        // A flag left set by an ask that never showed would make the next ask no change at all.
+        if flag.wrappedValue, !isShowing { flag.wrappedValue = false }
+        asking = Task { @MainActor [weak self] in
+            await self?.sleep(Self.firstWait)
+            for _ in 0..<Self.tries {
+                guard let self, !Task.isCancelled else { return }
+                if self.rowIsShown { flag.wrappedValue = true }
+                await self.sleep(Self.answerWait)
+                guard !Task.isCancelled, !self.answered else { return }
+                if flag.wrappedValue { flag.wrappedValue = false }
+                await self.sleep(Self.retakeWait)
+            }
+        }
+    }
+
+    /// The calendar's card is on screen.
+    func cardAppeared() {
+        answered = true
+        isShowing = true
+    }
+
+    /// The calendar's card has gone, whichever way: its flag goes too.
+    func cardDisappeared(_ flag: Binding<Bool>) {
+        isShowing = false
+        if flag.wrappedValue { flag.wrappedValue = false }
+    }
+
+    /// The row is in its list again.
+    func rowAppeared() { rowIsShown = true }
+
+    /// The row has left its list (scrolled away, the task moved or completed, the list closed): no calendar is asked for
+    /// on it, and a flag still set with no calendar showing is cleared, so the calendar never comes back unasked with the
+    /// row.
+    func rowDisappeared(_ flag: Binding<Bool>) {
+        rowIsShown = false
+        if flag.wrappedValue, !isShowing { flag.wrappedValue = false }
+    }
+}
+
+/// Pick Date (every task row's menu, Upcoming's swipe, Review Inbox): our date card (brief 97; the system's graphical
+/// picker it used began its weeks on Sunday whatever Settings said): the presets (Today, Tomorrow, Next week, Weekend,
+/// No date) and `HITCalendar` from the first day of the week in Settings. A day applies as soon as it is picked; No date
+/// removes the date where `onRemove` is given, and is off where it is not. Its width and frame are its presenter's: a
+/// row's (`rowCalendar`) or Review Inbox's (`PickDatePopover`).
+struct PickDateCard: View {
+    /// The task's day, ringed in the calendar; nil for an undated task.
+    let selected: Date?
+    var now = Date()
+    var onPick: (Date) -> Void
+    var onRemove: (() -> Void)?
+
+    var body: some View {
+        DatePickerCard(selected: selected, now: now, canClear: onRemove != nil, onPick: { day in
+            if let day { onPick(day) } else { onRemove?() }
+        })
+        .font(HITType.body)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pickDateCard")
+    }
+}
+
+/// Review Inbox's calendar (`InboxProcessView` places its own popover): `PickDateCard` at the date card's width, as
+/// before brief 196.
 struct PickDatePopover: View {
     /// The task's day, ringed in the calendar; nil for an undated task.
     let selected: Date?
@@ -146,16 +238,37 @@ struct PickDatePopover: View {
     }
 
     var body: some View {
-        DatePickerCard(selected: selected, now: now, canClear: onRemove != nil, onPick: { day in
-            if let day { onPick(day) } else { onRemove?() }
-        })
-        .frame(width: PickerKind.date.width)
-        .background(Theme.surface)
-        .preferredColorScheme(.dark)
-        .tint(Theme.accent)
-        .font(HITType.body)
-        .presentationBackground(Theme.surface)
-        .presentationCompactAdaptation(.popover)
-        .accessibilityIdentifier("pickDateCard")
+        PickDateCard(selected: selected, now: now, onPick: onPick, onRemove: onRemove)
+            .frame(width: PickerKind.date.width)
+            .background(Theme.surface)
+            .preferredColorScheme(.dark)
+            .tint(Theme.accent)
+            .presentationBackground(Theme.surface)
+            .presentationCompactAdaptation(.popover)
+    }
+}
+
+extension View {
+    /// Pick Date…'s calendar on a task row, yours and a shared task's (briefs 183 and 196): `PickDateCard` as a picker
+    /// card (`pickerPopover`), so on iPhone and iPad it fits wherever the editor's date card does: on the side of the row
+    /// with the more room, no wider than the screen, in its short layout and scrolling inside where that side is short (an
+    /// iPhone on its side, the Duo's outer display), at most `HITType.controlSizeCap`. A day moves the task (`onPick`);
+    /// No date removes the date (`onRemove`). `opener` keeps `isPresented` honest (`RowCalendarOpener`).
+    func rowCalendar(isPresented: Binding<Bool>, opener: RowCalendarOpener, selected: Date?, now: Date,
+                     onPick: @escaping (Date) -> Void, onRemove: @escaping () -> Void) -> some View {
+        self
+            .pickerPopover(.date, isPresented: isPresented) {
+                PickDateCard(selected: selected, now: now, onPick: { day in
+                    isPresented.wrappedValue = false
+                    onPick(day)
+                }, onRemove: {
+                    isPresented.wrappedValue = false
+                    onRemove()
+                })
+                .onAppear { opener.cardAppeared() }
+                .onDisappear { opener.cardDisappeared(isPresented) }
+            }
+            .onAppear { opener.rowAppeared() }
+            .onDisappear { opener.rowDisappeared(isPresented) }
     }
 }
