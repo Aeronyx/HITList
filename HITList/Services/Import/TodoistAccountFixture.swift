@@ -100,7 +100,7 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
             body = Data(TodoistAccountFixture.archivedPage.utf8)
         } else {
             status = 200
-            body = (try? TodoistAccountFixture.data()) ?? Data()
+            body = Self.withMany((try? TodoistAccountFixture.data()) ?? Data())
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
@@ -110,6 +110,22 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+
+    /// `-todoistAPIFixtureMany` (Debug): 3,000 plain tasks more in the Reading list, so the import's progress is on screen
+    /// long enough for its picture.
+    static let manyArgument = "-todoistAPIFixtureMany"
+
+    static func withMany(_ data: Data) -> Data {
+        guard CommandLine.arguments.contains(manyArgument),
+              var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              var items = json["items"] as? [[String: Any]] else { return data }
+        for n in 1...3000 {
+            items.append(["id": "many-\(n)", "project_id": "p-reading", "content": "Article \(n) to read", "priority": 1,
+                          "child_order": 100 + n, "checked": false, "is_deleted": false, "labels": [String]()])
+        }
+        json["items"] = items
+        return (try? JSONSerialization.data(withJSONObject: json)) ?? data
+    }
 
     /// The real client on a session that reaches only this stand-in.
     static var client: TodoistAPIClient {

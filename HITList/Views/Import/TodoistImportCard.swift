@@ -296,12 +296,13 @@ struct TodoistImportCard: View {
                            accessory: .expand(isExpanded: showFiltersLeft)) { showFiltersLeft.toggle() }
                     .accessibilityIdentifier("todoist-preview-filters-left")
                 if showFiltersLeft {
-                    SettingsNote(text: plan.filtersLeft.map { "\($0.name): \($0.query)\n  \($0.reason)" }.joined(separator: "\n")
-                                 + "\nNothing is half-translated: make these again in HITList’s own words if you need them.")
+                    TodoistNoteLines(lines: plan.filtersLeft.map { "\($0.name): \($0.query)\nBecause \($0.reason)." }
+                                     + ["Nothing is half-translated: make these again in HITList’s own words if you need them."])
                 }
             }
             if let report = plan.account, !report.archivedProjects.isEmpty {
-                HITMenuRow("Archived projects (stay in Todoist)", systemImage: "archivebox", value: "\(report.archivedProjects.count)",
+                HITMenuRow("Archived projects", subtitle: "They stay in Todoist", systemImage: "archivebox",
+                           value: "\(report.archivedProjects.count)",
                            accessory: .expand(isExpanded: showArchived)) { showArchived.toggle() }
                     .accessibilityIdentifier("todoist-preview-archived")
                 if showArchived { SettingsNote(text: report.archivedProjects.joined(separator: "\n")) }
@@ -314,7 +315,7 @@ struct TodoistImportCard: View {
                 HITMenuRow("Filters already here", systemImage: "equal.circle", value: "\(plan.filtersAlreadyHere)")
             }
             if !plan.accountNotes.isEmpty {
-                SettingsNote(text: plan.accountNotes.joined(separator: "\n"))
+                TodoistNoteLines(lines: plan.accountNotes)
                     .accessibilityIdentifier("todoist-preview-notes")
             }
             if plan.account != nil {
@@ -374,5 +375,26 @@ struct TodoistImportCard: View {
         case .newGroup: "New Group"
         case .existingGroup(let name): "Your Group \(name)"
         }
+    }
+}
+
+/// The preview's notes, one thought a line with room between them, in `SettingsNote`'s type and place.
+struct TodoistNoteLines: View {
+    let lines: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: HITSpacing.s) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .font(HITType.caption)
+                    .foregroundStyle(Theme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.leading, HITRowMetrics.titleInset)
+        .hitRowPadding()
+        .textSelection(.enabled)
+        .accessibilityElement(children: .combine)
     }
 }

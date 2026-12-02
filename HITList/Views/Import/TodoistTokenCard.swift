@@ -15,7 +15,7 @@ struct TodoistTokenCard: View {
 
     var body: some View {
         HITGroup("Import with your Todoist token", footer: Self.footer) {
-            SettingsNote(text: Self.whereItIs)
+            SettingsMessage(text: Self.whereItIs)
             HStack(spacing: HITSpacing.s) {
                 Image(systemName: "key")
                     .font(.system(size: 13, weight: .medium))
