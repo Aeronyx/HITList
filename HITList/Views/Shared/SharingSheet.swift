@@ -140,7 +140,7 @@ struct SharingSheet: View {
         let others = SharedPeople.others(in: list, me: me)
         return HITGroup(others.isEmpty ? "Not shared yet" : SharedSets.names(others),
                         footer: footer(list, isOwner: isOwner, others: others)) {
-            if let line = unsentLine(list, people: people, isOwner: isOwner) {
+            if let line = unsentLine(list, people: people, isOwner: isOwner, hasOthers: !others.isEmpty) {
                 unsentRow(line)
             }
             ForEach(people) { person in
@@ -198,10 +198,10 @@ struct SharingSheet: View {
     static let openLinkSentence = "Anyone with the link can join these. To share with only the people you name, Stop Sharing and invite them again."
 
     /// Brief 199: changes iCloud refused for this set of people, worded for the reader; nil when there are none.
-    private func unsentLine(_ list: SharedList, people: [SharedPerson], isOwner: Bool) -> String? {
+    private func unsentLine(_ list: SharedList, people: [SharedPerson], isOwner: Bool, hasOthers: Bool) -> String? {
         guard let refused = center.store?.refusedChanges(in: list.id), !refused.isEmpty else { return nil }
         let owner = people.first(where: \.isOwner).map(SharedSets.firstName) ?? SharedPeople.someone
-        return SharedSendProblem.setLine(refused, isOwner: isOwner, ownerName: owner)
+        return SharedSendProblem.setLine(refused, isOwner: isOwner, ownerName: owner, hasOthers: hasOthers)
     }
 
     /// The line and Try Again, at the top of the set's group, where the person looks.

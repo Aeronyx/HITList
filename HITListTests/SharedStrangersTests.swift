@@ -240,6 +240,9 @@ final class SharedStrangersTests: XCTestCase {
                        "Your iCloud storage is full, so this change isn't in iCloud and the others don't see it.")
         XCTAssertEqual(SharedSendProblem.storageFull.taskLine(isOwner: false, ownerName: "Sam"),
                        "Sam's iCloud storage is full, so this change isn't in iCloud and the others don't see it.")
+        XCTAssertEqual(SharedSendProblem.setLine(Array(refused.prefix(1)), isOwner: true, ownerName: "George", hasOthers: false),
+                       "Your iCloud storage is full, so 1 change here isn't in iCloud. Make room in Settings, then try again.",
+                       "a set nobody else is in yet doesn't speak of others")
         XCTAssertTrue(SharedTasksSync.describe(CKError(.quotaExceeded), scope: .owned).hasPrefix("Your iCloud storage is full"))
         XCTAssertTrue(SharedTasksSync.describe(CKError(.quotaExceeded), scope: .joined).hasPrefix("The owner's iCloud storage is full"))
     }
@@ -353,6 +356,8 @@ final class SharedStrangersTests: XCTestCase {
         XCTAssertEqual(SharedTasksSync.step(for: .zoneNotFound, scope: .owned, listNeverSaved: nil), .applyZoneDeletion,
                        "already gone here")
         XCTAssertEqual(SharedTasksSync.step(for: .zoneNotFound, scope: .joined, listNeverSaved: true), .applyZoneDeletion)
+        XCTAssertEqual(SharedTasksSync.step(for: .zoneNotFound, scope: .owned, listNeverSaved: true, zoneRefused: .storageFull),
+                       .park(.storageFull), "a zone iCloud refused isn't asked for again in a loop")
     }
 
     func testTheDeletionIsAppliedWithTheEditThatWasOnItsWay() throws {

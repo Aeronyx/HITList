@@ -157,34 +157,35 @@ extension SharedSendProblem {
     }
 
     /// Sharing…'s line on a set of people: "Your iCloud storage is full, so 2 changes here aren't in iCloud and the
-    /// others don't see them. …"; nil when iCloud refused nothing there.
-    static func setLine(_ changes: [SharedUnsentChange], isOwner: Bool, ownerName: String) -> String? {
+    /// others don't see them. …"; nil when iCloud refused nothing there. A set nobody else is in yet (`hasOthers`
+    /// false) doesn't speak of others.
+    static func setLine(_ changes: [SharedUnsentChange], isOwner: Bool, ownerName: String, hasOthers: Bool = true) -> String? {
         guard let problem = worst(changes.compactMap(\.problem)) else { return nil }
         let n = changes.filter { $0.problem != nil }.count
         let what = n == 1 ? "1 change here isn't in iCloud" : "\(n) changes here aren't in iCloud"
-        let them = n == 1 ? "it" : "them"
+        let unseen = hasOthers ? " and the others don't see \(n == 1 ? "it" : "them")" : ""
         switch problem {
         case .storageFull:
             return isOwner
-                ? "Your iCloud storage is full, so \(what) and the others don't see \(them). Make room in Settings, then try again."
-                : "\(whose(isOwner: false, ownerName: ownerName)) iCloud storage is full, so \(what) and the others don't see \(them). They'll go once \(ownerName) makes room."
+                ? "Your iCloud storage is full, so \(what)\(unseen). Make room in Settings, then try again."
+                : "\(whose(isOwner: false, ownerName: ownerName)) iCloud storage is full, so \(what)\(unseen). They'll go once \(ownerName) makes room."
         case .notAllowed:
             return "You can't change these tasks any more, so \(what)."
         case .refused:
-            return "iCloud didn't take \(n == 1 ? "1 change" : "\(n) changes") here, so the others don't see \(them) yet. HITList tries again each time you open it."
+            return "iCloud didn't take \(n == 1 ? "1 change" : "\(n) changes") here\(hasOthers ? ", so the others don't see \(n == 1 ? "it" : "them") yet" : ""). HITList tries again each time you open it."
         }
     }
 
     /// The editor's line on one task: "Your iCloud storage is full, so this change isn't in iCloud and the others don't
     /// see it."
-    func taskLine(isOwner: Bool, ownerName: String) -> String {
+    func taskLine(isOwner: Bool, ownerName: String, hasOthers: Bool = true) -> String {
         switch self {
         case .storageFull:
-            "\(Self.whose(isOwner: isOwner, ownerName: ownerName)) iCloud storage is full, so this change isn't in iCloud and the others don't see it."
+            "\(Self.whose(isOwner: isOwner, ownerName: ownerName)) iCloud storage is full, so this change isn't in iCloud\(hasOthers ? " and the others don't see it" : "")."
         case .notAllowed:
             "You can't change these tasks any more, so this change isn't in iCloud."
         case .refused:
-            "iCloud didn't take this change, so the others don't see it yet."
+            hasOthers ? "iCloud didn't take this change, so the others don't see it yet." : "iCloud didn't take this change yet."
         }
     }
 

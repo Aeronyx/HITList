@@ -23,6 +23,9 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
     /// Main actor: a failure worth a line in Sharing… (nil clears it).
     @MainActor var onProblem: ((String?) -> Void)?
     @MainActor private var busy: Set<String> = []
+    /// Zones iCloud refused to make this session for a reason the engine doesn't retry (brief 199): a record that then
+    /// finds no zone waits with that reason rather than asking for the zone again at once.
+    @MainActor private var refusedZones: [CKRecordZone.ID: SharedSendProblem] = [:]
 
     @MainActor
     init(container: CKContainer, store: SharedTasksStore) {
@@ -165,8 +168,17 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
             await MainActor.run { recordZoneChangesSent(sent, scope: scope) }
 
         case .sentDatabaseChanges(let sent):
-            for failure in sent.failedZoneSaves {
-                Self.log.error("Shared Tasks: couldn't create a list's zone: \(failure.error.localizedDescription, privacy: .public)")
+            await MainActor.run {
+                for zone in sent.savedZones { refusedZones[zone.zoneID] = nil }
+                for failure in sent.failedZoneSaves {
+                    Self.log.error("Shared Tasks: couldn't create a list's zone (\(failure.error.code.rawValue, privacy: .public)): \(failure.error.localizedDescription, privacy: .public)")
+                    guard !Self.isRetriedByEngine(failure.error),
+                          let listID = SharedTasksSchema.listID(fromZoneName: failure.zone.zoneID.zoneName) else { continue }
+                    // Brief 199: its records wait with the reason instead of making the zone again in a loop.
+                    let problem = Self.problem(for: failure.error.code)
+                    refusedZones[failure.zone.zoneID] = problem
+                    store.noteSendFailed(listID: listID, recordName: SharedTasksSchema.listRecordName, kind: .save, problem: problem)
+                }
             }
             for (zoneID, error) in sent.failedZoneDeletes where error.code != .zoneNotFound {
                 Self.log.error("Shared Tasks: couldn't delete \(zoneID.zoneName, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -288,12 +300,15 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
     }
 
     /// `listNeverSaved`: nil when the list isn't on this device any more, else whether its list record has never
-    /// reached iCloud (no system fields).
-    static func step(for code: CKError.Code, scope: SharedListScope, listNeverSaved: Bool?) -> SaveFailureStep {
+    /// reached iCloud (no system fields). `zoneRefused`: iCloud refused to make that zone this session (its reason), so
+    /// the record waits with that reason instead of asking for the zone again at once.
+    static func step(for code: CKError.Code, scope: SharedListScope, listNeverSaved: Bool?,
+                     zoneRefused: SharedSendProblem? = nil) -> SaveFailureStep {
         switch code {
         case .serverRecordChanged: return .merge
         case .zoneNotFound, .userDeletedZone:
-            return scope == .owned && listNeverSaved == true ? .recreateZone : .applyZoneDeletion
+            guard scope == .owned, listNeverSaved == true else { return .applyZoneDeletion }
+            return zoneRefused.map(SaveFailureStep.park) ?? .recreateZone
         case .unknownItem: return .missingOnServer
         case .batchRequestFailed: return .sendAgainNow
         default:
@@ -314,7 +329,8 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
     private func saveFailed(_ failure: CKSyncEngine.Event.SentRecordZoneChanges.FailedRecordSave, scope: SharedListScope) {
         let id = failure.record.recordID
         guard let listID = SharedTasksSchema.listID(fromZoneName: id.zoneID.zoneName) else { return }
-        let step = Self.step(for: failure.error.code, scope: scope, listNeverSaved: store.list(listID).map { $0.systemFields == nil })
+        let step = Self.step(for: failure.error.code, scope: scope, listNeverSaved: store.list(listID).map { $0.systemFields == nil },
+                             zoneRefused: refusedZones[id.zoneID])
         switch step {
         case .merge:
             // Someone saved first: merge per field and, if anything of ours is newer, save again on their change tag.

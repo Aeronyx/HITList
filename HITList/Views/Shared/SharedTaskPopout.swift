@@ -230,7 +230,7 @@ struct SharedTaskPopout: View {
     private func unsentLine(_ row: SharedRow) -> String? {
         guard let problem = row.sendProblem, let list = rows.list(row.listID) else { return nil }
         let owner = SharedPeople.people(in: list, me: rows.me).first(where: \.isOwner).map(SharedSets.firstName) ?? SharedPeople.someone
-        return problem.taskLine(isOwner: list.isOwned, ownerName: owner)
+        return problem.taskLine(isOwner: list.isOwned, ownerName: owner, hasOthers: !row.people.isEmpty)
     }
 
     /// Who added it and when; who completed it.

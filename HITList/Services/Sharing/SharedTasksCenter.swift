@@ -200,8 +200,9 @@ final class SharedTasksCenter {
             store.setMe(me.recordName)
             phase = .ready
             refreshProfile()
-            store.resendUnsent()
+            // A deletion fetched first wins over a change sent again (brief 199).
             await sync?.fetchNow()
+            store.resendUnsent()
         } catch {
             guard self.store === store else { return }
             // Offline at launch: what is on disk still shows and edits queue up; the engines catch up later.
@@ -236,8 +237,10 @@ final class SharedTasksCenter {
             // What the others changed while this app was away: shared tasks are rows of Today and the Inbox now
             // (brief 62), and a push can go missing, so coming back to the app fetches too (cheap: the engine asks
             // only for what changed since its last fetch). What iCloud refused before is offered again (brief 199).
-            store.resendUnsent()
-            Task { await sync?.fetchNow() }
+            Task {
+                await sync?.fetchNow()
+                store.resendUnsent()
+            }
         }
         refreshProfile()
         presentPendingInvitation()
@@ -265,12 +268,12 @@ final class SharedTasksCenter {
 
     // MARK: - Actions
 
-    /// Fetch now (Sharing… appearing), after offering iCloud what it refused before (brief 199).
+    /// Fetch now (Sharing… appearing), then offer iCloud what it refused before (brief 199).
     func refresh() async {
         startIfOn()
         refreshProfile()
-        if phase == .ready { store?.resendUnsent() }
         await sync?.fetchNow()
+        if phase == .ready { store?.resendUnsent() }
     }
 
     /// Sharing…'s Try Again on a line about changes iCloud refused (brief 199): they go again now.
