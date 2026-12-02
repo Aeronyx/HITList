@@ -120,6 +120,9 @@ final class AppUpdateTruthsTests: XCTestCase {
         update.restart()
         XCTAssertEqual(relaunched, 0)
         XCTAssertEqual(update.problem, .typing)
+        XCTAssertEqual(update.shownProblem?.sentence(version: "0.9.22"),
+                       "Close the open card, or let the import finish, first: HITList doesn't restart over unsaved work.",
+                       "true whether a card or a running import holds it")
         model.showToken = false
         XCTAssertNil(update.shownProblem, "the card closed: the sentence goes")
         update.restart()

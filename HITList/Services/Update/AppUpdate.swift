@@ -284,7 +284,9 @@ enum AppUpdateProblem: Equatable {
 enum AppUpdateWords {
     static let testFlightID = "com.apple.TestFlight"
     static let appStoreID = "com.apple.AppStore"
-    static let typing = "Close the open card first: HITList doesn't restart while you're typing."
+    /// True for both things that hold a restart (brief 197, review 1): a card a person types in, and an import or a
+    /// read of Todoist that runs on with no card on screen.
+    static let typing = "Close the open card, or let the import finish, first: HITList doesn't restart over unsaved work."
 
     /// The version as a person tells it apart: "0.9.22", or "0.9.21 (37)" when only the build moved.
     static func versionText(_ state: AppUpdateState, running: AppBuild) -> String? {
