@@ -62,7 +62,7 @@ final class SyncEngineAutoMoveTests: XCTestCase {
     /// `imported`: whether the mirror has ended an import in this launch (it has, unless a test is about that).
     /// `account`: a sign-in state that changes while the launch runs.
     private func runner(look: Look = Look(.success(false)), bolt: Bool = true, signedIn: Bool = true,
-                        asker: Asker = Asker(.go), clock: Clock = Clock(), left: Int = 0,
+                        asker: Asker = Asker(.go), clock: Clock = Clock(), left: Int? = 0,
                         imported: @escaping @MainActor () -> Bool = { true },
                         account: (@MainActor () -> Bool)? = nil,
                         logged: @escaping @MainActor (String) -> Void = { _ in },
@@ -268,6 +268,35 @@ final class SyncEngineAutoMoveTests: XCTestCase {
                        "still behind: patience counts as before, and nothing is asked until the move would be made")
         XCTAssertFalse(SyncEngineAutoMove.shouldAsk(ready { $0.wordIsStale = true; $0.caughtUp = false }, sinceLastAsk: 99_999))
         XCTAssertEqual(SyncEngineAutoMove.decide(ready()), .move, "a fresh yes moves")
+    }
+
+    /// Round 39, brief 201 (lose-data 5): the line a waiting device shows says what waiting costs.
+    func testR2_theWaitingLineSaysWhatWaitingCosts() {
+        let line = SyncEngineAutoMove.line(zone: .found, moved: false) ?? ""
+        XCTAssertTrue(line.hasPrefix("Waiting to join the new sync: HITList moves this device once it's up to date."), line)
+        XCTAssertTrue(line.hasSuffix("Until then, what you change here doesn't reach your other devices."), line)
+    }
+
+    /// Round 39, brief 201 (lose-data 6): the log line of a move made because the mirror never caught up names how
+    /// many records stay in the earlier sync's zone, or says that nobody knows when no comparison ran (it used to say
+    /// nothing then, which read as none).
+    func testR1_aMoveAfterSevenDaysNamesWhatStaysBehindOrSaysItIsNotKnown() async {
+        XCTAssertTrue(SyncEngineAutoMove.patienceLine(leftBehind: 4).contains("; 4 record(s) that only the earlier sync's iCloud holds stay there"))
+        XCTAssertTrue(SyncEngineAutoMove.patienceLine(leftBehind: 0).contains("; 0 record(s)"))
+        let unknown = SyncEngineAutoMove.patienceLine(leftBehind: nil)
+        XCTAssertTrue(unknown.hasPrefix("The earlier sync has not caught up in 7 days: moving with what this device holds"), unknown)
+        XCTAssertTrue(unknown.contains("is not known"), unknown)
+        XCTAssertTrue(unknown.hasSuffix("(kept, not deleted)"), unknown)
+        // Through the runner: patience run out, no comparison believed in this launch.
+        defaults.set(Date(timeIntervalSince1970: 1_000_000_000), forKey: SyncEngineAutoMove.readySinceKey(store))
+        defaults.set(5, forKey: SyncEngineAutoMove.readyLaunchesKey(store))
+        var lines: [String] = []
+        var moves = 0
+        let run = runner(bolt: false, left: nil, logged: { lines.append($0) }) { moves += 1 }
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(moves, 1)
+        XCTAssertTrue(lines.contains(unknown), "\(lines)")
     }
 
     /// A pause stops the accounts that have not started.

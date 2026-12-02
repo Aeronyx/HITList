@@ -221,8 +221,26 @@ enum SyncEngineAutoMove {
     /// is written and waits for the app to start again.
     static func line(zone: ZoneLook, moved: Bool) -> String? {
         if moved { return movingLine }
-        if zone == .found { return "Waiting to join the new sync: HITList moves this device once it's up to date." }
+        if zone == .found { return waitingToJoinLine }
         return nil
+    }
+
+    /// While this device waits to join (another of the account's devices has moved): what waiting costs, said
+    /// beside it (round 39, brief 201: a friend who could not find here what they made on the moved device made it
+    /// again, and the two copies, with different ids, are never merged).
+    static let waitingToJoinLine = "Waiting to join the new sync: HITList moves this device once it's up to date. "
+        + "Until then, what you change here doesn't reach your other devices."
+
+    /// The sync log's line for a move made because R1's patience ran out: how many records only the earlier sync's
+    /// iCloud holds stay there, or that nobody knows how many when no comparison of iCloud's records was believed in
+    /// this launch (round 39, brief 201: the line said nothing then, which read as none).
+    static func patienceLine(leftBehind: Int?) -> String {
+        let head = "The earlier sync has not caught up in \(patientDays) days: moving with what this device holds"
+        guard let leftBehind else {
+            return head + "; how many records only the earlier sync's iCloud holds is not known (no comparison of iCloud's "
+                + "records in this launch); any there stay there (kept, not deleted)"
+        }
+        return head + "; \(leftBehind) record(s) that only the earlier sync's iCloud holds stay there (kept, not deleted)"
     }
 
     /// While a written move waits: the app finishes it itself (`SyncEngineMoveFinish`), so the words name when.
@@ -342,8 +360,11 @@ extension SyncEngineAutoMove {
         }
         /// The mirror has ended an import in this launch (`CloudSyncMonitor.importEndedThisLaunch`).
         var mirrorTried: @MainActor () -> Bool = { CloudSyncMonitor.shared.importEndedThisLaunch }
-        /// What a move now would leave in the earlier sync's zone (for the log, when patience ran out).
-        var leftBehind: @MainActor () -> Int = { SyncEngineAutoMove.leftBehind(CloudSyncMonitor.shared.recordDifference) }
+        /// What a move now would leave in the earlier sync's zone (for the log, when patience ran out); nil when no
+        /// comparison of iCloud's records was believed in this launch, so nobody knows.
+        var leftBehind: @MainActor () -> Int? = {
+            CloudSyncMonitor.shared.recordDifference.map { SyncEngineAutoMove.leftBehind($0) }
+        }
         var now: @MainActor () -> Date = { Date() }
         var log: @MainActor (String) -> Void = { CloudSyncMonitor.shared.write(.note, $0) }
         /// The hand move's steps, without a relaunch.
@@ -479,11 +500,7 @@ extension SyncEngineAutoMove {
             switch decision {
             case .move:
                 tried = true
-                if !now.caughtUp {
-                    let left = live.leftBehind()
-                    live.log("The earlier sync has not caught up in \(SyncEngineAutoMove.patientDays) days: moving with what this device holds"
-                        + (left > 0 ? "; \(left) record(s) that only the earlier sync's iCloud holds stay there (kept, not deleted)" : ""))
-                }
+                if !now.caughtUp { live.log(SyncEngineAutoMove.patienceLine(leftBehind: live.leftBehind())) }
                 moving = Task { await self.move() }
             case .wait(.mirrorBehind):
                 // Counted once the mirror has had its chance in this launch: every launch is behind at its start, and
