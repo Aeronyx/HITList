@@ -26,9 +26,7 @@ struct AddTaskIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<TaskEntity> & ProvidesDialog {
         let context = try IntentStore.context()
-        // Brief 176: spoken words as the card's ("Task: buy milk tomorrow." → "Buy milk tomorrow"), as the ring's are.
-        guard let spoken = SpokenTask.text(from: text) else { throw IntentFailure.emptyTitle }
-        let added = try IntentActions.addTask(spoken, group: group?.id, in: context)
+        let added = try IntentActions.addSpokenTask(text, group: group?.id, in: context)
         guard let task = IntentActions.task(id: added.id, in: context) else { throw IntentFailure.taskNotFound }
         return .result(value: TaskEntity(task), dialog: IntentDialog(stringLiteral: added.dialog))
     }
@@ -85,6 +83,15 @@ enum IntentActions {
     /// Siri's dictation in the card's words: "5:30 p.m." → "5:30 pm" (the parser reads "5 PM" already).
     static func dictationNormalized(_ text: String) -> String {
         text.replacingOccurrences(of: #"(?<![A-Za-z])([AaPp])\.\s?[Mm]\.?(?![A-Za-z])"#, with: "$1m", options: .regularExpression)
+    }
+
+    /// What Siri (or Shortcuts) handed over, read as the ring's words are before the card's parser reads them: brief 176's
+    /// spoken words as the card's ("Task: buy milk tomorrow." → "Buy milk tomorrow"), and brief 189's ring word said
+    /// again in the answer ("Hey Siri, Tars" → "What's the task?" → "Tars, call the dentist" → "Call the dentist").
+    @discardableResult
+    static func addSpokenTask(_ said: String, group: UUID?, in context: ModelContext, now: Date = Date()) throws -> AddedTask {
+        guard let spoken = SpokenTask.text(fromSiri: said) else { throw IntentFailure.emptyTitle }
+        return try addTask(spoken, group: group, in: context, now: now)
     }
 
     /// Parses `text` as the quick-add card does (known Groups and labels, the week-start setting) and saves

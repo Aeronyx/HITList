@@ -100,6 +100,31 @@ final class IntentsTests: XCTestCase {
         XCTAssertEqual(try fetch(Project.self).count, 2)
     }
 
+    /// Brief 189: "Hey Siri, Tars" → "What's the task?" → "Tars, call the dentist tomorrow at four". What Siri hands
+    /// over is read as the ring's words are: the ring's word is never the title, and the hour said in words is the
+    /// afternoon's, as on the card.
+    func testSiriAnswerWithTheRingsWordBecomesTheTask() throws {
+        let added = try IntentActions.addSpokenTask("Tars, call the dentist tomorrow at four.", group: nil, in: context, now: now)
+        let task = try XCTUnwrap(IntentActions.task(id: added.id, in: context))
+        XCTAssertEqual(task.title, "Call the dentist")
+        XCTAssertEqual(task.dueDate, day(1, hour: 16))
+        XCTAssertTrue(task.hasDueTime)
+        let four = day(1, hour: 16).formatted(.dateTime.hour().minute())
+        XCTAssertTrue(added.dialog.hasPrefix("Added ‘Call the dentist’ for tomorrow \(four)"), added.dialog)
+
+        let task2 = try IntentActions.addSpokenTask("Task buy milk", group: nil, in: context, now: now)
+        XCTAssertEqual(task2.title, "Buy milk")
+        let plain = try IntentActions.addSpokenTask("Tasks for the week", group: nil, in: context, now: now)
+        XCTAssertEqual(plain.title, "Tasks for the week", "a word that only starts like the ring's stays")
+    }
+
+    func testASiriAnswerOfOnlyTheRingsWordAddsNothing() throws {
+        XCTAssertThrowsError(try IntentActions.addSpokenTask("Tars.", group: nil, in: context, now: now)) { error in
+            XCTAssertEqual(error as? IntentFailure, .emptyTitle)
+        }
+        XCTAssertTrue(try fetch(TaskItem.self).isEmpty)
+    }
+
     func testAddTaskWithoutATitleAddsNothing() throws {
         XCTAssertThrowsError(try IntentActions.addTask("   p1 tomorrow ", group: nil, in: context, now: now)) { error in
             XCTAssertEqual(error as? IntentFailure, .emptyTitle)

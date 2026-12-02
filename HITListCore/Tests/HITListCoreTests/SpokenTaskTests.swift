@@ -44,6 +44,60 @@ final class SpokenTaskTests: XCTestCase {
         XCTAssertEqual(SpokenTask.text(from: "Task: to do: twice"), "To do: twice", "one lead only")
     }
 
+    /// Brief 189: Siri knows HITList as "Task" and "Tars" too, and a person used to the ring answers "What's the task?"
+    /// with the ring's habit: "Tars, call the dentist tomorrow at four". The word is the ring's, never the title's,
+    /// with or without the mark Siri's dictation may or may not write.
+    func testSiriAnswersDropTheRingsWord() {
+        let cases = [
+            "Tars, call the dentist tomorrow at four": "Call the dentist tomorrow at four",
+            "Tars call the dentist tomorrow at four.": "Call the dentist tomorrow at four",
+            "TARS: buy milk": "Buy milk",
+            "T.A.R.S. buy milk": "Buy milk",
+            "T.A.R.S, buy milk": "Buy milk",
+            "Tarz, buy milk": "Buy milk",
+            "Tar’s buy milk": "Buy milk",
+            "Hey Tars, buy milk": "Buy milk",
+            "OK tars buy milk": "Buy milk",
+            "Okay, Tars, buy milk": "Buy milk",
+            "Task, call mom at 5": "Call mom at 5",
+            "Task call mom at 5": "Call mom at 5",
+            "task. Call mom.": "Call mom",
+            "Jarvis, water the plants friday": "Water the plants friday",
+            "Hey Jarvis water the plants": "Water the plants",
+            "Tars, new task: book flights p1": "Book flights p1",
+        ]
+        for (answer, expected) in cases {
+            XCTAssertEqual(SpokenTask.text(fromSiri: answer), expected, answer)
+        }
+    }
+
+    func testSiriAnswersKeepWordsThatOnlyLookLikeTheRingsWord() {
+        let kept = [
+            "Tasks for the week",
+            "Taskbar fix on the Mac",
+            "Task's notes",
+            "Tarsier documentary",
+            "Tart for the party",
+            "Stars on the ceiling",
+            "Jarvisville trip",
+            "Hey there neighbour card",
+            "Okay the budget with Sam",
+            "Call Tars back",
+            "Hi five",
+        ]
+        for answer in kept {
+            XCTAssertEqual(SpokenTask.text(fromSiri: answer), answer, answer)
+        }
+        XCTAssertEqual(SpokenTask.text(fromSiri: "call the dentist."), "Call the dentist", "the card's words as before")
+        XCTAssertEqual(SpokenTask.text(fromSiri: "Hit list, book flights"), "Book flights", "the leads as before")
+    }
+
+    func testASiriAnswerOfOnlyTheWordIsNil() {
+        for answer in ["Tars", "Tars.", "Hey Tars", "Task", "task:", "  T.A.R.S.  ", "Jarvis!"] {
+            XCTAssertNil(SpokenTask.text(fromSiri: answer), "“\(answer)”")
+        }
+    }
+
     func testNothingLeftIsNil() {
         for capture in ["", "   ", ".", "!", "Task:", "Todo - ", "Task: ."] {
             XCTAssertNil(SpokenTask.text(from: capture), "“\(capture)”")
