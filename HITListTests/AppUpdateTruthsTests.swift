@@ -203,7 +203,7 @@ final class AppUpdateTruthsTests: XCTestCase {
         XCTAssertEqual(update.state, .none)
         await update.checkOutsideIfDue()
         XCTAssertEqual(asked, 1)
-        // STAGE_A XCTAssertEqual(defaults.string(forKey: AppUpdate.Keys.lastSource), AppUpdateSource.appleLookup.rawValue)
+        XCTAssertEqual(defaults.string(forKey: AppUpdate.Keys.lastSource), AppUpdateSource.appleLookup.rawValue)
     }
 
     // MARK: - 3 (F5): an answered check does not hold back the next day's first

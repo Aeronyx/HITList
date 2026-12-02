@@ -9,8 +9,8 @@ import OSLog
 /// - **Ready** is read from the disk when the app becomes active, when the Mac wakes, and when the bundle changes
 ///   (`BundleWatch`). The first sighting of each newer build is one line in the app's log (category storage).
 /// - **Released** is asked from outside at most once a day, on becoming active, and only by a TestFlight or App Store
-///   build on the real store (`AppUpdateRules.source`). Any failure is silence. Kept: the day of the last check and
-///   what it said, nothing else.
+///   build on the real store (`AppUpdateRules.source`). Any failure is silence. Kept: the day of the last check, what
+///   it said and whom it asked (believed only by a build that asks the same), and after no answer when it was tried.
 /// - Nothing is armed at rest: no timer, no poll; events only.
 @MainActor
 @Observable
@@ -29,6 +29,9 @@ final class AppUpdate {
         static let lastRelease = "appUpdate.lastRelease"
         /// When the last check with no answer was made: the next waits an hour. An answer removes it (brief 197, F5).
         static let lastAttempt = "appUpdate.lastAttempt"
+        /// Whom the last answered check asked (`AppUpdateSource.rawValue`), written with its day and its release
+        /// (brief 197, F4): the two are believed only by a build that asks the same source.
+        static let lastSource = "appUpdate.lastSource"
     }
 
     /// What the sync log says when Update and Restart relaunches (`SyncRecovery.relaunch`'s reason).
@@ -80,8 +83,13 @@ final class AppUpdate {
 
     init(environment: Environment) {
         self.environment = environment
-        lastCheckDay = environment.defaults.string(forKey: Keys.lastCheckDay)
         lastAttempt = environment.defaults.object(forKey: Keys.lastAttempt) as? Date
+        // Brief 197, F4: what the last answer said is believed only from the source that said it. A Mac that moves
+        // from the TestFlight build to the App Store build (one app group) does not read the project's file as an App
+        // Store version, and asks the App Store that day; what 0.9.21 kept names no source and is asked again once.
+        let kept = environment.defaults.string(forKey: Keys.lastSource).flatMap(AppUpdateSource.init(rawValue:))
+        guard let kept, kept == Self.asking(environment) else { return }
+        lastCheckDay = environment.defaults.string(forKey: Keys.lastCheckDay)
         if let data = environment.defaults.data(forKey: Keys.lastRelease) {
             release = try? JSONDecoder().decode(AppRelease.self, from: data)
         }
@@ -156,7 +164,10 @@ final class AppUpdate {
         if problem != nil { problem = nil }
     }
 
-    private var currentSource: AppUpdateSource? {
+    private var currentSource: AppUpdateSource? { Self.asking(environment) }
+
+    /// Whom this build asks: its source, or for a Debug feed the source it stands in for.
+    private static func asking(_ environment: Environment) -> AppUpdateSource? {
         environment.feedURL != nil ? (environment.source ?? .projectFile) : environment.source
     }
 
@@ -195,6 +206,7 @@ final class AppUpdate {
             lastCheckDay = day
             release = said
             environment.defaults.set(day, forKey: Keys.lastCheckDay)
+            environment.defaults.set(source.rawValue, forKey: Keys.lastSource)
             if let said, let encoded = try? JSONEncoder().encode(said) {
                 environment.defaults.set(encoded, forKey: Keys.lastRelease)
             } else {
