@@ -27,7 +27,9 @@ struct TodoistTokenCard: View {
                 .textFieldStyle(.plain)
                 .foregroundStyle(HITColor.text)
                 .focused($focused)
-                // No password content type: the system is not invited to offer saving the token in the Keychain.
+                // Not a password: a secure field's default content type made the Mac offer Passwords… under it, an
+                // invitation to fill from or save into the Keychain. A one-time code is filled from nowhere and kept nowhere.
+                .textContentType(.oneTimeCode)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
