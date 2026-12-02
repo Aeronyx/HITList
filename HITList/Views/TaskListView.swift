@@ -198,7 +198,7 @@ private struct TaskListContent: View {
         self.completedLimit = completedLimit
         self.showMoreCompleted = showMoreCompleted
         _allTasks = Query(TaskListView.tasks(for: selection, showCompleted: showCompleted.wrappedValue, today: day,
-                                             filterQuery: filterQuery, completedLimit: completedLimit))
+                                             filterQuery: filterQuery, completedLimit: CompletedPaging.limit(completedLimit)))
     }
 
     private var currentProject: Project? {
@@ -334,14 +334,15 @@ private struct TaskListContent: View {
         }
         var source = queryString
         if showCompleted, selection != .completed { source = "(\(source)) & (completed | !completed)" }
-        let tasks = selection == .completed ? CompletedPaging.tasks(fetched: allTasks, limit: completedLimit, in: context)
-            : allTasks
+        let paged = selection == .completed && CompletedPaging.limit(completedLimit) != nil
+        let tasks = paged ? CompletedPaging.tasks(fetched: allTasks, limit: completedLimit, in: context) : allTasks
         return try FilterQuery(source, now: now).apply(to: tasks, now: now)
     }
 
     /// Completed's last row came on screen: more of them (`CompletedPaging.next`), when the last fetch was full.
     private func completedRowAppeared(_ id: UUID, in group: Group) {
-        guard selection == .completed, id == group.rows.last?.id, allTasks.count >= completedLimit else { return }
+        guard selection == .completed, CompletedPaging.limit(completedLimit) != nil, id == group.rows.last?.id,
+              allTasks.count >= completedLimit else { return }
         showMoreCompleted()
     }
 

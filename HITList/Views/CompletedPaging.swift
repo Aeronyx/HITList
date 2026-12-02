@@ -22,6 +22,15 @@ enum CompletedPaging {
     /// How many to fetch once the last of `limit` has come on screen.
     static func next(after limit: Int) -> Int { limit * 2 }
 
+    /// The limit Completed fetches with: none (every completed task, as before) only in a measuring build launched with
+    /// `-completedPagingOff YES`, so the old list and the new can be timed in one build under the same load.
+    static func limit(_ limit: Int) -> Int? {
+        #if DEBUG || RESPONSE_PROBE
+        if UserDefaults.standard.bool(forKey: "completedPagingOff") { return nil }
+        #endif
+        return limit
+    }
+
     /// The page `fetched` (newest first, at most `limit`), with the tasks completed at the same moment as its last one,
     /// oldest first by creation, as Completed's query listed every task before.
     @MainActor

@@ -462,13 +462,16 @@ enum ResponseAutopilot {
         let speed: CGFloat = 1600 // points a second
         let t0 = CACurrentMediaTime()
         var last = t0
+        var atEndSince: CFTimeInterval?
         ticker.onTick = { now in
-            // The content can grow as rows are built (a lazy list measures as it goes): read the end again each frame.
+            // The content can grow as rows are built (a lazy list measures as it goes, Completed fetches more at its
+            // end): read the end again each frame, and stop only after a second and a half at the end with no growth.
             let end = view.range.1
             let y = min(end, view.offset + speed * CGFloat(now - last))
             last = now
             view.offset = y
-            return y < end && now - t0 < 60
+            if y < end { atEndSince = nil } else if atEndSince == nil { atEndSince = now }
+            return now - (atEndSince ?? now) < 1.5 && now - t0 < 180
         }
         ticker.start()
         while ticker.isRunning { await pause(0.05) }
