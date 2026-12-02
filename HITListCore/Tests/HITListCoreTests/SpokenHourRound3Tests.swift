@@ -30,10 +30,12 @@ final class SpokenHourRound3Tests: XCTestCase {
     func testALeadingTimeReadsNoCountAgeOrMeasure() {
         assertNoTime(["Task, at six months, start solids.", "Task, at twelve years old, kids need a passport.",
                       "Task, at five years, renew the passport.", "Task, at ten weeks, book the scan.",
-                      "Task, at three locations, check the stock.", "Task, tomorrow at two locations check stock.",
-                      "Task, on Friday at two shops look for a gift.", "Task, every day at two tablets.",
+                      "Task, at three locations, check the stock.",
                       "at four corners meet Sam", "at two pounds", "at ten miles", "at four players", "at four people per table",
                       "at two each", "at one dollar each", "at one side of the house", "at one level", "At one with nature, plan a hike"])
+        // After a leading day a plural is the task (the last refinement, `SpokenHourLastTests`).
+        assertTime(["Task, tomorrow at two locations check stock.", "Task, on Friday at two shops look for a gift.",
+                    "Task, every day at two tablets."])
         assertTime(["tomorrow at nine pick up Sam", "every Monday at nine team call", "tonight at eight watch the game",
                     "at seven, gym", "Tomorrow at four call the dentist", "Tomorrow at one with Sam lunch"])
     }
@@ -42,15 +44,19 @@ final class SpokenHourRound3Tests: XCTestCase {
     func testEachWordAfterALeadingTimeThatMakesItACount() {
         let units = ["years", "year", "yrs", "yr", "y", "months", "month", "mo", "mos", "weeks", "week", "wk", "wks", "w", "days",
                      "day", "d", "hours", "hour", "hrs", "hr", "minutes", "minute", "mins", "min"]
-        let words = ["old", "each", "per", "dollar", "dollars", "pound", "pounds", "mile", "miles", "people", "players", "side",
-                     "level", "place"]
+        let words = ["old", "each", "per", "dollar", "pound", "mile", "people", "side", "level"]
         for word in units + words {
-            assertNoTime(["Tomorrow at two \(word) check stock"])
+            assertNoTime(["Tomorrow at two \(word) check stock", "At two \(word) check stock"])
         }
-        // A plural noun is a count; these words ending in "s" are not plurals, and "'s" is a name's.
-        assertNoTime(["Tomorrow at ten classes start", "At nine sales call"])
+        // "place" is a verb as often ("tomorrow at three place the order"; the last refinement).
+        assertTime(["Tomorrow at three place the order"])
+        // A plural noun is a count where the time opens the text; these words ending in "s" are not plurals, and "'s" is a
+        // name's.
+        for word in ["dollars", "pounds", "miles", "players", "classes", "sales"] {
+            assertNoTime(["At two \(word) check stock"])
+        }
         for word in ["is", "was", "has", "does", "goes"] {
-            assertTime(["Tomorrow at two \(word) fine"])
+            assertTime(["At two \(word) fine"])
         }
         assertTime(["Tomorrow at four Sam's party"])
     }
@@ -72,8 +78,9 @@ final class SpokenHourRound3Tests: XCTestCase {
                     "Task, oven timer at seven fifteen.", "Task, oven repair guy at two thirty tomorrow.",
                     "Task, Roast the turkey, guests arrive at five thirty.", "Task, turn on the oven at five.",
                     "Task, start selling at nine on Saturday.", "Task, garage sale, start selling at nine.",
-                    "Task, bake at four tomorrow.", "Task, preheat oven at five thirty.", "Task, check the oven at six oh five.",
-                    "Put it in the oven at three fifty"])
+                    "Task, bake at four tomorrow.", "Task, preheat oven at five thirty.", "Task, check the oven at six oh five."])
+        // "oven" counts as a cooking word for a temperature (the last refinement).
+        assertNoTime(["Put it in the oven at three fifty"])
         // A cooking word after a determiner is a thing, not a verb: "the roast".
         assertTime(["Pick up the roast at four fifty"])
         // Another clause between the verb and the time, or more than three words: a time.
@@ -90,7 +97,9 @@ final class SpokenHourRound3Tests: XCTestCase {
                     "At four Mom's birthday call", "tomorrow at one Lunch with Sam", "tomorrow at nine drive to work"])
         for street in ["Street", "St", "Road", "Rd", "Lane", "Ln", "Avenue", "Ave", "Drive", "Way", "Boulevard", "Blvd", "Court",
                        "Place"] {
-            assertNoTime(["tomorrow at five Main \(street) drop off the keys", "tomorrow at ten \(street) party"])
+            assertNoTime(["tomorrow at five Main \(street) drop off the keys"])
+            // The street word itself next: no address ("tomorrow at two Court hearing"; the last refinement).
+            assertTime(["tomorrow at ten \(street) party"])
         }
         assertNoTime(["tomorrow at five main street drop off the keys", "tomorrow at ten Downing Street"])
         // The number words' own capitals, and the nouns, still protect names.
@@ -134,10 +143,13 @@ final class SpokenHourRound3Tests: XCTestCase {
     }
 
     func testEachSayingNounAfterALeadingTime() {
-        for noun in ["point", "points", "time", "times", "go", "once", "first", "stage", "of", "or", "a", "an", "the", "end",
-                     "glance", "sitting", "percent", "hundred", "thousand", "dollars", "bucks", "cents", "seasons", "guys", "flags",
-                     "remove", "plus", "minus", "step", "steps"] {
-            assertNoTime(["Tomorrow at one \(noun) xyzzy"])
+        for noun in ["point", "time", "go", "once", "first", "stage", "of", "or", "a", "an", "the", "end", "glance", "sitting",
+                     "percent", "hundred", "thousand", "seasons", "guys", "flags", "remove", "step"] {
+            assertNoTime(["Tomorrow at one \(noun) xyzzy", "At one \(noun) xyzzy"])
+        }
+        // Words ending in "s" are held by the plural rule where the time opens the text (after a leading day, the task).
+        for noun in ["points", "times", "dollars", "bucks", "cents", "plus", "minus", "steps"] {
+            assertNoTime(["At one \(noun) xyzzy"])
         }
         // "am" there is the verb ("At one am I right"), not the morning.
         assertNoTime(["At one am I right"])

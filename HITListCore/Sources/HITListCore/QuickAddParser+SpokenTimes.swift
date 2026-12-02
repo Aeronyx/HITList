@@ -15,7 +15,7 @@ import Foundation
 //   four o'clock, at four o'clock                                                               as "at 4"
 //   half past four, quarter past four, a quarter to five, with "at" or without                 as "at 4:30", "at 4:45"
 //
-// When the words are a time, so that a name, a count, a score or a price never is (the second round of brief 185):
+// When the words are a time, so that a name, a count, a score or a price never is (brief 185, three rounds of review):
 //   1. Something makes them one: "at" before them, am or pm or o'clock after them, or "past" or "to" in them. A number
 //      word on its own is never read ("four", "see four people", "standup tom nine").
 //   2. No word of them has a capital in the middle of a sentence ("Lunch at One" is a name); at the start of the text or
@@ -23,16 +23,21 @@ import Foundation
 //   3. Not after these words:
 //      - o'clock, am or pm or past/to with no "at", after a determiner or a possessive (the, a, an, my, your, his, her,
 //        our, their, this, that, next, each, every): "move my four o'clock", "the one PM candidate";
-//      - "at" after a word that makes the number a count, a score, a price or an oven's heat (look, looking, looked, tied,
-//        leading, trailing, sell, selling, sold, priced, capped, bake, baked, baking, roast, roasted, roasting, broil,
-//        broiled, broiling, preheat, preheated, preheating, oven): "look at two", "tied at two", "bake at four";
-//      - an hour and minutes anywhere after one of the cooking words ("Bake the cookies at three fifty").
+//      - "at" after a word that makes the number a count, a score or a price (look, looking, looked, tied, leading,
+//        trailing, sell, sold, priced, capped): "look at two", "tied at two";
+//      - an oven's temperature: an hour from two to five with minutes of twenty-five or fifty, after bake, baked, roast,
+//        roasted, broil, broiled, preheat, preheated (not after a determiner: "the roast" is a thing) or "oven", in the
+//        same clause with at most three words between ("Bake the cookies at three fifty", "set the oven at four twenty
+//        five").
 //   4. What follows them:
 //      a. With "at", or past/to, where they open the text or a sentence ("At four call the dentist"), or come right after
 //         a day, date or repeat that does ("Tomorrow at four call the dentist", "Every day at one take vitamins"):
-//         anything, but a number (word or digits), a word with a capital where capitals mean names, a saying's noun
-//         (point, points, time, times, go, once, first, stage, of, or, a, an, the, end, glance, sitting, percent,
-//         hundred, thousand, dollars, bucks, cents, seasons, guys, flags) or the narrowed "and" and "at" of 4c.
+//         anything, but a number (word or digits); a saying's noun (point, time, go, once, first, stage, of, or, a, an,
+//         the, end, glance, sitting, percent, remove, step, am, seasons, guys, flags); the narrowed "and" and "at" of 4c; a unit the parser
+//         reads ("at six months"); old, each, per, dollar, pound, mile, people, side, level; a street's word as the word
+//         after next ("tomorrow at five Main Street"); and, only where the time itself opens the text or a sentence, a
+//         plural noun ("At three locations"), a capitalised one only when the word after it has a capital too ("at four
+//         Corners Pizza"; "At one James lunch" is read).
 //      b. With am or pm, where they open the text or a sentence or come right after a day: anything.
 //      c. Anywhere else, one of: the end of the text; a mark ending their last word, or a dash; a word with no letter
 //         or digit in it ("&", "🎉", "…") or one that opens with "("; a phrase switched off where it stands (the card's
@@ -42,8 +47,8 @@ import Foundation
 //         word: with, for, to, and, about, then, at, before, please. "to" not before a number ("at nine to five", "at two
 //         to three"); "and" not before a number, "a half", "under", "up" or "over"; "at" not before "once" or "a time".
 //   5. Never the sayings: "at one with" after be, is, am, are, was, were, been, being, feel(s), felt, feeling, become(s),
-//      became, becoming or a contraction ("I'm", "he's", "we're"); "at one and the same"; the shop "seven eleven" or
-//      "seven-eleven" without am or pm.
+//      became, becoming or a contraction ("I'm", "he's", "we're"), or opening the text or a sentence ("At one with nature");
+//      "at one and the same"; "am I" after the hour; the shop "seven eleven" or "seven-eleven" without am or pm.
 // What the rule misses ("ten past four", "at sixteen hundred", "gas at three fifty" read as 15:50) is listed in the
 // report: a wrong time on a task that had none is worse than a time missed.
 //
@@ -174,7 +179,7 @@ extension QuickAddParser {
         if let meridiem {
             if !(opens || day != nil), !follows(said, lowers, at: end + meridiem.1) { return nil }
         } else if (hasAt || body.pastTo) && (opens || leadingDay) {
-            if !followsAnything(said, lowers, at: end, allCaps: allCaps) { return nil }
+            if !followsAnything(said, lowers, at: end, allCaps: allCaps, opens: opens) { return nil }
         } else if !follows(said, lowers, at: end) {
             return nil
         }
@@ -205,20 +210,26 @@ extension QuickAddParser {
     }
 
     /// Rule 4a: after a time that opens the text, a sentence or a leading day, anything follows but a number, a saying's
-    /// noun, the narrowed joins, a count, an age or a measure (a unit, a count's word, a plural noun), and an address (a
-    /// street's word next or after it; round 3).
-    private func followsAnything(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool) -> Bool {
+    /// noun, the narrowed joins, a count, an age or a measure (a unit, a count's word; a plural noun only where the time
+    /// opens the text or a sentence), and an address (a street's word after the next word).
+    private func followsAnything(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool, opens: Bool) -> Bool {
         if follows(said, lowers, at: k) { return true }
         guard k < lowers.count else { return true }
         let next = Self.plain(lowers[k])
         if Self.isNumber(next) || Self.sayingNouns.contains(next) || Self.isNarrowedJoin(lowers, at: k) { return false }
-        // A count, an age or a measure: "at six months", "at two each", "at two locations".
+        // A count, an age or a measure: "at six months", "at two each".
         if DateExpressionParser.unitDays(next) != nil || DateExpressionParser.unitMinutes(next) != nil
-            || Self.countFollowers.contains(next) || Self.isPlural(next) { return false }
-        // An address: "tomorrow at five Main Street", "tomorrow at ten Downing Street".
+            || Self.countFollowers.contains(next) { return false }
+        // A plural noun, only where the time opens the text or a sentence ("At three locations, check the stock"); after a
+        // leading day it is the task ("tomorrow at four drinks with Sam"). A capitalised word is a name ("At one James
+        // lunch") unless the word after it has a capital too ("at four Corners Pizza").
+        if opens, Self.isPlural(next) {
+            func capital(_ j: Int) -> Bool { j < said.count && said[j].contains(where: \.isUppercase) }
+            if allCaps || !capital(k) || capital(k + 1) { return false }
+        }
+        // An address: a street's word after the next word ("tomorrow at five Main Street", "tomorrow at one Oak Court").
         let after = k + 1 < lowers.count ? Self.plain(lowers[k + 1]) : nil
-        let capital = allCaps || said[k].contains(where: \.isUppercase)
-        if (capital && Self.streetWords.contains(next)) || after.map({ Self.streetWords.contains($0) }) == true { return false }
+        if after.map({ Self.streetWords.contains($0) }) == true { return false }
         return true
     }
 
@@ -229,13 +240,16 @@ extension QuickAddParser {
     }
 
     /// Rule 3: an oven's temperature said as an hour and minutes ("Bake the cookies at three fifty"): an hour from two to
-    /// five with minutes of twenty-five or fifty, after a cooking verb in the same clause with at most three words between
-    /// (its object), the verb no thing's name ("the roast").
+    /// five with minutes of twenty-five or fifty, after a cooking verb (no thing's name: "the roast") or "oven" in the same
+    /// clause, with at most three words between.
     static func isOvenTemperature(_ body: SpokenBody, _ said: [String], _ lowers: [String], at i: Int) -> Bool {
         guard !body.pastTo, (2...5).contains(body.hour), [25, 50].contains(body.minute) else { return false }
         for v in stride(from: i - 1, through: max(0, i - 4), by: -1) {
             if ReminderPhrase.endsClause(said[v]) { return false }
-            guard cookingVerbs.contains(plain(lowers[v])) else { continue }
+            let word = plain(lowers[v])
+            // "the oven" is the oven; "the roast" is a thing, not the verb.
+            if word == "oven" { return true }
+            guard cookingVerbs.contains(word) else { continue }
             return v == 0 || !timeDeterminers.contains(plain(lowers[v - 1]))
         }
         return false
@@ -470,14 +484,15 @@ extension QuickAddParser {
     /// Rule 3: before "at", the number is a count, a score or a price ("look at two", "tied at two").
     static let countWordsBeforeAt: Set<String> = ["look", "looking", "looked", "tied", "leading", "trailing", "sell", "sold",
                                                   "priced", "capped"]
-    /// Rule 4a: a saying's noun after the hour ("At one point", "Tomorrow at one time"), or a name's word. Words ending in
-    /// "s" ("points", "seasons", "plus", "minus") are held by `isPlural`; "hundred" and "thousand" by `isNumber`.
+    /// Rule 4a: a saying's noun after the hour ("At one point", "Tomorrow at one time"), or a name's word (the brief's Four
+    /// Seasons, Five Guys, Six Flags, after a leading day too). Other words ending in "s" ("points", "plus") are held by
+    /// `isPlural` where the time opens the text; "hundred" and "thousand" by `isNumber`.
     static let sayingNouns: Set<String> = ["point", "time", "go", "once", "first", "stage", "of", "or", "a", "an", "the", "end",
-                                           "glance", "sitting", "percent", "remove", "step", "am"]
+                                           "glance", "sitting", "percent", "remove", "step", "am", "seasons", "guys", "flags"]
     /// Rule 4a: after a leading time these make the number a count, an age or a measure (round 3); their plurals are held
     /// by `isPlural`.
-    static let countFollowers: Set<String> = ["old", "each", "per", "dollar", "pound", "mile", "people", "side", "level", "place"]
-    /// Rule 4a: a street's words: next to a leading time, or one word after it, the number is an address (round 3).
+    static let countFollowers: Set<String> = ["old", "each", "per", "dollar", "pound", "mile", "people", "side", "level"]
+    /// Rule 4a: a street's words: one word after a leading time's next word, the number is an address ("Main Street").
     static let streetWords: Set<String> = ["street", "st", "road", "rd", "lane", "ln", "avenue", "ave", "drive", "way", "boulevard",
                                            "blvd", "court", "place"]
 }
