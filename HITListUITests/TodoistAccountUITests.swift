@@ -225,6 +225,36 @@ final class TodoistAccountUITests: XCTestCase {
         shot("28-copy-caption")
     }
 
+    /// Brief 187, round 3: the first device, with two tasks already here from an earlier import of the files: a plain line
+    /// says they are skipped, their titles on a tap, and no warning about another device.
+    func testAPlainLineForTasksAlreadyHereByTitle() {
+        app.launchArguments = ["-disableCloudKit", "YES", "-hideTips", "-todoistImportFixture"]
+        app.launch()
+        openICloudAndData()
+        let files = element("todoist-import-confirm")
+        XCTAssertTrue(files.waitForExistence(timeout: 10), "the files' preview")
+        scroll(to: files)
+        files.tap()
+        XCTAssertTrue(element("todoist-undo-row").waitForExistence(timeout: 30))
+        app.terminate()
+
+        app.launchArguments = ["-disableCloudKit", "YES", "-hideTips", "-todoistAPIFixture"]
+        app.launch()
+        openICloudAndData()
+        readWithAGoodToken()
+        let line = element("todoist-preview-same-title")
+        scroll(to: line)
+        XCTAssertTrue(line.label.contains("already here under the same title and Group"), line.label)
+        XCTAssertFalse(element("todoist-preview-second-device").exists, "one or two of his tasks never raise the warning")
+        shot("29-same-title-line")
+        line.tap()
+        let list = element("todoist-preview-same-title-list")
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.label.contains("Call the dentist"), list.label)
+        scroll(to: list)
+        shot("30-same-title-titles")
+    }
+
     // MARK: Steps
 
     /// Opens the token's card from the two ways in, types a token the stand-in takes, and waits for the preview.

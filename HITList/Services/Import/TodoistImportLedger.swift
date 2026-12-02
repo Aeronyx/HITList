@@ -67,10 +67,16 @@ struct TodoistImportLedger: Codable, Equatable {
         try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
 
-    /// Forgets what `run` brought and Undo removed; what it brought that is still here (a task holding a line of his, a
-    /// Group or label holding something of his, a filter he edited) stays known, so it is not brought again.
-    mutating func forget(run: UUID, stillHere: Set<UUID>) {
-        func keep(_ place: Place) -> Bool { place.run != run || place.id.map(stillHere.contains) == true }
+    /// Forgets what `run` brought and Undo removed: only the ids the receipt names (round 3: a receipt read part way never
+    /// forgets the rest of its run); what it brought that is still here (a task holding a line of his, a Group or label
+    /// holding something of his, a filter he edited) stays known, so it is not brought again. A place written before round
+    /// 2 has no id: it goes with its run.
+    mutating func forget(run: UUID, named: Set<UUID>, stillHere: Set<UUID>) {
+        func keep(_ place: Place) -> Bool {
+            guard place.run == run else { return true }
+            guard let id = place.id else { return false }
+            return !named.contains(id) || stillHere.contains(id)
+        }
         tasks = tasks.filter { keep($0.value) }
         filters = filters.filter { keep($0.value) }
         groups = groups.filter { keep($0.value) }

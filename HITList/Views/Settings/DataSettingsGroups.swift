@@ -20,6 +20,8 @@ struct ExportImportGroup: View {
     @State private var showTodoistPicker = false
     @State private var showTodoistWays = false
     @State private var confirmTodoistUndo = false
+    /// Undo's button, counted when its row is pressed (round 3, ruling 10).
+    @State private var todoistUndoButton = "Undo this import"
 
     static let todoistFooter = "From Todoist: your API token reads the whole account; a backup is Settings → Backups → Download (a .zip), or a project's ⋯ → Import & export → Export to CSV."
 
@@ -52,7 +54,10 @@ struct ExportImportGroup: View {
                 }
                 if todoist.receipt != nil {
                     HITMenuRow("Undo last import", subtitle: todoist.undoSubtitle, systemImage: "arrow.uturn.backward",
-                               role: .destructive, accessory: .none) { confirmTodoistUndo = true }
+                               role: .destructive, accessory: .none) {
+                        todoistUndoButton = todoist.undoButtonTitle(context: context)
+                        confirmTodoistUndo = true
+                    }
                         .disabled(todoist.isBusy)
                         .accessibilityIdentifier("todoist-undo-row")
                 }
@@ -103,7 +108,7 @@ struct ExportImportGroup: View {
             todoist.load(files, context: context)
         }
         .confirmationDialog("Undo the last Todoist import?", isPresented: $confirmTodoistUndo, titleVisibility: .visible) {
-            Button("Remove \(TodoistMapping.count(todoist.receipt?.taskIDs.count ?? 0, "task"))", role: .destructive) {
+            Button(todoistUndoButton, role: .destructive) {
                 todoist.undo(context: context)
             }
             Button("Cancel", role: .cancel) {}
@@ -111,6 +116,8 @@ struct ExportImportGroup: View {
             Text(todoist.undoQuestion)
         }
         .onAppear {
+            // The receipts as they are on disk now (round 3, data review N1).
+            todoist.reloadReceipts()
             guard !TodoistImportModel.fixtureShown else { return }
             if TodoistFixture.isRequested {
                 TodoistImportModel.fixtureShown = true

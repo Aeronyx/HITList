@@ -41,17 +41,24 @@ enum TodoistImportBackup {
         return kept
     }
 
-    /// The app's backup before an import: on the real store only (a side store or the in-memory fallback has none to
-    /// take), today's backup written and then kept under its own name. A throw stops the import with nothing written.
+    /// The backup before an import: only where this launch owns the device's backups (the app passes
+    /// `ModelContainerFactory.ownsDeviceState`: the real store, not under tests; a side store or the in-memory fallback
+    /// has none to take), today's backup written in `directory` and then kept under its own name. Round 3 (data review
+    /// N2): the folder, the ownership and the settings it records the backup in are the caller's, so a test runs it on
+    /// a temporary folder. A throw stops the import with nothing written. Returns the named copy, or nil when none was
+    /// taken (not owned, or nothing in the store yet).
     @MainActor
-    static func take(context: ModelContext) throws {
-        guard ModelContainerFactory.isMainStoreOpen else {
+    @discardableResult
+    static func take(context: ModelContext, directory: URL, owns: Bool, defaults: UserDefaults = AppGroup.defaults,
+                     now: Date = .now) throws -> URL? {
+        guard owns else {
             log.info("Todoist import: no backup on \(ModelContainerFactory.openedStoreDescription, privacy: .public)")
-            return
+            return nil
         }
-        let now = Date.now
-        guard let daily = try LocalBackup.run(context: context, now: now) else { return } // nothing in the store yet
+        guard let daily = try LocalBackup.run(context: context, defaults: defaults, directory: directory, now: now,
+                                              ownsBackups: owns) else { return nil }
         let kept = try keep(daily, at: now)
         log.notice("Todoist import: backup kept as \(LocalBackup.shownPath(kept), privacy: .public)")
+        return kept
     }
 }

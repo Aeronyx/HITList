@@ -274,6 +274,16 @@ enum TodoistImporter {
         return receipt
     }
 
+    /// Round 3 (ruling 10): how many of the receipt's tasks Undo would remove now: the ones still here, less those that
+    /// hold a checklist line the person added (they stay).
+    static func tasksUndoWouldRemove(_ receipt: Receipt, in context: ModelContext) throws -> Int {
+        let lineIDs = Set(receipt.checklistIDs)
+        let ids = Set(receipt.taskIDs)
+        return try context.fetch(FetchDescriptor<TaskItem>()).filter { task in
+            ids.contains(task.id) && !(task.subtasks ?? []).contains { !lineIDs.contains($0.id) }
+        }.count
+    }
+
     /// Removes exactly what the receipt names: its tasks (their checklists with them), except one that holds a checklist
     /// line the person added (it stays, with its lines); the saved filters it made that were not edited since; then the
     /// Groups and labels it made that hold nothing else now; and the Todoist ids that run remembered and Undo removed.
@@ -324,9 +334,12 @@ enum TodoistImporter {
         }
         try context.save()
         if let run = receipt.runID {
+            // Only the ids this receipt names are forgotten (round 3, data review N1): a receipt read part way through
+            // its run never forgets what the rest of the run brought.
+            let named = Set(receipt.taskIDs + receipt.checklistIDs + receipt.groupIDs + receipt.labelIDs + receipt.madeFilterIDs)
             let before = TodoistImportLedger.load(at: ledgerURL)
             var ledger = before
-            ledger.forget(run: run, stillHere: stillHere)
+            ledger.forget(run: run, named: named, stillHere: stillHere)
             if ledger != before { try ledger.save(at: ledgerURL) }
         }
         var receipts = loadReceipts(at: receiptURL)

@@ -50,6 +50,10 @@ final class TodoistImportModel {
     let backup: (ModelContext) throws -> Void
     let reschedule: (ModelContext) async -> Void
     let isInMemory: () -> Bool
+    /// The clock (tests move it). Round 3 (ruling 9): the plan is read as of `previewMoment`, the moment the preview was
+    /// first made, also at the press of Import, so the two differ only when the store did.
+    let clock: () -> Date
+    var previewMoment: Date?
     /// Every run's receipt, oldest first: Undo takes back the last, then the one before (round 2, A1).
     var receipts: [TodoistImporter.Receipt]
     var receipt: TodoistImporter.Receipt? { receipts.last }
@@ -59,14 +63,22 @@ final class TodoistImportModel {
     init(receiptURL: URL, ledgerURL: URL, reader: TodoistAccountReading,
          backup: @escaping (ModelContext) throws -> Void,
          reschedule: @escaping (ModelContext) async -> Void,
-         isInMemory: @escaping () -> Bool) {
+         isInMemory: @escaping () -> Bool, clock: @escaping () -> Date = { Date() }) {
         self.receiptURL = receiptURL
         self.ledgerURL = ledgerURL
         self.reader = reader
         self.backup = backup
         self.reschedule = reschedule
         self.isInMemory = isInMemory
+        self.clock = clock
         self.receipts = TodoistImporter.loadReceipts(at: receiptURL)
+    }
+
+    /// Round 3 (data review N1): the receipts as they are on disk, read when the page appears and after an import ends,
+    /// so a page opened again during an import never offers a part-way copy.
+    func reloadReceipts() {
+        guard !isBusy else { return }
+        receipts = TodoistImporter.loadReceipts(at: receiptURL)
     }
 
     /// The app's: the store's own receipt and record of ids, Todoist's API (or the fixture's stand-in), the backup kept
@@ -77,7 +89,8 @@ final class TodoistImportModel {
             : TodoistImportLedger.url
         return TodoistImportModel(receiptURL: TodoistImporter.receiptURL, ledgerURL: ledgerURL,
                            reader: TodoistAccountFixture.isRequested ? FixtureURLProtocol.client : TodoistAPIClient(),
-                           backup: { try TodoistImportBackup.take(context: $0) },
+                           backup: { try TodoistImportBackup.take(context: $0, directory: LocalBackup.directory,
+                                                                  owns: ModelContainerFactory.ownsDeviceState) },
                            reschedule: { await NotificationScheduler.reschedule(context: $0) },
                            isInMemory: { ModelContainerFactory.isRunningInMemory })
     }
@@ -108,6 +121,7 @@ final class TodoistImportModel {
         closeToken()
         guard !refusedInMemory() else { return }
         previewNote = nil
+        previewMoment = clock()
         do {
             projects = try TodoistFiles.projects(from: files)
             try replan(context: context)
@@ -157,6 +171,7 @@ final class TodoistImportModel {
             let read = try await reader.readAccount(token: token)
             token = ""
             previewNote = nil
+            previewMoment = clock()
             account = read
             projects = []
             try replan(context: context)
@@ -188,8 +203,9 @@ final class TodoistImportModel {
     func freshPlan(context: ModelContext) throws -> TodoistPlan {
         let existing = try TodoistImporter.existing(in: context, ledgerURL: ledgerURL)
         let options = TodoistImportOptions(sectionsAsLabels: sectionsAsLabels)
-        if let account { return TodoistAccountMapping.plan(account, existing: existing, options: options) }
-        return TodoistMapping.plan(projects, existing: existing, options: options)
+        let moment = previewMoment ?? clock()
+        if let account { return TodoistAccountMapping.plan(account, existing: existing, options: options, now: moment) }
+        return TodoistMapping.plan(projects, existing: existing, options: options, dates: TodoistDateReader(now: moment))
     }
 
     func replan(context: ModelContext) throws {
@@ -199,6 +215,7 @@ final class TodoistImportModel {
     func cancel() {
         guard !isBusy else { return }
         previewNote = nil
+        previewMoment = nil
         plan = nil
         projects = []
         account = nil
@@ -207,8 +224,17 @@ final class TodoistImportModel {
         closeToken()
     }
 
-    /// Round 2 (data review B1): what Import says when the store changed since the preview was made.
-    static let changedSentence = "Your tasks changed since this preview was made (perhaps another device synced), so it is shown again as it is now. Nothing was written: look it over and press Import again."
+    /// Round 2 (data review B1), round 3 (ruling 9): what Import says when the store changed since the preview was made,
+    /// with what changed when it is known (tasks to come appeared or went), never a guess at why.
+    static func changedSentence(shown: TodoistPlan, now: TodoistPlan) -> String {
+        var what: [String] = []
+        let went = shown.taskCount - now.taskCount
+        if went > 0 { what.append("\(TodoistMapping.count(went, "task")) it would have brought \(went == 1 ? "is" : "are") here now") }
+        if went < 0 { what.append("\(TodoistMapping.count(-went, "task")) more would come now") }
+        let head = what.isEmpty ? "Your tasks, Groups, labels or filters changed since this preview was made"
+            : "Your tasks changed since this preview was made: " + what.joined(separator: "; ")
+        return head + ". It is shown again as it is now, and nothing was written: look it over and press Import again."
+    }
 
     func run(context: ModelContext) async {
         // One import at a time, and only from a preview (C4).
@@ -224,7 +250,7 @@ final class TodoistImportModel {
         guard plan == shown else {
             self.plan = plan
             copied = false
-            previewNote = Self.changedSentence
+            previewNote = Self.changedSentence(shown: shown, now: plan)
             return
         }
         previewNote = nil
@@ -268,9 +294,18 @@ final class TodoistImportModel {
         }
     }
 
+    /// Round 3 (data review N1): Undo takes the last receipt from the file; a copy this page holds that differs (a page
+    /// opened during an import) is refused, and the page reads the list again.
+    static let changedReceiptSentence = "The last import changed since this page opened, so nothing was undone. Undo last import now shows it as it is; press it again if you mean to."
+
     func undo(context: ModelContext) {
-        guard !isBusy, let receipt else { return }
+        guard !isBusy, let held = receipt else { return }
         guard !refusedInMemory() else { return }
+        guard let receipt = TodoistImporter.loadReceipt(at: receiptURL), receipt == held else {
+            receipts = TodoistImporter.loadReceipts(at: receiptURL)
+            message = Self.changedReceiptSentence
+            return
+        }
         do {
             let undone = try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
             receipts = TodoistImporter.loadReceipts(at: receiptURL)
@@ -323,6 +358,13 @@ final class TodoistImportModel {
         return text
     }
 
+    /// Round 3 (ruling 10): what Undo's button says: the tasks that will go, or "Undo this import" when none will.
+    func undoButtonTitle(context: ModelContext) -> String {
+        guard let receipt else { return "Undo this import" }
+        let going = (try? TodoistImporter.tasksUndoWouldRemove(receipt, in: context)) ?? 0
+        return going > 0 ? "Remove \(TodoistMapping.count(going, "task"))" : "Undo this import"
+    }
+
     /// The copy button's caption (round 2, D): exactly what it copies.
     static let copyCaption = "Copies task titles, filter names and queries, project names and counts, as plain text. Never the token."
 
@@ -350,6 +392,7 @@ struct TodoistImportCard: View {
     @State private var showFilters = false
     @State private var showFiltersLeft = false
     @State private var showArchived = false
+    @State private var showSameTitle = false
 
     var body: some View {
         HITGroup("Import from Todoist", footer: plan.choices.joined(separator: " ")) {
@@ -426,6 +469,16 @@ struct TodoistImportCard: View {
             if plan.alreadyHereCount > 0 {
                 HITMenuRow("Already in HITList (skipped)", systemImage: "equal.circle", value: "\(plan.alreadyHereCount)")
                     .accessibilityIdentifier("todoist-preview-skipped")
+            }
+            if let line = plan.skippedByTitleLine {
+                // Round 3 (data review N3): what is known, plainly, with the titles on a tap.
+                HITMenuRow(line, systemImage: "text.badge.checkmark", accessory: .expand(isExpanded: showSameTitle)) { showSameTitle.toggle() }
+                    .accessibilityIdentifier("todoist-preview-same-title")
+                if showSameTitle {
+                    SettingsNote(text: plan.skipped.map { task in task.groupName.map { "\(task.title) (\($0))" } ?? "\(task.title) (Inbox)" }
+                        .joined(separator: "\n"))
+                        .accessibilityIdentifier("todoist-preview-same-title-list")
+                }
             }
             if plan.deletedHereCount > 0 {
                 HITMenuRow("Deleted here since", subtitle: "Brought before: not brought again", systemImage: "trash.circle",
