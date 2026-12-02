@@ -399,7 +399,10 @@ private struct Planner {
                 if !childDescription.isEmpty { notes.append("\(line): \(childDescription)") }
                 notes += commentLines(child.id, prefix: "\(line): ")
                 if let person = assignee(child) { notes.append("\(line): Assigned in Todoist to \(person)") }
-                if let words = durationWords(child) { notes.append("\(line): \(words)") }
+                if let words = durationWords(child) {
+                    notes.append("\(line): \(words)")
+                    report.subtaskDurations += 1
+                }
                 walk(itemChildren[child.id] ?? [], path: path + [childTitle], into: &notes)
             }
         }
@@ -613,6 +616,15 @@ private struct Planner {
         report.unreadLines = account.unreadLines
         report.archivedTruncated = account.archivedTruncated
         report.caughtUp = account.caughtUp
+        func said(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let projects = account.projects.filter { !$0.isDeleted && !$0.isArchived }
+        let labels = account.labels.filter { !$0.isDeleted }
+        let filters = account.filters.filter { !$0.isDeleted }
+        report.descriptionsLeft = projects.filter { said($0.description) }.count
+            + account.sections.filter { !$0.isDeleted && !$0.isArchived && said($0.description) }.count
+            + labels.filter { said($0.description) }.count + filters.filter { said($0.description) }.count
+        report.favouritesLeft = projects.filter(\.isFavorite).count + labels.filter(\.isFavorite).count
+            + filters.filter(\.isFavorite).count
         // No record of an import on this device, and tasks already here by title: another device may have imported.
         report.secondDevice = existing.brought.isEmpty && !plan.skipped.isEmpty
         plan.account = report

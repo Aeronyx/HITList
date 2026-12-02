@@ -57,6 +57,18 @@ extension TodoistPlan {
             let n = report.inArchivedSections
             lines.append("\(TodoistMapping.count(n, "task")) in archived sections \(n == 1 ? "stays" : "stay") in Todoist.")
         }
+        if report.descriptionsLeft > 0 {
+            let n = report.descriptionsLeft
+            lines.append("\(n) \(n == 1 ? "description" : "descriptions") of projects, sections, labels or filters \(n == 1 ? "stays" : "stay") in Todoist.")
+        }
+        if report.favouritesLeft > 0 {
+            let n = report.favouritesLeft
+            lines.append("\(n) \(n == 1 ? "favourite stays" : "favourites stay") in Todoist: HITList has none.")
+        }
+        if report.subtaskDurations > 0 {
+            let n = report.subtaskDurations
+            lines.append(n == 1 ? "1 sub-task’s duration is kept in its parent’s notes." : "\(n) sub-tasks’ durations are kept in their parents’ notes.")
+        }
         if let done = report.completedLeft {
             lines.append(done == 1 ? "1 completed task stays in Todoist." : "\(done) completed tasks stay in Todoist.")
         } else {
@@ -138,6 +150,9 @@ extension TodoistPlan {
             if report.inArchivedSections > 0 { counts.append("Tasks in archived sections, left in Todoist: \(report.inArchivedSections)") }
             if report.assignedToOthers > 0 { counts.append("Tasks assigned to someone else, brought as yours: \(report.assignedToOthers)") }
             if report.deletedHereSince > 0 { counts.append("Brought before and deleted here since, not brought again: \(report.deletedHereSince)") }
+            if report.descriptionsLeft > 0 { counts.append("Descriptions of projects, sections, labels and filters, left in Todoist: \(report.descriptionsLeft)") }
+            if report.favouritesLeft > 0 { counts.append("Favourites, left in Todoist: \(report.favouritesLeft)") }
+            if report.subtaskDurations > 0 { counts.append("Sub-tasks’ durations, kept in their parent’s notes: \(report.subtaskDurations)") }
             counts += report.unreadLines
             if !counts.isEmpty {
                 lines.append("")

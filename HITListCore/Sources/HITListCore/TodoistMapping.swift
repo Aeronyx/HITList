@@ -210,6 +210,11 @@ public struct TodoistPlan: Equatable, Sendable {
         public var archivedTruncated = false
         /// The incremental read after the full one: nil when none was made, false when it did not answer.
         public var caughtUp: Bool?
+        /// Descriptions of projects, sections, labels and filters, and favourites: they stay in Todoist (API review 12).
+        public var descriptionsLeft = 0
+        public var favouritesLeft = 0
+        /// Sub-tasks that became checklist lines with a duration: kept in the parent's notes.
+        public var subtaskDurations = 0
         public init() {}
     }
 

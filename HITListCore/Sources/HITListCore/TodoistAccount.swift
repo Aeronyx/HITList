@@ -41,6 +41,9 @@ public struct TodoistAccount: Equatable, Sendable {
         public var isInbox = false
         /// A team workspace's project (`workspace_id`): ordered by folders, never by `order_key`.
         public var workspaceID: String?
+        /// Round 2 (API review 12): stay in Todoist, counted.
+        public var description = ""
+        public var isFavorite = false
         public init(id: String, name: String, color: String? = nil, parentID: String? = nil, childOrder: Int? = nil,
                     orderKey: String? = nil, isArchived: Bool = false, isDeleted: Bool = false, isInbox: Bool = false,
                     workspaceID: String? = nil) {
@@ -58,6 +61,7 @@ public struct TodoistAccount: Equatable, Sendable {
         public var orderKey: String?
         public var isArchived = false
         public var isDeleted = false
+        public var description = ""
         public init(id: String, name: String, projectID: String, order: Int? = nil, orderKey: String? = nil,
                     isArchived: Bool = false, isDeleted: Bool = false) {
             self.id = id; self.name = name; self.projectID = projectID; self.order = order; self.orderKey = orderKey
@@ -98,6 +102,8 @@ public struct TodoistAccount: Equatable, Sendable {
         public var order: Int?
         public var orderKey: String?
         public var isDeleted = false
+        public var description = ""
+        public var isFavorite = false
         public init(id: String, name: String, color: String? = nil, order: Int? = nil, orderKey: String? = nil, isDeleted: Bool = false) {
             self.id = id; self.name = name; self.color = color; self.order = order; self.orderKey = orderKey; self.isDeleted = isDeleted
         }
@@ -113,6 +119,8 @@ public struct TodoistAccount: Equatable, Sendable {
         public var isDeleted = false
         /// A team workspace's filter (`workspace_filters`, round 2): treated as his own are.
         public var isWorkspace = false
+        public var description = ""
+        public var isFavorite = false
         public init(id: String, name: String, query: String, color: String? = nil, order: Int? = nil, orderKey: String? = nil,
                     isDeleted: Bool = false, isWorkspace: Bool = false) {
             self.id = id; self.name = name; self.query = query; self.color = color; self.order = order; self.orderKey = orderKey
@@ -492,6 +500,8 @@ extension TodoistAccount.Project: Decodable {
                   orderKey: c.flexibleString("order_key"), isArchived: c.flexibleBool("is_archived") ?? false,
                   isDeleted: c.flexibleBool("is_deleted") ?? false, isInbox: c.flexibleBool("inbox_project") ?? false,
                   workspaceID: c.flexibleString("workspace_id"))
+        description = c.flexibleString("description") ?? ""
+        isFavorite = c.flexibleBool("is_favorite") ?? false
     }
 }
 
@@ -501,6 +511,7 @@ extension TodoistAccount.Section: Decodable {
         self.init(id: try c.required("id"), name: try c.required("name"), projectID: try c.required("project_id"),
                   order: c.flexibleInt("section_order"), orderKey: c.flexibleString("order_key"),
                   isArchived: c.flexibleBool("is_archived") ?? false, isDeleted: c.flexibleBool("is_deleted") ?? false)
+        description = c.flexibleString("description") ?? ""
     }
 }
 
@@ -543,6 +554,8 @@ extension TodoistAccount.Label: Decodable {
         self.init(id: try c.required("id"), name: try c.required("name"), color: c.flexibleString("color"),
                   order: c.flexibleInt("item_order"), orderKey: c.flexibleString("order_key"),
                   isDeleted: c.flexibleBool("is_deleted") ?? false)
+        description = c.flexibleString("description") ?? ""
+        isFavorite = c.flexibleBool("is_favorite") ?? false
     }
 }
 
@@ -552,6 +565,8 @@ extension TodoistAccount.Filter: Decodable {
         self.init(id: try c.required("id"), name: try c.required("name"), query: try c.required("query"),
                   color: c.flexibleString("color"), order: c.flexibleInt("item_order"), orderKey: c.flexibleString("order_key"),
                   isDeleted: c.flexibleBool("is_deleted") ?? false)
+        description = c.flexibleString("description") ?? ""
+        isFavorite = c.flexibleBool("is_favorite") ?? false
     }
 }
 
