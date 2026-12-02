@@ -150,4 +150,15 @@ final class DeviceStateTests: XCTestCase {
     func testTheLineALaunchThatOwnsTheDevicesStateWrites() {
         XCTAssertEqual(NotificationScheduler.ownershipNotice, "Reminders, badge and backups: this launch owns HITList.store's")
     }
+
+    // MARK: Review 5: the log says what happened, not what a test pretended
+
+    func testATestsCentreNeverWritesTheLineARealClearingWrites() {
+        let real = NotificationScheduler.accountChangeNotice(isDeviceCentre: true)
+        XCTAssertEqual(real, "Account changed: pending and delivered reminders, the badge and the ledger cleared", "as in 0.9.21")
+        let test = NotificationScheduler.accountChangeNotice(isDeviceCentre: false)
+        XCTAssertNotEqual(test, real)
+        XCTAssertTrue(test.contains("(a test's centre)"))
+        XCTAssertFalse(NotificationScheduler.isDeviceCentre(FakeCenter()), "the tests' centres are never taken for the device's")
+    }
 }

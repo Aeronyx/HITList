@@ -438,7 +438,18 @@ enum NotificationScheduler {
             log.error("Clearing the badge failed: \(error.localizedDescription, privacy: .public)")
         }
         defaults.removeObject(forKey: ledgerKey)
-        log.notice("Account changed: pending and delivered reminders, the badge and the ledger cleared")
+        log.notice("\(accountChangeNotice(isDeviceCentre: isDeviceCentre(center)), privacy: .public)")
+    }
+
+    /// Whether `center` is the device's own notification centre rather than a test's.
+    static func isDeviceCentre(_ center: Clearing) -> Bool { center is UNUserNotificationCenter }
+
+    /// The log's line after clearing for an account change (brief 198, review 5): the device's centre keeps 0.9.21's
+    /// words; a test's own centre says so, so a test run never writes the line that says the device's reminders went.
+    static func accountChangeNotice(isDeviceCentre: Bool) -> String {
+        isDeviceCentre
+            ? "Account changed: pending and delivered reminders, the badge and the ledger cleared"
+            : "Account changed (a test's centre): its reminders, badge and ledger cleared; the device's were not touched"
     }
 
     /// The last badge number set, so an unchanged count isn't written again on every reschedule.
