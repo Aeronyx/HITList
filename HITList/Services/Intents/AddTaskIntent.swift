@@ -85,20 +85,25 @@ enum IntentActions {
         text.replacingOccurrences(of: #"(?<![A-Za-z])([AaPp])\.\s?[Mm]\.?(?![A-Za-z])"#, with: "$1m", options: .regularExpression)
     }
 
-    /// What Siri (or Shortcuts) handed over, read as the ring's words are before the card's parser reads them: brief 176's
-    /// spoken words as the card's ("Task: buy milk tomorrow." → "Buy milk tomorrow"), and brief 189's ring word said
-    /// again in the answer ("Hey Siri, Tars" → "What's the task?" → "Tars, call the dentist" → "Call the dentist").
+    /// What Siri (or Shortcuts, Spotlight, the Action button) handed over, read as the ring's words are before the card's
+    /// parser reads them: brief 176's spoken words as the card's ("Task: buy milk tomorrow." → "Buy milk tomorrow"), and
+    /// brief 189's "Tars" said again in the answer, with a mark after it ("Hey Siri, Tars" → "What's the task?" → "Tars,
+    /// call the dentist" → "Call the dentist"). The title's first letter is a capital after the parser has taken its words
+    /// out ("Tars, tomorrow call mom" → "Call mom"; review of brief 189, finding 8).
     @discardableResult
     static func addSpokenTask(_ said: String, group: UUID?, in context: ModelContext, now: Date = Date()) throws -> AddedTask {
         guard let spoken = SpokenTask.text(fromSiri: said) else { throw IntentFailure.emptyTitle }
-        return try addTask(spoken, group: group, in: context, now: now)
+        return try addTask(spoken, group: group, in: context, now: now, capitalizingTitle: true)
     }
 
     /// Parses `text` as the quick-add card does (known Groups and labels, the week-start setting) and saves
     /// the task. A `#Group` in the text wins over `group`, the way a typed Group wins over the list's own on
     /// the card. No list context: a task with no date typed has none (it lands in the Inbox).
+    /// `capitalizingTitle`: the parsed title's first letter a capital (`SpokenTask.capitalized`), for the Siri road; the
+    /// ring's road (`StreamInbox.addThroughQuickAdd`) calls this without it.
     @discardableResult
-    static func addTask(_ text: String, group: UUID?, in context: ModelContext, now: Date = Date()) throws -> AddedTask {
+    static func addTask(_ text: String, group: UUID?, in context: ModelContext, now: Date = Date(),
+                        capitalizingTitle: Bool = false) throws -> AddedTask {
         let projects = try context.fetch(FetchDescriptor<Project>())
         let labels = try context.fetch(FetchDescriptor<TaskLabel>())
         var defaultProject: Project?
@@ -108,7 +113,8 @@ enum IntentActions {
         }
         let parser = QuickAddParser(now: now, knownProjects: projects.map(\.name), knownLabels: labels.map(\.name),
                                     weekStart: Preferences.weekStartWeekday())
-        let result = parser.parse(dictationNormalized(text))
+        var result = parser.parse(dictationNormalized(text))
+        if capitalizingTitle { result.title = SpokenTask.capitalized(result.title) }
         let task: TaskItem
         do {
             task = try TaskActions.create(from: result, defaultProject: defaultProject, defaultLabel: nil, in: context)

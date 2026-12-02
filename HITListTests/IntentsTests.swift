@@ -112,18 +112,50 @@ final class IntentsTests: XCTestCase {
         let four = day(1, hour: 16).formatted(.dateTime.hour().minute())
         XCTAssertTrue(added.dialog.hasPrefix("Added ‘Call the dentist’ for tomorrow \(four)"), added.dialog)
 
-        let task2 = try IntentActions.addSpokenTask("Task buy milk", group: nil, in: context, now: now)
-        XCTAssertEqual(task2.title, "Buy milk")
-        let plain = try IntentActions.addSpokenTask("Tasks for the week", group: nil, in: context, now: now)
-        XCTAssertEqual(plain.title, "Tasks for the week", "a word that only starts like the ring's stays")
+        // Round 1 of the review: only "Tars", only with a mark; "Task" as 0.9.21 read it; Jarvis never.
+        XCTAssertEqual(try IntentActions.addSpokenTask("Task buy milk", group: nil, in: context, now: now).title, "Task buy milk")
+        XCTAssertEqual(try IntentActions.addSpokenTask("Task: buy milk", group: nil, in: context, now: now).title, "Buy milk")
+        XCTAssertEqual(try IntentActions.addSpokenTask("Task force agenda", group: nil, in: context, now: now).title,
+                       "Task force agenda")
+        XCTAssertEqual(try IntentActions.addSpokenTask("Tars call the bank", group: nil, in: context, now: now).title,
+                       "Tars call the bank", "no mark: the word stays")
+        XCTAssertEqual(try IntentActions.addSpokenTask("Jarvis birthday present", group: nil, in: context, now: now).title,
+                       "Jarvis birthday present")
     }
 
-    func testASiriAnswerOfOnlyTheRingsWordAddsNothing() throws {
-        XCTAssertThrowsError(try IntentActions.addSpokenTask("Tars.", group: nil, in: context, now: now)) { error in
+    /// The capital goes on after the parser has taken its words out (review of brief 189, finding 8), on the Siri road
+    /// only: the ring's road (`addTask` without `capitalizingTitle`) is as it was.
+    func testASiriTitleStartsWithACapitalAfterTheParser() throws {
+        let spoken = try IntentActions.addSpokenTask("Tars, tomorrow call mom", group: nil, in: context, now: now)
+        XCTAssertEqual(spoken.title, "Call mom")
+        XCTAssertEqual(IntentActions.task(id: spoken.id, in: context)?.dueDate, day(1))
+        XCTAssertEqual(try IntentActions.addSpokenTask("Tars, every Monday take out the trash", group: nil, in: context,
+                                                       now: now).title, "Take out the trash")
+        XCTAssertEqual(try IntentActions.addSpokenTask("Tars, tomorrow iPhone case", group: nil, in: context, now: now).title,
+                       "iPhone case", "a word with capitals of its own")
+        XCTAssertEqual(try IntentActions.addTask("Tomorrow call mom", group: nil, in: context, now: now).title, "call mom",
+                       "the ring's road, unchanged here")
+    }
+
+    /// A Siri answer of only "Tars" is what 0.9.21 made of it: a task called "Tars".
+    func testASiriAnswerOfOnlyTheRingsWordIsWhat0921Made() throws {
+        XCTAssertEqual(try IntentActions.addSpokenTask("Tars.", group: nil, in: context, now: now).title, "Tars")
+        XCTAssertThrowsError(try IntentActions.addSpokenTask("Task:", group: nil, in: context, now: now)) { error in
             XCTAssertEqual(error as? IntentFailure, .emptyTitle)
         }
-        XCTAssertTrue(try fetch(TaskItem.self).isEmpty)
     }
+
+    /// Add Task's `perform` goes through the spoken road (review of brief 189, finding 7): the line that makes it live.
+    func testAddTaskIntentReadsItsTextOnTheSpokenRoad() async throws {
+        IntentStore.register(container)
+        var intent = AddTaskIntent()
+        intent.text = "Tars, tomorrow call the bank"
+        _ = try await intent.perform()
+        let tasks = try fetch(TaskItem.self)
+        XCTAssertEqual(tasks.map(\.title), ["Call the bank"])
+        XCTAssertEqual(tasks.first?.dueDate.map { Calendar.current.isDateInTomorrow($0) }, true)
+    }
+
 
     func testAddTaskWithoutATitleAddsNothing() throws {
         XCTAssertThrowsError(try IntentActions.addTask("   p1 tomorrow ", group: nil, in: context, now: now)) { error in

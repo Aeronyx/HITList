@@ -15,8 +15,8 @@ import Foundation
 /// "Task" (any case, with or without the punctuation after it: speech gives "Task, …", "Task. …" and "Task …"), and
 /// that word is dropped; every other capture stays in Stream (`text(from:onlyStartingWithTask:)` is nil).
 ///
-/// Siri's answer to "What's the task?" (brief 189, `text(fromSiri:)`) drops one leading ring word ("Task", "Jarvis",
-/// "TARS" as speech writes it, "Hey" or "OK" before it) with or without a mark after it, then reads as above.
+/// Siri's answer to "What's the task?" (brief 189, `text(fromSiri:)`) drops one leading "Tars" only when a mark follows it
+/// ("Tars, call the dentist"); otherwise it reads as above.
 public enum SpokenTask {
     /// The words a capture may start with to address the list, longest first so "New task" wins over "Task"'s turn.
     public static let leads = ["new task", "hit list", "hitlist", "to-do", "to do", "todo", "task", "add"]
@@ -26,46 +26,67 @@ public enum SpokenTask {
         finish(droppingLead(capture[...].trimmed))
     }
 
-    /// The ring's words as speech writes them, longest first (the relay's list, `relay/stream-inbox/worker.js`):
-    /// "Task", "Jarvis", "TARS" and its spellings.
-    public static let ringWords = ["t.a.r.s.", "t.a.r.s", "tar's", "tar’s", "jarvis", "task", "tars", "tarz"]
-    /// What may come before a ring word ("Hey Tars"), as the relay takes it.
+    /// The word Siri knows HITList by besides its own name (the Info.plist's `INAlternativeAppNames`, brief 189: George's
+    /// "Tars can be like an easter egg"), as speech writes it, longest first: the relay's spellings of TARS
+    /// (`relay/stream-inbox/worker.js`). "T.A.R.S." is "t.a.r.s" with its own last dot as the mark. Not "Task": Siri
+    /// doesn't know the app by it, and a leading "Task" is read as 0.9.21 read it (`leads`). Not "Jarvis": a person's name.
+    public static let ringWords = ["t.a.r.s", "tar's", "tar’s", "tars", "tarz"]
+    /// What may come before a ring word ("Hey Tars, …"), as the relay takes it: counted only with the word and its mark.
     static let greetings = ["okay", "hey", "ok", "hi"]
 
-    /// Siri's answer to "What's the task?" (brief 189): Siri knows HITList as "Task" and "Tars", and a person used to
-    /// the ring answers with its habit ("Tars, call the dentist tomorrow at four"). One leading ring word, with a
-    /// greeting before it or not, and with a mark after it or not, is dropped, the way the ring's rule drops it; then
-    /// `text(from:)`. A word that only starts like one stays ("Tasks", "Tarsier", "Task's"), and so does a greeting
-    /// with no ring word after it ("Hi five"). Nil when nothing is left ("Tars").
+    /// Siri's answer to "What's the task?" (brief 189, round 1 of its review). The same road serves typed Shortcuts,
+    /// Spotlight and the Action button, and a real title may start with the word ("Tars costume for Halloween"), so the
+    /// rule is narrow, and a wrong title is worse than a word left in:
+    ///
+    /// - A leading "Tars" (its spellings), with "Hey", "Hi", "OK" or "Okay" before it or not, is dropped only when a mark
+    ///   follows it: "," ":" ";" straight after the word, or "." "!" or a dash with a space (or the end) after it ("Tars,
+    ///   call the dentist", "TARS: pay rent", "Tars. Pick up the kids"). "Tars !30m stretch" keeps its word.
+    /// - One lead only: after "Tars" nothing more is dropped ("Tars, to do: buy milk" → "To do: buy milk").
+    /// - Otherwise, and when nothing follows the word and its mark ("Tars,", "Tars."), it is `text(from:)` exactly, as
+    ///   0.9.21 read it: "Tars call the dentist" keeps "Tars"; "Task: buy milk" is "Buy milk" and "Task force agenda"
+    ///   keeps its word, as before.
     public static func text(fromSiri answer: String) -> String? {
-        let trimmed = answer[...].trimmed
-        return finish(droppingLead(afterRingWord(trimmed) ?? trimmed))
+        if let rest = afterRingWord(answer[...].trimmed), let text = finish(rest) { return text }
+        return text(from: answer)
     }
 
-    /// The rest after a leading ring word (and a greeting before it), its mark and spaces dropped; nil when the answer
-    /// doesn't start with one.
+    /// The rest after a leading ring word and its mark (and a greeting before it); nil when the answer doesn't start so.
     static func afterRingWord(_ text: Substring) -> Substring? {
-        var rest = text
-        if let greeting = greetings.first(where: { startsWithWord($0, rest) }) {
-            rest = droppingMark(rest.dropFirst(greeting.count))
+        if let rest = afterMarkedRingWord(text) { return rest }
+        // A greeting is a word of its own: a "," "!" or a space follows it ("Hitars, …" is no greeting).
+        guard let greeting = greetings.first(where: { text.lowercased().hasPrefix($0) }) else { return nil }
+        var rest = text.dropFirst(greeting.count)
+        guard let after = rest.first, after == "," || after == "!" || after.isWhitespace else { return nil }
+        if after == "," || after == "!" { rest = rest.dropFirst() }
+        return afterMarkedRingWord(rest.trimmed)
+    }
+
+    /// The rest after a ring word that a mark follows ("Tars, …"), or nil. The mark is the word's end, so "Tarsier",
+    /// "Tars2" and "Tars's" are never a ring word.
+    static func afterMarkedRingWord(_ text: Substring) -> Substring? {
+        guard let word = ringWords.first(where: { text.lowercased().hasPrefix($0) }) else { return nil }
+        let afterWord = text.dropFirst(word.count)
+        guard let mark = afterWord.first else { return nil }
+        let rest = afterWord.dropFirst()
+        switch mark {
+        case ",", ":", ";":
+            return rest.trimmed
+        case ".", "!", "-", "–", "—":
+            // "Tars. Pick up…" and "Tars— buy milk", never "Tars-buy milk" or "Tars !30m" (a space before it).
+            guard rest.first?.isWhitespace ?? true else { return nil }
+            return rest.trimmed
+        default:
+            return nil
         }
-        guard let word = ringWords.first(where: { startsWithWord($0, rest) }) else { return nil }
-        return droppingMark(rest.dropFirst(word.count))
     }
 
-    /// Whether `text` starts with `word`, any case, as a whole word: what follows is not a letter, a digit or an
-    /// apostrophe ("Tars," and "Tars" yes; "Tarsier" and "Task's" no).
-    static func startsWithWord(_ word: String, _ text: Substring) -> Bool {
-        guard text.count >= word.count, text.prefix(word.count).lowercased() == word else { return false }
-        guard let next = text.dropFirst(word.count).first else { return true }
-        return !(next.isLetter || next.isNumber || next == "'" || next == "’")
-    }
-
-    /// Spaces, one mark (":", ",", ".", ";", "!" or a dash) and the spaces after it off the front.
-    static func droppingMark(_ text: Substring) -> Substring {
-        var rest = text.drop { $0 == " " }
-        if let mark = rest.first, ":,.;!-–—".contains(mark) { rest = rest.dropFirst() }
-        return rest.trimmed
+    /// The first letter a capital, unless the first word has capitals of its own ("iPhone case"): `text(from:)`'s rule,
+    /// for a title the parser has taken its words out of ("Tars, tomorrow call mom" → "call mom" → "Call mom").
+    public static func capitalized(_ title: String) -> String {
+        guard let first = title.first, first.isLowercase else { return title }
+        let firstWord = title.prefix { !$0.isWhitespace }
+        guard !firstWord.dropFirst().contains(where: \.isUppercase) else { return title }
+        return first.uppercased() + title.dropFirst()
     }
 
     /// Whether the capture's first word is "Task".
