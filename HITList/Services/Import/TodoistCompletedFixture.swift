@@ -15,6 +15,10 @@ import HITListCore
 /// and the pictures of a long read and a long import; none of them is bundled.
 enum TodoistCompletedFixture {
     static let manyArgument = "-todoistAPIFixtureManyCompleted"
+    /// `-todoistAPIFixtureSlowCompleted` (Debug): each page answers after a quarter of a second, so the read's progress
+    /// and its Cancel are on screen long enough for a picture and a tap.
+    static let slowArgument = "-todoistAPIFixtureSlowCompleted"
+    static var isSlow: Bool { CommandLine.arguments.contains(slowArgument) }
     /// The stand-in's pages: small, so the bundled account's read takes several.
     static let pageSize = 3
 

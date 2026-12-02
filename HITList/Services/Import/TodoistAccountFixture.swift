@@ -113,6 +113,7 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
             body = Data(TodoistAccountFixture.archivedPage.utf8)
         } else if let url = request.url, url.path == "/api/v1/tasks/completed/by_completion_date" {
             // Brief 188: the completed listing, by window and page.
+            if TodoistCompletedFixture.isSlow { Thread.sleep(forTimeInterval: 0.25) }
             status = 200
             body = TodoistCompletedFixture.page(for: url)
         } else if !Self.bodyText(of: request).contains("sync_token=%2A") {
