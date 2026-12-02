@@ -184,6 +184,17 @@ final class SpokenHourTests: XCTestCase {
         }
     }
 
+    /// Between an opening "remind me" and its "to", the words are read as typed: a name there is still a name.
+    func testANameBetweenRemindMeAndToStays() {
+        let r = parser().parse("Remind me tomorrow at Four to call mom")
+        XCTAssertEqual(r.title, "Remind me at Four to call mom")
+        assertDate(r.dueDate, 2026, 10, 22)
+        XCTAssertFalse(r.hasDueTime)
+        let said = parser().parse("Remind me tomorrow at four to call mom")
+        XCTAssertEqual(said.title, "Call mom")
+        assertDate(said.dueDate, 2026, 10, 22, 16, 0)
+    }
+
     /// A number word with nothing that makes it a time is never read; am, pm or o'clock after it make it one without "at".
     func testBareFormsAreNotRead() {
         for line in ["four", "Four", "see four people", "Call mom four", "standup tom nine", "Call mom tomorrow four",
@@ -220,6 +231,10 @@ final class SpokenHourTests: XCTestCase {
         for line in unread {
             XCTAssertFalse(parser().parse(line).tokens.contains { $0.kind == .time }, line)
         }
+        // A mark ends the time: no minute is read after it.
+        let marked = parser().parse("Call mom at four, thirty people coming")
+        assertDate(marked.dueDate, 2026, 10, 21, 16, 0)
+        XCTAssertEqual(marked.title, "Call mom thirty people coming")
         // A capital on a number word at the start of the text or of a sentence is not a name.
         XCTAssertTrue(parser().parse("Four pm call mom").hasDueTime)
         XCTAssertTrue(parser().parse("Call mom. Four pm, then dinner").hasDueTime)
