@@ -1,5 +1,10 @@
 import SwiftUI
 import HITListCore
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// Settings → Stream Ring (brief 176): what George says to his Stream ring lands in HITList, phone in pocket, through a
 /// relay of his own (`relay/stream-inbox`). Not connected: one sentence, the inbox link with Paste, and Connect (which
@@ -12,6 +17,8 @@ struct StreamRingSettingsSection: View {
     private var inbox: StreamInbox? { given ?? StreamInbox.shared }
 
     @State private var linkText = ""
+    /// What the Paste button last put in the field, to take the inbox link off the pasteboard after Connect (brief 200).
+    @State private var pasted: PastedText?
     @State private var connecting = false
     @State private var connectProblem: String?
     @State private var working: Work?
@@ -68,7 +75,9 @@ struct StreamRingSettingsSection: View {
                     .onSubmit(connect)
                     .accessibilityIdentifier("stream-ring-link")
                 PasteButton(payloadType: String.self) { strings in
-                    if let pasted = strings.first { linkText = pasted.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    guard let first = strings.first else { return }
+                    linkText = first.trimmingCharacters(in: .whitespacesAndNewlines)
+                    pasted = PastedText(text: first, changeCount: Self.pasteboardChangeCount)
                 }
                 .labelStyle(.titleOnly)
                 .buttonBorderShape(.capsule)
@@ -91,13 +100,33 @@ struct StreamRingSettingsSection: View {
         guard let inbox, !connecting else { return }
         connecting = true
         connectProblem = nil
+        let text = linkText
         Task {
-            let problem = await inbox.connect(linkText: linkText)
+            let problem = await inbox.connect(linkText: text)
             connecting = false
             connectProblem = problem?.words
-            if problem == nil { linkText = "" }
+            if problem == nil {
+                linkText = ""
+                // The key is on this device's Keychain now: the link leaves the pasteboard, so Universal Clipboard and
+                // clipboard histories don't keep it, but only while the pasteboard still holds what Paste put here.
+                if let link = InboxLink(text) { Self.clearPasted(pasted, after: link) }
+                pasted = nil
+            }
         }
     }
+
+    // The general pasteboard's change count and clearing; its contents are never read here (no system paste notice).
+    #if os(iOS)
+    private static var pasteboardChangeCount: Int { UIPasteboard.general.changeCount }
+    private static func clearPasted(_ pasted: PastedText?, after link: InboxLink) {
+        pasted?.clearIfStillHeld(after: link, in: .general)
+    }
+    #else
+    private static var pasteboardChangeCount: Int { NSPasteboard.general.changeCount }
+    private static func clearPasted(_ pasted: PastedText?, after link: InboxLink) {
+        pasted?.clearIfStillHeld(after: link, in: .general)
+    }
+    #endif
 
     // MARK: Connected
 

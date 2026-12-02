@@ -146,7 +146,7 @@ struct ClaudeSettingsSection: View {
         HITGroup("Copy for any AI", footer: "The tasks Claude can see, as JSON with a short note on how to read it. Paste it into a chat with Claude or any other assistant.") {
             HITMenuRow("Copy for Claude", systemImage: "doc.on.clipboard", value: copied == "export" ? "Copied" : nil,
                        accessory: .none) {
-                copy(exportText, as: "export")
+                copy(exportText, as: "export", privately: true)
             }
             .accessibilityIdentifier("claude-copy-export")
             ShareLink(item: exportText, subject: Text("HITList tasks"), preview: SharePreview("HITList tasks")) {
@@ -237,8 +237,13 @@ struct ClaudeSettingsSection: View {
 
     // MARK: Helpers
 
-    private func copy(_ text: String, as id: String) {
-        Diagnostics.copy(text)
+    /// `privately`: the tasks themselves stay on this device and off clipboard histories (brief 200).
+    private func copy(_ text: String, as id: String, privately: Bool = false) {
+        if privately {
+            Diagnostics.copyPrivately(text, to: .general)
+        } else {
+            Diagnostics.copy(text)
+        }
         withAnimation { copied = id }
         Task {
             try? await Task.sleep(for: .seconds(2))

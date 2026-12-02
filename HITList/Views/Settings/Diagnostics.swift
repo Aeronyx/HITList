@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 import SwiftData
 import UserNotifications
+import UniformTypeIdentifiers
+import HITListCore
 #if os(iOS)
 import UIKit
 #else
@@ -91,4 +93,66 @@ struct Diagnostics: Equatable {
         NSPasteboard.general.setString(text, forType: .string)
         #endif
     }
+
+    // MARK: Copies that do not travel (brief 200; the round-39 security review, item 11)
+
+    /// How long a private copy stays on an iPhone's or iPad's pasteboard: long enough to switch to Claude and paste.
+    static let privateCopyLifetime: TimeInterval = 10 * 60
+
+    #if os(iOS)
+    /// This device only (never Universal Clipboard), gone after `privateCopyLifetime`.
+    static func privateCopyOptions(now: Date) -> [UIPasteboard.OptionsKey: Any] {
+        [.localOnly: true, .expirationDate: now.addingTimeInterval(privateCopyLifetime)]
+    }
+
+    /// Puts `text` on `pasteboard` for this device only, for a few minutes (Copy for Claude's tasks).
+    @MainActor
+    static func copyPrivately(_ text: String, to pasteboard: UIPasteboard, now: Date = Date()) {
+        pasteboard.setItems([[UTType.utf8PlainText.identifier: text]], options: privateCopyOptions(now: now))
+    }
+    #else
+    /// The marker clipboard managers and history apps read as "don't show or keep this" (nspasteboard.org).
+    static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+
+    /// Puts `text` on `pasteboard` for this Mac only (never Universal Clipboard), marked concealed so clipboard history
+    /// apps neither show nor keep it (Copy for Claude's tasks).
+    @MainActor
+    static func copyPrivately(_ text: String, to pasteboard: NSPasteboard) {
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        pasteboard.setString(text, forType: .string)
+        pasteboard.setData(Data(), forType: concealedType)
+    }
+    #endif
+}
+
+/// What a Paste button put in a field, and the pasteboard's change count at that moment (brief 200; the round-39
+/// security review, item 4). After a successful Connect of the Stream ring the inbox link is taken off the pasteboard,
+/// but only while the pasteboard still holds exactly what was pasted (its change count has not moved) and what was
+/// pasted is the link that connected. The pasteboard's contents are never read for it, so no system "paste" notice
+/// appears; a link pasted some other way (the field's own Paste, a shortcut) is left where it is.
+struct PastedText: Equatable {
+    let text: String
+    let changeCount: Int
+
+    func shouldClear(after connected: InboxLink, changeCount current: Int) -> Bool {
+        current == changeCount && InboxLink(text) == connected
+    }
+
+    #if os(iOS)
+    /// Empties `pasteboard` when `shouldClear`; whether it did.
+    @MainActor @discardableResult
+    func clearIfStillHeld(after connected: InboxLink, in pasteboard: UIPasteboard) -> Bool {
+        guard shouldClear(after: connected, changeCount: pasteboard.changeCount) else { return false }
+        pasteboard.items = []
+        return true
+    }
+    #else
+    /// Empties `pasteboard` when `shouldClear`; whether it did.
+    @MainActor @discardableResult
+    func clearIfStillHeld(after connected: InboxLink, in pasteboard: NSPasteboard) -> Bool {
+        guard shouldClear(after: connected, changeCount: pasteboard.changeCount) else { return false }
+        pasteboard.clearContents()
+        return true
+    }
+    #endif
 }
