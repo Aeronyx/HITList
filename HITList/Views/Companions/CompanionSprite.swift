@@ -19,8 +19,9 @@ struct CompanionInks: Equatable {
     static let veilOpacity = 0.6
     /// How far the accent's light (round 24, brief 121: the lit edge of Phase's crown) leans toward the text colour.
     static let accentLightMix = 0.6
-    /// How far frost (round 39, brief 192: the lining of Hush's ears) leans the accent into the background: a quarter,
-    /// so it sits between `dark` and `mid` (Nord #6F9AA8).
+    /// How far frost (round 39, brief 192: the lining of Hush's ears) leans the accent into the background: a quarter.
+    /// Tuned for Nord (#6F9AA8, between `dark` and `mid`) and checked only there; in Graphite and Rosé it is lighter
+    /// than `mid`.
     static let frostMix = 0.25
     /// Fallen snow's three tones (round 22), the same in every theme.
     static let snowHex = "#F3F7FF"
@@ -47,7 +48,8 @@ struct CompanionInks: Equatable {
             // The accent lightened toward the text, as `accentDark` darkens it (round 24): a lit edge, see-through
             // with the body.
             (.accentLight, Self.mix(h.accent, h.text, Self.accentLightMix)),
-            // Frost (round 39): the accent a quarter dimmed, between the dark tone and the mid in every theme.
+            // Frost (round 39): the accent a quarter dimmed; between the dark tone and the mid in Nord, where Hush
+            // draws it (lighter than the mid in Graphite and Rosé: measure before another creature uses it).
             (.frost, Self.mix(h.accent, h.background, Self.frostMix)),
             // Snow is snow in every theme (round 22): a lit crest, a pale blue body, a deeper blue shade.
             (.snow, Self.snowHex), (.snowBlue, Self.snowBlueHex), (.snowShade, Self.snowShadeHex),

@@ -91,9 +91,11 @@ enum CompanionInk: Character, CaseIterable {
     case waterLight = "h"
     /// and its deep tone: a puddle's shaded edge, the underside of a hanging drop. Water is never see-through.
     case waterDeep = "u"
-    /// Frost (round 39, brief 192): the accent dimmed a quarter of the way toward the background, between `dark` and
-    /// `mid` in lightness: the lining of Hush's ears in Nord's frost blue, where `accentDark` sat on `dark`'s own value
-    /// and did not read at real size. Part of the body, like `accentDark`.
+    /// Frost (round 39, brief 192): the accent dimmed a quarter of the way toward the background: the lining of Hush's
+    /// ears in Nord's frost blue, where `accentDark` sat on `dark`'s own value and did not read at real size. Tuned for
+    /// Nord and checked only there (between `dark` and `mid` in lightness); in Graphite and Rosé, whose accents are
+    /// pale, it comes out lighter than `mid`, so a creature that wants it in another theme must measure it there
+    /// first. Part of the body, like `accentDark`.
     case frost = "f"
 
     /// Fallen snow's three tones (round 22).
