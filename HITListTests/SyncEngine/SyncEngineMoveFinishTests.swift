@@ -246,6 +246,38 @@ final class SyncEngineMoveFinishTests: XCTestCase {
         _ = a
     }
 
+    #if os(macOS)
+    /// Round 39, brief 201 (from the update dot's review): on the Mac the finish asks the question Update and Restart
+    /// asks, so an inline card a person types in (the Flipboard's switch and Switchboard cards, `.countsAsOpenCard`)
+    /// keeps the app from relaunching itself to finish a move, as a popout card does. The move waits; it is never
+    /// undone: it finishes at the next quiet moment once the card is closed.
+    func testOnTheMacAnInlineCardKeepsTheFinishFromRelaunching() throws {
+        OpenInlineCards.reset()
+        defer { OpenInlineCards.reset() }
+        let popoutsBefore = PopoutController.isAnyCardOpen
+        try XCTSkipIf(popoutsBefore, "a card is open in the host app's own window")
+        XCTAssertFalse(SyncEngineMoveFinish.isAnyCardOpen)
+        let card = UUID()
+        OpenInlineCards.set(card, open: true)
+        XCTAssertTrue(SyncEngineMoveFinish.isAnyCardOpen, "an inline card counts")
+        XCTAssertEqual(SyncEngineMoveFinish.isAnyCardOpen, AppUpdateRules.anyCardOpen, "the same question as the update's")
+        XCTAssertFalse(SyncEngineMoveFinish.mayFinish(waiting: true, inMemory: false, quiet: true,
+                                                      cardOpen: SyncEngineMoveFinish.isAnyCardOpen))
+        OpenInlineCards.set(card, open: false)
+        XCTAssertFalse(SyncEngineMoveFinish.isAnyCardOpen)
+        XCTAssertTrue(SyncEngineMoveFinish.mayFinish(waiting: true, inMemory: false, quiet: true,
+                                                     cardOpen: SyncEngineMoveFinish.isAnyCardOpen), "closed: it finishes")
+        // The finish asks it at both of its places (the rules' tests pass the answer themselves).
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appending(path: "HITList/Services/SyncEngine/SyncEngineMoveFinish.swift")
+        guard let text = try? String(contentsOf: source, encoding: .utf8) else { throw XCTSkip("the sources are out of reach") }
+        XCTAssertTrue(text.contains("cardOpen: isAnyCardOpen, presented: isSomethingPresented"))
+        XCTAssertTrue(text.contains("isWaiting(), !isAnyCardOpen, !isSomethingPresented"))
+        XCTAssertEqual(text.components(separatedBy: "PopoutController.isAnyCardOpen").count - 1, 1,
+                       "the popout cards are asked only through isAnyCardOpen")
+    }
+    #endif
+
     /// The backup made before a move to the new sync is kept under a name the daily rotation never removes.
     func testTheBackupBeforeTheNewSyncIsKeptThroughTheRotation() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "t34-\(UUID().uuidString)")

@@ -21,7 +21,8 @@ import UIKit
 /// - **Mac**: when HITList is not the active app, it relaunches itself behind the other apps, as the hand move
 ///   relaunches it (the new instance waits for this one to exit before it opens the store).
 ///
-/// Never while something a person may be typing in is open: a card (`PopoutController.isAnyCardOpen`), or any sheet,
+/// Never while something a person may be typing in is open: a card (`isAnyCardOpen`, the question the Mac's Update and
+/// Restart asks: a popout card, or an inline card that says so, `OpenInlineCards`), or any sheet,
 /// alert or panel (`isSomethingPresented`: the filter, Group and label editors, Review Inbox, the profile, an
 /// invitation, an import or export). Never under tests, never when a Debug argument chose the engine (nothing waits then), never for a side store on
 /// the Mac that its launcher named (a relaunch through the system would not reopen it), and nothing at all when no
@@ -67,6 +68,19 @@ enum SyncEngineMoveFinish {
     static func mayFinish(waiting: Bool, inMemory: Bool, quiet: Bool, cardOpen: Bool, presented: Bool = false,
                           wasActive: Bool = true) -> Bool {
         waiting && !inMemory && quiet && !cardOpen && !presented && wasActive
+    }
+
+    /// Whether a person may be typing in a card (round 39, brief 201, from the update dot's review): on the Mac the same
+    /// question the app's Update and Restart asks before it ends the app (`AppUpdateRules.anyCardOpen`: the popout
+    /// cards, quick add's, a task's or a shared task's, and the inline cards that say so with `.countsAsOpenCard`, the
+    /// Flipboard's switch and Switchboard cards); until round 39 the finish asked only the popout cards and could
+    /// relaunch over an inline card. On the iPhone and iPad the popout cards (the inline cards' registry is the Mac's).
+    static var isAnyCardOpen: Bool {
+        #if os(macOS)
+        return AppUpdateRules.anyCardOpen
+        #else
+        return PopoutController.isAnyCardOpen
+        #endif
     }
 
     /// Whether a sheet, an alert or a panel is open over any of the app's windows: something a person may be in the
@@ -234,13 +248,13 @@ enum SyncEngineMoveFinish {
         #if DEBUG
         if ModelContainerFactory.storeName != ModelContainerFactory.mainStoreName {
             // A rehearsal reads why a waiting move was or was not finished at this moment.
-            print("REHEARSAL finish: quiet \(quiet), card open \(PopoutController.isAnyCardOpen), "
+            print("REHEARSAL finish: quiet \(quiet), card open \(isAnyCardOpen), "
                   + "presented \(isSomethingPresented)\(presentedNames), was in front \(active)")
             fflush(stdout)
         }
         #endif
         guard mayFinish(waiting: waiting, inMemory: ModelContainerFactory.isRunningInMemory, quiet: quiet,
-                        cardOpen: PopoutController.isAnyCardOpen, presented: isSomethingPresented,
+                        cardOpen: isAnyCardOpen, presented: isSomethingPresented,
                         wasActive: active) else { return }
         if let finishForTesting { finishForTesting(); return }
         finish()
@@ -275,7 +289,7 @@ enum SyncEngineMoveFinish {
         task = app.beginBackgroundTask { app.endBackgroundTask(task) }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
-            guard app.applicationState == .background, isWaiting(), !PopoutController.isAnyCardOpen, !isSomethingPresented else {
+            guard app.applicationState == .background, isWaiting(), !isAnyCardOpen, !isSomethingPresented else {
                 // The person came straight back: not now. The next time it goes to the background.
                 app.endBackgroundTask(task)
                 return
