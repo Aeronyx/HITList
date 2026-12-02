@@ -297,8 +297,52 @@ final class AccountSwitchTests: XCTestCase {
         try backup("HITList-2026-11-01.json", in: documents, "alice today")
         let result = LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: documents, root: root, defaults: defaults)
         XCTAssertEqual(result.movedAside, 0, "the name is taken: the file stays where it is")
+        XCTAssertEqual(result, LocalBackup.SetAside(movedAside: 0, restored: 0, leftBehind: 1), "and it is counted (brief 198)")
         XCTAssertEqual(try String(contentsOf: aliceFolder.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "alice earlier")
         XCTAssertEqual(try String(contentsOf: documents.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "alice today")
+    }
+
+    /// Brief 198 (review 3): a file that cannot move either way is counted, on each side, and nothing is renamed,
+    /// replaced or deleted. Alice's day cannot leave (her folder holds one of that name), so Bob's of the same name
+    /// cannot come back.
+    func testAFileThatCannotMoveIsCountedOnEachSide() throws {
+        let documents = try tempDir(), root = try tempDir()
+        let aliceFolder = LocalBackup.setAsideFolder(for: alice, in: root)
+        let bobFolder = LocalBackup.setAsideFolder(for: bob, in: root)
+        try fm.createDirectory(at: aliceFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: bobFolder, withIntermediateDirectories: true)
+        try backup("HITList-2026-11-01.json", in: aliceFolder, "alice earlier")
+        try backup("HITList-2026-11-01.json", in: documents, "alice today")
+        try backup("HITList-2026-11-02.json", in: documents, "alice next day")
+        try backup("HITList-2026-11-01.json", in: bobFolder, "bob")
+        try backup("HITList-2026-10-31.json", in: bobFolder, "bob before")
+
+        let result = LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: documents, root: root, defaults: defaults)
+        XCTAssertEqual(result, LocalBackup.SetAside(movedAside: 1, restored: 1, leftBehind: 1, notRestored: 1))
+        XCTAssertEqual(result.couldNotMove, 2)
+        XCTAssertEqual(try String(contentsOf: documents.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "alice today")
+        XCTAssertEqual(try String(contentsOf: bobFolder.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "bob")
+        XCTAssertEqual(try String(contentsOf: aliceFolder.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "alice earlier")
+        XCTAssertEqual(try String(contentsOf: aliceFolder.appending(path: "HITList-2026-11-02.json"), encoding: .utf8), "alice next day")
+        XCTAssertEqual(try String(contentsOf: documents.appending(path: "HITList-2026-10-31.json"), encoding: .utf8), "bob before")
+    }
+
+    /// The switch's line says so, as an error, when a backup stayed where it was; when every one moved, its words and
+    /// fields are 0.9.21's (`testASwitchClearsDraftRemindersBackupsAndCachesAndSaysSoWithoutIDs`).
+    func testTheSwitchsLineIsAnErrorWhenABackupCouldNotMove() async {
+        let calls = Calls()
+        let stuck = AccountSwitch.Cleanup(
+            clearDraft: { true }, clearReminders: {},
+            setAsideBackups: { _, _ in LocalBackup.SetAside(movedAside: 2, restored: 0, leftBehind: 1) },
+            forgetCaches: {})
+        await AccountSwitch.handleSwitch(from: alice, to: bob, ownsDeviceState: true, cleanup: stuck,
+                                         log: { calls.lines.append(($0, $1, $2)) }, center: NotificationCenter())
+        XCTAssertEqual(calls.lines.count, 1)
+        XCTAssertEqual(calls.lines.first?.0, "Account changed: local drafts and reminders cleared, but 1 backup(s) could not be moved")
+        XCTAssertEqual(calls.lines.first?.1, .error)
+        XCTAssertEqual(calls.lines.first?.2["backups"], "2 set aside, 0 restored, 1 of the previous account's still in the backups folder")
+        XCTAssertEqual(AccountSwitch.backupsText(LocalBackup.SetAside(movedAside: 0, restored: 3, notRestored: 2)),
+                       "0 set aside, 3 restored, 2 of this account's still set aside")
     }
 
     // MARK: Popouts (supervisor follow-up to brief 42)

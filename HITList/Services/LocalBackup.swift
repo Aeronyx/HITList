@@ -238,6 +238,14 @@ enum LocalBackup {
     struct SetAside: Equatable {
         var movedAside = 0
         var restored = 0
+        /// The previous account's files that could not be set aside (a file of the same name already waits in its
+        /// folder, or the move failed): they are still in the backups folder, beside the next account's (brief 198).
+        var leftBehind = 0
+        /// The current account's set-aside files that could not come back (the same name is taken in the backups
+        /// folder, or the move failed): they are still in its own folder.
+        var notRestored = 0
+        /// Every file that stayed where it was.
+        var couldNotMove: Int { leftBehind + notRestored }
     }
 
     /// The folder `account`'s set-aside backups go in: the hex part of its key.
@@ -249,8 +257,9 @@ enum LocalBackup {
     /// The iCloud account changed: moves the backups in `directory` (the previous account's data) into the
     /// previous account's own folder, and brings back the current account's, if it set any aside on this
     /// device before. Nothing is deleted: a backup that would land on a file of the same name stays where it
-    /// is. Forgets the last backup date, so the new account's data is backed up once it has arrived. A daily backup
-    /// still being written is not kept (`accountChanges`, `runIfDue`; brief 198).
+    /// is, and is counted (`leftBehind`, `notRestored`) and logged as an error (brief 198). Forgets the last backup
+    /// date, so the new account's data is backed up once it has arrived. A daily backup still being written is not
+    /// kept (`accountChanges`, `runIfDue`).
     @MainActor
     @discardableResult
     static func setAside(previousAccount: String, currentAccount: String, directory: URL = directory,
@@ -258,6 +267,8 @@ enum LocalBackup {
         accountChanges += 1
         let fm = FileManager.default
         var result = SetAside()
+        // The error lines below name a test's own folder as such: a test run never writes what a real change would.
+        let whose = directory.standardizedFileURL == Self.directory.standardizedFileURL ? "" : " (a test's folder)"
         let previousFolder = setAsideFolder(for: previousAccount, in: root)
         // The daily backups, the copy kept before the new sync and the copies kept before Todoist imports (round 38):
         // all of them are the previous account's tasks.
@@ -267,7 +278,10 @@ enum LocalBackup {
                 try fm.createDirectory(at: previousFolder, withIntermediateDirectories: true)
                 for file in leaving {
                     let target = previousFolder.appending(path: file.lastPathComponent)
-                    guard !fm.fileExists(atPath: target.path) else { continue }
+                    guard !fm.fileExists(atPath: target.path) else {
+                        log.error("Setting a backup aside\(whose, privacy: .public): \(file.lastPathComponent, privacy: .public) stays in the backups folder, since one of that name is already set aside for the previous account")
+                        continue
+                    }
                     do { try fm.moveItem(at: file, to: target); result.movedAside += 1 }
                     catch { log.error("Setting a backup aside failed: \(error.localizedDescription, privacy: .public)") }
                 }
@@ -275,18 +289,26 @@ enum LocalBackup {
                 log.error("Backups by account folder unavailable: \(error.localizedDescription, privacy: .public)")
             }
         }
+        result.leftBehind = leaving.count - result.movedAside
         let currentFolder = setAsideFolder(for: currentAccount, in: root)
         let returning = backups(in: currentFolder) + keptBeforeTheNewSync(in: currentFolder)
             + TodoistImportBackup.kept(in: currentFolder)
         if !returning.isEmpty { try? fm.createDirectory(at: directory, withIntermediateDirectories: true) }
         for file in returning {
             let target = directory.appending(path: file.lastPathComponent)
-            guard !fm.fileExists(atPath: target.path) else { continue }
+            guard !fm.fileExists(atPath: target.path) else {
+                log.error("Restoring a set-aside backup\(whose, privacy: .public): \(file.lastPathComponent, privacy: .public) stays set aside, since the backups folder already holds one of that name")
+                continue
+            }
             do { try fm.moveItem(at: file, to: target); result.restored += 1 }
             catch { log.error("Restoring a set-aside backup failed: \(error.localizedDescription, privacy: .public)") }
         }
+        result.notRestored = returning.count - result.restored
         defaults.removeObject(forKey: lastBackupKey)
         log.notice("Account changed: \(result.movedAside) backup(s) set aside, \(result.restored) restored")
+        if result.leftBehind > 0 || result.notRestored > 0 {
+            log.error("Account changed\(whose, privacy: .public): \(result.leftBehind) of the previous account's backup(s) still in the backups folder, \(result.notRestored) of this account's still set aside; nothing was renamed, replaced or deleted")
+        }
         return result
     }
 
