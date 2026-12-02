@@ -60,7 +60,7 @@ final class TodoistCompletedUITests: XCTestCase {
         shot("04-completed-lines")
         let confirm = element("todoist-import-confirm")
         scroll(to: confirm)
-        XCTAssertTrue(confirm.label.contains("Import 22 completed tasks"), confirm.label)
+        XCTAssertTrue(confirm.label.contains("Import 22 completed"), confirm.label)
         shot("05-import-button")
 
         confirm.tap()
@@ -75,7 +75,15 @@ final class TodoistCompletedUITests: XCTestCase {
         openBrowseRow("Completed")
         XCTAssertTrue(app.staticTexts["Water the plants"].firstMatch.waitForExistence(timeout: 5))
         shot("07-completed-list")
-        app.staticTexts["Send the slides"].firstMatch.tap()
+        // Newest completion first: the slides, done fifteen days ago, are further down.
+        let slides = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Send the slides")).firstMatch
+        for _ in 0..<10 where !(slides.exists && slides.isHittable && slides.frame.maxY < app.frame.height - 160) {
+            app.swipeUp(velocity: .slow)
+            pause(0.5)
+        }
+        XCTAssertTrue(slides.exists, "a completed task fifteen days old is in the list")
+        shot("07b-completed-list-further")
+        slides.tap()
         pause(1.2)
         shot("08-completed-task-card")
         app.terminate()
@@ -147,7 +155,7 @@ final class TodoistCompletedUITests: XCTestCase {
         shot("14-read-stopped")
         let confirm = element("todoist-import-confirm")
         scroll(to: confirm)
-        XCTAssertTrue(confirm.label.contains("Import 52 tasks and"), confirm.label)
+        XCTAssertTrue(confirm.label.hasPrefix("Import 5,"), confirm.label)
         XCTAssertTrue(confirm.isEnabled, "what it read can be imported")
     }
 
@@ -165,8 +173,18 @@ final class TodoistCompletedUITests: XCTestCase {
         XCTAssertTrue(notes.waitForExistence(timeout: 120))
         let confirm = element("todoist-import-confirm")
         scroll(to: confirm)
-        XCTAssertTrue(confirm.label.contains("Import 52 tasks and 5,022 completed"), confirm.label)
+        XCTAssertTrue(confirm.label.contains("Import 5,074 tasks"), confirm.label)
         confirm.tap()
+        let importing = element("todoist-importing")
+        if importing.waitForExistence(timeout: 3) {
+            shot("15a-importing")
+            let first = importing.label
+            pause(1.5)
+            if importing.exists {
+                shot("15b-importing-later")
+                XCTAssertNotEqual(importing.label, first, "the progress moves: \(first)")
+            }
+        }
         let message = element("todoist-message")
         XCTAssertTrue(message.waitForExistence(timeout: 300))
         scroll(to: message)

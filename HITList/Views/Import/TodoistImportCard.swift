@@ -718,12 +718,12 @@ struct TodoistImportCard: View {
 
     /// "Import 7 tasks"; from an account with nothing else new, "Import 3 filters"; "Nothing new to import".
     static func confirmTitle(_ plan: TodoistPlan) -> String {
-        // Brief 188: completed tasks, with the open ones or alone.
+        // Brief 188: completed tasks, with the open ones (all of them counted: "Import 52 tasks and 5,009 completed" was
+        // cut short on an iPhone 16; the rows above give each count) or alone.
         let completed = plan.completed.count
         if completed > 0 {
-            let done = "\(TodoistCompleted.number(completed)) completed"
-            if plan.taskCount > 0 { return "Import \(TodoistMapping.count(plan.taskCount, "task")) and \(done)" }
-            return "Import \(done) \(completed == 1 ? "task" : "tasks")"
+            if plan.taskCount > 0 { return "Import \(TodoistCompleted.number(plan.taskCount + completed)) tasks" }
+            return "Import \(TodoistCompleted.number(completed)) completed"
         }
         if plan.taskCount > 0 { return "Import \(TodoistMapping.count(plan.taskCount, "task"))" }
         if !plan.filters.isEmpty { return "Import \(TodoistMapping.count(plan.filters.count, "filter"))" }

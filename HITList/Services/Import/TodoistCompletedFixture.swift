@@ -54,7 +54,8 @@ enum TodoistCompletedFixture {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return (0..<count).compactMap { n in
-            let at = now.addingTimeInterval(-Double(n + 1) * 5.3 * 3600)
+            // Every 5.2 hours: 5,000 reach back 1,083 days, inside the account's 1,100 (none before it began).
+            let at = now.addingTimeInterval(-Double(n + 1) * 5.2 * 3600)
             var entry: [String: Any] = ["id": "many-done-\(n)", "project_id": projects[n % projects.count],
                                         "content": "Finished thing \(n)", "priority": 1 + n % 4, "checked": true,
                                         "labels": n % 7 == 0 ? ["Focus"] : [], "completed_at": iso.string(from: at),
