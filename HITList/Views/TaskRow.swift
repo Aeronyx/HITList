@@ -11,8 +11,14 @@ struct TaskRow: View {
     var hidesDay: Bool = false
     /// Set while the list animates this row's completion (see `CompletionAnimator`).
     var completionPhase: CompletionPhase? = nil
+    /// Pick Date…'s calendar on this row, where the list opens it from elsewhere too (Upcoming's swipe); nil: the row
+    /// keeps its own.
+    var pickingDate: Binding<Bool>? = nil
+    /// How the list moves a task (Upcoming's animation); nil: `TaskActions.reschedule`. Nil `Date`: no date.
+    var onMove: ((Date?) -> Void)? = nil
     /// Completes or un-completes the task; the list owns this so it can animate the row out.
     var onToggleCompletion: () -> Void
+    @State private var picksDate = false
     @Environment(\.modelContext) private var context
     /// Optional: a row rendered outside the app shell (tests, previews) deletes at once.
     @Environment(PopoutController.self) private var popouts: PopoutController?
@@ -79,15 +85,8 @@ struct TaskRow: View {
                     } label: { Label(p.displayName, systemImage: p.symbol) }
                 }
             }
-            Menu("Reschedule") {
-                Button("Today") { TaskActions.reschedule(task, to: Calendar.current.startOfDay(for: now), in: context) }
-                Button("Tomorrow") { TaskActions.reschedule(task, to: Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)), in: context) }
-                Button("Next Week") {
-                    let p = DateExpressionParser(now: now, weekStart: Preferences.weekStartWeekday())
-                    TaskActions.reschedule(task, to: p.day(7, from: p.startOfWeek(containing: now)), in: context)
-                }
-                Button("Remove Date") { TaskActions.reschedule(task, to: nil, in: context) }
-            }
+            // Today, Tomorrow, Next Week, Pick Date… (brief 183): the calendar's own No date removes the date.
+            RescheduleMenu(now: now, move: { move(to: $0) }, pickDate: { pickDateShown.wrappedValue = true })
             // One event on the calendar, by choice (brief 136); only for a dated task.
             AddToCalendarButton(task: task)
             Divider()
@@ -96,6 +95,25 @@ struct TaskRow: View {
                 if let popouts { popouts.requestDelete(task, perform: delete) } else { delete() }
             } label: { Label("Delete", systemImage: "trash") }
         }
+        // Pick Date…: the app's calendar on the row, the task's day ringed; a day moves it there, No date removes it.
+        .popover(isPresented: pickDateShown) {
+            PickDatePopover(selected: task.dueDate, now: now) { day in
+                pickDateShown.wrappedValue = false
+                move(to: day)
+            } onRemove: {
+                pickDateShown.wrappedValue = false
+                move(to: nil)
+            }
+        }
+    }
+
+    /// The row's calendar is open: the list's flag where it opens it from elsewhere too, else the row's own.
+    private var pickDateShown: Binding<Bool> { pickingDate ?? $picksDate }
+
+    /// A move from the menu or the calendar: the list's way where it has one, else `TaskActions.reschedule`, whose save
+    /// plans the reminders again (`NotificationScheduler.triggers`).
+    private func move(to day: Date?) {
+        if let onMove { onMove(day) } else { TaskActions.reschedule(task, to: day, in: context) }
     }
 
     /// What the row shows, for VoiceOver (`TaskRowSpeech`): the day or time as the meta line has it.
@@ -438,6 +456,125 @@ extension View {
             .animation(CompletionMotion.slideAway(calmMotion: calmMotion), value: slide)
     }
 }
+
+// MARK: - The swipes
+
+extension View {
+    /// A task row's swipes on every list (brief 183), yours and a shared task's where it may be written: on the leading
+    /// side an orange Tomorrow (and, where `pickDate` is given, Upcoming's Pick Date beside it), on the trailing side a
+    /// red Delete. Carried through, a swipe runs its side's first button with no press: Tomorrow moves the task, Delete
+    /// asks first. `delete` is told whether the swipe was carried through (`RowSwipeTouch`), so the question is asked
+    /// then even with Confirm before deleting off; a tap on the button keeps the setting in charge.
+    ///
+    /// Plain buttons, never `role: .destructive`: a destructive one slid the row away (and on a full swipe deleted it,
+    /// as far as the list could tell) before the question was answered, as Browse's Groups found (brief 73).
+    func taskRowSwipes(canWrite: Bool = true, tomorrow: @escaping () -> Void, pickDate: (() -> Void)? = nil,
+                       delete: @escaping (_ carriedThrough: Bool) -> Void) -> some View {
+        modifier(TaskRowSwipes(canWrite: canWrite, tomorrow: tomorrow, pickDate: pickDate, delete: delete))
+    }
+}
+
+private struct TaskRowSwipes: ViewModifier {
+    let canWrite: Bool
+    let tomorrow: () -> Void
+    let pickDate: (() -> Void)?
+    let delete: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if canWrite {
+                    Button { delete(RowSwipeTouch.carriedThrough()) } label: { Label("Delete", systemImage: "trash") }
+                        .tint(.red)
+                }
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                if canWrite {
+                    Button(action: tomorrow) { Label("Tomorrow", systemImage: "sunrise") }
+                        .tint(.orange)
+                    if let pickDate {
+                        Button(action: pickDate) { Label("Pick Date", systemImage: "calendar") }
+                            .tint(Theme.accent)
+                    }
+                }
+            }
+            #if os(iOS)
+            .gesture(RowTouchWatcher())
+            #endif
+    }
+}
+
+/// Whether a swipe's Delete came from the swipe carried through, or from a tap on its button (brief 183). The system's
+/// swipe runs the same action for both; what tells them apart is the finger: carried through, the action runs as the
+/// finger that dragged the row lifts; a tap lands on the button beside the row, after that finger had lifted and the
+/// button had settled into view. `RowTouchWatcher` notes when a finger on a row is down and when it last lifted.
+@MainActor
+enum RowSwipeTouch {
+    /// How soon after the row's finger lifts the action still counts as that drag's: the system runs a full swipe's
+    /// action as the row finishes sliding (about a quarter of a second); a tap on a revealed button comes later (the
+    /// button settles in, the finger travels to it, presses and lifts).
+    static let window: TimeInterval = 0.45
+
+    private(set) static var isDown = false
+    private(set) static var lastLift: Date?
+
+    static func began() { isDown = true }
+    static func lifted(at moment: Date = Date()) {
+        isDown = false
+        lastLift = moment
+    }
+
+    static func carriedThrough(now: Date = Date()) -> Bool {
+        carriedThrough(isDown: isDown, lastLift: lastLift, now: now)
+    }
+
+    /// The rule, pure: a finger on a row is still down, or lifted within `window` before the action ran.
+    nonisolated static func carriedThrough(isDown: Bool, lastLift: Date?, now: Date) -> Bool {
+        if isDown { return true }
+        guard let lastLift else { return false }
+        let since = now.timeIntervalSince(lastLift)
+        return since >= 0 && since < window
+    }
+}
+
+#if os(iOS)
+/// Notes a finger on a task row (`RowSwipeTouch`) and nothing else: it never recognizes, cancels or delays a touch, and
+/// lets every other gesture run beside it, so the system's swipe, the row's tap, its menu and the list's scrolling are
+/// as they were.
+private struct RowTouchWatcher: UIGestureRecognizerRepresentable {
+    func makeUIGestureRecognizer(context: Context) -> Watcher {
+        let watcher = Watcher()
+        watcher.cancelsTouchesInView = false
+        watcher.delaysTouchesBegan = false
+        watcher.delaysTouchesEnded = false
+        watcher.delegate = context.coordinator
+        return watcher
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    final class Watcher: UIGestureRecognizer {
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            RowSwipeTouch.began()
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            RowSwipeTouch.lifted()
+            state = .failed
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            RowSwipeTouch.lifted()
+            state = .failed
+        }
+    }
+}
+#endif
 
 /// One item on a row's second line: a small icon and its text 4 pt apart, in the caption size. Replaces
 /// `Label`, whose List style reserves a wide icon column and pushed "Today" away from its calendar.

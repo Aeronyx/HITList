@@ -226,21 +226,16 @@ private struct InboxContent: View {
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.task(task))
             .completionRowBackground(flashing: phase == .pending)
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                    popouts.requestDelete(task) {
-                        if selectedTask?.id == task.id { selectedTask = nil }
-                        TaskActions.delete(task, in: context)
-                    }
-                } label: { Label("Delete", systemImage: "trash") }
-            }
-            .swipeActions(edge: .leading) {
-                Button {
-                    TaskActions.reschedule(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now), in: context)
-                    Task { await NotificationScheduler.reschedule(context: context) }
-                } label: { Label("Tomorrow", systemImage: "sunrise") }
-                .tint(.orange)
-            }
+            // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again
+            // (`NotificationScheduler.triggers`), as on every list.
+            .taskRowSwipes(tomorrow: {
+                TaskActions.reschedule(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now), in: context)
+            }, delete: { carriedThrough in
+                popouts.requestDelete(task, asking: carriedThrough) {
+                    if selectedTask?.id == task.id { selectedTask = nil }
+                    TaskActions.delete(task, in: context)
+                }
+            })
     }
 
     /// A shared task (briefs 62, 64): drawn as yours, the people where labels go and Shared Tasks where a Group sits
@@ -252,21 +247,11 @@ private struct InboxContent: View {
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.shared(SharedTaskRef(row)))
             .completionRowBackground(flashing: phase == .pending)
-            .swipeActions(edge: .trailing) {
-                if row.canWrite {
-                    Button(role: .destructive) {
-                        popouts.requestDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
-                    } label: { Label("Delete", systemImage: "trash") }
-                }
-            }
-            .swipeActions(edge: .leading) {
-                if row.canWrite {
-                    Button {
-                        try? sharedRows.reschedule(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
-                    } label: { Label("Tomorrow", systemImage: "sunrise") }
-                    .tint(.orange)
-                }
-            }
+            .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
+                try? sharedRows.reschedule(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
+            }, delete: { carriedThrough in
+                popouts.requestDelete(title: row.filterTitle, asking: carriedThrough) { try? sharedRows.delete(row) }
+            })
     }
 
     // MARK: - Completion (the same behaviour as TaskListView)

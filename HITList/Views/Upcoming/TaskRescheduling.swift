@@ -72,9 +72,62 @@ enum TaskRescheduling {
             }
         }
     }
+
+    /// Reschedule in a task row's menu (brief 183): the quick dates, then Pick Date…, the app's calendar on the row,
+    /// whose own No date removes the date. One list for every task row, yours and a shared task's, on every list and
+    /// both platforms; Remove Date is in none of them.
+    enum MenuChoice: Hashable {
+        case quick(QuickDate)
+        case pickDate
+
+        var title: String {
+            switch self {
+            case .quick(let quick): quick.title
+            case .pickDate: "Pick Date…"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .quick(let quick): quick.symbol
+            case .pickDate: "calendar"
+            }
+        }
+    }
+
+    static let menuChoices: [MenuChoice] = QuickDate.allCases.map(MenuChoice.quick) + [.pickDate]
+
+    /// How long Pick Date… waits for the row's menu to finish closing before the calendar anchors to the row (a popover
+    /// asked for while the menu is still on screen does not show).
+    static let pickDateDelay: Duration = .milliseconds(150)
 }
 
-/// Pick Date (Upcoming's swipe and row menu, Review Inbox): our date card in a popover, as everywhere else (brief 97;
+/// Reschedule in a task row's menu (`TaskRescheduling.menuChoices`): a quick date moves the task at once
+/// (`move`); Pick Date… opens the app's calendar on the row (`pickDate`).
+struct RescheduleMenu: View {
+    let now: Date
+    let move: (Date) -> Void
+    let pickDate: () -> Void
+
+    var body: some View {
+        Menu("Reschedule") {
+            ForEach(TaskRescheduling.menuChoices, id: \.self) { choice in
+                Button(choice.title, systemImage: choice.symbol) {
+                    switch choice {
+                    case .quick(let quick): move(quick.date(now: now))
+                    case .pickDate:
+                        Task { @MainActor in
+                            try? await Task.sleep(for: TaskRescheduling.pickDateDelay)
+                            pickDate()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Pick Date (every task row's menu, Upcoming's swipe, Review Inbox): our date card in a popover, as everywhere else (brief 97;
 /// the system's graphical picker it used began its weeks on Sunday whatever Settings said): the presets (Today,
 /// Tomorrow, Next week, Weekend, No date) and `HITCalendar` from the first day of the week in Settings. A day applies
 /// as soon as it is picked; No date removes the date where `onRemove` is given, and is off where it is not.

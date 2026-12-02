@@ -233,9 +233,10 @@ final class PopoutController {
     // MARK: Delete
 
     /// Every delete path comes through here with what deleting means for it (`perform`): it runs at
-    /// once, or after the confirmation dialog when the preference asks for one.
-    func requestDelete(_ task: TaskItem, perform: @escaping () -> Void) {
-        guard asksBeforeDeleting() else { return perform() }
+    /// once, or after the confirmation dialog when the preference asks for one. `asking` asks whatever the preference
+    /// says: a swipe carried through to Delete, the easiest delete to make by accident (brief 183).
+    func requestDelete(_ task: TaskItem, asking: Bool = false, perform: @escaping () -> Void) {
+        guard asking || asksBeforeDeleting() else { return perform() }
         let id = task.id
         let context = task.modelContext
         pendingDelete = PendingDelete(title: task.title, message: PendingDelete.message(subtasks: task.subtasks?.count ?? 0),
@@ -244,8 +245,8 @@ final class PopoutController {
     }
 
     /// The same for a task known by its title alone (a shared task, brief 62).
-    func requestDelete(title: String, perform: @escaping () -> Void) {
-        if asksBeforeDeleting() {
+    func requestDelete(title: String, asking: Bool = false, perform: @escaping () -> Void) {
+        if asking || asksBeforeDeleting() {
             pendingDelete = PendingDelete(title: title, perform: perform)
         } else {
             perform()
