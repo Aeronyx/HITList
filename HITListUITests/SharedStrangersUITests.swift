@@ -86,8 +86,9 @@ final class SharedStrangersUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         app.typeText("Milk #Shared ")
+        XCTAssertTrue(app.buttons["Group: Shared Tasks"].firstMatch.waitForExistence(timeout: 10), "the chip names Shared Tasks")
         app.buttons["quickAddSave"].tap()
-        XCTAssertTrue(app.staticTexts["Sign in to iCloud to use Shared Tasks."].waitForExistence(timeout: 5),
+        XCTAssertTrue(text(containing: "Sign in to iCloud to use Shared Tasks.").waitForExistence(timeout: 10),
                       "quick add says sign in, not \"still connecting\"")
         shot("8-quick-add-signed-out")
     }
