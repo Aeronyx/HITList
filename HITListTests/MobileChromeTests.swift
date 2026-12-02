@@ -391,6 +391,30 @@ final class MobileChromeTests: XCTestCase {
         XCTAssertEqual(PillGlyph.image("gearshape", look: PillGlyph.Look(role: .button, scale: 2)).scale, 2)
     }
 
+    /// The magnifying glass carries Browse's first-run tip, and a bar button takes a popover tip only when its label is a
+    /// bare image; for a bare image the system sizes the control by the image's own width. So its image is itself the
+    /// alignment width (45 pt with the system's 14), the glyph centred on it and wholly on it, in both weights and scales.
+    func testTheTipCarryingImageIsTheAlignmentWidthItself() throws {
+        for bold in [false, true] {
+            for scale in [CGFloat(2), 3] {
+                let look = PillGlyph.Look(role: .button, bold: bold, scale: scale, accent: .systemBlue)
+                let what = "\(bold ? "bold " : "")at \(Int(scale))x"
+                let image = PillGlyph.paddedImage(MobileTopControl.browse.symbol, look: look)
+                XCTAssertEqual(image.size.width, PillGlyph.alignmentWidth, accuracy: 0.001, what)
+                XCTAssertEqual(image.size.width + PillGlyph.itemPadding, PillGlyph.itemWidth, accuracy: 0.001, what)
+                XCTAssertEqual(image.scale, scale, what)
+                XCTAssertEqual(image.renderingMode, .alwaysOriginal, "drawn in the accent, \(what)")
+                let symbol = try XCTUnwrap(PillGlyph.symbol(MobileTopControl.browse.symbol, look: look))
+                let left = PillGlyph.widening(of: symbol, scale: scale).left - symbol.alignmentRectInsets.left
+                XCTAssertGreaterThanOrEqual(left, 0, "not clipped on the left, \(what)")
+                XCTAssertLessThanOrEqual(left + symbol.size.width, image.size.width + 0.001, "nor on the right, \(what)")
+            }
+        }
+        XCTAssertFalse(PillGlyph.paddedImage("magnifyingglass", look: PillGlyph.Look(role: .button))
+                           === PillGlyph.image("magnifyingglass", look: PillGlyph.Look(role: .button)),
+                       "kept apart from the widened symbol in the cache")
+    }
+
     /// Brief 184 (N5): each control is 45 pt in the system's own bar, and Browse keeps both of its controls in it (a
     /// wider control pushed the gear into the system's overflow menu). Browse is hosted in a window as the iPhone shows
     /// it and its bar's buttons are measured.
