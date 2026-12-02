@@ -89,6 +89,11 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         let host = NSHostingView(rootView: view.frame(width: 420).modelContainer(container))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 120), styleMask: [.titled],
                               backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer {
+            window.contentView = nil
+            window.close()
+        }
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         let point = NSPoint(x: 200, y: host.bounds.midY)
@@ -98,7 +103,6 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         let menu = try XCTUnwrap(host.menu(for: event), "the row has a menu")
         let top = menu.items.map { $0.isSeparatorItem ? "—" : $0.title }
         let reschedule = menu.items.first { $0.title == "Reschedule" }?.submenu?.items.map(\.title) ?? []
-        window.contentView = nil
         return (top, reschedule)
     }
 
