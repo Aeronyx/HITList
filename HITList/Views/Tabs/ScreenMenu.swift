@@ -272,6 +272,30 @@ struct PillIcon: View {
     }
 }
 
+/// A pill control's glyph as a bare image, for a control that carries a popover tip (the magnifying glass): in the
+/// toolbar group `PillGlyph.paddedImage`, elsewhere the symbol, as 0.9.20 drew it.
+struct TipCarryingIcon: View {
+    let systemImage: String
+    @Environment(\.pillGlyphs) private var pillGlyphs
+    #if os(iOS)
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.displayScale) private var displayScale
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        if pillGlyphs {
+            Image(uiImage: PillGlyph.paddedImage(systemImage, look: PillGlyph.Look(
+                role: .button, bold: legibilityWeight == .bold, scale: displayScale, accent: UIColor(Theme.accent))))
+        } else {
+            Image(systemName: systemImage)
+        }
+        #else
+        Image(systemName: systemImage)
+        #endif
+    }
+}
+
 /// How 0.9.20's toolbar group drew a pill glyph.
 enum PillGlyphRole: Hashable {
     /// A menu's glyph (the screen's control): medium weight, in the system's paler tint (a template image gets it).
@@ -375,6 +399,8 @@ enum PillGlyph {
     struct CacheKey: Hashable {
         let name: String
         let look: Look
+        /// `paddedImage`'s, not `image`'s.
+        var padded = false
     }
 
     /// Whether `name` in `look` has been drawn and kept.
@@ -398,6 +424,31 @@ enum PillGlyph {
 
     static func image(_ name: String, role: PillGlyphRole, accent: UIColor) -> UIImage {
         image(name, look: Look(role: role, accent: accent))
+    }
+
+    /// `name` drawn on an image that is itself `alignmentWidth` wide, the symbol centred on it by its alignment
+    /// rectangle, on the screen's pixel grid: for a control that carries a popover tip (the magnifying glass). Such a
+    /// control's label must be a bare image, as 0.9.20's was: a bar button whose label is a `Label` takes no popover tip
+    /// (TipKit never showed "Find anything"), and for a bare image the system sizes the control by the image's own size,
+    /// not by its alignment rectangle. 45 pt either way, and the glyph where it was.
+    static func paddedImage(_ name: String, look: Look) -> UIImage {
+        let key = CacheKey(name: name, look: look, padded: true)
+        if let cached = cache[key] { return cached }
+        guard let symbol = symbol(name, look: look) else { return UIImage() }
+        let insets = symbol.alignmentRectInsets
+        let widening = widening(of: symbol, scale: look.scale)
+        let size = CGSize(width: alignmentWidth, height: symbol.size.height)
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = look.scale
+        format.preferredRange = .standard
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            symbol.withTintColor(look.role == .button ? look.accent : .black)
+                .draw(at: CGPoint(x: widening.left - insets.left, y: 0))
+        }
+        .withRenderingMode(look.role == .button ? .alwaysOriginal : .alwaysTemplate)
+        .withAlignmentRectInsets(UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0))
+        cache[key] = drawn
+        return drawn
     }
 }
 #endif
@@ -506,9 +557,20 @@ private struct MobileTopButton: View {
 
     var body: some View {
         Button(action: action) {
-            PillIcon(title: control.title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
+            if control == .browse {
+                // It carries Browse's first-run tip: a bare image, as in 0.9.20 (`PillGlyph.paddedImage`).
+                TipCarryingIcon(systemImage: control.symbol)
+            } else {
+                PillIcon(title: control.title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
+            }
         }
         .hitTip(control == .browse ? HITTip(.browse) : nil)
+        // Held at the accessibility text sizes: the glyph large with its name, as the other controls' viewers show (a
+        // bare image's own viewer showed a small glyph and no name).
+        .accessibilityShowsLargeContentViewer {
+            Image(systemName: control.symbol)
+            Text(control.title)
+        }
         .accessibilityLabel(control.title)
         .accessibilityIdentifier(control.identifier)
         .help(control.title)
