@@ -20,6 +20,16 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
+        // 0.9.21: George's notes on 0.9.20 and the whole Todoist account. The ring's share of the spoken times is said
+        // as Siri's and dictation's, which a friend has too.
+        Entry(version: "0.9.21", items: [
+            "Bring your whole Todoist over: Settings → iCloud & data → Import from Todoist lets you paste your Todoist token and reads your account once: tasks on Todoist’s own dates, repeats, reminders, filters, colours and comments. You see what will come before anything is saved, and Undo last import takes it back.",
+            "Swipe a task all the way right and it moves to tomorrow, no tap needed. Swiping to Delete now always asks first.",
+            "A task’s menu (long press) ends Reschedule with Pick Date…, which opens the calendar on that task.",
+            "The buttons at the top right are the same on every screen. Upcoming’s List and Week are now inside its menu.",
+            "Times said aloud are read: “tomorrow at four”, “half past four”, “every two weeks”, from Siri, dictation or the keyboard.",
+            "Mac: an orange dot on Settings when a newer HITList is out.",
+        ]),
         // 0.9.20: what a review of 0.9.18 and 0.9.19 found, and the Switchboards' fold. The ring's share of it is
         // George's own and is not listed here.
         Entry(version: "0.9.20", items: [

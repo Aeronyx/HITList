@@ -5,6 +5,73 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 0.9.21
+
+George, 2026-12-01, the day after releasing 0.9.20: six notes from his iPhone and his Mac, and "I want to import my
+Todoist tasks over into HITList before we release 1.0 later this week so I can really start using the app … Try to
+capture as much as my Todoist as possible while also piping it correctly into HITList." Five briefs, each built by one
+agent and read by a reviewer told to break it, two or three times over (`dev/briefs/ROUND-38.md`).
+
+Your whole Todoist account (brief 187; two reviewers, three readings each):
+
+- **Settings → iCloud & data → Import from Todoist… has a second way in: your Todoist token.** Paste it (Todoist on
+  the web → Settings → Integrations → Developer) and HITList reads the account once, from Todoist itself. It writes
+  nothing to Todoist and keeps the token nowhere. A backup file still works as before.
+- **What comes that the files could not carry**: every task on Todoist's own date (a repeating task on the day
+  Todoist has it, where a file's words were counted from today); a repeat's time from its words and this occurrence
+  from Todoist's date; reminders (the nearest lead and the soonest moment; any others as lines in the notes); the
+  saved filters HITList can say exactly; projects as Groups in Todoist's order with the nearest colour, projects
+  inside projects, every label with its colour; comments with their dates; deadlines.
+- **Nothing is dropped without a word.** The preview lists what stays in Todoist and why (completed tasks, archived
+  projects and sections, repeats HITList cannot hold, filters it cannot say the same way, what a team project
+  assigns to someone else), and "Copy what can't come across" puts that list on the clipboard.
+- **Safe to try**: you see the plan before anything is saved; a backup is taken first under a name of its own
+  ("HITList before Todoist import", with its time); **Undo last import goes back one import at a time** and keeps a
+  task holding a checklist line you added, or a Group or label holding something of yours; connecting again brings
+  only what is new; a device that has not imported says so before it adds what another device already brought.
+
+Task rows (brief 183):
+
+- **A swipe carried all the way right moves the task to tomorrow**, with no press on the button.
+- **A swipe's Delete always asks first**, however it was reached, on iPhone, iPad and Mac. (Settings → General →
+  Confirm before deleting, off by default, goes on deciding for a menu's or a card's Delete.)
+- **Reschedule ends in Pick Date…**, which opens the calendar on that task; its No date clears the date. Remove Date
+  left the menu. Every list's row menu is now the same: Priority, Reschedule, Add to Calendar, Delete (Upcoming's
+  loose dates moved under Reschedule, and it gained Add to Calendar).
+
+The controls at the top right (brief 184):
+
+- **The same two controls, the same size, on every screen.** Upcoming's List and Week are the first choices inside
+  its view options (the filter lines), under a Layout heading, on every platform; the second menu beside it is gone.
+  Each control is 45 pt whatever its glyph, and the glyphs measure as 0.9.20's did, under Bold Text too.
+- **Browse ends Completed, Quick add guide, Settings.**
+
+Times said in words (brief 185; no typed line that 0.9.20 read moved, across fifteen corpora):
+
+- **"Tomorrow at four call the dentist", in either order, is due tomorrow at 4 PM**, from a Stream ring, Siri,
+  dictation or the keyboard: "at four thirty", "four pm", "four o'clock", "half past four", "a quarter to five" read as
+  their digits do, reminders too ("remind me at four"). The highlight covers the words; a tap makes them plain again.
+- **Counts said in words read where a unit follows**: "every two weeks", "in fifteen minutes", "remind me thirty
+  minutes before".
+- **Names and counts stay words**: "Dinner at Five Guys", "move my four o'clock to tomorrow", "at six months, start
+  solids", "bake at three fifty".
+
+The Mac (brief 186):
+
+- **An orange dot on the sidebar's Settings row when a newer HITList is out.** Click it: "HITList 0.9.22 is out. Update
+  it in TestFlight; a new build can take a day to appear there." with Open TestFlight. When the new build is already
+  on this Mac it says "is ready" with **Update and Restart**. Settings → About says the same. macOS never installs an
+  update under a running app, so the first is the one you will usually meet.
+- It looks at most once a day, at one small public file on HITList's site (an App Store build asks Apple instead),
+  sends nothing but the request, and says nothing when it cannot find out. `scripts/release.sh` writes that file.
+
+Under the hood:
+
+- **A process that hosts tests owns none of the device's state**: on a Mac the test host is the real app's bundle and
+  container, and a test that forgot to stub could reach the real reminders, badge or backups folder. Every such
+  default now stands down in a test host (`ModelContainerFactory.ownsDeviceState`).
+- The privacy policy describes the two new requests (the Mac's look for a newer version, and an import from Todoist).
+
 ## 0.9.20 — build 35, 2026-11-30
 
 George, 2026-11-30, back on Fable after a week on Opus: "I want you to catch up on and review the work that Opus did
