@@ -113,7 +113,7 @@ enum LocalBackup {
     @MainActor
     @discardableResult
     static func runIfDue(context: ModelContext, defaults: UserDefaults = AppGroup.defaults,
-                         directory: URL = directory, now: Date = .now, ownsBackups: Bool = ModelContainerFactory.isMainStoreOpen,
+                         directory: URL = directory, now: Date = .now, ownsBackups: Bool = ModelContainerFactory.ownsDeviceState,
                          syncLog: @escaping ProfileStore.Log = LocalBackup.syncLog,
                          write: @escaping (Data, URL, Date) throws -> URL = { try LocalBackup.write($0, in: $1, now: $2) }) -> Task<Void, Never>? {
         guard ownsBackups else {
@@ -171,7 +171,7 @@ enum LocalBackup {
     @MainActor
     @discardableResult
     static func run(context: ModelContext, defaults: UserDefaults = AppGroup.defaults,
-                    directory: URL = directory, now: Date = .now, ownsBackups: Bool = ModelContainerFactory.isMainStoreOpen) throws -> URL? {
+                    directory: URL = directory, now: Date = .now, ownsBackups: Bool = ModelContainerFactory.ownsDeviceState) throws -> URL? {
         guard ownsBackups else { throw BackupError.notTheRealStore(ModelContainerFactory.openedStoreDescription) }
         guard let written = try backUp(context, deviceName: SnapshotBuilder.deviceName(), directory: directory, now: now,
                                        write: { try write($0, in: $1, now: $2) }) else {

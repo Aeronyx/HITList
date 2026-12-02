@@ -367,6 +367,15 @@ if (( BUMP )); then
     grep -qxF "$STAMPED" CHANGELOG.md || fail "could not stamp '$BUILD_HEADING' in CHANGELOG.md"
     git add CHANGELOG.md
   fi
+  # The Mac app's update dot (brief 186) learns of a release from this file on the project's site
+  # (docs/ is the GitHub Pages site: https://aeronyx.github.io/HITList/version.json): the version and build just
+  # uploaded, and when. It goes out with the push that carries the tag. The app believes it only once it is thirty
+  # minutes old, by which time TestFlight has the build, and counts it only when it is newer than itself. Written
+  # only after a real upload: a file naming a build nobody can get would light the dot on every Mac for nothing.
+  if (( UPLOAD )); then
+    printf '{"version": "%s", "build": %s, "released": "%s"}\n' "$MARKETING" "$NEXT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > docs/version.json
+    git add docs/version.json
+  fi
   # The bump regenerates the project and Info.plist; commit them with it so the tag is reproducible.
   git add project.yml HITList.xcodeproj HITList/Info.plist
   git commit -q -m "Release $MARKETING ($NEXT)

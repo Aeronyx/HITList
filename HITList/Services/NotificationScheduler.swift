@@ -153,7 +153,7 @@ enum NotificationScheduler {
     /// badge with the TestFlight app (one bundle ID), and rescheduling from its other tasks removed every
     /// real reminder until the TestFlight app ran again.
     @MainActor
-    static func bootstrap(container: ModelContainer, isMainStore: Bool = ModelContainerFactory.isMainStoreOpen) {
+    static func bootstrap(container: ModelContainer, isMainStore: Bool = ModelContainerFactory.ownsDeviceState) {
         guard self.container == nil else { return }
         defer { LaunchTiming.mark("reminders") }
         guard isMainStore else {
@@ -250,7 +250,7 @@ enum NotificationScheduler {
     /// Does nothing when this launch didn't open the real store (see `bootstrap`).
     @MainActor
     static func reschedule(context: ModelContext, reason: String = "app",
-                           isMainStore: Bool = ModelContainerFactory.isMainStoreOpen) async {
+                           isMainStore: Bool = ModelContainerFactory.ownsDeviceState) async {
         guard isMainStore else { return }
         await askAtFirstReminderIfNeeded(context: context)
         guard !isRescheduling else {

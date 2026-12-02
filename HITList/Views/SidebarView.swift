@@ -523,6 +523,8 @@ struct SidebarView: View {
 /// while the Settings page is showing). It selects `SidebarItem.settings`; there is no Settings window.
 struct SidebarSettingsButton: View {
     var isSelected: Bool
+    /// The update's state to draw (pictures and tests); nil: what `AppUpdate.shared` says (brief 186).
+    var update: AppUpdateState? = nil
     let action: () -> Void
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -552,16 +554,28 @@ struct SidebarSettingsButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        .help("Settings (⌘,)")
+        .accessibilityLabel("Settings")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("sidebar-settings")
+        // Brief 186: an update ready or out puts a small orange dot at the row's trailing end. A control of its own,
+        // over the row and not inside it, so its click opens its card and never Settings.
+        .overlay(alignment: .trailing) { updateDot.padding(.trailing, HITSpacing.xs) }
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isSelected)
         .padding(.horizontal, HITSpacing.s + 2)
         .padding(.vertical, HITSpacing.s)
         .background(Theme.surface)
         .overlay(alignment: .top) { Rectangle().fill(Theme.separator.opacity(0.6)).frame(height: 1) }
-        .help("Settings (⌘,)")
-        .accessibilityLabel("Settings")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("sidebar-settings")
+    }
+
+    /// The live dot, or the one a picture asks for.
+    @ViewBuilder private var updateDot: some View {
+        if let update {
+            if !update.isNone { AppUpdateDot(state: update, running: AppUpdate.runningBuild) }
+        } else {
+            AppUpdateLiveDot()
+        }
     }
 }
 #endif

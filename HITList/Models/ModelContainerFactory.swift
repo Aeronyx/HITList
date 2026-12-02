@@ -55,6 +55,19 @@ enum ModelContainerFactory {
     /// them (one bundle ID), so any other launch leaves them alone (`NotificationScheduler`, `LocalBackup`).
     static var isMainStoreOpen: Bool { isMainStore(storeName: storeName, inMemory: isRunningInMemory) }
 
+    /// Whether this process hosts unit tests. On a Mac the test host is the real app's bundle in the real app's
+    /// container: its notification centre, its Dock badge, its backups folder and its Application Support are the
+    /// real app's own. (The settings were given a suite of their own for the same reason, `AppGroup.settingsSuffix`.)
+    static let hostsTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    /// Whether this launch may touch what belongs to the real store on this device: the pending reminders, the
+    /// badge, the daily backups, the account's set-aside backups. The real store's own launch, and never a process
+    /// that hosts tests (round 38: a new hosted test called the reminder planning and the backup with their defaults
+    /// on a Mac; nothing was removed only because reminders were off there). Every default that used to read
+    /// `isMainStoreOpen` to decide this reads this instead; a test that means to exercise such a path says so and
+    /// brings its own folder, centre or closure.
+    static var ownsDeviceState: Bool { isMainStoreOpen && !hostsTests }
+
     /// What this launch opened, for messages: "HITList-Development.store", or the fallback.
     static var openedStoreDescription: String {
         isRunningInMemory ? "an empty in-memory store (\(storeName) couldn't be opened)" : storeName

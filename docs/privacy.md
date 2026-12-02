@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # HITList Privacy Policy
 
-Effective 2026-11-11.
+Effective 2026-12-02.
 
 ## Who we are
 
@@ -14,11 +14,12 @@ distributed through Apple's TestFlight. In this policy "we" means George, the de
 
 ## What we collect
 
-Nothing. HITList has no account system of its own, no servers, no analytics, no advertising and no
-crash-reporting service. The app does not send your tasks, your profile or anything about how you use it
-to us or to anyone else. There is no server of ours for it to contact. The only way tasks leave your iCloud
-is the optional Claude connection described below, which you switch on and connect yourself, and the optional
-Shared Tasks lists, which you share with people you invite.
+Nothing. HITList has no account system of its own, no server that receives anything from you, no analytics, no
+advertising and no crash-reporting service. The app does not send your tasks, your profile or anything about how
+you use it to us or to anyone else. The only way tasks leave your iCloud is the optional Claude connection
+described below, which you switch on and connect yourself, and the optional Shared Tasks lists, which you share
+with people you invite. The only requests the app makes that are not to Apple are the two described under
+"Looking for a newer version" and "Importing from Todoist" below: neither carries anything of yours to us.
 
 ## Where your data lives
 
@@ -112,6 +113,25 @@ HITList keeps a daily backup file of your tasks in the app's own folder on your 
 you can see it in the Files app under On My iPhone → HITList; it is part of your device backup like other
 app files). Export JSON writes a file wherever you choose. These files are yours: the app never uploads
 them anywhere.
+
+## Importing from Todoist (optional, only when you start it)
+
+Settings → iCloud & data → Import from Todoist… can read a backup file you choose, which uses no network at all,
+or your Todoist account itself. For the account you paste your own Todoist API token; HITList then connects from
+your device straight to Todoist (`api.todoist.com`), reads your projects, tasks, labels, filters, reminders and
+comments once, and shows you what it will bring before anything is saved. The token is used for that read and kept
+nowhere: not in settings, the Keychain, a file or a log. HITList never changes anything in Todoist, and nothing
+passes through us. What you import becomes ordinary HITList tasks, stored and synced like any others. What Todoist
+does with the request is covered by Todoist's own privacy policy.
+
+## Looking for a newer version (Mac only)
+
+On a Mac, at most once a day when you come back to it, HITList looks up whether a newer version has been released,
+so it can show a dot on Settings when there is one. A build from TestFlight reads one small public file from
+HITList's own website (`aeronyx.github.io/HITList/version.json`, hosted by GitHub Pages); a build from the App Store
+asks Apple's public App Store lookup instead. The request carries nothing about you, your device or your tasks: no
+account, no identifier, no cookies. As with any web request, the host sees the network address it came from, which
+GitHub and Apple handle under their own privacy policies. HITList on iPhone and iPad makes no such request.
 
 ## Diagnostics and the sync log
 

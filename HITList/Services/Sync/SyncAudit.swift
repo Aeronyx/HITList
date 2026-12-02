@@ -274,7 +274,7 @@ enum SyncRepair {
 
     /// A backup before either repair: today's daily backup for HITList.store (written now), or for a side store a file
     /// of its own in `Application Support/Backups before iCloud repairs/<store>/`. Returns where it went.
-    static func backUp(context: ModelContext, now: Date = .now, isMainStore: Bool = ModelContainerFactory.isMainStoreOpen,
+    static func backUp(context: ModelContext, now: Date = .now, isMainStore: Bool = ModelContainerFactory.ownsDeviceState,
                        sideFolder: URL = sideBackupFolder) throws -> URL? {
         if isMainStore { return try LocalBackup.run(context: context, now: now) }
         let snapshot = try SnapshotBuilder.build(from: context)

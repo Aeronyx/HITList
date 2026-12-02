@@ -41,7 +41,7 @@ enum AccountSwitch {
                 // hold): a Debug run on a side store shares it, and its "switch" (Development's account id differs
                 // from Production's) set the real app's backups aside on the developer's own Mac (found in round 34).
                 setAsideBackups: {
-                    ModelContainerFactory.isMainStoreOpen
+                    ModelContainerFactory.ownsDeviceState
                         ? LocalBackup.setAside(previousAccount: $0, currentAccount: $1) : LocalBackup.SetAside()
                 },
                 forgetCaches: {
@@ -79,7 +79,7 @@ enum AccountSwitch {
     /// backups aside in the brain's order (`SyncEngineHost`, brief 160): two owners of those files raced (147 F6).
     @discardableResult
     static func handleSwitch(from previous: String, to current: String,
-                             ownsDeviceState: Bool = ModelContainerFactory.isMainStoreOpen,
+                             ownsDeviceState: Bool = ModelContainerFactory.ownsDeviceState,
                              setsAsideBackups: Bool = true,
                              cleanup: Cleanup = .live, log: Log = syncLog,
                              center: NotificationCenter = .default) async -> Report {
@@ -97,7 +97,7 @@ enum AccountSwitch {
     }
 
     /// Signed out of iCloud (after an account was in use): the reminders go with the purged tasks.
-    static func handleSignOut(ownsDeviceState: Bool = ModelContainerFactory.isMainStoreOpen,
+    static func handleSignOut(ownsDeviceState: Bool = ModelContainerFactory.ownsDeviceState,
                               cleanup: Cleanup = .live, log: Log = syncLog) async {
         guard ownsDeviceState else { return }
         await cleanup.clearReminders()
@@ -149,7 +149,7 @@ enum AccountSwitch {
             // The simulator has no TestFlight build to share reminders with: play the whole path.
             let owns = true
             #else
-            let owns = ModelContainerFactory.isMainStoreOpen
+            let owns = ModelContainerFactory.ownsDeviceState
             #endif
             CloudSyncMonitor.shared.simulateSwitchNotice()
             await handleSwitch(from: previous, to: second.account, ownsDeviceState: owns)

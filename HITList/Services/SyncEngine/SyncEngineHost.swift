@@ -118,7 +118,7 @@ final class SyncEngineHost: SyncHost, @unchecked Sendable {
     /// back by the engine (it stays where it is; nothing is deleted). Only for the real store (`ownsBackups`): a
     /// Debug run on a side store writes its backup into a folder of its own and never touches the real ones.
     @MainActor
-    static func setAsideBackups(previous: String, current: String, ownsBackups: Bool = ModelContainerFactory.isMainStoreOpen,
+    static func setAsideBackups(previous: String, current: String, ownsBackups: Bool = ModelContainerFactory.ownsDeviceState,
                                 directory: URL = LocalBackup.directory, root: URL = LocalBackup.setAsideRoot,
                                 defaults: UserDefaults = AppGroup.defaults) {
         guard ownsBackups else { return }
