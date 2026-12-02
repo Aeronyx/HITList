@@ -572,14 +572,25 @@ public struct QuickAddParser: Sendable {
         return Priority(rawValue: n)
     }
 
-    /// "priority 1" to "priority 4", "priority one" to "priority four" (brief 175): as "p1" to "p4" are. The parser reads
-    /// them only where they end the words (`endsTheWords`).
+    /// "priority 1" to "priority 4", "priority one" to "priority four" (brief 175), and "p one" to "p four" said aloud
+    /// (brief 195): as "p1" to "p4" are. The parser reads them only where they end the words (`endsTheWords`), so "p one
+    /// hundred test" and "the P one bug" stay title words. "p 1" in digits is typed, not said: not read, as in 0.9.21; and
+    /// "p one," with a mark is not read, as "p1," is not.
     static func spokenPriority(_ words: [String], at i: Int) -> Priority? {
-        guard i + 1 < words.count, DateExpressionParser.normalize(words[i]) == "priority" else { return nil }
-        let levels = ["1": 1, "2": 2, "3": 3, "4": 4, "one": 1, "two": 2, "three": 3, "four": 4]
+        guard i + 1 < words.count else { return nil }
+        let lead = DateExpressionParser.normalize(words[i])
+        guard priorityLeads.contains(lead) else { return nil }
         let level = words[i + 1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ",.;:!?"))
-        return levels[level].flatMap(Priority.init(rawValue:))
+        // "p one," as "p1," is: not read (a mark after "p1" leaves it a word in 0.9.21).
+        if lead == "p", level != words[i + 1].lowercased() || words[i].lowercased() != "p" { return nil }
+        let digits = lead == "priority" ? ["1": 1, "2": 2, "3": 3, "4": 4] : [:]
+        return (priorityLevelWords[level] ?? digits[level]).flatMap(Priority.init(rawValue:))
     }
+
+    /// The words before a level said aloud: "priority one", "p one".
+    static let priorityLeads = ["priority", "p"]
+    /// A priority's level said in words.
+    static let priorityLevelWords = ["one": 1, "two": 2, "three": 3, "four": 4]
 
     /// Words said to the app end at `words[k]` rather than run on as part of a sentence (the review of brief 175): `k`
     /// is the end of the text, the word before it ends in punctuation, or a dash or another phrase starts there. "Fix
