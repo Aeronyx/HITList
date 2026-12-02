@@ -882,6 +882,9 @@ failing test first; a reviewer told to break your work; the table at the end of 
     `TaskEntity.swift`, `NotificationResponder.swift`'s action options, `Services/Inbox/StreamInboxClient.swift`,
     `Services/Claude/**`, core's `ClaudeTools.swift` and `ShareOutbox.swift`, `Services/SnapshotBuilder.swift`,
     `Views/Settings/Diagnostics.swift`.
+  - **201** (started three hours in; the one exception to the line below): the move's files under
+    `Services/SyncEngine/` (`SyncEngineAutoMove*`, `SyncEngineMove*`, `SyncEngine+Move.swift`, words in
+    `SyncEngineRollout.swift`), `Services/LocalCacheReset.swift` and its row. Read by two reviewers before it ships.
   - **Nobody**: the models and the schema, `Services/Sync*`, `Services/SyncEngine/`, core's `Sync/`, entitlements,
     targets and signing.
 - **His store is about to be ten times the size.** Several hundred tasks today, about five thousand if he imports
