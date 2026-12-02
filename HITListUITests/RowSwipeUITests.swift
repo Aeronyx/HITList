@@ -57,6 +57,8 @@ final class RowSwipeUITests: XCTestCase {
     /// leading side moved the task to tomorrow. The half-width flick is recorded, not judged: how far is far enough is
     /// the system's own swipe's to say (about half the row on the simulator, sometimes more).
     func test1AFullSwipeDoesItsAction() throws {
+        // Four screens, six drags each, a fresh launch per screen: about a quarter of an hour on a simulator.
+        executionTimeAllowance = 1800
         for screen in Screen.allCases {
             launch(confirmDelete: true)
             open(screen)
@@ -199,6 +201,7 @@ final class RowSwipeUITests: XCTestCase {
     /// shows; Cancel leaves the row at rest and the task in place; Delete removes that task and no other. The third way
     /// is the review's finding 1: a touch that begins on the system's red button, dragged on across the row.
     func test5TheSwipesDeleteAlwaysAsks() throws {
+        executionTimeAllowance = 1200 // two launches, twelve questions: about nine minutes on a simulator
         for confirm in [false, true] {
             launch(confirmDelete: confirm)
             open(.inbox)
