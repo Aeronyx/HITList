@@ -7,7 +7,7 @@ import HITListCore
 /// glass at the top right (brief 35; the gear there opens Settings): the search field on top, the saved
 /// filters as a row of chips under it (brief 61), then Groups (Inbox first, the default grey Group, then each
 /// Group in its colour with its open count, Shared Tasks last, brief 64) and Labels, each header with its "+", then
-/// Completed and Settings (`lastRows`; the Flipboard is a tab). A Group or a label swipes left to Delete (brief 73;
+/// Completed, the quick add guide and Settings (`lastRows`; the Flipboard is a tab). A Group or a label swipes left to Delete (brief 73;
 /// `SidebarItem.swipesToDelete`), through its menu's path.
 /// Who this is sits at the top left beside the Back chevron (`BrowseProfileButton`, brief 40) and opens the
 /// profile menu (`BrowseProfileMenu`, brief 53): Account settings… (the Settings sheet, whose first group is
@@ -337,9 +337,8 @@ struct BrowseView: View {
         }
     }
 
-    /// The quick add guide under Settings (brief 98): a "?" beside the gear did not fit, the bar folded the gear and
-    /// itself into a "…" on an iPhone 17.
-    static let lastRows: [LastRow] = [.completed, .settings, .quickAddGuide]
+    /// Settings last, under the quick add guide (brief 184, George: "Put Settings below the Quick Add guide on iOS").
+    static let lastRows: [LastRow] = [.completed, .quickAddGuide, .settings]
 
     private func link<Label: View>(_ item: SidebarItem, @ViewBuilder label: () -> Label) -> some View {
         NavigationLink(value: item) { label() }

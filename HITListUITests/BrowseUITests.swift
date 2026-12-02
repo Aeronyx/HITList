@@ -16,7 +16,8 @@ final class BrowseUITests: XCTestCase {
     // MARK: - The end of Browse
 
     /// George, 2026-11-10: "The Browse tab has hidden button at the bottom again behind the home bar." Scrolled to its
-    /// end, Browse's last row (Settings) sits wholly above the island and the "+", and a tap reaches it. Runs on
+    /// end, Browse's last row (Settings, under the Quick add guide since brief 184) sits wholly above the island and the
+    /// "+", and a tap reaches it. Runs on
     /// whichever phone the suite runs on (the iPhone 17 and the smallest one, brief 73).
     func testBrowsesLastRowEndsAboveTheIsland() throws {
         app.launchArguments += ["-seedDemoData", "YES"]
@@ -28,6 +29,10 @@ final class BrowseUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         snapshot("Browse at its end")
         assertClearOfTheChrome(settings, "Browse's Settings row")
+        // Brief 184: Settings is the last row, under the Quick add guide.
+        let guide = app.buttons["browse-quick-add-guide"].firstMatch
+        XCTAssertTrue(guide.exists, "the guide's row")
+        XCTAssertLessThanOrEqual(guide.frame.maxY, settings.frame.minY + 0.5, "the guide sits above Settings")
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5)
                           || app.staticTexts["Settings"].waitForExistence(timeout: 1),

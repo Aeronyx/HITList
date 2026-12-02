@@ -324,10 +324,11 @@ final class MobileChromeTests: XCTestCase {
     #if os(iOS)
     // MARK: Browse (brief 35)
 
-    func testBrowseEndsWithCompletedThenSettings() {
-        XCTAssertEqual(BrowseView.lastRows, [.completed, .settings, .quickAddGuide], "no Flipboard row: it is a tab now")
-        XCTAssertEqual(BrowseView.lastRows.map(\.title), ["Completed", "Settings", "Quick add guide"])
-        XCTAssertEqual(BrowseView.lastRows.map(\.symbol), ["checkmark.circle", "gearshape", "questionmark.circle"])
+    /// Brief 184 (George, 2026-12-01: "Put Settings below the Quick Add guide on iOS"): Settings is Browse's last row.
+    func testBrowseEndsWithCompletedThenTheGuideThenSettings() {
+        XCTAssertEqual(BrowseView.lastRows, [.completed, .quickAddGuide, .settings], "no Flipboard row: it is a tab now")
+        XCTAssertEqual(BrowseView.lastRows.map(\.title), ["Completed", "Quick add guide", "Settings"])
+        XCTAssertEqual(BrowseView.lastRows.map(\.symbol), ["checkmark.circle", "questionmark.circle", "gearshape"])
     }
 
     // MARK: Browse's top left (brief 40)
