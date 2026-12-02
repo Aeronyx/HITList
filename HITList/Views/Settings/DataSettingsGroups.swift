@@ -113,9 +113,14 @@ struct ExportImportGroup: View {
                 TodoistImportModel.fixtureShown = true
                 todoist.load(TodoistFixture.files, context: context)
             } else if TodoistAccountFixture.isRequested {
-                // Brief 187: the token's card, reading the bundled account through the real client and no network.
+                // Brief 187: the token's card, reading the bundled account through the real client and no network;
+                // with -todoistAPIFixtureRead, read at once (a stand-in token), for a look with no typing.
                 TodoistImportModel.fixtureShown = true
                 todoist.openToken()
+                if TodoistAccountFixture.readsAtOnce {
+                    todoist.token = "fixture"
+                    Task { await todoist.connect(context: context) }
+                }
             }
         }
     }

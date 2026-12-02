@@ -30,6 +30,9 @@ enum TodoistAccountFixture {
         #endif
     }
 
+    /// `-todoistAPIFixtureRead` beside it: the card reads the fixture as soon as it opens.
+    static var readsAtOnce: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureRead") }
+
     /// The bundled JSON with its dates filled in for `now`.
     static func data(now: Date = .now, calendar: Calendar = .current) throws -> Data {
         guard let url = Bundle.main.url(forResource: "TodoistAccountFixture", withExtension: "json") else {
