@@ -66,14 +66,21 @@ final class AppUpdateTests: XCTestCase {
     func testOnlyAHigherBuildOnDiskIsReady() {
         XCTAssertTrue(AppUpdateRules.isNewer(AppBuild(version: "0.9.21", build: 37), than: running))
         XCTAssertFalse(AppUpdateRules.isNewer(AppBuild(version: "0.9.21", build: 36), than: running))
-        XCTAssertFalse(AppUpdateRules.isNewer(AppBuild(version: "0.9.22", build: 35), than: running), "a build number decides, not the version")
+        // Review 1, item 10: the version first, then the build (a build count that starts again at 1.0 still counts).
+        XCTAssertTrue(AppUpdateRules.isNewer(AppBuild(version: "0.9.22", build: 35), than: running), "a higher version is newer whatever its build")
+        XCTAssertTrue(AppUpdateRules.isNewer(AppBuild(version: "1.0", build: 1), than: running))
+        XCTAssertFalse(AppUpdateRules.isNewer(AppBuild(version: "0.9.20", build: 99), than: running), "a lower version is not newer")
         XCTAssertFalse(AppUpdateRules.isNewer(nil, than: running))
     }
 
-    func testTheProjectFileCountsOnlyAHigherBuild() {
+    func testTheProjectFileCountsTheVersionThenTheBuild() {
         XCTAssertTrue(AppUpdateRules.counts(release("0.9.22", build: 37, minutesAgo: 60), source: .projectFile, running: running, now: now))
-        XCTAssertFalse(AppUpdateRules.counts(release("0.9.22", build: 36, minutesAgo: 60), source: .projectFile, running: running, now: now))
-        XCTAssertFalse(AppUpdateRules.counts(release("0.9.22", build: nil, minutesAgo: 60), source: .projectFile, running: running, now: now))
+        XCTAssertTrue(AppUpdateRules.counts(release("1.0", build: 1, minutesAgo: 60), source: .projectFile, running: running, now: now),
+                      "a build count that starts again at 1.0 still counts")
+        XCTAssertTrue(AppUpdateRules.counts(release("0.9.21", build: 37, minutesAgo: 60), source: .projectFile, running: running, now: now),
+                      "the same version, a higher build")
+        XCTAssertFalse(AppUpdateRules.counts(release("0.9.21", build: 36, minutesAgo: 60), source: .projectFile, running: running, now: now))
+        XCTAssertFalse(AppUpdateRules.counts(release("0.9.20", build: 99, minutesAgo: 60), source: .projectFile, running: running, now: now))
     }
 
     func testTheStoreCountsOnlyAHigherVersion() {
@@ -148,22 +155,23 @@ final class AppUpdateTests: XCTestCase {
 
     // MARK: - A failed fetch is silence
 
-    func testAFailedFetchIsSilenceAndTriesAgainTomorrow() async {
+    func testAFailedFetchIsSilenceAndKeepsWhatWasKnown() async {
         var clock = now
         var answer: Data? = Data(#"{"version": "0.9.22", "build": 37, "released": "2026-12-01T12:00:00Z"}"#.utf8)
         var asked = 0
         let update = makeUpdate(source: .projectFile, clock: { clock }) { _ in asked += 1; return answer }
         await update.checkOutsideIfDue()
         XCTAssertNotEqual(update.state, .none)
-        // The next day the file cannot be had: what yesterday's said is not shown any more.
+        // The next day the file cannot be had: nothing is said about it, and yesterday's answer still stands
+        // (review 1, item 1: silence is no error shown, not forgetting).
         clock = now.addingTimeInterval(24 * 3600)
         answer = nil
         update.refresh(.becameActive)
         await update.checkOutsideIfDue()
         XCTAssertEqual(asked, 2)
-        XCTAssertEqual(update.state, .none)
+        XCTAssertNotEqual(update.state, .none)
         await update.checkOutsideIfDue()
-        XCTAssertEqual(asked, 2, "not again the same day")
+        XCTAssertEqual(asked, 2, "not again within the hour")
         clock = now.addingTimeInterval(48 * 3600)
         await update.checkOutsideIfDue()
         XCTAssertEqual(asked, 3, "tomorrow it asks again")
@@ -172,7 +180,7 @@ final class AppUpdateTests: XCTestCase {
     func testGarbageIsSilence() {
         XCTAssertNil(AppUpdateRules.parseProjectFile(Data("<html>404</html>".utf8)))
         XCTAssertNil(AppUpdateRules.parseProjectFile(Data(#"{"version": "0.9.22"}"#.utf8)))
-        XCTAssertNil(AppUpdateRules.parseLookup(Data(#"{"resultCount": 0, "results": []}"#.utf8)))
+        XCTAssertNil(AppUpdateRules.parseLookup(Data(#"{"resultCount": 0, "results": []}"#.utf8), bundleID: "com.trammells.hitlist"))
         XCTAssertNil(AppUpdateRules.parseProjectFile(Data(#"{"version": "0.9.22", "build": "x", "released": "2026-12-02T03:10:00Z"}"#.utf8)))
         XCTAssertNil(AppUpdateRules.parseProjectFile(Data(#"{"version": "0.9.22", "build": 37, "released": "yesterday"}"#.utf8)))
     }
@@ -186,11 +194,11 @@ final class AppUpdateTests: XCTestCase {
     func testTheFormats() {
         let file = AppUpdateRules.parseProjectFile(Data(#"{"version": "0.9.21", "build": 36, "released": "2026-12-02T03:10:00Z"}"#.utf8))
         XCTAssertEqual(file, AppRelease(version: "0.9.21", build: 36, released: ISO8601DateFormatter().date(from: "2026-12-02T03:10:00Z")))
-        let lookup = AppUpdateRules.parseLookup(Data(#"{"resultCount":1,"results":[{"version":"1.0","bundleId":"com.trammells.hitlist","currentVersionReleaseDate":"2026-12-05T08:00:00Z"}]}"#.utf8))
+        let lookup = AppUpdateRules.parseLookup(Data(#"{"resultCount":1,"results":[{"kind":"mac-software","version":"1.0","bundleId":"com.trammells.hitlist","currentVersionReleaseDate":"2026-12-05T08:00:00Z"}]}"#.utf8), bundleID: "com.trammells.hitlist")
         XCTAssertEqual(lookup, AppRelease(version: "1.0", build: nil, released: ISO8601DateFormatter().date(from: "2026-12-05T08:00:00Z")))
         XCTAssertEqual(AppUpdateRules.projectFileURL.absoluteString, "https://aeronyx.github.io/HITList/version.json")
         XCTAssertEqual(AppUpdateRules.lookupURL(bundleID: "com.trammells.hitlist").absoluteString,
-                       "https://itunes.apple.com/lookup?bundleId=com.trammells.hitlist")
+                       "https://itunes.apple.com/lookup?bundleId=com.trammells.hitlist&entity=macSoftware")
     }
 
     func testTheRequestCarriesNothingButItself() {
@@ -353,10 +361,14 @@ final class AppUpdateTests: XCTestCase {
         let out = AppUpdateState.released(AppRelease(version: "0.9.22", build: 37, released: now), .projectFile)
         XCTAssertEqual(AppUpdateWords.title(out, running: running), "HITList 0.9.22 is out.")
         XCTAssertEqual(AppUpdateWords.button(out), "Open TestFlight")
-        XCTAssertTrue(AppUpdateWords.detail(out).contains("TestFlight installs it by itself"))
+        XCTAssertEqual(AppUpdateWords.detail(out), "Update it in TestFlight; a new build can take a day to appear there.")
+        XCTAssertEqual(AppUpdateWords.detail(ready), "Restart to start using it.")
         let store = AppUpdateState.released(AppRelease(version: "1.0", build: nil, released: now), .appleLookup)
         XCTAssertEqual(AppUpdateWords.button(store), "Open App Store")
-        XCTAssertTrue(AppUpdateWords.detail(store).contains("App Store installs it by itself"))
+        XCTAssertEqual(AppUpdateWords.detail(store), "Update it in the App Store.")
+        for state in [out, store, ready] {
+            XCTAssertFalse(AppUpdateWords.detail(state).contains("by itself"), "nothing about what the system installs by itself")
+        }
         // The same version, a newer build (a rebuild): the build says which.
         let rebuilt = AppUpdateState.ready(AppBuild(version: "0.9.21", build: 37))
         XCTAssertEqual(AppUpdateWords.title(rebuilt, running: running), "HITList 0.9.21 (37) is ready.")

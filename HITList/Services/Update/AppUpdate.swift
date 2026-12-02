@@ -19,7 +19,7 @@ final class AppUpdate {
     private(set) static var shared: AppUpdate?
 
     private(set) var state: AppUpdateState = .none
-    /// Why Update and Restart did not restart, said in the card until the next try.
+    /// Why Update and Restart or Open … did nothing; cleared when the dot's card opens and when the state changes.
     private(set) var problem: AppUpdateProblem?
     /// The lines written for newer builds seen on disk, one per build (tests read them).
     @ObservationIgnored private(set) var sightings: [String] = []
@@ -27,7 +27,12 @@ final class AppUpdate {
     enum Keys {
         static let lastCheckDay = "appUpdate.lastCheckDay"
         static let lastRelease = "appUpdate.lastRelease"
+        /// When the last check was made, answered or not: after one with no answer, the next waits an hour.
+        static let lastAttempt = "appUpdate.lastAttempt"
     }
+
+    /// What the sync log says when Update and Restart relaunches (`SyncRecovery.relaunch`'s reason).
+    static let relaunchReason = "Relaunching into the newer build on disk (Update and Restart)"
 
     /// Why the state was read again: written into the sighting's line, so the supervisor learns which event saw it.
     enum Moment: String {
@@ -54,11 +59,14 @@ final class AppUpdate {
         var relaunch: (@escaping @MainActor () -> Void) -> Void
         /// Opens the app with this bundle id; false when it is not on this Mac.
         var open: (String) -> Bool
+        /// Opens a URL (the App Store's Updates page); false when the system would not.
+        var openURL: (URL) -> Bool = { _ in false }
     }
 
     @ObservationIgnored private let environment: Environment
     @ObservationIgnored private var release: AppRelease?
     @ObservationIgnored private var lastCheckDay: String?
+    @ObservationIgnored private var lastAttempt: Date?
     @ObservationIgnored private var seenBuild: Int?
     @ObservationIgnored private var checking = false
     @ObservationIgnored private var askedThisLaunch = false
@@ -70,6 +78,7 @@ final class AppUpdate {
     init(environment: Environment) {
         self.environment = environment
         lastCheckDay = environment.defaults.string(forKey: Keys.lastCheckDay)
+        lastAttempt = environment.defaults.object(forKey: Keys.lastAttempt) as? Date
         if let data = environment.defaults.data(forKey: Keys.lastRelease) {
             release = try? JSONDecoder().decode(AppRelease.self, from: data)
         }
@@ -77,10 +86,10 @@ final class AppUpdate {
 
     // MARK: - Starting on the Mac
 
-    /// Called once from `HITListApp.init` on the Mac (not under tests): reads the disk, watches the bundle, listens for
-    /// the app's activation and the Mac's wake.
-    static func start() {
-        guard shared == nil else { return }
+    /// Called once from `HITListApp.init` on the Mac: reads the disk, watches the bundle, listens for the app's
+    /// activation and the Mac's wake. Never in a process hosting unit tests (review 1, item 9).
+    static func start(environment processEnvironment: [String: String] = ProcessInfo.processInfo.environment) {
+        guard shared == nil, processEnvironment["XCTestConfigurationFilePath"] == nil else { return }
         let update = AppUpdate(environment: .live)
         shared = update
         update.begin()
@@ -91,6 +100,7 @@ final class AppUpdate {
         let watch = BundleWatch(bundleURL: environment.bundleURL) { [weak self] in self?.refresh(.bundleChanged) }
         watch.arm()
         self.watch = watch
+        Self.log.notice("Update: watching \(watch.armedCount, privacy: .public) paths of the bundle; its folder \(watch.watchesFolder ? "too" : "not (the sandbox)", privacy: .public)")
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -130,14 +140,28 @@ final class AppUpdate {
         }
     }
 
+    /// The problem as it stands now: "close the open card" no longer, once no card or sheet is open.
+    var shownProblem: AppUpdateProblem? {
+        if problem == .typing, AppUpdateRules.mayRestart(cardOpen: environment.cardOpen(), presented: environment.somethingPresented()) {
+            return nil
+        }
+        return problem
+    }
+
+    /// The dot's card opened: what the last click met is not said again until a click meets it again.
+    func cardOpened() {
+        if problem != nil { problem = nil }
+    }
+
     private var currentSource: AppUpdateSource? {
         environment.feedURL != nil ? (environment.source ?? .projectFile) : environment.source
     }
 
     // MARK: - Asking outside
 
-    /// At most once a day (a Debug feed: once a launch), and only with somebody to ask. A failure is silence: what an
-    /// earlier check said is forgotten, and it asks again tomorrow.
+    /// One answered check a day (a Debug feed: one check a launch), and only with somebody to ask. A check that gets no
+    /// answer is silence: nothing is shown about it, what the last good check said still stands, and it asks again at a
+    /// later activation, no sooner than an hour on (review 1, item 1).
     func checkOutsideIfDue() async {
         guard environment.forced == nil, let source = currentSource, !checking else { return }
         let url: URL
@@ -145,23 +169,27 @@ final class AppUpdate {
             guard !askedThisLaunch else { return }
             url = feed
         } else {
-            guard AppUpdateRules.isDue(lastCheckDay: lastCheckDay, now: environment.now(), calendar: environment.calendar) else { return }
+            guard AppUpdateRules.isDue(lastCheckDay: lastCheckDay, lastAttempt: lastAttempt, now: environment.now(),
+                                       calendar: environment.calendar) else { return }
             url = source == .projectFile ? AppUpdateRules.projectFileURL
                 : AppUpdateRules.lookupURL(bundleID: Bundle.main.bundleIdentifier ?? "com.trammells.hitlist")
         }
         checking = true
         defer { checking = false }
         askedThisLaunch = true
+        let attempt = environment.now()
+        lastAttempt = attempt
+        environment.defaults.set(attempt, forKey: Keys.lastAttempt)
         let data = await environment.fetch(url)
-        let said = data.flatMap { source == .projectFile ? AppUpdateRules.parseProjectFile($0) : AppUpdateRules.parseLookup($0) }
-        let day = AppUpdateRules.dayKey(environment.now(), calendar: environment.calendar)
-        lastCheckDay = day
-        release = said
-        environment.defaults.set(day, forKey: Keys.lastCheckDay)
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.trammells.hitlist"
+        let said = data.flatMap { source == .projectFile ? AppUpdateRules.parseProjectFile($0) : AppUpdateRules.parseLookup($0, bundleID: bundleID) }
         if let said, let encoded = try? JSONEncoder().encode(said) {
+            // Only a check that got an answer is the day's check.
+            let day = AppUpdateRules.dayKey(environment.now(), calendar: environment.calendar)
+            lastCheckDay = day
+            release = said
+            environment.defaults.set(day, forKey: Keys.lastCheckDay)
             environment.defaults.set(encoded, forKey: Keys.lastRelease)
-        } else {
-            environment.defaults.removeObject(forKey: Keys.lastRelease)
         }
         Self.log.notice("Update check: \(said.map { "\($0.version) (\($0.build.map(String.init) ?? "-"))" } ?? "no answer", privacy: .public)")
         refresh(.becameActive)
@@ -186,9 +214,17 @@ final class AppUpdate {
         environment.relaunch { [weak self] in self?.problem = .failed }
     }
 
-    /// Open TestFlight or Open App Store: the app itself; when the system then puts the build on disk, ready takes over.
+    /// The App Store's own Updates page; when the system will not open it, the App Store itself.
+    static let appStoreUpdatesURL = URL(string: "macappstore://showUpdatesPage")!
+
+    /// Open TestFlight (the app, by its id) or Open App Store (its Updates page, else the app); when the system then puts
+    /// the build on disk, ready takes over.
     func openStore() {
         guard case .released(_, let source) = state else { return }
+        if source == .appleLookup, environment.openURL(Self.appStoreUpdatesURL) {
+            problem = nil
+            return
+        }
         let id = source == .projectFile ? AppUpdateWords.testFlightID : AppUpdateWords.appStoreID
         problem = environment.open(id) ? nil : .storeMissing(source)
     }
@@ -236,15 +272,14 @@ enum AppUpdateWords {
         return "HITList \(version) is out."
     }
 
-    /// The sentence under the title. Released is true for an outside tester whose TestFlight doesn't have it yet.
+    /// The sentence under the title (the supervisor's words, review 1, item 4): nothing about what the system installs by
+    /// itself or when, which is not the same for every tester.
     static func detail(_ state: AppUpdateState) -> String {
         switch state {
         case .none: return ""
-        case .ready: return "It's already on this Mac: restart HITList to start using it."
-        case .released(_, .projectFile):
-            return "TestFlight installs it by itself while HITList is closed. To have it now, update it in TestFlight; if it isn't there yet, it will be soon."
-        case .released(_, .appleLookup):
-            return "The App Store installs it by itself while HITList is closed. To have it now, update it in the App Store; if it isn't there yet, it will be soon."
+        case .ready: return "Restart to start using it."
+        case .released(_, .projectFile): return "Update it in TestFlight; a new build can take a day to appear there."
+        case .released(_, .appleLookup): return "Update it in the App Store."
         }
     }
 
@@ -290,26 +325,53 @@ extension AppUpdate.Environment {
             bundleURL: Bundle.main.bundleURL,
             defaults: AppGroup.defaults,
             now: { Date() },
-            calendar: .current,
+            calendar: .autoupdatingCurrent,
             source: source,
             feedURL: feed,
             forced: forced,
-            fetch: { url in
-                let session = URLSession(configuration: AppUpdateRules.sessionConfiguration)
-                defer { session.finishTasksAndInvalidate() }
-                guard let (data, response) = try? await session.data(for: AppUpdateRules.request(for: url)) else { return nil }
-                if let http = response as? HTTPURLResponse, http.statusCode != 200 { return nil }
-                return data
-            },
-            cardOpen: { PopoutController.isAnyCardOpen },
+            fetch: { url in await AppUpdateFetch.get(url) },
+            cardOpen: { AppUpdateRules.anyCardOpen },
             somethingPresented: { SyncEngineMoveFinish.isSomethingPresented },
             relaunchReopensStore: AppUpdateRules.relaunchReopensStore(storeName: ModelContainerFactory.storeName, bakedSuffix: baked),
-            relaunch: { failed in SyncRecovery.relaunch(failed: failed) },
+            relaunch: { failed in SyncRecovery.relaunch(reason: AppUpdate.relaunchReason, failed: failed) },
             open: { id in
                 guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return false }
                 NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
                 return true
-            })
+            },
+            openURL: { url in NSWorkspace.shared.open(url) })
+    }
+}
+
+/// The outside check's one request: a plain GET (`AppUpdateRules.request`), a redirect only to the same host, an
+/// answer read only when `AppUpdateRules.accepts` it, and never more than `maxBody` bytes of it.
+enum AppUpdateFetch {
+    private final class Redirects: NSObject, URLSessionTaskDelegate {
+        let asked: URL
+        init(asked: URL) { self.asked = asked }
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(request.url.map { AppUpdateRules.redirectAllowed(from: asked, to: $0) } == true ? request : nil)
+        }
+    }
+
+    static func get(_ url: URL) async -> Data? {
+        if url.isFileURL {
+            guard let data = try? Data(contentsOf: url), data.count <= AppUpdateRules.maxBody else { return nil }
+            return data
+        }
+        let session = URLSession(configuration: AppUpdateRules.sessionConfiguration)
+        defer { session.finishTasksAndInvalidate() }
+        guard let (bytes, response) = try? await session.bytes(for: AppUpdateRules.request(for: url), delegate: Redirects(asked: url)),
+              AppUpdateRules.accepts(response, asked: url) else { return nil }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > AppUpdateRules.maxBody { bytes.task.cancel(); return nil }
+            }
+        } catch { return nil }
+        return data
     }
 }
 #endif

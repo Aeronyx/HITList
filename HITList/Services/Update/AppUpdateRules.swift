@@ -44,23 +44,42 @@ enum AppUpdateRules {
     static let projectFileURL = URL(string: "https://aeronyx.github.io/HITList/version.json")!
 
     /// Apple's lookup, for an App Store build: which version is on the store.
+    /// The iPhone and the Mac apps share one bundle id and one App Store record: without the Mac's entity the lookup
+    /// answers with the iPhone listing (review 1, item 2). No country: the US store.
     static func lookupURL(bundleID: String) -> URL {
         var components = URLComponents(string: "https://itunes.apple.com/lookup")!
-        components.queryItems = [URLQueryItem(name: "bundleId", value: bundleID)]
+        components.queryItems = [URLQueryItem(name: "bundleId", value: bundleID), URLQueryItem(name: "entity", value: "macSoftware")]
         return components.url!
     }
+
+    /// The lookup's kind for a Mac app.
+    static let macSoftwareKind = "mac-software"
 
     /// A release younger than this is not believed yet: a build reaches TestFlight some minutes after `release.sh`.
     static let settle: TimeInterval = 30 * 60
     /// The outside check gives up after this long, and says nothing.
     static let timeout: TimeInterval = 10
+    /// After a check that got no answer, the next may ask no sooner than this (review 1, item 1).
+    static let retryAfterFailure: TimeInterval = 60 * 60
+    /// The most of an answer that is read: the file is under 100 bytes, the lookup a few kilobytes.
+    static let maxBody = 64 * 1024
 
     // MARK: - Newer
 
     /// A build on disk is newer only by its build number (the version can stay the same across builds).
+    /// Newer is the version first (by its numbers), then the build: a build count that starts again (at 1.0, say) still
+    /// counts, and a lower version is never newer whatever its build (review 1, item 10).
     static func isNewer(_ disk: AppBuild?, than running: AppBuild) -> Bool {
         guard let disk else { return false }
-        return disk.build > running.build
+        return isNewer(version: disk.version, build: disk.build, than: running)
+    }
+
+    static func isNewer(version: String, build: Int?, than running: AppBuild) -> Bool {
+        switch compare(version, running.version) {
+        case .orderedDescending: return true
+        case .orderedAscending: return false
+        case .orderedSame: return (build ?? Int.min) > running.build
+        }
     }
 
     /// "0.9.22" against "0.9.21", number by number; a missing number is 0.
@@ -75,13 +94,13 @@ enum AppUpdateRules {
         return .orderedSame
     }
 
-    /// Whether what the outside check said counts as newer at `now`: the project's file by a higher build, the store by
-    /// a higher version; and in both, only once it has been out for thirty minutes (a time to come is not believed; the
-    /// project's file always says when).
+    /// Whether what the outside check said counts as newer at `now`: the project's file by its version and then its
+    /// build, the store by a higher version; and in both, only once it has been out for thirty minutes (a time to come is
+    /// not believed; the project's file always says when).
     static func counts(_ release: AppRelease, source: AppUpdateSource, running: AppBuild, now: Date) -> Bool {
         switch source {
         case .projectFile:
-            guard let build = release.build, build > running.build, let released = release.released else { return false }
+            guard isNewer(version: release.version, build: release.build, than: running), let released = release.released else { return false }
             return now.timeIntervalSince(released) >= settle
         case .appleLookup:
             guard compare(release.version, running.version) == .orderedDescending else { return false }
@@ -118,10 +137,31 @@ enum AppUpdateRules {
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
-    /// At most once a day.
-    static func isDue(lastCheckDay: String?, now: Date, calendar: Calendar) -> Bool {
-        lastCheckDay != dayKey(now, calendar: calendar)
+    /// At most one answered check a day (`lastCheckDay` is the day of the last check that got an answer), and after a
+    /// check that got none, no sooner than an hour after it (`lastAttempt`; a clock set back does not wait).
+    static func isDue(lastCheckDay: String?, lastAttempt: Date? = nil, now: Date, calendar: Calendar) -> Bool {
+        guard lastCheckDay != dayKey(now, calendar: calendar) else { return false }
+        guard let lastAttempt else { return true }
+        return now.timeIntervalSince(lastAttempt) >= retryAfterFailure || now < lastAttempt
     }
+
+    /// Whether an answer may be read: a 200 from the host that was asked (after any redirect), not longer than
+    /// `maxBody` by its own account. A file URL (the Debug feed) is read as it is.
+    static func accepts(_ response: URLResponse, asked: URL) -> Bool {
+        guard let http = response as? HTTPURLResponse else { return asked.isFileURL }
+        guard http.statusCode == 200, http.url?.host?.lowercased() == asked.host?.lowercased() else { return false }
+        return http.expectedContentLength <= Int64(maxBody)
+    }
+
+    /// A redirect is followed only to the same host, over the same scheme.
+    static func redirectAllowed(from asked: URL, to next: URL) -> Bool {
+        next.host?.lowercased() == asked.host?.lowercased() && next.scheme?.lowercased() == asked.scheme?.lowercased()
+    }
+
+    /// Whether a person may be typing in a card: a quick-add, task or shared task's card (`PopoutController`) or an
+    /// inline card that says so (`OpenInlineCards`: the Flipboard's switch and Switchboard cards).
+    @MainActor
+    static var anyCardOpen: Bool { PopoutController.isAnyCardOpen || OpenInlineCards.isAnyOpen }
 
     // MARK: - The request
 
@@ -193,16 +233,20 @@ enum AppUpdateRules {
     private struct Lookup: Decodable {
         struct Result: Decodable {
             var version: String
+            var kind: String?
+            var bundleId: String?
             var currentVersionReleaseDate: String?
         }
         var results: [Result]
     }
 
-    /// Apple's lookup: the first result's version and when it was released; nil when the store has none.
-    static func parseLookup(_ data: Data) -> AppRelease? {
-        guard let lookup = try? JSONDecoder().decode(Lookup.self, from: data), let first = lookup.results.first,
-              !first.version.isEmpty else { return nil }
-        return AppRelease(version: first.version, build: nil, released: date(first.currentVersionReleaseDate))
+    /// Apple's lookup: the version of our Mac listing (`kind` "mac-software", our bundle id) and when it was released;
+    /// nil when the store has none (an iPhone listing is never taken for the Mac's).
+    static func parseLookup(_ data: Data, bundleID: String) -> AppRelease? {
+        guard let lookup = try? JSONDecoder().decode(Lookup.self, from: data),
+              let mac = lookup.results.first(where: { $0.kind == macSoftwareKind && $0.bundleId == bundleID }),
+              !mac.version.isEmpty else { return nil }
+        return AppRelease(version: mac.version, build: nil, released: date(mac.currentVersionReleaseDate))
     }
 
     // MARK: - The bundle on disk

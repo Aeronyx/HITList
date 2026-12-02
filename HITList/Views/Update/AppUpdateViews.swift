@@ -8,6 +8,8 @@ struct AppUpdateDot: View {
     let running: AppBuild
     var problem: AppUpdateProblem?
     var act: () -> Void = {}
+    /// The card opened: the last click's problem is not said again (`AppUpdate.cardOpened`).
+    var opened: () -> Void = {}
     @State private var showsCard = false
 
     static let diameter: CGFloat = 8
@@ -16,7 +18,10 @@ struct AppUpdateDot: View {
     static let color = HITColor.dueTomorrow
 
     var body: some View {
-        Button { showsCard = true } label: {
+        Button {
+            opened()
+            showsCard = true
+        } label: {
             Circle()
                 .fill(Self.color)
                 .frame(width: Self.diameter, height: Self.diameter)
@@ -118,7 +123,8 @@ struct AppUpdateRow: View {
 struct AppUpdateLiveDot: View {
     var body: some View {
         if let update = AppUpdate.shared, !update.state.isNone {
-            AppUpdateDot(state: update.state, running: AppUpdate.runningBuild, problem: update.problem, act: { Self.act(update) })
+            AppUpdateDot(state: update.state, running: AppUpdate.runningBuild, problem: update.shownProblem, act: { Self.act(update) },
+                         opened: { update.cardOpened() })
         }
     }
 
@@ -130,7 +136,7 @@ struct AppUpdateLiveDot: View {
 struct AppUpdateLiveRow: View {
     var body: some View {
         if let update = AppUpdate.shared, !update.state.isNone {
-            AppUpdateRow(state: update.state, running: AppUpdate.runningBuild, problem: update.problem,
+            AppUpdateRow(state: update.state, running: AppUpdate.runningBuild, problem: update.shownProblem,
                          act: { AppUpdateLiveDot.act(update) })
         }
     }
