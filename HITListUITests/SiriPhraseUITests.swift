@@ -64,11 +64,11 @@ final class SiriPhraseUITests: XCTestCase {
             XCUIDevice.shared.siriService.activate(voiceRecognitionText: said)
             let asked = siriSays(within: 15) { $0.localizedCaseInsensitiveContains("task") && $0.contains("?") }
             shot("189 \(said) asked")
-            XCTAssertTrue(asked, "“\(said)”: Siri did not ask for the task; it showed \(siriTexts())")
+            XCTAssertTrue(asked, "“\(said)”: Siri did not ask for the task; it showed \(siriShowed)")
             XCUIDevice.shared.siriService.activate(voiceRecognitionText: answer)
             let added = siriSays(within: 15) { $0.contains("Added") }
             shot("189 \(said) answered")
-            XCTAssertTrue(added, "“\(said)” → “\(answer)”: Siri did not say Added; it showed \(siriTexts())")
+            XCTAssertTrue(added, "“\(said)” → “\(answer)”: Siri did not say Added; it showed \(siriShowed)")
 
             app.activate()
             findAndDelete(title, said: said)
@@ -104,14 +104,23 @@ final class SiriPhraseUITests: XCTestCase {
 
     /// What Siri shows (its own process's text, readable as on the 2026-12-02 simulator).
     private func siriTexts() -> [String] {
-        siri.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
+        // A query on Siri while it comes or goes times out and fails the test: only while it is up.
+        let siri = siri
+        guard siri.state == .runningForeground else { return [] }
+        return siri.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
     }
+
+    /// Every line Siri showed while `siriSays` waited, for a failure's message (Siri's own lines come and go).
+    private var siriShowed: [String] = []
 
     /// Whether Siri shows a line `matching` within `seconds`.
     private func siriSays(within seconds: TimeInterval, _ matching: (String) -> Bool) -> Bool {
+        siriShowed = []
         let deadline = Date().addingTimeInterval(seconds)
         repeat {
-            if siriTexts().contains(where: matching) { return true }
+            let texts = siriTexts()
+            siriShowed += texts.filter { !siriShowed.contains($0) }
+            if texts.contains(where: matching) { return true }
             Thread.sleep(forTimeInterval: 0.5)
         } while Date() < deadline
         return false
