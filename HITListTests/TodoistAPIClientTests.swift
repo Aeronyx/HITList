@@ -255,8 +255,14 @@ final class StubTodoist: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var _answer: (@Sendable (URLRequest) -> (Int, Data))?
     nonisolated(unsafe) private static var _failure: Error?
     nonisolated(unsafe) private static var _redirect: URL?
+    nonisolated(unsafe) private static var _headers: (@Sendable (URLRequest) -> [String: String])?
 
     static var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return _requests }
+    /// Brief 188: headers an answer carries besides its type (`Retry-After`).
+    static var headers: (@Sendable (URLRequest) -> [String: String])? {
+        get { lock.lock(); defer { lock.unlock() }; return _headers }
+        set { lock.lock(); _headers = newValue; lock.unlock() }
+    }
     static var answer: (@Sendable (URLRequest) -> (Int, Data))? {
         get { lock.lock(); defer { lock.unlock() }; return _answer }
         set { lock.lock(); _answer = newValue; lock.unlock() }
@@ -276,6 +282,7 @@ final class StubTodoist: URLProtocol, @unchecked Sendable {
         _answer = nil
         _failure = nil
         _redirect = nil
+        _headers = nil
         lock.unlock()
     }
 
@@ -320,8 +327,9 @@ final class StubTodoist: URLProtocol, @unchecked Sendable {
             client?.urlProtocolDidFinishLoading(self)
             return
         }
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
-                                       headerFields: ["Content-Type": "application/json"])!
+        var fields = ["Content-Type": "application/json"]
+        for (key, value) in Self.headers?(copy) ?? [:] { fields[key] = value }
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: fields)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)

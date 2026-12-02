@@ -184,8 +184,13 @@ public struct TodoistAccount: Equatable, Sendable {
         public var autoReminder: Int?
         public var timeZone: String?
         public var lang: String?
-        public init(id: String? = nil, inboxProjectID: String? = nil, autoReminder: Int? = nil, timeZone: String? = nil, lang: String? = nil) {
+        /// Brief 188: "The date when the user joined Todoist" (user.md, `joined_at`, UTC): how far back the completed
+        /// listing is read.
+        public var joinedAt: Date?
+        public init(id: String? = nil, inboxProjectID: String? = nil, autoReminder: Int? = nil, timeZone: String? = nil, lang: String? = nil,
+                    joinedAt: Date? = nil) {
             self.id = id; self.inboxProjectID = inboxProjectID; self.autoReminder = autoReminder; self.timeZone = timeZone; self.lang = lang
+            self.joinedAt = joinedAt
         }
     }
 
@@ -658,7 +663,7 @@ extension TodoistAccount.User: Decodable {
         let c = try decoder.container(keyedBy: AnyKey.self)
         self.init(id: c.flexibleString("id"), inboxProjectID: c.flexibleString("inbox_project_id"),
                   autoReminder: c.flexibleInt("auto_reminder"), timeZone: c.object(Zone.self, "tz_info")?.timezone,
-                  lang: c.flexibleString("lang"))
+                  lang: c.flexibleString("lang"), joinedAt: c.flexibleString("joined_at").flatMap(TodoistCompleted.moment))
     }
 }
 

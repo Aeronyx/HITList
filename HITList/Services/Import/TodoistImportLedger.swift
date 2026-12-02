@@ -24,10 +24,14 @@ struct TodoistImportLedger: Codable, Equatable {
     var groups: [String: Place] = [:]
     /// Todoist label name (lowercased) → its label.
     var labels: [String: Place] = [:]
+    /// Brief 188, rule 12: a completion (`TodoistCompletedEntry.key`: a repeating task's id and moment, or the id of
+    /// one that did not repeat) → the completed task it became. Apart from `tasks`, so an open task's id never hides its
+    /// completions and a completion never takes an open task's place. Absent from a record written before 0.9.22.
+    var completions: [String: Place] = [:]
 
     init() {}
 
-    private enum Keys: String, CodingKey { case tasks, filters, groups, labels }
+    private enum Keys: String, CodingKey { case tasks, filters, groups, labels, completions }
 
     /// A record from the first round kept a task's and a filter's run only (`[String: UUID]`): read as places with no id.
     init(from decoder: Decoder) throws {
@@ -41,9 +45,20 @@ struct TodoistImportLedger: Codable, Equatable {
         filters = try places(.filters)
         groups = try places(.groups)
         labels = try places(.labels)
+        completions = try c.decodeIfPresent([String: Place].self, forKey: .completions) ?? [:]
     }
 
-    var isEmpty: Bool { tasks.isEmpty && filters.isEmpty && groups.isEmpty && labels.isEmpty }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(tasks, forKey: .tasks)
+        try c.encode(filters, forKey: .filters)
+        try c.encode(groups, forKey: .groups)
+        try c.encode(labels, forKey: .labels)
+        // Written only when there are some, so a record with none reads as 0.9.21 wrote it.
+        if !completions.isEmpty { try c.encode(completions, forKey: .completions) }
+    }
+
+    var isEmpty: Bool { tasks.isEmpty && filters.isEmpty && groups.isEmpty && labels.isEmpty && completions.isEmpty }
 
     /// Per store; in the in-memory fallback a file of its own, so nothing there can touch the real store's record (data
     /// review F6; the model refuses to read or import there anyway).
@@ -81,6 +96,7 @@ struct TodoistImportLedger: Codable, Equatable {
         filters = filters.filter { keep($0.value) }
         groups = groups.filter { keep($0.value) }
         labels = labels.filter { keep($0.value) }
+        completions = completions.filter { keep($0.value) }
     }
 
     /// What the plan needs: the ids brought and still here, the ones deleted here since (counted apart, not brought
@@ -89,10 +105,14 @@ struct TodoistImportLedger: Codable, Equatable {
     @MainActor
     func brought(in context: ModelContext) throws -> TodoistExisting.Brought {
         var taskIDs = Set<String>(), deletedTaskIDs = Set<String>()
-        if !tasks.isEmpty {
+        var completionKeys = Set<String>(), deletedCompletionKeys = Set<String>()
+        if !tasks.isEmpty || !completions.isEmpty {
             let here = Set(try context.fetch(FetchDescriptor<TaskItem>()).map(\.id))
             for (todoistID, place) in tasks {
                 if place.id.map(here.contains) ?? true { taskIDs.insert(todoistID) } else { deletedTaskIDs.insert(todoistID) }
+            }
+            for (key, place) in completions {
+                if place.id.map(here.contains) ?? true { completionKeys.insert(key) } else { deletedCompletionKeys.insert(key) }
             }
         }
         var filterIDs = Set<String>(), deletedFilterIDs = Set<String>()
@@ -113,6 +133,7 @@ struct TodoistImportLedger: Codable, Equatable {
             for (name, place) in labels { if let id = place.id, let now = byID[id] { labelNames[name] = now } }
         }
         return TodoistExisting.Brought(taskIDs: taskIDs, filterIDs: filterIDs, groups: groupNames, labels: labelNames,
-                                       deletedTaskIDs: deletedTaskIDs, deletedFilterIDs: deletedFilterIDs)
+                                       deletedTaskIDs: deletedTaskIDs, deletedFilterIDs: deletedFilterIDs,
+                                       completionKeys: completionKeys, deletedCompletionKeys: deletedCompletionKeys)
     }
 }

@@ -34,11 +34,18 @@ enum TodoistImporter {
         var filterIDs: [UUID]? = nil
         /// Brief 187: the run, as the device's record of Todoist ids names it. Absent before 0.9.21.
         var runID: UUID? = nil
+        /// Brief 188: completed tasks the run made from Todoist's completed listing (not in `taskIDs`). Absent from a
+        /// receipt of a run that brought none, and from every receipt written before 0.9.22.
+        var completedTaskIDs: [UUID]? = nil
 
         var madeFilterIDs: [UUID] { filterIDs ?? [] }
+        var madeCompletedIDs: [UUID] { completedTaskIDs ?? [] }
 
         var summary: String {
-            var parts = [TodoistMapping.count(taskIDs.count, "task")]
+            var parts: [String] = []
+            let completed = madeCompletedIDs.count
+            if !taskIDs.isEmpty || completed == 0 { parts.append(TodoistMapping.count(taskIDs.count, "task")) }
+            if completed > 0 { parts.append("\(TodoistCompleted.number(completed)) completed \(completed == 1 ? "task" : "tasks")") }
             if !groupIDs.isEmpty { parts.append(TodoistMapping.count(groupIDs.count, "Group")) }
             if !labelIDs.isEmpty { parts.append(TodoistMapping.count(labelIDs.count, "label")) }
             if !madeFilterIDs.isEmpty { parts.append(TodoistMapping.count(madeFilterIDs.count, "filter")) }
@@ -48,6 +55,8 @@ enum TodoistImporter {
 
     struct Undone: Equatable {
         var tasks = 0
+        /// Brief 188: completed tasks the import made from Todoist's completed listing, removed.
+        var completed = 0
         var groups = 0
         var labels = 0
         /// Groups and labels the import made that now hold something of the person's own, so they stay.
@@ -74,6 +83,9 @@ enum TodoistImporter {
     }
 
     static let batchSize = 50
+    /// Brief 188: completed tasks are saved in batches of their own size (measured at 5,000; see `run`). A stop part way
+    /// still leaves Undo exact: each batch is named in the receipt before it is saved, as every batch is.
+    static let completedBatchSize = 50
 
     /// The receipts of a store, one per run, oldest first, in the app's own Application Support (never the App Group, never
     /// iCloud): a Debug run on a side store keeps its own, and so does the in-memory fallback (data review F6).
@@ -104,14 +116,25 @@ enum TodoistImporter {
 
     /// What the plan needs to know of the store: Group and label names, every open task's title and Group, the saved
     /// filters, and what earlier connections to Todoist's API brought (the device's record).
-    static func existing(in context: ModelContext, ledgerURL: URL) throws -> TodoistExisting {
+    /// Brief 188: `completed` also reads every completed task's title and moment (rule 14), only when completed tasks
+    /// are being planned.
+    static func existing(in context: ModelContext, ledgerURL: URL, completed: Bool = false) throws -> TodoistExisting {
         let groups = try context.fetch(FetchDescriptor<Project>()).map(\.name)
         let labels = try context.fetch(FetchDescriptor<TaskLabel>()).map(\.name)
         let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
             .map { TodoistExisting.OpenTask(title: $0.title, groupName: $0.project?.name) }
         let filters = try context.fetch(FetchDescriptor<SavedFilter>()).map { TodoistExisting.Filter(name: $0.name, query: $0.query) }
         let brought = try TodoistImportLedger.load(at: ledgerURL).brought(in: context)
-        return TodoistExisting(groupNames: groups, labelNames: labels, openTasks: open, filters: filters, brought: brought)
+        var existing = TodoistExisting(groupNames: groups, labelNames: labels, openTasks: open, filters: filters, brought: brought)
+        if completed {
+            var done = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isCompleted })
+            done.propertiesToFetch = [\.title, \.completedAt]
+            for task in try context.fetch(done) {
+                guard let at = task.completedAt else { continue }
+                existing.completedTasks.insert(.init(title: task.title, completedAt: at))
+            }
+        }
+        return existing
     }
 
     /// Writes the plan. `backup` runs before the first record is made (the app's is `TodoistImportBackup.take`); a throw
@@ -245,6 +268,36 @@ enum TodoistImporter {
                     await Task.yield()
                 }
             }
+            // Brief 188: completed tasks, after the open ones (whose Groups and labels they may wear). Nothing is made
+            // for them but themselves: a Group or label not found here is not made (rules 6, 7, 11), the record of open
+            // tasks is not written (rule 12), and each is complete at Todoist's moment.
+            if !plan.completed.isEmpty {
+                receipt.completedTaskIDs = []
+                var inBatch = 0
+                for (index, planned) in plan.completed.enumerated() {
+                    let task = TaskItem(title: TaskLimits.clampedTitle(planned.title), notes: TaskLimits.clampedNotes(planned.notes),
+                                        priority: planned.priority.rawValue, dueDate: planned.due, hasDueTime: planned.hasDueTime,
+                                        project: planned.groupName.flatMap { groups[$0.lowercased()] },
+                                        labels: planned.labels.compactMap { labels[$0.lowercased()] }, recurrence: nil)
+                    if let deadline = planned.deadline { task.deadline = Calendar.current.startOfDay(for: deadline) }
+                    task.isCompleted = true
+                    task.completedAt = planned.completedAt ?? now
+                    // When Todoist says it was added; else as the open tasks are, in order, a millisecond apart.
+                    task.createdAt = planned.addedAt ?? now.addingTimeInterval(Double(plan.tasks.count + index) / 1000)
+                    task.updatedAt = now
+                    context.insert(task)
+                    receipt.completedTaskIDs?.append(task.id)
+                    if let key = planned.completionKey { ledger.completions[key] = .init(run: runID, id: task.id) }
+                    made += 1
+                    inBatch += 1
+                    if inBatch == completedBatchSize {
+                        inBatch = 0
+                        try commit()
+                        progress(made)
+                        await Task.yield()
+                    }
+                }
+            }
             if !plan.filters.isEmpty {
                 // Saved filters after the tasks, at the end of the list, in Todoist's order (brief 187, rule 10).
                 var order = try context.fetch(FetchDescriptor<SavedFilter>()).count
@@ -278,7 +331,7 @@ enum TodoistImporter {
     /// hold a checklist line the person added (they stay).
     static func tasksUndoWouldRemove(_ receipt: Receipt, in context: ModelContext) throws -> Int {
         let lineIDs = Set(receipt.checklistIDs)
-        let ids = Set(receipt.taskIDs)
+        let ids = Set(receipt.taskIDs).union(receipt.madeCompletedIDs)
         return try context.fetch(FetchDescriptor<TaskItem>()).filter { task in
             ids.contains(task.id) && !(task.subtasks ?? []).contains { !lineIDs.contains($0.id) }
         }.count
@@ -293,20 +346,24 @@ enum TodoistImporter {
         guard !isRunning else { throw Busy() }
         var undone = Undone()
         let lineIDs = Set(receipt.checklistIDs)
-        let taskIDs = Set(receipt.taskIDs).union(lineIDs)
+        let madeIDs = Set(receipt.taskIDs)
+        // Brief 188: the completed tasks the run made go as its open ones do.
+        let completedIDs = Set(receipt.madeCompletedIDs)
+        let taskIDs = madeIDs.union(lineIDs).union(completedIDs)
         let tasks = try context.fetch(FetchDescriptor<TaskItem>()).filter { taskIDs.contains($0.id) }
         var stillHere = Set<UUID>()
         // Top tasks first: their checklists go with them (cascade); a line moved elsewhere goes on its own. Row by row,
         // so the sync engine sees every deletion at `willSave` (round 2, C6).
         for task in tasks where task.parent == nil || !taskIDs.contains(task.parent!.id) {
             let hisLines = (task.subtasks ?? []).filter { !lineIDs.contains($0.id) }
-            if !hisLines.isEmpty, receipt.taskIDs.contains(task.id) {
+            if !hisLines.isEmpty, madeIDs.contains(task.id) || completedIDs.contains(task.id) {
                 undone.tasksKept += 1
                 stillHere.insert(task.id)
                 for line in task.subtasks ?? [] { stillHere.insert(line.id) }
                 continue
             }
-            if receipt.taskIDs.contains(task.id) { undone.tasks += 1 }
+            if madeIDs.contains(task.id) { undone.tasks += 1 }
+            if completedIDs.contains(task.id) { undone.completed += 1 }
             context.delete(task)
         }
         let filterIDs = Set(receipt.madeFilterIDs)
@@ -336,7 +393,8 @@ enum TodoistImporter {
         if let run = receipt.runID {
             // Only the ids this receipt names are forgotten (round 3, data review N1): a receipt read part way through
             // its run never forgets what the rest of the run brought.
-            let named = Set(receipt.taskIDs + receipt.checklistIDs + receipt.groupIDs + receipt.labelIDs + receipt.madeFilterIDs)
+            let named = Set(receipt.taskIDs + receipt.checklistIDs + receipt.groupIDs + receipt.labelIDs + receipt.madeFilterIDs
+                            + receipt.madeCompletedIDs)
             let before = TodoistImportLedger.load(at: ledgerURL)
             var ledger = before
             ledger.forget(run: run, named: named, stillHere: stillHere)
@@ -345,7 +403,7 @@ enum TodoistImporter {
         var receipts = loadReceipts(at: receiptURL)
         if let index = receipts.lastIndex(of: receipt) { receipts.remove(at: index) }
         try saveReceipts(receipts, at: receiptURL)
-        log.notice("Todoist import undone: \(undone.tasks) tasks (\(undone.tasksKept) kept), \(undone.groups) Groups, \(undone.labels) labels, \(undone.filters) filters")
+        log.notice("Todoist import undone: \(undone.tasks) tasks, \(undone.completed) completed (\(undone.tasksKept) kept), \(undone.groups) Groups, \(undone.labels) labels, \(undone.filters) filters")
         return undone
     }
 }

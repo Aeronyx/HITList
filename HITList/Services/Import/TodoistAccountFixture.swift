@@ -111,6 +111,10 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
         } else if request.url?.path == "/api/v1/projects/archived" {
             status = 200
             body = Data(TodoistAccountFixture.archivedPage.utf8)
+        } else if let url = request.url, url.path == "/api/v1/tasks/completed/by_completion_date" {
+            // Brief 188: the completed listing, by window and page.
+            status = 200
+            body = TodoistCompletedFixture.page(for: url)
         } else if !Self.bodyText(of: request).contains("sync_token=%2A") {
             // The read to catch up, with the token the full read returned: nothing changed since.
             status = 200

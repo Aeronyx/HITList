@@ -15,6 +15,21 @@ import HITListCore
 /// cookies), not a log line, not an error's text. A redirect is refused, so it never follows the token elsewhere.
 protocol TodoistAccountReading: Sendable {
     func readAccount(token: String) async throws -> TodoistAccount
+    /// Brief 188: the account's completed tasks, read only when the person asks, with the token the card still holds.
+    /// Never throws: a read that stops part way returns what it read and why it stopped (`stop`). `progress` is told how
+    /// many have been read after each page.
+    func readCompleted(token: String, account: TodoistAccount, now: Date,
+                       progress: @escaping @MainActor @Sendable (Int) -> Void) async -> TodoistCompletedListing
+}
+
+extension TodoistAccountReading {
+    /// A reader that cannot list completed tasks says so as a stopped read.
+    func readCompleted(token: String, account: TodoistAccount, now: Date,
+                       progress: @escaping @MainActor @Sendable (Int) -> Void) async -> TodoistCompletedListing {
+        var listing = TodoistCompletedListing()
+        listing.stop = .failed("this way in cannot list completed tasks")
+        return listing
+    }
 }
 
 /// What can go wrong, each in one plain sentence. None of them carries the token or Todoist's own words.
@@ -140,8 +155,134 @@ struct TodoistAPIClient: TodoistAccountReading {
         return account
     }
 
+    // MARK: Completed tasks (brief 188)
+
+    static let completedURL = URL(string: "https://api.todoist.com/api/v1/tasks/completed/by_completion_date")!
+
+    /// Brief 188, rules 2 and 3: `GET /api/v1/tasks/completed/by_completion_date` (tasks.md), window by window from now
+    /// back to the account's first day (`TodoistCompleted.windows`), page by page (`limit=200`, the answer's
+    /// `next_cursor`), first the person's own listing, then each team workspace its active projects name
+    /// (`workspace_id`), whether or not the first listing held them (a completion served twice is read once). Told to
+    /// wait (429) for `TodoistCompleted.longestWait` seconds or fewer, it waits, at most `TodoistCompleted.mostWaits`
+    /// times; otherwise, or on any failure, a cancel, or the ceiling, it stops and returns what it read. The token goes
+    /// only where `send` sends it: in the header, to api.todoist.com, over HTTPS.
+    func readCompleted(token: String, account: TodoistAccount, now: Date,
+                       progress: @escaping @MainActor @Sendable (Int) -> Void) async -> TodoistCompletedListing {
+        var listing = TodoistCompletedListing()
+        guard let token = Self.cleaned(token) else {
+            listing.stop = .failed(Self.reason(.wrongToken))
+            return listing
+        }
+        let windows = TodoistCompleted.windows(now: now, joinedAt: account.user?.joinedAt)
+        var workspaces: [String?] = [nil]
+        for project in account.projects where !project.isDeleted {
+            guard let id = project.workspaceID?.trimmingCharacters(in: .whitespaces), !id.isEmpty, !workspaces.contains(id) else { continue }
+            workspaces.append(id)
+        }
+        var waits = 0
+        var requests = 0
+        walks: for workspace in workspaces {
+            for window in windows {
+                var cursor: String?
+                var cursors = Set<String>()
+                repeat {
+                    if Task.isCancelled {
+                        listing.stop = .cancelled
+                        break walks
+                    }
+                    var parts = URLComponents(url: Self.completedURL, resolvingAgainstBaseURL: false)!
+                    var query = [URLQueryItem(name: "since", value: TodoistCompleted.queryText(window.since)),
+                                 URLQueryItem(name: "until", value: TodoistCompleted.queryText(window.until)),
+                                 URLQueryItem(name: "limit", value: String(TodoistCompleted.pageSize))]
+                    if let workspace { query.append(URLQueryItem(name: "workspace_id", value: workspace)) }
+                    if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+                    parts.queryItems = query
+                    var request = URLRequest(url: parts.url!)
+                    request.httpMethod = "GET"
+                    let data: Data
+                    do {
+                        data = try await sendWaiting(request, token: token, waits: &waits)
+                        requests += 1
+                    } catch is CancellationError {
+                        listing.stop = .cancelled
+                        break walks
+                    } catch let error as TodoistAPIError {
+                        listing.stop = error == .tooManyRequests ? .toldToWait : .failed(Self.reason(error))
+                        break walks
+                    } catch {
+                        listing.stop = .failed(Self.reason(.noNetwork))
+                        break walks
+                    }
+                    do {
+                        cursor = try listing.add(page: data)
+                    } catch {
+                        log("Todoist read (completed): a page was not the listing's (\(data.count) bytes)")
+                        listing.stop = .failed(Self.reason(.notTodoist))
+                        break walks
+                    }
+                    await progress(listing.count)
+                    if listing.reachedCeiling {
+                        listing.stop = .ceiling
+                        break walks
+                    }
+                    // A cursor served twice would loop: that window ends there.
+                    if let next = cursor, !cursors.insert(next).inserted { cursor = nil }
+                } while cursor != nil
+            }
+        }
+        log("Todoist read (completed): \(listing.count) read in \(requests) requests, \(listing.unread) not read, "
+            + "\(listing.servedTwice) served twice, \(waits) waits, " + (listing.stop.map { "stopped: \($0)" } ?? "to the first day"))
+        return listing
+    }
+
+    /// A read of the completed listing that waits when Todoist asks for a short wait (429), else throws as `send` does.
+    private func sendWaiting(_ request: URLRequest, token: String, waits: inout Int) async throws -> Data {
+        while true {
+            let (data, http) = try await exchange(request, token: token, what: "completed")
+            guard http.statusCode == 429 else { return try Self.answer(data, http) }
+            let wait = TodoistCompleted.retryAfter(header: http.value(forHTTPHeaderField: "Retry-After"), body: data, now: Date())
+            guard let wait, wait <= TodoistCompleted.longestWait, waits < TodoistCompleted.mostWaits else {
+                log("Todoist read (completed): told to wait \(wait.map { "\(Int($0)) s" } ?? "without saying how long"); stopped")
+                throw TodoistAPIError.tooManyRequests
+            }
+            waits += 1
+            log("Todoist read (completed): told to wait \(Int(wait.rounded(.up))) s")
+            try await Task.sleep(for: .seconds(max(1, wait)))
+        }
+    }
+
+    /// Why a read of completed tasks stopped, in a few words for the preview (never Todoist's own words).
+    static func reason(_ error: TodoistAPIError) -> String {
+        switch error {
+        case .noToken, .wrongToken: "Todoist did not accept the token"
+        case .forbidden: "Todoist refused the read"
+        case .noNetwork: "HITList could not reach Todoist"
+        case .tooManyRequests: "Todoist asked HITList to wait"
+        case .serverError: "Todoist had a problem answering"
+        case .notTodoist: "an answer did not come from Todoist as expected"
+        }
+    }
+
     /// One read. The token is set here and nowhere else; what is logged is the status and the size.
     private func send(_ request: URLRequest, token: String, what: String) async throws -> Data {
+        let (data, http) = try await exchange(request, token: token, what: what)
+        return try Self.answer(data, http)
+    }
+
+    /// An answer's body, or its status in one plain error.
+    private static func answer(_ data: Data, _ http: HTTPURLResponse) throws -> Data {
+        switch http.statusCode {
+        case 200..<300: return data
+        case 401: throw TodoistAPIError.wrongToken
+        case 403: throw TodoistAPIError.forbidden
+        case 429: throw TodoistAPIError.tooManyRequests
+        case 500..<600: throw TodoistAPIError.serverError
+        default: throw TodoistAPIError.notTodoist
+        }
+    }
+
+    /// One request and its answer, whatever its status.
+    private func exchange(_ request: URLRequest, token: String, what: String) async throws -> (Data, HTTPURLResponse) {
         var request = request
         guard request.url?.scheme == "https", request.url?.host == Self.host else { throw TodoistAPIError.notTodoist }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -168,14 +309,7 @@ struct TodoistAPIClient: TodoistAccountReading {
         }
         guard let http = response as? HTTPURLResponse, http.url?.host == Self.host else { throw TodoistAPIError.notTodoist }
         log("Todoist read (\(what)): HTTP \(http.statusCode), \(data.count) bytes")
-        switch http.statusCode {
-        case 200..<300: return data
-        case 401: throw TodoistAPIError.wrongToken
-        case 403: throw TodoistAPIError.forbidden
-        case 429: throw TodoistAPIError.tooManyRequests
-        case 500..<600: throw TodoistAPIError.serverError
-        default: throw TodoistAPIError.notTodoist
-        }
+        return (data, http)
     }
 
     static func jsonArray(_ strings: [String]) -> String {

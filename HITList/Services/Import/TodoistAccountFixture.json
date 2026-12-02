@@ -12,6 +12,7 @@
     "lang": "en",
     "start_day": 1,
     "next_week": 1,
+    "joined_at": "{{utc:-1100 09:00}}",
     "tz_info": { "timezone": "America/New_York", "hours": -5, "minutes": 0, "is_dst": 0, "gmt_string": "-05:00" }
   },
   "projects": [
