@@ -92,23 +92,34 @@ enum SyncRecovery {
     /// Opens a new instance of this app and quits this one once it is running. The new instance waits
     /// for this one to exit before it opens the store (`waitForPreviousInstance`), so the store is
     /// never open in two processes. Calls `failed` when no new instance appeared within 10 s.
+    /// What the sync log says when nothing else is named: Settings → iCloud's relaunch of a stuck sync.
+    static let stuckSyncReason = "Relaunching to restart a stuck sync"
+
+    /// `reason`: the sync log's line (brief 186: Update and Restart names its own).
     @MainActor
-    static func relaunch(defaults: UserDefaults = AppGroup.defaults, failed: @escaping @MainActor () -> Void) {
+    static func relaunch(defaults: UserDefaults = AppGroup.defaults, reason: String = stuckSyncReason,
+                         failed: @escaping @MainActor () -> Void) {
         let me = ProcessInfo.processInfo.processIdentifier
-        CloudSyncMonitor.shared.write(.note, "Relaunching to restart a stuck sync", level: .notice)
+        CloudSyncMonitor.shared.write(.note, reason, level: .notice)
         defaults.set(Int(me), forKey: pidKey)
         defaults.set(Date(), forKey: atKey)
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+        let bundleID = Bundle.main.bundleIdentifier ?? ""
+        let ourBundle = Bundle.main.bundleURL
+        let requestedAt = Date()
+        let before = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier))
+        NSWorkspace.shared.openApplication(at: ourBundle, configuration: configuration) { _, error in
             if let error { log.error("Relaunch failed: \(error.localizedDescription, privacy: .public)") }
         }
-        let bundleID = Bundle.main.bundleIdentifier ?? ""
         Task { @MainActor in
             for _ in 0..<100 {
                 try? await Task.sleep(for: .milliseconds(100))
                 let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-                if others.contains(where: { $0.processIdentifier != me && !$0.isTerminated }) {
+                if others.contains(where: {
+                    !$0.isTerminated && isNewInstance(pid: $0.processIdentifier, bundleURL: $0.bundleURL, launchDate: $0.launchDate,
+                                                      me: me, ourBundleURL: ourBundle, requestedAt: requestedAt, pidsBefore: before)
+                }) {
                     NSApplication.shared.terminate(nil)
                     return
                 }
@@ -120,6 +131,18 @@ enum SyncRecovery {
         }
     }
     #endif
+
+    /// Whether a running instance is the one this relaunch asked for: another process, started from this very bundle
+    /// (another copy with the same bundle id, such as a Debug build beside the real app, is not), that was not running
+    /// before the request and, where the system says when, started after it (review 1 of brief 186, item 8).
+    static func isNewInstance(pid: Int32, bundleURL: URL?, launchDate: Date?, me: Int32, ourBundleURL: URL,
+                              requestedAt: Date, pidsBefore: Set<Int32>) -> Bool {
+        guard pid != me, !pidsBefore.contains(pid), let bundleURL,
+              bundleURL.standardizedFileURL.resolvingSymlinksInPath().path == ourBundleURL.standardizedFileURL.resolvingSymlinksInPath().path
+        else { return false }
+        if let launchDate { return launchDate >= requestedAt.addingTimeInterval(-1) }
+        return true
+    }
 
     /// The pid of the instance that asked for this launch, if it asked within `handoffLifetime`. The
     /// handoff is consumed by whichever instance reads it first.
