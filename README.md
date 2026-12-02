@@ -23,7 +23,8 @@ HITList is in beta on TestFlight.
   tapping a highlight turns it back into plain text. Repeats read a place in the month or year too:
   `every month on the 28th`, `every 3 months on the 10th`, `quarterly`, `every last day of the month`,
   `every first Monday`, `every year on Mar 3`. Typing `!` opens a list of reminders to pick from, and
-  reminders and times read as people say them: `remind me 30 minutes before`, `Remind me to call mom at 5`.
+  reminders and times read as people say them, aloud too: `remind me 30 minutes before`, `Remind me to call mom at 5`,
+  `tomorrow at four`, `every two weeks`.
 - **Filters.** `(p1 | p2) & next 7 days & !@waiting`, `#Work & no date`, `due before: next mon`. A saved
   filter is a list like any other.
 - **Views.** Inbox, Today, Upcoming (a list on iPhone, a seven-day board on Mac and iPad), Browse, and
@@ -33,6 +34,9 @@ HITList is in beta on TestFlight.
   changes and land on the right day at month ends. A task due on a day stays on that day in every time
   zone, and the lists catch up by themselves when the zone or the day changes.
 - **Shared Tasks (preview).** Lists shared with other people through CloudKit sharing.
+- **Coming from Todoist.** Paste your Todoist API token and HITList reads the account once, on your device: tasks on
+  Todoist's own dates, repeats, reminders, filters, colours and comments, with a preview of what comes and what stays,
+  a backup first, and Undo. A backup file works too. Nothing is written to Todoist and the token is kept nowhere.
 - **Claude connector.** An MCP server inside the Mac app lets Claude Desktop or Claude Code list, add,
   complete and edit the tasks you choose to expose. It is off by default and cannot delete anything.
 - **Widgets.** Today, Upcoming and the Flipboard on the Home Screen, the Lock Screen and the Mac's
@@ -47,16 +51,16 @@ HITList is in beta on TestFlight.
 
 | Path | Contents |
 |------|----------|
-| `HITListCore/` | Swift package with no UI and no persistence: the quick-add parser, date expressions, recurrence, the filter language, list ordering, the backup format, the MCP wire types, and the sync engine's rules with a simulated iCloud to test them against. About 17,000 lines and 1,150 tests. |
+| `HITListCore/` | Swift package with no UI and no persistence: the quick-add parser, date expressions, recurrence, the filter language, list ordering, the backup format, the MCP wire types, the Todoist import's mapping, and the sync engine's rules with a simulated iCloud to test them against. About 20,000 lines and 1,300 tests. |
 | `HITList/` | The SwiftUI app (iOS 18, macOS 15). `Models/` holds the SwiftData models and schema versions, `Services/` sync, notifications, sharing, intents and the Claude connector, `Support/DesignSystem/` the components every screen is built from. |
 | `HITListWidgets/` | The widget extension. It never opens the store: it reads a snapshot the app writes into the App Group, and a tap is written to an outbox the app works through. |
 | `HITListShare/` | The share extension: a small card that hands what was shared to the app through the same kind of outbox. |
 | `HITListMCP/` | `hitlist-mcp`, the command-line helper Claude launches. It forwards each tool call to the running app. |
-| `HITListTests/`, `HITListUITests/` | About 2,500 app tests, hosted in the app against an in-memory store, run on macOS and the iPhone simulator; and about 200 XCUITest flows. |
+| `HITListTests/`, `HITListUITests/` | About 2,600 app tests, hosted in the app against an in-memory store, run on macOS and the iPhone simulator; and about 230 XCUITest flows. |
 | `relay/stream-inbox/` | Optional, and nobody's but its owner's: a Cloudflare Worker a person deploys on their own free account so that what they say to a Sandbar Stream ring becomes a task, with a silent push that wakes the app. Plain JavaScript, no packages, its own `test.sh`. |
 | `Config/` | Build settings. What belongs to one person (a feedback address, the App Store Connect key's ids) lives in an untracked `Local.xcconfig`. |
 | `scripts/` | `test.sh`, `release.sh`, and two helpers that screenshot and drive a Debug build on the Mac. |
-| `docs/` | The GitHub Pages site: privacy policy and the Claude setup guide. |
+| `docs/` | The GitHub Pages site: privacy policy, the Claude setup guide, and `version.json`, which a release writes and the Mac app reads to say a newer version is out. |
 | `dev/` | How the work is run: handbook, roadmap, the original design and the task briefs. |
 
 A few decisions shape most of the code.

@@ -5,7 +5,24 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 0.9.20, what a review of round 36 found, and Switchboards that fold (round 37, 2026-11-30)
+## Now: 0.9.21, the build George means to live in, with his Todoist in it (round 38, 2026-12-02)
+
+0.9.20 was released on 2026-11-30. His notes on it the next day, and "I want to import my Todoist tasks over into
+HITList before we release 1.0 later this week so I can really start using the app", are round 38
+(`dev/briefs/ROUND-38.md`): a swipe carried through acts and a swipe's Delete always asks; the row's menu ends
+Reschedule with a calendar; one pill of one size on every screen, Upcoming's layout inside its menu; hours and counts
+said in words ("tomorrow at four", "every two weeks"); an orange dot on the Mac's Settings when an update is out; and
+the whole Todoist account through the person's own token, with a preview, a backup of its own, and Undo one import
+at a time. He releases 0.9.21 and imports on his Mac.
+
+What his "1.0 later this week" needs decided, none of it built: **his word for his friends** (stage 6: the
+`HLRollout` record; after it, their devices move by themselves) and whether 1.0 waits for the mirror's removal
+(stage 7 wanted two weeks without a sync report) or ships with both; **the App Store's paperwork** (support and
+privacy URLs, privacy answers, screenshots); what was never proven (iOS 18 and macOS 15, Shared Tasks with two
+accounts, VoiceOver with a person). From this round: what his first real Todoist read shows; whether a swipe should
+act at half a row (a swipe of our own); a dot on the toolbar's gear; ordinals and "p one" said aloud.
+
+## Before: 0.9.20, what a review of round 36 found, and Switchboards that fold (round 37, 2026-11-30)
 
 0.9.18 and 0.9.19 (both released 2026-11-23) brought the "!" list, reminders in words and the Stream ring. George
 moved the session back to Fable on 2026-11-30 and asked for a review of that work: five reviewers, one lens each, and

@@ -6,7 +6,7 @@ iPhone simulator, writes the release notes and hands George the release command.
 rounds 1–8 (2026-10-26 to 2026-11-04), an Opus 5.5 session for rounds 9–12 and 15, Fable for 13–14; from round 16
 (2026-11-10) a Fable 5.2 chat does it (round 36, 2026-11-23, was an Opus 5.5 session while George's Fable week was
 spent). Read this file first, then `dev/briefs/COMMON.md` (the facts every delegated session reads), then the newest
-round's record, `dev/briefs/ROUND-37.md` (and `ROUND-36.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
+round's record, `dev/briefs/ROUND-38.md` (and `ROUND-37.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
 The memory folder under `~/.claude/projects/<the repo path, each / as ->/memory/` is loaded into every
 session in this folder and holds the same rules in shorter form; keep both in step when something changes.
 
@@ -45,7 +45,7 @@ How George works with you:
   `DEVELOPER_DIR=… xcodegen generate`; never hand-edit the xcodeproj. The `sources` lists are whitelists:
   a new file outside them does not compile. Run `xcodegen generate` after every merge that adds files.
 - Tests: `scripts/test.sh` (all three suites, about three minutes), or `scripts/test.sh core`,
-  `scripts/test.sh macos`, `scripts/test.sh ios`. Counts at 0.9.20: core 1,164 (the sync engine's brain, rules and simulation are most of it), Mac 2,546, iOS 2,505, and 213 UI tests (about 75 of them on demand or for the Duo simulator only)
+  `scripts/test.sh macos`, `scripts/test.sh ios`. Counts at 0.9.21: core 1,323 (the sync engine's brain, rules and simulation are most of it), Mac 2,691, iOS 2,575, and 230 UI tests (about 80 of them on demand or for the Duo simulator only)
   (`scripts/test.sh ui`, 75 minutes, fifteen of them one Flipboard test whose long presses never report idle; run it on the merged tree, not only per branch; the Duo's own, `DuoColumnUITests`, `CompanionIslandUITests`, `DuoCardsUITests` and `ScreenInsetsUITests`' Browse check, run on an `iPhone Duo` simulator; `CardInsetsUITests` measures every card over a list on whatever it runs on). CI
   (`.github/workflows`) runs core + Mac on `macos-26`; its red runs are usually "no runner available"
   (GitHub's macOS capacity), which `gh run rerun <id>` fixes. The runner has Xcode 26.6 (Swift 6.3, the macOS 26
@@ -137,6 +137,17 @@ How George works with you:
   (`AppGroup.settingsSuffix`, "xctest"; round 35: the day George's Mac moved to the new sync a test read his
   store's preference and found "a move waiting"). Never open `UserDefaults(suiteName: AppGroup.id)` in a test to
   write, and give every test that sets a sync preference a suite of its own all the same.
+- **A process that hosts tests owns none of the device's state** (round 38). On a Mac the unit-test host is the real
+  app's bundle in the real app's container: its notification centre, its Dock badge, its backups folder and its
+  Application Support are George's own. `ModelContainerFactory.ownsDeviceState` (the real store's launch, and not a
+  test host) is what every default reads that decides "this launch owns those" (`LocalBackup`, `NotificationScheduler`,
+  `AccountSwitch`, `DayAnchoring`, `SyncAudit`, `SyncEngineHost`, the Todoist import's backup). A test that means to
+  exercise such a path says so and brings its own folder, centre or closure; anything new that writes a file or
+  schedules something takes them as arguments with no default a test could reach (the Todoist import's model has
+  none: a test that forgets one does not compile). `isMainStoreOpen` still answers "is this the real store's name".
+- **No session reads a real Todoist account, asks for a token or sends a request to todoist.com.** The import is
+  proved with fixtures written from Todoist's documentation and a stubbed `URLProtocol`; George's own first read
+  is the first real one, and its preview is the rehearsal (nothing is written before Import).
 - **The settings suite follows the store, and a build before 0.9.20 is never launched here without a suffix**
   (round 37, brief 177). `AppGroup.settingsSuffix` names the suite for the launcher's suffix, the tests' own, or the
   suffix `SyncStoreGuard` gives the build, taken from the build itself. Until 0.9.20 a Development build launched
@@ -566,6 +577,42 @@ Next round: do not carry `.standard` into a side store's suite; scroll a row cle
 make Settings' first screen fit a 6.1-inch phone, as brief 86 meant. It replaces the app on his phone with a test
 build: tell him, and that TestFlight puts his back.
 
+Lessons from round 38 (2026-12-01 and 02: George's six notes on 0.9.20 and his whole Todoist account; five agents,
+six reviewers each resumed for a second and third reading; 0.9.21; `ROUND-38.md`): **Ask what the platform already
+does before building around it.** A swipe carried three quarters across a row already ran its action in 0.9.20 (the
+builder's first test found it), so the change was the question asked, not the gesture; macOS never installs an update
+under a running app (this Mac's own log of three TestFlight installs and `appstoreagent`'s strings said so before a
+line was written), so the dot's usual state is "is out", not "restart". **"Did you try keeping the system's own?" is
+worth a round**: the pill went from a capsule drawn by the app (thinner glyphs, lost taps, no Bold Text, a soft gear
+on the iPad) to the system's group with each symbol's alignment widened: fewer lines and every behaviour back. Put
+the question in the brief: what does the system give here for free, and what would keeping it cost? **A guess about a
+finger is not a rule**: telling a carried-through swipe from a tap by watching touches had a hole within one review
+(drag the red button itself across); "a swipe's Delete always asks" has none. **For a thing nobody can run for real,
+one reviewer stands in for reality and another hunts loss**: the import's API reviewer read the vendor's
+documentation from the source, wrote a fixture of its example objects verbatim and a table of 225 real repeat words
+with the dates each should give (now a test); the data reviewer followed Undo, doubling and what a test touches. They
+found different things at every reading. **The supervisor's rulings need the reviewer too**: three of mine were
+wrong (a failed update check "is silence" made it forget what it knew; a threshold made the second-device warning
+quiet in the worst case; a plural guard swallowed "tomorrow at four drinks with Sam"), each caught because the fix
+went back to the same reviewer. **Write a fix list to a file** (`round-NN/<brief>/ROUND-n.md` in the notes folder)
+and send a short message pointing at it: it survives a compaction and a sleep, and the reviewer reads the same
+words the builder did. **Save an agent's report from its transcript by script** (the last hand-back, or the last long
+message to main), never by retyping, and look at the saved file's size: the first version of the script saved the
+agent's closing chat line, 70 bytes, and a reviewer read that. **Power**: `pmset -g batt` said AC at the start; he
+unplugged twice in the night and the Mac ran flat once (two and a half hours asleep, agents frozen mid-run and
+resumed). A background `until pmset -g batt | grep -q "AC Power"` wakes the supervisor when power returns; hold new
+heavy work while on battery; tell him once. **Five builders and six reviewers saturate this Mac** (load 600 to 800):
+a simulator would not boot in a minute for the supervisor's suite (boot it first: `simctl bootstatus -b`), UI tests
+typed into nothing, a keyboard-driven Mac test flaked. Run the merged tree's proof after the agents are done.
+**The merged tree's UI suite found what three readings of a branch had not**: the first-run tip on the
+magnifying glass no longer showed (a bar button whose label is a `Label` takes no popover tip), and neither the
+builder nor its reviewer had run `FirstRunUITests`. Name in a brief the classes that exercise what a change's
+neighbours hang on it (tips, tests that tap the control), not only the classes about the change. **A slow UI test is a finding**: two took 25 minutes because every drag walked every row's properties; by known
+titles and with the probe on demand they take three and a half. **A `cd` into an agent's worktree in a compound
+command moved this session there** (again): `git -C`, or `cd` back as the first thing. **When he offers his phone
+late and is going to sleep, say no**: a device run needs it unlocked for half an hour and leaves a test build on it
+overnight; the simulators' proof stands and the hand-over says the phone was not part of it.
+
 Lessons from round 37 (2026-11-30: a review of round 36 a week on, then its fixes; five reviewers, five agents, a
 Fable supervisor; 0.9.20; `ROUND-37.md`): **A second set of eyes a week later, one lens each, found what four
 reviews on the day had not**: a trap that would have unplugged George's ring the first time he pressed Run, two ways
@@ -779,7 +826,8 @@ files" is obeyed; one that does not produces merge conflicts.
 ## 5. Brief ownership map (where things live)
 
 - Quick add: `HITListCore/.../QuickAddParser.swift` (+ `+Disabled.swift`, `+Reminders.swift` = reminders said in
-  words and the hour rule's cues), `DateExpression.swift`, `RecurrenceRule.swift`, `ReminderSuggestions.swift` (the
+  words and the hour rule's cues), `+SpokenTimes.swift` = hours and counts said in words, swapped for their digits before the words are read (round 38;
+  its header states the whole rule), `DateExpression.swift`, `RecurrenceRule.swift`, `ReminderSuggestions.swift` (the
   rows of the "!" list, how typing narrows them, which word the caret is in), `SpokenTask.swift` (a dictated line
   from Siri or the ring: "Task, …"); `HITList/Views/Popouts/ReminderList.swift` (the list itself),
   `HITList/Views/Popouts/QuickAddPopout.swift` (card), `QuickAddDraft.swift`
@@ -788,7 +836,9 @@ files" is obeyed; one that does not produces merge conflicts.
   toasts, sheets), `PopoutController.swift`.
 - Task editor: `Views/Popouts/TaskPopout.swift` + `Views/Popouts/Editor/*` (cards, checklist, line field).
 - Lists: `TaskListView.swift`, `Inbox/`, `Upcoming/`, `Tabs/` (iPhone shell: `MobileShell`, `MobileTabBar`,
-  `BrowseView`, `ScreenMenu` = the top-right controls), `TaskRow.swift`, `ListChrome.swift` (`ListMetrics`),
+  `BrowseView`, `ScreenMenu` = the top-right controls, `PillGlyph` = each control's symbol with its alignment widened so
+  the system's own group is one size everywhere), `TaskRow.swift` (the row, `taskRowSwipes`, `RescheduleMenu`, its
+  calendar), `ListChrome.swift` (`ListMetrics`),
   `Flipboard/`, `SidebarView.swift` + `ContentView.swift` (Mac).
 - Sync: `Services/Sync/*` (`SyncSessionGate` = the mirror has fetched this session, `SyncRecordCheck` = the records
   were found the same, `SyncSteadiness`, `SyncWatchdog`, `SyncLog`, `SyncEnvironment`, `SyncAppDelegate`,
@@ -823,8 +873,15 @@ files" is obeyed; one that does not produces merge conflicts.
   field in `SyncSchema` (a test fails until it does).
 - Calendar: `Services/Calendar/*` (the source protocol, EventKit, the demo, `CalendarAdds`), `Views/Calendar/*` (rows,
   the event's card, Add to Calendar's toast, the settings page, the tip), core `CalendarDay`.
-- Import: core `Todoist*.swift` (reader, mapping, dates), `Services/Import/*` (ZIP, importer, receipt),
-  `Views/Import/*`; the rows are in `DataSettingsGroups.swift`.
+- Import: core `Todoist*.swift` (files: `TodoistReader`, `TodoistMapping`, `TodoistDates`; the account, round 38:
+  `TodoistAccount` = the sync answer read leniently, `TodoistDue`, `TodoistAccountMapping`, `TodoistFilterTranslation`,
+  `TodoistColors`, `TodoistPreviewWords`), `Services/Import/*` (ZIP, `TodoistAPIClient`, importer, receipts as a list,
+  `TodoistImportLedger` = Todoist id to HITList id, `TodoistImportBackup`), `Views/Import/*` (the token's card, the
+  preview); the rows are in `DataSettingsGroups.swift`. `ROUND-38.md` and the notes folder's `round-38/187/` hold the
+  two reviewers' three readings.
+- The Mac's update dot (round 38): `Services/Update/*` (`AppUpdate` and its rules, the fetch, the watch of the
+  bundle, `OpenInlineCards`), `Views/Update/*`, the dot on `SidebarSettingsButton`, the row in About;
+  `scripts/release.sh` writes `docs/version.json`.
 - Model: `Models/Models.swift`, `SchemaVersions.swift`, frozen `SchemaV1Models.swift`, `SchemaV2Models.swift`.
 - Settings: `SettingsView.swift`, `Views/Settings/*` (+ `Mac/`), `WhatsNew.swift`, `Support/Preferences.swift`.
 - Design system: `Support/DesignSystem/*` (`HITTokens.swift` = fonts/spacing/colours; README).
@@ -848,6 +905,9 @@ files" is obeyed; one that does not produces merge conflicts.
   `scripts/release.sh --version 0.9.1 --quick`, then `git push origin master --tags`. The friends are internal
   testers and get every build at once. The public-link (external) group's first build of each new version still goes
   through Beta App Review; nobody waits for it. Do not jump the minor or major number unless George asks.
+- **`scripts/release.sh` writes `docs/version.json`** (round 38) in the release's own commit, after a real upload:
+  the version, the build and the time, which the Mac's update dot reads from the project's site once George has
+  pushed. Nothing else publishes it; a release that is not pushed lights no dot.
 - **A build-only release** (two builds of one version, as 0.9.0 (20) and (21)) is still possible with
   `scripts/release.sh --quick`: it needs a `## X.Y.Z (N)` section in `CHANGELOG.md` (unstamped; the script stamps the
   date), an `Entry(version:build:items:)` in `WhatsNew.swift` and the pin `current.label == "X.Y.Z (N)"`; the
@@ -1270,7 +1330,56 @@ two banners for one task under a minute apart are one; a board's fold is the dev
 card, its whole header folds otherwise, and board names stay 12 pt further in than "Ungrouped" (each header sits
 on its own tiles' edge).
 
-## 8. Where things stand (2026-11-30, night: 0.9.19 released; 0.9.20 on master, proven, for George to release)
+Round 38 (2026-12-01). George's words on 0.9.20, the day after releasing it: "Swiping far enough left on a task
+should move it without an extra button press, and same thing for far enough right to delete (except a confirmation
+prompt/box should pop up to confirm deletions)"; "The Upcoming page should not have two hamburger menus next to each
+other, I also made a rule that the top right button box on iOS should be a consistent width. Put List vs Week mode as
+an option inside the Filters menu and standardize that widget's width on all pages"; 'I said "tomorrow at four" to my
+Stream ring and it got the "Tomorrow" part but it didn't give the task a time'; of Todoist's Mac app, "an orange dot
+on the Settings menu indicating when it's ready to be updated, which is a good system … Perhaps even make the small
+orange dot clickable as an "Update and Restart" option"; "Put Settings below the Quick Add guide on iOS"; of the row's
+menu, "instead of "Remove Date" it should simply have a calendar option/popout"; "I want to import my Todoist tasks
+over into HITList before we release 1.0 later this week so I can really start using the app … Try to capture as much
+as my Todoist as possible while also piping it correctly into HITList"; "Work freely on 0.9.21, the version I will
+hopefully begin using myself for real." Decided by that: **every control in the top-right pill is one size on every
+screen and Upcoming's layout lives in its menu**; **Browse ends Completed, Quick add guide, Settings**; **Reschedule
+ends in a calendar and Remove Date is not in a menu**; **the Mac shows an orange dot on Settings when an update is
+out or ready**; **Todoist comes in through the person's own token**; **1.0 is meant for the first week of
+December**. My choices in the round, his to reverse: a swipe's sides stay (left deletes, right moves to tomorrow)
+and the system's own swipe with its distance is kept; a swipe's Delete always asks, a tap on the revealed button
+too, while a menu's and a card's follow Confirm before deleting (off by default); the dot's words say only what is
+known ("is out … a new build can take a day to appear there"), the check is at most daily with no setting, and no
+dot on the toolbar's gear; a time said in words is read only where it cannot be a name or a count, and a wrong time
+is worse than a missed one; one device imports from Todoist, completed tasks and archived projects stay there, team
+projects come in as Groups after his own, "every weekend" is refused, a task deleted here is not brought again, and
+Undo takes back one import at a time, keeping a task that holds a checklist line he added.
+
+## 8. Where things stand (2026-12-02, morning: 0.9.20 released; 0.9.21 on master, proven, for George to release)
+
+**0.9.20 (build 35) was released on 2026-11-30** and its relay redeployed; his ring works. **0.9.21 is on master**
+(round 38, `dev/briefs/ROUND-38.md`): briefs 183 to 187, each reviewed two or three times by a reviewer told to break
+it. On the final tree: the three suites (core 1,323, Mac 2,691, iPhone 2,575, no failures), the whole UI suite in two lanes (230 tests: 150 passed, 79 on demand or for the Duo, and one failure, the
+first-run tip on the magnifying glass, which the pill change had lost and which was mended and merged; then the eight
+classes that touch the pill, Browse, the rows, Upcoming and the first run again on the final tree: 25 tests, none
+failed), a Release
+build of each platform, the screens on an iPhone 16 simulator and the Mac. No schema to deploy. **Not run on his
+iPhone** (he was going to sleep and chose to leave it). **No real Todoist account has been read.**
+
+**What he does**: `scripts/release.sh --version 0.9.21 --quick`, then `git push origin master --tags` (the push
+also publishes `docs/version.json`, which the Mac's update dot reads from 0.9.21 on). Then the import, on the Mac
+only: Todoist on the web → Settings → Integrations → Developer → copy the token; HITList → Settings → Data → Import
+from Todoist… → With your Todoist token → Read my Todoist; read the preview, press "Copy what can't come across" and
+paste it into the chat; Import; Undo last import is on the same page. The hand-over message lists what to look at in
+the preview.
+
+**Open with him**: the word for his friends (`HLRollout`, explained in the hand-over; before 1.0); whether a swipe
+should act at half a row (a swipe of our own, its own brief); what his first real preview shows; 1.0 "later this
+week" against the road in `dev/ROADMAP.md` (the mirror's removal, the App Store's paperwork); what macOS did to his
+running app when 0.9.21 arrived (the app's log line, category storage). Side stores of this round's agents in the
+app group (`HITList-r183` to `-r187`, `-rev183` and the like), and rounds 36's and 37's. Known and left:
+`ROUND-38.md`, "Left open". The next brief number is 188.
+
+## 8-37. Round 37's state (2026-11-30, night: 0.9.19 released; 0.9.20 on master; kept for the record)
 
 **0.9.18 (build 33) and 0.9.19 (build 34) were released on 2026-11-23**; the ring's pocket test passed that night
 (`ROUND-36.md`, "After the release"). George's Mac and iPhone are on the new sync and take his ring's captures

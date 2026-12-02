@@ -3,8 +3,8 @@
 HITList ("Human-in-the-List") is George's personal Todoist-style task app: SwiftUI multiplatform
 (iOS 18+, macOS 15+), SwiftData with CloudKit private database `iCloud.com.trammells.hitlist`,
 pure-Swift package `HITListCore` (filter query language, quick-add parser, autocomplete, recurrence,
-snapshot JSON, the sync engine's rules; about 1,150 XCTest tests) and app test bundle `HITListTests`
-(in-memory container, hosted in the app, runs on iOS simulator and macOS; about 2,500 tests). George uses
+snapshot JSON, the sync engine's rules; about 1,300 XCTest tests) and app test bundle `HITListTests`
+(in-memory container, hosted in the app, runs on iOS simulator and macOS; about 2,600 tests). George uses
 it daily as their primary task app on an iPhone 16 and a Mac, both on TestFlight, and so do a few friends
 (internal testers) and some external testers: every build reaches all of them. The numbers and the build
 on TestFlight are in the newest round's block below.
@@ -881,6 +881,37 @@ so does the Round 34 block's "There is time". What is new, and what holds from r
   address, surname, home folder, device id or real task in a file or a commit message.
 - **Read**: the two sections at the top of this file, the Round 33 block, this block, the Round 37 record, your
   brief, then what it names. Not the older blocks.
+
+## Round 38 record (2026-12-02; briefs 183 to 187 merged for 0.9.21): what a session must know now
+
+- **A process that hosts tests owns none of the device's state.** On a Mac the unit-test host is the real app's
+  bundle and container. `ModelContainerFactory.ownsDeviceState` is false there, and every default that would touch
+  the real reminders, badge or backups reads it. Anything new that writes a file, schedules a notification or
+  touches the pasteboard takes its folder, centre or closure as an argument, with no default a test could reach, and
+  its tests pass harmless ones. Never call `.app()` of a model, `LocalBackup.run`, `NotificationScheduler.reschedule`
+  or a real `URL.documentsDirectory` from a hosted test.
+- **Task rows** (brief 183): one swipe modifier (`taskRowSwipes`) and one menu (`RescheduleMenu`) for every list;
+  a swipe's Delete goes through `PopoutController.requestSwipeDelete` and always asks; a menu's or a card's Delete
+  goes through `requestDelete` and follows the setting. Rows do not call the reminder scheduler: a save replans.
+  The system's own swipe is kept: do not attach a gesture to a row.
+- **The top-right pill** (brief 184) is the system's toolbar group on the iPhone and iPad; a control's glyph goes in
+  through `PillGlyph` (the symbol itself, its alignment rectangle widened), never a frame on the item and never a
+  capsule of our own. A screen passes exactly two controls to `screenChrome`. `ScreenPillUITests` measures every
+  screen against 0.9.20's numbers: a new screen joins its walk.
+- **Hours and counts said in words** (brief 185) are swapped for their digits before the parser reads
+  (`QuickAddParser+SpokenTimes.swift`; its header is the rule). A change to quick add runs the corpora old beside
+  new (`round-38/185/corpus/` in the notes folder) and core's Todoist table (240 repeat words, each one's next two
+  dates pinned): a row that moves is either an improvement to re-pin or a regression.
+- **The Mac's update dot** (brief 186): `AppUpdate` asks nothing from a Debug or suffixed build; its looks and
+  its pictures come from `-appUpdateState ready|released` and `-appUpdateVersion`. An inline card that holds typing
+  registers with `OpenInlineCards` (`.countsAsOpenCard`), so nothing relaunches the app over it.
+- **Todoist** (brief 187): no session signs in, asks for a token or sends a request to todoist.com; fixtures and a
+  stubbed `URLProtocol` only (`-todoistAPIFixture` opens the card on the bundled account). The write path (a named
+  backup first, batches, a receipt before each save, the record of ids after it, Undo one run at a time) is reviewed:
+  a change to it goes to a reviewer told to lose data.
+- **This Mac**: `pmset -g batt` before a long run and again when a run looks slow (it ran flat once this round);
+  boot a simulator before a suite when the machine is loaded (`xcrun simctl bootstatus <id> -b`); a UI test finds
+  its rows by known titles, never by walking every row.
 
 ## Round 37 (2026-11-30; briefs 177 to 182, five Opus 5.5 agents at once beside the supervisor; `ROUND-37.md` says why)
 
