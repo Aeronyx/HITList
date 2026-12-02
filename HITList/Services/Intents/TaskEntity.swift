@@ -139,6 +139,8 @@ struct CompleteTaskIntent: AppIntent {
     static let description: IntentDescription? = IntentDescription(
         "Completes a task in HITList. A repeating task moves to its next date instead.", categoryName: "Tasks")
     static let openAppWhenRun = false
+    /// Brief 200: a locked phone never completes a task for whoever holds it (Siri asks to unlock first).
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "Task", requestValueDialog: "Which task?")
     var task: TaskEntity
