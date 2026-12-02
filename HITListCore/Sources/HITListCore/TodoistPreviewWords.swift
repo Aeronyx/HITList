@@ -76,10 +76,13 @@ extension TodoistPlan {
             let n = report.subtaskDurations
             lines.append(n == 1 ? "1 sub-task’s duration is kept in its parent’s notes." : "\(n) sub-tasks’ durations are kept in their parents’ notes.")
         }
-        if let done = report.completedLeft {
-            lines.append(done == 1 ? "1 completed task stays in Todoist." : "\(done) completed tasks stay in Todoist.")
-        } else {
-            lines.append("Completed tasks stay in Todoist.")
+        // Brief 188: with completed tasks asked for, `completedNotes` says what of them comes instead.
+        if completedReport == nil {
+            if let done = report.completedLeft {
+                lines.append(done == 1 ? "1 completed task stays in Todoist." : "\(done) completed tasks stay in Todoist.")
+            } else {
+                lines.append("Completed tasks stay in Todoist.")
+            }
         }
         if report.projectComments > 0 {
             lines.append(report.projectComments == 1 ? "1 comment on a project stays in Todoist." : "\(report.projectComments) comments on projects stay in Todoist.")
@@ -165,7 +168,7 @@ extension TodoistPlan {
             if !report.archivedProjects.isEmpty {
                 counts.append("Archived projects, left in Todoist: " + report.archivedProjects.joined(separator: ", "))
             }
-            if let done = report.completedLeft { counts.append("Completed tasks, left in Todoist: \(done)") }
+            if completedReport == nil, let done = report.completedLeft { counts.append("Completed tasks, left in Todoist: \(done)") }
             if report.projectComments > 0 { counts.append("Comments on projects, left in Todoist: \(report.projectComments)") }
             if report.remindersPast > 0 { counts.append("Reminders already past, left out: \(report.remindersPast)") }
             if report.remindersInNotes > 0 { counts.append("Reminders kept as lines in the notes: \(report.remindersInNotes)") }
@@ -188,6 +191,10 @@ extension TodoistPlan {
                 lines.append("")
                 lines += counts
             }
+        }
+        if let done = completedReport {
+            lines.append("")
+            lines += completedLeftBehind(done)
         }
         if lines.count == 1 { lines.append("Nothing: everything read comes across.") }
         return lines.joined(separator: "\n")

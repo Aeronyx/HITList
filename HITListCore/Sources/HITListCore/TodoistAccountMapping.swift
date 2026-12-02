@@ -17,11 +17,30 @@ import Foundation
 /// 11. comments in the notes, in order, each with its day, an attachment as its name and link;
 /// 12. nothing twice: what an earlier connection brought (by Todoist's ids) and an open task of the same title in the
 ///     same Group are skipped and counted.
+///
+/// Brief 188: with a read of Todoist's completed listing (`completed`, only when the person asks), its completed tasks
+/// too (`TodoistPlan.completed`), each by these rules, after everything above and without changing any of it:
+/// 4. one entry, one completed task: Todoist's moment exactly, when it was added, and the task's own fields by rule 7's
+///    functions;
+/// 5. a task that did not repeat keeps Todoist's due exactly; one completion of a repeating task has no date and no
+///    repeat; no completed task repeats;
+/// 6. the Group its project has here, by the naming above; the Inbox none; an archived, deleted or unknown project none,
+///    with "Was in: <name>" first in the notes when the name is known; no Group is made for it;
+/// 7. the labels that exist here (or that the open part of the same run makes); other names in one line of the notes;
+///    no label is made for it;
+/// 8. every sub-task a task of its own, "Under: <parent>" when the parent is known; no checklist line;
+/// 9. its section its label where that label is here and sections are labels, otherwise a note; a deleted one nothing;
+/// 10. comments are not in the listing and stay in Todoist;
+/// 12-15. nothing twice: a completion brought before (the record's `completionKeys`; the open task's id hides none), a
+///    task that did not repeat brought open before (deleted here since too) or open in Todoist again, a completed task
+///    here of the same title and second, and the same completion read twice are each skipped and counted.
 public enum TodoistAccountMapping {
     public static func plan(_ account: TodoistAccount, existing: TodoistExisting,
                             options: TodoistImportOptions = TodoistImportOptions(),
-                            now: Date = Date(), calendar: Calendar = .current) -> TodoistPlan {
+                            now: Date = Date(), calendar: Calendar = .current,
+                            completed: TodoistCompletedListing? = nil) -> TodoistPlan {
         var planner = Planner(account: account, existing: existing, options: options, now: now, calendar: calendar)
+        planner.completed = completed
         return planner.run()
     }
 
@@ -95,6 +114,8 @@ private struct Planner {
     var nextID = 0
     var sectionLabels: [String] = []
     var sectionsInNotes = 0
+    /// Brief 188: the completed listing's read, when the person asked for completed tasks.
+    var completed: TodoistCompletedListing?
 
     // The account, arranged.
     var activeProjects: [String: TodoistAccount.Project] = [:]
@@ -137,6 +158,8 @@ private struct Planner {
         planTasks()
         planFilters()
         finish()
+        // After everything else, which it reads and never changes (brief 188, rule 1).
+        if let completed { planCompleted(completed) }
         return plan
     }
 
@@ -364,17 +387,14 @@ private struct Planner {
         var task = TodoistPlannedTask(id: nextID, title: "", groupName: groupName, projectName: projectName)
         nextID += 1
         task.todoistID = item.id
-        var title = item.content
-        let isHeading = title.hasPrefix("* ")
-        if isHeading { title = String(title.dropFirst(2)) }
-        let oneLine = TaskLimits.singleLine(title).trimmingCharacters(in: .whitespacesAndNewlines)
-        if oneLine.count > TaskLimits.titleCharacters { report.clampedTitles += 1 }
-        task.title = TaskLimits.clampedTitle(oneLine)
-        if task.title.isEmpty { task.title = TaskLimits.clampedTitle(TaskLimits.singleLine(item.content)) }
-        task.priority = Priority(clamping: 5 - max(1, min(4, item.priority)))
+        let named = Self.title(of: item)
+        let isHeading = named.isHeading
+        if named.clamped { report.clampedTitles += 1 }
+        task.title = named.title
+        task.priority = Self.priority(of: item)
 
         // An uncompletable task ("* ") keeps its labels (round 2, API review 7).
-        var labels: [String] = item.labels.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        var labels: [String] = Self.labels(of: item)
         let sectionName = section.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         if let sectionName, options.sectionsAsLabels { labels.append(sectionName) }
 
@@ -402,8 +422,7 @@ private struct Planner {
                 first.append("Todoist date: \(words)")
             }
         }
-        let description = item.description.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !description.isEmpty { notes.append(description) }
+        if let description = Self.description(of: item) { notes.append(description) }
         notes += commentLines(item.id, prefix: "")
 
         // Sub-tasks: nothing of their own → a checklist line ("A › B"); anything of their own → a task, "Under:".
@@ -431,9 +450,7 @@ private struct Planner {
         walk(itemChildren[item.id] ?? [], path: [], into: &notes)
 
         notes += reminders(for: item, task: &task)
-        if let deadline = item.deadline {
-            if let day = TodoistDue.deadline(deadline, calendar: calendar) { task.deadline = day } else { notes.append("Todoist deadline: \(deadline)") }
-        }
+        if let note = deadline(of: item, into: &task) { notes.append(note) }
         notes += tail
         if let words = durationWords(item) { notes.append(words) }
         if let person = assignee(item) {
@@ -472,6 +489,46 @@ private struct Planner {
             else if !sectionLabels.contains(sectionName) { sectionLabels.append(sectionName) }
         }
         return task
+    }
+
+    // MARK: One task's own fields (rule 7), shared by an open task and a completed one (brief 188, rule 4)
+
+    /// The title as HITList keeps it: one line, clamped, an uncompletable task's "* " taken off (`isHeading`);
+    /// `clamped` when it was longer than HITList keeps.
+    static func title(of item: TodoistAccount.Item) -> (title: String, isHeading: Bool, clamped: Bool) {
+        var title = item.content
+        let isHeading = title.hasPrefix("* ")
+        if isHeading { title = String(title.dropFirst(2)) }
+        let oneLine = TaskLimits.singleLine(title).trimmingCharacters(in: .whitespacesAndNewlines)
+        var kept = TaskLimits.clampedTitle(oneLine)
+        if kept.isEmpty { kept = TaskLimits.clampedTitle(TaskLimits.singleLine(item.content)) }
+        return (kept, isHeading, oneLine.count > TaskLimits.titleCharacters)
+    }
+
+    /// The API's 4 is p1.
+    static func priority(of item: TodoistAccount.Item) -> Priority {
+        Priority(clamping: 5 - max(1, min(4, item.priority)))
+    }
+
+    /// The label names the item wears in Todoist, blank ones left out.
+    static func labels(of item: TodoistAccount.Item) -> [String] {
+        item.labels.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// The description, trimmed; nil when there is none.
+    static func description(of item: TodoistAccount.Item) -> String? {
+        let description = item.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        return description.isEmpty ? nil : description
+    }
+
+    /// The deadline's day on the task; when Todoist's words are not a day, the line for the notes instead.
+    func deadline(of item: TodoistAccount.Item, into task: inout TodoistPlannedTask) -> String? {
+        guard let deadline = item.deadline else { return nil }
+        if let day = TodoistDue.deadline(deadline, calendar: calendar) {
+            task.deadline = day
+            return nil
+        }
+        return "Todoist deadline: \(deadline)"
     }
 
     /// "Duration in Todoist: 45 minutes".
@@ -569,6 +626,149 @@ private struct Planner {
         // HITList reminds every timed task at its time (`NotificationPlan`); Todoist did only with a relative reminder.
         if task.hasDueTime, relatives.isEmpty { report.timedWithoutReminder += 1 }
         return lines
+    }
+
+    // MARK: Completed tasks (brief 188)
+
+    /// Plans the completed listing after everything else: it reads the Groups, labels and open tasks the plan has, and
+    /// changes none of them (rules 1, 6, 7, 11).
+    mutating func planCompleted(_ listing: TodoistCompletedListing) {
+        var counts = TodoistPlan.CompletedReport()
+        counts.read = listing.count
+        counts.unread = listing.unread
+        counts.servedTwice = listing.servedTwice
+        counts.stop = listing.stop
+        counts.todoistCount = account.completedCount
+        counts.accountRepeats = openItems.values.contains { $0.due?.isRecurring == true }
+
+        // A task that did not repeat is one task: of its completions read, the last (rule 13).
+        var last: [String: TodoistCompletedEntry] = [:]
+        for entry in listing.entries where !entry.isRepeatCompletion {
+            if let held = last[entry.item.id], (held.completedAt, held.completedAtText) >= (entry.completedAt, entry.completedAtText) { continue }
+            last[entry.item.id] = entry
+        }
+        // What a sub-task was under: the task as Todoist has it now, else as the listing has it (rule 8).
+        var listedTitles: [String: String] = [:]
+        for entry in listing.entries where listedTitles[entry.item.id] == nil { listedTitles[entry.item.id] = entry.item.content }
+        var projectNames: [String: String] = [:]
+        for project in account.projects { projectNames[project.id] = project.name }
+        for (id, name) in archived { projectNames[id] = name }
+        let sections = Dictionary(account.sections.filter { !$0.isDeleted }.map { ($0.id, $0) }) { first, _ in first }
+        // Open in Todoist, and so an open task of this plan or already here: not a completed one (rule 13).
+        let comingOpen = Set(plan.tasks.compactMap(\.todoistID) + plan.tasks.flatMap(\.checklistTodoistIDs))
+
+        var labelsNotHere: [String] = []
+        var labelsNotHereKeys = Set<String>()
+        // Oldest completion first, so the list reads as the record it is.
+        let ordered = listing.entries.sorted { ($0.completedAt, $0.item.id) < ($1.completedAt, $1.item.id) }
+        for entry in ordered {
+            let item = entry.item
+            if !entry.isRepeatCompletion, last[item.id] != entry {
+                counts.completedAgain += 1
+                continue
+            }
+            // Nothing twice (rules 12 and 13): what the record says came, then what came open.
+            if existing.brought.completionKeys.contains(entry.key) { counts.alreadyBrought += 1; continue }
+            if existing.brought.deletedCompletionKeys.contains(entry.key) { counts.deletedHereSince += 1; continue }
+            if !entry.isRepeatCompletion {
+                if existing.brought.taskIDs.contains(item.id) { counts.broughtOpen += 1; continue }
+                if existing.brought.deletedTaskIDs.contains(item.id) { counts.deletedHereSince += 1; continue }
+                if comingOpen.contains(item.id) || (allItems[item.id].map { !$0.checked } ?? false) { counts.stillOpen += 1; continue }
+            }
+            let named = Self.title(of: item)
+            // With no record (rule 14): a completed task here of the same title, completed in the same second.
+            let here = TodoistExisting.CompletedTask(title: Self.key(named.title), second: TodoistCompleted.second(of: entry.completedAt))
+            if existing.completedTasks.contains(here) { counts.sameTitleAndMoment += 1; continue }
+
+            // Its Group (rule 6): the one its project has here, by the open import's naming; none for the Inbox.
+            var groupName: String?
+            var wasIn: String?
+            var withoutGroup = false
+            if let projectID = item.projectID, projectID != inboxID {
+                if let group = groupOf[projectID] {
+                    groupName = group
+                } else {
+                    withoutGroup = true
+                    wasIn = projectNames[projectID].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+                }
+            } else if item.projectID == nil {
+                withoutGroup = true
+            }
+            let projectName = item.projectID.flatMap { projectNames[$0] } ?? groupName ?? TodoistMapping.inboxName
+            var task = TodoistPlannedTask(id: nextID, title: named.title, groupName: groupName, projectName: projectName)
+            nextID += 1
+            task.priority = Self.priority(of: item)
+            task.completedAt = entry.completedAt
+            task.addedAt = entry.addedAt
+            task.completionKey = entry.key
+            task.isRepeatCompletion = entry.isRepeatCompletion
+
+            var first: [String] = []
+            var notes: [String] = []
+            if let wasIn { first.append("Was in: \(wasIn)") }
+            if let parentID = item.parentID, let parent = allItems[parentID]?.content ?? listedTitles[parentID] {
+                first.append("Under: \(TaskLimits.clampedTitle(TaskLimits.singleLine(parent)))")
+            }
+            if let description = Self.description(of: item) { notes.append(description) }
+            // Its date (rule 5): Todoist's, exactly, for a task that did not repeat; none for one completion of a repeat.
+            if let due = item.due {
+                let words = (due.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if entry.isRepeatCompletion {
+                    notes.append(words.isEmpty ? "Repeated in Todoist" : "Repeated in Todoist: \(words)")
+                } else if let reading = TodoistDue.read(due, reader: reader) {
+                    task.due = reading.due
+                    task.hasDueTime = reading.hasTime
+                } else {
+                    notes.append("Todoist date: \(words.isEmpty ? due.date : words)")
+                }
+            }
+            task.recurrence = nil
+            if let note = deadline(of: item, into: &task) { notes.append(note) }
+            if let words = durationWords(item) { notes.append(words) }
+            if let person = assignee(item) { notes.append("Assigned in Todoist to \(person)") }
+
+            // Its labels (rule 7) and section (rule 9): only what is here; nothing is made.
+            var wear: [String] = []
+            var worn = Set<String>()
+            var missing: [String] = []
+            func exists(_ todoistName: String) -> String? {
+                if let renamed = existing.brought.labels[Self.key(todoistName)] { return renamed }
+                return labelSpelling[Self.key(todoistName)]
+            }
+            for name in Self.labels(of: item) {
+                if let here = exists(name) {
+                    if worn.insert(Self.key(here)).inserted { wear.append(here) }
+                } else if !missing.contains(where: { Self.key($0) == Self.key(name) }) {
+                    missing.append(name.trimmingCharacters(in: .whitespaces))
+                }
+            }
+            if !missing.isEmpty {
+                notes.append("Labels in Todoist: \(missing.joined(separator: ", "))")
+                counts.tasksWithLabelsNotHere += 1
+                for name in missing where labelsNotHereKeys.insert(Self.key(name)).inserted { labelsNotHere.append(name) }
+            }
+            if let sectionID = item.sectionID, let section = sections[sectionID] {
+                let name = section.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty {
+                    if options.sectionsAsLabels, let here = exists(name) {
+                        if worn.insert(Self.key(here)).inserted { wear.append(here) }
+                    } else {
+                        notes.append("Section in Todoist: \(name)")
+                    }
+                }
+            }
+            task.labels = wear
+
+            let joined = (first + notes).joined(separator: "\n")
+            if joined.count > TaskLimits.notesCharacters { counts.clampedNotes += 1 }
+            task.notes = TaskLimits.clampedNotes(joined)
+            if named.clamped { counts.clampedTitles += 1 }
+            if withoutGroup { counts.withoutGroup += 1 }
+            if entry.isRepeatCompletion { counts.repeatCompletions += 1 }
+            plan.completed.append(task)
+        }
+        counts.labelsNotHere = labelsNotHere
+        plan.completedReport = counts
     }
 
     // MARK: Filters (rule 10)
