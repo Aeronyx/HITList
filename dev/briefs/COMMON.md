@@ -885,6 +885,11 @@ failing test first; a reviewer told to break your work; the table at the end of 
   - **201** (started three hours in; the one exception to the line below): the move's files under
     `Services/SyncEngine/` (`SyncEngineAutoMove*`, `SyncEngineMove*`, `SyncEngine+Move.swift`, words in
     `SyncEngineRollout.swift`), `Services/LocalCacheReset.swift` and its row. Read by two reviewers before it ships.
+  - **208** (started four hours in): core's `RecurrenceRule.swift` (the roll-over), `TaskActions.toggleCompletion`
+    and `settleReminder`.
+  - **209** (started four hours in): `Services/Weather/LaunchLocationQuestion.swift`, the empty states in
+    `TaskListView.swift` and `Inbox/InboxZeroView.swift`, one subtitle in `Tabs/BrowseView.swift`, one ask in
+    `NotificationScheduler.swift`.
   - **Nobody**: the models and the schema, `Services/Sync*`, `Services/SyncEngine/`, core's `Sync/`, entitlements,
     targets and signing.
 - **His store is about to be ten times the size.** Several hundred tasks today, about five thousand if he imports
