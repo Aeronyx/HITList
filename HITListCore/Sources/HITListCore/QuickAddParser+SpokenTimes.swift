@@ -16,8 +16,9 @@ import Foundation
 //   half past four, quarter past four, a quarter to five, with "at" or without                 as "at 4:30", "at 4:45"
 //
 // When the words are a time, so that a name, a count, a score or a price never is (brief 185, three rounds of review):
-//   1. Something makes them one: "at" before them, am or pm or o'clock after them, or "past" or "to" in them. A number
-//      word on its own is never read ("four", "see four people", "standup tom nine").
+//   1. Something makes them one: "at" before them, am or pm or o'clock after them, or "past" or "to" in them; or,
+//      opening the text or a sentence, minutes after the hour (4d). A number word on its own is never read ("four", "see
+//      four people", "standup tom nine", "Four people for dinner").
 //   2. No word of them has a capital in the middle of a sentence ("Lunch at One" is a name); at the start of the text or
 //      after ".", "!", "?" or ":" a capital is the sentence's. A text with no lower-case letter at all has no names.
 //   3. Not after these words:
@@ -46,6 +47,14 @@ import Foundation
 //         counts said in words included); "sharp" with one of these or the end after it; "or so"; "if"; or a joining
 //         word: with, for, to, and, about, then, at, before, please. "to" not before a number ("at nine to five", "at two
 //         to three"); "and" not before a number, "a half", "under", "up" or "over"; "at" not before "once" or "a time".
+//      d. (brief 195) A bare hour and its minutes with no "at", am, pm or o'clock, opening the text or a sentence ("Five
+//         thirty tomorrow pick up the kids", "Ten fifteen, call Sam"): the end of the text, a mark, a dash, a day or
+//         another phrase right after them, never a word ("Four thirty call the bank", "One twenty page report", "Three
+//         fifty for parking" stay words). One word ("Four-thirty") has no room for the "at" that stands in: not read.
+//      e. (brief 195) O'clock with no "at", opening the text or a sentence or after a leading day: as in 4c, or as in 4a
+//         where a day or repeat the parser reads stands elsewhere in the text ("Four o'clock dentist tomorrow"); never
+//         before shadow, flowers, news or somewhere ("Five o'clock shadow trim tomorrow"). "Nine o'clock standup", with
+//         no day, is not read.
 //   5. Never the sayings: "at one with" after be, is, am, are, was, were, been, being, feel(s), felt, feeling, become(s),
 //      became, becoming or a contraction ("I'm", "he's", "we're"), or opening the text or a sentence ("At one with nature");
 //      "at one and the same"; "am I" after the hour; the shop "seven eleven" or "seven-eleven" without am or pm.
@@ -176,8 +185,12 @@ extension QuickAddParser {
         var meridiem = body.punctuated || body.oclock ? nil : DateExpressionParser.meridiem(in: lowers, at: end)
         // "at one am I right": the verb, not the morning.
         if meridiem != nil, Self.plain(lowers[end]) == "am", end + 1 < lowers.count, Self.plain(lowers[end + 1]) == "i" { meridiem = nil }
+        // A bare hour and its minutes opening the text or a sentence ("Five thirty tomorrow pick up the kids"; brief 195):
+        // two words or more, so "at" can stand in before the minutes.
+        let openingMinutes = !hasAt && !bang && meridiem == nil && !body.oclock && !body.pastTo && body.minute != 0
+            && body.end - start >= 2 && !Self.isMidSentence(said, i)
         // 1. Something makes them a time.
-        guard hasAt || meridiem != nil || body.oclock || body.pastTo else { return nil }
+        guard hasAt || meridiem != nil || body.oclock || body.pastTo || openingMinutes else { return nil }
         // 2. A capital in the middle of a sentence is a name.
         if !allCaps {
             for k in start..<end where Self.isMidSentence(said, k) {
@@ -207,8 +220,20 @@ extension QuickAddParser {
         let leadingDay = day.map { !Self.isMidSentence(said, $0) } ?? false
         if let meridiem {
             if !(opens || day != nil), !follows(said, lowers, at: end + meridiem.1) { return nil }
+        } else if openingMinutes {
+            // 4d. A minute and no am, pm or o'clock: only the end, a mark, a dash, a day or a phrase right after them, never
+            // a word ("One twenty page report", "Three fifty for parking"; brief 195).
+            if !followsAsAPhrase(said, lowers, at: end) { return nil }
         } else if (hasAt || body.pastTo) && (opens || leadingDay) {
             if !followsAnything(said, lowers, at: end, allCaps: allCaps, opens: opens) { return nil }
+        } else if !hasAt, body.oclock, opens || leadingDay, !follows(said, lowers, at: end) {
+            // 4e. O'clock with no "at" opening the text or a sentence, or after a leading day ("Four o'clock dentist
+            // tomorrow"; brief 195): what follows a time said with "at" there, where a day or repeat stands in the text too,
+            // and never "Five o'clock shadow".
+            let next = end < lowers.count ? Self.plain(lowers[end]) : nil
+            if next.map({ Self.oclockNames.contains($0) }) == true { return nil }
+            guard followsAnything(said, lowers, at: end, allCaps: allCaps, opens: opens),
+                  holdsADay(lowers, besides: i..<end) else { return nil }
         } else if !follows(said, lowers, at: end) {
             return nil
         }
@@ -219,8 +244,9 @@ extension QuickAddParser {
         if hasAt || meridiem != nil {
             standIns = [.init(lower: prefix + digits + marks, covers: start..<body.end)]
         } else {
-            // No "at" was said: one stands in, so the hour is the open hour "at 4" is.
-            let split = body.oclock ? start + 1 : body.hourIndex
+            // No "at" was said: one stands in, so the hour is the open hour "at 4" is. It takes the words before the
+            // hour's ("half past" four), or the hour's word before "o'clock" or the minutes ("four" thirty).
+            let split = body.pastTo ? body.hourIndex : start + 1
             standIns = [.init(lower: prefix + "at", covers: start..<split), .init(lower: digits + marks, covers: split..<body.end)]
         }
         return SpokenTime(range: start..<body.end, standIns: standIns)
@@ -312,6 +338,26 @@ extension QuickAddParser {
         let ahead = Self.countsInDigits(Array(lowers[k..<min(lowers.count, k + 8)]))
         if startsPhrase(ahead, at: 0) { return true }
         return Self.spokenPriority(lowers, at: k) != nil
+    }
+
+    /// Rule 4d: right after a bare hour and its minutes opening a sentence, the end of the text, a mark ending their last
+    /// word, a dash, a day or date, or another phrase the parser reads; no joining word (brief 195).
+    private func followsAsAPhrase(_ said: [String], _ lowers: [String], at k: Int) -> Bool {
+        guard k < lowers.count else { return true }
+        if ReminderPhrase.endsClause(said[k - 1]) || ["-", "–", "—"].contains(said[k]) { return true }
+        if matchDateOrStart(lowers, at: k) != nil { return true }
+        if startsPhrase(Self.countsInDigits(Array(lowers[k..<min(lowers.count, k + 8)])), at: 0) { return true }
+        return Self.spokenPriority(lowers, at: k) != nil
+    }
+
+    /// Rule 4e: a day, date or repeat the parser reads stands somewhere in `lowers` outside `time`.
+    private func holdsADay(_ lowers: [String], besides time: Range<Int>) -> Bool {
+        lowers.indices.contains { j in
+            guard !time.contains(j) else { return false }
+            if let found = matchDateOrStart(lowers, at: j), !time.overlaps(j..<(j + found.consumed)) { return true }
+            if let (_, n) = Self.matchRecurrence(lowers, at: j), !time.overlaps(j..<(j + n)) { return true }
+            return false
+        }
     }
 
     /// "and" before a number, "a half", "under", "up" or "over" ("at twelve and under", "at two and a half"); "at" before
@@ -521,6 +567,8 @@ extension QuickAddParser {
     /// Rule 4a: after a leading time these make the number a count, an age or a measure (round 3); their plurals are held
     /// by `isPlural`.
     static let countFollowers: Set<String> = ["old", "each", "per", "dollar", "pound", "mile", "people", "side", "level"]
+    /// Rule 4e: after o'clock opening a sentence, a thing's name, not a time ("Five o'clock shadow", "four o'clock flowers").
+    static let oclockNames: Set<String> = ["shadow", "shadows", "flower", "flowers", "news", "somewhere"]
     /// Rule 4a: a street's words: one word after a leading time's next word, the number is an address ("Main Street").
     static let streetWords: Set<String> = ["street", "st", "road", "rd", "lane", "ln", "avenue", "ave", "drive", "way", "boulevard",
                                            "blvd", "court", "place"]
