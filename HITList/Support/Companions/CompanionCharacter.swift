@@ -91,6 +91,10 @@ enum CompanionInk: Character, CaseIterable {
     case waterLight = "h"
     /// and its deep tone: a puddle's shaded edge, the underside of a hanging drop. Water is never see-through.
     case waterDeep = "u"
+    /// Frost (round 39, brief 192): the accent dimmed a quarter of the way toward the background, between `dark` and
+    /// `mid` in lightness: the lining of Hush's ears in Nord's frost blue, where `accentDark` sat on `dark`'s own value
+    /// and did not read at real size. Part of the body, like `accentDark`.
+    case frost = "f"
 
     /// Fallen snow's three tones (round 22).
     static let snowInks: Set<CompanionInk> = [.snow, .snowBlue, .snowShade]
@@ -476,7 +480,7 @@ struct CompanionCharacter: Identifiable {
     let looks: [Look]
 
     /// The inks a body is made of: drawn at 1 − `seeThrough`, thinned by `thinning` and faded by a frame's `fade`.
-    static let bodyInks: Set<CompanionInk> = [.dark, .mid, .accent, .warm, .glow, .accentDark, .accentLight]
+    static let bodyInks: Set<CompanionInk> = [.dark, .mid, .accent, .warm, .glow, .accentDark, .accentLight, .frost]
     /// A halo's strength at a frame's `light` of 1: its blurred pixels at this opacity (above 1, drawn again).
     static let glowStrength: Double = 0.8
     /// A halo's spread, in sprite pixels: the blur's radius (about a pixel of light round each glowing pixel).
@@ -726,7 +730,7 @@ struct CompanionCharacter: Identifiable {
         switch ink {
         case .veil: CompanionInks.veilOpacity
         case .ink, .light, .snow, .snowBlue, .snowShade, .water, .waterLight, .waterDeep: 1
-        case .dark, .mid, .accent, .warm, .glow, .accentDark, .accentLight: 1 - seeThrough
+        case .dark, .mid, .accent, .warm, .glow, .accentDark, .accentLight, .frost: 1 - seeThrough
         }
     }
 
@@ -901,7 +905,7 @@ struct CompanionCharacter: Identifiable {
         if !(8...10).contains(flourishFPS) { out.append("\(id): flourish at \(flourishFPS) fps, not 8…10") }
         let inks = inks
         if !(4...6).contains(inks.count) { out.append("\(id): \(inks.count) colours, not 4…6") }
-        let accented = inks.contains(.accent) || inks.contains(.veil) || inks.contains(.accentLight)
+        let accented = inks.contains(.accent) || inks.contains(.veil) || inks.contains(.accentLight) || inks.contains(.frost)
         if accented && (inks.contains(.warm) || inks.contains(.glow)) {
             out.append("\(id): both an accent and a warm detail")
         }
