@@ -10,10 +10,11 @@ import XCTest
 /// Round 39 (brief 192; George, 2026-12-02: "although I love the vibe of Hush, something about his colorway and sprites
 /// feels a bit unfinished") is the next decision: one finish, by script, on all 98 frames, no pose moved. The ears'
 /// lining is frost (`f`) wherever the ear is, where `r` sat on the ear's own value and did not read at real size; the
-/// crown's outline is joined, the body's sides and underside shaded, the toes rounded; asleep the lone lining pixel on
-/// each cheek is cheek; under the rain's hood the brim's shade is the hood's `d`, not the window's own colour; the right
-/// ear's flick mirrors the left's; the ears held out to cool bend a row at a time; the falling flake stays snow. The
-/// digests are now that drawing's. 0.9.21's, all 98 frames in name order, for the record:
+/// crown's outline is joined, the body's sides and underside shaded (the rain's shake too); asleep the lone lining
+/// pixel on each cheek is cheek; the right ear's flick mirrors the left's; the ears held out to cool bend a row at a
+/// time; the falling flake stays snow. After its review the toes and the shadow under the rain hood's brim went back to
+/// 0.9.21's (George: "Do not heavily modify the creatures"). The digests are now that drawing's. 0.9.21's, all 98
+/// frames in name order, for the record:
 /// b295762271dcc303ccf99c0eaa024587e38074320cf0ff4bb0a1b27cea160a78.
 final class CompanionKeptTests: XCTestCase {
     private func digest(_ rows: [String]) -> String {
@@ -23,12 +24,12 @@ final class CompanionKeptTests: XCTestCase {
     func testHushIsRoundThirtyNinesPixelForPixel() {
         let hush = CompanionCharacter.hush
         let stills: [String: String] = [
-            "rest": "c1adccafc0bcd3b0d199ccf263160663b630843f01c8d31414a8394a23cbb1f7",
-            "rain": "b47c6dad4bd8ad01856c86f0256a9c9accfd509264db6383b51bd7511dc8087e",
-            "snow": "c45ed11aba2cc0d6c6a656734fc645d68771a517d39f784970c19be4fea0ec7a",
-            "snow2": "1147142fabe9be4bea7b62eb2d47d7e7c6d02c562a22ed46e2623022d5a53ef0",
-            "snow3": "2b221cb051e898758580f01172b13b40d4cbd5388b4899936ae2ac2e7c3f4602",
-            "hot": "5906b4c4c075a8ae303d731fd15a64ebf6e413fe94f1dbd0151581ded7ba1291",
+            "rest": "8ea606e28a1ba4228fb6e728fb56562a528ea4bae05318a811760bad292bbd4a",
+            "rain": "a46a6277cca4932f6e5f1337f35e0f3018c3bc8756d7a4358c7cdf3176be31a3",
+            "snow": "46b4748a69b98b98f304d9f09ea83c2ba75fb145a11144eac52520e9c4dadbc8",
+            "snow2": "ba198c64070cb65cb028aeb044d37695e27c0046e0cb88e7781974549638c6d2",
+            "snow3": "fb2993095e94bb8e10d631d11fad3ec2350dadaef6e332302e2fca75c590bf94",
+            "hot": "2e12e33ae56dd11beba23742141bec602cdab37d271a7e92f7d30da34cb04211",
             "sleep": "771a41230f90af11beef3eb71c6c26565d36c23957ae7fd1e07a8558411ea121",
             "sleepSnow": "24ef00f358ed692164bf74f785571a9ce1b5354a68f28d743f57e6d667223a0f",
             "sleepRain": "0f12729dcf3e4da25aa1a9431df37fbef3c02462bd354de22ca4d4a8caf20a3f",
@@ -41,7 +42,7 @@ final class CompanionKeptTests: XCTestCase {
         XCTAssertEqual(Self.hushWet.count, 23)
         XCTAssertEqual(Set(Self.hushWet).subtracting(hush.frames.map(\.name)), [], "every rain frame named is one of Hush's")
         XCTAssertEqual(digest(hush.frames.sorted { $0.name < $1.name }.map { $0.name + "\n" + $0.rows.joined(separator: "\n") }),
-                       "73ac9cf22248359831107e70ac08c9d4117046c800a669db9ffb3a8695ee0123", "all 98 frames are round 39's")
+                       "eee32bbd6b8b351fb97cbd78be6d8531602e11c666315848b0b98f7cd1e0f947", "all 98 frames are round 39's")
         // Its own colours (pinned here, with the drawing, since round 39; until then in `CompanionSpriteTests`, with the
         // accent's shade where frost is now).
         XCTAssertEqual(hush.inks, [.ink, .dark, .mid, .light, .accent, .frost])
