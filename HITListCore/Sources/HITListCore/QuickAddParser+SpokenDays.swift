@@ -24,15 +24,19 @@ import Foundation
 //     by, due, until, till, from, starting, before, after, for): "Dentist on June first", "June first call the
 //     dentist"; not "Ask June first about the car", "Plan the first June meeting".
 //   - What is already read as said stays as it was: "every first Monday", "every first day of the month".
+//
+// A span said with "from now" ("two weeks from now", "an hour from now") reads as the same span with "in" before it
+// ("in 2 weeks", "in an hour"), which 0.9.21 reads (`spokenSpan`). No new meaning: "a week from Friday" is read as 0.9.21
+// read it, and so is "2 weeks from now" typed in digits.
 extension QuickAddParser {
     /// The days and spans said in words in `said` (their lowercased words `lowers`), left to right: what is read before
     /// the times and counts (`spokenTimes`).
     func spokenDays(_ said: [String], _ lowers: [String], allCaps: Bool) -> [SpokenTime] {
-        guard lowers.contains(where: { Self.mayStartSpokenDay(Self.plain($0)) }) else { return [] }
+        guard lowers.contains(where: { Self.mayStartSpokenDay(Self.plain($0)) || $0 == "from" }) else { return [] }
         var found: [SpokenTime] = []
         var k = 0
         while k < said.count {
-            if let day = spokenDay(said, lowers, at: k, allCaps: allCaps) {
+            if let day = spokenDay(said, lowers, at: k, allCaps: allCaps) ?? Self.spokenSpan(said, lowers, at: k, allCaps: allCaps) {
                 found.append(day)
                 k = day.range.upperBound
             } else {
@@ -103,6 +107,57 @@ extension QuickAddParser {
         }
         return SpokenTime(range: k..<end, standIns: [.init(lower: digits, covers: k..<end)])
     }
+
+    // MARK: - A span from now
+
+    /// A span said with "from now" ("two weeks from now", "an hour from now", "half an hour from now"), or for days and
+    /// longer "from today" ("a week from today"), read as the same span with "in" before it is ("in 2 weeks", "in 1
+    /// hour", "in 30 minutes"), the whole phrase its words. The count: "a", "an", one to twelve, fifteen, twenty, thirty,
+    /// forty-five, sixty, ninety, or "half an" before "hour". Not after "in" or "every" (the count is theirs), not before
+    /// "from now on", and no word of it with a capital in the middle of a sentence.
+    static func spokenSpan(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool) -> SpokenTime? {
+        func word(_ j: Int) -> String? { j < lowers.count && plain(lowers[j]) == lowers[j] ? lowers[j] : nil }
+        var count: Int
+        var length: Int
+        var half = false
+        if word(k) == "half", let a = word(k + 1), a == "a" || a == "an" {
+            (count, length, half) = (30, 2, true)
+        } else if let first = word(k), let n = spanCountWords[first] {
+            (count, length) = (n, 1)
+        } else if let first = word(k), let (n, l) = spokenCountWords(lowers, at: k, first: first) {
+            (count, length) = (n, l)
+        } else {
+            return nil
+        }
+        let u = k + length
+        guard let unit = word(u), spanUnits.contains(unit), word(u + 1) == "from", u + 2 < lowers.count,
+              let reach = spanEnds[plain(lowers[u + 2])] else { return nil }
+        if half, unit != "hour" { return nil }
+        let inDays = DateExpressionParser.unitDays(unit) != nil
+        if reach == .days, !inDays { return nil }
+        // "from now on": from this moment, not a moment to come.
+        if lowers[u + 2] == "now", u + 3 < lowers.count, plain(lowers[u + 3]) == "on" { return nil }
+        // "in two weeks from now", "every two weeks from now": the count is theirs.
+        if k > 0, ["in", "every"].contains(plain(lowers[k - 1])) { return nil }
+        if !allCaps, (k...(u + 2)).contains(where: { isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
+            return nil
+        }
+        let marks = String(lowers[u + 2].reversed().prefix(while: { Self.marks.contains($0) }).reversed())
+        return SpokenTime(range: k..<(u + 3), standIns: [
+            .init(lower: "in", covers: k..<u),
+            .init(lower: "\(count)", covers: u..<(u + 1)),
+            .init(lower: (half ? "minutes" : unit) + marks, covers: (u + 1)..<(u + 3)),
+        ])
+    }
+
+    /// What may end a span said with "from" (`spokenSpan`): "now" after any unit, "today" after days and longer.
+    enum SpanReach: Equatable { case all, days }
+    static let spanEnds: [String: SpanReach] = ["now": .all, "today": .days]
+    /// The counts of a span besides the number words (`spokenCountWords`).
+    static let spanCountWords = ["a": 1, "an": 1]
+    /// The units of a span said in words.
+    static let spanUnits: Set<String> = ["minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month",
+                                         "months", "year", "years"]
 
     /// The ordinal from first to thirty-first said in words at `lowers[k]` and how many words it takes: "twentieth",
     /// "twenty-first", "twenty first" (the tens without a mark after them).
