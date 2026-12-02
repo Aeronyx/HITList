@@ -237,7 +237,8 @@ struct ClaudeSettingsSection: View {
 
     // MARK: Helpers
 
-    /// `privately`: the tasks themselves stay on this device and off clipboard histories (brief 200).
+    /// `privately`: the tasks themselves leave an iPhone's pasteboard after ten minutes and stay off the Mac's clipboard
+    /// histories; Universal Clipboard still carries them (brief 200).
     private func copy(_ text: String, as id: String, privately: Bool = false) {
         if privately {
             Diagnostics.copyPrivately(text, to: .general)
