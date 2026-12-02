@@ -47,7 +47,7 @@ The policy lines of `HITList/Services/Intents/TodayTasksIntent.swift` and `TaskE
 `HITList/Services/Inbox/StreamInboxClient.swift` and the open-URL check in the Stream ring's settings,
 `HITList/Services/Claude/**` and core's `ClaudeTools.swift` (the sentence, the clamps),
 `HITList/Services/SnapshotBuilder.swift` (the clamps), core's `ShareOutbox.swift` (the clamp),
-`HITList/Services/Diagnostics.swift` (the pasteboard), and their tests. Nothing in `dev/`, `CHANGELOG.md`,
+`HITList/Views/Settings/Diagnostics.swift` (the pasteboard), and their tests. Nothing in `dev/`, `CHANGELOG.md`,
 `WhatsNew.swift`.
 
 ## Done
