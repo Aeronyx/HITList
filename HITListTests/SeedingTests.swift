@@ -136,5 +136,9 @@ final class SeedingTests: XCTestCase {
         XCTAssertFalse(ModelContainerFactory.isMainStore(storeName: "HITList-schema.store", inMemory: false))
         XCTAssertFalse(ModelContainerFactory.isMainStore(storeName: "HITList.store", inMemory: true))
         XCTAssertTrue(ModelContainerFactory.isMainStoreOpen, "the hosted tests open no side store")
+        // Round 38: and yet a process that hosts tests owns nothing of the device's (on a Mac it is the real app's
+        // bundle and container): no default may reach the real reminders, badge or backups from a test.
+        XCTAssertTrue(ModelContainerFactory.hostsTests)
+        XCTAssertFalse(ModelContainerFactory.ownsDeviceState)
     }
 }

@@ -268,7 +268,7 @@ enum DayAnchoring {
     /// HITList.store's backups (`LocalBackup.runIfDue`), so its copy goes in a folder of its own beside them:
     /// Application Support/Backups before day anchors/<store name>/.
     @MainActor
-    static func backUp(context: ModelContext, now: Date = .now, isMainStore: Bool = ModelContainerFactory.isMainStoreOpen,
+    static func backUp(context: ModelContext, now: Date = .now, isMainStore: Bool = ModelContainerFactory.ownsDeviceState,
                        sideFolder: URL = sideBackupFolder) throws -> URL? {
         if isMainStore { return try LocalBackup.run(context: context, now: now) }
         let snapshot = try SnapshotBuilder.build(from: context)

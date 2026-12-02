@@ -65,6 +65,22 @@ final class LocalBackupTests: XCTestCase {
         XCTAssertTrue(LocalBackup.isDue(lastBackup: t0, now: t0.addingTimeInterval(-3600)), "clock went backwards")
     }
 
+    /// Round 38: a process that hosts tests owns none of the device's state, so the defaults stand down here: on a
+    /// Mac the test host is the real app's bundle and container, and a test that forgot to say so wrote into the
+    /// real app's backups folder. Every test that means to write a backup says `ownsBackups: true` and brings a folder.
+    func testTheDefaultsStandDownInATestHost() async throws {
+        let dir = try tempDir()
+        let container = ModelContainerFactory.preview()
+        container.mainContext.insert(TaskItem(title: "Kept out of the real folder"))
+        try container.mainContext.save()
+        let task = LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0)
+        XCTAssertNil(task, "the daily backup's default is the device's owner, which a test host never is")
+        XCTAssertThrowsError(try LocalBackup.run(context: container.mainContext, defaults: defaults, directory: dir, now: t0))
+        XCTAssertTrue(LocalBackup.backups(in: dir).isEmpty)
+        XCTAssertNil(defaults.object(forKey: LocalBackup.lastBackupKey))
+        XCTAssertFalse(ModelContainerFactory.ownsDeviceState)
+    }
+
     func testRunIfDueWritesASnapshotAndSkipsUnder24Hours() async throws {
         let dir = try tempDir()
         let container = ModelContainerFactory.preview()
@@ -72,17 +88,17 @@ final class LocalBackupTests: XCTestCase {
         context.insert(TaskItem(title: "Buy milk"))
         try context.save()
 
-        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: t0)?.value
+        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: t0, ownsBackups: true)?.value
         let first = try XCTUnwrap(LocalBackup.backups(in: dir).first)
         let snapshot = try Snapshot.from(json: try Data(contentsOf: first))
         XCTAssertEqual(snapshot.tasks.map(\.title), ["Buy milk"])
         XCTAssertEqual(defaults.object(forKey: LocalBackup.lastBackupKey) as? Date, t0)
 
-        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: day(1).addingTimeInterval(-60))?.value
+        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: day(1).addingTimeInterval(-60), ownsBackups: true)?.value
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 1, "under 24 h: skipped")
         XCTAssertEqual(defaults.object(forKey: LocalBackup.lastBackupKey) as? Date, t0)
 
-        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: day(1))?.value
+        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: day(1), ownsBackups: true)?.value
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 2)
     }
 
@@ -108,7 +124,7 @@ final class LocalBackupTests: XCTestCase {
     func testEmptyStoreIsNotBackedUp() async throws {
         let dir = try tempDir()
         let container = ModelContainerFactory.preview()
-        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0)?.value
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true)?.value
         XCTAssertTrue(LocalBackup.backups(in: dir).isEmpty)
         XCTAssertNil(defaults.object(forKey: LocalBackup.lastBackupKey), "retried on the next activation")
     }
@@ -122,7 +138,7 @@ final class LocalBackupTests: XCTestCase {
         container.mainContext.insert(TaskItem(title: "Buy milk"))
         try container.mainContext.save()
         var onMain: Bool?
-        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0,
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                    syncLog: { _, _, _ in },
                                    write: { data, folder, now in
                                        onMain = Thread.isMainThread
@@ -141,7 +157,7 @@ final class LocalBackupTests: XCTestCase {
         try container.mainContext.save()
         struct DiskFull: LocalizedError { var errorDescription: String? { "The disk is full." } }
         var lines: [(String, SyncLogEntry.Level)] = []
-        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0,
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                    syncLog: { line, level, _ in lines.append((line, level)) },
                                    write: { _, _, _ in throw DiskFull() })?.value
         XCTAssertEqual(lines.map(\.0), ["The daily backup failed: The disk is full."])
@@ -149,7 +165,7 @@ final class LocalBackupTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: LocalBackup.lastFailureKey), "The disk is full.")
         XCTAssertNil(defaults.object(forKey: LocalBackup.lastBackupKey), "tried again on the next activation")
 
-        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0,
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                    syncLog: { line, level, _ in lines.append((line, level)) })?.value
         XCTAssertNil(defaults.string(forKey: LocalBackup.lastFailureKey), "a backup that succeeds clears it")
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 1)
