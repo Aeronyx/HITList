@@ -10,6 +10,13 @@
 > ink (one mark that is his alone), shown beside today's as Phase's and Hush's sheets were; the chosen one carried
 > to every frame by script, with a test that holds what did not change against the `v0.9.21` tag. No routine is
 > dropped or redrawn. The rest of this file is kept as written, for the record of what was asked first.
+>
+> **Withdrawn the same afternoon.** Shown the three small iterations (A: a friendlier face with taller eyes, 7
+> pixels; B: A with 0.9.5's rounder ears; C: B with an ear tip dipped in ink), George answered: "I don't really like
+> any of the new options for Quill. Revert them all please, we'll save his spritework for a separate one." Nothing of
+> this brief is in 0.9.22: Quill is 0.9.21's, pixel for pixel. Both sheets and the workshop are in the notes folder
+> (`round-39/190/`) for the round that takes Quill up again; that round starts by asking him what he does not like
+> in today's Quill and in these candidates, before anything is drawn.
 
 Read `dev/briefs/COMMON.md` first (the two sections at its top, the Round 33 block, the Round 38 block and record, the
 Round 39 block, and the companion rules of the Round 22 to 25 blocks and records: the snow inks, the water inks and
