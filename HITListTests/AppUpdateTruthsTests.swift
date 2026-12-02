@@ -55,7 +55,6 @@ final class AppUpdateTruthsTests: XCTestCase {
         while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     }
 
-    #if BRIEF197_STAGE_A
     // MARK: - 1 (F3): the Todoist cards and a running import hold a restart
 
     private struct NoReader: TodoistAccountReading {
@@ -160,7 +159,6 @@ final class AppUpdateTruthsTests: XCTestCase {
         XCTAssertTrue(told)
     }
 
-    #endif
     // MARK: - 2 (F4): a stored answer is believed only from the source that gave it
 
     /// A Mac moves from the TestFlight build to the App Store build (one app group) on a day the TestFlight build had
