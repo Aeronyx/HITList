@@ -23,7 +23,7 @@ extension TodoistPlan {
         if let auto = report.autoReminderMinutes, auto > 0 {
             lines.append("Todoist gives each new timed task a reminder \(TodoistAccountMapping.offsetWords(auto)); HITList’s own default reminder is in Settings → Reminders.")
         }
-        if let flip = report.flipboardTasks {
+        if let flip = report.flipboardTasks, flip > 0 {
             lines.append("Todoist’s label “flipboard” is HITList’s Flipboard label: \(flip == 1 ? "its 1 task becomes a switch" : "its \(flip) tasks become switches") on the Flipboard.")
         }
         if report.repeatsInAnotherZone > 0 {

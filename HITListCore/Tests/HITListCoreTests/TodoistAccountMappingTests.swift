@@ -318,6 +318,22 @@ final class TodoistAccountMappingTests: XCTestCase {
         XCTAssertEqual(p.skipped.map(\.title), ["Typed by hand too"])
     }
 
+    func testRule12_ThePreviewCountsOnlyWhatWillBeMade() throws {
+        let timed = item("t", "Standup", due: .init(date: "2026-10-22T09:00:00"), labels: ["flipboard"])
+        let orphan = item("o", "Orphan", project: "unknown")
+        let reminders = [A.Reminder(id: "r", itemID: "t", kind: .relative, minuteOffset: 15)]
+        let existing = TodoistExisting(groupNames: ["Work"], openTasks: [.init(title: "standup", groupName: "work")],
+                                       brought: .init(taskIDs: ["o"]))
+        let p = plan(account([timed, orphan], labels: [A.Label(id: "l", name: "flipboard")], reminders: reminders), existing: existing)
+        XCTAssertEqual(p.tasks, [])
+        let report = try XCTUnwrap(p.account)
+        XCTAssertEqual(report.tasksWithoutProject, 0, "the orphan came before")
+        XCTAssertEqual(report.remindersAsOffset, 0, "the skipped task's reminder is not counted")
+        XCTAssertEqual(report.flipboardTasks, 0)
+        XCTAssertFalse(p.accountNotes.contains { $0.contains("switch") || $0.contains("did not send") || $0.hasPrefix("Reminders:") },
+                       "\(p.accountNotes)")
+    }
+
     func testRule12_FiltersBroughtBeforeAreNotBroughtAgain() {
         let p = plan(account([], filters: [A.Filter(id: "f", name: "Urgent", query: "p1")]),
                      existing: TodoistExisting(brought: .init(filterIDs: ["f"])))

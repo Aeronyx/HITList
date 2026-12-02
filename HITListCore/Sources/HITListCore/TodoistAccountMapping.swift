@@ -270,9 +270,9 @@ private struct Planner {
             plan.projects[index].taskCount = made
         }
         if !lost.isEmpty {
-            report.tasksWithoutProject = lost.count
-            _ = planRoots(lost.sorted(by: Self.itemOrder), groupName: nil, projectName: TodoistMapping.inboxName, section: nil,
-                          extraNote: "In Todoist, in a project Todoist did not send.")
+            let made = planRoots(lost.sorted(by: Self.itemOrder), groupName: nil, projectName: TodoistMapping.inboxName,
+                                 section: nil, extraNote: "In Todoist, in a project Todoist did not send.")
+            report.tasksWithoutProject = made
         }
     }
 
@@ -314,6 +314,8 @@ private struct Planner {
 
     mutating func planTask(_ item: TodoistAccount.Item, under: String?, groupName: String?, projectName: String, section: String?,
                            extraNote: String?, queued: inout [(TodoistAccount.Item, String?)]) -> TodoistPlannedTask? {
+        // What the preview counts is counted for tasks that will be made: a task skipped below takes its counts back.
+        let reportBefore = report
         var task = TodoistPlannedTask(id: nextID, title: "", groupName: groupName, projectName: projectName)
         nextID += 1
         task.todoistID = item.id
@@ -401,6 +403,7 @@ private struct Planner {
 
         let openKey = TodoistExisting.OpenTask(title: Self.key(task.title), groupName: groupName.map(Self.key))
         if openKeys.contains(openKey) {
+            report = reportBefore
             plan.skipped.append(task)
             return nil
         }
