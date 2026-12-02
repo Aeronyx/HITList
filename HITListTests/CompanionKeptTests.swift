@@ -78,6 +78,21 @@ final class CompanionKeptTests: XCTestCase {
                        "every frame's shape is 0.9.21's but for the outline closed")
         // The lining is frost wherever the ear is: nothing of Hush is left in the accent's shade.
         XCTAssertFalse(hush.frames.contains { $0.rows.contains { $0.contains("r") } }, "no r left")
+        // Frost is part of the body, as the accent's shade was (see-through, thinned and faded with it).
+        XCTAssertTrue(hush.fades(.frost))
+    }
+
+    /// Round 39 (brief 192): the eyes, where they sit and what they do, are 0.9.21's. Every pixel in the background's
+    /// own ink `k` (the eyes, the open mouth, the shadow under the rain hood's brim) is where 0.9.21 has it, in every
+    /// frame: the digest of each frame's `k` pixels, in name order, computed from the `v0.9.21` tag.
+    func testHushsEyesAreZeroNineTwentyOnes() {
+        let hush = CompanionCharacter.hush
+        let eyes = hush.frames.sorted { $0.name < $1.name }.map { frame in
+            frame.name + "\n" + frame.rows.map { String($0.map { $0 == "k" ? Character("k") : Character(".") }) }
+                .joined(separator: "\n")
+        }
+        XCTAssertEqual(digest(eyes), "895b0315fda40a12c7d55f6b6fa548ea2012e34423e89fe8851379dd478ab805",
+                       "every k pixel of Hush is 0.9.21's")
     }
 
     /// The frames Hush draws whole for the rain (its stills, the drop off its hood, its drip routine, thunder's
