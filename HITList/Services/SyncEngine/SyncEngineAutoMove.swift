@@ -96,6 +96,9 @@ enum SyncEngineAutoMove {
         /// differ is known. Patience never runs out before that (a launch is always behind at its start).
         var mirrorTriedThisLaunch = false
         var word: Word = .notAsked
+        /// The word is a yes heard more than `askAgainAfter` ago (round 39, brief 201): asked again before a move made
+        /// on it, so that George's pause reaches a device that heard "go" and then waited for its mirror.
+        var wordIsStale = false
         /// Settings → Reset local cache waits for the next launch.
         var resetWaiting = false
         /// This store was moved by itself before, or moved back by hand: never again by itself.
@@ -107,6 +110,8 @@ enum SyncEngineAutoMove {
     enum Why: String, Equatable, Sendable {
         case off, onEngine, moveWaiting, argument, inMemory, mirrorOff, movedBefore, triedThisLaunch
         case signedOut, resetWaiting, zoneNotLooked, wordNotAsked, notReleased, paused, wordUnknown, mirrorBehind
+        /// Ready to move on a yes older than `askAgainAfter`: asked again first.
+        case wordStale
     }
 
     enum Decision: Equatable, Sendable {
@@ -145,14 +150,19 @@ enum SyncEngineAutoMove {
             }
         }
         if !f.caughtUp, !(f.waitedLongEnough && f.mirrorTriedThisLaunch) { return .wait(.mirrorBehind) }
+        // R0: a device that heard "go" and then waited for its mirror (hours, days on a Mac left open) asks again
+        // before it moves, once that yes is older than half an hour: a pause given meanwhile then stops it (round 39,
+        // brief 201). A device that follows its account (the zone found) needs no word, now as before.
+        if f.zone != .found, f.wordIsStale { return .wait(.wordStale) }
         return .move
     }
 
     /// R0: whether this launch asks for George's word now. Once when it is first needed; again, no sooner than
-    /// `askAgainAfter`, while the answer was not yes (the caller passes how long ago it asked).
+    /// `askAgainAfter`, while the answer was not yes (the caller passes how long ago it asked); and again before a move
+    /// on a yes older than that (`wordStale`).
     static func shouldAsk(_ f: Facts, sinceLastAsk: TimeInterval?) -> Bool {
         switch decide(f) {
-        case .wait(.wordNotAsked): return true
+        case .wait(.wordNotAsked), .wait(.wordStale): return true
         case .wait(.notReleased), .wait(.paused), .wait(.wordUnknown):
             guard let sinceLastAsk else { return true }
             return sinceLastAsk >= askAgainAfter
@@ -417,13 +427,16 @@ extension SyncEngineAutoMove {
 
         func facts() -> Facts {
             let preferred = SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults)
+            let clock = live.now()
             let waited = SyncEngineAutoMove.waitedLongEnough(
                 readySince: defaults.object(forKey: SyncEngineAutoMove.readySinceKey(storeName)) as? Date,
-                launches: defaults.integer(forKey: SyncEngineAutoMove.readyLaunchesKey(storeName)), now: live.now())
+                launches: defaults.integer(forKey: SyncEngineAutoMove.readyLaunchesKey(storeName)), now: clock)
+            // A yes is as old as the question that brought it (`lastAsked`, set when the ask began: never younger).
+            let stale = word == .go && (lastAsked.map { clock.timeIntervalSince($0) >= SyncEngineAutoMove.askAgainAfter } ?? true)
             return Facts(isOn: true, engine: live.engine(), preferred: preferred, byArgument: live.byArgument(),
                          inMemory: live.inMemory(), mirrorRunning: live.mirrorRunning(), signedIn: live.signedIn(),
                          caughtUp: live.caughtUp(), waitedLongEnough: waited, mirrorTriedThisLaunch: live.mirrorTried(),
-                         word: word,
+                         word: word, wordIsStale: stale,
                          resetWaiting: ModelContainerFactory.requestedReset(in: defaults) == storeName,
                          movedBefore: SyncEngineAutoMove.movedBefore(store: storeName, defaults: defaults),
                          triedThisLaunch: tried, zone: zone)

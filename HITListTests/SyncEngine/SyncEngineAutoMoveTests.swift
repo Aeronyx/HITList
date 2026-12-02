@@ -194,6 +194,79 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertEqual(asker.asked, 2, "nothing is asked once the move is made")
     }
 
+    /// Round 39, brief 201 (lose-data 3, runbook F2): a device that heard "go" and then waited for its mirror asks
+    /// again before it moves, once that yes is older than half an hour, and a pause given meanwhile stops it. A yes
+    /// heard within the half hour moves at once, as before; a move already written still finishes (nothing here
+    /// reads the word once the preference is written).
+    func testR0_aPauseReachesADeviceThatHeardGoAndStillWaitsForItsMirror() async {
+        let clock = Clock()
+        let asker = Asker(.go)
+        var caughtUp = false
+        var moves = 0
+        let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                           mirrorRunning: { true }, signedIn: { true }, caughtUp: { caughtUp },
+                                           mirrorTried: { true }, leftBehind: { 0 }, now: { clock.now }, log: { _ in },
+                                           move: { moves += 1 })
+        let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: Look(.success(false)),
+                                            asker: asker)
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(run.word, .go)
+        XCTAssertEqual(asker.asked, 1)
+        XCTAssertEqual(run.evaluate(), .wait(.mirrorBehind))
+        // Two hours on, George pauses; then this device's mirror catches up.
+        clock.now.addTimeInterval(2 * 3600)
+        asker.answer = .paused
+        caughtUp = true
+        XCTAssertNotEqual(run.evaluate(), .move, "a yes two hours old is asked again before the device moves on it")
+        await settle(run)
+        XCTAssertEqual(asker.asked, 2)
+        XCTAssertEqual(run.word, .paused)
+        XCTAssertEqual(moves, 0, "the pause reached a device that had heard go")
+        XCTAssertEqual(run.evaluate(), .wait(.paused))
+        // The word given again: asked half an hour on, and the device moves.
+        clock.now.addTimeInterval(SyncEngineAutoMove.askAgainAfter)
+        asker.answer = .go
+        run.cameForward()
+        await settle(run)
+        XCTAssertEqual(asker.asked, 3)
+        XCTAssertEqual(moves, 1)
+
+        // A yes heard ten minutes before the mirror catches up: moved on at once, not asked again.
+        defaults.removeObject(forKey: SyncEngineAutoMove.movedAtKey(store))
+        let soon = Asker(.go)
+        var ready = false
+        var movedSoon = 0
+        let fresh = SyncEngineAutoMove.Runner(
+            storeName: store, defaults: defaults,
+            live: SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false }, mirrorRunning: { true },
+                                          signedIn: { true }, caughtUp: { ready }, mirrorTried: { true }, leftBehind: { 0 },
+                                          now: { clock.now }, log: { _ in }, move: { movedSoon += 1 }),
+            look: Look(.success(false)), asker: soon)
+        fresh.evaluate()
+        await settle(fresh)
+        clock.now.addTimeInterval(10 * 60)
+        ready = true
+        XCTAssertEqual(fresh.evaluate(), .move)
+        await settle(fresh)
+        XCTAssertEqual(soon.asked, 1)
+        XCTAssertEqual(movedSoon, 1)
+    }
+
+    /// The rule itself: a yes older than half an hour is asked again before the move, and only then; a device that
+    /// follows its account needs no word.
+    func testR0_aStaleYesIsAskedAgainOnlyBeforeAMove() {
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.wordIsStale = true }), .wait(.wordStale))
+        XCTAssertTrue(SyncEngineAutoMove.shouldAsk(ready { $0.wordIsStale = true }, sinceLastAsk: SyncEngineAutoMove.askAgainAfter))
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.wordIsStale = true; $0.zone = .found }), .move,
+                       "a device that follows its account needs no word")
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.wordIsStale = true; $0.zone = .unknown }), .wait(.wordStale))
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.wordIsStale = true; $0.caughtUp = false }), .wait(.mirrorBehind),
+                       "still behind: patience counts as before, and nothing is asked until the move would be made")
+        XCTAssertFalse(SyncEngineAutoMove.shouldAsk(ready { $0.wordIsStale = true; $0.caughtUp = false }, sinceLastAsk: 99_999))
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready()), .move, "a fresh yes moves")
+    }
+
     /// A pause stops the accounts that have not started.
     func testR0_aPauseStopsAnAccountThatHasNotStarted() async {
         let asker = Asker(.paused)
