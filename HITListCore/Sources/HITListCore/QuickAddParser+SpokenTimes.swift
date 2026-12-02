@@ -155,13 +155,13 @@ extension QuickAddParser {
         let before = i > 0 ? Self.plain(lowers[i - 1]) : nil
         if !hasAt, body.oclock || meridiem != nil || body.pastTo, let before, Self.timeDeterminers.contains(before) { return nil }
         if hasAt, let before, Self.countWordsBeforeAt.contains(before) { return nil }
-        if body.minute != 0, !body.pastTo, lowers[..<i].contains(where: { Self.cookingWords.contains(Self.plain($0)) }) {
-            return nil
-        }
+        if Self.isOvenTemperature(body, said, lowers, at: i) { return nil }
         // 5. The sayings.
         if !body.pastTo, body.hour == 1, body.minute == 0, !body.punctuated, meridiem == nil {
             let next = end < lowers.count ? Self.plain(lowers[end]) : nil
             if hasAt, next == "with", let before, Self.isBeing(before) { return nil }
+            // "At one with nature, plan a hike": the saying, opening the text or a sentence (round 3).
+            if hasAt, next == "with", !Self.isMidSentence(said, i) { return nil }
             if next == "and", end + 2 < lowers.count, Self.plain(lowers[end + 1]) == "the", Self.plain(lowers[end + 2]) == "same" {
                 return nil
             }
@@ -204,15 +204,41 @@ extension QuickAddParser {
         return nil
     }
 
-    /// Rule 4a: after a time that opens the text, a sentence or a leading day, anything follows but a number, a name, a
-    /// saying's noun and the narrowed joins.
+    /// Rule 4a: after a time that opens the text, a sentence or a leading day, anything follows but a number, a saying's
+    /// noun, the narrowed joins, a count, an age or a measure (a unit, a count's word, a plural noun), and an address (a
+    /// street's word next or after it; round 3).
     private func followsAnything(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool) -> Bool {
         if follows(said, lowers, at: k) { return true }
         guard k < lowers.count else { return true }
         let next = Self.plain(lowers[k])
         if Self.isNumber(next) || Self.sayingNouns.contains(next) || Self.isNarrowedJoin(lowers, at: k) { return false }
-        if !allCaps, said[k].contains(where: \.isUppercase) { return false }
+        // A count, an age or a measure: "at six months", "at two each", "at two locations".
+        if DateExpressionParser.unitDays(next) != nil || DateExpressionParser.unitMinutes(next) != nil
+            || Self.countFollowers.contains(next) || Self.isPlural(next) { return false }
+        // An address: "tomorrow at five Main Street", "tomorrow at ten Downing Street".
+        let after = k + 1 < lowers.count ? Self.plain(lowers[k + 1]) : nil
+        let capital = allCaps || said[k].contains(where: \.isUppercase)
+        if (capital && Self.streetWords.contains(next)) || after.map({ Self.streetWords.contains($0) }) == true { return false }
         return true
+    }
+
+    /// A plural noun: a word ending in "s", not a name's "'s", nor is, was, has, does or goes.
+    static func isPlural(_ word: String) -> Bool {
+        guard word.count > 2, word.hasSuffix("s"), !word.hasSuffix("'s"), !word.hasSuffix("\u{2019}s") else { return false }
+        return !["is", "was", "has", "does", "goes"].contains(word)
+    }
+
+    /// Rule 3: an oven's temperature said as an hour and minutes ("Bake the cookies at three fifty"): an hour from two to
+    /// five with minutes of twenty-five or fifty, after a cooking verb in the same clause with at most three words between
+    /// (its object), the verb no thing's name ("the roast").
+    static func isOvenTemperature(_ body: SpokenBody, _ said: [String], _ lowers: [String], at i: Int) -> Bool {
+        guard !body.pastTo, (2...5).contains(body.hour), [25, 50].contains(body.minute) else { return false }
+        for v in stride(from: i - 1, through: max(0, i - 4), by: -1) {
+            if ReminderPhrase.endsClause(said[v]) { return false }
+            guard cookingVerbs.contains(plain(lowers[v])) else { continue }
+            return v == 0 || !timeDeterminers.contains(plain(lowers[v - 1]))
+        }
+        return false
     }
 
     /// Rule 4c: what stands at `words[k]` lets the words before it be a time.
@@ -439,14 +465,20 @@ extension QuickAddParser {
     /// Rule 3: o'clock, am or pm with no "at" after these is a thing's name ("my four o'clock", "the one PM candidate").
     static let timeDeterminers: Set<String> = ["the", "a", "an", "my", "your", "his", "her", "our", "their", "this", "that", "next",
                                            "each", "every"]
-    /// Rule 3: the oven's words; after them an hour and minutes is a temperature ("Bake the cookies at three fifty").
-    static let cookingWords: Set<String> = ["bake", "baked", "baking", "roast", "roasted", "roasting", "broil", "broiled",
-                                            "broiling", "preheat", "preheated", "preheating", "oven"]
-    /// Rule 3: before "at", the number is a count, a score, a price or an oven's heat ("look at two", "tied at two").
-    static let countWordsBeforeAt: Set<String> = cookingWords.union(["look", "looking", "looked", "tied", "leading", "trailing",
-                                                                     "sell", "selling", "sold", "priced", "capped"])
-    /// Rule 4a: a saying's noun after the hour ("At one point", "Tomorrow at one time"), or a name's word.
-    static let sayingNouns: Set<String> = ["point", "points", "time", "times", "go", "once", "first", "stage", "of", "or", "a", "an",
-                                           "the", "end", "glance", "sitting", "percent", "hundred", "thousand", "dollars", "bucks",
-                                           "cents", "seasons", "guys", "flags", "remove", "plus", "minus", "step", "steps", "am"]
+    /// Rule 3: the cooking verbs before an oven's temperature (`isOvenTemperature`).
+    static let cookingVerbs: Set<String> = ["bake", "baked", "roast", "roasted", "broil", "broiled", "preheat", "preheated"]
+    /// Rule 3: before "at", the number is a count, a score or a price ("look at two", "tied at two").
+    static let countWordsBeforeAt: Set<String> = ["look", "looking", "looked", "tied", "leading", "trailing", "sell", "sold",
+                                                  "priced", "capped"]
+    /// Rule 4a: a saying's noun after the hour ("At one point", "Tomorrow at one time"), or a name's word; plurals ("points",
+    /// "seasons", "guys") are held by `isPlural`.
+    static let sayingNouns: Set<String> = ["point", "time", "go", "once", "first", "stage", "of", "or", "a", "an", "the", "end",
+                                           "glance", "sitting", "percent", "hundred", "thousand", "remove", "plus", "minus",
+                                           "step", "am"]
+    /// Rule 4a: after a leading time these make the number a count, an age or a measure (round 3); their plurals are held
+    /// by `isPlural`.
+    static let countFollowers: Set<String> = ["old", "each", "per", "dollar", "pound", "mile", "people", "side", "level", "place"]
+    /// Rule 4a: a street's words: next to a leading time, or one word after it, the number is an address (round 3).
+    static let streetWords: Set<String> = ["street", "st", "road", "rd", "lane", "ln", "avenue", "ave", "drive", "way", "boulevard",
+                                           "blvd", "court", "place"]
 }

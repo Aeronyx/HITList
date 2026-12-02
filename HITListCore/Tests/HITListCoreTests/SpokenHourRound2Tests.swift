@@ -105,7 +105,7 @@ final class SpokenHourRound2Tests: XCTestCase {
                       "kids at two and four", "came at two and 3", "count up at two and up", "Look at three at a time",
                       "Tied at two with Boston", "leading at five with two to play", "trailing at one", "sell at ten for a profit",
                       "look at two before buying", "Game tied at two", "Look at one", "priced at four", "capped at ten",
-                      "selling at nine", "sold at eleven", "looking at two", "looked at three", "do it at one and over",
+                      "sold at eleven", "looking at two", "looked at three", "do it at one and over",
                       "start at two at once"])
         // The joining words still join a real time.
         for line in ["Call mom at four and dad", "Meet at four at the cafe", "Call mom at four and then the bank",
@@ -136,7 +136,11 @@ final class SpokenHourRound2Tests: XCTestCase {
 
     func testAnOvenTemperatureIsNoTime() {
         assertNoTime(["Bake the cookies at three fifty for twelve minutes", "Roast the chicken at four twenty five for an hour",
-                      "Preheat the oven at four fifty", "Broil at five hundred", "bake at four", "Put it in the oven at three fifty"])
+                      "Preheat the oven at four fifty", "Broil at five hundred"])
+        // Round 3: a temperature after a cooking verb only; these are times ("SpokenHourRound3Tests").
+        for line in ["bake at four", "Put it in the oven at three fifty", "start selling at nine"] {
+            XCTAssertTrue(parser().parse(line).hasDueTime, line)
+        }
         // A time on a cooking day is still a time when it is an hour alone or follows its day.
         XCTAssertTrue(parser().parse("Pick up the cake at four thirty").hasDueTime)
         XCTAssertTrue(parser().parse("Bake the cookies tomorrow at four").hasDueTime)
