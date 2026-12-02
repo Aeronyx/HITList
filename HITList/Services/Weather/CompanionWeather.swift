@@ -66,6 +66,8 @@ final class CompanionWeather {
     @ObservationIgnored private var questionSettled = false
     /// Whether the store holds any task (brief 209): the question waits for the first one. Nil reads no.
     @ObservationIgnored private var holdsTasks: (@MainActor () -> Bool)?
+    /// `holdsTasks` has said yes once in this run.
+    @ObservationIgnored private var heldATask = false
     /// A task was added on this device in this run, while the app was in front (brief 209).
     @ObservationIgnored private(set) var addedTaskHere = false
     /// Since when the app has been in front with nothing over its screen and no task arriving; nil while covered.
@@ -191,7 +193,12 @@ final class CompanionWeather {
         observers.append(center.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [weak self] note in
             guard HITTips.insertsTask(note) else { return }
             let byEngine = Self.isEnginesSave(note)
-            Task { @MainActor in self?.tasksArrived(addedHere: !byEngine) }
+            // At once on the main thread (a save during launch is then still before the app came forward).
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.tasksArrived(addedHere: !byEngine) }
+            } else {
+                Task { @MainActor in self?.tasksArrived(addedHere: !byEngine) }
+            }
         })
         observers.append(center.addObserver(forName: .cloudKitImportSucceeded, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tasksArrived(addedHere: false) }
@@ -272,7 +279,7 @@ final class CompanionWeather {
         let situation = LaunchLocationQuestion.Situation(build: run.build, arguments: run.arguments,
                                                          isTestHost: run.isTestHost, companionsOn: companionsOn,
                                                          weatherOn: isOn, asked: hasAsked,
-                                                         holdsTasks: holdsTasks?() ?? false, addedTaskHere: addedTaskHere,
+                                                         holdsTasks: storeHeldATask(), addedTaskHere: addedTaskHere,
                                                          isInFront: shown.inFront, isScreenClear: shown.clear,
                                                          quietFor: quietSince.map { now.timeIntervalSince($0) } ?? 0)
         let decision = LaunchLocationQuestion.decide(situation) { location.access() }
@@ -291,6 +298,14 @@ final class CompanionWeather {
             await askAtLaunch()
             return .ask
         }
+    }
+
+    /// Whether the store holds a task, read until the first time it does (then the question waits only for its
+    /// moment): while the question looks every second, the store is counted at most until then.
+    private func storeHeldATask() -> Bool {
+        if heldATask { return true }
+        heldATask = holdsTasks?() ?? false
+        return heldATask
     }
 
     /// The system's question, once. Marked asked before it shows, so a launch killed meanwhile never asks twice.
