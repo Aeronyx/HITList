@@ -1,5 +1,16 @@
 # 190: Quill, cuter and more his own
 
+> **Corrected on 2026-12-02, an hour in.** George saw the first sheet (below: A the nearest, B a hoglet, C a moth)
+> with the supervisor's pick of B, and answered: "Do not heavily modify the creatures! I asked for new iterations,
+> not complete redesigns. Phase and Hush's slight redesigns are going well, but Quill is a completely different
+> creature that I do not like or want." The supervisor had read "the others are also up for debate" as leave to
+> replace a creature; it was not. **Concepts B and C below are withdrawn, and so is "this time a real change is
+> invited".** What stands in their place: 0.9.21's Quill is the base, pixel for pixel, the same creature in the same
+> poses; three small counted candidates in the face and ears (friendlier; the cat-mouse of 0.9.5 back) and in the
+> ink (one mark that is his alone), shown beside today's as Phase's and Hush's sheets were; the chosen one carried
+> to every frame by script, with a test that holds what did not change against the `v0.9.21` tag. No routine is
+> dropped or redrawn. The rest of this file is kept as written, for the record of what was asked first.
+
 Read `dev/briefs/COMMON.md` first (the two sections at its top, the Round 33 block, the Round 38 block and record, the
 Round 39 block, and the companion rules of the Round 22 to 25 blocks and records: the snow inks, the water inks and
 the rain recipe, seats, the 16-pixel rule for a flicker), then the top of
