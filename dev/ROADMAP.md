@@ -10,10 +10,11 @@ release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; 
 0.9.21 (build 36) was released on 2026-12-02 and George imported his Todoist account into it on his Mac that morning
 ("quite successful … I am quite happy with the import and am ready to officially start using HITList for myself").
 His notes the same day are round 39 (`dev/briefs/ROUND-39.md`, briefs 188 to 194): his 4,396 completed tasks brought
-from Todoist too ("for bookkeeping's sake"); Siri taking a task by the ring's names, "Task" and "Tars"; Quill made
-cuter and more its own, Phase given a little more detail, Hush's colours and frames finished; the Mac's window, which
-lags for a moment at the red button; a task with a time before the day's tasks without one, inside each priority;
-and a test of the build on his iPhone 16 on iOS 27.2.1.
+from Todoist too ("for bookkeeping's sake"); Siri taking a task by the ring's names, "Task" and "Tars"; Phase given
+a little more detail, Hush's colours and frames finished (Quill's sprites wait for a round of their own: he liked
+none of the candidates, and said so twice); the Mac's window, which lags for a moment at the red button; a task with
+a time before the day's tasks without one, inside each priority; and a test of the build on his iPhone 16 on iOS
+27.2.1.
 
 **For 1.0, in his order** (2026-12-02: "Later this week, we'll ensure all my friends migrate to the new engine as
 well. Keep that as one of our priority roadmap tasks after this/for 1.0 release"):
