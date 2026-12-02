@@ -116,10 +116,13 @@ enum SyncRecovery {
             for _ in 0..<100 {
                 try? await Task.sleep(for: .milliseconds(100))
                 let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-                if others.contains(where: {
+                if let new = others.first(where: {
                     !$0.isTerminated && isNewInstance(pid: $0.processIdentifier, bundleURL: $0.bundleURL, launchDate: $0.launchDate,
                                                       me: me, ourBundleURL: ourBundle, requestedAt: requestedAt, pidsBefore: before)
                 }) {
+                    if pathDiffers(new.bundleURL, from: ourBundle) {
+                        log.notice("Relaunch: the new instance runs from \(new.bundleURL?.path ?? "an unknown place", privacy: .public), not \(ourBundle.path, privacy: .public)")
+                    }
                     NSApplication.shared.terminate(nil)
                     return
                 }
@@ -132,16 +135,22 @@ enum SyncRecovery {
     }
     #endif
 
-    /// Whether a running instance is the one this relaunch asked for: another process, started from this very bundle
-    /// (another copy with the same bundle id, such as a Debug build beside the real app, is not), that was not running
-    /// before the request and, where the system says when, started after it (review 1 of brief 186, item 8).
+    /// Whether a running instance (of our bundle id) is the one this relaunch asked for: another process, not running
+    /// before the request and, where the system says when, started no earlier than a second before it (review 1 of
+    /// brief 186, item 8). "Not running before" is what keeps out a copy already running beside this one (an agent's
+    /// Debug build); the bundle's path is not required, since a path spelled another way (a link, App Translocation)
+    /// would leave two processes on one store. The relaunch logs when it differs (`pathDiffers`).
     static func isNewInstance(pid: Int32, bundleURL: URL?, launchDate: Date?, me: Int32, ourBundleURL: URL,
                               requestedAt: Date, pidsBefore: Set<Int32>) -> Bool {
-        guard pid != me, !pidsBefore.contains(pid), let bundleURL,
-              bundleURL.standardizedFileURL.resolvingSymlinksInPath().path == ourBundleURL.standardizedFileURL.resolvingSymlinksInPath().path
-        else { return false }
+        guard pid != me, !pidsBefore.contains(pid) else { return false }
         if let launchDate { return launchDate >= requestedAt.addingTimeInterval(-1) }
         return true
+    }
+
+    /// Whether an instance's bundle is somewhere else than ours, as paths (said in the log, never a reason to wait).
+    static func pathDiffers(_ bundleURL: URL?, from ourBundleURL: URL) -> Bool {
+        guard let bundleURL else { return true }
+        return bundleURL.standardizedFileURL.resolvingSymlinksInPath().path != ourBundleURL.standardizedFileURL.resolvingSymlinksInPath().path
     }
 
     /// The pid of the instance that asked for this launch, if it asked within `handoffLifetime`. The
