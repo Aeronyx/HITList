@@ -38,8 +38,9 @@ final class WidgetContentTests: XCTestCase {
         let tomorrow = task("Tomorrow", due: d(2026, 10, 22))
         let today = WidgetContent.today(snapshot([tomorrow, allDay, timed, late, p1]), at: Fixed.now, calendar: cal)
         XCTAssertEqual(today.overdue.map(\.title), ["Late"])
-        XCTAssertEqual(today.today.map(\.title), ["Urgent", "Some time today", "At three"])
-        XCTAssertEqual(today.rows.map(\.title), ["Late", "Urgent", "Some time today", "At three"])
+        // Brief 194: inside one priority, the day's timed tasks before its untimed ones (it was "Some time today" first).
+        XCTAssertEqual(today.today.map(\.title), ["Urgent", "At three", "Some time today"])
+        XCTAssertEqual(today.rows.map(\.title), ["Late", "Urgent", "At three", "Some time today"])
         XCTAssertEqual(today.count, 4)
     }
 

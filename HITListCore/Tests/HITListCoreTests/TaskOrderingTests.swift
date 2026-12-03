@@ -103,8 +103,10 @@ final class TaskOrderingTests: XCTestCase {
             PlainTask(title: "yesterday", priority: 3, dueDate: Fixed.date(2026, 10, 20)),
             PlainTask(title: "today 9am", priority: 3, dueDate: Fixed.date(2026, 10, 21, 9), hasDueTime: true),
         ]
-        XCTAssertEqual(titles(TaskOrdering.sorted(tasks)),
-                       ["yesterday", "today all day", "today 9am", "today 5pm", "undated"])
+        // Brief 194: the day's timed tasks by time, then its untimed ones (it was all day first). In the fixed calendar:
+        // in the device's own zone these UTC days can fall on other local days and the order says nothing.
+        XCTAssertEqual(titles(TaskOrdering.sorted(tasks, now: now, calendar: cal)),
+                       ["yesterday", "today 9am", "today 5pm", "today all day", "undated"])
     }
 
     func testTiesBreakOnTitleIgnoringCase() {
@@ -190,11 +192,12 @@ final class TaskOrderingTests: XCTestCase {
         ]
         let list = TaskOrdering.today(tasks, now: now, calendar: cal)
         XCTAssertEqual(titles(list.overdue), ["yesterday p1", "last week"], "priority first, then date")
-        XCTAssertEqual(titles(list.today), ["today p2 late", "today all day", "this morning (passed)"])
+        // Brief 194: inside one priority, the day's timed tasks before its untimed ones (it was all day first).
+        XCTAssertEqual(titles(list.today), ["today p2 late", "this morning (passed)", "today all day"])
 
         let withDone = TaskOrdering.today(tasks, now: now, calendar: cal, includeCompleted: true)
         XCTAssertEqual(titles(withDone.overdue), ["yesterday p1", "last week"], "old completed tasks stay out")
-        XCTAssertEqual(titles(withDone.today), ["today p2 late", "done today", "today all day", "this morning (passed)"])
+        XCTAssertEqual(titles(withDone.today), ["today p2 late", "this morning (passed)", "done today", "today all day"])
     }
 
     func testTodaySectionBoundaries() {

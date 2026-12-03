@@ -458,6 +458,7 @@
 		AAE316B3515708BCEF1AC95D /* PickerTimeField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 315D24154A9ABD69200C164B /* PickerTimeField.swift */; };
 		ABC422194C64C3C6FC892A7D /* SyncEngineAutoMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = E66C39B431502F6244901B57 /* SyncEngineAutoMove.swift */; };
 		ABCAA87EA34B8DF4E6714219 /* ScreenPillUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 821EED2FED5375245846A2DA /* ScreenPillUITests.swift */; };
+		ABEF5A512E9F6A61C6797A76 /* TimedBeforeUntimedUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05DAC62A9C509CB5AFBB21F9 /* TimedBeforeUntimedUITests.swift */; };
 		AC0A5906024DDBA597C16B87 /* SyncEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 949018764012BBE12E6F0ED2 /* SyncEnvironment.swift */; };
 		AC4BB28798C9A78975D42836 /* HITListWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78680EAA099306666589B6ED /* HITListWidgetBundle.swift */; };
 		ACE6C24A2978DFE224899AA0 /* EditorCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67618842F0C28E3CF638D784 /* EditorCard.swift */; };
@@ -647,6 +648,7 @@
 		F3E1EAC998993F03436D0A13 /* TodoistZip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 698BA4A2664640A0B7F9F2CC /* TodoistZip.swift */; };
 		F40E7BC540FD297C5FDB2565 /* HighlightTextView+macOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9388258DD5F4BF21418975C1 /* HighlightTextView+macOS.swift */; };
 		F5A9E2A380A58CED6B0D7DA6 /* SwitchboardFoldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7B2CCCE3CA363D3FEBC881 /* SwitchboardFoldTests.swift */; };
+		F679B28C31313C3E2B59D50B /* TimedBeforeUntimedListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33D536DF285523CDC1DF601 /* TimedBeforeUntimedListTests.swift */; };
 		F70CC887D38395621DE10F49 /* ProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77C2724E3421441280B8B8EA /* ProfileTests.swift */; };
 		F731493FD4E1A807845123C1 /* Debouncer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A889BC2315D60CA212A38FD /* Debouncer.swift */; };
 		F73FE001F1A88AA77C3F93AE /* BetaFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504A3406B726B88C71C98278 /* BetaFeedbackTests.swift */; };
@@ -748,6 +750,7 @@
 		0551198F241BEB4513B3A57F /* TimeZoneCatchUpTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeZoneCatchUpTests.swift; sourceTree = "<group>"; };
 		05879B3E844E06A330F7B414 /* EditorCarryOver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCarryOver.swift; sourceTree = "<group>"; };
 		05B2293E57B181ADE1EEE463 /* FlipboardLightsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlipboardLightsTests.swift; sourceTree = "<group>"; };
+		05DAC62A9C509CB5AFBB21F9 /* TimedBeforeUntimedUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimedBeforeUntimedUITests.swift; sourceTree = "<group>"; };
 		061DFEE95EC7AB33E9B48DCB /* CompactQuickAddCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactQuickAddCard.swift; sourceTree = "<group>"; };
 		0679317C9A0573AA5F3C22F2 /* TodoistAPIClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoistAPIClientTests.swift; sourceTree = "<group>"; };
 		069E35C6B5EF475950133878 /* AppUpdateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateViews.swift; sourceTree = "<group>"; };
@@ -1332,6 +1335,7 @@
 		F1F80D5D666DF3A58F5D66E0 /* CompanionTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTimeline.swift; sourceTree = "<group>"; };
 		F2383CCF0E885DBE6A113EF3 /* CloudKitSchemaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudKitSchemaTests.swift; sourceTree = "<group>"; };
 		F32A742F83D1AB9E93A17857 /* SubtaskChecklist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtaskChecklist.swift; sourceTree = "<group>"; };
+		F33D536DF285523CDC1DF601 /* TimedBeforeUntimedListTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimedBeforeUntimedListTests.swift; sourceTree = "<group>"; };
 		F4999EFD163A7CDD3444973B /* SharedItemReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedItemReader.swift; sourceTree = "<group>"; };
 		F5D751C9825869AFD8CC37B2 /* WidgetCompletionCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetCompletionCenter.swift; sourceTree = "<group>"; };
 		F60C6F513F313FF1FA69B1E8 /* GroupSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupSections.swift; sourceTree = "<group>"; };
@@ -1900,6 +1904,7 @@
 				8A9B7362FAFC8FF6FF427357 /* SweepPolishUITests.swift */,
 				497ECACB37FF5F427681EA06 /* SwitchboardUITests.swift */,
 				BAA2E310A182159BE60C7D9E /* SyncEngineStatusUITests.swift */,
+				05DAC62A9C509CB5AFBB21F9 /* TimedBeforeUntimedUITests.swift */,
 				9818401523D36ADBFFDE061F /* TipShotsUITests.swift */,
 				D9B4C7936D6E0DDD2764DDC0 /* TodoistAccountUITests.swift */,
 				1A3473EE8FE0512E58CD2A86 /* TodoistImportUITests.swift */,
@@ -2145,6 +2150,7 @@
 				DC6B43A27F6D86FFFA01232F /* TaskActionsTests.swift */,
 				CF922AE937BECF293EE28887 /* TaskPopoutTitleTests.swift */,
 				3AB0E811BC8B9E3BBF492DED /* ThemeTests.swift */,
+				F33D536DF285523CDC1DF601 /* TimedBeforeUntimedListTests.swift */,
 				0551198F241BEB4513B3A57F /* TimeZoneCatchUpTests.swift */,
 				92334AF5030B130392220EA0 /* TimeZoneEdgesTests.swift */,
 				B3B4995696E96A285874E1D7 /* TimeZoneStoreTests.swift */,
@@ -2845,6 +2851,7 @@
 				BAB2DFFF8F69A96BC781ED9D /* SweepPolishUITests.swift in Sources */,
 				56F5F4059BE7A1AC100FD66B /* SwitchboardUITests.swift in Sources */,
 				DA4D52ED3F73D56CDE79F34A /* SyncEngineStatusUITests.swift in Sources */,
+				ABEF5A512E9F6A61C6797A76 /* TimedBeforeUntimedUITests.swift in Sources */,
 				4367B2EDC62178BA86BB0F2B /* TipShotsUITests.swift in Sources */,
 				DD37BC1736D138EEE93E61CA /* TodoistAccountUITests.swift in Sources */,
 				B09C1EA7E774D09EF6682495 /* TodoistImportUITests.swift in Sources */,
@@ -3436,6 +3443,7 @@
 				6AC16F7029CEB259CC10F7B8 /* TimeZoneCatchUpTests.swift in Sources */,
 				2D4D92A8CF48D877D679AE58 /* TimeZoneEdgesTests.swift in Sources */,
 				D629923F23540B8E4DC76E30 /* TimeZoneStoreTests.swift in Sources */,
+				F679B28C31313C3E2B59D50B /* TimedBeforeUntimedListTests.swift in Sources */,
 				42C25D10E5AF893E25E60E23 /* TipsTests.swift in Sources */,
 				6C17F74DFDC51A44ABF5E78F /* TodoistAPIClientTests.swift in Sources */,
 				A72FC497860EC3DB0F05A4A2 /* TodoistAccountImportTests.swift in Sources */,

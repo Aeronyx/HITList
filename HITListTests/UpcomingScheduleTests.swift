@@ -45,8 +45,8 @@ final class UpcomingScheduleTests: XCTestCase {
             task("Call mom", date(2026, 10, 28, 17), time: true),
             task("Late night", date(2026, 10, 28, 23, 59), time: true),
         ])
-        XCTAssertEqual(s.days[0].items.map(\.filterTitle), ["Groceries", "Call mom", "Late night"],
-                       "all-day first, then timed tasks in time order")
+        XCTAssertEqual(s.days[0].items.map(\.filterTitle), ["Call mom", "Late night", "Groceries"],
+                       "timed tasks in time order, then all-day (brief 194; it was all-day first)")
         XCTAssertEqual(s.days[1].items.map(\.filterTitle), ["Dentist"])
     }
 
@@ -96,6 +96,35 @@ final class UpcomingScheduleTests: XCTestCase {
         let s = schedule([task("Someday", nil), task("Done", date(2026, 10, 28), done: true), task("Done late", date(2026, 10, 1), done: true)])
         XCTAssertTrue(s.overdue.isEmpty)
         XCTAssertTrue(s.days.allSatisfy(\.items.isEmpty))
+    }
+
+    /// Brief 194's review: where the clocks jump at midnight a day starts at 01:00 (America/Santiago on 2026-09-06,
+    /// America/Havana on 2026-03-08). Tomorrow's tasks are tomorrow's, each day starts at its own first instant, and the
+    /// board's window counts the same local days.
+    func testAMidnightClockChangeKeepsTomorrowTomorrow() {
+        for (id, y, m, d) in [("America/Santiago", 2026, 9, 6), ("America/Havana", 2026, 3, 8)] {
+            var zone = Calendar(identifier: .gregorian)
+            zone.timeZone = TimeZone(identifier: id)!
+            let now = zone.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!
+            let today = zone.startOfDay(for: now)
+            XCTAssertEqual(zone.component(.hour, from: today), 1, "\(id): the day starts at 01:00")
+            let tomorrow = zone.date(from: DateComponents(year: y, month: m, day: d + 1))!
+            let tasks = [
+                task("Tomorrow 00:30", tomorrow.addingTimeInterval(1800), time: true),
+                task("Tomorrow", DayAnchor.anchor(of: DayAnchor.Day(year: y, month: m, day: d + 1))),
+                task("Today 18:00", zone.date(from: DateComponents(year: y, month: m, day: d, hour: 18))!, time: true),
+            ]
+            let s = UpcomingSchedule(items: tasks, now: now, dayCount: 3, calendar: zone)
+            XCTAssertEqual(s.days.map(\.date), [today, tomorrow, zone.date(from: DateComponents(year: y, month: m, day: d + 2))!], id)
+            XCTAssertEqual(s.days.map { $0.items.map(\.filterTitle) }, [["Today 18:00"], ["Tomorrow 00:30", "Tomorrow"], []], id)
+            var window = UpcomingWindow()
+            window.jump(to: tomorrow, now: now, calendar: zone)
+            XCTAssertEqual(window.offset, 1, id)
+            XCTAssertEqual(window.start(now: now, calendar: zone), tomorrow, id)
+            XCTAssertEqual(UpcomingWindow().days(now: now, calendar: zone).prefix(2), [today, tomorrow], id)
+            let week = UpcomingWeekModel(items: tasks, days: [today, tomorrow], now: now, calendar: zone)
+            XCTAssertEqual(week.days.map { $0.items.map(\.filterTitle) }, [["Today 18:00"], ["Tomorrow 00:30", "Tomorrow"]], id)
+        }
     }
 
     func testSectionsSurviveTheDaylightSavingChange() {

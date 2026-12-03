@@ -56,7 +56,8 @@ struct UpcomingDay<Item>: Identifiable {
 /// `dayCount` days, empty days included. Undated, completed, sub-tasks and tasks outside the days are
 /// left out, and so are Flipboard switches (brief 59): a green one is on the Flipboard only and a red one
 /// is Today's, every day, not a dated task. Each group is in `TaskOrdering` order, the same as Today:
-/// priority first (P1 on top), then all-day before timed and timed in time order, then title.
+/// priority first (P1 on top), then the day, then the day's timed tasks by time before its untimed ones (brief 194),
+/// then the order they were added in.
 struct UpcomingSchedule<Item: FilterableTask> {
     let overdue: [Item]
     let days: [UpcomingDay<Item>]
@@ -73,13 +74,15 @@ struct UpcomingSchedule<Item: FilterableTask> {
                 overdue.append(item)
                 continue
             }
-            let index = calendar.dateComponents([.day], from: first, to: day).day ?? 0
+            // Counted between local days, not between their first instants (brief 194's review: where the clocks
+            // jump at midnight a day starts at 01:00, and tomorrow's start was "0 days" after today's).
+            let index = UpcomingDays.days(from: first, to: day, calendar: calendar)
             if day >= first, index < dayCount { buckets[index, default: []].append(item) }
         }
-        self.overdue = TaskOrdering.sorted(overdue)
+        self.overdue = TaskOrdering.sorted(overdue, now: now, calendar: calendar)
         self.days = (0..<max(dayCount, 0)).map { index in
-            UpcomingDay(date: calendar.date(byAdding: .day, value: index, to: first)!,
-                        items: TaskOrdering.sorted(buckets[index] ?? []))
+            UpcomingDay(date: UpcomingDays.start(ofDay: index, after: first, calendar: calendar),
+                        items: TaskOrdering.sorted(buckets[index] ?? [], now: now, calendar: calendar))
         }
     }
 
@@ -121,18 +124,16 @@ struct UpcomingWindow: Equatable {
 
     /// The window starting on `day` (today for a day already past).
     mutating func jump(to day: Date, now: Date, calendar: Calendar = .current) {
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: day)).day ?? 0
-        offset = max(0, days)
+        offset = max(0, UpcomingDays.days(from: now, to: day, calendar: calendar))
     }
 
-    /// The first day shown, at the start of the day.
+    /// The first day shown, at the start of the day (local days, brief 194's review).
     func start(now: Date, calendar: Calendar = .current) -> Date {
-        calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now))!
+        UpcomingDays.start(ofDay: offset, after: now, calendar: calendar)
     }
 
     func days(now: Date, calendar: Calendar = .current) -> [Date] {
-        let start = start(now: now, calendar: calendar)
-        return (0..<Self.dayCount).map { calendar.date(byAdding: .day, value: $0, to: start)! }
+        (0..<Self.dayCount).map { UpcomingDays.start(ofDay: offset + $0, after: now, calendar: calendar) }
     }
 
     /// The header's month: "November 2026", "November – December 2026" when the seven days cross a month

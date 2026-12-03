@@ -10,7 +10,7 @@ public enum ListSort: String, CaseIterable, Sendable, Identifiable {
     /// A section per Group in sidebar order, "Ungrouped" last; priority then date inside each.
     case group
     /// A section per due day ("Overdue", "Today", "Tomorrow", the week's days, "Later", "No date");
-    /// priority then time inside each. The Inbox only.
+    /// priority then, inside one day, timed by time before untimed (brief 194). The Inbox only.
     case date
 
     public var id: String { rawValue }
@@ -47,9 +47,10 @@ public enum DueSection: Hashable, Sendable, Comparable {
 
     public init(due: Date?, now: Date, calendar: Calendar = .current) {
         guard let due else { self = .noDate; return }
-        let today = calendar.startOfDay(for: now)
         let day = calendar.startOfDay(for: due)
-        let ahead = calendar.dateComponents([.day], from: today, to: day).day ?? 0
+        // Counted between local dates (brief 194's review: a day that starts at 01:00 after a clock change at
+        // midnight was "0 days" after the one before, and tomorrow's tasks were filed under Today).
+        let ahead = UpcomingDays.days(from: now, to: due, calendar: calendar)
         switch ahead {
         case ..<0: self = .overdue
         case 0: self = .today

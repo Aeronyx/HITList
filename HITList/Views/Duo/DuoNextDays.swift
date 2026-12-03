@@ -22,12 +22,11 @@ struct DuoNextDays: View {
     /// nothing are left out. Generic so `DuoLayoutTests` can feed it plain values.
     static func group<Item>(_ items: [Item], due: (Item) -> Date?, now: Date, days: Int = dayCount,
                             calendar: Calendar = .current) -> [(day: Date, items: [Item])] {
-        let today = calendar.startOfDay(for: now)
-        guard let first = calendar.date(byAdding: .day, value: 1, to: today),
-              let end = calendar.date(byAdding: .day, value: days + 1, to: today) else { return [] }
+        // Days counted between local days (brief 194's review: a day that starts at 01:00 after a clock change).
         var byDay: [Date: [Item]] = [:]
         for item in items {
-            guard let date = due(item), date >= first, date < end else { continue }
+            guard let date = due(item), case let ahead = UpcomingDays.days(from: now, to: date, calendar: calendar),
+                  ahead >= 1, ahead <= days else { continue }
             byDay[calendar.startOfDay(for: date), default: []].append(item)
         }
         return byDay.keys.sorted().map { (day: $0, items: byDay[$0] ?? []) }
@@ -39,9 +38,17 @@ struct DuoNextDays: View {
         items.filter { !$0.filterIsSubtask && FlipboardSwitch.listing(for: $0, now: now, calendar: calendar) != .hidden }
     }
 
+    /// What it shows: the listed tasks (`listed`) under their days (`group`), each day in Upcoming's order (brief 194:
+    /// `TaskOrdering`, priority first, then a day's tasks with a time by time before those without), sorting only the
+    /// week's tasks.
+    static func days<Item: FilterableTask>(_ items: [Item], now: Date, days: Int = dayCount,
+                                           calendar: Calendar = .current) -> [(day: Date, items: [Item])] {
+        group(listed(items, now: now, calendar: calendar), due: \.filterDueDate, now: now, days: days, calendar: calendar)
+            .map { (day: $0.day, items: TaskOrdering.sorted($0.items, now: now, calendar: calendar)) }
+    }
+
     var body: some View {
-        let open = Self.listed(dated, now: now)
-        let days = Self.group(open, due: \.dueDate, now: now)
+        let days = Self.days(dated, now: now)
         VStack(alignment: .leading, spacing: 0) {
             Text("Next days")
                 .font(HITType.title3)

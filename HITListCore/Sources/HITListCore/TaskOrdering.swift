@@ -2,9 +2,9 @@ import Foundation
 
 /// The list rules George asked for in round 3, kept pure so they are tested once and every screen uses
 /// the same ones:
-/// - Inbox and Today sort by priority (P1 first), then due date and time (undated last), then creation
-///   (older first), then title.
-///   (`FilterQuery.defaultSort`, due-then-priority, stays the order of saved filters.)
+/// - Inbox and Today sort by priority (P1 first), then the day (undated last), then, inside one day, the tasks with a
+///   time by time before the day's tasks without one (brief 194, `DuePlace`), then creation (older first), then title.
+///   (`FilterQuery.defaultSort`, due-then-priority, stays the order of saved filters: `dueThenPriority`.)
 /// - The Inbox holds every dated task, in any Group, plus undated tasks with no Group. An undated task
 ///   inside a Group is a note: it shows only when browsing that Group.
 /// - Today is two sections, overdue and today, and never shows undated or future tasks.
@@ -24,16 +24,60 @@ public enum TaskOrdering {
 
     // MARK: - Order
 
-    /// Priority (P1 first), then due date and time ascending with undated last, then creation order. A date with no
-    /// time counts from the start of its day in `calendar` (`dueOrderKey`), so it comes before the day's timed tasks.
+    /// Where a task falls among the days, the one rule every list orders dates by (brief 194; George, 2026-12-02:
+    /// "Timed tasks should have slight list priority over untimed tasks"): the day first, in `calendar` (undated
+    /// last); inside one day, the tasks with a time first, by time, then the day's tasks without one.
+    ///
+    /// A day is a day in the device's calendar: a day stored at 10:00 UTC (`DayAnchor`) and an older build's local
+    /// midnight are both "that day, no time" (brief 82), so they tie. The comparison is by the day, then timed before
+    /// untimed, then the time, never by a made-up moment: a task at 23:59 is still before its day's untimed tasks, and
+    /// an untimed task is never pushed into the next day's rows, on a 23- or 25-hour day too.
+    public struct DuePlace: Comparable, Hashable, Sendable {
+        /// The start of its day in the calendar; nil when it has no date.
+        public let day: Date?
+        /// Its moment, when it has a time; nil for a day without one.
+        public let time: Date?
+
+        public init<T: FilterableTask>(_ task: T, calendar: Calendar) {
+            let due = task.filterDueDate
+            self.init(due: due, hasTime: due != nil && task.filterHasDueTime, calendar: calendar)
+        }
+
+        public init(due: Date?, hasTime: Bool, calendar: Calendar) {
+            day = due.map { calendar.startOfDay(for: $0) }
+            time = hasTime ? due : nil
+        }
+
+        public static func < (a: DuePlace, b: DuePlace) -> Bool {
+            if a.day != b.day { return dayPrecedes(a.day, b.day) }
+            return withinDayPrecedes(a, b)
+        }
+
+        /// The days alone: the earlier day first, undated last.
+        static func dayPrecedes(_ a: Date?, _ b: Date?) -> Bool {
+            switch (a, b) {
+            case let (x?, y?): return x < y
+            case (.some, nil): return true
+            case (nil, _): return false
+            }
+        }
+
+        /// Inside one day: a time before no time, the earlier time first.
+        static func withinDayPrecedes(_ a: DuePlace, _ b: DuePlace) -> Bool {
+            switch (a.time, b.time) {
+            case let (x?, y?): return x < y
+            case (.some, nil): return true
+            case (nil, _): return false
+            }
+        }
+    }
+
+    /// Priority (P1 first), then the task's place among the days (`DuePlace`: the day, then the day's timed tasks by
+    /// time, then its untimed ones; undated last), then creation order.
     public static func priorityThenDue<T: FilterableTask>(_ a: T, _ b: T, calendar: Calendar) -> Bool {
         if a.filterPriority != b.filterPriority { return a.filterPriority < b.filterPriority }
-        switch (dueOrderKey(a, calendar: calendar), dueOrderKey(b, calendar: calendar)) {
-        case let (da?, db?) where da != db: return da < db
-        case (nil, .some): return false
-        case (.some, nil): return true
-        default: break
-        }
+        let pa = DuePlace(a, calendar: calendar), pb = DuePlace(b, calendar: calendar)
+        if pa != pb { return pa < pb }
         return createdThenTitle(a, b)
     }
 
@@ -42,10 +86,23 @@ public enum TaskOrdering {
         priorityThenDue(a, b, calendar: .current)
     }
 
-    /// When a task falls due as the lists order it (brief 82): a timed task at its moment; a date with no time at the
-    /// start of its day here. A day is stored at 10:00 UTC (`DayAnchor`), which is 04:00 in Chicago and 19:00 in Tokyo,
-    /// and an older build's day at a local midnight; both sort as the day's first moment, before its timed tasks, as
-    /// every day did before 0.9.3.
+    /// The filters' order (`FilterQuery.defaultSort`: a Group's, a label's, a saved filter's lists, Claude's
+    /// `list_tasks`): the day first (undated last), then a day's tasks in Today's order: by priority, then the tasks
+    /// with a time by time before those without (brief 194, the supervisor's ruling on round 1: a p4 task at 7 AM
+    /// stays below the day's p2 tasks), then creation order. Only whether the day or the priority leads differs from
+    /// `priorityThenDue`.
+    public static func dueThenPriority<T: FilterableTask>(_ a: T, _ b: T, calendar: Calendar) -> Bool {
+        let pa = DuePlace(a, calendar: calendar), pb = DuePlace(b, calendar: calendar)
+        if pa.day != pb.day { return DuePlace.dayPrecedes(pa.day, pb.day) }
+        if a.filterPriority != b.filterPriority { return a.filterPriority < b.filterPriority }
+        if pa != pb { return DuePlace.withinDayPrecedes(pa, pb) }
+        return createdThenTitle(a, b)
+    }
+
+    /// When a task falls due for the filter language's `due:`, `due before:` and `due after:` (brief 82, brief 92): a
+    /// timed task at its moment; a date with no time from the start of its day here. A day is stored at 10:00 UTC
+    /// (`DayAnchor`), which is 04:00 in Chicago and 19:00 in Tokyo, and an older build's day at a local midnight; both
+    /// count from the day's first moment, as every day did before 0.9.3. Not the lists' order: that is `DuePlace`.
     public static func dueOrderKey<T: FilterableTask>(_ task: T, calendar: Calendar) -> Date? {
         guard let due = task.filterDueDate else { return nil }
         return task.filterHasDueTime ? due : calendar.startOfDay(for: due)
@@ -69,23 +126,36 @@ public enum TaskOrdering {
     /// a store of 1,500 tasks on George's phone). The order is `priorityThenDue`'s exactly (a test holds the two
     /// equal on random lists).
     public static func sorted<T: FilterableTask>(_ tasks: [T], now: Date = Date(), calendar: Calendar = .current) -> [T] {
-        tasks.map { task -> (key: OrderKey, task: T) in
-            (OrderKey(FlipboardSwitch.listed(task, now: now, calendar: calendar), calendar: calendar), task)
+        let zone = calendar.timeZone
+        return tasks.map { task -> (key: OrderKey, task: T) in
+            (OrderKey(FlipboardSwitch.listed(task, now: now, calendar: calendar), zone: zone), task)
         }
         .sorted { $0.key.precedes($1.key) }
         .map(\.task)
     }
 
-    /// What `priorityThenDue` and `createdThenTitle` ask of a task, read once.
+    /// What `priorityThenDue`, `dueThenPriority` and `createdThenTitle` ask of a task, read once, as plain numbers
+    /// (brief 194's review: reading each timed task's start of day made `sorted` a quarter slower than 0.9.21's). The
+    /// day is the local date as a whole number (`UpcomingDays.DayNumber`, from the zone's offset at the moment: no
+    /// start of day is read at all), which orders and ties exactly as `DuePlace.day` does in every zone; undated is
+    /// after every day, and no time after every time. A test holds both sorts equal to the pairwise rules in twelve
+    /// zones.
     struct OrderKey {
         let priority: Int
-        let due: Date?
+        let day: Int
+        let time: Double
         let created: Date
         let title: String
 
-        init<T: FilterableTask>(_ task: T, calendar: Calendar) {
+        init<T: FilterableTask>(_ task: T, zone: TimeZone) {
             priority = task.filterPriority
-            due = TaskOrdering.dueOrderKey(task, calendar: calendar)
+            if let due = task.filterDueDate {
+                day = UpcomingDays.DayNumber(due, zone: zone).value
+                time = task.filterHasDueTime ? due.timeIntervalSinceReferenceDate : .infinity
+            } else {
+                day = .max
+                time = .infinity
+            }
             created = task.filterCreatedDate ?? .distantPast
             title = task.filterTitle
         }
@@ -93,12 +163,21 @@ public enum TaskOrdering {
         /// `priorityThenDue(_:_:calendar:)`, line for line.
         func precedes(_ other: OrderKey) -> Bool {
             if priority != other.priority { return priority < other.priority }
-            switch (due, other.due) {
-            case let (a?, b?) where a != b: return a < b
-            case (nil, .some): return false
-            case (.some, nil): return true
-            default: break
-            }
+            if day != other.day { return day < other.day }
+            if time != other.time { return time < other.time }
+            return addedBefore(other)
+        }
+
+        /// `dueThenPriority(_:_:calendar:)`, line for line.
+        func precedesByDue(_ other: OrderKey) -> Bool {
+            if day != other.day { return day < other.day }
+            if priority != other.priority { return priority < other.priority }
+            if time != other.time { return time < other.time }
+            return addedBefore(other)
+        }
+
+        /// `createdThenTitle`.
+        private func addedBefore(_ other: OrderKey) -> Bool {
             if created != other.created { return created < other.created }
             return title.localizedCaseInsensitiveCompare(other.title) == .orderedAscending
         }
