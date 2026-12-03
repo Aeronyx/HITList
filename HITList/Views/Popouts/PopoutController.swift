@@ -531,8 +531,10 @@ final class PopoutController {
         let day: Date? = if let first = moves.first { first.after.dueDate } else { shared.first?.after?.date }
         moveGeneration += 1
         let generation = moveGeneration
-        // One toast at a time: the popout's completions go without undoing; the lists put theirs away (`moveGeneration`).
+        // One toast at a time: the popout's completions go without undoing; the lists put theirs away (`moveGeneration`);
+        // Add to Calendar's notice, drawn where this one sits, goes too (the review's B3).
         _ = withAnimation(HITMotion.exit) { toast.takeAll() }
+        CalendarAdds.shared.dismiss()
         let message = Self.moveMessage(to: day, count: count, now: now, calendar: calendar)
         withAnimation(HITMotion.enter) {
             moveToast = MoveToast(message: message, moves: moves, shared: shared, generation: generation)
@@ -559,17 +561,23 @@ final class PopoutController {
         }
     }
 
-    /// A shared task's date back where the move found it, unless it is gone, its completion changed or its date changed since.
+    /// A shared task's due back exactly as the move found it, its time included (the review's A1: a time removed with the
+    /// date came back without it), unless it is gone, its completion changed or its date changed since.
     private func undoShared(_ move: SharedMove) {
         guard let row = sharedRows.row(move.id), row.canWrite, row.task.isCompleted == move.wasCompleted,
               row.task.due.value == move.after else { return }
-        try? sharedRows.reschedule(row, to: move.before?.date)
+        try? sharedRows.setDue(move.before, row)
     }
 
-    /// The move's toast goes without undoing: swiped away, or replaced by a completion's.
+    /// The move's toast goes without undoing: replaced by a completion's or by Add to Calendar's notice.
     func dismissMoveToast() {
         guard moveToast != nil else { return }
         withAnimation(HITMotion.exit) { moveToast = nil }
+    }
+
+    /// Every window's move toast goes (Add to Calendar's notice replaces it, drawn in the same place; the review's B3).
+    static func dismissMoveToasts() {
+        for controller in controllers.allObjects { controller.dismissMoveToast() }
     }
 
     /// "Moved to Tomorrow": the day as a row says it (`DueFormatter`: Today, Tomorrow, a weekday inside the coming week,
