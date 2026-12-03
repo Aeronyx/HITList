@@ -517,6 +517,36 @@ final class SyncEngineTwoDeviceTests: XCTestCase {
         XCTAssertTrue(status.isSynced, "\(status)")
     }
 
+    /// Both of brief 201's reviewers found nothing that fails if `SyncEngine.start`'s own merge is taken out: the hold's
+    /// merge does the same a moment later. Since item 1 that merge is the one a moved store relies on, so it is held:
+    /// the brain never holds `duplicates` for a pair the start can merge, and nothing is said of one.
+    func testTheStartMergesAPairBeforeTheBrainReadsSoNoDuplicatesHoldIsShown() async throws {
+        let container = ModelContainerFactory.preview()
+        let id = UUID()
+        for title in ["One", "Two"] {
+            let row = TaskItem(title: title)
+            row.id = id
+            container.mainContext.insert(row)
+        }
+        try container.mainContext.save()
+        @MainActor final class Holds { var seen: [SyncHold] = [] }
+        let holds = Holds()
+        let a = Device("A", cloud: cloud, container: container)
+        devices.append(a)
+        let board = a.board
+        let observer = NotificationCenter.default.addObserver(forName: SyncEngineBoard.statusChanged, object: board,
+                                                              queue: nil) { _ in
+            MainActor.assumeIsolated { if let hold = board.status?.hold { holds.seen.append(hold) } }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        await a.start()
+        try await a.sync()
+        XCTAssertEqual(holds.seen, [], "the start merged the pair before the brain read the store")
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })), 1)
+        let status = await a.status
+        XCTAssertTrue(status.isSynced, "\(status)")
+    }
+
     /// Brief 201's first review (finding 4): since item 1 a pair of rows that share an id is merged only at the engine's
     /// start. A store whose merge cannot be saved holds `duplicates`, whose words said "HITList merges them, then sync
     /// starts again by itself", untrue once the merge the hold asks for has failed too (the second in the launch).
