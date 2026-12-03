@@ -396,11 +396,13 @@ final class LocalBackupTests: XCTestCase {
         let fresh = stagingRoot.appending(path: LocalBackup.stagingPrefix + "a minute old", directoryHint: .isDirectory)
         let other = stagingRoot.appending(path: "Something else", directoryHint: .isDirectory)
         let hoursAgo = Date().addingTimeInterval(-2 * 3600)
-        for folder in [old, fresh, other] {
+        func leave(_ folder: URL, made: Date? = nil) throws {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("{}".utf8).write(to: folder.appending(path: LocalBackup.fileName(for: t0)))
+            if let made { try fm.setAttributes([.creationDate: made, .modificationDate: made], ofItemAtPath: folder.path) }
         }
-        for folder in [old, other] { try fm.setAttributes([.creationDate: hoursAgo, .modificationDate: hoursAgo], ofItemAtPath: folder.path) }
+        try leave(fresh)
+        try leave(other, made: hoursAgo)
         let container = ModelContainerFactory.preview()
         container.mainContext.insert(TaskItem(title: "Buy milk"))
         try container.mainContext.save()
@@ -409,6 +411,8 @@ final class LocalBackupTests: XCTestCase {
         let task = LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                         syncLog: { _, _, _ in }, staging: stagingRoot, write: held.write)
         guard await held.hold(task, in: self) else { return XCTFail(Self.notHeld) }
+        // Left while this backup is in flight (an activation with nothing in flight would already have removed it).
+        try leave(old, made: hoursAgo)
         XCTAssertNil(LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                           syncLog: { _, _, _ in }, staging: stagingRoot), "one daily backup at a time")
         XCTAssertTrue(fm.fileExists(atPath: old.path), "nothing is removed while a backup is in flight")
