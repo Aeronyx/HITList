@@ -616,7 +616,9 @@ struct TaskPopout: View {
             .pickerAnchor(.reminder, isPresented: chipBinding(.reminder)) {
                 ReminderPickerCard(day: due, time: timeParts.map { PickerTime(hour: $0.hour, minute: $0.minute) },
                                    offsetMinutes: shown.reminderOffsetMinutes,
-                                   defaultOffsetMinutes: Preferences.defaultReminderOffset, now: now, onTime: { time in
+                                   defaultOffsetMinutes: NotificationScheduler.Settings().defaultOffsetMinutes,
+                                   timeAloneReminds: NotificationScheduler.remindsEveryTimedTask() || Flipboard.isMember(task),
+                                   now: now, onTime: { time in
                     if let time {
                         openChip = nil
                         setTime(hour: time.hour, minute: time.minute)

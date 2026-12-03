@@ -6,9 +6,10 @@ import OSLog
 import UIKit
 #endif
 
-/// Schedules a local notification for each upcoming timed task, at its due time or its reminder offset
-/// before it ("!15mb": "in 15 min · Haircut"; see `NotificationPlan`), and one more at a task's own reminder
-/// moment, dated or not ("!15m", `TaskItem.reminderDate`, brief 48), and keeps the pending
+/// Schedules a local notification for each upcoming task with a reminder of its own, at its due time or its reminder
+/// offset before it ("!15mb": "in 15 min · Haircut"; see `NotificationPlan`), and one more at a task's own reminder
+/// moment, dated or not ("!15m", `TaskItem.reminderDate`, brief 48); a task with a time and nothing more only while
+/// Settings → Reminders → "Tasks with a time" is on (brief 214; a Flipboard switch's time is its reminder). It keeps the pending
 /// set current when anything is saved here, tasks arrive from another device, the clock or time zone
 /// changes, or the day rolls over (`triggers`).
 enum NotificationScheduler {
@@ -18,9 +19,121 @@ enum NotificationScheduler {
 
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "notifications")
 
+    /// Settings → Reminders' first switch, "Reminders" (it was "Notify at due time" until brief 214). Unset until a
+    /// person switches it, answers the first reminder's question, or the system's permission is found granted here
+    /// with nothing ever chosen (`adoptGrantedPermission`).
     static var isEnabled: Bool {
         get { AppGroup.defaults.bool(forKey: enabledKey) }
         set { AppGroup.defaults.set(newValue, forKey: enabledKey) }
+    }
+
+    // MARK: - Settings → Reminders' two switches (brief 214)
+
+    /// Settings → Reminders as a pass reads them (brief 214).
+    struct Settings: Equatable {
+        /// "Reminders": while it is off, no task notifies (the morning summary is a switch of its own).
+        var remindersOn: Bool
+        /// "Tasks with a time": a task with a time and no reminder of its own notifies at its time too.
+        var everyTimedTask: Bool
+        /// "Default reminder", in minutes before the time: offered, and read, only while `everyTimedTask` is on (0
+        /// otherwise). A task's own offset wins over it.
+        var defaultOffsetMinutes: Int
+
+        init(remindersOn: Bool, everyTimedTask: Bool, defaultOffsetMinutes: Int = 0) {
+            self.remindersOn = remindersOn
+            self.everyTimedTask = everyTimedTask
+            self.defaultOffsetMinutes = everyTimedTask ? max(0, defaultOffsetMinutes) : 0
+        }
+
+        /// Copy diagnostics' words (brief 214, review C): "reminders on, tasks with a time off".
+        var diagnosticsWords: String {
+            "reminders \(remindersOn ? "on" : "off"), tasks with a time \(everyTimedTask ? "on" : "off")"
+        }
+
+        init(defaults: UserDefaults = AppGroup.defaults) {
+            self.init(remindersOn: defaults.bool(forKey: NotificationScheduler.enabledKey),
+                      everyTimedTask: NotificationScheduler.remindsEveryTimedTask(defaults: defaults),
+                      defaultOffsetMinutes: defaults.object(forKey: Preferences.defaultReminderOffsetMinutes) as? Int
+                        ?? Preferences.defaultReminderOffsetDefault)
+        }
+    }
+
+    /// The tasks' part of a pass's plan: nothing while Reminders is off; otherwise `NotificationPlan.make` with the
+    /// two switches. The plan is made whole on every pass and `NotificationPlan.diff` removes each pending request it no
+    /// longer holds, so a timed task's request from before "Tasks with a time" went off (or before 0.9.23) is gone
+    /// after the first pass (brief 214, item 5). The plan applies the default reminder itself: applied to the tasks
+    /// beforehand, it would read as an offset of their own.
+    static func reminderPlan(tasks: [NotificationPlan.Item], settings: Settings, now: Date,
+                             alreadyScheduled: Set<String> = [], calendar: Calendar = .current,
+                             arrivals: [UUID: NotificationPlan.Arrival] = [:]) -> NotificationPlan {
+        guard settings.remindersOn else { return NotificationPlan(requests: [], droppedCount: 0) }
+        return NotificationPlan.make(tasks: tasks, now: now, alreadyScheduled: alreadyScheduled,
+                                     defaultOffsetMinutes: settings.defaultOffsetMinutes, calendar: calendar,
+                                     arrivals: arrivals, everyTimedTask: settings.everyTimedTask)
+    }
+
+    /// "Tasks with a time": whether a task with a time and no reminder of its own notifies at its time too. The stored
+    /// choice; before this device's carry-over has run (`carryOverTimedTasks`), what the carry-over will say: on where
+    /// Reminders is on. (Every launch but a test host's runs the carry-over first, so only tests read that.)
+    static func remindsEveryTimedTask(defaults: UserDefaults = AppGroup.defaults) -> Bool {
+        if let stored = defaults.object(forKey: Preferences.remindEveryTimedTask) as? Bool { return stored }
+        guard !defaults.bool(forKey: Preferences.remindEveryTimedTaskCarriedOver) else {
+            return Preferences.remindEveryTimedTaskDefault
+        }
+        return defaults.bool(forKey: enabledKey)
+    }
+
+    /// Whether the person switched Reminders off here, by hand or with a no to the first reminder's question (brief 214,
+    /// review B3). Never chosen is not off: the first reminder will ask.
+    static func remindersSwitchedOff(defaults: UserDefaults = AppGroup.defaults) -> Bool {
+        (defaults.object(forKey: enabledKey) as? Bool) == false
+    }
+
+    static func setRemindsEveryTimedTask(_ on: Bool, defaults: UserDefaults = AppGroup.defaults) {
+        defaults.set(on, forKey: Preferences.remindEveryTimedTask)
+    }
+
+    /// Once a device, the first time 0.9.23 runs (brief 214, item 4). Before it every timed task reminded while the one
+    /// switch was on, so where `notifications.enabled` is on now, "Tasks with a time" starts on and nobody loses a
+    /// reminder by updating; everywhere else it starts off, as for everyone new. `bootstrap` runs it before anything
+    /// here may change `notifications.enabled` (the first reminder's question, `adoptGrantedPermission`, Settings).
+    /// True if it ran now.
+    @discardableResult
+    static func carryOverTimedTasks(defaults: UserDefaults = AppGroup.defaults) -> Bool {
+        guard !defaults.bool(forKey: Preferences.remindEveryTimedTaskCarriedOver) else { return false }
+        if defaults.object(forKey: Preferences.remindEveryTimedTask) == nil, defaults.bool(forKey: enabledKey) {
+            defaults.set(true, forKey: Preferences.remindEveryTimedTask)
+        }
+        defaults.set(true, forKey: Preferences.remindEveryTimedTaskCarriedOver)
+        return true
+    }
+
+    /// Whether Reminders comes on by itself (brief 214, item 2): nobody ever switched it on or off here, nor answered the
+    /// first reminder's question, and the system's permission is already granted (Settings' test notification, the
+    /// morning summary or the badge asked for it, or a restore brought it). A no, or the switch turned off by hand, is
+    /// stored, so it is kept.
+    static func turnsOnByPermission(everChosen: Bool, authorization: UNAuthorizationStatus) -> Bool {
+        guard !everChosen else { return false }
+        switch authorization {
+        case .authorized, .provisional: return true
+        default: return false
+        }
+    }
+
+    /// Switches Reminders on when `turnsOnByPermission` says so; true if it did. Asks the centre nothing (and reads it
+    /// only once) when the person ever chose, so most passes stop at the first line.
+    @MainActor
+    @discardableResult
+    static func adoptGrantedPermission(center: some PermissionAsking, defaults: UserDefaults = AppGroup.defaults) async -> Bool {
+        guard defaults.object(forKey: enabledKey) == nil else { return false }
+        let status = await center.authorizationStatus()
+        // Read again after the wait: Settings may have been switched meanwhile.
+        guard turnsOnByPermission(everChosen: defaults.object(forKey: enabledKey) != nil, authorization: status) else {
+            return false
+        }
+        defaults.set(true, forKey: enabledKey)
+        log.notice("Reminders on: notifications were already allowed here, and reminders were never switched on or off")
+        return true
     }
 
     static func requestPermission() async -> Bool {
@@ -78,14 +191,15 @@ enum NotificationScheduler {
     }
 
     /// Whether any open task has a reminder of its own ("!15m", a reminder moment), as against the default offset
-    /// every timed task may take from Settings.
+    /// every timed task may take from Settings. A Flipboard switch's time is its reminder (brief 214, review A4), so a
+    /// timed switch counts: the first reminder's question is put for it too, or a new person's switch never rings.
     @MainActor
     static func hasOwnReminder(in context: ModelContext) -> Bool {
         var own = FetchDescriptor<TaskItem>(predicate: #Predicate { task in
             task.isCompleted == false && (task.reminderOffsetMinutes != nil || task.reminderDate != nil)
         })
         own.fetchLimit = 1
-        return ((try? context.fetchCount(own)) ?? 0) > 0
+        return ((try? context.fetchCount(own)) ?? 0) > 0 || hasTimedSwitch(in: context)
     }
 
     @MainActor
@@ -123,15 +237,17 @@ enum NotificationScheduler {
         func requestAuthorization() async -> Bool { await NotificationScheduler.requestPermission() }
     }
 
-    /// The questions a reschedule may put before it plans: the first reminder's (round 32) and the restored device's
-    /// (brief 209), in that order. `reschedule` passes the system's centre; the tests a fake.
+    /// What a reschedule settles before it plans: Reminders on by a permission already granted (brief 214), then the
+    /// questions, the first reminder's (round 32) and the restored device's (brief 209), in that order. `reschedule`
+    /// passes the system's centre; the tests a fake.
     @MainActor
     static func askBeforeReschedule(context: ModelContext, reason: String, center: some PermissionAsking,
                                     latch: OnceLatch) async {
+        await adoptGrantedPermission(center: center)
         await askAtFirstReminderIfNeeded(context: context)
         await askOnRestoredDeviceIfNeeded(context: context, reason: reason, center: center, latch: latch,
-                                          remindersOn: isEnabled, inFront: { isInFront },
-                                          refused: { isEnabled = false })
+                                          remindersOn: isEnabled, everyTimedTask: remindsEveryTimedTask(),
+                                          inFront: { isInFront }, refused: { isEnabled = false })
     }
 
     /// Once a run: set when the restored device's ask has been put.
@@ -164,7 +280,7 @@ enum NotificationScheduler {
             && reasons.isSubset(of: ["local change", "local change without a task", "sync save", "import"])
     }
 
-    /// Whether any open task has a time, which reminds while reminders are on.
+    /// Whether any open task has a time, which reminds while Reminders and "Tasks with a time" are on (brief 214).
     @MainActor
     static func hasTimedTask(in context: ModelContext) -> Bool {
         var timed = FetchDescriptor<TaskItem>(predicate: #Predicate { task in
@@ -174,18 +290,30 @@ enum NotificationScheduler {
         return ((try? context.fetchCount(timed)) ?? 0) > 0
     }
 
+    /// Whether any open Flipboard switch has a time, which reminds while Reminders is on whatever "Tasks with a time"
+    /// says (brief 214). A switch is told by its label, so the fetch takes the open timed repeats only and asks each.
+    @MainActor
+    static func hasTimedSwitch(in context: ModelContext) -> Bool {
+        let repeats = FetchDescriptor<TaskItem>(predicate: #Predicate { task in
+            task.isCompleted == false && task.hasDueTime == true && task.dueDate != nil && task.recurrence != nil
+        })
+        return ((try? context.fetch(repeats)) ?? []).contains(where: Flipboard.isMember)
+    }
+
     /// Asks once if `shouldAskOnRestoredDevice` says so. A yes lets this reschedule plan the reminders; a no switches
     /// Reminders off (`refused`), as the Settings switch and the first reminder's question do (review 5 of brief 209).
+    /// A task with a time and no reminder of its own counts only while "Tasks with a time" is on (`everyTimedTask`,
+    /// brief 214): otherwise it has nothing to remind, unless it is a Flipboard switch, whose time is its reminder.
     /// True if it asked.
     @MainActor
     @discardableResult
     static func askOnRestoredDeviceIfNeeded(context: ModelContext, reason: String, center: some PermissionAsking,
-                                            latch: OnceLatch, remindersOn: Bool,
+                                            latch: OnceLatch, remindersOn: Bool, everyTimedTask: Bool = true,
                                             inFront: @MainActor () -> Bool,
                                             refused: @MainActor () -> Void) async -> Bool {
         // The cheap checks first: most reschedules stop here without a fetch or a call to the centre.
         guard remindersOn, !latch.done, inFront(), isAPersonsSave(reason) else { return false }
-        let something = hasOwnReminder(in: context) || hasTimedTask(in: context)
+        let something = hasOwnReminder(in: context) || (everyTimedTask && hasTimedTask(in: context))
         guard something else { return false }
         let status = await center.authorizationStatus()
         // Asked again after the wait above: the app may have been left meanwhile.
@@ -266,6 +394,11 @@ enum NotificationScheduler {
     static func bootstrap(container: ModelContainer, isMainStore: Bool = ModelContainerFactory.ownsDeviceState) {
         guard self.container == nil else { return }
         defer { LaunchTiming.mark("reminders") }
+        // Brief 214: first, before anything here may change `notifications.enabled`. In this launch's own settings
+        // suite (a side store's are its own); never in a process that hosts tests, whose suite the tests share.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil, carryOverTimedTasks() {
+            log.notice("Tasks with a time: \(remindsEveryTimedTask() ? "on, as reminders were on before" : "off", privacy: .public) (carried over once)")
+        }
         guard isMainStore else {
             log.notice("Reminders stand down: this run uses \(ModelContainerFactory.openedStoreDescription, privacy: .public); the pending reminders and the badge are HITList.store's")
             return
@@ -436,12 +569,13 @@ enum NotificationScheduler {
         let calendar = Calendar.current
         let summaryOn = Preferences.isMorningSummaryOn
         let badgeOn = Preferences.isBadgeOn
+        let settings = Settings()
 
         // Every open dated task: the badge and the morning summary count untimed ones too; reminders
         // need a time, or a reminder moment of their own ("!15m", dated or not). Nothing is fetched when all
         // three are off (as before this setting existed).
         var open: [NotificationPlan.Item] = []
-        if isEnabled || summaryOn || badgeOn {
+        if settings.remindersOn || summaryOn || badgeOn {
             let descriptor = FetchDescriptor<TaskItem>(predicate: #Predicate { task in
                 task.isCompleted == false && (task.dueDate != nil || task.reminderDate != nil)
             })
@@ -462,7 +596,7 @@ enum NotificationScheduler {
 
         // Settings' test notification is not the plan's to manage.
         let pending = await center.pendingNotificationRequests().filter { $0.identifier != testIdentifier }
-        guard isEnabled || summaryOn else {
+        guard settings.remindersOn || summaryOn else {
             if !pending.isEmpty { center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier)) }
             log.info("Rescheduled (\(reason, privacy: .public)): reminders off, removed \(pending.count) pending")
             return
@@ -481,11 +615,12 @@ enum NotificationScheduler {
             break
         }
 
-        let defaultOffset = Preferences.defaultReminderOffset
-        let items = dated.filter(\.hasDueTime).map { $0.withDefaultOffset(defaultOffset) }
-        // What the plan reads: the timed tasks, and every task with a reminder moment of its own.
+        // The tasks whose time reminds (brief 214: `Settings`), with Settings' default reminder, for the ledger's seed.
+        let items = dated.filter(\.hasDueTime).filter { $0.remindsAtItsTime(everyTimedTask: settings.everyTimedTask) }
+            .map { $0.withDefaultOffset(settings.defaultOffsetMinutes) }
+        // What the plan reads: the timed tasks, and every task with a reminder moment of its own. (All of them, so a
+        // banner already delivered for an open timed task stays: `staleDelivered`.)
         let planned = open.filter { ($0.hasDueTime && $0.dueDate != nil) || $0.reminderDate != nil }
-            .map { $0.withDefaultOffset(defaultOffset) }
         // No ledger yet (first run of this build): count tasks that just became due as announced, so
         // upgrading doesn't re-announce reminders build 1 already delivered.
         var ledger = AppGroup.defaults.stringArray(forKey: ledgerKey).map(Set.init) ?? Set(items.compactMap { item in
@@ -493,12 +628,10 @@ enum NotificationScheduler {
                   due >= now.addingTimeInterval(-NotificationPlan.lateGrace) else { return nil }
             return NotificationPlan.ledgerKey(taskID: item.id, dueDate: remindAt)
         })
-        // `items` already carry the default offset (the ledger seed above needs it too). The Stream ring's captures of
-        // the last hour come with when they were said (round 3: what fell due before they arrived goes off now).
-        var plan = isEnabled
-            ? NotificationPlan.make(tasks: planned, now: now, alreadyScheduled: ledger, calendar: calendar,
-                                    arrivals: NotificationPlan.arrivals(now: now))
-            : NotificationPlan(requests: [], droppedCount: 0)
+        // The Stream ring's captures of the last hour come with when they were said (round 3: what fell due before
+        // they arrived goes off now).
+        var plan = reminderPlan(tasks: planned, settings: settings, now: now, alreadyScheduled: ledger,
+                                calendar: calendar, arrivals: NotificationPlan.arrivals(now: now))
         // One more request at most (61 + 1 stays under the system's 64), its text computed now.
         let summary = summaryOn
             ? NotificationPlan.summaryRequest(tasks: counted, at: Preferences.morningSummaryTime, now: now, calendar: calendar)

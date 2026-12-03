@@ -50,7 +50,7 @@ struct Diagnostics: Equatable {
     static func current(storePath: String, context: ModelContext) async -> Diagnostics {
         let monitor = CloudSyncMonitor.shared
         let authorization = await NotificationScheduler.authorizationStatus()
-        let reminders = NotificationScheduler.isEnabled ? "reminders on" : "reminders off"
+        let reminders = NotificationScheduler.Settings().diagnosticsWords  // brief 214: Tasks with a time too
         return Diagnostics(
             version: AppInfo.version, build: AppInfo.build, os: AppInfo.osVersion, device: AppInfo.deviceModel,
             syncState: monitor.stateForReports.summary(),

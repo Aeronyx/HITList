@@ -35,6 +35,16 @@ struct NotificationPlan: Equatable {
         /// When the reminder is meant to go off: the due time minus the offset.
         var remindAt: Date? { dueDate.map { $0.addingTimeInterval(-offset) } }
 
+        /// Whether the task's time (or the default reminder's minutes before it) reminds (brief 214): with an offset of
+        /// its own, 0 ("at the time of the task") included, always; with none, only while Settings → Reminders →
+        /// "Tasks with a time" is on (`everyTimedTask`). A Flipboard switch's time is its reminder (the supervisor's
+        /// ruling on brief 214: a switch's card sets no reminder of its own), so a timed switch reminds either way, at
+        /// its time, or the default reminder before it while "Tasks with a time" is on, as before 0.9.23. A reminder
+        /// moment of its own (`reminderDate`) is apart: it reminds either way.
+        func remindsAtItsTime(everyTimedTask: Bool) -> Bool {
+            everyTimedTask || reminderOffsetMinutes != nil || isSwitch
+        }
+
         /// Settings' default reminder applied: a task with no offset of its own (nil) takes `minutes`;
         /// a task's own offset wins, including an explicit 0 ("at the due time").
         func withDefaultOffset(_ minutes: Int) -> Item {
@@ -138,9 +148,15 @@ struct NotificationPlan: Equatable {
     /// A task's own reminder moment (`Item.reminderDate`, "!15m") is a request of its own beside the due-time
     /// one (brief 48), dated or not, within the same horizon and limit; it goes out at that moment, never
     /// repeats, and follows the late rule (set before its moment, missed by less than `lateGrace`: now, once).
+    ///
+    /// `everyTimedTask` is Settings → Reminders → "Tasks with a time" (brief 214): off, a task's time reminds only when
+    /// the task has an offset of its own ("!30mb", "!At time of task") or is a Flipboard switch (`remindsAtItsTime`), and a task with a time and
+    /// nothing more gets no request; its reminder moment, if it has one, goes out as a request of its own. The scheduler
+    /// always passes the setting; the default here is the plan as it was before the setting, which the plan's own tests
+    /// read.
     static func make(tasks: [Item], now: Date, limit: Int = defaultLimit, alreadyScheduled: Set<String> = [],
                      defaultOffsetMinutes: Int = 0, calendar: Calendar = .current,
-                     arrivals: [UUID: Arrival] = [:]) -> NotificationPlan {
+                     arrivals: [UUID: Arrival] = [:], everyTimedTask: Bool = true) -> NotificationPlan {
         let horizon = calendar.date(byAdding: .day, value: horizonDays, to: now)!
         let earliest = now.addingTimeInterval(-lateGrace)
         // A capture's task, made by the Stream ring's inbox from words said before it arrived (round 3, finding 1): a
@@ -180,6 +196,7 @@ struct NotificationPlan: Equatable {
             return Candidate(item: item, due: item.dueDate, remindAt: at, kind: .reminder, fireDate: now, isLate: true)
         }
         let dueCandidates = tasks
+            .filter { $0.remindsAtItsTime(everyTimedTask: everyTimedTask) }
             .map { $0.withDefaultOffset(defaultOffsetMinutes) }
             .compactMap { item -> Candidate? in
                 guard !item.isCompleted, item.hasDueTime, let due = item.dueDate, due < horizon else { return nil }
@@ -188,20 +205,27 @@ struct NotificationPlan: Equatable {
                 if remindAt > now {
                     return Candidate(item: item, due: due, remindAt: remindAt, kind: .due, fireDate: remindAt)
                 }
+                // The task's own reminder moment, at this moment, already went out as a request of its own (brief 214,
+                // review A3: "Call mom 5pm !5pm" rang at 5 while Tasks with a time was off, which then came on): one
+                // moment, one banner.
+                let ownMomentRang = item.reminderDate.map { at in
+                    (isSameMoment(at, remindAt) || isSameMoment(at, due))
+                        && alreadyScheduled.contains(reminderLedgerKey(taskID: item.id, at: at))
+                } ?? false
                 if due > now {
                     // Inside the offset window: remind now, unless this reminder already went out.
-                    guard !alreadyScheduled.contains(key) else { return nil }
+                    guard !alreadyScheduled.contains(key), !ownMomentRang else { return nil }
                     return Candidate(item: item, due: due, remindAt: remindAt, kind: .early, fireDate: now)
                 }
                 // Late: only if it was set up before it was due (an edit made after the due time means the
                 // user knows) and no reminder for this due time was ever scheduled here.
                 guard due >= earliest, item.updatedAt < due, !alreadyScheduled.contains(key),
-                      !alreadyScheduled.contains(ledgerKey(taskID: item.id, dueDate: due)) else {
+                      !alreadyScheduled.contains(ledgerKey(taskID: item.id, dueDate: due)), !ownMomentRang else {
                     // A capture said before it was due, arriving after: as a task typed when it was said would have
                     // reminded by now (at the due time, or inside the offset), it goes off on arrival.
                     return onArrival(item, moment: due, due: due, remindAt: remindAt, kind: .overdue,
                                      announced: alreadyScheduled.contains(key)
-                                        || alreadyScheduled.contains(ledgerKey(taskID: item.id, dueDate: due)))
+                                        || alreadyScheduled.contains(ledgerKey(taskID: item.id, dueDate: due)) || ownMomentRang)
                 }
                 return Candidate(item: item, due: due, remindAt: remindAt, kind: .overdue, fireDate: now)
             }
@@ -212,6 +236,8 @@ struct NotificationPlan: Equatable {
         // pass never rings it again. The due request records the moment's own key too, so a later change of Settings'
         // default, which moves the due-time moment away, does not make it a late moment of its own.
         func dueMoment(of item: Item) -> Date? {
+            // A task whose time does not remind has no due-time request to stand for its moment (brief 214).
+            guard item.remindsAtItsTime(everyTimedTask: everyTimedTask) else { return nil }
             let item = item.withDefaultOffset(defaultOffsetMinutes)
             guard !item.isCompleted, item.hasDueTime, let due = item.dueDate, due < horizon else { return nil }
             return due.addingTimeInterval(-item.offset)
@@ -411,7 +437,8 @@ extension NotificationPlan {
 }
 
 extension NotificationPlan.Item {
-    /// A timed switch reminds at its time as any timed task does (brief 72). One on a Switchboard that was missed in
+    /// A timed switch reminds at its time as any timed task does (brief 72), whatever Settings → Reminders → "Tasks with
+    /// a time" says (brief 214: a switch's time is its reminder). One on a Switchboard that was missed in
     /// an earlier board day is due again at this board day's time, so the plan reads that moment, not the old one.
     init(_ task: TaskItem, now: Date = Date(), calendar: Calendar = .current) {
         let isSwitch = Flipboard.isMember(task)

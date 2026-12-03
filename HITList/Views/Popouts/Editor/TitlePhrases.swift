@@ -31,6 +31,9 @@ struct TitlePhrases: Equatable {
     var reminderOffsetMinutes: Int?
     /// "!15m", "!In 15 minutes": that long from the parser's now; "!4pm": that time on the task's due day (brief 175).
     var reminderDate: Date?
+    /// The clock time typed ("!8:45am") that `reminderDate` came from, which on a timed repeat is saved as an offset
+    /// (brief 214: `RepeatClockReminder`); nil for any other reminder.
+    var reminderClock: ReminderClock?
 
     /// Nothing but words: Confirm sets no field.
     var isEmpty: Bool {
@@ -84,7 +87,17 @@ struct TitlePhrases: Equatable {
         // A clock time goes off on the task's due day as it will be saved, typed or its own (brief 175).
         if let clock = result.reminderClock {
             reminderDate = clock.date(dueDay: due?.date ?? dueDate, now: now, calendar: calendar)
+            reminderClock = clock
         }
+    }
+
+    /// The reminder fields as they are saved (brief 214): a clock on a timed repeat becomes the offset it is, given the
+    /// fields the task will have (`RepeatClockReminder`).
+    static func savedReminder(offset: Int?, moment: Date?, phrases: TitlePhrases, due: Date?, hasDueTime: Bool,
+                              repeats: Bool) -> (offset: Int?, moment: Date?) {
+        guard let clock = phrases.reminderClock, phrases.reminderDate != nil else { return (offset, moment) }
+        return RepeatClockReminder.stored(offset: offset, moment: moment, clock: clock, due: due, hasDueTime: hasDueTime,
+                                          repeats: repeats)
     }
 
     /// `day`'s date at `time`'s hour and minute.
@@ -121,6 +134,10 @@ struct TitlePhrases: Equatable {
         // Zero is kept: at the due time, the task's own (Settings' default fills only nil; the review of brief 175).
         if let reminderOffsetMinutes { task.reminderOffsetMinutes = max(0, reminderOffsetMinutes) }
         if let reminderDate { task.reminderDate = reminderDate }
+        let saved = Self.savedReminder(offset: task.reminderOffsetMinutes, moment: task.reminderDate, phrases: self,
+                                       due: task.dueDate, hasDueTime: task.hasDueTime, repeats: task.recurrence != nil)
+        task.reminderOffsetMinutes = saved.offset
+        task.reminderDate = saved.moment
         task.touch()
         try context.save()
     }
@@ -176,6 +193,11 @@ struct EditorFields: Equatable {
         fields.labelNames.sort()
         if let minutes = phrases.reminderOffsetMinutes { fields.reminderOffsetMinutes = max(0, minutes) }
         if let date = phrases.reminderDate { fields.reminderDate = date }
+        let saved = TitlePhrases.savedReminder(offset: fields.reminderOffsetMinutes, moment: fields.reminderDate,
+                                               phrases: phrases, due: fields.dueDate, hasDueTime: fields.hasDueTime,
+                                               repeats: fields.recurrence != nil)
+        fields.reminderOffsetMinutes = saved.offset
+        fields.reminderDate = saved.moment
         return fields
     }
 

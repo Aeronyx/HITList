@@ -308,13 +308,16 @@ enum Flipboard {
         let charge: Charge
         let recurrence: String?
         let reminderDate: Date?
+        /// Brief 214 (second review): what the flip's `settleReminder` may write.
+        let reminderOffsetMinutes: Int?
     }
 
     /// The toast's record for a row about to be completed. A switch's says "Flipped" and carries its
     /// state; its `revert` (the due date) still undoes the flip in a list that doesn't call `undo`.
     static func completion(for task: TaskItem) -> CompletedTask {
         if isMember(task) {
-            let flip = RowFlip(charge: Charge(task), recurrence: task.recurrence, reminderDate: task.reminderDate)
+            let flip = RowFlip(charge: Charge(task), recurrence: task.recurrence, reminderDate: task.reminderDate,
+                               reminderOffsetMinutes: task.reminderOffsetMinutes)
             return CompletedTask(id: task.id, title: task.title,
                                  revert: .restoreDueDate(task.dueDate ?? Calendar.current.startOfDay(for: Date())), flip: flip)
         }
@@ -350,6 +353,7 @@ enum Flipboard {
         task.flipPeriodStart = flip.charge.periodStart
         task.recurrence = flip.recurrence
         task.reminderDate = flip.reminderDate
+        task.reminderOffsetMinutes = flip.reminderOffsetMinutes
         task.touch()
         try? context.save()
         return true

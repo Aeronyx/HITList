@@ -83,7 +83,7 @@ extension Preferences {
 
     /// The default reminder offset in minutes (never negative).
     static var defaultReminderOffset: Int {
-        max(0, value(defaultReminderOffsetMinutes, default: defaultReminderOffsetDefault))
+        NotificationScheduler.Settings().defaultOffsetMinutes  // brief 214: as the plan reads it, 0 while "Tasks with a time" is off
     }
 
     static var isMorningSummaryOn: Bool { value(morningSummaryEnabled, default: morningSummaryEnabledDefault) }
