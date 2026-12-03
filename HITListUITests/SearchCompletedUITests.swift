@@ -73,6 +73,30 @@ final class SearchCompletedUITests: XCTestCase {
         shot("completed-nothing-found")
     }
 
+    /// Review of 212, C3 (left as it is): two quick taps on "All N completed matches" may push Completed twice. Is that so
+    /// for Browse's own rows too (unchanged from master)? This says how many Backs lead from a double-tapped Completed row
+    /// back to Browse, and asserts nothing about it.
+    func testBrowsesOwnCompletedRowOnADoubleTap() throws {
+        app.launch()
+        let inbox = app.buttons["tab-inbox"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 30))
+        inbox.tap()
+        app.buttons["browseButton"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 10))
+        let row = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Completed")).firstMatch
+        for _ in 0..<10 where !(row.exists && row.isHittable) { app.collectionViews.firstMatch.swipeUp(); pause(0.4) }
+        row.doubleTap()
+        pause(2)
+        XCTAssertTrue(app.textFields["completedSearchField"].waitForExistence(timeout: 10))
+        var backs = 0
+        while !app.textFields["browseSearch"].exists, backs < 4 {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            backs += 1
+            pause(1.2)
+        }
+        print("REV212-C3 Browse's own Completed row, double-tapped: \(backs) Back(s) to Browse")
+    }
+
     private func shot(_ name: String) {
         pause(0.6)
         let screenshot = XCUIScreen.main.screenshot()

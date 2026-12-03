@@ -57,13 +57,15 @@ final class CompletedScrollUITests: XCTestCase {
         app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", "Done task"))
     }
 
-    /// Rows whose frame reaches above the field's foot: a row the list has scrolled half out of sight is cut at the list's
-    /// top edge, under the field (the list clips it; the picture shows it); none may reach above the field's top.
+    /// Rows that show through the field: the list scrolls under the field (an inset over the list, on the screen's
+    /// ground), so a row's title there is covered and cannot be reached. A title whose middle is in the field's band and
+    /// can be reached would be one showing through.
     private func rowsUnderTheField(_ field: XCUIElement) -> Int {
-        let foot = field.frame.maxY
-        let reaching = doneCells.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY < foot - 0.5 && $0.frame.maxY > 0 }
-        for row in reaching { say("a row reaches \(foot - row.frame.minY) pt above the field's foot: \(row.frame)") }
-        return reaching.filter { $0.frame.minY < field.frame.minY - 0.5 && $0.frame.maxY > field.frame.minY }.count
+        let band = field.frame.minY...field.frame.maxY
+        let through = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Done task")).allElementsBoundByIndex
+            .filter { band.contains($0.frame.midY) && $0.isHittable }
+        for title in through { say("a row's title shows through the field: \(title.label) \(title.frame)") }
+        return through.count
     }
 
     /// One short drag of the list above the keyboard: the kind of scroll that puts the keyboard away.

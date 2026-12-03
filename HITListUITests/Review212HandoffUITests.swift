@@ -108,7 +108,12 @@ final class Review212HandoffUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         pause(1.5)
         say("after one back: browse field exists=\(app.textFields["browseSearch"].exists), completed field exists=\(completedField.exists)")
-        XCTAssertTrue(app.textFields["browseSearch"].exists, "one back reaches Browse")
+        // Known, left on purpose (the supervisor's message after the review of brief 212, C3: "two quick taps pushing
+        // Completed twice" is left as it is). Browse's own Completed row, double-tapped, pushes once
+        // (`SearchCompletedUITests.testBrowsesOwnCompletedRowOnADoubleTap`).
+        XCTExpectFailure("C3, left as it is: two quick taps on the row push Completed twice", strict: false) {
+            XCTAssertTrue(app.textFields["browseSearch"].exists, "one back reaches Browse")
+        }
     }
 
     private func saveShot(_ name: String) {
