@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Brief 183 on the iPhone: a task row's swipes and its menu's calendar.
 ///
@@ -23,7 +24,12 @@ final class RowSwipeUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         app = XCUIApplication()
+        // An iPad on its side, where the split view keeps the sidebar beside the list (as `SweepPolishUITests` holds it).
+        XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
     }
+
+    /// An iPad: the sidebar instead of the tabs (brief 196 runs the calendar's tests there too).
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     override func tearDown() {
         if !findings.isEmpty {
@@ -45,7 +51,8 @@ final class RowSwipeUITests: XCTestCase {
         // "YES" on the command line arrives as a string).
         if let confirmDelete { app.launchArguments += ["-pref.confirmDelete", confirmDelete ? "<true/>" : "<false/>"] }
         app.launch()
-        XCTAssertTrue(app.buttons["tab-inbox"].waitForExistence(timeout: 30), "the app is up")
+        XCTAssertTrue(app.buttons["tab-inbox"].waitForExistence(timeout: 30)
+                          || (isPad && app.staticTexts["Inbox"].firstMatch.waitForExistence(timeout: 10)), "the app is up")
         pause(1.5)
     }
 
@@ -141,6 +148,294 @@ final class RowSwipeUITests: XCTestCase {
                 dismissPopover()
                 XCTAssertTrue(card.waitForNonExistence(timeout: 5))
             }
+        }
+    }
+
+    // MARK: A Flipboard switch's row moves no date (brief 196)
+
+    /// A red switch opted in to Today ("Overdue becomes task", from its card on the Flipboard): carried through to the
+    /// right its row moves nothing and stays red in Today; a short swipe shows no Tomorrow; its menu has no Reschedule
+    /// (Priority, Delete stay); the trailing side still offers Delete. An ordinary row beside it keeps its Tomorrow.
+    func test6ASwitchsRowMovesNoDate() throws {
+        launch(confirmDelete: false)
+        let water = "Water the plants"
+        optInToToday(water)
+        open(.today)
+        let target = row(titled: water)
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "the opted-in switch is in Today")
+        XCTAssertTrue(value(of: water).contains("Flipboard switch"), "and reads as a switch: \(value(of: water))")
+
+        // An ordinary row on the same list keeps its Tomorrow.
+        let ordinary = row(titled: Demo.today)
+        XCTAssertTrue(ordinary.waitForExistence(timeout: 5))
+        drag(ordinary, .leading, .short)
+        XCTAssertTrue(swipeButton("Tomorrow").waitForExistence(timeout: 3), "an ordinary row still shows Tomorrow")
+        putAway()
+
+        drag(target, .leading, .fast)
+        pause(1.2)
+        XCTAssertFalse(swipeButton("Tomorrow").isHittable, "no Tomorrow")
+        closeCardIfADragOpenedIt("a full swipe right")
+        XCTAssertTrue(target.exists, "a full swipe right leaves the switch in Today")
+        XCTAssertTrue(value(of: water).contains("Flipboard switch"), "still red: \(value(of: water))")
+        putAway()
+
+        drag(target, .leading, .short)
+        pause(0.8)
+        XCTAssertFalse(swipeButton("Tomorrow").isHittable, "a short swipe right shows no Tomorrow")
+        closeCardIfADragOpenedIt("a short swipe right")
+        snapshot("A switch's row, after a swipe right: nothing to move it, still red")
+        putAway()
+
+        drag(target, .trailing, .short)
+        XCTAssertTrue(swipeButton("Delete").waitForExistence(timeout: 3), "a short swipe left still shows Delete")
+        snapshot("A switch's row, swiped left: Delete")
+        putAway()
+
+        target.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Priority"].waitForExistence(timeout: 5), "the switch's menu: Priority")
+        XCTAssertTrue(menuItem("Delete").exists, "the switch's menu: Delete")
+        XCTAssertFalse(app.buttons["Reschedule"].exists, "the switch's menu: no Reschedule")
+        XCTAssertFalse(app.buttons["Pick Date…"].exists, "the switch's menu: no Pick Date…")
+        snapshot("A switch's row, its menu")
+        dismissMenu()
+    }
+
+    /// The Flipboard tab, the switch's tile → Edit switch… → Overdue becomes task on → Save (as `HITListUITests` does).
+    private func optInToToday(_ title: String) {
+        let tab = app.buttons["tab-flipboard"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "the Flipboard tab")
+        tab.tap()
+        let tile = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "\(title) on the Flipboard")
+        tile.press(forDuration: 1.0)
+        let edit = app.buttons["Edit switch…"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), "the tile's menu")
+        edit.tap()
+        let toggle = app.switches["switchOverdueToggle"].exists ? app.switches["switchOverdueToggle"]
+            : app.descendants(matching: .any)["switchOverdueToggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "Overdue becomes task")
+        toggle.tap()
+        app.buttons["switchSave"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["switchName"].firstMatch.waitForNonExistence(timeout: 5))
+        pause()
+    }
+
+    /// A drag across a row with nothing on that side is an ordinary touch: where it lifted as a tap, the switch's card
+    /// opened (as a tap on the row does). Noted as a finding, and the card closed so the next step starts from the list.
+    private func closeCardIfADragOpenedIt(_ what: String) {
+        let editor = app.descendants(matching: .any)["editorTitle"].firstMatch
+        guard editor.waitForExistence(timeout: 1.5) else {
+            findings.append("A switch's row, \(what): nothing happened")
+            return
+        }
+        findings.append("A switch's row, \(what): the switch's card opened, as a tap on the row does")
+        let close = app.buttons["Close"].firstMatch
+        if close.exists, close.isHittable { close.tap() } else { app.swipeDown() }
+        _ = editor.waitForNonExistence(timeout: 5)
+        pause()
+    }
+
+    /// Closes an open row menu: a tap high on the screen, clear of the menu and the lifted row.
+    private func dismissMenu() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        pause()
+    }
+
+    // MARK: Pick Date… opens, and the calendar fits (brief 196)
+
+    /// Pick Date… opens the calendar every time it is chosen, and the calendar fits the room the row has: whole on the
+    /// screen, no wider than it, with today's day reachable inside the card (scrolled to where the room is short). Run at
+    /// the largest text size and, on an iPhone, on its side, from a row in Today; the pictures are the brief's. With
+    /// `TEST_RUNNER_HITLIST_ROWCAL_SHOTS=<folder>` each case also writes its screen there.
+    func test7TheRowsCalendarFitsTheLargestText() throws {
+        launch(confirmDelete: false, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        openRowCalendar(on: .today, title: Demo.todayMenu, case: "largest text")
+    }
+
+    func test8TheRowsCalendarFitsOnItsSide() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "an iPhone held on its side")
+        launch(confirmDelete: false)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        pause(1.5)
+        openRowCalendar(on: .today, title: Demo.todayMenu, case: "on its side")
+    }
+
+    /// The same at the default text size on whatever this runs on: the Duo's outer display (its own simulator, upright),
+    /// an iPad, an iPhone. A row low on the screen, so the card has the less room of the two sides to choose from too.
+    func test11TheRowsCalendarFitsThisScreen() throws {
+        launch(confirmDelete: false)
+        openRowCalendar(on: .today, title: Demo.todayMenu, case: "default size, \(Int(app.windows.firstMatch.frame.width)) pt across")
+        openRowCalendar(on: .today, title: Demo.today, case: "default size, a lower row")
+    }
+
+    /// Pick Date… twice on the same row, and once from Upcoming: the calendar opens each time (the flag never sticks).
+    func test9PickDateOpensEveryTime() throws {
+        launch(confirmDelete: false)
+        for (screen, title) in [(Screen.today, Demo.todayMenu), (.today, Demo.todayMenu), (.upcoming, Demo.upcomingMenu)] {
+            open(screen)
+            let target = row(titled: title)
+            XCTAssertTrue(target.waitForExistence(timeout: 10), "\(screen): \(title)")
+            openMenu(on: target)
+            app.buttons["Reschedule"].firstMatch.tap()
+            XCTAssertTrue(menuItem("Pick Date…").waitForExistence(timeout: 3))
+            menuItem("Pick Date…").tap()
+            let card = app.descendants(matching: .any)["pickDateCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5), "\(screen): Pick Date… opens the calendar")
+            dismissPopover()
+            XCTAssertTrue(card.waitForNonExistence(timeout: 5), "\(screen): a tap outside closes it")
+        }
+        // Upcoming's swipe sets the flag itself (no menu, no opener), twice on a row that never had its calendar. An
+        // iPad's Upcoming is the board, whose cards have no swipes.
+        guard !isPad else { return }
+        let other = row(titled: Demo.upcoming)
+        XCTAssertTrue(other.waitForExistence(timeout: 5), "Upcoming: \(Demo.upcoming)")
+        for pass in 1...2 {
+            drag(other, .leading, .short)
+            let pick = swipeButton("Pick Date")
+            XCTAssertTrue(pick.waitForExistence(timeout: 3), "Upcoming's swipe shows Pick Date (\(pass))")
+            pick.tap()
+            let card = app.descendants(matching: .any)["pickDateCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 6), "the swipe's Pick Date opens the calendar (\(pass))")
+            dismissPopover()
+            XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+            putAway()
+        }
+    }
+
+    private func openRowCalendar(on screen: Screen, title: String, case name: String) {
+        open(screen)
+        let target = row(titled: title)
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "\(name): \(title)")
+        for _ in 0..<4 where !target.isHittable { app.swipeUp(); pause(0.5) }
+        openMenu(on: target)
+        app.buttons["Reschedule"].firstMatch.tap()
+        XCTAssertTrue(menuItem("Pick Date…").waitForExistence(timeout: 3), "\(name): Pick Date…")
+        menuItem("Pick Date…").tap()
+        let card = app.descendants(matching: .any)["pickDateCard"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "\(name): the calendar opens")
+        pause(1)
+        keep(name)
+        let window = app.windows.firstMatch.frame
+        let popover = app.popovers.firstMatch.exists ? app.popovers.firstMatch.frame : card.frame
+        XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(popover), "\(name): the card \(popover) inside \(window)")
+        XCTAssertLessThanOrEqual(card.frame.width, window.width - 2 * 10 + 1, "\(name): no wider than the screen")
+        let preset = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Today, ")).firstMatch
+        assertWhole(preset, "\(name): the first preset")
+        // Today's day in the month: on screen, or scrolled to inside the card.
+        let today = app.buttons.matching(NSPredicate(format: "label ENDSWITH ', Today'")).firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 3), "\(name): today's day")
+        for _ in 0..<4 where !(today.isHittable && popover.contains(today.frame)) {
+            scrollCard(up: false)
+        }
+        assertWhole(today, "\(name): today's day, inside the card")
+        XCTAssertTrue(popover.insetBy(dx: -1, dy: -1).contains(today.frame), "\(name): today's day \(today.frame) in the card \(popover)")
+        // The month's last day, on the grid's last rows: reached inside the card, never cut off below it.
+        let calendar = Calendar.current
+        let start = calendar.dateInterval(of: .month, for: Date())!
+        let last = calendar.date(byAdding: .day, value: -1, to: start.end)!
+        let lastDay = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@",
+                                                       last.formatted(.dateTime.weekday(.wide).month(.wide).day()))).firstMatch
+        XCTAssertTrue(lastDay.waitForExistence(timeout: 3), "\(name): the month's last day")
+        for _ in 0..<6 where !(lastDay.isHittable && popover.contains(lastDay.frame)) {
+            scrollCard(up: false)
+        }
+        XCTAssertTrue(lastDay.isHittable && popover.insetBy(dx: -1, dy: -1).contains(lastDay.frame),
+                      "\(name): the month's last day \(lastDay.frame) reached inside the card \(popover)")
+        // The size cap (`HITType.controlSizeCap`, the first accessibility size): the month's name in the card's headline
+        // at that size is about 40 pt tall; at the largest size it was over 60, and the days' numbers ran into each other.
+        let month = app.staticTexts[Date().formatted(.dateTime.month(.wide).year())].firstMatch
+        if month.exists {
+            XCTAssertLessThan(month.frame.height, 52, "\(name): the card's text stops at the cap (\(month.frame.height) pt)")
+        }
+        dismissPopover()
+    }
+
+    /// Upcoming's Week layout → Overdue (a popover on iPad, a sheet on iPhone) → a row's menu → Pick Date…: the calendar
+    /// shows, never nothing (brief 196, item 4), and a day picked there moves the task out of Overdue.
+    func test10ACalendarFromTheOverdueList() throws {
+        launch(confirmDelete: false, extra: ["-upcomingLayout", "week"])
+        let late = "Pay the plumber"
+        addTask("\(late) yesterday p1")
+        open(.upcoming)
+        let overdue = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Overdue")).firstMatch
+        XCTAssertTrue(overdue.waitForExistence(timeout: 10), "Overdue in the Week layout's header")
+        overdue.tap()
+        let list = app.descendants(matching: .any)["weekOverdueList"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "the Overdue list")
+        let target = app.staticTexts[late].firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 5), "\(late) in it")
+        target.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Reschedule"].waitForExistence(timeout: 5), "the row's menu")
+        app.buttons["Reschedule"].firstMatch.tap()
+        XCTAssertTrue(menuItem("Pick Date…").waitForExistence(timeout: 3))
+        menuItem("Pick Date…").tap()
+        let card = app.descendants(matching: .any)["pickDateCard"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 6), "the calendar shows from inside the Overdue list")
+        pause(0.8)
+        keep("from the Overdue list")
+        let later = try XCTUnwrap(dayButton(daysFromNow: 2), "a day two days on")
+        later.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "a day applies at once")
+        XCTAssertTrue(waitUntil { !self.app.staticTexts[late].exists || !list.exists }, "the task left Overdue")
+    }
+
+    /// Quick add from the +: the line as typed, saved.
+    private func addTask(_ line: String) {
+        let island = app.buttons["quickAddButton"].firstMatch, toolbar = app.buttons["toolbarAddTask"].firstMatch
+        XCTAssertTrue(island.waitForExistence(timeout: 10) || toolbar.exists, "the +")
+        (island.exists ? island : toolbar).tap()
+        let title = app.descendants(matching: .any)["quickAddTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { title.tap() }
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        app.typeText(line + " ")
+        let save = app.buttons["quickAddSave"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        // The line's p1 is on its chip until the line is saved; a busy machine may drop the first tap.
+        let unsaved = app.buttons.matching(NSPredicate(format: "identifier == 'quickAddPriorityChip' AND label == 'Priority: P1'"))
+            .firstMatch
+        pause(3)
+        if unsaved.exists, save.exists, save.isHittable { save.tap(); pause(3) }
+        let close = app.buttons["xmark"].firstMatch
+        if close.exists, close.isHittable { close.tap() }
+        _ = title.waitForNonExistence(timeout: 5)
+        pause()
+    }
+
+    /// A finger inside the open card, dragged a third of its height (toward its top unless `up`), as a person scrolls it.
+    private func scrollCard(up: Bool) {
+        let frame = app.popovers.firstMatch.exists ? app.popovers.firstMatch.frame
+            : app.descendants(matching: .any)["pickerCard"].firstMatch.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let low = origin.withOffset(CGVector(dx: frame.midX, dy: frame.maxY - frame.height * 0.2))
+        let high = origin.withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * 0.35))
+        (up ? high : low).press(forDuration: 0.05, thenDragTo: up ? low : high, withVelocity: XCUIGestureVelocity(300),
+                                thenHoldForDuration: 0.2)
+        pause(0.6)
+    }
+
+    /// On screen, tappable and inside the window.
+    private func assertWhole(_ control: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        guard control.waitForExistence(timeout: 3) else { return XCTFail("\(what): not there", file: file, line: line) }
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(control.isHittable, "\(what): tappable", file: file, line: line)
+        XCTAssertTrue(window.contains(control.frame), "\(what): \(control.frame) inside \(window)", file: file, line: line)
+    }
+
+    /// The screen as it is, attached, and written to `HITLIST_ROWCAL_SHOTS` when that is set.
+    private func keep(_ name: String) {
+        // The screen's, which is drawn the way the device is held (the app's came back half black on its side).
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = "The row's calendar, \(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let folder = ProcessInfo.processInfo.environment["HITLIST_ROWCAL_SHOTS"] {
+            try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            try? shot.pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
         }
     }
 
@@ -282,6 +577,14 @@ final class RowSwipeUITests: XCTestCase {
         switch screen {
         case .today, .inbox, .upcoming:
             let tab = app.buttons["tab-\(screen.rawValue)"]
+            if isPad {
+                // The iPad's sidebar, beside the list on its side: the row's title (the first, above the list's own).
+                let row = app.staticTexts.matching(NSPredicate(format: "label == %@", screen.rawValue.capitalized))
+                    .element(boundBy: 0)
+                XCTAssertTrue(row.waitForExistence(timeout: 10), "\(screen) in the sidebar")
+                row.tap()
+                break
+            }
             XCTAssertTrue(tab.waitForExistence(timeout: 10))
             tab.tap()
             _ = tab.wait(for: \.isSelected, toEqual: true, timeout: 5)
@@ -373,7 +676,9 @@ final class RowSwipeUITests: XCTestCase {
     /// A finger on the row, a fifth of the way in from the side it leaves (clear of the screen's edge, where the back
     /// gesture lives), dragged across to the far side; `.short` stops a quarter of the way.
     private func drag(_ row: XCUIElement, _ side: Side, _ speed: Speed) {
-        let width = app.frame.width
+        // Across the row itself: on an iPhone that is the screen's width; on an iPad the list beside the sidebar.
+        let width = isPad ? row.frame.width : app.frame.width
+        let left = isPad ? row.frame.minX : 0
         let y = row.frame.midY
         let (from, to): (CGFloat, CGFloat)
         switch (side, speed) {
@@ -385,8 +690,8 @@ final class RowSwipeUITests: XCTestCase {
         case (.trailing, _): (from, to) = (width * 0.95, width * 0.02)
         }
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        let start = origin.withOffset(CGVector(dx: from, dy: y))
-        let end = origin.withOffset(CGVector(dx: to, dy: y))
+        let start = origin.withOffset(CGVector(dx: left + from, dy: y))
+        let end = origin.withOffset(CGVector(dx: left + to, dy: y))
         switch speed {
         case .slow, .short:
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.1)
@@ -529,5 +834,131 @@ final class RowSwipeUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+    }
+}
+
+// MARK: - The review of brief 196: its attacks on the iPhone (R1 and R2 measure; R3 holds the calendars-only cap)
+
+extension RowSwipeUITests {
+    /// R1. Week layout → Overdue sheet: a day picked from each row's calendar until the list is empty. After the last one
+    /// the sheet has nowhere to stand (its presenter, the Overdue button, goes when nothing is overdue): the app must be
+    /// left usable, with no sheet or card behind.
+    func testRev196R1TheOverdueSheetEmptiedFromTheCalendar() throws {
+        launch(confirmDelete: false, extra: ["-upcomingLayout", "week"])
+        addTask("Pay the plumber yesterday p1")
+        open(.upcoming)
+        let overdue = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Overdue")).firstMatch
+        XCTAssertTrue(overdue.waitForExistence(timeout: 10), "Overdue in the Week layout's header")
+        print("REV196 R1 overdue button: \(overdue.label)")
+        overdue.tap()
+        let list = app.descendants(matching: .any)["weekOverdueList"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "the Overdue list")
+        var moved = 0
+        for pass in 1...8 {
+            let rowsInList = list.descendants(matching: .any).matching(identifier: "taskRow").allElementsBoundByIndex
+                .filter { $0.exists && $0.isHittable }
+            guard let first = rowsInList.first else { break }
+            let title = first.label
+            print("REV196 R1 pass \(pass): \(rowsInList.count) rows, moving \(title)")
+            first.press(forDuration: 1.0)
+            guard app.buttons["Reschedule"].waitForExistence(timeout: 5) else {
+                keep("R1 pass \(pass) no Reschedule for \(title)")
+                print("REV196 R1 pass \(pass): no Reschedule in \(title)'s menu (a switch?)")
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+                break
+            }
+            app.buttons["Reschedule"].firstMatch.tap()
+            XCTAssertTrue(menuItem("Pick Date…").waitForExistence(timeout: 3))
+            menuItem("Pick Date…").tap()
+            let card = app.descendants(matching: .any)["pickDateCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 6), "R1 pass \(pass): the calendar shows")
+            pause(0.8)
+            if pass == 1 { keep("R1 the calendar over the Overdue sheet") }
+            guard let later = dayButton(daysFromNow: 2) else { XCTFail("a day two on"); break }
+            later.tap()
+            moved += 1
+            pause(1.5)
+            if !list.exists { break }
+        }
+        pause(2)
+        keep("R1 after the last overdue task moved")
+        print("REV196 R1 moved \(moved); list exists \(list.exists); overdue button exists \(overdue.exists); card exists \(app.descendants(matching: .any)["pickDateCard"].firstMatch.exists)")
+        XCTAssertFalse(app.descendants(matching: .any)["pickDateCard"].firstMatch.exists, "no calendar left behind")
+        XCTAssertTrue(waitUntil(5) { !list.exists }, "the emptied list has gone")
+        // The app answers: Today's tab takes a tap, and Upcoming's again.
+        let todayTab = app.buttons["tab-today"]
+        XCTAssertTrue(todayTab.waitForExistence(timeout: 5) && todayTab.isHittable, "the tabs take a tap")
+        todayTab.tap()
+        XCTAssertTrue(todayTab.wait(for: \.isSelected, toEqual: true, timeout: 5), "Today opens")
+        open(.upcoming)
+        keep("R1 Upcoming again")
+    }
+
+    /// R2. The shared cap's reach: quick add's Reminder card at the third accessibility size. Prints the height of the
+    /// card's first offset label; compared across builds (with and without the short cap) by the reviewer.
+    func testRev196R2QuickAddsReminderCardAtAX3() throws {
+        launch(confirmDelete: false, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        let island = app.buttons["quickAddButton"].firstMatch, toolbar = app.buttons["toolbarAddTask"].firstMatch
+        XCTAssertTrue(island.waitForExistence(timeout: 10) || toolbar.exists, "the +")
+        (island.exists ? island : toolbar).tap()
+        let title = app.descendants(matching: .any)["quickAddTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        app.typeText("Cap probe")
+        for chipID in ["quickAddReminderChip", "quickAddGroupChip", "quickAddDateChip"] {
+            let chip = app.descendants(matching: .any)[chipID].firstMatch
+            guard chip.waitForExistence(timeout: 5) else { print("REV196 R2 \(chipID) not found"); continue }
+            if !chip.isHittable { print("REV196 R2 \(chipID) not hittable"); continue }
+            chip.tap()
+            let card = app.descendants(matching: .any)["pickerCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5), "\(chipID): its card")
+            pause(1)
+            keep("R2 \(chipID) at AX3")
+            let texts = card.staticTexts.allElementsBoundByIndex.prefix(8).map { "\($0.label)=\(Int($0.frame.height))" }
+            let buttons = card.buttons.allElementsBoundByIndex.prefix(8).map { "\($0.label)=\(Int($0.frame.height))" }
+            print("REV196 R2 \(chipID) card \(card.frame) texts \(texts) buttons \(buttons)")
+            dismissPopover()
+            pause(1)
+        }
+    }
+
+    /// R3. The same cards where the room is short (an iPhone on its side), at the third accessibility size: only a
+    /// calendar stops at the short cap (`PickerKind.shortSizeCap`); quick add's Group and Reminder cards keep 0.9.21's
+    /// text (the review measured 31 pt Group rows and 28 pt Reminder offsets there, 26–28 and 24 with the shared cap).
+    func testRev196R3QuickAddsCardsOnItsSideAtAX3() throws {
+        try XCTSkipIf(isPad, "an iPhone held on its side")
+        let floors = ["quickAddGroupChip": CGFloat(30), "quickAddReminderChip": 27]
+        launch(confirmDelete: false, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        pause(1.5)
+        let island = app.buttons["quickAddButton"].firstMatch, toolbar = app.buttons["toolbarAddTask"].firstMatch
+        XCTAssertTrue(island.waitForExistence(timeout: 10) || toolbar.exists, "the +")
+        (island.exists ? island : toolbar).tap()
+        let title = app.descendants(matching: .any)["quickAddTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        app.typeText("Cap probe")
+        for chipID in ["quickAddGroupChip", "quickAddReminderChip", "quickAddPriorityChip"] {
+            let chip = app.descendants(matching: .any)[chipID].firstMatch
+            guard chip.waitForExistence(timeout: 5), chip.isHittable else {
+                XCTFail("R3: \(chipID) not reachable")
+                continue
+            }
+            chip.tap()
+            let card = app.descendants(matching: .any)["pickerCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5), "\(chipID): its card")
+            pause(1)
+            keep("R3 \(chipID) on its side at AX3")
+            let texts = card.staticTexts.allElementsBoundByIndex.prefix(6).map { "\($0.label)=\(Int($0.frame.height))" }
+            let buttons = card.buttons.allElementsBoundByIndex.prefix(6).map { "\($0.label)=\(Int($0.frame.height))" }
+            print("REV196 R3 \(chipID) card \(card.frame) texts \(texts) buttons \(buttons)")
+            if let floor = floors[chipID] {
+                let tallest = card.staticTexts.allElementsBoundByIndex.prefix(12).map(\.frame.height).max() ?? 0
+                XCTAssertGreaterThanOrEqual(tallest, floor, "R3: \(chipID)'s text keeps 0.9.21's size (texts \(texts))")
+            }
+            dismissPopover()
+            pause(1)
+        }
     }
 }

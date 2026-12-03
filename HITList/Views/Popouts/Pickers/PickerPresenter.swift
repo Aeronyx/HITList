@@ -78,6 +78,20 @@ enum PickerKind: Hashable, CaseIterable {
     func width(room: CGFloat?) -> CGFloat {
         self == .reminder && isShort(room: room) ? PickerKind.date.width : width
     }
+
+    /// The largest text size of a calendar (the date and deadline cards) with less room than its regular layout takes
+    /// (`isShort`): the largest of the standard sizes, where its 28 pt short-layout days still hold two figures (brief
+    /// 196: at the first accessibility size they showed "…" for every two-figure day, the row's calendar mid-list on an
+    /// iPhone 16).
+    static var shortSizeCap: DynamicTypeSize { .xxxLarge }
+
+    /// The card's largest text size with `room` beside its chip (iPhone and iPad): `HITType.controlSizeCap` (brief 173)
+    /// for every card in any room, except a calendar short of room (`shortSizeCap`). Only the calendars: applied to every
+    /// card, quick add's Group rows on an iPhone on its side fell from 31 pt to 26–28 at the third accessibility size
+    /// (the review of brief 196, finding 1).
+    func sizeCap(room: CGFloat?) -> DynamicTypeSize {
+        (self == .date || self == .deadline) && isShort(room: room) ? Self.shortSizeCap : HITType.controlSizeCap
+    }
 }
 
 extension View {
@@ -86,6 +100,31 @@ extension View {
     func pickerAnchor<Card: View>(_ kind: PickerKind, isPresented: Binding<Bool>,
                                   @ViewBuilder content: @escaping () -> Card) -> some View {
         modifier(PickerAnchorModifier(kind: kind, isPresented: isPresented, card: content))
+    }
+
+    /// Opens `content` as a picker card on something that is not a popout's chip, where nothing draws a picker layer
+    /// (a task row's calendar on every list, brief 196). iPhone and iPad: exactly a chip's popover (`pickerAnchor`: the
+    /// side of the row with the more room, the card no wider than the screen, its short layout and scrolling inside when
+    /// that side is short, the size cap), so the row's calendar fits wherever the editor's does. Mac: a system popover
+    /// at the card's width, as before (a list has no `pickerOverlay`, and the Mac has no Dynamic Type).
+    ///
+    /// `probes` false leaves out the anchor probe (a UIKit view behind the anchor) until it is wanted: a row asks for it
+    /// only once it is to open its calendar (`RowCalendarOpener.armed`), and it must be in place a moment before the card
+    /// is asked for, or the card has no side or room to go by.
+    @ViewBuilder
+    func pickerPopover<Card: View>(_ kind: PickerKind, isPresented: Binding<Bool>, probes: Bool = true,
+                                   @ViewBuilder content: @escaping () -> Card) -> some View {
+        #if os(macOS)
+        popover(isPresented: isPresented) {
+            content()
+                .frame(width: kind.width)
+                .background(Theme.surface)
+                .preferredColorScheme(.dark)
+                .tint(Theme.accent)
+        }
+        #else
+        modifier(PickerAnchorModifier(kind: kind, isPresented: isPresented, probes: probes, card: content))
+        #endif
     }
 
     /// Draws the open picker card of any `pickerAnchor` inside this view. Apply once, at the popout's root.
@@ -174,6 +213,8 @@ extension EnvironmentValues {
 private struct PickerAnchorModifier<Card: View>: ViewModifier {
     let kind: PickerKind
     @Binding var isPresented: Bool
+    /// The anchor probe behind the anchor; false only for a row that has not asked for its calendar (`pickerPopover`).
+    var probes = true
     let card: () -> Card
 
     @Environment(\.pickerSettleInset) private var settleInset
@@ -190,7 +231,9 @@ private struct PickerAnchorModifier<Card: View>: ViewModifier {
         content
             // Hidden from accessibility: with the chip's identifier passed down to it, it stood beside the chip's
             // button as a second element of the same name that cannot be tapped (brief 114, quick add's wrapping row).
-            .background(PickerChipReveal(isPresented: isPresented, probe: probe).accessibilityHidden(true))
+            .background {
+                if probes { PickerChipReveal(isPresented: isPresented, probe: probe).accessibilityHidden(true) }
+            }
             // `arrowEdge` is the card's own edge that carries the arrow: its top for a card below the chip (measured on
             // the iPhone Duo simulator, iOS 27.1).
             .popover(isPresented: $isPresented, arrowEdge: placement.map { $0.edge == .below ? .top : .bottom }) {
@@ -231,8 +274,8 @@ private struct PickerPopoverCard<Card: View>: View {
         .environment(\.pickerRoom, room)
         // A card of a fixed width packed with controls (a month's 42 days, a time field and Repeat side by side): past
         // the first accessibility size the month's numbers ran into each other and the time read "1…" (round 34,
-        // brief 173). Every chip's card, here once.
-        .dynamicTypeSize(...HITType.controlSizeCap)
+        // brief 173). Every chip's card, here once (`PickerKind.sizeCap`).
+        .dynamicTypeSize(...kind.sizeCap(room: room))
         .background(Theme.surface)
         .preferredColorScheme(.dark)
         .tint(Theme.accent)

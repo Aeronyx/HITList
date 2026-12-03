@@ -21,6 +21,8 @@ struct TaskRow: View {
     /// Completes or un-completes the task; the list owns this so it can animate the row out.
     var onToggleCompletion: () -> Void
     @State private var picksDate = false
+    /// Pick Date…'s ask, kept honest (brief 196).
+    @State private var calendar = RowCalendarOpener()
     @Environment(\.modelContext) private var context
     /// Optional: a row rendered outside the app shell (tests, previews) deletes at once.
     @Environment(PopoutController.self) private var popouts: PopoutController?
@@ -87,9 +89,13 @@ struct TaskRow: View {
                     } label: { Label(p.displayName, systemImage: p.symbol) }
                 }
             }
-            // Today, Tomorrow, Next Week, Pick Date… (brief 183): the calendar's own No date removes the date.
-            RescheduleMenu(now: now, move: { move(to: $0) }, pickDate: { pickDateShown.wrappedValue = true })
-            // One event on the calendar, by choice (brief 136); only for a dated task.
+            // Today, Tomorrow, Next Week, Pick Date… (brief 183): the calendar's own No date removes the date. Never on a
+            // Flipboard switch's row: its date moves when it is flipped (brief 196).
+            if movesDate {
+                RescheduleMenu(now: now, move: { move(to: $0) }, pickDate: { calendar.open(pickDateShown) })
+            }
+            // One event on the calendar, by choice (brief 136); only for a dated task. A switch's too, as its editor offers:
+            // it puts one event on the switch's due day and changes nothing in the task.
             AddToCalendarButton(task: task)
             Divider()
             Button(role: .destructive) {
@@ -97,16 +103,15 @@ struct TaskRow: View {
             } label: { Label("Delete", systemImage: "trash") }
         }
         // Pick Date…: the app's calendar on the row, the task's day ringed; a day moves it there, No date removes it.
-        .popover(isPresented: pickDateShown) {
-            PickDatePopover(selected: task.dueDate, now: now) { day in
-                pickDateShown.wrappedValue = false
-                move(to: day)
-            } onRemove: {
-                pickDateShown.wrappedValue = false
-                move(to: nil)
-            }
-        }
+        // Fitted as the editor's date card is (brief 196).
+        .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.dueDate, now: now,
+                     onPick: { move(to: $0) }, onRemove: { move(to: nil) })
+        // The list's swipes (`taskRowSwipes`) leave out Tomorrow and Pick Date on a switch's row (brief 196).
+        .preference(key: TaskRowMovesDateKey.self, value: movesDate)
     }
+
+    /// Whether this row offers a move of its date: not on a Flipboard switch's (`TaskRescheduling.movesDate`).
+    private var movesDate: Bool { TaskRescheduling.movesDate(of: task) }
 
     /// The menu's Delete: it asks as Settings → General → Confirm before deleting says (as in 0.9.20; only the swipe's
     /// Delete always asks), and on the answer runs the list's tidy-up (`then`, Upcoming's selection) and deletes. A row
@@ -481,10 +486,35 @@ extension View {
     ///
     /// Plain buttons, never `role: .destructive`: a destructive one slid the row away (and on a full swipe deleted it,
     /// as far as the list could tell) before the question was answered, as Browse's Groups found (brief 73).
+    ///
+    /// A Flipboard switch's row has no leading side at all (brief 196): its date moves only when it is flipped. The row
+    /// says so itself (`TaskRowMovesDateKey`, from `TaskRow`), so no list can forget it.
     func taskRowSwipes(canWrite: Bool = true, tomorrow: @escaping () -> Void, pickDate: (() -> Void)? = nil,
                        delete: @escaping () -> Void) -> some View {
         modifier(TaskRowSwipes(canWrite: canWrite, tomorrow: tomorrow, pickDate: pickDate, delete: delete))
     }
+}
+
+/// Whether a row offers a move of its task's date (brief 196): false from a Flipboard switch's `TaskRow`; true for every
+/// other row, a shared task's included (it never says otherwise).
+struct TaskRowMovesDateKey: PreferenceKey {
+    static let defaultValue = true
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value && nextValue() }
+}
+
+/// A row's swipe buttons, by side, in order (brief 196's rules, pinned by `RowSwipeAndCalendarTests`).
+enum TaskRowSwipeButton: Equatable {
+    case tomorrow, pickDate, delete
+
+    /// The leading side: Tomorrow, and Pick Date where the list opens the calendar from a swipe (Upcoming); nothing on
+    /// a row that may not be written or whose date does not move (a switch's).
+    static func leading(canWrite: Bool, movesDate: Bool, hasPickDate: Bool) -> [TaskRowSwipeButton] {
+        guard canWrite, movesDate else { return [] }
+        return hasPickDate ? [.tomorrow, .pickDate] : [.tomorrow]
+    }
+
+    /// The trailing side: Delete on any row that may be written, a switch's included.
+    static func trailing(canWrite: Bool) -> [TaskRowSwipeButton] { canWrite ? [.delete] : [] }
 }
 
 private struct TaskRowSwipes: ViewModifier {
@@ -492,25 +522,34 @@ private struct TaskRowSwipes: ViewModifier {
     let tomorrow: () -> Void
     let pickDate: (() -> Void)?
     let delete: () -> Void
+    /// The row's own word on whether its date moves (`TaskRowMovesDateKey`).
+    @State private var movesDate = TaskRowMovesDateKey.defaultValue
 
     func body(content: Content) -> some View {
         content
+            .onPreferenceChange(TaskRowMovesDateKey.self) { movesDate = $0 }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                if canWrite {
-                    Button(action: delete) { Label("Delete", systemImage: "trash") }
-                        .tint(.red)
-                }
+                ForEach(TaskRowSwipeButton.trailing(canWrite: canWrite), id: \.self) { button($0) }
             }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                if canWrite {
-                    Button(action: tomorrow) { Label("Tomorrow", systemImage: "sunrise") }
-                        .tint(.orange)
-                    if let pickDate {
-                        Button(action: pickDate) { Label("Pick Date", systemImage: "calendar") }
-                            .tint(Theme.accent)
-                    }
-                }
+                ForEach(TaskRowSwipeButton.leading(canWrite: canWrite, movesDate: movesDate, hasPickDate: pickDate != nil),
+                        id: \.self) { button($0) }
             }
+    }
+
+    @ViewBuilder
+    private func button(_ which: TaskRowSwipeButton) -> some View {
+        switch which {
+        case .tomorrow:
+            Button(action: tomorrow) { Label("Tomorrow", systemImage: "sunrise") }
+                .tint(.orange)
+        case .pickDate:
+            Button(action: { pickDate?() }) { Label("Pick Date", systemImage: "calendar") }
+                .tint(Theme.accent)
+        case .delete:
+            Button(action: delete) { Label("Delete", systemImage: "trash") }
+                .tint(.red)
+        }
     }
 }
 
