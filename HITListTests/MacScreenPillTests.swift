@@ -11,6 +11,13 @@ import AppKit
 /// with its toolbar, as the app's detail column hosts it, and the toolbar item that holds the bolt and the pill is
 /// measured: the same size on every screen, and the same distance from the window's edge wherever the "+" follows it
 /// (and wherever it does not). Upcoming's Layout button made its item 128.5 pt against every other screen's 95.
+///
+/// Round 40: the toolbar's last item pads its own trailing side to stand 26.7.1's 8 pt from the window's edge
+/// (`TrailingEdgeInset`: nothing on macOS 26, 4 pt on 27.2.1, where the system's own inset is 4), so the item that holds
+/// the pill is that much wider where no "+" follows it. On macOS 27 that padding was measured before the toolbar had
+/// placed the item and came out 0 on some windows and 4 on others, in this test and in the app: the test now says
+/// where the pill is drawn (its content, from the item's leading edge) and that the last item, the pill's or the
+/// "+"'s, is drawn 8 pt from the edge.
 @MainActor
 final class MacScreenPillTests: XCTestCase {
     private struct Bar: CustomStringConvertible {
@@ -19,12 +26,16 @@ final class MacScreenPillTests: XCTestCase {
         let item: CGRect
         /// From the item's trailing edge to the window's.
         let trailingGap: CGFloat
-        /// Whether an item (the "+") follows it.
-        let hasPlus: Bool
+        /// The "+"'s item where one follows it, and from its trailing edge to the window's.
+        let plus: CGRect?
+        let plusGap: CGFloat?
+
+        var hasPlus: Bool { plus != nil }
 
         var description: String {
             String(format: "%@: item x %.1f w %.1f h %.1f, %.1f from the edge%@", screen, item.minX, item.width,
-                   item.height, trailingGap, hasPlus ? ", then the +" : ", last")
+                   item.height, trailingGap,
+                   plus.map { String(format: ", then the + (w %.1f, %.1f from the edge)", $0.width, plusGap ?? 0) } ?? ", last")
         }
     }
 
@@ -63,12 +74,23 @@ final class MacScreenPillTests: XCTestCase {
         bars.append(try measure(.upcoming, "upcoming-week"))
         print(bars.map(\.description).joined(separator: "\n"))
 
-        // The bolt, its gap and a pill of two controls, on every screen.
+        // The bolt, its gap and a pill of two controls, on every screen; the last item, and only the last, wider by
+        // the padding that puts what it draws 8 pt from the window's edge.
         let expected = SyncBolt.frame.width + ToolbarPillMetrics.boltSpacing + ToolbarPill<EmptyView>.width(controls: 2)
             + 2 * ToolbarPillMetrics.outerMargin
         for bar in bars {
-            XCTAssertEqual(bar.item.width, expected, accuracy: 0.5, "\(bar): the bolt and a pill of two controls")
+            let ownPadding = bar.hasPlus ? 0 : TrailingEdgeInset.padding(gap: bar.trailingGap, current: 0)
+            XCTAssertEqual(bar.item.width, expected + ownPadding, accuracy: 0.5, "\(bar): the bolt and a pill of two controls")
             XCTAssertEqual(bar.item.height, ToolbarPillMetrics.height, accuracy: 0.5, "\(bar)")
+            if let plus = bar.plus, let plusGap = bar.plusGap {
+                XCTAssertEqual(plus.width, ToolbarAddButton.size.width + TrailingEdgeInset.padding(gap: plusGap, current: 0),
+                               accuracy: 0.5, "\(bar): the + and its padding")
+                XCTAssertEqual(plusGap + plus.width - ToolbarAddButton.size.width, TrailingEdgeInset.target, accuracy: 0.5,
+                               "\(bar): the + is drawn 8 pt from the edge")
+            } else {
+                XCTAssertEqual(bar.trailingGap + bar.item.width - expected, TrailingEdgeInset.target, accuracy: 0.5,
+                               "\(bar): the last item is drawn 8 pt from the edge")
+            }
         }
         // The same distance from the edge: with the "+" after it, and as the last item.
         for hasPlus in [true, false] {
@@ -117,8 +139,9 @@ final class MacScreenPillTests: XCTestCase {
         let pills = views.filter { abs($0.height - ToolbarPillMetrics.height) < 0.5 && $0.width > ToolbarPillMetrics.width }
         XCTAssertEqual(pills.count, 1, "\(name): one item with the bolt and the pill among \(views)")
         let pill = try XCTUnwrap(pills.first, name)
-        return Bar(screen: name, item: pill, trailingGap: bar.bounds.width - pill.maxX,
-                   hasPlus: views.contains { $0.minX >= pill.maxX - 0.5 && $0 != pill })
+        let plus = views.first { $0.minX >= pill.maxX - 0.5 && $0 != pill }
+        return Bar(screen: name, item: pill, trailingGap: bar.bounds.width - pill.maxX, plus: plus,
+                   plusGap: plus.map { bar.bounds.width - $0.maxX })
     }
 
     /// The outermost toolbar view above an item's view.

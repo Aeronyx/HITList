@@ -154,7 +154,11 @@ private struct TrailingEdgeInsetModifier: ViewModifier {
     }
 }
 
-/// Reports the distance from its view's trailing edge to its window's, on every layout and window resize.
+/// Reports the distance from its view's trailing edge to its window's: on every layout and window resize, and whenever
+/// a view above it moves. The toolbar places its items after their own layout (when the "+" leaves with its screen, the
+/// pill's item slides to the window's edge and nothing inside it is laid out again), so on macOS 27 a measurement taken
+/// at layout alone was the place the item had left: the "+" and the pill sat 4 pt nearer the edge on some visits to a
+/// screen than on others (seen through Accessibility, 2026-12-03, the day George's Mac went to 27.2.1).
 private struct EdgeReader: NSViewRepresentable {
     let report: (CGFloat) -> Void
 
@@ -166,16 +170,26 @@ private struct EdgeReader: NSViewRepresentable {
 
     final class Reader: NSView {
         var report: ((CGFloat) -> Void)?
-        private var observer: NSObjectProtocol?
+        private var observers: [NSObjectProtocol] = []
+        private var measureIsPending = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            observer.map(NotificationCenter.default.removeObserver)
-            observer = nil
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
             guard let window else { return }
-            observer = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window,
-                                                              queue: .main) { [weak self] _ in
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window,
+                                                                    queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.measureSoon() }
+            })
+            // Every view between this one and the window: the toolbar moves one of them when it places the item.
+            var above = superview
+            while let view = above {
+                observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view,
+                                                                        queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.measureSoon() }
+                })
+                above = view.superview
             }
             measureSoon()
         }
@@ -185,8 +199,16 @@ private struct EdgeReader: NSViewRepresentable {
             measureSoon()
         }
 
+        /// One measurement on the main queue's next turn, however many reasons arrived in this one.
         func measureSoon() {
-            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.measure() } }
+            guard !measureIsPending else { return }
+            measureIsPending = true
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.measureIsPending = false
+                    self?.measure()
+                }
+            }
         }
 
         private func measure() {

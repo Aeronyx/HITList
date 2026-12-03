@@ -520,6 +520,9 @@ final class HighlightFieldTests: XCTestCase {
             field.cursorUpdate(with: mouse(.mouseMoved, at: point, in: hosted))
             XCTAssertEqual(NSCursor.current, NSCursor.iBeam, "a cursor update over text: the I-beam")
         }
+        // macOS 27 leaves a view's tracking areas until its window is next displayed, and this one is off every screen:
+        // asked for as AppKit asks before it tracks, the text view's own area is there.
+        field.updateTrackingAreas()
         XCTAssertTrue(field.trackingAreas.contains { $0.owner === field && $0.options.contains(.cursorUpdate) && $0.options.contains(.mouseMoved) },
                       "the text view gets the cursor updates and moves over itself")
     }
