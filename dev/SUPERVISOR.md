@@ -13,7 +13,7 @@ session in this folder and holds the same rules in shorter form; keep both in st
 ## 1. The app and the person
 
 HITList ("Human-in-the-List") is George's personal Todoist-style task app: SwiftUI, SwiftData with
-CloudKit (`iCloud.com.trammells.hitlist`, private database), iOS 18+ and macOS 15+, dark slate theme only
+CloudKit (`iCloud.com.trammells.hitlist`, private database), iOS 26+ and macOS 26+ (since 0.9.22), dark slate theme only
 (George never uses light mode), Inter typeface through `HITType` roles. `HITListCore` is a pure Swift
 package (filter language, quick-add parser, dates, recurrence, ordering, snapshot JSON); `HITListTests` is
 the app test bundle (in-memory container, hosted in the app, runs on the iPhone 17 simulator and the Mac).

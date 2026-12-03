@@ -52,7 +52,7 @@ HITList is in beta on TestFlight.
 | Path | Contents |
 |------|----------|
 | `HITListCore/` | Swift package with no UI and no persistence: the quick-add parser, date expressions, recurrence, the filter language, list ordering, the backup format, the MCP wire types, the Todoist import's mapping, and the sync engine's rules with a simulated iCloud to test them against. About 20,000 lines and 1,300 tests. |
-| `HITList/` | The SwiftUI app (iOS 18, macOS 15). `Models/` holds the SwiftData models and schema versions, `Services/` sync, notifications, sharing, intents and the Claude connector, `Support/DesignSystem/` the components every screen is built from. |
+| `HITList/` | The SwiftUI app (iOS 26, macOS 26). `Models/` holds the SwiftData models and schema versions, `Services/` sync, notifications, sharing, intents and the Claude connector, `Support/DesignSystem/` the components every screen is built from. |
 | `HITListWidgets/` | The widget extension. It never opens the store: it reads a snapshot the app writes into the App Group, and a tap is written to an outbox the app works through. |
 | `HITListShare/` | The share extension: a small card that hands what was shared to the app through the same kind of outbox. |
 | `HITListMCP/` | `hitlist-mcp`, the command-line helper Claude launches. It forwards each tool call to the running app. |

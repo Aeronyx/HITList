@@ -2,8 +2,8 @@ name: HITList
 options:
   bundleIdPrefix: com.trammells
   deploymentTarget:
-    iOS: "18.0"
-    macOS: "15.0"
+    iOS: "26.0"
+    macOS: "26.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
 settings:
@@ -296,7 +296,7 @@ targets:
   hitlist-mcp:
     type: tool
     platform: macOS
-    deploymentTarget: "15.0"
+    deploymentTarget: "26.0"
     sources:
       - path: HITListMCP
         excludes:
