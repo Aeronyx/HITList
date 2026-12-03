@@ -9,7 +9,7 @@ import UIKit
 /// Schedules a local notification for each upcoming task with a reminder of its own, at its due time or its reminder
 /// offset before it ("!15mb": "in 15 min · Haircut"; see `NotificationPlan`), and one more at a task's own reminder
 /// moment, dated or not ("!15m", `TaskItem.reminderDate`, brief 48); a task with a time and nothing more only while
-/// Settings → Reminders → "Tasks with a time" is on (brief 214). It keeps the pending
+/// Settings → Reminders → "Tasks with a time" is on (brief 214; a Flipboard switch's time is its reminder). It keeps the pending
 /// set current when anything is saved here, tasks arrive from another device, the clock or time zone
 /// changes, or the day rolls over (`triggers`).
 enum NotificationScheduler {
@@ -278,10 +278,21 @@ enum NotificationScheduler {
         return ((try? context.fetchCount(timed)) ?? 0) > 0
     }
 
+    /// Whether any open Flipboard switch has a time, which reminds while Reminders is on whatever "Tasks with a time"
+    /// says (brief 214). A switch is told by its label, so the fetch takes the open timed repeats only and asks each.
+    @MainActor
+    static func hasTimedSwitch(in context: ModelContext) -> Bool {
+        let repeats = FetchDescriptor<TaskItem>(predicate: #Predicate { task in
+            task.isCompleted == false && task.hasDueTime == true && task.dueDate != nil && task.recurrence != nil
+        })
+        return ((try? context.fetch(repeats)) ?? []).contains(where: Flipboard.isMember)
+    }
+
     /// Asks once if `shouldAskOnRestoredDevice` says so. A yes lets this reschedule plan the reminders; a no switches
     /// Reminders off (`refused`), as the Settings switch and the first reminder's question do (review 5 of brief 209).
     /// A task with a time and no reminder of its own counts only while "Tasks with a time" is on (`everyTimedTask`,
-    /// brief 214): otherwise it has nothing to remind. True if it asked.
+    /// brief 214): otherwise it has nothing to remind, unless it is a Flipboard switch, whose time is its reminder.
+    /// True if it asked.
     @MainActor
     @discardableResult
     static func askOnRestoredDeviceIfNeeded(context: ModelContext, reason: String, center: some PermissionAsking,
@@ -290,7 +301,8 @@ enum NotificationScheduler {
                                             refused: @MainActor () -> Void) async -> Bool {
         // The cheap checks first: most reschedules stop here without a fetch or a call to the centre.
         guard remindersOn, !latch.done, inFront(), isAPersonsSave(reason) else { return false }
-        let something = hasOwnReminder(in: context) || (everyTimedTask && hasTimedTask(in: context))
+        let something = hasOwnReminder(in: context)
+            || (everyTimedTask ? hasTimedTask(in: context) : hasTimedSwitch(in: context))
         guard something else { return false }
         let status = await center.authorizationStatus()
         // Asked again after the wait above: the app may have been left meanwhile.

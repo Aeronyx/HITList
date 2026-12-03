@@ -166,17 +166,19 @@ struct RemindersSettingsSection: View {
         Self.offersDefaultReminder(remindersOn: notificationsEnabled, everyTimedTask: everyTimedTask)
     }
 
-    /// The first group's footer: how a task comes to notify as the switches stand, then the device and the summary.
+    /// The first group's footer: how a task comes to notify as the switches stand, then the device and the summary. A
+    /// Flipboard switch's time is its reminder: said while "Tasks with a time" is off (on, the default applies to it).
     static func footer(everyTimedTask: Bool) -> String {
         (everyTimedTask
             ? "A task's own reminder wins over the default. "
-            : "Type ! in quick add to give a task a reminder. ")
+            : "Type ! in quick add to give a task a reminder. A Flipboard switch with a time reminds you at that time. ")
             + "Each device reminds you of the tasks it has synced. The summary skips a day with nothing due."
     }
 
     /// "If reminders don't arrive"'s footer: with "Tasks with a time" off, the likeliest reason a task stayed quiet.
     static func troubleFooter(everyTimedTask: Bool) -> String? {
-        everyTimedTask ? nil : "A task with a time and no reminder of its own notifies you only while Tasks with a time is on."
+        everyTimedTask ? nil
+            : "A Flipboard switch aside, a task with a time and no reminder of its own notifies you only while Tasks with a time is on."
     }
 
     /// The first group's rows as they read (title, subtitle), in order: what a hosted test checks on the Mac and the

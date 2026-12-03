@@ -37,10 +37,12 @@ struct NotificationPlan: Equatable {
 
         /// Whether the task's time (or the default reminder's minutes before it) reminds (brief 214): with an offset of
         /// its own, 0 ("at the time of the task") included, always; with none, only while Settings → Reminders →
-        /// "Tasks with a time" is on (`everyTimedTask`). A reminder moment of its own (`reminderDate`) is apart: it
-        /// reminds either way.
+        /// "Tasks with a time" is on (`everyTimedTask`). A Flipboard switch's time is its reminder (the supervisor's
+        /// ruling on brief 214: a switch's card sets no reminder of its own), so a timed switch reminds either way, at
+        /// its time, or the default reminder before it while "Tasks with a time" is on, as before 0.9.23. A reminder
+        /// moment of its own (`reminderDate`) is apart: it reminds either way.
         func remindsAtItsTime(everyTimedTask: Bool) -> Bool {
-            everyTimedTask || reminderOffsetMinutes != nil
+            everyTimedTask || reminderOffsetMinutes != nil || isSwitch
         }
 
         /// Settings' default reminder applied: a task with no offset of its own (nil) takes `minutes`;
@@ -148,7 +150,7 @@ struct NotificationPlan: Equatable {
     /// repeats, and follows the late rule (set before its moment, missed by less than `lateGrace`: now, once).
     ///
     /// `everyTimedTask` is Settings → Reminders → "Tasks with a time" (brief 214): off, a task's time reminds only when
-    /// the task has an offset of its own ("!30mb", "!At time of task": `remindsAtItsTime`), and a task with a time and
+    /// the task has an offset of its own ("!30mb", "!At time of task") or is a Flipboard switch (`remindsAtItsTime`), and a task with a time and
     /// nothing more gets no request; its reminder moment, if it has one, goes out as a request of its own. The scheduler
     /// always passes the setting; the default here is the plan as it was before the setting, which the plan's own tests
     /// read.
@@ -428,8 +430,8 @@ extension NotificationPlan {
 }
 
 extension NotificationPlan.Item {
-    /// A timed switch reminds at its time as any timed task does (brief 72): since brief 214, while Settings → Reminders →
-    /// "Tasks with a time" is on, or with a reminder of its own (a switch's card sets none). One on a Switchboard that was missed in
+    /// A timed switch reminds at its time as any timed task does (brief 72), whatever Settings → Reminders → "Tasks with
+    /// a time" says (brief 214: a switch's time is its reminder). One on a Switchboard that was missed in
     /// an earlier board day is due again at this board day's time, so the plan reads that moment, not the old one.
     init(_ task: TaskItem, now: Date = Date(), calendar: Calendar = .current) {
         let isSwitch = Flipboard.isMember(task)

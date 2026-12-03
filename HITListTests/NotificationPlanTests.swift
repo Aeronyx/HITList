@@ -1133,11 +1133,11 @@ final class OnlyAReminderRemindsTests: XCTestCase {
     }
 }
 
-/// Brief 214, item 6: a Flipboard switch with a time is a task with a time. Before 0.9.23 it reminded at its time (or
-/// the default reminder before it) whenever reminders were on; now it follows the two switches. A switch's card sets no
-/// reminder of its own, so with "Tasks with a time" off a timed switch is quiet unless it carries one.
+/// Brief 214, item 6, as the supervisor ruled: a Flipboard switch's time is its reminder (its card sets none of its own).
+/// A timed switch notifies at its time whenever Reminders is on, whatever "Tasks with a time" says, as on 0.9.22: with
+/// "Tasks with a time" on, the default reminder applies to it as before; off, at its time. An untimed switch never.
 @MainActor
-final class SwitchFollowsTheTwoSwitchesTests: XCTestCase {
+final class ASwitchsTimeIsItsReminderTests: XCTestCase {
     private var container: ModelContainer!
     private var context: ModelContext { container.mainContext }
     private let cal = Calendar.current
@@ -1163,18 +1163,35 @@ final class SwitchFollowsTheTwoSwitchesTests: XCTestCase {
                                            calendar: cal).requests.map(\.triggerDate)
     }
 
-    func testATimedSwitchFollowsTheTwoSwitches() throws {
+    func testATimedSwitchRemindsAtItsTimeWithTasksWithATimeOff() throws {
         let meds = try meds()
-        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: false, defaultOffsetMinutes: 15)), [])
-        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: true)), [at(21)])
-        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: 15)), [at(20, 45)])
-        XCTAssertEqual(fires(meds, .init(remindersOn: false, everyTimedTask: true)), [])
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: false)), [at(21)])
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: false, defaultOffsetMinutes: 15)), [at(21)],
+                       "the default reminder is not read while Tasks with a time is off: at its time")
     }
 
-    func testASwitchWithAReminderOfItsOwnRemindsWithTasksWithATimeOff() throws {
+    func testWithTasksWithATimeOnTheDefaultAppliesToItAsBefore() throws {
         let meds = try meds()
-        meds.reminderOffsetMinutes = 0
-        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: false)), [at(21)])
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: true)), [at(21)])
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: 15)), [at(20, 45)])
+        // As 0.9.22 planned it: every timed task, with the default.
+        let before = NotificationPlan.make(tasks: [NotificationPlan.Item(meds, now: at(9))], now: at(9),
+                                           defaultOffsetMinutes: 15, calendar: cal)
+        XCTAssertEqual(before.requests.map(\.triggerDate), [at(20, 45)])
+    }
+
+    func testNothingWithRemindersOff() throws {
+        let meds = try meds()
+        for timed in [false, true] {
+            XCTAssertEqual(fires(meds, .init(remindersOn: false, everyTimedTask: timed)), [])
+        }
+    }
+
+    func testASwitchWithAnOffsetOfItsOwnKeepsIt() throws {
+        let meds = try meds()
+        meds.reminderOffsetMinutes = 10
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: false)), [at(20, 50)])
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: 15)), [at(20, 50)])
     }
 
     func testAnUntimedSwitchNeverRemindsWhateverTheSwitches() throws {
@@ -1182,5 +1199,67 @@ final class SwitchFollowsTheTwoSwitchesTests: XCTestCase {
         for timed in [false, true] {
             XCTAssertEqual(fires(floss, .init(remindersOn: true, everyTimedTask: timed, defaultOffsetMinutes: 15)), [])
         }
+    }
+
+    /// The restored device's question (brief 209) counts a timed switch whatever "Tasks with a time" says, and a plain
+    /// timed repeat (not a switch) only while it is on.
+    func testTheRestoredDevicesQuestionCountsATimedSwitch() async throws {
+        let repeatTask = TaskItem(title: "Standup", dueDate: at(23), hasDueTime: true)
+        repeatTask.recurrence = RecurrenceRule.daily.encoded
+        context.insert(repeatTask)
+        try context.save()
+        XCTAssertFalse(NotificationScheduler.hasTimedSwitch(in: context), "a timed repeat is not a switch")
+        _ = try meds()
+        XCTAssertTrue(NotificationScheduler.hasTimedSwitch(in: context))
+
+        final class Center: NotificationScheduler.PermissionAsking, @unchecked Sendable {
+            var requests = 0
+            func authorizationStatus() async -> UNAuthorizationStatus { .notDetermined }
+            func requestAuthorization() async -> Bool { requests += 1; return true }
+        }
+        let center = Center()
+        let asked = await NotificationScheduler.askOnRestoredDeviceIfNeeded(
+            context: context, reason: "local change", center: center, latch: NotificationScheduler.OnceLatch(),
+            remindersOn: true, everyTimedTask: false, inFront: { true }, refused: {})
+        XCTAssertTrue(asked, "a timed switch reminds, so the restored device is asked")
+        XCTAssertEqual(center.requests, 1)
+    }
+}
+
+/// Brief 214 (the supervisor's follow-up): the Reminder card says "Fires…" for a time with no offset of the task's own
+/// only while a time alone reminds ("Tasks with a time"), and its note is true under both positions.
+@MainActor
+final class ReminderCardSaysWhatFiresTests: XCTestCase {
+    private let calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/New_York")!
+        return c
+    }()
+
+    func testFiresOnlyWhenSomethingWill() {
+        let day = calendar.date(from: DateComponents(year: 2026, month: 10, day: 29))!
+        let eleven = PickerTime(hour: 11, minute: 0)
+        let expected = ReminderPickerCard.fireText(day: day, time: eleven, offsetMinutes: 15, calendar: calendar)
+        XCTAssertNotNil(expected)
+        XCTAssertNil(ReminderPickerCard.firesText(day: day, time: eleven, own: nil, defaultMinutes: 15,
+                                                  timeAloneReminds: false, now: day, calendar: calendar),
+                     "a time alone does not remind: no Fires")
+        XCTAssertEqual(ReminderPickerCard.firesText(day: day, time: eleven, own: nil, defaultMinutes: 15,
+                                                    timeAloneReminds: true, now: day, calendar: calendar), expected,
+                       "Tasks with a time on: at Settings' default, as before")
+        XCTAssertEqual(ReminderPickerCard.firesText(day: day, time: eleven, own: 15, defaultMinutes: 0,
+                                                    timeAloneReminds: false, now: day, calendar: calendar), expected,
+                       "an offset of its own fires either way")
+        XCTAssertEqual(ReminderPickerCard.firesText(day: day, time: eleven, own: 0, defaultMinutes: 15,
+                                                    timeAloneReminds: false, now: day, calendar: calendar),
+                       ReminderPickerCard.fireText(day: day, time: eleven, offsetMinutes: 0, calendar: calendar),
+                       "\"At time\" is an offset of its own")
+        XCTAssertNil(ReminderPickerCard.firesText(day: day, time: nil, own: 15, defaultMinutes: 0,
+                                                  timeAloneReminds: true, now: day, calendar: calendar), "no time, no Fires")
+    }
+
+    func testTheNoteIsTrueEitherWay() {
+        XCTAssertEqual(ReminderPickerCard.timeNote(timeAloneReminds: false), "A time alone doesn’t remind you; choose a reminder.")
+        XCTAssertEqual(ReminderPickerCard.timeNote(timeAloneReminds: true), "Tasks with a time remind you (Settings → Reminders).")
     }
 }
