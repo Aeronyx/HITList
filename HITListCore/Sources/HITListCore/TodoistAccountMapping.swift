@@ -914,8 +914,13 @@ private struct Planner {
         func groups(under id: String) -> [String?] {
             (groupOf[id].map { [$0] } ?? []) + (projectChildren[id] ?? []).flatMap { groups(under: $0.id) }
         }
-        for (id, project) in activeProjects {
-            let k = Self.key(project.name)
+        // In Todoist's order (brief 188, from brief 193's flaky run): a name several projects share becomes "(#A | #B)",
+        // and walking the dictionary of projects put those Groups in an order that could differ from one plan to the
+        // next, so the same filter read twice could read as changed. Matching one already here ignores that order
+        // (`TodoistFilterTranslation.sameQuery`), so a filter 0.9.21 brought in its order is still known.
+        for entry in projectsInOrder {
+            let id = entry.project.id
+            let k = Self.key(entry.project.name)
             if let group = groupOf[id] { projects[k, default: []].append(group) }
             trees[k, default: []] += groups(under: id)
         }
@@ -925,11 +930,11 @@ private struct Planner {
             if labelDeletedHere(name) { gone.insert(Self.key(name)) } else { labels[Self.key(name)] = labelName(name) }
         }
         for label in account.labels where !label.isDeleted { add(label.name) }
-        for item in openItems.values { for name in item.labels { add(name) } }
+        for item in openItems.values.sorted(by: { $0.id < $1.id }) { for name in item.labels { add(name) } }
         var sections: [String: String]?
         if options.sectionsAsLabels {
             var map: [String: String] = [:]
-            for section in sectionsByID.values {
+            for section in sectionsByID.values.sorted(by: { $0.id < $1.id }) {
                 if labelDeletedHere(section.name) { gone.insert(Self.key(section.name)) } else { map[Self.key(section.name)] = labelName(section.name) }
             }
             sections = map
@@ -954,7 +959,7 @@ private struct Planner {
                 plan.filtersLeft.append(.init(name: name, query: filter.query, reason: reason))
             case .translated(let query):
                 if let mine = existing.filters.first(where: { Self.key($0.name.trimmingCharacters(in: .whitespaces)) == Self.key(name) }) {
-                    if mine.query.trimmingCharacters(in: .whitespaces) == query { plan.filtersAlreadyHere += 1 } else {
+                    if TodoistFilterTranslation.sameQuery(mine.query, query) { plan.filtersAlreadyHere += 1 } else {
                         plan.filtersLeft.append(.init(name: name, query: filter.query,
                                                       reason: "you already have a filter named “\(mine.name)”, with another query"))
                     }
