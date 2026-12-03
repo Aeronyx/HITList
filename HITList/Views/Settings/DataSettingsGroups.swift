@@ -81,9 +81,10 @@ struct ExportImportGroup: View {
             }
         }
         #if os(macOS)
-        // Brief 188 (the supervisor's ruling, from a review of the update dot): a pasted token, a preview, a read or an
-        // import running is an open card, so Update and Restart never relaunches over it (`OpenInlineCards`, brief 186).
-        .countsAsOpenCard(todoist.showToken || todoist.plan != nil || todoist.isBusy)
+        // Briefs 188 and 197 (F3): a pasted token, a preview, a read or an import running is an open card, so Update and
+        // Restart never relaunches over it. Held by the import's own model, not by this view's lifetime: an import goes
+        // on after the page is left (`OpenInlineCards`, `wouldLoseOnRestart`).
+        .countsAsOpenCard(while: todoist) { $0.wouldLoseOnRestart }
         #endif
         .fileExporter(isPresented: Binding(get: { exportDocument != nil }, set: { if !$0 { exportDocument = nil } }),
                       document: exportDocument, contentType: .json,

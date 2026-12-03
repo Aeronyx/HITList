@@ -7,9 +7,8 @@ import OSLog
 /// second import that day, never replaces it, and the daily rotation never takes it away (its name is not theirs), as
 /// with the copy kept before the new sync (`LocalBackup.keepBeforeTheNewSync`). Import JSON reads it like any backup.
 ///
-/// Not done here: `LocalBackup.setAside` (an iCloud account change) moves the daily backups and the copy kept before the
-/// new sync into the previous account's folder; these copies would stay where they are. Its two lists would need
-/// `+ TodoistImportBackup.kept(in: directory)` and `+ TodoistImportBackup.kept(in: currentFolder)`.
+/// At an iCloud account change `LocalBackup.setAside` moves these copies with the daily backups and the copy kept before
+/// the new sync: into the previous account's folder, and back when that account returns (round 38, `kept(in:)`).
 enum TodoistImportBackup {
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "storage")
 

@@ -90,7 +90,7 @@ struct TodoistAPIClient: TodoistAccountReading {
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 180
         if let protocolClasses { configuration.protocolClasses = protocolClasses }
-        return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+        return URLSession(configuration: configuration, delegate: RefusesRedirects(), delegateQueue: nil)
     }
 
     /// The token as pasted: spaces and line breaks around it go; one with a character a header cannot carry is no token.
@@ -470,13 +470,5 @@ struct TodoistAPIClient: TodoistAccountReading {
             "\(key)=\(value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")"
         }.joined(separator: "&")
         return Data(body.utf8)
-    }
-}
-
-/// Refuses every redirect: the Authorization header never follows one to another address.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
     }
 }
