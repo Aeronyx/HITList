@@ -5,15 +5,20 @@ import UserNotifications
 import UIKit
 #endif
 
-/// Settings → Reminders: the choices (notify at due time, the default reminder, the morning summary), then at the
-/// foot "If reminders don't arrive": the system's side (the permission, a link to the system's settings, what is
+/// Settings → Reminders: the choices (Reminders, Tasks with a time and its default reminder, the morning summary), then
+/// at the foot "If reminders don't arrive": the system's side (the permission, a link to the system's settings, what is
 /// scheduled) and a test notification, which matter only when something is wrong.
+///
+/// Brief 214: a task notifies for a reminder of its own ("!"); "Reminders" is the page's master switch (it was "Notify
+/// at due time"), and "Tasks with a time", under it and off by default, also reminds at the time of every task that has
+/// one, with "Default reminder" under it. The Mac's page is this view too, so the two read the same.
 struct RemindersSettingsSection: View {
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var notificationsEnabled = NotificationScheduler.isEnabled
+    @State private var everyTimedTask = NotificationScheduler.remindsEveryTimedTask()
     @AppStorage(Preferences.defaultReminderOffsetMinutes, store: AppGroup.defaults)
     private var defaultOffset = Preferences.defaultReminderOffsetDefault
     @AppStorage(Preferences.morningSummaryEnabled, store: AppGroup.defaults)
@@ -49,44 +54,46 @@ struct RemindersSettingsSection: View {
 
     var body: some View {
         // No header: the page's title says Reminders.
-        HITGroup(footer: footer) {
-            Toggle(isOn: $notificationsEnabled) {
-                HITMenuRowLabel("Notify at due time", subtitle: "Only tasks with a time",
-                                systemImage: "bell")
+        HITGroup(footer: Self.footer(everyTimedTask: offersDefaultReminder)) {
+            Toggle(isOn: Binding(get: { notificationsEnabled }, set: switchReminders)) {
+                HITMenuRowLabel(Self.remindersTitle, subtitle: Self.remindersSubtitle, systemImage: "bell")
             }
             .toggleStyle(.hit)
             .hitRowPadding()
-            .onChange(of: notificationsEnabled) { _, on in
-                Task {
-                    if on, !(await NotificationScheduler.requestPermission()) { notificationsEnabled = false }
-                    NotificationScheduler.isEnabled = notificationsEnabled
-                    await rescheduleAndRefresh()
-                }
+            .accessibilityIdentifier("settings-reminders")
+
+            Toggle(isOn: Binding(get: { everyTimedTask }, set: switchTimedTasks)) {
+                HITMenuRowLabel(Self.timedTasksTitle, subtitle: Self.timedTasksSubtitle, systemImage: "clock")
+            }
+            .toggleStyle(.hit)
+            .hitRowPadding()
+            // Under Reminders: nothing notifies while it is off.
+            .disabled(!notificationsEnabled)
+            .accessibilityIdentifier("settings-timed-tasks")
+
+            if offersDefaultReminder {
+                HITMenuRow(Self.defaultReminderTitle, subtitle: Self.defaultReminderSubtitle,
+                           systemImage: "bell.badge", trailing: {
+                    Menu {
+                        Picker("Default reminder", selection: $defaultOffset) {
+                            ForEach(Preferences.defaultReminderOffsetChoices, id: \.self) { minutes in
+                                Text(Preferences.defaultReminderLabel(minutes: minutes)).tag(minutes)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        MenuValueLabel(text: Preferences.defaultReminderLabel(minutes: defaultOffset))
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .accessibilityIdentifier("settings-default-reminder")
+                })
+                .onChange(of: defaultOffset) { _, _ in Task { await rescheduleAndRefresh() } }
             }
 
-            HITMenuRow("Default reminder", subtitle: "For timed tasks with no reminder of their own",
-                       systemImage: "bell.badge", trailing: {
-                Menu {
-                    Picker("Default reminder", selection: $defaultOffset) {
-                        ForEach(Preferences.defaultReminderOffsetChoices, id: \.self) { minutes in
-                            Text(Preferences.defaultReminderLabel(minutes: minutes)).tag(minutes)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    MenuValueLabel(text: Preferences.defaultReminderLabel(minutes: defaultOffset))
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .fixedSize()
-                .accessibilityIdentifier("settings-default-reminder")
-            })
-            .onChange(of: defaultOffset) { _, _ in Task { await rescheduleAndRefresh() } }
-
             Toggle(isOn: $morningSummary) {
-                HITMenuRowLabel("Morning summary",
-                                subtitle: "Today's and overdue tasks, once a day",
-                                systemImage: "sun.horizon")
+                HITMenuRowLabel(Self.morningSummaryTitle, subtitle: Self.morningSummarySubtitle, systemImage: "sun.horizon")
             }
             .toggleStyle(.hit)
             .hitRowPadding()
@@ -98,7 +105,7 @@ struct RemindersSettingsSection: View {
                 }
             }
             if morningSummary {
-                HITMenuRow("Summary time", systemImage: "clock", trailing: {
+                HITMenuRow(Self.summaryTimeTitle, systemImage: "clock", trailing: {
                     // The cards' time field (`PickerTimeField`): type "8am", "7:30", "noon", then Return.
                     PickerTimeField(time: morningTime) { time in
                         if let time { morningMinutes = Self.summaryMinutes(time) } else { summaryFieldRevision += 1 }
@@ -113,7 +120,7 @@ struct RemindersSettingsSection: View {
             }
         }
 
-        HITGroup(Self.troubleTitle) {
+        HITGroup(Self.troubleTitle, footer: Self.troubleFooter(everyTimedTask: offersDefaultReminder)) {
             HITMenuRow("Notifications", systemImage: "hand.raised",
                        value: NotificationStatus.authorizationText(authorization))
                 .accessibilityIdentifier("settings-notification-authorization")
@@ -139,11 +146,76 @@ struct RemindersSettingsSection: View {
         }
     }
 
-    private let footer = "Each device reminds you of the tasks it has synced. The summary skips a day with nothing due."
+    // MARK: Words (brief 214)
+
+    static let remindersTitle = "Reminders"
+    static let remindersSubtitle = "A task with a ! reminder notifies you"
+    static let timedTasksTitle = "Tasks with a time"
+    static let timedTasksSubtitle = "Every task with a time notifies you too"
+    static let defaultReminderTitle = "Default reminder"
+    static let defaultReminderSubtitle = "For timed tasks with no reminder of their own"
+    static let morningSummaryTitle = "Morning summary"
+    static let morningSummarySubtitle = "Today's and overdue tasks, once a day"
+    static let summaryTimeTitle = "Summary time"
     static let troubleTitle = "If reminders don't arrive"
+
+    /// "Default reminder" is offered only while both switches are on: it applies to the tasks "Tasks with a time" adds.
+    static func offersDefaultReminder(remindersOn: Bool, everyTimedTask: Bool) -> Bool { remindersOn && everyTimedTask }
+
+    private var offersDefaultReminder: Bool {
+        Self.offersDefaultReminder(remindersOn: notificationsEnabled, everyTimedTask: everyTimedTask)
+    }
+
+    /// The first group's footer: how a task comes to notify as the switches stand, then the device and the summary.
+    static func footer(everyTimedTask: Bool) -> String {
+        (everyTimedTask
+            ? "A task's own reminder wins over the default. "
+            : "Type ! in quick add to give a task a reminder. ")
+            + "Each device reminds you of the tasks it has synced. The summary skips a day with nothing due."
+    }
+
+    /// "If reminders don't arrive"'s footer: with "Tasks with a time" off, the likeliest reason a task stayed quiet.
+    static func troubleFooter(everyTimedTask: Bool) -> String? {
+        everyTimedTask ? nil : "A task with a time and no reminder of its own notifies you only while Tasks with a time is on."
+    }
+
+    /// The first group's rows as they read (title, subtitle), in order: what a hosted test checks on the Mac and the
+    /// iPhone, where this one view is the page.
+    static func rows(remindersOn: Bool, everyTimedTask: Bool, morningSummary: Bool) -> [(title: String, subtitle: String?)] {
+        var rows: [(title: String, subtitle: String?)] = [(remindersTitle, remindersSubtitle),
+                                                         (timedTasksTitle, timedTasksSubtitle)]
+        if offersDefaultReminder(remindersOn: remindersOn, everyTimedTask: everyTimedTask) {
+            rows.append((defaultReminderTitle, defaultReminderSubtitle))
+        }
+        rows.append((morningSummaryTitle, morningSummarySubtitle))
+        if morningSummary { rows.append((summaryTimeTitle, nil)) }
+        return rows
+    }
+
+    /// "Reminders" switched by hand: on asks for the system's permission first (through `whileAsking`) and stays off on
+    /// a no; either way the choice is stored, so it is kept.
+    private func switchReminders(_ on: Bool) {
+        notificationsEnabled = on
+        Task {
+            if on, !(await NotificationScheduler.requestPermission()) { notificationsEnabled = false }
+            NotificationScheduler.isEnabled = notificationsEnabled
+            await rescheduleAndRefresh()
+        }
+    }
+
+    /// "Tasks with a time" switched by hand: it asks nothing of the system, since Reminders is on.
+    private func switchTimedTasks(_ on: Bool) {
+        everyTimedTask = on
+        NotificationScheduler.setRemindsEveryTimedTask(on)
+        Task { await rescheduleAndRefresh() }
+    }
 
     private func refresh() async {
         authorization = await NotificationScheduler.authorizationStatus()
+        // Never chosen here while the system already allows notifications: Reminders is on (brief 214, item 2).
+        if await NotificationScheduler.adoptGrantedPermission(center: NotificationScheduler.SystemPermissionAsking()) {
+            notificationsEnabled = true
+        }
         scheduled = await NotificationScheduler.pendingSummary()
     }
 

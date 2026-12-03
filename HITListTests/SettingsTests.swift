@@ -152,6 +152,36 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(Preferences.defaultReminderOffsetDefault, 0, "off unless chosen")
     }
 
+    /// Brief 214: Settings → Reminders says the rule in two switches, the page's master "Reminders" and, under it,
+    /// "Tasks with a time" with "Default reminder" offered only while both are on. One view is the page on the Mac and
+    /// the iPhone, and this hosted test runs on both: the rows as they read, in order.
+    @MainActor
+    func testTheRemindersPageReadsTheTwoSwitches() {
+        typealias Page = RemindersSettingsSection
+        func titles(_ on: Bool, _ timed: Bool, summary: Bool = false) -> [String] {
+            Page.rows(remindersOn: on, everyTimedTask: timed, morningSummary: summary).map(\.title)
+        }
+        XCTAssertEqual(titles(true, false), ["Reminders", "Tasks with a time", "Morning summary"])
+        XCTAssertEqual(titles(true, true, summary: true),
+                       ["Reminders", "Tasks with a time", "Default reminder", "Morning summary", "Summary time"])
+        XCTAssertEqual(titles(false, true), ["Reminders", "Tasks with a time", "Morning summary"],
+                       "no default reminder to offer while nothing notifies")
+        XCTAssertEqual(titles(false, false), ["Reminders", "Tasks with a time", "Morning summary"])
+        let subtitles = Page.rows(remindersOn: true, everyTimedTask: true, morningSummary: false).map(\.subtitle)
+        XCTAssertEqual(subtitles, ["A task with a ! reminder notifies you", "Every task with a time notifies you too",
+                                   "For timed tasks with no reminder of their own", "Today's and overdue tasks, once a day"])
+        XCTAssertEqual(Page.footer(everyTimedTask: false),
+                       "Type ! in quick add to give a task a reminder. Each device reminds you of the tasks it has synced. The summary skips a day with nothing due.")
+        XCTAssertEqual(Page.footer(everyTimedTask: true),
+                       "A task's own reminder wins over the default. Each device reminds you of the tasks it has synced. The summary skips a day with nothing due.")
+        XCTAssertEqual(Page.troubleTitle, "If reminders don't arrive")
+        XCTAssertEqual(Page.troubleFooter(everyTimedTask: false),
+                       "A task with a time and no reminder of its own notifies you only while Tasks with a time is on.")
+        XCTAssertNil(Page.troubleFooter(everyTimedTask: true))
+        XCTAssertFalse(Page.rows(remindersOn: true, everyTimedTask: false, morningSummary: false)
+                        .contains { $0.title == "Notify at due time" }, "the old switch's words are gone")
+    }
+
     // MARK: General
 
     func testStartScreenDefaultsToToday() {
@@ -381,8 +411,8 @@ final class SettingsTidyTests: XCTestCase {
             "General": ["Start screen", "Week starts on", "App icon badge", "Confirm before deleting",
                         "Keyboard shortcuts", "Quick add guide"],
             "Calendar": ["Show calendar events", "Access", "Add tasks to", "Add to Calendar", "Google Calendar"],
-            "Reminders": ["Notify at due time", "Default reminder", "Morning summary", "If reminders don't arrive",
-                          "Send a test notification"],
+            "Reminders": ["Reminders", "Tasks with a time", "Default reminder", "Morning summary",
+                          "If reminders don't arrive", "Send a test notification"],
             "Extras": ["Completion sound", "Haptics", "Companions", "Show companions", "Weather", "Sync bolt",
                        "Holiday touches", "Rare surprises", "Creaky hinge", "Completing a task", "Effects"],
             "iCloud": ["Sync", "Sync log", "Check iCloud", "Reset local cache", "If something doesn't sync"],
@@ -419,6 +449,10 @@ final class SettingsTidyTests: XCTestCase {
         XCTAssertEqual(Preferences.showBadge, "pref.showBadge")
         XCTAssertEqual(Preferences.confirmDelete, "pref.confirmDelete")
         XCTAssertEqual(Preferences.defaultReminderOffsetMinutes, "pref.defaultReminderOffsetMinutes")
+        // Brief 214: "Reminders" keeps the key "Notify at due time" had; "Tasks with a time" and its carry-over are new.
+        XCTAssertEqual(NotificationScheduler.enabledKey, "notifications.enabled")
+        XCTAssertEqual(Preferences.remindEveryTimedTask, "pref.reminders.everyTimedTask")
+        XCTAssertEqual(Preferences.remindEveryTimedTaskCarriedOver, "pref.reminders.everyTimedTaskCarriedOver")
         XCTAssertEqual(Preferences.morningSummaryEnabled, "pref.morningSummary.enabled")
         XCTAssertEqual(Preferences.morningSummaryMinutes, "pref.morningSummary.minutes")
         XCTAssertEqual(Preferences.theme, "pref.theme")
