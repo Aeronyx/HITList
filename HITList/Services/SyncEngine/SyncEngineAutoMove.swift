@@ -234,26 +234,56 @@ enum SyncEngineAutoMove {
 
     // MARK: - The words (R4)
 
-    /// The one line a person sees, or nil: while this device waits to join (another device moved), and once the move
-    /// is written and waits for the app to start again.
-    static func line(zone: ZoneLook, moved: Bool, keptCopyFailed: Bool = false) -> String? {
+    /// Why this device's last try to move did not happen (`failedTryKey`): the copy kept before the new sync couldn't
+    /// be saved (`SyncEngine.KeptCopyNotWritten`), or the backup before it (anything else the move throws).
+    enum FailedTry: String, Sendable { case copy, backup }
+
+    /// The one line a person sees, or nil: while this device waits to join (another device moved), once the move is
+    /// written and waits for the app to start again, and while its last try to move failed (brief 201's reviews: the
+    /// first device of an account said nothing then, and one waiting to join said "once it's up to date", which it was).
+    static func line(zone: ZoneLook, moved: Bool, failed: FailedTry? = nil) -> String? {
         if moved { return movingLine }
-        if zone == .found { return keptCopyFailed ? keptCopyWaitingLine : waitingToJoinLine }
-        return nil
+        if zone == .found {
+            switch failed {
+            case .copy?: return keptCopyWaitingLine
+            case .backup?: return backupWaitingLine
+            case nil: return waitingToJoinLine
+            }
+        }
+        switch failed {
+        case .copy?: return keptCopyFailedLine
+        case .backup?: return backupFailedLine
+        case nil: return nil
+        }
     }
 
-    /// While this device waits to join (another of the account's devices has moved): what waiting costs, said
-    /// beside it (round 39, brief 201: a friend who could not find here what they made on the moved device made it
-    /// again, and the two copies, with different ids, are never merged).
-    static let waitingToJoinLine = "Waiting to join the new sync: HITList moves this device once it's up to date. "
-        + "Until then, what you change here doesn't reach your other devices."
+    /// What waiting to join costs (round 39, brief 201: a friend who could not find here what they made on the moved
+    /// device made it again, and the two copies, with different ids, are never merged). The devices it does not reach
+    /// are the ones on the new sync: a third device still on the earlier sync does see it (the second review).
+    static let waitingCost = "Until then, what you change here doesn't reach your devices on the new sync."
 
-    /// While this device waits to join and its last move stopped because the copy kept before the new sync couldn't
-    /// be saved (`SyncEngine.KeptCopyNotWritten`): it is up to date, so the usual words would be untrue (brief 201's
-    /// first review, finding 6). It tries again at its next launch.
+    /// While this device waits to join (another of the account's devices has moved).
+    static let waitingToJoinLine = "Waiting to join the new sync: HITList moves this device once it's up to date. " + waitingCost
+
+    /// While this device waits to join and its last try stopped because the copy kept before the new sync couldn't be
+    /// saved: it is up to date, so "once it's up to date" would be untrue (brief 201's first review, finding 6).
     static let keptCopyWaitingLine = "Waiting to join the new sync: HITList couldn't save a copy of your tasks before "
-        + "moving this device. Free some space on it; HITList tries again the next time it opens. Until then, what you "
-        + "change here doesn't reach your other devices."
+        + "moving this device. Free some space on it; HITList tries again the next time it opens. " + waitingCost
+
+    /// While this device waits to join and its last try stopped because the backup before it couldn't be saved.
+    static let backupWaitingLine = "Waiting to join the new sync: HITList couldn't save a backup of your tasks before "
+        + "moving this device; it tries again the next time it opens. " + waitingCost
+
+    /// The first device of an account whose try to move failed (brief 201's second review, finding 3: it said nothing).
+    /// Nothing of its account has moved yet, so it costs nothing to wait.
+    static let keptCopyFailedLine = "HITList couldn't move this device to the new sync: it couldn't save a copy of your "
+        + "tasks first. Free some space on it; HITList tries again the next time it opens."
+    static let backupFailedLine = "HITList couldn't move this device to the new sync: it couldn't save a backup of your "
+        + "tasks first. It tries again the next time it opens."
+
+    /// One full stop where an error's own words end, then the rest of a sentence (the sync log's "…couldn't be saved..
+    /// HITList tries again", brief 201's second review).
+    static func sentence(_ words: String) -> String { words.hasSuffix(".") ? words : words + "." }
 
     /// The sync log's line for a move made because R1's patience ran out: how many records only the earlier sync's
     /// iCloud holds stay there, or that nobody knows how many when no comparison of iCloud's records was believed in
@@ -285,8 +315,8 @@ enum SyncEngineAutoMove {
     static func movedAtKey(_ store: String) -> String { "syncEngine.autoMove.movedAt.\(store)" }
     static func stayKey(_ store: String) -> String { "syncEngine.autoMove.stay.\(store)" }
     static func failureKey(_ store: String) -> String { "syncEngine.autoMove.lastFailure.\(store)" }
-    /// The last move stopped because the copy kept before the new sync couldn't be saved (`keptCopyWaitingLine`).
-    static func keptCopyFailedKey(_ store: String) -> String { "syncEngine.autoMove.keptCopyFailed.\(store)" }
+    /// Why the last try to move failed (`FailedTry`'s raw value), until a try moves: the line says so.
+    static func failedTryKey(_ store: String) -> String { "syncEngine.autoMove.failedTry.\(store)" }
     /// When this store was first ready to move but for a mirror that had not caught up, and how many launches since.
     static func readySinceKey(_ store: String) -> String { "syncEngine.autoMove.readySince.\(store)" }
     static func readyLaunchesKey(_ store: String) -> String { "syncEngine.autoMove.readyLaunches.\(store)" }
@@ -569,7 +599,7 @@ extension SyncEngineAutoMove {
                 try await live.move()
                 defaults.set(Date(), forKey: SyncEngineAutoMove.movedAtKey(storeName))
                 defaults.removeObject(forKey: SyncEngineAutoMove.failureKey(storeName))
-                defaults.removeObject(forKey: SyncEngineAutoMove.keptCopyFailedKey(storeName))
+                defaults.removeObject(forKey: SyncEngineAutoMove.failedTryKey(storeName))
                 defaults.removeObject(forKey: SyncEngineAutoMove.readySinceKey(storeName))
                 defaults.removeObject(forKey: SyncEngineAutoMove.readyLaunchesKey(storeName))
                 live.log("Moved to the new sync by itself, after a backup; finishes at the next launch")
@@ -577,12 +607,9 @@ extension SyncEngineAutoMove {
             } catch {
                 let words = SyncEngineWords.error(error)
                 defaults.set("\(ISO8601DateFormatter().string(from: Date())) \(words)", forKey: SyncEngineAutoMove.failureKey(storeName))
-                if error is SyncEngine.KeptCopyNotWritten {
-                    defaults.set(true, forKey: SyncEngineAutoMove.keptCopyFailedKey(storeName))
-                } else {
-                    defaults.removeObject(forKey: SyncEngineAutoMove.keptCopyFailedKey(storeName))
-                }
-                live.log("The move to the new sync didn't happen: \(words). HITList tries again at its next launch")
+                let failed: FailedTry = error is SyncEngine.KeptCopyNotWritten ? .copy : .backup
+                defaults.set(failed.rawValue, forKey: SyncEngineAutoMove.failedTryKey(storeName))
+                live.log("The move to the new sync didn't happen: \(SyncEngineAutoMove.sentence(words)) HITList tries again at its next launch")
             }
             refreshLine()
         }
@@ -642,8 +669,12 @@ extension SyncEngineAutoMove {
         private func refreshLine() {
             let moved = SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) == .own
                 && live.engine() == .mirror
-            line = SyncEngineAutoMove.line(zone: zone, moved: moved,
-                                           keptCopyFailed: defaults.bool(forKey: SyncEngineAutoMove.keptCopyFailedKey(storeName)))
+            // A failed try is said only where the app may still move this store by itself: on the earlier sync, and never
+            // moved by itself nor kept there by its person since (a later move by hand, a Cancel, a move back).
+            let mayStillMove = live.engine() == .mirror && !SyncEngineAutoMove.movedBefore(store: storeName, defaults: defaults)
+            let failed = mayStillMove
+                ? defaults.string(forKey: SyncEngineAutoMove.failedTryKey(storeName)).flatMap(FailedTry.init(rawValue:)) : nil
+            line = SyncEngineAutoMove.line(zone: zone, moved: moved, failed: failed)
         }
 
         /// Each change of the mirror's marks asks again (no timer).

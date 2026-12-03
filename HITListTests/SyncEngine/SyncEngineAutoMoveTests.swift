@@ -309,7 +309,8 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         let other = runner(look: Look(.success(true))) { throw CocoaError(.fileWriteUnknown) }
         other.evaluate()
         await settle(other)
-        XCTAssertEqual(other.line, SyncEngineAutoMove.waitingToJoinLine, "another failure: the usual words")
+        XCTAssertEqual(other.line, SyncEngineAutoMove.backupWaitingLine,
+                       "the backup failed (brief 201's second review: any failed try says so)")
         let failing = runner(look: Look(.success(true))) { throw SyncEngine.KeptCopyNotWritten() }
         failing.evaluate()
         await settle(failing)
@@ -317,7 +318,7 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertTrue(line.hasPrefix("Waiting to join the new sync"), line)
         XCTAssertTrue(line.contains("couldn't save a copy of your tasks"), line)
         XCTAssertTrue(line.contains("Free some space"), line)
-        XCTAssertTrue(line.hasSuffix("Until then, what you change here doesn't reach your other devices."), line)
+        XCTAssertTrue(line.hasSuffix("Until then, what you change here doesn't reach your devices on the new sync."), line)
         // The next launch says it before it tries again (its mirror behind here, so it does not try yet).
         let next = runner(look: Look(.success(true)), bolt: false) {}
         next.evaluate()
@@ -334,7 +335,8 @@ final class SyncEngineAutoMoveTests: XCTestCase {
     func testR2_theWaitingLineSaysWhatWaitingCosts() {
         let line = SyncEngineAutoMove.line(zone: .found, moved: false) ?? ""
         XCTAssertTrue(line.hasPrefix("Waiting to join the new sync: HITList moves this device once it's up to date."), line)
-        XCTAssertTrue(line.hasSuffix("Until then, what you change here doesn't reach your other devices."), line)
+        // Brief 201's second review: a third device still on the earlier sync does see it; the devices on the new sync don't.
+        XCTAssertTrue(line.hasSuffix("Until then, what you change here doesn't reach your devices on the new sync."), line)
     }
 
     /// Round 39, brief 201 (lose-data 6): the log line of a move made because the mirror never caught up names how
@@ -835,6 +837,87 @@ final class Review201bAutoMoveTests: XCTestCase {
             await run.asking?.value
             await run.moving?.value
         }
+    }
+
+    /// Brief 201's second review (finding 3): the first device of an account whose try to move failed said nothing; a
+    /// device waiting to join said "once it's up to date". Both now say the move did not happen and why, for the copy
+    /// and for the backup, until a try moves.
+    func testAFailedTryIsSaidOnTheFirstDeviceAndOnOneWaitingToJoin() async throws {
+        for (zone, error, expected) in [
+            (false, SyncEngine.KeptCopyNotWritten() as Error, SyncEngineAutoMove.keptCopyFailedLine),
+            (false, CocoaError(.fileWriteOutOfSpace) as Error, SyncEngineAutoMove.backupFailedLine),
+            (true, SyncEngine.KeptCopyNotWritten() as Error, SyncEngineAutoMove.keptCopyWaitingLine),
+            (true, CocoaError(.fileWriteOutOfSpace) as Error, SyncEngineAutoMove.backupWaitingLine),
+        ] {
+            defaults.removeObject(forKey: SyncEngineAutoMove.failedTryKey(store))
+            let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                               mirrorRunning: { true }, signedIn: { true }, caughtUp: { true },
+                                               mirrorTried: { true }, leftBehind: { 0 }, now: { Date() }, log: { _ in },
+                                               move: { throw error })
+            let look: SyncEngineZoneLooking = zone ? Zone() : NoZone()
+            let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: look,
+                                                asker: SlowAsker(.go))
+            run.evaluate()
+            await settle(run)
+            XCTAssertEqual(run.line, expected, "zone \(zone), \(error)")
+        }
+        XCTAssertNil(SyncEngineAutoMove.line(zone: .absent, moved: false), "nothing failed: nothing to say on the first device")
+        for words in [SyncEngineAutoMove.keptCopyFailedLine, SyncEngineAutoMove.backupFailedLine,
+                      SyncEngineAutoMove.keptCopyWaitingLine, SyncEngineAutoMove.backupWaitingLine] {
+            XCTAssertTrue(words.localizedCaseInsensitiveContains("tries again the next time it opens"), words)
+            for word in ["CloudKit", "engine", "zone", "mirror", "up to date"] {
+                XCTAssertFalse(words.localizedCaseInsensitiveContains(word), "\(words): \(word)")
+            }
+        }
+        XCTAssertEqual(SyncEngineAutoMove.sentence("saved."), "saved.")
+        XCTAssertEqual(SyncEngineAutoMove.sentence("saved"), "saved.")
+    }
+
+    /// A failed try's words are for a store that may still move by itself: never on the new sync (a move made later by
+    /// hand), never on a store its person kept on the earlier sync (Cancel the move, or a move back: the stay key).
+    func testAFailedTryIsSaidOnlyWhereTheAppMayStillMoveTheStore() async throws {
+        defaults.set(SyncEngineAutoMove.FailedTry.copy.rawValue, forKey: SyncEngineAutoMove.failedTryKey(store))
+        func line(engine: SyncEngineBoard.Engine) async -> String? {
+            let live = SyncEngineAutoMove.Live(engine: { engine }, byArgument: { false }, inMemory: { false },
+                                               mirrorRunning: { engine == .mirror }, signedIn: { true }, caughtUp: { false },
+                                               mirrorTried: { true }, leftBehind: { 0 }, now: { Date() }, log: { _ in },
+                                               move: {})
+            let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: NoZone(),
+                                                asker: SlowAsker(.go))
+            run.evaluate()
+            await settle(run)
+            return run.line
+        }
+        let onTheMirror = await line(engine: .mirror)
+        XCTAssertEqual(onTheMirror, SyncEngineAutoMove.keptCopyFailedLine, "on the earlier sync, still to move: said")
+        let onTheEngine = await line(engine: .own)
+        XCTAssertNil(onTheEngine, "on the new sync it has moved: nothing to say of a try that failed before")
+        defaults.set(true, forKey: SyncEngineAutoMove.stayKey(store))
+        let kept = await line(engine: .mirror)
+        XCTAssertNil(kept, "kept on the earlier sync by its person: the app never moves it, so nothing is said of a try")
+    }
+
+    /// Finding (items 6 and 8), with its mend (brief 201's second review, finding 3): a device whose other devices have
+    /// moved and whose own move failed (the copy kept before the new sync could not be written: a full disk) said it
+    /// moves "once it's up to date"; it is up to date. Its line now says the move didn't happen and why, and the sync
+    /// log's line has one full stop where the error's own words end.
+    func testTheWaitingLineAfterAFailedMoveSaysWhyItWaits() async throws {
+        var lines: [String] = []
+        let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                           mirrorRunning: { true }, signedIn: { true }, caughtUp: { true },
+                                           mirrorTried: { true }, leftBehind: { 0 }, now: { Date() },
+                                           log: { lines.append($0) },
+                                           move: { throw SyncEngine.KeptCopyNotWritten() })
+        let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: Zone(),
+                                            asker: SlowAsker(.paused))
+        run.evaluate()
+        await settle(run)
+        XCTAssertTrue(run.tried)
+        XCTAssertNotNil(defaults.string(forKey: SyncEngineAutoMove.failureKey(store)))
+        XCTAssertNotEqual(run.line, SyncEngineAutoMove.waitingToJoinLine, "not the line of a device that is merely behind")
+        XCTAssertTrue(run.line?.contains("couldn't save a copy of your tasks") == true, run.line ?? "")
+        XCTAssertFalse(lines.contains { $0.contains("..") }, "\(lines)")
+        XCTAssertTrue(lines.contains { $0.contains("couldn't be saved. HITList tries again") }, "\(lines)")
     }
 
     /// Finding (item 2): while a stale yes is being asked again, `lastAsked` is already the new question's start and
