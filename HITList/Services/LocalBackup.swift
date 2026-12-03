@@ -88,8 +88,8 @@ enum LocalBackup {
 
     /// Copies `backup` to its kept name in the same folder. **One of the same day stays as it is**: a store moved,
     /// moved back and moved again in one day would otherwise keep, under "before the new sync", a copy made after
-    /// the new sync had already had the store (brief 172). A failure is logged and stops nothing: the backup itself
-    /// was written.
+    /// the new sync had already had the store (brief 172). A failure is logged and returns nil; the backup itself was
+    /// written. The move to the new sync is the exception: it stops when this copy cannot be kept (brief 201).
     @discardableResult
     static func keepBeforeTheNewSync(_ backup: URL) -> URL? {
         let kept = backup.deletingLastPathComponent().appending(path: beforeTheNewSyncName(for: backup))
@@ -129,7 +129,9 @@ enum LocalBackup {
 
     /// How many times this process has set the backups aside for an iCloud account change (`setAside`; brief 198). The
     /// daily backup notes it as it begins and puts its file in the backups folder only if it is unchanged when the file
-    /// is ready: both on the main actor, so no account change can come between that check and the file's arrival.
+    /// is ready: both on the main actor, so no set-aside can come between that check and the file's arrival. It covers
+    /// a backup in flight when the account changes, not one begun after the set-aside while the store is still being
+    /// emptied (round 1, review finding 1; for brief 210).
     @MainActor private(set) static var accountChanges = 0
 
     /// Called on scene activation: backs up when the last backup is at least 24 h old. The snapshot is built, encoded and
@@ -144,11 +146,13 @@ enum LocalBackup {
     /// Brief 198 (review 2): `write` writes into a folder of its own in `staging` (the app's tmp; tests pass their own),
     /// out of `directory`, and one left there by a kill is removed later (`removeLeftStaging`); the file is moved into
     /// `directory` (`place`, which replaces the day's earlier file and keeps the newest `keep`, as `write` does) on the
-    /// main actor. If the account changed while it was written (`accountChanges`), it may hold the previous account's
+    /// main actor. If the account changed while it was in flight (`accountChanges`), it may hold the previous account's
     /// tasks: it is not kept, nothing is marked done, and the sync log says so (`discardedAfterAccountChange`). It used to
-    /// be written straight into `directory`, where a write still in flight at an account change arrived after the
+    /// be written straight into `directory`, where a backup in flight when the account changed arrived after the
     /// previous account's backups had left, among the next account's (replacing one of the same day and pushing the
-    /// oldest out of the newest 14), and marked that account's day as backed up.
+    /// oldest out of the newest 14), and marked that account's day as backed up. Not covered: a backup begun after the
+    /// set-aside, in the seconds while the store is still being emptied of the previous account's tasks (round 1,
+    /// review finding 1, as in 0.9.21; brief 210 waits for the store to settle first).
     @MainActor
     @discardableResult
     static func runIfDue(context: ModelContext, defaults: UserDefaults = AppGroup.defaults,
@@ -294,7 +298,8 @@ enum LocalBackup {
         var movedAside = 0
         var restored = 0
         /// The previous account's files that could not be set aside (a file of the same name already waits in its
-        /// folder, or the move failed): they are still in the backups folder, beside the next account's (brief 198).
+        /// folder, or the move failed): they are still in the backups folder, among the next account's, whose daily
+        /// backups may replace one of the same day or rotate them out (brief 198; round 1, review finding 3).
         var leftBehind = 0
         /// The current account's set-aside files that could not come back (the same name is taken in the backups
         /// folder, or the move failed): they are still in its own folder.
@@ -313,8 +318,8 @@ enum LocalBackup {
     /// previous account's own folder, and brings back the current account's, if it set any aside on this
     /// device before. Nothing is deleted: a backup that would land on a file of the same name stays where it
     /// is, and is counted (`leftBehind`, `notRestored`) and logged as an error (brief 198). Forgets the last backup
-    /// date, so the new account's data is backed up once it has arrived. A daily backup still being written is not
-    /// kept (`accountChanges`, `runIfDue`).
+    /// date, so the new account's data is backed up once it has arrived. A daily backup in flight when this runs is
+    /// not kept (`accountChanges`, `runIfDue`); one begun after it is (review finding 1, brief 210).
     @MainActor
     @discardableResult
     static func setAside(previousAccount: String, currentAccount: String, directory: URL = directory,
@@ -376,7 +381,7 @@ enum LocalBackup {
     static func setAsideSummary(_ result: SetAside, whose: String) -> (notice: String, error: String?) {
         let notice = "Account changed\(whose): \(result.movedAside) backup(s) set aside, \(result.restored) restored"
         guard result.couldNotMove > 0 else { return (notice, nil) }
-        return (notice, "Account changed\(whose): \(result.leftBehind) of the previous account's backup(s) still in the backups folder, \(result.notRestored) of this account's still set aside; nothing was renamed, replaced or deleted")
+        return (notice, "Account changed\(whose): \(result.leftBehind) of the previous account's backup(s) still in the backups folder, \(result.notRestored) of this account's still set aside; nothing was renamed, replaced or deleted now, but those in the backups folder may be replaced or rotated out by this account's backups")
     }
 
     enum BackupError: LocalizedError, Equatable {

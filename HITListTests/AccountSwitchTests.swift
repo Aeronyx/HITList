@@ -366,6 +366,14 @@ final class AccountSwitchTests: XCTestCase {
         XCTAssertTrue(test.error?.hasPrefix("Account changed (a test's folder): 1 of the previous account's") == true)
     }
 
+    /// Brief 198, round 1 (review finding 3): the error line is true. Nothing is renamed, replaced or deleted by the
+    /// set-aside, but a file left in the backups folder sits among the next account's, whose backups may replace it or
+    /// rotate it out; the line says so instead of promising it is safe there.
+    func testTheErrorLineSaysWhatMayHappenToAFileLeftBehind() {
+        let error = LocalBackup.setAsideSummary(LocalBackup.SetAside(movedAside: 1, restored: 0, leftBehind: 1), whose: "").error
+        XCTAssertEqual(error, "Account changed: 1 of the previous account's backup(s) still in the backups folder, 0 of this account's still set aside; nothing was renamed, replaced or deleted now, but those in the backups folder may be replaced or rotated out by this account's backups")
+    }
+
     /// The switch's line says so, as an error, when a backup stayed where it was; when every one moved, its words and
     /// fields are 0.9.21's (`testASwitchClearsDraftRemindersBackupsAndCachesAndSaysSoWithoutIDs`).
     func testTheSwitchsLineIsAnErrorWhenABackupCouldNotMove() async {

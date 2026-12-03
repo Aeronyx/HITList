@@ -13,7 +13,7 @@ import OSLog
 /// - Daily backups (`LocalBackup`), the copy kept before the new sync and the copies kept before Todoist imports: moved
 ///   out of the visible folder into a folder of the previous account's own, keyed by its hashed id; the new account's
 ///   earlier ones come back if it used this device before. One whose name is taken where it would go stays where it is,
-///   counted and logged as an error (brief 198); a daily backup still being written is not kept.
+///   counted and logged as an error (brief 198); a daily backup in flight when the account changes is not kept.
 /// - The sync times ("Synced 3 hr ago" was the other account's), and the decoded profile picture.
 /// - The open card and the undo toast on screen: `Notification.Name.accountDidSwitch` is posted for the
 ///   views that hold them.
