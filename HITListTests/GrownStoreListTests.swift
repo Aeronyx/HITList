@@ -116,3 +116,85 @@ final class GrownStoreListTests: XCTestCase {
         XCTAssertTrue(try fetchesCompleted("p1 & ("), "not valid")
     }
 }
+
+/// The review of brief 193 (its tests, taken as written): more filter queries, and Completed read to its very end page by page.
+@MainActor
+final class Review193ListTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext { container.mainContext }
+
+    override func setUp() async throws { container = ModelContainerFactory.preview() }
+    override func tearDown() async throws { container = nil }
+
+    private func everyTask() throws -> [TaskItem] {
+        try context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)]))
+    }
+
+    private func rows(_ query: String, showCompleted: Bool, tasks: [TaskItem], now: Date) -> [UUID]? {
+        var source = query
+        if showCompleted { source = "(\(source)) & (completed | !completed)" }
+        return try? FilterQuery(source, now: now).apply(to: tasks, now: now).map(\.id)
+    }
+
+    /// Queries that name completion in another spelling or depth, or need completed tasks in another way, or name the
+    /// word inside a search: each saved filter shows the rows it showed on the released build.
+    func testFiltersNamingCompletionAnyWayShowTheSameRows() throws {
+        try TaskActions.seedGrownStore(.init(open: 60, completed: 240), in: context)
+        let now = Date()
+        // Some completed tasks with words a search could find.
+        for (i, task) in try everyTask().filter(\.isCompleted).prefix(20).enumerated() {
+            task.title = i % 2 == 0 ? "done with the taxes" : "Completed draft"
+        }
+        try context.save()
+        let every = try everyTask()
+        let queries = ["Done", "DONE", "Completed", "COMPLETED", "!done", "!(!done)", "(p1 | (done & #\"Grown 2\"))",
+                       "search: done", "search: completed", "\"done\"", "q: taxes", "no date", "created before: today",
+                       "created after: -3650 days", "recurring", "#Inbox", "no project", "done & no date", "p4 & !p4 | done",
+                       "all", "view all", "done | all", "@grown-1 & done", "(((completed)))", "!completed & completed",
+                       "completed before: today", "done before: today"]
+        for query in queries {
+            for showCompleted in [false, true] {
+                let own = try context.fetch(TaskListView.tasks(for: .filter(UUID()), showCompleted: showCompleted,
+                                                               filterQuery: query))
+                XCTAssertEqual(rows(query, showCompleted: showCompleted, tasks: every, now: now),
+                               rows(query, showCompleted: showCompleted, tasks: own, now: now),
+                               "\(query) show completed \(showCompleted)")
+            }
+        }
+    }
+
+    /// Completed read as the list reads it, page after page (150, 300, 600, …) until a page comes back short: the
+    /// rows at each step are the old list's first rows, and at the end the whole old list, with a task completed and a
+    /// task taken back between pages.
+    func testCompletedReadToItsEndIsTheOldList() throws {
+        try TaskActions.seedGrownStore(.init(open: 30, completed: 1_000), in: context)
+        let now = Date()
+        func old() throws -> [UUID] {
+            CompletedPaging.ordered(try FilterQuery("completed", now: now).apply(to: try everyTask(), now: now)).map(\.id)
+        }
+        var limit = CompletedPaging.page
+        var step = 0
+        while true {
+            let fetched = try context.fetch(TaskListView.tasks(for: .completed, showCompleted: false, completedLimit: limit))
+            let page = CompletedPaging.tasks(fetched: fetched, limit: limit, in: context)
+            let shown = CompletedPaging.ordered(try FilterQuery("completed", now: now).apply(to: page, now: now)).map(\.id)
+            let all = try old()
+            XCTAssertEqual(shown, Array(all.prefix(shown.count)), "limit \(limit)")
+            if fetched.count < limit {
+                XCTAssertEqual(shown, all, "the end of the list is the whole old list")
+                break
+            }
+            // Between pages: one task completed now (it goes on top), one of the shown taken back.
+            step += 1
+            if let open = try everyTask().first(where: { !$0.isCompleted && $0.parent == nil && !Flipboard.isMember($0) }) {
+                TaskActions.toggleCompletion(open, in: context)
+            }
+            if let shownTask = try everyTask().first(where: { $0.id == shown[shown.count / 2] }) {
+                TaskActions.toggleCompletion(shownTask, in: context)
+            }
+            try context.save()
+            limit = CompletedPaging.next(after: limit)
+            guard step < 20 else { return XCTFail("Completed never reached its end: the page does not grow") }
+        }
+    }
+}
