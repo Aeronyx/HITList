@@ -38,6 +38,8 @@ struct TaskPopout: View {
     @State private var confirmDelete = false
     /// Shared Tasks was picked for a task with what a shared task can't hold: "Move to Shared Tasks?" first (brief 157).
     @State private var confirmShared = false
+    /// Why a move into Shared Tasks didn't happen (signed out of iCloud, its lists not fetched yet): brief 199.
+    @State private var sharedMoveRefusal: String?
     @Environment(\.scenePhase) private var scenePhase
     /// The check fills for a moment before the popout closes with the toast.
     @State private var completing = false
@@ -188,6 +190,12 @@ struct TaskPopout: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(TaskActions.sharedMoveMessage(TaskActions.sharedMoveLosses(of: task)))
+        }
+        .alert("Not Moved to Shared Tasks", isPresented: Binding(get: { sharedMoveRefusal != nil },
+                                                               set: { if !$0 { sharedMoveRefusal = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(sharedMoveRefusal ?? "")
         }
         // iOS may end the app while it is in the background: what was typed lands first, the editor staying open as it
         // was, asking nothing (the data review's B9), the space typed last still in its field
@@ -485,7 +493,15 @@ struct TaskPopout: View {
     /// Into Shared Tasks (brief 64): the task moves to the shared store and its editor opens there.
     private func moveToShared() {
         commitDraft()
-        guard let taskID, let row = try? TaskActions.sharedCopy(of: task) else { return }
+        guard let taskID else { return }
+        // The shared store says why it refuses (signed out; its lists not fetched yet): show it, the task stays yours.
+        let row: SharedRow
+        do {
+            row = try TaskActions.sharedCopy(of: task)
+        } catch {
+            sharedMoveRefusal = error.localizedDescription
+            return
+        }
         isClosing = true
         popouts.openShared(SharedTaskRef(row))
         // Yours goes once this editor has stopped drawing it, as Delete does; by id, as Delete does.
