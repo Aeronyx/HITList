@@ -21,9 +21,10 @@ struct CompletionToast: View {
     var symbol = "checkmark.circle.fill"
     /// What VoiceOver says Undo does.
     var hint = "Undoes the completion"
-    /// A move's toast (brief 213's second review, C2): at the accessibility text sizes it leaves out its glyph and its
-    /// words may take two lines, so they are never cut to a letter ("M · Undo"). The completion toast keeps one line.
-    var wrapsAtLargeSizes = false
+    /// At the accessibility text sizes (brief 213's second review, C2) the toast leaves out its glyph, its words may take
+    /// two lines, and its type stops at `HITType.controlSizeCap`, so the words are never cut to a letter ("M · Undo",
+    /// the move's) or to "…" alone (the completion's, which had the same fault at the largest size).
+    var wrapsAtLargeSizes = true
     let onUndo: () -> Void
     /// A swipe put the toast away; the owner clears it without undoing.
     var onDismiss: () -> Void = {}
@@ -64,6 +65,7 @@ struct CompletionToast: View {
             .background(Theme.elevated, in: shape)
             .overlay(shape.strokeBorder(Theme.separator))
             .contentShape(shape)
+            .dynamicTypeSize(...(wraps ? HITType.controlSizeCap : .accessibility5))
     }
 
     private var words: some View {

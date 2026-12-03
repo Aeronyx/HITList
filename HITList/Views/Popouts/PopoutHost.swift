@@ -151,8 +151,7 @@ struct PopoutHost: ViewModifier {
                     // A move's toast (brief 213), alone: showing it put every other toast away.
                     // The completion toast in the hand (George's rule: the whole pill is the Undo; a swipe puts it away).
                     if let move = popouts.moveToast {
-                        CompletionToast(message: move.message, symbol: "calendar", hint: "Undoes the move",
-                                        wrapsAtLargeSizes: true) {
+                        CompletionToast(message: move.message, symbol: "calendar", hint: "Undoes the move") {
                             popouts.undoMove(in: context)
                         } onDismiss: {
                             popouts.dismissMoveToast()
