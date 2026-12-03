@@ -1957,4 +1957,47 @@ extension Review188AppTests {
         print("R188-R3 two runs: moment \(String(describing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, receiptURL: receiptURL).brought.matchesUnrecordedBefore)) first \(first.date) second \(second.date) off \(off.tasks.map(\.title))")
         XCTAssertFalse(off.tasks.contains { $0.title == "Call mom" }, "his own, completed here, comes back open")
     }
+
+    // Fourth reading: a task made in Todoist between two 0.9.21 runs and matched to nothing. The second run brought it,
+    // so it is named; held only where that run did not bring it (here: it stopped before it), and then listed.
+    func testRound4_ATaskMadeBetweenTwo0921RunsAndMatchedToNothing() async throws {
+        let monthAgo = Date().addingTimeInterval(-86_400 * 30)
+        var a = account([dated(item("t1", "Pay rent"), monthAgo)])
+        _ = try await run(try planHere(a, nil))
+        try as0921(removing: [])
+        try await Task.sleep(for: .seconds(2.5))
+        a.items.append(dated(item("t4", "Renew the passport"), Date().addingTimeInterval(-0.5)))
+        try await Task.sleep(for: .seconds(1.2))
+        let second = try await run(try planHere(a, nil))
+        XCTAssertEqual(second.taskIDs.count, 1, "the second 0.9.21 run brought it")
+        try as0921(removing: [])
+        let off = try planHere(a, nil)
+        XCTAssertEqual(off.tasks.map(\.title), [], "named, so already here: not held, not twice")
+        XCTAssertEqual(off.account?.alreadyThereThen ?? 0, 0)
+        XCTAssertEqual(try fetch(TaskItem.self).filter { $0.title == "Renew the passport" }.count, 1)
+
+        // The same, with the second run stopped before it: its rest is held, and listed for him.
+        try TodoistImporter.undo(second, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        var b = a
+        b.items.append(dated(item("t5", "Book the dentist"), Date().addingTimeInterval(-0.4)))
+        var many: [A.Item] = []
+        for n in 0..<60 { many.append(dated(item("m\(n)", "Bulk \(n)"), Date().addingTimeInterval(-0.3))) }
+        b.items += many
+        try await Task.sleep(for: .seconds(1.2))
+        var saves = 0
+        do {
+            _ = try await TodoistImporter.run(try planHere(b, nil), in: context, now: Date(), backup: { _ in }, receiptURL: receiptURL,
+                                              ledgerURL: ledgerURL) { ctx in
+                saves += 1
+                if saves == 2 { throw CocoaError(.fileWriteOutOfSpace) }
+                try ctx.save()
+            }
+        } catch is TodoistImporter.Stopped {}
+        try as0921(removing: [])
+        let rest = try planHere(b, nil)
+        print("R188-R4 stopped rest: brought \(rest.tasks.count), held \(rest.account?.alreadyThereThen ?? -1), copy lists them: \(rest.leftBehindText.contains("not brought (add one by hand"))")
+        XCTAssertEqual(rest.tasks.map(\.title), ["Renew the passport"], "only the one Undo took back comes; the stopped run's rest is held")
+        XCTAssertEqual(rest.account?.alreadyThereThen, 11)
+        XCTAssertTrue(rest.leftBehindText.contains("not brought (add one by hand if you want it):"), rest.leftBehindText)
+    }
 }
