@@ -156,6 +156,28 @@ final class WeatherServiceTests: XCTestCase {
         XCTAssertEqual(location.requests, 1)
     }
 
+    /// Review 7 of brief 209: the save and import watchers go once the question is settled, whichever way.
+    func testTheWatchersGoOnceTheQuestionIsSettled() async {
+        let asked = service()
+        asked.start(holdsTasks: { true })
+        XCTAssertTrue(asked.isWatchingForTasks)
+        let decision = await atTheMoment(asked)
+        XCTAssertEqual(decision, .ask)
+        XCTAssertFalse(asked.isWatchingForTasks, "asked: nothing more to watch for")
+
+        let never = service(build: .debug)
+        never.start()
+        XCTAssertTrue(never.isWatchingForTasks)
+        let quiet = await never.considerAskingAtLaunch()
+        XCTAssertEqual(quiet, .never)
+        XCTAssertFalse(never.isWatchingForTasks, "a run that never asks stops watching at its first look")
+
+        let settled = service(build: .debug)
+        _ = await settled.considerAskingAtLaunch()
+        settled.start()
+        XCTAssertFalse(settled.isWatchingForTasks, "settled before it started: no watcher at all")
+    }
+
     /// Brief 209: the quiet time starts again whenever something covers the screen or a task arrives.
     func testTheQuietMomentStartsAgainWhenCoveredOrWhenTasksArrive() async {
         let service = service()

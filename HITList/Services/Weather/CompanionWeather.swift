@@ -54,6 +54,8 @@ final class CompanionWeather {
     @ObservationIgnored private let clock: () -> Date
     @ObservationIgnored private var started = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    /// The save and import watchers, for the question only: removed once it is settled (`settleQuestion`).
+    @ObservationIgnored private var taskObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var hourly: Task<Void, Never>?
     @ObservationIgnored private var inFlight = false
     @ObservationIgnored private let askedForTheRun: Bool
@@ -188,9 +190,13 @@ final class CompanionWeather {
         observers.append(center.addObserver(forName: inactive, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.resignedActive() }
         })
+        // The demo has no location or network to wait for: its sky shows at once, even in a window opened behind
+        // others (`open -g`) for screenshots. A real run waits for the app to come forward.
+        if askedForTheRun { Task { await cameForward() } }
         // On the posting thread (no queue), so the saving context's author is still the one it saved with: the
-        // engine's saves bring tasks from iCloud, a person's add them here.
-        observers.append(center.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [weak self] note in
+        // engine's saves bring tasks from iCloud, a person's add them here. Both go once the question is settled.
+        guard !questionSettled else { return }
+        taskObservers.append(center.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [weak self] note in
             guard HITTips.insertsTask(note) else { return }
             let byEngine = Self.isEnginesSave(note)
             // At once on the main thread (a save during launch is then still before the app came forward).
@@ -200,15 +206,24 @@ final class CompanionWeather {
                 Task { @MainActor in self?.tasksArrived(addedHere: !byEngine) }
             }
         })
-        observers.append(center.addObserver(forName: .cloudKitImportSucceeded, object: nil, queue: .main) { [weak self] _ in
+        taskObservers.append(center.addObserver(forName: .cloudKitImportSucceeded, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tasksArrived(addedHere: false) }
         })
-        // The demo has no location or network to wait for: its sky shows at once, even in a window opened behind
-        // others (`open -g`) for screenshots. A real run waits for the app to come forward.
-        if askedForTheRun { Task { await cameForward() } }
     }
 
-    private func becameActive() {
+    /// Watching saves and imports for the question's moment (review 7 of brief 209: not after it is settled).
+    var isWatchingForTasks: Bool { !taskObservers.isEmpty }
+
+    /// The question is settled for this run: nothing more to look for, and the save and import watchers go.
+    private func settleQuestion() {
+        questionSettled = true
+        guard !taskObservers.isEmpty else { return }
+        taskObservers.forEach(NotificationCenter.default.removeObserver)
+        taskObservers = []
+    }
+
+    /// The app came to the front (internal for the tests).
+    func becameActive() {
         hasBeenActive = true
         quietSince = nil
         Task { await cameForward() }
@@ -287,15 +302,15 @@ final class CompanionWeather {
         switch decision {
         case .later, .waitForTask: return decision
         case .never:
-            questionSettled = true
+            settleQuestion()
             return .never
         case .answered:
-            questionSettled = true
+            settleQuestion()
             defaults.set(true, forKey: Preferences.companionWeatherAsked)
             await cameForward()
             return .answered
         case .ask:
-            questionSettled = true
+            settleQuestion()
             await askAtLaunch()
             return .ask
         }
