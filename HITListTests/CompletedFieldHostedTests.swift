@@ -29,13 +29,16 @@ final class CompletedFieldHostedTests: XCTestCase {
     private var container: ModelContainer!
     private var window: NSWindow?
 
-    override func setUp() async throws { container = ModelContainerFactory.preview() }
+    override func setUp() async throws {
+        container = ModelContainerFactory.preview()
+        CompletedSearchHandoff.forget()
+    }
 
     override func tearDown() async throws {
         window?.close()
         window = nil
         container = nil
-        _ = CompletedSearchHandoff.take()
+        CompletedSearchHandoff.forget()
     }
 
     private func run(_ seconds: TimeInterval) {

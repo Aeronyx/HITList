@@ -82,31 +82,53 @@ enum CompletedSearch {
 @MainActor
 enum CompletedSearchHandoff {
     private(set) static var pending: String?
-    /// Completed's field takes the keyboard as it takes the words (the Mac's and the iPad's row).
-    private(set) static var focuses = false
-    /// When the words were handed over: a second press while Completed is still opening opens nothing more.
+    private static var wantsKeyboard = false
+    /// When the row was last pressed. Kept after the words are taken (third review of 212): Completed can appear and
+    /// take them before a second quick tap lands, and that tap must still open nothing.
     private static var handedAt: Date?
-    /// How long a hand-over not yet taken holds back another press (two quick taps open Completed once).
+    /// How long after a press another press opens nothing (two quick taps open Completed once).
     static let opening: TimeInterval = 1
+    /// How long handed words wait for the Completed they were handed to. A push that never happened (the person left
+    /// at once) must not leave its words for whichever Completed opens next, by Browse's own row, Show completed's
+    /// foot row or the sidebar.
+    static let waits: TimeInterval = 5
 
-    /// The row was pressed: its words for the Completed it opens. False while an earlier press's Completed is still
-    /// opening (its words not yet taken): the caller opens nothing.
+    /// Completed's field takes the keyboard as it takes the words (the Mac's and the iPad's row).
+    static var focuses: Bool { wantsKeyboard && isWaiting(now: Date()) }
+
+    private static func isWaiting(now: Date) -> Bool {
+        guard pending != nil, let handedAt else { return false }
+        return now.timeIntervalSince(handedAt) < waits
+    }
+
+    /// The row was pressed: its words for the Completed it opens. False within `opening` of the press before it,
+    /// whether or not its Completed has taken its words yet: the caller opens nothing.
     @discardableResult
     static func hand(_ text: String, focus: Bool = false, now: Date = Date()) -> Bool {
-        if pending != nil, let handedAt, now.timeIntervalSince(handedAt) < opening { return false }
+        if let handedAt {
+            let since = now.timeIntervalSince(handedAt)
+            // A clock set back makes the last press look later than now: that press holds nothing back.
+            if since >= 0, since < opening { return false }
+        }
         pending = text
-        focuses = focus
+        wantsKeyboard = focus
         handedAt = now
         return true
     }
 
-    /// Completed opens: the words handed to it, once.
-    static func take() -> String? {
+    /// Completed opens: the words handed to it, once, if they were handed a moment ago.
+    static func take(now: Date = Date()) -> String? {
         defer {
             pending = nil
-            focuses = false
-            handedAt = nil
+            wantsKeyboard = false
         }
-        return pending
+        return isWaiting(now: now) ? pending : nil
+    }
+
+    /// Nothing handed and no press remembered: a test starts from here.
+    static func forget() {
+        pending = nil
+        wantsKeyboard = false
+        handedAt = nil
     }
 }

@@ -132,34 +132,59 @@ final class CompletedSearchTests: XCTestCase {
 
     /// The words travel with the press and are taken once; nothing is pending before a press or after Completed opened.
     func testTheRowHandsItsWordsToCompletedOnce() {
+        CompletedSearchHandoff.forget()
         XCTAssertNil(CompletedSearchHandoff.take())
         XCTAssertTrue(CompletedSearchHandoff.hand("passport"))
         XCTAssertEqual(CompletedSearchHandoff.take(), "passport")
         XCTAssertNil(CompletedSearchHandoff.take(), "taken once: Completed opened another way starts empty")
     }
 
-    /// Second review of 212: two quick presses open Completed once; a press after the first one's Completed took its
-    /// words, or long after a hand-over nothing took, opens it again, with the words of that press.
+    /// Second and third reviews of 212: two quick presses open Completed once, whether or not the first one's
+    /// Completed has already taken its words (it can appear before the second tap lands); a press a second later
+    /// opens again, with its own words.
     func testTwoQuickPressesOpenCompletedOnce() {
+        CompletedSearchHandoff.forget()
         let now = Date()
         XCTAssertTrue(CompletedSearchHandoff.hand("task 1", now: now))
         XCTAssertFalse(CompletedSearchHandoff.hand("task 1", now: now.addingTimeInterval(0.2)), "the second quick press")
-        XCTAssertEqual(CompletedSearchHandoff.take(), "task 1")
-        XCTAssertTrue(CompletedSearchHandoff.hand("task", now: now.addingTimeInterval(0.4)), "Completed took the first")
-        XCTAssertTrue(CompletedSearchHandoff.hand("task 2", now: now.addingTimeInterval(0.4 + CompletedSearchHandoff.opening)),
-                      "nothing took the last one")
-        XCTAssertEqual(CompletedSearchHandoff.take(), "task 2", "the words of the press that opens")
+        XCTAssertEqual(CompletedSearchHandoff.take(now: now.addingTimeInterval(0.3)), "task 1")
+        XCTAssertFalse(CompletedSearchHandoff.hand("task", now: now.addingTimeInterval(0.4)),
+                       "Completed took the first already: the second tap still opens nothing")
+        XCTAssertNil(CompletedSearchHandoff.take(now: now.addingTimeInterval(0.5)), "and left no words behind")
+        let later = now.addingTimeInterval(CompletedSearchHandoff.opening)
+        XCTAssertTrue(CompletedSearchHandoff.hand("task 2", now: later), "a second later is a press of its own")
+        XCTAssertEqual(CompletedSearchHandoff.take(now: later.addingTimeInterval(0.3)), "task 2", "the words of the press that opens")
+        XCTAssertTrue(CompletedSearchHandoff.hand("task 3", now: later.addingTimeInterval(-60)), "a clock set back holds nothing back")
+        CompletedSearchHandoff.forget()
+    }
+
+    /// Third review of 212: words handed to a Completed that never opened are not left for the next one.
+    func testWordsHandedToACompletedThatNeverOpenedAreDropped() {
+        CompletedSearchHandoff.forget()
+        let now = Date()
+        XCTAssertEqual(CompletedSearchHandoff.waits, 5)
+        XCTAssertTrue(CompletedSearchHandoff.hand("passport", focus: true, now: now))
+        XCTAssertNil(CompletedSearchHandoff.take(now: now.addingTimeInterval(CompletedSearchHandoff.waits)),
+                     "Completed opened another way, later: empty")
+        XCTAssertFalse(CompletedSearchHandoff.focuses, "and it does not take the keyboard")
+        XCTAssertNil(CompletedSearchHandoff.take(now: now.addingTimeInterval(1)), "dropped, not kept for a later look")
+        XCTAssertTrue(CompletedSearchHandoff.hand("lease", now: now.addingTimeInterval(10)))
+        XCTAssertEqual(CompletedSearchHandoff.take(now: now.addingTimeInterval(10 + CompletedSearchHandoff.waits - 0.1)), "lease",
+                       "inside the wait the words are Completed's")
+        CompletedSearchHandoff.forget()
     }
 
     /// Review of 212, C4: the Mac's and the iPad's row hands the keyboard over with the words; the iPhone's does not.
     func testTheSidebarsRowHandsTheKeyboardOver() {
+        CompletedSearchHandoff.forget()
         CompletedSearchHandoff.hand("task", focus: true)
         XCTAssertTrue(CompletedSearchHandoff.focuses)
         _ = CompletedSearchHandoff.take()
         XCTAssertFalse(CompletedSearchHandoff.focuses)
-        CompletedSearchHandoff.hand("task")
+        CompletedSearchHandoff.forget()
+        XCTAssertTrue(CompletedSearchHandoff.hand("task"))
         XCTAssertFalse(CompletedSearchHandoff.focuses)
-        _ = CompletedSearchHandoff.take()
+        CompletedSearchHandoff.forget()
     }
 
     /// Review of 212, B3: the undo of a reopen puts back every stored field of the task and of the lines the reopen
