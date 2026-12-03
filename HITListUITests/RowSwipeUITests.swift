@@ -24,8 +24,12 @@ final class RowSwipeUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         app = XCUIApplication()
-        XCUIDevice.shared.orientation = .portrait
+        // An iPad on its side, where the split view keeps the sidebar beside the list (as `SweepPolishUITests` holds it).
+        XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
     }
+
+    /// An iPad: the sidebar instead of the tabs (brief 196 runs the calendar's tests there too).
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     override func tearDown() {
         if !findings.isEmpty {
@@ -47,7 +51,8 @@ final class RowSwipeUITests: XCTestCase {
         // "YES" on the command line arrives as a string).
         if let confirmDelete { app.launchArguments += ["-pref.confirmDelete", confirmDelete ? "<true/>" : "<false/>"] }
         app.launch()
-        XCTAssertTrue(app.buttons["tab-inbox"].waitForExistence(timeout: 30), "the app is up")
+        XCTAssertTrue(app.buttons["tab-inbox"].waitForExistence(timeout: 30)
+                          || (isPad && app.staticTexts["Inbox"].firstMatch.waitForExistence(timeout: 10)), "the app is up")
         pause(1.5)
     }
 
@@ -376,9 +381,9 @@ final class RowSwipeUITests: XCTestCase {
 
     /// Quick add from the +: the line as typed, saved.
     private func addTask(_ line: String) {
-        let plus = app.buttons["quickAddButton"].firstMatch
-        XCTAssertTrue(plus.waitForExistence(timeout: 10), "the +")
-        plus.tap()
+        let island = app.buttons["quickAddButton"].firstMatch, toolbar = app.buttons["toolbarAddTask"].firstMatch
+        XCTAssertTrue(island.waitForExistence(timeout: 10) || toolbar.exists, "the +")
+        (island.exists ? island : toolbar).tap()
         let title = app.descendants(matching: .any)["quickAddTitle"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { title.tap() }
@@ -570,6 +575,14 @@ final class RowSwipeUITests: XCTestCase {
         switch screen {
         case .today, .inbox, .upcoming:
             let tab = app.buttons["tab-\(screen.rawValue)"]
+            if isPad {
+                // The iPad's sidebar, beside the list on its side: the row's title (the first, above the list's own).
+                let row = app.staticTexts.matching(NSPredicate(format: "label == %@", screen.rawValue.capitalized))
+                    .element(boundBy: 0)
+                XCTAssertTrue(row.waitForExistence(timeout: 10), "\(screen) in the sidebar")
+                row.tap()
+                break
+            }
             XCTAssertTrue(tab.waitForExistence(timeout: 10))
             tab.tap()
             _ = tab.wait(for: \.isSelected, toEqual: true, timeout: 5)
@@ -661,7 +674,9 @@ final class RowSwipeUITests: XCTestCase {
     /// A finger on the row, a fifth of the way in from the side it leaves (clear of the screen's edge, where the back
     /// gesture lives), dragged across to the far side; `.short` stops a quarter of the way.
     private func drag(_ row: XCUIElement, _ side: Side, _ speed: Speed) {
-        let width = app.frame.width
+        // Across the row itself: on an iPhone that is the screen's width; on an iPad the list beside the sidebar.
+        let width = isPad ? row.frame.width : app.frame.width
+        let left = isPad ? row.frame.minX : 0
         let y = row.frame.midY
         let (from, to): (CGFloat, CGFloat)
         switch (side, speed) {
@@ -673,8 +688,8 @@ final class RowSwipeUITests: XCTestCase {
         case (.trailing, _): (from, to) = (width * 0.95, width * 0.02)
         }
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        let start = origin.withOffset(CGVector(dx: from, dy: y))
-        let end = origin.withOffset(CGVector(dx: to, dy: y))
+        let start = origin.withOffset(CGVector(dx: left + from, dy: y))
+        let end = origin.withOffset(CGVector(dx: left + to, dy: y))
         switch speed {
         case .slow, .short:
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.1)
