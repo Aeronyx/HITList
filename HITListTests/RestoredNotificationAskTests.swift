@@ -126,12 +126,46 @@ final class RestoredNotificationAskTests: XCTestCase {
         XCTAssertFalse(rule(reason: "launch"))
         XCTAssertFalse(rule(reason: "app"))
         XCTAssertFalse(rule(reason: "calendar changed"))
-        XCTAssertTrue(rule(reason: "calendar changed, local change"))
+        XCTAssertFalse(rule(reason: "calendar changed, local change"), "the day's roll-over saves tasks by itself")
+        XCTAssertFalse(rule(reason: "day changed, local change"))
+        XCTAssertFalse(rule(reason: "sync save"), "the engine's own saves (review 1 of brief 209)")
+        XCTAssertFalse(rule(reason: "local change without a task"), "a Group, a label, a filter, a deletion")
+        XCTAssertTrue(rule(reason: "import, local change"))
+        XCTAssertTrue(rule(reason: "local change, sync save"))
         XCTAssertFalse(rule(something: false))
         XCTAssertFalse(rule(asked: true))
         // The first reminder's own ask (a device that never chose) is untouched: it never sees reminders on.
         XCTAssertFalse(NotificationScheduler.shouldAskAtFirstReminder(everChosen: true, alreadyAsked: true,
                                                                       authorization: .notDetermined, hasOwnReminder: true))
+    }
+}
+
+/// Brief 209, review 1: what each save is called, read on the posting thread inside `save()`.
+@MainActor
+final class SaveReasonTests: XCTestCase {
+    func testOnlyAPersonsSaveOfATaskIsALocalChange() throws {
+        let container = ModelContainerFactory.preview()
+        var reasons: [String] = []
+        let center = NotificationCenter.default
+        let token = center.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
+            guard (note.object as? ModelContext)?.container === container else { return }
+            reasons.append(NotificationScheduler.saveReason(note))
+        }
+        defer { center.removeObserver(token) }
+
+        let engine = SwiftDataSyncStore.makeContext(container)
+        engine.insert(TaskItem(title: "From iCloud"))
+        try engine.save()
+        let person = container.mainContext
+        let task = TaskItem(title: "Typed in quick add")
+        person.insert(task)
+        try person.save()
+        task.title = "Typed in quick add, then edited"
+        try person.save()
+        person.insert(TaskLabel(name: "errands"))
+        try person.save()
+
+        XCTAssertEqual(reasons, ["sync save", "local change", "local change", "local change without a task"])
     }
 }
 

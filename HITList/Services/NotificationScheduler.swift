@@ -128,11 +128,14 @@ enum NotificationScheduler {
             && isAPersonsSave(reason)
     }
 
-    /// A reschedule's reasons (`triggers`, folded by the debounce as "import, local change") name a save made here, and
-    /// not the launch.
+    /// A reschedule's reasons (`triggers`, folded by the debounce as "import, local change") name a person's save made
+    /// here ("local change": a task inserted or changed, not by the engine: `saveReason`), and nothing but saves and
+    /// imports came with it: not the launch, the app coming forward, or a calendar change (the day's roll-over saves
+    /// tasks by itself at midnight).
     static func isAPersonsSave(_ reason: String) -> Bool {
         let reasons = Set(reason.components(separatedBy: ", "))
-        return reasons.contains("local change") && !reasons.contains("launch")
+        return reasons.contains("local change")
+            && reasons.isSubset(of: ["local change", "local change without a task", "sync save", "import"])
     }
 
     /// Whether any open task has a time, which reminds while reminders are on.
@@ -267,11 +270,37 @@ enum NotificationScheduler {
     static func observeTriggers(in center: NotificationCenter = .default,
                                 _ handle: @escaping @MainActor (String) -> Void) -> [NSObjectProtocol] {
         triggers.map { trigger in
-            center.addObserver(forName: trigger.name, object: nil, queue: .main) { note in
-                let reason = note.userInfo?[CalendarChange.reasonKey] as? String ?? trigger.reason
-                MainActor.assumeIsolated { handle(reason) }
+            guard trigger.name == ModelContext.didSave else {
+                return center.addObserver(forName: trigger.name, object: nil, queue: .main) { note in
+                    let reason = note.userInfo?[CalendarChange.reasonKey] as? String ?? trigger.reason
+                    MainActor.assumeIsolated { handle(reason) }
+                }
+            }
+            // A save is told apart on the posting thread (no queue), while the saving context still has the author
+            // it saved with (brief 209, review 1): the engine's own saves are tasks from iCloud, not a person's.
+            return center.addObserver(forName: trigger.name, object: nil, queue: nil) { note in
+                let reason = saveReason(note)
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { handle(reason) }
+                } else {
+                    Task { @MainActor in handle(reason) }
+                }
             }
         }
+    }
+
+    /// The reason a save is logged and judged under (brief 209): "sync save" for HITList's own engine's saves (tasks
+    /// that came from iCloud), "local change" for a save made here that inserted or changed a task (a person's: quick
+    /// add, a row, the editor, Siri, the share sheet, the ring), and "local change without a task" for the rest (a
+    /// Group, a label, a filter, a deletion only). Every one of them reschedules; only "local change" is a person's
+    /// moment (`isAPersonsSave`).
+    nonisolated static func saveReason(_ note: Notification) -> String {
+        if (note.object as? ModelContext)?.author == SwiftDataSyncStore.author { return "sync save" }
+        let taskEntity = String(describing: TaskItem.self)
+        let touched = [ModelContext.NotificationKey.insertedIdentifiers, .updatedIdentifiers].contains { key in
+            (note.userInfo?[key.rawValue] as? [PersistentIdentifier] ?? []).contains { $0.entityName == taskEntity }
+        }
+        return touched ? "local change" : "local change without a task"
     }
 
     /// Reschedules once triggers stop arriving for 2 s (imports come in bursts, one event per zone).
