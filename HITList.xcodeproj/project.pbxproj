@@ -677,6 +677,7 @@
 		F5A8A79D17A920BEE6EF9CE1 /* RestoredNotificationAskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8540EE8C1166EF1E4B50277 /* RestoredNotificationAskTests.swift */; };
 		F5A9E2A380A58CED6B0D7DA6 /* SwitchboardFoldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7B2CCCE3CA363D3FEBC881 /* SwitchboardFoldTests.swift */; };
 		F679B28C31313C3E2B59D50B /* TimedBeforeUntimedListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33D536DF285523CDC1DF601 /* TimedBeforeUntimedListTests.swift */; };
+		F68328BDA83F4BA22D00FCBD /* CompletedScrollUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D96BCA47A9F59E38C7FACA04 /* CompletedScrollUITests.swift */; };
 		F70CC887D38395621DE10F49 /* ProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77C2724E3421441280B8B8EA /* ProfileTests.swift */; };
 		F731493FD4E1A807845123C1 /* Debouncer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A889BC2315D60CA212A38FD /* Debouncer.swift */; };
 		F73FE001F1A88AA77C3F93AE /* BetaFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504A3406B726B88C71C98278 /* BetaFeedbackTests.swift */; };
@@ -1323,6 +1324,7 @@
 		D7F0B9D052CFF6F6D3A3F83A /* TodoistImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoistImporter.swift; sourceTree = "<group>"; };
 		D883CA20A727EB3CD3454424 /* CompanionFlintTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionFlintTests.swift; sourceTree = "<group>"; };
 		D892E34A58AFF7A3EE9A321B /* StrangerSweepUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrangerSweepUITests.swift; sourceTree = "<group>"; };
+		D96BCA47A9F59E38C7FACA04 /* CompletedScrollUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompletedScrollUITests.swift; sourceTree = "<group>"; };
 		D9B4C7936D6E0DDD2764DDC0 /* TodoistAccountUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoistAccountUITests.swift; sourceTree = "<group>"; };
 		DA7EC74E6310CCC558A7D32F /* EmptyListWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyListWordsTests.swift; sourceTree = "<group>"; };
 		DACD23C3CE315DB27A101BC8 /* SettingsTidyUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTidyUITests.swift; sourceTree = "<group>"; };
@@ -1931,6 +1933,7 @@
 				FA368D92A67007225A415A9A /* CompanionListEndUITests.swift */,
 				019968238418E949DF9D108C /* CompanionPhaseUITests.swift */,
 				18F4F1697CE016BD20D66BDA /* CompanionsUITests.swift */,
+				D96BCA47A9F59E38C7FACA04 /* CompletedScrollUITests.swift */,
 				1E664EDAD52B9A5261F63C61 /* DuoCardsUITests.swift */,
 				D763EE5033BAE28F2F4E6BD1 /* DuoColumnUITests.swift */,
 				DF439F742971231AE951AD6C /* DuoInnerUITests.swift */,
@@ -2904,6 +2907,7 @@
 				2B4B252EFF59598535FFE4E0 /* CompanionListEndUITests.swift in Sources */,
 				17E4281140A4157B88B2C2EC /* CompanionPhaseUITests.swift in Sources */,
 				D8B013C120B7C86730E152BC /* CompanionsUITests.swift in Sources */,
+				F68328BDA83F4BA22D00FCBD /* CompletedScrollUITests.swift in Sources */,
 				4B4AE104DAA6494922E44F15 /* DuoCardsUITests.swift in Sources */,
 				71BD3A1C9F94B60A1528A355 /* DuoColumnUITests.swift in Sources */,
 				758B50E6289C51644435C433 /* DuoInnerUITests.swift in Sources */,
