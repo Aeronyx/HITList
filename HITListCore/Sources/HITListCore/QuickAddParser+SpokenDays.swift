@@ -87,6 +87,15 @@ extension QuickAddParser {
             }
         }
         guard let phrase else { return nil }
+        // A year said in words after it ("March third twenty twenty eight", "June twentieth two thousand twenty eight") is
+        // not this brief's to read, and the day is not read without it (review round 1, finding 3).
+        let after = end + (phrase.endIndex - at - 1)
+        if after < lowers.count {
+            let next = Self.plain(lowers[after])
+            if next == "twenty" || (next == "two" && after + 1 < lowers.count && Self.plain(lowers[after + 1]) == "thousand") {
+                return nil
+            }
+        }
         // The month beside it, as said: before it, after it, or after "of".
         var month: (name: String, said: Int)? = nil
         for (t, s) in [(at - 1, k - 1), (at + 1, end), (at + 2, end + 1)] where t >= 0 && t < trial.count {
