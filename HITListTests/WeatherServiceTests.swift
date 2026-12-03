@@ -178,6 +178,21 @@ final class WeatherServiceTests: XCTestCase {
         XCTAssertFalse(settled.isWatchingForTasks, "settled before it started: no watcher at all")
     }
 
+    /// Review 6 of brief 209: once started, a task saved before the app first came to the front (a seed, a Shortcut in
+    /// the background) is not a task a person added here; after it, it is.
+    func testOnlyATaskAddedOnceTheAppHasBeenInFrontIsAddedHere() {
+        screenClear = false // the look that coming forward starts stays quiet
+        let service = service()
+        service.start(holdsTasks: { true })
+        service.tasksArrived(addedHere: true)
+        XCTAssertFalse(service.addedTaskHere, "saved before the app came to the front")
+        service.becameActive()
+        service.tasksArrived(addedHere: false)
+        XCTAssertFalse(service.addedTaskHere, "tasks from iCloud")
+        service.tasksArrived(addedHere: true)
+        XCTAssertTrue(service.addedTaskHere)
+    }
+
     /// Brief 209: the quiet time starts again whenever something covers the screen or a task arrives.
     func testTheQuietMomentStartsAgainWhenCoveredOrWhenTasksArrive() async {
         let service = service()

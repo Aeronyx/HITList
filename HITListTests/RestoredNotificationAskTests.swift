@@ -11,12 +11,15 @@ final class RestoredNotificationAskTests: XCTestCase {
     private final class FakeCenter: NotificationScheduler.PermissionAsking, @unchecked Sendable {
         var status: UNAuthorizationStatus = .notDetermined
         var answer = true
+        /// The status stays undecided after an answer (a question dismissed by the app ending, say), so only the
+        /// latch stops a second question.
+        var keepsUndecided = false
         var requests = 0
         var reads = 0
         func authorizationStatus() async -> UNAuthorizationStatus { reads += 1; return status }
         func requestAuthorization() async -> Bool {
             requests += 1
-            status = answer ? .authorized : .denied
+            if !keepsUndecided { status = answer ? .authorized : .denied }
             return answer
         }
     }
@@ -52,6 +55,35 @@ final class RestoredNotificationAskTests: XCTestCase {
                                                                 latch: latch, remindersOn: remindersOn,
                                                                 inFront: { [unowned self] in inFront },
                                                                 refused: { [unowned self] in switchedOff += 1 })
+    }
+
+    /// Review 6 of brief 209: the latch alone holds the question to once a run, with a centre whose status does not.
+    func testTheLatchAloneKeepsItToOnceARun() async throws {
+        try addTimedTask()
+        center.keepsUndecided = true
+        var asked = await ask("local change")
+        XCTAssertTrue(asked)
+        asked = await ask("local change")
+        XCTAssertFalse(asked, "still undecided, and asked once this run already")
+        XCTAssertEqual(center.requests, 1)
+    }
+
+    /// Review 6 of brief 209: the questions a reschedule puts first include the restored device's, with the setting as
+    /// it is (the wiring; `reschedule` itself passes the system's centre, so no test calls it).
+    func testTheReschedulesFirstStepAsksTheRestoredDevice() async throws {
+        let before = AppGroup.defaults.object(forKey: NotificationScheduler.enabledKey)
+        defer { AppGroup.defaults.set(before, forKey: NotificationScheduler.enabledKey) }
+        try addTimedTask()
+        NotificationScheduler.isEnabled = true
+        await NotificationScheduler.askBeforeReschedule(context: context, reason: "local change", center: center, latch: latch)
+        XCTAssertEqual(center.requests, 1, "reminders on, never asked here: the reschedule's first step asks")
+        center.status = .notDetermined
+        latch = NotificationScheduler.OnceLatch()
+        center.answer = false
+        center.keepsUndecided = true
+        await NotificationScheduler.askBeforeReschedule(context: context, reason: "local change", center: center, latch: latch)
+        XCTAssertEqual(center.requests, 2)
+        XCTAssertFalse(NotificationScheduler.isEnabled, "a no switches Reminders off")
     }
 
     /// Times the refusal switched Reminders off.

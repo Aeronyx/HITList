@@ -123,6 +123,17 @@ enum NotificationScheduler {
         func requestAuthorization() async -> Bool { await NotificationScheduler.requestPermission() }
     }
 
+    /// The questions a reschedule may put before it plans: the first reminder's (round 32) and the restored device's
+    /// (brief 209), in that order. `reschedule` passes the system's centre; the tests a fake.
+    @MainActor
+    static func askBeforeReschedule(context: ModelContext, reason: String, center: some PermissionAsking,
+                                    latch: OnceLatch) async {
+        await askAtFirstReminderIfNeeded(context: context)
+        await askOnRestoredDeviceIfNeeded(context: context, reason: reason, center: center, latch: latch,
+                                          remindersOn: isEnabled, inFront: { isInFront },
+                                          refused: { isEnabled = false })
+    }
+
     /// Once a run: set when the restored device's ask has been put.
     @MainActor
     final class OnceLatch {
@@ -373,10 +384,7 @@ enum NotificationScheduler {
     static func reschedule(context: ModelContext, reason: String = "app",
                            isMainStore: Bool = ModelContainerFactory.ownsDeviceState) async {
         guard isMainStore else { return }
-        await askAtFirstReminderIfNeeded(context: context)
-        await askOnRestoredDeviceIfNeeded(context: context, reason: reason, center: SystemPermissionAsking(),
-                                          latch: restoredAsk, remindersOn: isEnabled, inFront: { isInFront },
-                                          refused: { isEnabled = false })
+        await askBeforeReschedule(context: context, reason: reason, center: SystemPermissionAsking(), latch: restoredAsk)
         guard !isRescheduling else {
             rerunReasons.insert(reason)
             return
