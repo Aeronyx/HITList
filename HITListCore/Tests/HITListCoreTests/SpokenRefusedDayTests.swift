@@ -20,9 +20,33 @@ final class SpokenRefusedDayTests: XCTestCase {
         "Dentist April tenth at four thirty", "Call mom June third every week", "December twentieth birthday party at four",
         "Book a table December twentieth birthday dinner at seven", "December twentieth date night at eight",
         "March third quarter review at 10am", "December twentieth birthday party every year",
-        "Renew passport March third twenty twenty eight at nine", "Dentist June fourth tomorrow", "Dentist June fourth in 2 hours",
-        "Call mom June third two weeks from now", "Dentist June fourth at 9am tonight", "Dentist June fourth, remind me tomorrow",
+        "Renew passport March third twenty twenty eight at nine", "Dentist June fourth at 9am", "Call mom June third every day",
     ]
+
+    /// Where the line holds a day of its own, it reads exactly as 0.9.21 read it (review round 2c): a refused spoken day
+    /// stops only what would land on a default day. Each line with 0.9.21's reading: its title, its day, its time.
+    func testADayOfTheLinesOwnReadsAs0921() {
+        let now = Fixed.date(2026, 10, 21, 9, 0)
+        let p = parser(now)
+        let cases: [(line: String, title: String, due: Date, hasTime: Bool)] = [
+            ("Call May first thing tomorrow", "Call May first thing", Fixed.date(2026, 10, 22), false),
+            ("Remind me June first thing tomorrow", "Remind me June first thing", Fixed.date(2026, 10, 22), false),
+            ("Remind me April first thing tomorrow", "Remind me April first thing", Fixed.date(2026, 10, 22), false),
+            ("Call June second thing tomorrow at nine", "Call June second thing", Fixed.date(2026, 10, 22, 9, 0), true),
+            ("Renew passport June twentieth next year", "Renew passport June twentieth", Fixed.date(2027, 1, 1), false),
+            ("Dentist June fourth tomorrow", "Dentist June fourth", Fixed.date(2026, 10, 22), false),
+            ("Dentist June fourth on Friday at nine", "Dentist June fourth", Fixed.date(2026, 10, 23, 9, 0), true),
+            ("Dentist June fourth 11/5", "Dentist June fourth", Fixed.date(2026, 11, 5), false),
+            ("Dentist June fourth in 3 days", "Dentist June fourth", Fixed.date(2026, 10, 24), false),
+            ("Dentist December first time 4pm tomorrow", "Dentist December first time", Fixed.date(2026, 10, 22, 16, 0), true),
+        ]
+        for c in cases {
+            let r = p.parse(c.line)
+            XCTAssertEqual(r.title, c.title, c.line)
+            XCTAssertEqual(r.dueDate, c.due, c.line)
+            XCTAssertEqual(r.hasDueTime, c.hasTime, c.line)
+        }
+    }
 
     func testARefusedDayLeavesTheLineUndated() {
         for now in Self.moments {

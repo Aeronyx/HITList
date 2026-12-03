@@ -159,10 +159,12 @@ public struct QuickAddParser: Sendable {
         let words = readingSpokenTimes(typed, in: input)
         let lowers = words.map(\.lower)
         // A day said in words that this build refuses ("dentist June fourth at nine"): the sentence holds a date it will
-        // not read, so no date, time or repeat in it is read either, and the task has none (a miss, never a wrong date;
-        // brief 195, review round 2). Priority, Group, labels and reminders read as before; a reminder's clock stays the
-        // reminder's and never becomes the due time.
-        let undated = refusesADaySaidInWords(typed.map(\.text))
+        // not read. Where the line holds no day of its own, a bare time or repeat would land on a default day (today,
+        // tomorrow), so no date, time or repeat in it is read, and the task has none (a miss, never a wrong date; brief
+        // 195, review round 2). Priority, Group, labels and reminders read as before; a reminder's clock stays the
+        // reminder's and never becomes the due time. Where the line names a day of its own ("Call May first thing
+        // tomorrow", "… on Friday", "… 11/5", "… in 3 days"), everything reads as 0.9.21 read it (review round 2c).
+        let undated = refusesADaySaidInWords(typed.map(\.text)) && !namesADay(lowers)
         var consumed = [Bool](repeating: false, count: words.count)
         var result = QuickAddResult()
         var time: (Int, Int)? = nil
@@ -505,6 +507,13 @@ public struct QuickAddParser: Sendable {
         }
         result.tokens.sort { $0.range.lowerBound < $1.range.lowerBound }
         return result
+    }
+
+    /// The words name a day of their own somewhere: a date the parser reads ("tomorrow", a weekday, "next week", a digit
+    /// date, "in three days", "starting friday") or a moment from now ("in 2 hours"). (Review round 2c: with one, a refused
+    /// spoken day stops nothing.)
+    func namesADay(_ lowers: [String]) -> Bool {
+        lowers.indices.contains { matchDateOrStart(lowers, at: $0) != nil || dateParser.matchRelativeTime(in: lowers, at: $0) != nil }
     }
 
     /// Where a winning token is kept: one per kind, but two for reminders: the task's own moment (from now, or a clock
