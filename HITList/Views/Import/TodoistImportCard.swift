@@ -41,6 +41,44 @@ final class TodoistImportModel {
     var copied = false
     /// What the preview itself must say at its top: shown again because the store changed (round 2, B1).
     var previewNote: String?
+
+    // Brief 188: completed tasks, only when asked. The preview's switch reads Todoist's completed listing with the token
+    // the card holds (`heldToken`, in memory only) from a read that worked until that listing is read, the preview
+    // closes, or an import ends; whichever comes first forgets it.
+    /// The preview's switch, **Bring completed tasks**: off by default.
+    var bringCompleted = false
+    /// What the completed listing held, once read (kept while the preview is open, the switch off or on).
+    var completedRead: TodoistCompletedListing?
+    /// Completed tasks read so far, while the listing is being read; nil when no read runs.
+    var completedReading: Int?
+    /// Cancel was pressed on the read: it is stopping.
+    var completedStopping = false
+    /// Todoist asked the read to wait this many seconds; it is waiting now (API review 2, E).
+    var completedWaiting: Int?
+
+    /// The reading row's words: how far, or that Todoist asked it to wait, or that it is stopping.
+    var completedReadingText: String {
+        if completedStopping { return "Stopping…" }
+        if let seconds = completedWaiting { return "Todoist asked HITList to wait \(seconds) s" }
+        return "Reading completed tasks… \(TodoistCompleted.number(completedReading ?? 0)) read so far"
+    }
+    /// The token of the read that made this preview, for the completed listing only. Never written anywhere.
+    private var heldToken: String?
+    /// The read running; a page that goes away (and its model with it) stops it, so no read outlives its card.
+    private let completedTaskBox = TaskBox()
+    private var completedTask: Task<Void, Never>? {
+        get { completedTaskBox.task }
+        set { completedTaskBox.task = newValue }
+    }
+    final class TaskBox: @unchecked Sendable {
+        var task: Task<Void, Never>?
+    }
+
+    deinit {
+        completedTaskBox.task?.cancel()
+    }
+    /// A read's answer is taken only by the read that is current (a preview closed meanwhile takes none).
+    private var completedGeneration = 0
     let receiptURL: URL
     let ledgerURL: URL
     let reader: TodoistAccountReading
@@ -95,11 +133,13 @@ final class TodoistImportModel {
                            isInMemory: { ModelContainerFactory.isRunningInMemory })
     }
 
-    /// Reading, or importing: the ways in and Undo take no press (round 2, C4).
+    /// Reading, or importing: the ways in and Undo take no press (round 2, C4). Reading the completed listing too
+    /// (brief 188).
     var isBusy: Bool {
+        if completedReading != nil || undoing != nil { return true }
         switch phase {
-        case .connecting, .importing: true
-        case .idle, .preview: false
+        case .connecting, .importing: return true
+        case .idle, .preview: return false
         }
     }
 
@@ -118,6 +158,7 @@ final class TodoistImportModel {
         guard !isBusy else { return }
         message = nil
         account = nil
+        forgetCompleted()
         closeToken()
         guard !refusedInMemory() else { return }
         previewNote = nil
@@ -167,8 +208,11 @@ final class TodoistImportModel {
             return
         }
         phase = .connecting
+        forgetCompleted()
         do {
             let read = try await reader.readAccount(token: token)
+            // Brief 188: the field forgets it at once, as before; the card holds it for the completed listing only.
+            heldToken = TodoistAPIClient.cleaned(token)
             token = ""
             previewNote = nil
             previewMoment = clock()
@@ -176,7 +220,9 @@ final class TodoistImportModel {
             projects = []
             try replan(context: context)
             showToken = false
-            guard let plan, !plan.isEmpty else {
+            // An account whose only news is its completed tasks still shows the preview, for its switch (brief 188).
+            guard let plan, !plan.isEmpty || (read.completedCount ?? 0) > 0 else {
+                forgetCompleted()
                 self.plan = nil
                 account = nil
                 phase = .idle
@@ -188,8 +234,97 @@ final class TodoistImportModel {
             phase = .idle
             plan = nil
             account = nil
+            forgetCompleted()
             tokenError = Self.readError(error)
         }
+    }
+
+    // MARK: Completed tasks (brief 188)
+
+    /// The preview's switch. On: the completed listing is read (once, with the token the card holds) and planned; off:
+    /// the plan is 0.9.21's again (a read already made is kept for the switch to come back to).
+    func setBringCompleted(_ on: Bool, context: ModelContext) {
+        guard phase == .preview, let account else { return }
+        bringCompleted = on
+        if !on {
+            if completedReading != nil { stopCompletedRead() }
+            try? replan(context: context)
+            return
+        }
+        if completedRead != nil || completedReading != nil {
+            try? replan(context: context)
+            return
+        }
+        guard let token = heldToken else {
+            bringCompleted = false
+            previewNote = Self.connectAgainSentence
+            return
+        }
+        previewNote = nil
+        readCompleted(token: token, account: account, context: context)
+    }
+
+    static let connectAgainSentence = "To read your completed tasks, connect again with your token: HITList keeps it only until a read is done."
+
+    private func readCompleted(token: String, account: TodoistAccount, context: ModelContext) {
+        completedGeneration += 1
+        let generation = completedGeneration
+        completedReading = 0
+        completedStopping = false
+        let reader = self.reader
+        let now = clock()
+        completedTask = Task { [weak self] in
+            let listing = await reader.readCompleted(token: token, account: account, now: now) { [weak self] progress in
+                guard let self, self.completedGeneration == generation, self.completedReading != nil else { return }
+                switch progress {
+                case .read(let read):
+                    self.completedReading = read
+                    self.completedWaiting = nil
+                case .waiting(let seconds, let read):
+                    self.completedReading = read
+                    self.completedWaiting = seconds
+                }
+            }
+            guard let self, self.completedGeneration == generation else { return }
+            // The listing is read (or stopped): the token is forgotten whatever it brought.
+            self.heldToken = nil
+            self.completedTask = nil
+            self.completedReading = nil
+            self.completedWaiting = nil
+            self.completedStopping = false
+            self.completedRead = listing
+            if self.bringCompleted { try? self.replan(context: context) }
+        }
+    }
+
+    /// Cancel on the read: it stops at once, and what it read stays, to be imported or not.
+    func stopCompletedRead() {
+        guard completedReading != nil else { return }
+        completedStopping = true
+        completedTask?.cancel()
+    }
+
+    /// Everything about completed tasks goes: a read running is stopped and its answer not taken, and the token too.
+    func forgetCompleted() {
+        completedGeneration += 1
+        completedTask?.cancel()
+        completedTask = nil
+        completedReading = nil
+        completedWaiting = nil
+        completedStopping = false
+        completedRead = nil
+        bringCompleted = false
+        heldToken = nil
+    }
+
+    /// Whether the card holds a token (for tests: never its value).
+    var holdsToken: Bool { heldToken != nil }
+
+    /// Under the switch: what it does, or how the read went.
+    var completedSubtitle: String {
+        if completedReading != nil { return completedStopping ? "Stopping…" : "Reading from Todoist…" }
+        guard bringCompleted, let read = completedRead else { return "Off: they stay in Todoist" }
+        return "\(TodoistCompleted.number(read.count)) read from Todoist" + (read.stop == nil ? "" : "; the read stopped part way")
     }
 
     /// The read's failure in one plain sentence, never the system's words (which could carry an address).
@@ -201,10 +336,15 @@ final class TodoistImportModel {
 
     /// The plan for what is read, against the store as it is now.
     func freshPlan(context: ModelContext) throws -> TodoistPlan {
-        let existing = try TodoistImporter.existing(in: context, ledgerURL: ledgerURL)
+        // Brief 188: completed tasks only while the switch is on and the listing is read.
+        let completed = bringCompleted && account != nil ? completedRead : nil
+        let existing = try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: completed != nil,
+                                                    receiptURL: receiptURL)
         let options = TodoistImportOptions(sectionsAsLabels: sectionsAsLabels)
         let moment = previewMoment ?? clock()
-        if let account { return TodoistAccountMapping.plan(account, existing: existing, options: options, now: moment) }
+        if let account {
+            return TodoistAccountMapping.plan(account, existing: existing, options: options, now: moment, completed: completed)
+        }
         return TodoistMapping.plan(projects, existing: existing, options: options, dates: TodoistDateReader(now: moment))
     }
 
@@ -213,6 +353,8 @@ final class TodoistImportModel {
     }
 
     func cancel() {
+        // A read of the completed listing stops with the preview (brief 188).
+        if phase != .connecting, !isImporting { forgetCompleted() }
         guard !isBusy else { return }
         previewNote = nil
         previewMoment = nil
@@ -236,9 +378,14 @@ final class TodoistImportModel {
         return head + ". It is shown again as it is now, and nothing was written: look it over and press Import again."
     }
 
+    private var isImporting: Bool {
+        if case .importing = phase { return true }
+        return false
+    }
+
     func run(context: ModelContext) async {
-        // One import at a time, and only from a preview (C4).
-        guard phase == .preview, let shown = plan, shown.hasWork else { return }
+        // One import at a time, and only from a preview (C4); not while the completed listing is read (brief 188).
+        guard phase == .preview, completedReading == nil, let shown = plan, shown.hasWork else { return }
         guard !refusedInMemory() else { return }
         // The plan is made again at the press (B1): a store that changed since the preview (another device's sync)
         // shows the preview again, and nothing is written.
@@ -255,19 +402,23 @@ final class TodoistImportModel {
         }
         previewNote = nil
         message = nil
-        phase = .importing(done: 0, of: plan.taskCount)
+        // Brief 188: completed tasks count in the progress too.
+        let total = plan.taskCount + plan.completed.count
+        phase = .importing(done: 0, of: total)
         do {
             let receipt = try await TodoistImporter.run(plan, in: context, backup: backup, receiptURL: receiptURL,
                                                         ledgerURL: ledgerURL) { [weak self] done in
-                self?.phase = .importing(done: done, of: plan.taskCount)
+                self?.phase = .importing(done: done, of: total)
             }
             receipts = TodoistImporter.loadReceipts(at: receiptURL)
             if receipts.last != receipt { receipts.append(receipt) }
             // As quick add does after it makes a task: reminders (and the badge) follow the store, once, at the end.
             let reschedule = self.reschedule
             Task { await reschedule(context) }
+            let completedHere = plan.completedReport?.alreadyHere ?? 0
             message = "Imported \(receipt.summary) from Todoist."
                 + (plan.alreadyHereCount == 0 ? "" : " \(TodoistMapping.count(plan.alreadyHereCount, "task")) already here \(plan.alreadyHereCount == 1 ? "was" : "were") skipped.")
+                + (completedHere == 0 ? "" : " \(TodoistCompleted.number(completedHere)) completed \(completedHere == 1 ? "task" : "tasks") already here \(completedHere == 1 ? "was" : "were") skipped.")
         } catch let stopped as TodoistImporter.Stopped {
             // The receipt names what was saved before the stop: Undo last import is offered for it.
             receipts = TodoistImporter.loadReceipts(at: receiptURL)
@@ -282,6 +433,7 @@ final class TodoistImportModel {
         account = nil
         copied = false
         phase = .idle
+        forgetCompleted()
     }
 
     /// What a stopped import says: how many tasks were written, and that Undo last import removes them.
@@ -298,8 +450,26 @@ final class TodoistImportModel {
     /// opened during an import) is refused, and the page reads the list again.
     static let changedReceiptSentence = "The last import changed since this page opened, so nothing was undone. Undo last import now shows it as it is; press it again if you mean to."
 
+    /// Brief 188 (data review 4): Undo of thousands holds the main thread for seconds (its deletes are 0.9.21's, so the
+    /// sync engine is told each key). The row says it is working first, drawn before the work begins.
+    var undoing: Int?
+
+    func undoShowingWork(context: ModelContext) async {
+        guard !isBusy, let receipt else { return }
+        undoing = (try? TodoistImporter.tasksUndoWouldRemove(receipt, in: context)) ?? 0
+        // A few frames, so the row is on screen before the main thread is held; no other press is taken meanwhile.
+        try? await Task.sleep(for: .milliseconds(80))
+        performUndo(context: context)
+        undoing = nil
+    }
+
     func undo(context: ModelContext) {
-        guard !isBusy, let held = receipt else { return }
+        guard !isBusy else { return }
+        performUndo(context: context)
+    }
+
+    private func performUndo(context: ModelContext) {
+        guard let held = receipt else { return }
         guard !refusedInMemory() else { return }
         guard let receipt = TodoistImporter.loadReceipt(at: receiptURL), receipt == held else {
             receipts = TodoistImporter.loadReceipts(at: receiptURL)
@@ -320,7 +490,9 @@ final class TodoistImportModel {
     }
 
     static func undoneMessage(_ undone: TodoistImporter.Undone) -> String {
-        var parts = [TodoistMapping.count(undone.tasks, "task")]
+        var parts: [String] = []
+        if undone.tasks > 0 || undone.completed == 0 { parts.append(TodoistMapping.count(undone.tasks, "task")) }
+        if undone.completed > 0 { parts.append("\(TodoistCompleted.number(undone.completed)) completed \(undone.completed == 1 ? "task" : "tasks")") }
         if undone.groups > 0 { parts.append(TodoistMapping.count(undone.groups, "Group")) }
         if undone.labels > 0 { parts.append(TodoistMapping.count(undone.labels, "label")) }
         if undone.filters > 0 { parts.append(TodoistMapping.count(undone.filters, "filter")) }
@@ -358,11 +530,24 @@ final class TodoistImportModel {
         return text
     }
 
+    /// Brief 188: the question with what of the run he has lived in since, counted before he confirms, for a run of
+    /// open tasks and a run of completed ones alike.
+    func undoQuestion(context: ModelContext) -> String {
+        var text = undoQuestion
+        guard let receipt, let since = try? TodoistImporter.changedSince(receipt, in: context) else { return text }
+        var parts: [String] = []
+        if since.completed > 0 { parts.append("\(TodoistMapping.count(since.completed, "task")) \(since.completed == 1 ? "has" : "have") been completed") }
+        if since.changed > 0 { parts.append("\(TodoistMapping.count(since.changed, "task")) changed") }
+        if !parts.isEmpty { text += " Since then " + parts.joined(separator: " and ") + " here; they go too." }
+        return text
+    }
+
     /// Round 3 (ruling 10): what Undo's button says: the tasks that will go, or "Undo this import" when none will.
     func undoButtonTitle(context: ModelContext) -> String {
         guard let receipt else { return "Undo this import" }
         let going = (try? TodoistImporter.tasksUndoWouldRemove(receipt, in: context)) ?? 0
-        return going > 0 ? "Remove \(TodoistMapping.count(going, "task"))" : "Undo this import"
+        // Digits grouped, as the question above it says them ("Remove 5,074 tasks").
+        return going > 0 ? "Remove \(TodoistCompleted.number(going)) \(going == 1 ? "task" : "tasks")" : "Undo this import"
     }
 
     /// The copy button's caption (round 2, D): exactly what it copies.
@@ -408,8 +593,11 @@ struct TodoistImportCard: View {
                 HITMenuRow(project.name, subtitle: Self.destination(project.destination), systemImage: project.depth > 0 ? "folder.badge.plus" : "folder",
                            value: TodoistMapping.count(project.taskCount, "task"))
             }
-            HITMenuRow("Tasks", systemImage: "checkmark.circle", value: "\(plan.taskCount)")
-                .accessibilityIdentifier("todoist-preview-tasks")
+            // With completed tasks only (data review 1), the open part is a line of the completed notes instead.
+            if plan.completedReport?.completedOnly != true {
+                HITMenuRow("Tasks", systemImage: "checkmark.circle", value: "\(plan.taskCount)")
+                    .accessibilityIdentifier("todoist-preview-tasks")
+            }
             if plan.checklistLineCount > 0 {
                 HITMenuRow("Checklist lines", systemImage: "checklist", value: "\(plan.checklistLineCount)")
             }
@@ -492,6 +680,9 @@ struct TodoistImportCard: View {
                 TodoistNoteLines(lines: plan.accountNotes)
                     .accessibilityIdentifier("todoist-preview-notes")
             }
+            if let report = plan.account {
+                completedRows(report)
+            }
             if plan.account != nil {
                 HITMenuRow(model.copied ? "Copied" : "Copy what can’t come across", subtitle: TodoistImportModel.copyCaption,
                            systemImage: model.copied ? "checkmark" : "doc.on.doc", accessory: .none) { model.copyLeftBehind() }
@@ -508,6 +699,50 @@ struct TodoistImportCard: View {
             buttons
         }
         // No identifier on the card itself: SwiftUI hands it down to every row, over the rows' own.
+    }
+
+    /// Brief 188: the switch that brings completed tasks, Todoist's count beside it; while the listing is read, how far
+    /// and a Cancel; then what came and what did not, one line each.
+    @ViewBuilder private func completedRows(_ report: TodoistPlan.AccountReport) -> some View {
+        Toggle(isOn: Binding(get: { model.bringCompleted }, set: { model.setBringCompleted($0, context: context) })) {
+            HStack(alignment: .firstTextBaseline, spacing: HITSpacing.s) {
+                HITMenuRowLabel("Bring completed tasks", subtitle: model.completedSubtitle, systemImage: "checkmark.circle")
+                if let count = report.completedLeft {
+                    Text(TodoistCompleted.number(count))
+                        .font(HITType.callout)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.secondaryText)
+                        .accessibilityLabel("\(count) in Todoist")
+                }
+            }
+        }
+        .toggleStyle(.hit)
+        .hitRowPadding()
+        .disabled(model.phase != .preview)
+        .accessibilityIdentifier("todoist-preview-completed-switch")
+        if let read = model.completedReading {
+            HStack(spacing: HITSpacing.s) {
+                ProgressView().controlSize(.small)
+                Text(model.completedReadingText)
+                    .font(HITType.callout)
+                    .foregroundStyle(Theme.secondaryText)
+                    .contentTransition(.numericText(value: Double(read)))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("todoist-completed-reading")
+                Spacer(minLength: 0)
+                Button("Cancel") { model.stopCompletedRead() }
+                    .buttonStyle(HITButtonStyle(.secondary))
+                    .disabled(model.completedStopping)
+                    .accessibilityIdentifier("todoist-completed-cancel")
+            }
+            .hitRowPadding()
+        }
+        if model.bringCompleted, model.completedReading == nil, plan.completedReport != nil {
+            HITMenuRow("Completed tasks", systemImage: "checkmark.circle.fill", value: TodoistCompleted.number(plan.completed.count))
+                .accessibilityIdentifier("todoist-preview-completed")
+            TodoistNoteLines(lines: plan.completedNotes)
+                .accessibilityIdentifier("todoist-preview-completed-notes")
+        }
     }
 
     @ViewBuilder private var buttons: some View {
@@ -527,7 +762,7 @@ struct TodoistImportCard: View {
                     Task { await model.run(context: context) }
                 }
                 .buttonStyle(.hitPrimary)
-                .disabled(!plan.hasWork || model.phase != .preview)
+                .disabled(!plan.hasWork || model.phase != .preview || model.completedReading != nil)
                 .accessibilityIdentifier("todoist-import-confirm")
             }
         }
@@ -536,6 +771,13 @@ struct TodoistImportCard: View {
 
     /// "Import 7 tasks"; from an account with nothing else new, "Import 3 filters"; "Nothing new to import".
     static func confirmTitle(_ plan: TodoistPlan) -> String {
+        // Brief 188: completed tasks, with the open ones (all of them counted: "Import 52 tasks and 5,009 completed" was
+        // cut short on an iPhone 16; the rows above give each count) or alone.
+        let completed = plan.completed.count
+        if completed > 0 {
+            if plan.taskCount > 0 { return "Import \(TodoistCompleted.number(plan.taskCount + completed)) tasks" }
+            return "Import \(TodoistCompleted.number(completed)) completed"
+        }
         if plan.taskCount > 0 { return "Import \(TodoistMapping.count(plan.taskCount, "task"))" }
         if !plan.filters.isEmpty { return "Import \(TodoistMapping.count(plan.filters.count, "filter"))" }
         if !plan.labelsToMake.isEmpty { return "Import \(TodoistMapping.count(plan.labelsToMake.count, "label"))" }
@@ -549,6 +791,7 @@ struct TodoistImportCard: View {
         case .newGroup: "New Group"
         case .existingGroup(let name): "Your Group \(name)"
         case .joins(let name): "Joins the Group \(name) above"
+        case .deletedHere: "Its Group was deleted here: your Inbox"
         }
     }
 }

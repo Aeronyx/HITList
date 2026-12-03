@@ -45,6 +45,9 @@ public enum TodoistFilterTranslation {
         /// Sections come in as labels and some task brought is in a section: it wears its section's label here, so
         /// `no labels` would leave it out (round 2, API review 6).
         public var tasksWearSectionLabels = false
+        /// Brief 188 (data review 2): labels (lowercased), and sections' labels, an earlier connection made and he
+        /// deleted here since: not made again, so a filter naming one is not brought.
+        public var labelsDeletedHere: Set<String> = []
 
         public init(projects: [String: [String?]] = [:], projectTrees: [String: [String?]] = [:],
                     sectionLabels: [String: String]? = [:], labels: [String: String] = [:], deadlinesWithoutDates: Bool = false) {
@@ -163,6 +166,69 @@ public enum TodoistFilterTranslation {
         return "\"" + name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
+    /// Brief 188 (from brief 193's flaky run): two queries are the same filter when they differ only in the order of a
+    /// run of Group alternatives this translation writes for a name several projects share, "(#A | #B | #Inbox)". The
+    /// plan writes them in Todoist's order now; 0.9.21 wrote them in whatever order a dictionary gave, so a filter it
+    /// brought, matched here by name and query, is still known.
+    public static func sameQuery(_ a: String, _ b: String) -> Bool {
+        let x = a.trimmingCharacters(in: .whitespaces), y = b.trimmingCharacters(in: .whitespaces)
+        return x == y || canonicalGroups(x) == canonicalGroups(y)
+    }
+
+    /// The query with each run of Group alternatives in one order (by its text); everything else as it is.
+    static func canonicalGroups(_ query: String) -> String {
+        let chars = Array(query)
+        var out = ""
+        var i = 0
+        while i < chars.count {
+            if chars[i] == "(", let run = groupAlternatives(chars, from: i) {
+                out += "(" + run.members.sorted().joined(separator: " | ") + ")"
+                i = run.end + 1
+            } else {
+                out.append(chars[i])
+                i += 1
+            }
+        }
+        return out
+    }
+
+    /// From the "(" at `start`: two or more "#Name" or "#"Quoted name"" joined by " | ", up to the ")" that closes
+    /// them; nil when it is anything else.
+    static func groupAlternatives(_ c: [Character], from start: Int) -> (members: [String], end: Int)? {
+        var i = start + 1
+        var members: [String] = []
+        while i < c.count {
+            guard c[i] == "#" else { return nil }
+            var member = "#"
+            i += 1
+            if i < c.count, c[i] == "\"" {
+                member.append("\"")
+                i += 1
+                while i < c.count {
+                    let ch = c[i]
+                    member.append(ch)
+                    i += 1
+                    if ch == "\\", i < c.count {
+                        member.append(c[i])
+                        i += 1
+                    } else if ch == "\"" {
+                        break
+                    }
+                }
+            } else {
+                while i < c.count, c[i] != " ", c[i] != ")" {
+                    member.append(c[i])
+                    i += 1
+                }
+            }
+            members.append(member)
+            if i < c.count, c[i] == ")" { return members.count > 1 ? (members, i) : nil }
+            guard i + 2 < c.count, c[i] == " ", c[i + 1] == "|", c[i + 2] == " " else { return nil }
+            i += 3
+        }
+        return nil
+    }
+
     static func groups(_ list: [String?]) -> String {
         let parts = list.map { $0.map { "#" + quoted($0) } ?? "#Inbox" }
         var seen = Set<String>()
@@ -186,6 +252,7 @@ public enum TodoistFilterTranslation {
             }
             return groups(list)
         case "@":
+            if context.labelsDeletedHere.contains(key) { throw Refused(reason: "its label “\(name)” was deleted here since") }
             // A section of that name becomes the same label here: @X would also find the section's tasks.
             if let sections = context.sectionLabels, sections[key] != nil {
                 throw Refused(reason: "a section named “\(name)” becomes the same label here, so it would find that section's tasks too")
@@ -195,6 +262,7 @@ public enum TodoistFilterTranslation {
             guard let sections = context.sectionLabels else {
                 throw Refused(reason: "it names a section, and sections are going into the notes")
             }
+            if context.labelsDeletedHere.contains(key) { throw Refused(reason: "its section's label “\(name)” was deleted here since") }
             if context.labels[key] != nil { throw Refused(reason: "a label has the name of its section “\(name)”") }
             return "@" + quoted(sections[key] ?? name)
         }

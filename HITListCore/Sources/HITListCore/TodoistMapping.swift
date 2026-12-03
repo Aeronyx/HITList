@@ -13,7 +13,10 @@ public struct TodoistExisting: Sendable {
         public var title: String
         /// nil: the Inbox.
         public var groupName: String?
-        public init(title: String, groupName: String?) { self.title = title; self.groupName = groupName }
+        /// Brief 188 (data review 1): the task's id here, so a Todoist task matched to it by title and Group is recorded
+        /// against it. The plan matches by title and Group alone (its keys carry no id).
+        public var id: String?
+        public init(title: String, groupName: String?, id: String? = nil) { self.title = title; self.groupName = groupName; self.id = id }
     }
     /// A saved filter already here.
     public struct Filter: Hashable, Sendable {
@@ -35,18 +38,55 @@ public struct TodoistExisting: Sendable {
         public var groups: [String: String]
         /// A Todoist label's name (lowercased) → the name its label has now.
         public var labels: [String: String]
+        /// Brief 188, rule 12: completions brought before (`TodoistCompletedEntry.key`), still here or deleted here since.
+        /// Apart from `taskIDs`: an open task's id never hides its completions.
+        public var completionKeys: Set<String> = []
+        public var deletedCompletionKeys: Set<String> = []
+        /// Brief 188 (data review 2): Todoist project ids whose Group, made or matched by an earlier connection, was
+        /// deleted here since, and Todoist label names (lowercased) whose label was. Neither is made again, and nothing
+        /// is filed into it (rules 6 and 7); the names go in the notes.
+        public var deletedGroups: Set<String> = []
+        public var deletedLabels: Set<String> = []
+        /// Brief 188 (data review, second reading): on a record begun by 0.9.21, which matched tasks of his by title and
+        /// never wrote it down, the moment of its last 0.9.21 run (every one matched). An open task Todoist made before it that the record does not
+        /// name was there at that run, matched (or left), and is not brought now. Nil for a record begun by 0.9.22 or
+        /// later, which names every match; `distantFuture` when no 0.9.21 run's moment can be found (the safe
+        /// side: no task it does not name is brought).
+        public var matchesUnrecordedBefore: Date?
+        /// Todoist item ids a run brought and Undo took back: they may come again, whenever Todoist made them.
+        public var undoneTaskIDs: Set<String> = []
         public init(taskIDs: Set<String> = [], filterIDs: Set<String> = [], groups: [String: String] = [:],
-                    labels: [String: String] = [:], deletedTaskIDs: Set<String> = [], deletedFilterIDs: Set<String> = []) {
+                    labels: [String: String] = [:], deletedTaskIDs: Set<String> = [], deletedFilterIDs: Set<String> = [],
+                    completionKeys: Set<String> = [], deletedCompletionKeys: Set<String> = [],
+                    deletedGroups: Set<String> = [], deletedLabels: Set<String> = [], matchesUnrecordedBefore: Date? = nil,
+                    undoneTaskIDs: Set<String> = []) {
+            self.matchesUnrecordedBefore = matchesUnrecordedBefore
+            self.undoneTaskIDs = undoneTaskIDs
             self.taskIDs = taskIDs
             self.filterIDs = filterIDs
             self.groups = groups
             self.labels = labels
             self.deletedTaskIDs = deletedTaskIDs
             self.deletedFilterIDs = deletedFilterIDs
+            self.completionKeys = completionKeys
+            self.deletedCompletionKeys = deletedCompletionKeys
+            self.deletedGroups = deletedGroups
+            self.deletedLabels = deletedLabels
         }
         /// This device has no record of an import from Todoist's API (round 2, data review B1).
         public var isEmpty: Bool {
             taskIDs.isEmpty && filterIDs.isEmpty && groups.isEmpty && labels.isEmpty && deletedTaskIDs.isEmpty && deletedFilterIDs.isEmpty
+                && completionKeys.isEmpty && deletedCompletionKeys.isEmpty && deletedGroups.isEmpty && deletedLabels.isEmpty
+        }
+    }
+    /// Brief 188, rule 14: a completed task here, by its title (as a person reads it: case and spaces around it do not
+    /// count) and the second it was completed (`TodoistCompleted.second`).
+    public struct CompletedTask: Hashable, Sendable {
+        public var title: String
+        public var second: Int64
+        public init(title: String, second: Int64) { self.title = title; self.second = second }
+        public init(title: String, completedAt: Date) {
+            self.init(title: title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), second: TodoistCompleted.second(of: completedAt))
         }
     }
     public var groupNames: [String]
@@ -55,6 +95,11 @@ public struct TodoistExisting: Sendable {
     public var openTasks: [OpenTask]
     public var filters: [Filter]
     public var brought: Brought
+    /// Brief 188: the completed tasks here, for rule 14 (read only when completed tasks are planned).
+    public var completedTasks: Set<CompletedTask> = []
+    /// Brief 188 (data review, second reading, item 2): how many completed tasks here share a title and second, where
+    /// more than one; each stands in for one completion only. Absent: one.
+    public var completedTaskCounts: [CompletedTask: Int] = [:]
     public init(groupNames: [String] = [], labelNames: [String] = [], openTasks: [OpenTask] = [], filters: [Filter] = [],
                 brought: Brought = Brought()) {
         self.groupNames = groupNames
@@ -103,6 +148,18 @@ public struct TodoistPlannedTask: Equatable, Sendable, Identifiable {
     public var repeatFromCompletion = false
     /// "until": Todoist stopped the repeat on a day.
     public var repeatHasEnd = false
+
+    // Brief 188: a completed task from Todoist's completed listing (`TodoistPlan.completed`).
+    /// When it was completed, Todoist's moment exactly. Nil for an open task.
+    public var completedAt: Date?
+    /// When Todoist says it was added (`added_at`); nil when it did not say.
+    public var addedAt: Date?
+    /// What the device's record remembers it by (`TodoistCompletedEntry.keys`: its task's id and moment, and for a task
+    /// that did not repeat its id too). Its `todoistID` is nil: the record of open tasks is never written for a
+    /// completion. Empty for an open task.
+    public var completionKeys: [String] = []
+    /// One completion of a task that repeated: no date, no repeat.
+    public var isRepeatCompletion = false
 }
 
 public struct TodoistPlan: Equatable, Sendable {
@@ -112,6 +169,9 @@ public struct TodoistPlan: Equatable, Sendable {
         case existingGroup(String)
         /// A second Todoist project of the same name: it joins the Group the first is making (round 2, data review D).
         case joins(String)
+        /// Brief 188 (data review 2): the Group an earlier connection made of it (or matched it to) was deleted here
+        /// since, and none of its name is here now: not made again; its new tasks come into the Inbox with "Was in:".
+        case deletedHere(String)
     }
     public struct ProjectLine: Equatable, Sendable, Identifiable {
         public var name: String
@@ -220,6 +280,17 @@ public struct TodoistPlan: Equatable, Sendable {
         public var goneWithParentOrSection = 0
         /// Round 3 (API review N5): tasks Todoist orders by hand in Today (`day_order`): that order does not come across.
         public var dayOrdered = 0
+        /// Brief 188 (data review 2): Groups and labels an earlier connection made, deleted here since: not made again.
+        /// The tasks of those projects come into the Inbox with "Was in:", and the tasks that wear those labels in Todoist
+        /// carry their names in the notes.
+        public var groupsDeletedHere: [String] = []
+        public var labelsDeletedHere: [String] = []
+        public var tasksInGroupsDeletedHere = 0
+        public var tasksWithLabelsDeletedHere = 0
+        /// Brief 188 (data review, second reading): open tasks already in Todoist at this device's first import that the
+        /// record does not name (matched by title then, or of no readable `added_at`): not brought, titles for the copy.
+        public var alreadyThereThen = 0
+        public var alreadyThereThenTitles: [String] = []
         public init() {}
     }
 
@@ -227,6 +298,10 @@ public struct TodoistPlan: Equatable, Sendable {
     public var tasks: [TodoistPlannedTask] = []
     /// Already in HITList (same title, same Group, not completed): not made again.
     public var skipped: [TodoistPlannedTask] = []
+    /// Brief 188 (data review 1): Todoist ids (a task and its checklist lines) matched by title and Group to a task of
+    /// his here → that task's id, recorded by the run so a task he completes, renames, moves or deletes here since never
+    /// comes back open. Kept in a plan that writes completed tasks only.
+    public var titleMatches: [String: String] = [:]
     /// Labels that do not exist yet, in the order first met.
     public var labelsToMake: [String] = []
     public var checklistLineCount = 0
@@ -247,6 +322,80 @@ public struct TodoistPlan: Equatable, Sendable {
     public var filtersAlreadyHere = 0
     public var account: AccountReport?
 
+    // Brief 188: completed tasks, only when asked (the preview's switch).
+    /// Completed tasks to make, oldest completion first.
+    public var completed: [TodoistPlannedTask] = []
+    /// What the completed listing held; nil when completed tasks were not asked for.
+    public var completedReport: CompletedReport?
+
+    /// Brief 188: what the completed listing held, for the preview's lines.
+    public struct CompletedReport: Equatable, Sendable {
+        /// Completions read (each once).
+        public var read = 0
+        /// Todoist's own count (`completed_info`, active projects only), when it said.
+        public var todoistCount: Int?
+        /// Of those that come: completions of a task that repeated.
+        public var repeatCompletions = 0
+        /// Of those that come: no Group here (the Inbox is not counted).
+        public var withoutGroup = 0
+        /// Already here: brought by an earlier connection (by the record), or a completed task of the same title and
+        /// moment (rule 14), or brought open before (rule 13).
+        public var alreadyBrought = 0
+        public var sameTitleAndMoment = 0
+        public var broughtOpen = 0
+        /// Their titles: completed in Todoist since an earlier connection brought them open; here as he left them. The
+        /// copy lists them, so he can tick them off here if they are done.
+        public var broughtOpenTitles: [String] = []
+        /// Brought before and deleted here since: not brought again.
+        public var deletedHereSince = 0
+        /// Did not repeat and is open in Todoist now (completed, then reopened): it is not a completed task.
+        public var stillOpen = 0
+        /// Did not repeat and was completed more than once in what was read: its last completion comes.
+        public var completedAgain = 0
+        /// The same completion served twice in the read: one.
+        public var servedTwice = 0
+        /// Entries that could not be read.
+        public var unread = 0
+        /// Names of labels completed tasks wear in Todoist that are no labels here, and how many tasks wear one.
+        public var labelsNotHere: [String] = []
+        public var tasksWithLabelsNotHere = 0
+        public var clampedTitles = 0
+        public var clampedNotes = 0
+        /// The account has open repeating tasks (for the line saying no past occurrence was listed).
+        public var accountRepeats = false
+        /// Completions of repeating tasks the listing held, whether they come or are here already.
+        public var repeatsListed = 0
+        /// Listed with `is_deleted`: deleted in Todoist, as the open import leaves its deleted tasks, left there.
+        public var deletedInTodoist = 0
+        /// Completed by someone else (`completed_by_uid` not his): his record is his own, so they stay in Todoist
+        /// (API review 1, the supervisor's ruling).
+        public var byOthers = 0
+        /// Todoist's own count of his repeating tasks' completions (`completed_count`), when it gave one (API review 2).
+        public var todoistRepeatCount: Int?
+        /// The account's plan says it cannot open the completed tasks archive (`user_plan_limits`, API review 8).
+        public var planLimitsCompleted = false
+        /// Windows the listing did not finish, and team workspaces it refused (API review 5, 6).
+        public var windowsCut = 0
+        public var workspacesSkipped = 0
+        /// The oldest completion the listing held (API review 2, F), and the calendar its day is said in.
+        public var oldest: Date?
+        public var calendar = Calendar(identifier: .gregorian)
+        /// Why the read stopped before the account's first day; nil when it did not.
+        public var stop: TodoistCompletedListing.Stop?
+        /// Data review 1: this device has a record of an import, so the run writes completed tasks only; what else is
+        /// new in Todoist is counted for one line saying how to bring it (the switch off).
+        public var completedOnly = false
+        public var openTasksNew = 0
+        public var groupsNew = 0
+        public var labelsNew = 0
+        public var filtersNew = 0
+        /// Open tasks that were already in Todoist at the first import and stay as they are (data review, second reading).
+        public var openAlreadyThere = 0
+        public init() {}
+
+        public var alreadyHere: Int { alreadyBrought + sameTitleAndMoment + broughtOpen }
+    }
+
     public init() {}
 
     public var taskCount: Int { tasks.count }
@@ -257,10 +406,12 @@ public struct TodoistPlan: Equatable, Sendable {
     /// The files held no tasks at all (an account, nothing to bring and nothing already here).
     public var isEmpty: Bool {
         tasks.isEmpty && skipped.isEmpty && filters.isEmpty && labelsToMake.isEmpty && filtersAlreadyHere == 0
-            && (account?.alreadyBrought ?? 0) == 0
+            && (account?.alreadyBrought ?? 0) == 0 && completed.isEmpty && (completedReport?.alreadyHere ?? 0) == 0
     }
     /// Something will be written.
-    public var hasWork: Bool { !tasks.isEmpty || !filters.isEmpty || !labelsToMake.isEmpty || !groupsToMake.isEmpty }
+    public var hasWork: Bool {
+        !tasks.isEmpty || !filters.isEmpty || !labelsToMake.isEmpty || !groupsToMake.isEmpty || !completed.isEmpty
+    }
     /// New Groups, each once. From the files only those that get a task; from an account every project, as Todoist
     /// has them.
     public var groupsToMake: [String] {
@@ -451,6 +602,7 @@ public enum TodoistMapping {
             case .newGroup(let name): lines.append("\(project.name) becomes a new Group, \(name).")
             case .existingGroup(let name): lines.append("\(project.name) goes into your Group \(name).")
             case .joins(let name): lines.append("\(project.name) joins the Group \(name).")
+            case .deletedHere: lines.append("\(project.name) goes to your Inbox: its Group was deleted here since.")
             }
         }
         if !sectionLabels.isEmpty { lines.append("Sections become labels: \(sectionLabels.joined(separator: ", ")).") }

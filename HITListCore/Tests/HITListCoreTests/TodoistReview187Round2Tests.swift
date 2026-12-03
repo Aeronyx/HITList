@@ -33,6 +33,34 @@ final class TodoistReview187Round2Tests: XCTestCase {
         XCTAssertEqual(differing, [], "shown: \(first.filters.first?.query ?? "?")")
     }
 
+    /// Brief 188 (brief 193's builder saw the test above fail once in a full run): the Groups of a name several projects
+    /// share are written in Todoist's order, whatever order the account lists its projects in and whichever dictionary
+    /// the plan is made with. Before, they followed a dictionary's order, which can differ from one plan to the next.
+    func testAFiltersGroupsOfOneNameAreInTodoistsOrderEveryTime() {
+        let expected = #"(#"Work / Admin" | #"Home / Admin" | #"Side / Admin")"#
+        var seen = Set<String>()
+        for n in 0..<50 {
+            var a = account()
+            a.projects = n % 2 == 0 ? a.projects.reversed() : a.projects.shuffled()
+            seen.insert(TodoistAccountMapping.plan(a, existing: TodoistExisting(), now: Date()).filters.first?.query ?? "?")
+        }
+        XCTAssertEqual(seen, [expected])
+    }
+
+    /// A filter brought by 0.9.21 with those Groups in another order, matched here by name and query (no record on this
+    /// device), is the same filter: already here, not "another query".
+    func testAFilterBroughtIn0921sOrderIsStillKnown() {
+        let theirs = #"(#"Side / Admin" | #"Work / Admin" | #"Home / Admin")"#
+        let p = TodoistAccountMapping.plan(account(), existing: TodoistExisting(filters: [.init(name: "All admin", query: theirs)]), now: Date())
+        XCTAssertEqual(p.filtersAlreadyHere, 1)
+        XCTAssertEqual(p.filtersLeft, [])
+        XCTAssertTrue(TodoistFilterTranslation.sameQuery(#"p1 & (#A | #"B c")"#, #"p1 & (#"B c" | #A)"#))
+        XCTAssertFalse(TodoistFilterTranslation.sameQuery(#"(#A | #B)"#, #"(#A | #C)"#))
+        XCTAssertFalse(TodoistFilterTranslation.sameQuery(#"p1 & (@a | @b)"#, #"p1 & (@b | @a)"#), "only the Group alternatives it writes")
+        let other = TodoistAccountMapping.plan(account(), existing: TodoistExisting(filters: [.init(name: "All admin", query: "#Work")]), now: Date())
+        XCTAssertEqual(other.filtersLeft.map(\.reason), ["you already have a filter named “All admin”, with another query"])
+    }
+
     // Round 4: the files test that compared two plans made at the same moment held nothing by itself (data review, third
     // look) and is gone; the rule that the clock is frozen at the preview is held by the model's
     // `testTheClockIsFrozenAtThePreview` (an Import pressed ninety seconds later imports the preview's dates).

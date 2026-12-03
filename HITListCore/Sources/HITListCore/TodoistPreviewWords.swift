@@ -76,10 +76,13 @@ extension TodoistPlan {
             let n = report.subtaskDurations
             lines.append(n == 1 ? "1 sub-task’s duration is kept in its parent’s notes." : "\(n) sub-tasks’ durations are kept in their parents’ notes.")
         }
-        if let done = report.completedLeft {
-            lines.append(done == 1 ? "1 completed task stays in Todoist." : "\(done) completed tasks stay in Todoist.")
-        } else {
-            lines.append("Completed tasks stay in Todoist.")
+        // Brief 188: with completed tasks asked for, `completedNotes` says what of them comes instead.
+        if completedReport == nil {
+            if let done = report.completedLeft {
+                lines.append(done == 1 ? "1 completed task stays in Todoist." : "\(done) completed tasks stay in Todoist.")
+            } else {
+                lines.append("Completed tasks stay in Todoist.")
+            }
         }
         if report.projectComments > 0 {
             lines.append(report.projectComments == 1 ? "1 comment on a project stays in Todoist." : "\(report.projectComments) comments on projects stay in Todoist.")
@@ -90,7 +93,32 @@ extension TodoistPlan {
             let n = report.filtersDeletedHereSince
             lines.append("\(TodoistMapping.count(n, "filter")) brought before and deleted here since \(n == 1 ? "is" : "are") not brought again.")
         }
+        lines += Self.deletedHereLines(report)
+        // Data review, second reading (with completed tasks only, `completedNotes` says it instead).
+        if report.alreadyThereThen > 0, completedReport?.completedOnly != true {
+            let n = report.alreadyThereThen
+            lines.append("\(TodoistMapping.count(n, "open task")) \(n == 1 ? "was" : "were") already in Todoist when you last imported with an earlier version of HITList and \(n == 1 ? "is" : "are") not brought now: that version took \(n == 1 ? "it" : "them") for tasks of yours of the same title. “Copy what can’t come across” lists \(n == 1 ? "it" : "them"), to add by hand.")
+        }
         lines += report.unreadLines.map { $0 + "." }
+        return lines
+    }
+
+    /// Brief 188 (data review 2): Groups and labels an earlier connection made that he deleted here since, not made again.
+    static func deletedHereLines(_ report: AccountReport) -> [String] {
+        var lines: [String] = []
+        let groups = report.groupsDeletedHere, labels = report.labelsDeletedHere
+        if !groups.isEmpty {
+            let n = groups.count, t = report.tasksInGroupsDeletedHere
+            var line = "\(n == 1 ? "A Group" : "\(n) Groups") you deleted here since (\(groups.joined(separator: ", "))) \(n == 1 ? "is" : "are") not made again"
+            line += t == 0 ? "." : ": \(TodoistMapping.count(t, "new task")) \(t == 1 ? "comes" : "come") into your Inbox, with “Was in:” in \(t == 1 ? "its" : "their") notes."
+            lines.append(line)
+        }
+        if !labels.isEmpty {
+            let n = labels.count, t = report.tasksWithLabelsDeletedHere
+            var line = "\(n == 1 ? "A label" : "\(n) labels") you deleted here since (\(labels.joined(separator: ", "))) \(n == 1 ? "is" : "are") not made again"
+            line += t == 0 ? "." : ": \(TodoistMapping.count(t, "task")) that \(t == 1 ? "wears" : "wear") \(n == 1 ? "it" : "one") in Todoist \(t == 1 ? "says" : "say") so in \(t == 1 ? "its" : "their") notes."
+            lines.append(line)
+        }
         return lines
     }
 
@@ -122,8 +150,14 @@ extension TodoistPlan {
 
     public var secondDeviceWarning: String? {
         guard let report = account, report.secondDevice else { return nil }
-        let here = skipped.count, all = skipped.count + taskCount
+        // Brief 188 (data review 5): completed tasks here of the same title and second count as tasks already here, and
+        // the completed tasks it would bring as tasks it would bring.
+        let completedHere = completedReport?.sameTitleAndMoment ?? 0
+        let here = skipped.count + completedHere, all = here + taskCount + completed.count
         guard here >= Self.secondDeviceAtLeast || (here >= Self.secondDeviceSmallAtLeast && here * 2 >= all) else { return nil }
+        if completedHere > 0 {
+            return "This device has not imported from Todoist before, yet \(TodoistCompleted.number(here)) of the \(TodoistCompleted.number(all)) tasks it would bring, completed ones among them, are already here. If another of your devices imported, importing here adds again whatever was renamed, moved, completed or reopened there since: import on one device."
+        }
         return "This device has not imported from Todoist before, yet \(here) of the \(all) tasks it would bring are already here. If another of your devices imported, importing here adds again whatever was renamed, moved or completed there since: import on one device."
     }
 
@@ -155,6 +189,11 @@ extension TodoistPlan {
             lines.append("Dates HITList could not read (they come in without a date):")
             lines += dates.map { "- \($0.title): “\($0.unreadDate ?? "")”" }
         }
+        if let report = account, !report.alreadyThereThenTitles.isEmpty {
+            lines.append("")
+            lines.append("Open tasks already in Todoist when you last imported with an earlier version of HITList, not brought (add one by hand if you want it):")
+            lines += report.alreadyThereThenTitles.map { "- \($0)" }
+        }
         if !filtersLeft.isEmpty {
             lines.append("")
             lines.append("Filters not brought:")
@@ -165,7 +204,7 @@ extension TodoistPlan {
             if !report.archivedProjects.isEmpty {
                 counts.append("Archived projects, left in Todoist: " + report.archivedProjects.joined(separator: ", "))
             }
-            if let done = report.completedLeft { counts.append("Completed tasks, left in Todoist: \(done)") }
+            if completedReport == nil, let done = report.completedLeft { counts.append("Completed tasks, left in Todoist: \(done)") }
             if report.projectComments > 0 { counts.append("Comments on projects, left in Todoist: \(report.projectComments)") }
             if report.remindersPast > 0 { counts.append("Reminders already past, left out: \(report.remindersPast)") }
             if report.remindersInNotes > 0 { counts.append("Reminders kept as lines in the notes: \(report.remindersInNotes)") }
@@ -176,6 +215,8 @@ extension TodoistPlan {
             if report.inArchivedSections > 0 { counts.append("Tasks in archived sections, left in Todoist: \(report.inArchivedSections)") }
             if report.assignedToOthers > 0 { counts.append("Tasks assigned to someone else, brought as yours: \(report.assignedToOthers)") }
             if report.deletedHereSince > 0 { counts.append("Brought before and deleted here since, not brought again: \(report.deletedHereSince)") }
+            if !report.groupsDeletedHere.isEmpty { counts.append("Groups deleted here since, not made again: " + report.groupsDeletedHere.joined(separator: ", ")) }
+            if !report.labelsDeletedHere.isEmpty { counts.append("Labels deleted here since, not made again: " + report.labelsDeletedHere.joined(separator: ", ")) }
             if report.goneWithParentOrSection > 0 {
                 counts.append("Tasks whose parent or section went in Todoist, left there: \(report.goneWithParentOrSection)")
             }
@@ -188,6 +229,10 @@ extension TodoistPlan {
                 lines.append("")
                 lines += counts
             }
+        }
+        if let done = completedReport {
+            lines.append("")
+            lines += completedLeftBehind(done)
         }
         if lines.count == 1 { lines.append("Nothing: everything read comes across.") }
         return lines.joined(separator: "\n")

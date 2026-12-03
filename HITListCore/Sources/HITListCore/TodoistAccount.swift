@@ -92,6 +92,11 @@ public struct TodoistAccount: Equatable, Sendable {
         public var responsibleUID: String?
         /// Todoist's own order in Today (`day_order`; -1 when none): it does not come across (round 3, API review N5).
         public var dayOrder: Int?
+        /// Brief 188: `completed_count`, "Increments on every completion, including recurring occurrences" (tasks.md).
+        public var completedCount: Int?
+        /// Brief 188 (data review, second reading): `added_at`, when the task was made in Todoist, as Todoist wrote it.
+        /// An open task already there at this device's first import that the record does not name is not brought.
+        public var addedAt: String?
         public init(id: String, projectID: String?, content: String) {
             self.id = id; self.projectID = projectID; self.content = content
         }
@@ -184,8 +189,13 @@ public struct TodoistAccount: Equatable, Sendable {
         public var autoReminder: Int?
         public var timeZone: String?
         public var lang: String?
-        public init(id: String? = nil, inboxProjectID: String? = nil, autoReminder: Int? = nil, timeZone: String? = nil, lang: String? = nil) {
+        /// Brief 188: "The date when the user joined Todoist" (user.md, `joined_at`, UTC): how far back the completed
+        /// listing is read.
+        public var joinedAt: Date?
+        public init(id: String? = nil, inboxProjectID: String? = nil, autoReminder: Int? = nil, timeZone: String? = nil, lang: String? = nil,
+                    joinedAt: Date? = nil) {
             self.id = id; self.inboxProjectID = inboxProjectID; self.autoReminder = autoReminder; self.timeZone = timeZone; self.lang = lang
+            self.joinedAt = joinedAt
         }
     }
 
@@ -228,6 +238,12 @@ public struct TodoistAccount: Equatable, Sendable {
     public var removedProjectIDs: Set<String> = []
     /// Entries that would not decode, by kind ("reminders": 2). The rest were read.
     public var unread: [String: Int] = [:]
+    /// Brief 188 (API review 6): the team workspaces the person is in (`workspaces`: not deleted, a role there), whose
+    /// completed tasks are listed apart.
+    public var workspaceIDs: [String] = []
+    /// Brief 188 (API review 8): `user_plan_limits.current.completed_tasks`, "Whether the user can search in the
+    /// completed tasks archive or access the completed tasks overview" (sync/user.md); nil when not said.
+    public var planListsCompleted: Bool?
 
     public init() {}
 
@@ -282,6 +298,12 @@ public struct TodoistAccount: Equatable, Sendable {
             account.archivedProjects[project.id] = project.name
         }
         account.unread = unread
+        var workspaceIDs: [String] = []
+        for workspace in answer.workspaces?.all ?? [] where !workspace.isDeleted && workspace.isMember && !workspaceIDs.contains(workspace.id) {
+            workspaceIDs.append(workspace.id)
+        }
+        account.workspaceIDs = workspaceIDs
+        account.planListsCompleted = answer.userPlanLimits?.completedTasks
         return account
     }
 
@@ -305,6 +327,8 @@ public struct TodoistAccount: Equatable, Sendable {
             return out
         }
         if let user = newer.user { self.user = user }
+        for id in newer.workspaceIDs where !workspaceIDs.contains(id) { workspaceIDs.append(id) }
+        if let plan = newer.planListsCompleted { planListsCompleted = plan }
         projects = merged(projects, newer.projects) { $0.id }
         sections = merged(sections, newer.sections) { $0.id }
         items = merged(items, newer.items) { $0.id }
@@ -403,6 +427,57 @@ private struct SyncAnswer: Decodable {
     var workspaceFilters: Lossy<TodoistAccount.Filter>?
     var syncToken: String?
     var fullSync: Bool?
+    var workspaces: Workspaces?
+
+    /// `workspaces`: sync/overview.md calls it "A JSON object containing workspace objects", sync/workspace.md shows a
+    /// list (API review 2, D): read in any shape, as `collaborators` is, at any depth of lists and objects.
+    struct Workspaces: Decodable, Sendable {
+        var all: [Workspace] = []
+        init(from decoder: Decoder) throws {
+            if let list = try? Lossy<Workspace>(from: decoder), list.count > 0 {
+                all = list.elements
+                return
+            }
+            if let one = try? Workspace(from: decoder) {
+                all = [one]
+                return
+            }
+            if let object = try? decoder.container(keyedBy: AnyKey.self) {
+                for key in object.allKeys {
+                    if let inner = try? object.decode(Workspaces.self, forKey: key) { all += inner.all }
+                }
+            }
+        }
+    }
+    var userPlanLimits: PlanLimits?
+
+    /// A team workspace (sync/workspace.md): its `id`, whether deleted, and its `role` (null once he has left).
+    struct Workspace: Decodable, Sendable {
+        var id: String
+        var isDeleted: Bool
+        var isMember: Bool
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: AnyKey.self)
+            id = try c.required("id")
+            isDeleted = c.flexibleBool("is_deleted") ?? false
+            isMember = (try? c.decodeNil(forKey: AnyKey("role"))) != true
+        }
+    }
+
+    /// `user_plan_limits`: `{"current": {…, "completed_tasks": true}, "next": …}` (sync/user.md).
+    struct PlanLimits: Decodable, Sendable {
+        var completedTasks: Bool?
+        private struct Plan: Decodable {
+            var completedTasks: Bool?
+            init(from decoder: Decoder) throws {
+                completedTasks = (try? decoder.container(keyedBy: AnyKey.self))?.flexibleBool("completed_tasks")
+            }
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: AnyKey.self)
+            completedTasks = c.object(Plan.self, "current")?.completedTasks
+        }
+    }
 
     /// `collaborators`: a list (sync/sharing.md, the example answers) or, as sync/overview.md calls it, "a JSON object":
     /// people are read from either, at any depth of lists and objects, by their `id` and `full_name`.
@@ -459,6 +534,8 @@ private struct SyncAnswer: Decodable {
         workspaceFilters = list("workspace_filters")
         syncToken = c.flexibleString("sync_token")
         fullSync = c.flexibleBool("full_sync")
+        workspaces = try? c.decodeIfPresent(Workspaces.self, forKey: AnyKey("workspaces"))
+        userPlanLimits = try? c.decodeIfPresent(PlanLimits.self, forKey: AnyKey("user_plan_limits"))
     }
 }
 
@@ -588,6 +665,8 @@ extension TodoistAccount.Item: Decodable {
         checked = c.flexibleBool("checked") ?? false
         isDeleted = c.flexibleBool("is_deleted") ?? false
         responsibleUID = c.flexibleString("responsible_uid")
+        completedCount = c.flexibleInt("completed_count")
+        addedAt = c.flexibleString("added_at")
     }
 }
 
@@ -658,7 +737,7 @@ extension TodoistAccount.User: Decodable {
         let c = try decoder.container(keyedBy: AnyKey.self)
         self.init(id: c.flexibleString("id"), inboxProjectID: c.flexibleString("inbox_project_id"),
                   autoReminder: c.flexibleInt("auto_reminder"), timeZone: c.object(Zone.self, "tz_info")?.timezone,
-                  lang: c.flexibleString("lang"))
+                  lang: c.flexibleString("lang"), joinedAt: c.flexibleString("joined_at").flatMap(TodoistCompleted.moment))
     }
 }
 

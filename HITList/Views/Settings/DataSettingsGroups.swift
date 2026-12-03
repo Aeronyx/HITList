@@ -22,6 +22,8 @@ struct ExportImportGroup: View {
     @State private var confirmTodoistUndo = false
     /// Undo's button, counted when its row is pressed (round 3, ruling 10).
     @State private var todoistUndoButton = "Undo this import"
+    /// Brief 188: Undo's question, with what of the run has been completed or changed since, counted at the press.
+    @State private var todoistUndoQuestion = ""
 
     static let todoistFooter = "From Todoist: your API token reads the whole account; a backup is Settings → Backups → Download (a .zip), or a project's ⋯ → Import & export → Export to CSV."
 
@@ -56,12 +58,18 @@ struct ExportImportGroup: View {
                     HITMenuRow("Undo last import", subtitle: todoist.undoSubtitle, systemImage: "arrow.uturn.backward",
                                role: .destructive, accessory: .none) {
                         todoistUndoButton = todoist.undoButtonTitle(context: context)
+                        todoistUndoQuestion = todoist.undoQuestion(context: context)
                         confirmTodoistUndo = true
                     }
                         .disabled(todoist.isBusy)
                         .accessibilityIdentifier("todoist-undo-row")
                 }
-                if let message = todoist.message {
+                if let going = todoist.undoing {
+                    // Brief 188 (data review 4): Undo of thousands takes seconds; this is drawn before it begins.
+                    SettingsMessage(text: going == 0 ? "Undoing the last import…"
+                                    : "Removing \(TodoistCompleted.number(going)) \(going == 1 ? "task" : "tasks") from the last import…")
+                        .accessibilityIdentifier("todoist-undoing")
+                } else if let message = todoist.message {
                     SettingsMessage(text: message).accessibilityIdentifier("todoist-message")
                 }
             }
@@ -72,6 +80,11 @@ struct ExportImportGroup: View {
                 TodoistImportCard(model: todoist, plan: plan)
             }
         }
+        #if os(macOS)
+        // Brief 188 (the supervisor's ruling, from a review of the update dot): a pasted token, a preview, a read or an
+        // import running is an open card, so Update and Restart never relaunches over it (`OpenInlineCards`, brief 186).
+        .countsAsOpenCard(todoist.showToken || todoist.plan != nil || todoist.isBusy)
+        #endif
         .fileExporter(isPresented: Binding(get: { exportDocument != nil }, set: { if !$0 { exportDocument = nil } }),
                       document: exportDocument, contentType: .json,
                       defaultFilename: "HITList-\(Date().formatted(.iso8601.year().month().day()))") { _ in }
@@ -109,11 +122,11 @@ struct ExportImportGroup: View {
         }
         .confirmationDialog("Undo the last Todoist import?", isPresented: $confirmTodoistUndo, titleVisibility: .visible) {
             Button(todoistUndoButton, role: .destructive) {
-                todoist.undo(context: context)
+                Task { await todoist.undoShowingWork(context: context) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(todoist.undoQuestion)
+            Text(todoistUndoQuestion.isEmpty ? todoist.undoQuestion : todoistUndoQuestion)
         }
         .onAppear {
             // The receipts as they are on disk now (round 3, data review N1).

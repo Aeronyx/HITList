@@ -111,6 +111,11 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
         } else if request.url?.path == "/api/v1/projects/archived" {
             status = 200
             body = Data(TodoistAccountFixture.archivedPage.utf8)
+        } else if let url = request.url, url.path == "/api/v1/tasks/completed/by_completion_date" {
+            // Brief 188: the completed listing, by window and page.
+            if TodoistCompletedFixture.isSlow { Thread.sleep(forTimeInterval: 0.25) }
+            status = 200
+            body = TodoistCompletedFixture.page(for: url)
         } else if !Self.bodyText(of: request).contains("sync_token=%2A") {
             // The read to catch up, with the token the full read returned: nothing changed since.
             status = 200
@@ -165,8 +170,10 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
         guard CommandLine.arguments.contains(manyArgument),
               var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               var items = json["items"] as? [[String: Any]] else { return data }
+        // Added "tomorrow", as the Reading list's own are: after any first import this launch made.
+        let added = ISO8601DateFormatter().string(from: Date().addingTimeInterval(86_400))
         for n in 1...3000 {
-            items.append(["id": "many-\(n)", "project_id": "p-reading", "content": "Article \(n) to read", "priority": 1,
+            items.append(["id": "many-\(n)", "added_at": added, "project_id": "p-reading", "content": "Article \(n) to read", "priority": 1,
                           "child_order": 100 + n, "checked": false, "is_deleted": false, "labels": [String]()])
         }
         json["items"] = items
