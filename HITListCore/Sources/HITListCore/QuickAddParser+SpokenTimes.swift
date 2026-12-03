@@ -155,7 +155,15 @@ extension QuickAddParser {
         for time in times {
             out.append(contentsOf: words[k..<time.range.lowerBound])
             for standIn in time.standIns {
-                let range = words[standIn.covers.lowerBound].range.lowerBound..<words[standIn.covers.upperBound - 1].range.upperBound
+                // `isWhole` lets no empty one through; were one let through, it would stand for no words as said (an empty
+                // word where it starts), and the reading go wrong in words rather than crash on a keystroke.
+                let range: Range<String.Index>
+                if standIn.covers.isEmpty {
+                    let at = standIn.covers.lowerBound < words.count ? words[standIn.covers.lowerBound].range.lowerBound : input.endIndex
+                    range = at..<at
+                } else {
+                    range = words[standIn.covers.lowerBound].range.lowerBound..<words[standIn.covers.upperBound - 1].range.upperBound
+                }
                 out.append(Word(text: String(input[range]), lower: standIn.lower, range: range))
             }
             k = time.range.upperBound
@@ -177,8 +185,9 @@ extension QuickAddParser {
             for j in k..<time.range.lowerBound { keep(j) }
             for standIn in time.standIns {
                 words.append(standIn.lower)
-                firstSaid.append(standIn.covers.lowerBound)
-                lastSaid.append(standIn.covers.upperBound - 1)
+                let first = min(standIn.covers.lowerBound, max(0, said.count - 1))
+                firstSaid.append(first)
+                lastSaid.append(max(first, standIn.covers.upperBound - 1))
             }
             k = time.range.upperBound
         }
@@ -202,10 +211,11 @@ extension QuickAddParser {
         var meridiem = body.punctuated || body.oclock ? nil : DateExpressionParser.meridiem(in: lowers, at: end)
         // "at one am I right": the verb, not the morning.
         if meridiem != nil, Self.plain(lowers[end]) == "am", end + 1 < lowers.count, Self.plain(lowers[end + 1]) == "i" { meridiem = nil }
-        // A bare hour and its minutes opening the text or a sentence ("Five thirty tomorrow pick up the kids"; brief 195):
-        // two words or more, so "at" can stand in before the minutes.
+        // A bare hour and its minutes opening the text or a sentence ("Five thirty tomorrow pick up the kids"; brief 195).
+        // Said as one word ("Four-thirty") they leave no word for the digits after the "at" that stands in: `isWhole`
+        // refuses that reading, the one guard there is (review round 2).
         let openingMinutes = !hasAt && !bang && meridiem == nil && !body.oclock && !body.pastTo && body.minute != 0
-            && body.end - start >= 2 && !Self.isMidSentence(said, i)
+            && !Self.isMidSentence(said, i)
         // 1. Something makes them a time.
         guard hasAt || meridiem != nil || body.oclock || body.pastTo || openingMinutes else { return nil }
         // 2. A capital in the middle of a sentence is a name.
@@ -264,9 +274,6 @@ extension QuickAddParser {
             // No "at" was said: one stands in, so the hour is the open hour "at 4" is. It takes the words before the
             // hour's ("half past" four), or the hour's word before "o'clock" or the minutes ("four" thirty).
             let split = body.pastTo ? body.hourIndex : start + 1
-            // Each stands for at least one word as said: where none is left for one, the words are no time (review round 1,
-            // T3 and T7: a rule that let one through crashed the parser).
-            guard start < split, split < body.end else { return nil }
             standIns = [.init(lower: prefix + "at", covers: start..<split), .init(lower: digits + marks, covers: split..<body.end)]
         }
         return SpokenTime(range: start..<body.end, standIns: standIns)
