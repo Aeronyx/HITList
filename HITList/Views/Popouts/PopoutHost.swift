@@ -149,11 +149,10 @@ struct PopoutHost: ViewModifier {
                         .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
                     }
                     // A move's toast (brief 213), alone: showing it put every other toast away.
+                    // Only its Undo takes a touch: a swipe beside it reaches the row under it (the review's B2).
                     if let move = popouts.moveToast {
-                        CompletionToast(message: move.message, symbol: "calendar", hint: "Undoes the move") {
+                        CompletionToast(message: move.message, symbol: "calendar", hint: "Undoes the move", undoOnly: true) {
                             popouts.undoMove(in: context)
-                        } onDismiss: {
-                            popouts.dismissMoveToast()
                         }
                         .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
                     }
