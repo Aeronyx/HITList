@@ -237,6 +237,49 @@ final class SyncEngineMoveFinishTests: XCTestCase {
         XCTAssertTrue(ResetLocalCacheGroup.question.contains("tries to save a backup"))
     }
 
+    /// Brief 201's second review (finding 4): the take-back forgets the move's date and its account before it sets the
+    /// preference back. The seam is the defaults it writes, in their order: each prefix of that sequence is what a
+    /// process ended in the middle leaves for its next launch, and none may leave a store on the earlier sync "moved
+    /// before" (it would then never move by itself, nor follow its account).
+    func testTheTakeBackNeverLeavesAStoreMovedBeforeOnTheEarlierSync() async throws {
+        final class Recording: UserDefaults {
+            var removed: [String] = []
+            override func removeObject(forKey defaultName: String) {
+                removed.append(defaultName)
+                super.removeObject(forKey: defaultName)
+            }
+        }
+        let name = "TakeBackOrder-\(UUID().uuidString)"
+        let recording = try XCTUnwrap(Recording(suiteName: name))
+        defer { recording.removePersistentDomain(forName: name) }
+        func written(_ defaults: UserDefaults) async throws {
+            try await SyncEngine.move(to: .own, container: ModelContainerFactory.preview(), storeName: store, defaults: defaults,
+                                      current: .mirror, backUp: { _ in nil }, account: { "acct1:aaaa" }, relaunch: false)
+            defaults.set(Date(), forKey: SyncEngineAutoMove.movedAtKey(store)) // as the runner writes after its move
+        }
+        try await written(recording)
+        recording.removed = []
+        XCTAssertTrue(SyncEngineMoveFinish.checkAccount(storeName: store, defaults: recording, current: .mirror, byArgument: false,
+                                                        account: "acct1:bbbb", status: .available, log: { _ in }))
+        let steps = recording.removed
+        let preference = try XCTUnwrap(steps.firstIndex(of: SyncEngineSwitch.preferenceKey(storeName: store)), "\(steps)")
+        let movedAt = try XCTUnwrap(steps.firstIndex(of: SyncEngineAutoMove.movedAtKey(store)), "\(steps)")
+        let account = try XCTUnwrap(steps.firstIndex(of: SyncEngineMoveFinish.accountKey(store)), "\(steps)")
+        XCTAssertLessThan(movedAt, preference, "\(steps)")
+        XCTAssertLessThan(account, preference, "\(steps)")
+        // Every prefix, replayed on a store of its own as the next launch reads it.
+        for count in 0...steps.count {
+            let prefix = "TakeBackPrefix-\(UUID().uuidString)"
+            let state = try XCTUnwrap(UserDefaults(suiteName: prefix))
+            defer { state.removePersistentDomain(forName: prefix) }
+            try await written(state)
+            for key in steps.prefix(count) { state.removeObject(forKey: key) }
+            let onTheEarlierSync = SyncEngineSwitch.nextEngine(storeName: store, defaults: state) == .mirror
+            XCTAssertFalse(onTheEarlierSync && SyncEngineAutoMove.movedBefore(store: store, defaults: state),
+                           "after \(steps.prefix(count)): on the earlier sync and \"moved before\"")
+        }
+    }
+
     /// Brief 201's first review (finding 7): the row's live read, driven as a launch drives it. A store on the new sync
     /// (`current: .own`) reads the board's status: off right after the move, during the first send, while held; offered
     /// once iCloud holds everything. On the earlier sync a paused state turns it off. With `onEngine` answered wrongly

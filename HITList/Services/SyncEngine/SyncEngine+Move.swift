@@ -115,7 +115,9 @@ extension SyncEngine {
         if engine == .mirror { defaults.set(true, forKey: SyncEngineAutoMove.stayKey(storeName)) }
         // 3a. The Apple Account the move was written under (round 39, brief 201: lose-data finding 4), as the earlier
         //     sync knows it (`AccountIdentity`'s one-way key; nil when this launch has not identified it yet): a
-        //     change of account before the move finishes takes it back (`SyncEngineMoveFinish.checkAccount`).
+        //     change of account while the move still waits in this process takes it back (`SyncEngineMoveFinish
+        //     .checkAccount`). Only a process that was not left: leaving it finishes the move; a change made while the
+        //     app is closed is not seen.
         SyncEngineMoveFinish.rememberAccount(engine == .own ? account() : nil, storeName: storeName, defaults: defaults)
         // 3c. A store moved to the new sync must be whole there before Reset local cache is offered on its in-memory
         //     fallback (`LocalCacheReset.wholeKey`, brief 201's first review): what it was on an earlier stint says

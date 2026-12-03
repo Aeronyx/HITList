@@ -179,13 +179,17 @@ enum SyncEngineMoveFinish {
         return current == movedUnder ? .same : .another
     }
 
-    /// On the earlier sync, with a move to the new sync written and waiting for the next start: the Apple Account was
-    /// signed out, or another signed in, in this process (the app kept open under a card, a Mac whose relaunch did not
-    /// come). The earlier sync then empties this device or fills it with the other account's tasks, and the move would
+    /// On the earlier sync, with a move to the new sync written and still waiting in this process: the Apple Account
+    /// was signed out, or another signed in. That is only a process that was not left, since leaving it finishes the
+    /// move (a card, a sheet or a panel held the finish, or the Mac's relaunch failed): an account changed while the
+    /// app is closed is not seen here. The earlier sync then empties this device or fills it with the other account's
+    /// tasks, and the move would
     /// carry that into the new sync: the first device of an account would start it with nothing, or with another
-    /// person's tasks. So the move is taken back: the preference, the move's date (the app may move this store again,
-    /// once it has caught up under whichever account is signed in) and the account forgotten; never the "stay" key,
-    /// which only a person writes. Nothing else had changed. Returns whether it took the move back.
+    /// person's tasks. So the move is taken back: the move's date and the account forgotten first (the app may move this
+    /// store again, once it has caught up under whichever account is signed in), then the preference set back, so a
+    /// process that ends between two steps never leaves a store on the earlier sync "moved before" (it would never move
+    /// by itself again, nor follow its account; brief 201's second review). Never the "stay" key, which only a person
+    /// writes. Nothing else had changed. Returns whether it took the move back.
     @discardableResult
     static func checkAccount() -> Bool {
         checkAccount(storeName: ModelContainerFactory.storeName, defaults: AppGroup.defaults, current: SyncEngineSwitch.current,
@@ -200,12 +204,12 @@ enum SyncEngineMoveFinish {
               SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) == .own else { return false }
         let verdict = accountVerdict(movedUnder: defaults.string(forKey: accountKey(storeName)), current: account, status: status)
         guard verdict == .signedOut || verdict == .another else { return false }
-        SyncEngineSwitch.setPreference(.mirror, storeName: storeName, defaults: defaults)
+        defaults.removeObject(forKey: SyncEngineAutoMove.movedAtKey(storeName))
+        rememberAccount(nil, storeName: storeName, defaults: defaults)
         if ModelContainerFactory.requestedReset(in: defaults) == storeName {
             defaults.removeObject(forKey: ModelContainerFactory.resetLocalStoreKey)
         }
-        defaults.removeObject(forKey: SyncEngineAutoMove.movedAtKey(storeName))
-        rememberAccount(nil, storeName: storeName, defaults: defaults)
+        SyncEngineSwitch.setPreference(.mirror, storeName: storeName, defaults: defaults)
         log(verdict == .signedOut
             ? "The move to the new sync was taken back: iCloud was signed out before it finished. HITList moves this device again once it has caught up"
             : "The move to the new sync was taken back: another Apple Account signed in before it finished. HITList moves this device again once it has caught up")
