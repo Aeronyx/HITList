@@ -42,6 +42,15 @@ During the round:
   essential. I'm sure we'll find some bugs in using them after release, and that's okay"; "Location indeed should be
   asked after the first task or at least after a moment."
 
+The night before the release (2026-12-03, about 01:20, the Mac on power and his iPhone connected and unlocked):
+"Work freely, finish your testing, and then provide a summary of all your recent work by morning along with the
+commands to release 0.9.22 and hopefully migrate my completed tasks", with two notes:
+
+- "The named text is horizontally off-level for the 'Today/Tomorrow/Next Week' etc. buttons when editing a task"
+  (a screenshot of the date card's five tiles).
+- "Ensure there aren't a bunch of easily visible dev features or globs of text/debug outputs in Settings (you can
+  leave them in for Dev Mode activated by the 7 taps)."
+
 ## What was briefed, and how each went
 
 | Brief | What | Readings | Notes |
@@ -121,7 +130,10 @@ restored device's ask, `EmptyListWords.swift`, `FirstImportWait`.
 **The supervisor's own.** The minimum systems at iOS 26 and macOS 26; `release.sh` writes the Mac's update file only
 when the Mac's build was uploaded and stops when the iPhone app carries no Siri phrase data; a save's identifiers
 read as a set too; Siri's Complete passes its own moment on; the editor says why a move into Shared Tasks was
-refused; the sync documents brought up to the released code and then to brief 201.
+refused; the sync documents brought up to the released code and then to brief 201. For the night's two notes:
+`DatePresetTile.symbolHeight` (one height for every tile's symbol); `Troubleshooting.hideOnce` at launch, and
+the Mac's Built row, Store size and Show store in Finder behind `Troubleshooting.isShown`;
+`SettingsTidyUITests.testPicturesOfEveryPageAsAFriend`; `scripts/window-drive.sh scroll`.
 
 ## Decisions the supervisor took, George's to reverse
 
@@ -140,6 +152,9 @@ refused; the sync documents brought up to the released code and then to brief 20
 - **The wait at the engine's start for a changed Apple Account was left out** (both reviewers); the runbook asks
   friends not to change accounts that week.
 - **195 went in after a third reading that asked for one more line**, which the reviewer had written and proved.
+- **Settings without the seven taps**: the Mac's build date, the store's size and Show store in Finder went behind
+  them, and a device that was already showing the troubleshooting rows (his Mac, from round 34) is hidden once.
+  Copy diagnostics, Send sync log…, Check iCloud… and Reminders' "If reminders don't arrive" stay everyone's.
 
 ## Proof on the merged tree
 

@@ -179,7 +179,11 @@ How George works with you:
   sync goes in the group "For troubleshooting", shown after seven taps on Settings → About → Version
   (`SyncEngineSwitch.revealedKey`; About has the row that hides it again). Nothing a person can reach without the
   gesture says CloudKit, environment, Production, engine, zone or mirror (`TroubleshootingTests` reads the
-  strings). `-settingsAsFriend YES` shows a Debug side store's page as a friend's.
+  strings). `-settingsAsFriend YES` shows a Debug side store's page as a friend's. **From round 39 this is every
+  page's rule** (George: no "easily visible dev features or globs of text/debug outputs in Settings" outside the
+  seven taps): a new row for building or mending goes behind `Troubleshooting.isShown`, and
+  `SettingsTidyUITests.testPicturesOfEveryPageAsAFriend` photographs every page as a friend's device shows it
+  (the Mac's pages: the supervisor's own Debug app with `scripts/window-drive.sh`, which scrolls since that round).
 - **The history was rewritten on 2026-11-18** (round 34, on his word): every commit is authored "Aeronyx" with a
   GitHub no-reply address, and the address, surname, home folder, App Store Connect ids and an old tracked build
   folder are out of all of it. This checkout's git identity is set the same way (`git config --local`): never
@@ -1396,6 +1400,16 @@ switches Reminders off; what is copied for Claude reaches his other devices; the
 changed Apple Account stays out, and the runbook's line stands in for it. Not answered, ask once more: whether a
 timed task should remind by default; a repeating reminder that rings once; Delete from the Mac's right-click menu
 with no question; that a move has no undo.
+
+The night before 0.9.22's release (2026-12-03), two more notes: "The named text is horizontally off-level for the
+'Today/Tomorrow/Next Week' etc. buttons when editing a task" (a tile's symbols are not as tall as each other: every
+symbol gets one height, `DatePresetTile.symbolHeight`) and "Ensure there aren't a bunch of easily visible dev
+features or globs of text/debug outputs in Settings (you can leave them in for Dev Mode activated by the 7 taps)."
+Decided by that: **nothing for building or mending shows on any page of Settings without the seven taps.** The
+Mac's build date, the store's size and Show store in Finder joined the troubleshooting rows, and a device that held
+the reveal key from before the gesture existed starts hidden, once (`Troubleshooting.hideOnce`: his Mac had shown
+the troubleshooting group, the Sync log and the Stream Ring's relay rows since round 34). Kept for everyone, his to
+reverse: Copy diagnostics, Send sync log…, Check iCloud…, Reminders' "If reminders don't arrive".
 
 ## 8. Where things stand (2026-12-02, morning: 0.9.20 released; 0.9.21 on master, proven, for George to release)
 
