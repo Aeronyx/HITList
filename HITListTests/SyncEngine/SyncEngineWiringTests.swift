@@ -207,7 +207,9 @@ final class SyncEngineWiringTests: XCTestCase {
 
     // MARK: - The move
 
-    func testTheMoveBacksUpMergesWritesThePreferenceAndAsksToBeReopenedOnASideStore() async throws {
+    /// Round 39, brief 201: the move no longer merges rows that share an id (the mirror's own context): the engine
+    /// does, at its start. Was `testTheMoveBacksUpMergesWritesThePreferenceAndAsksToBeReopenedOnASideStore`.
+    func testTheMoveBacksUpWritesThePreferenceAndAsksToBeReopenedOnASideStore() async throws {
         let container = ModelContainerFactory.preview()
         let id = UUID()
         for title in ["One", "Two"] {
@@ -245,7 +247,8 @@ final class SyncEngineWiringTests: XCTestCase {
             XCTAssertEqual(error, .reopenToFinish(.own))
         }
         XCTAssertEqual(backedUp, 2)
-        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<TaskItem>()), 1, "rows that shared an id merged")
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<TaskItem>()), 2,
+                       "rows that share an id are left for the engine to merge, with the mirror off")
         XCTAssertEqual(SyncEngineSwitch.decide(storeName: "HITList-s143t.store", isTesting: false, isDebug: true,
                                                arguments: [], defaults: defaults), .own, "the next launch opens it on the engine")
     }

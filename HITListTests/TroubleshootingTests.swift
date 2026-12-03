@@ -162,7 +162,8 @@ final class TroubleshootingTests: XCTestCase {
     /// rewordings of 2026-11-20 hold.
     func testTheRevealedGroupsTwoRewordings() {
         XCTAssertEqual(SyncEngineWords.everyoneTitle, "Friends' devices")
-        XCTAssertEqual(SyncEngineWords.everyoneValue(.notYet), "Not moving yet: you have not given the word")
+        // Round 39, brief 201: "for this build" added; a record that names a later build is also "not yet".
+        XCTAssertEqual(SyncEngineWords.everyoneValue(.notYet), "Not moving yet: you have not given the word for this build")
         XCTAssertEqual(SyncEngineWords.everyoneValue(.go), "Moving by themselves")
         XCTAssertFalse(SyncEngineWords.notComparedWarning.contains("wait for the bolt"))
         XCTAssertTrue(SyncEngineWords.notComparedWarning.hasPrefix("HITList has not compared this device with iCloud since it was opened"))

@@ -1,4 +1,5 @@
 import Foundation
+import CloudKit
 import OSLog
 import SwiftData
 #if os(macOS)
@@ -20,7 +21,8 @@ import UIKit
 /// - **Mac**: when HITList is not the active app, it relaunches itself behind the other apps, as the hand move
 ///   relaunches it (the new instance waits for this one to exit before it opens the store).
 ///
-/// Never while something a person may be typing in is open: a card (`PopoutController.isAnyCardOpen`), or any sheet,
+/// Never while something a person may be typing in is open: a card (`isAnyCardOpen`, the question the Mac's Update and
+/// Restart asks: a popout card, or an inline card that says so, `OpenInlineCards`), or any sheet,
 /// alert or panel (`isSomethingPresented`: the filter, Group and label editors, Review Inbox, the profile, an
 /// invitation, an import or export). Never under tests, never when a Debug argument chose the engine (nothing waits then), never for a side store on
 /// the Mac that its launcher named (a relaunch through the system would not reopen it), and nothing at all when no
@@ -68,6 +70,19 @@ enum SyncEngineMoveFinish {
         waiting && !inMemory && quiet && !cardOpen && !presented && wasActive
     }
 
+    /// Whether a person may be typing in a card (round 39, brief 201, from the update dot's review): on the Mac the same
+    /// question the app's Update and Restart asks before it ends the app (`AppUpdateRules.anyCardOpen`: the popout
+    /// cards, quick add's, a task's or a shared task's, and the inline cards that say so with `.countsAsOpenCard`, the
+    /// Flipboard's switch and Switchboard cards); until round 39 the finish asked only the popout cards and could
+    /// relaunch over an inline card. On the iPhone and iPad the popout cards (the inline cards' registry is the Mac's).
+    static var isAnyCardOpen: Bool {
+        #if os(macOS)
+        return AppUpdateRules.anyCardOpen
+        #else
+        return PopoutController.isAnyCardOpen
+        #endif
+    }
+
     /// Whether a sheet, an alert or a panel is open over any of the app's windows: something a person may be in the
     /// middle of, which a card is not the only kind of (brief 172's finding 7). **A tip is not one**: TipKit presents
     /// its popover the same way, nobody types in it, and it sat over the main screen of George's phone the first time
@@ -107,7 +122,8 @@ enum SyncEngineMoveFinish {
     }
     #endif
 
-    /// From `HITListApp.init`. Arms two observers and nothing else; they do nothing while no move waits.
+    /// From `HITListApp.init`. Arms the observers of the app's quiet moments and, on the earlier sync, of the account
+    /// (`checkAccount`), and nothing else; they do nothing while no move waits.
     static func install(container: ModelContainer,
                         isTesting: Bool = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil) {
         guard !installed, !isTesting else { return }
@@ -121,6 +137,12 @@ enum SyncEngineMoveFinish {
         } else if !isWaiting(), tried != nil {
             AppGroup.defaults.removeObject(forKey: triedKey(store))
         }
+        // On the earlier sync with a move to the new sync waiting: a change of Apple Account takes the move back.
+        if SyncEngineSwitch.current == .mirror { watchAccount() }
+        // On the new sync, on a launch that opened the store: whether iCloud holds everything is written down as the
+        // engine says it, for Reset local cache on a later launch that cannot open the store (`LocalCacheReset
+        // .watchWhole`). Never on the fallback: its failed status would clear what the person needs there.
+        if SyncEngineSwitch.current == .own, !ModelContainerFactory.isRunningInMemory { LocalCacheReset.watchWhole() }
         #if os(macOS)
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { finishIfQuiet() }
@@ -133,6 +155,80 @@ enum SyncEngineMoveFinish {
             MainActor.assumeIsolated { finishIfQuiet() }
         }
         #endif
+    }
+
+    // MARK: - The account a move was written under (round 39, brief 201: lose-data finding 4)
+
+    /// The Apple Account a waiting move to the new sync was written under, per store: `AccountIdentity`'s one-way key
+    /// of the earlier sync's account (`CloudSyncMonitor.accountKey`), never a name or an id.
+    static func accountKey(_ store: String) -> String { "syncEngine.move.account.\(store)" }
+
+    /// Written with the move's preference (`SyncEngine.move`); nil forgets it (a move back, a move taken back, or a
+    /// launch that had not identified its account yet).
+    static func rememberAccount(_ account: String?, storeName: String, defaults: UserDefaults) {
+        if let account { defaults.set(account, forKey: accountKey(storeName)) } else { defaults.removeObject(forKey: accountKey(storeName)) }
+    }
+
+    /// What a change of account means for a move that waits. `movedUnder`: the account the move was written under;
+    /// `current`: the account identified now (nil until it is); `status`: the account status the app shows.
+    enum AccountVerdict: Equatable { case same, unknown, signedOut, another }
+
+    static func accountVerdict(movedUnder: String?, current: String?, status: CKAccountStatus?) -> AccountVerdict {
+        guard let movedUnder else { return .unknown }
+        if status == .noAccount { return .signedOut }
+        guard let current, status == .available else { return .unknown }
+        return current == movedUnder ? .same : .another
+    }
+
+    /// On the earlier sync, with a move to the new sync written and still waiting in this process: the Apple Account
+    /// was signed out, or another signed in. That is only a process that was not left, since leaving it finishes the
+    /// move (a card, a sheet or a panel held the finish, or the Mac's relaunch failed): an account changed while the
+    /// app is closed is not seen here. The earlier sync then empties this device or fills it with the other account's
+    /// tasks, and the move would
+    /// carry that into the new sync: the first device of an account would start it with nothing, or with another
+    /// person's tasks. So the move is taken back: the move's date and the account forgotten first (the app may move this
+    /// store again, once it has caught up under whichever account is signed in), then the preference set back, so a
+    /// process that ends between two steps never leaves a store on the earlier sync "moved before" (it would never move
+    /// by itself again, nor follow its account; brief 201's second review). Never the "stay" key, which only a person
+    /// writes. Nothing else had changed. Returns whether it took the move back.
+    @discardableResult
+    static func checkAccount() -> Bool {
+        checkAccount(storeName: ModelContainerFactory.storeName, defaults: AppGroup.defaults, current: SyncEngineSwitch.current,
+                     byArgument: SyncEngineSwitch.launchedByArgument, account: CloudSyncMonitor.shared.accountKey,
+                     status: CloudSyncMonitor.shared.accountStatus, log: { CloudSyncMonitor.shared.write(.note, $0) })
+    }
+
+    @discardableResult
+    static func checkAccount(storeName: String, defaults: UserDefaults, current: SyncEngineBoard.Engine, byArgument: Bool,
+                             account: String?, status: CKAccountStatus?, log: @MainActor (String) -> Void) -> Bool {
+        guard current == .mirror, !byArgument,
+              SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) == .own else { return false }
+        let verdict = accountVerdict(movedUnder: defaults.string(forKey: accountKey(storeName)), current: account, status: status)
+        guard verdict == .signedOut || verdict == .another else { return false }
+        defaults.removeObject(forKey: SyncEngineAutoMove.movedAtKey(storeName))
+        rememberAccount(nil, storeName: storeName, defaults: defaults)
+        if ModelContainerFactory.requestedReset(in: defaults) == storeName {
+            defaults.removeObject(forKey: ModelContainerFactory.resetLocalStoreKey)
+        }
+        SyncEngineSwitch.setPreference(.mirror, storeName: storeName, defaults: defaults)
+        log(verdict == .signedOut
+            ? "The move to the new sync was taken back: iCloud was signed out before it finished. HITList moves this device again once it has caught up"
+            : "The move to the new sync was taken back: another Apple Account signed in before it finished. HITList moves this device again once it has caught up")
+        SyncEngineAutoMove.Runner.shared?.moveTakenBack()
+        return true
+    }
+
+    /// Each change of the account the app shows, or of the account it identified, checks a waiting move (no timer).
+    private static func watchAccount() {
+        withObservationTracking {
+            _ = CloudSyncMonitor.shared.accountStatus
+            _ = CloudSyncMonitor.shared.accountKey
+        } onChange: {
+            Task { @MainActor in
+                checkAccount()
+                watchAccount()
+            }
+        }
     }
 
     /// The move was just written (`SyncEngineAutoMove`, or the hand move on a phone): if this is already a quiet
@@ -160,13 +256,13 @@ enum SyncEngineMoveFinish {
         #if DEBUG
         if ModelContainerFactory.storeName != ModelContainerFactory.mainStoreName {
             // A rehearsal reads why a waiting move was or was not finished at this moment.
-            print("REHEARSAL finish: quiet \(quiet), card open \(PopoutController.isAnyCardOpen), "
+            print("REHEARSAL finish: quiet \(quiet), card open \(isAnyCardOpen), "
                   + "presented \(isSomethingPresented)\(presentedNames), was in front \(active)")
             fflush(stdout)
         }
         #endif
         guard mayFinish(waiting: waiting, inMemory: ModelContainerFactory.isRunningInMemory, quiet: quiet,
-                        cardOpen: PopoutController.isAnyCardOpen, presented: isSomethingPresented,
+                        cardOpen: isAnyCardOpen, presented: isSomethingPresented,
                         wasActive: active) else { return }
         if let finishForTesting { finishForTesting(); return }
         finish()
@@ -201,7 +297,7 @@ enum SyncEngineMoveFinish {
         task = app.beginBackgroundTask { app.endBackgroundTask(task) }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
-            guard app.applicationState == .background, isWaiting(), !PopoutController.isAnyCardOpen, !isSomethingPresented else {
+            guard app.applicationState == .background, isWaiting(), !isAnyCardOpen, !isSomethingPresented else {
                 // The person came straight back: not now. The next time it goes to the background.
                 app.endBackgroundTask(task)
                 return

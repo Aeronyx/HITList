@@ -63,6 +63,15 @@ final class SyncEngine {
     /// The duplicate keys the app last merged for a `duplicates` hold: a hold that comes back with the same keys after
     /// a merge is left for the person (no loop).
     private var mergedFor: [SyncKey]?
+    /// How many items share an id that HITList could not merge in this launch, for the hold's words (brief 201's first
+    /// review, finding 4): set when the merge a `duplicates` hold asks for fails, or leaves the same rows, after the
+    /// merge before the start; nothing retries then until the next launch, so "HITList merges them" would be untrue.
+    let unmerged = Unmerged()
+
+    @MainActor @Observable
+    final class Unmerged {
+        fileprivate(set) var count: Int?
+    }
     /// Lines of what the engine did, for tests and the Debug pretend run's stdout; the board's log gets each too.
     var echo: ((String) -> Void)?
 
@@ -509,14 +518,21 @@ final class SyncEngine {
     private func mergeForHold(_ keys: [SyncKey]) {
         guard mergedFor != keys else {
             say("Rows that share an id are still there after a merge: \(keys.prefix(5).map(\.description).joined(separator: ", "))")
+            unmerged.count = keys.count
             return
         }
         mergedFor = keys
-        mergeSharedIDs(trigger: "the engine found rows that share an id")
+        if !mergeSharedIDs(trigger: "the engine found rows that share an id") {
+            // Nothing tries again until the next launch, so the words say so from here. In the review's case this is the
+            // second failed merge of the launch: the one before the start failed first, which is why the hold is here.
+            unmerged.count = keys.count
+            say("\(keys.count) item(s) that share an id couldn't be merged in this launch; nothing is lost, the next launch tries again")
+        }
         Task { [core] in await core.resume() }
     }
 
-    func mergeSharedIDs(trigger: String) {
+    @discardableResult
+    func mergeSharedIDs(trigger: String) -> Bool {
         let context = container.mainContext
         do {
             // Before the brain reads anything: an untouched seed carries the engine's seed stamp, so it never beats
@@ -528,9 +544,12 @@ final class SyncEngine {
             if merged.removed > 0 || names.removed > 0 {
                 say("Rows merged \(trigger): \(merged.description); by name \(names.description)")
             }
+            unmerged.count = nil
+            return true
         } catch {
             context.rollback()
             say("Merging rows that share an id failed (\(trigger)): \(error.localizedDescription)")
+            return false
         }
     }
 

@@ -3,6 +3,9 @@ import CloudKit
 import OSLog
 import SwiftData
 import HITListCore
+#if os(macOS)
+import AppKit
+#endif
 
 /// The move to the new sync made by the app itself (round 33, brief 167; made fit for everyone in round 34;
 /// `dev/SYNC-ENGINE.md` section 14, stage 6). George, 2026-11-18: "I'd even rather the update just automatically move
@@ -15,11 +18,14 @@ import HITListCore
 /// anything (`SyncEngineAutoMoveTests` proves it). The rules, each with a test of its name:
 ///
 /// - **R0 George's word.** One record in the public database of the engine's container (`SyncEngineRollout`, brief
-///   170), asked when it is needed and again, at most every half hour, when the app comes forward or the mirror's
-///   state changes while the answer was not yes. No record, a paused one, or no answer: no account starts to move.
-///   This is how one build reaches everyone and still lets George see the engine on his own devices first (he moves
-///   those by hand, from the hidden group), and how he can stop the accounts that have not started if a friend
-///   reports trouble.
+///   170), asked when it is needed and again, at most every half hour, when the app comes forward (on a Mac, its own
+///   activation: `listenForActivation`) or the mirror's state changes while the answer was not yes; and asked again
+///   before a move made on a yes older than half an hour (round 39, brief 201), so a pause reaches a device that heard
+///   "go" and then waited for its mirror. No record, a paused one, or no answer: no account starts to move. A move
+///   already written finishes whatever the word says now (`SyncEngineMoveFinish` never reads it). This is how one
+///   build reaches everyone and still lets George see the engine on his own devices first (he moves those by hand,
+///   from the group "For troubleshooting", shown after seven taps on Settings → About → Version), and how he can stop
+///   the accounts that have not started if a friend reports trouble.
 /// - **R1 When.** Only on a launch on the mirror, with the mirror running on the store's own file, signed in, no move
 ///   waiting, no store reset waiting, never moved by itself before and never moved back by hand, and only once the
 ///   mirror has caught up in this launch: its bolt is filled, or its comparison found only what this device holds
@@ -28,23 +34,28 @@ import HITListCore
 ///   device whose mirror never catches up is not left on it alone for good**: seven days and three launches after
 ///   it was first ready, and once the mirror has ended an import in the launch at hand (it had its chance, and
 ///   what it lacks is counted), it moves with what it holds, and the sync log says how many records stay in the
-///   earlier sync's zone (kept there, not deleted). Then the hand move's own steps (`SyncEngine.move`): a backup that
-///   succeeded, the rows that share an `id` merged, the preference written. It takes effect at the next launch, and
+///   earlier sync's zone (kept there, not deleted), or that nobody knows how many. Then the hand move's own steps
+///   (`SyncEngine.move`): a backup that succeeded (an empty store moves with none), the preference written with the
+///   Apple Account it was written under; rows that share an `id` are left for the engine to merge with the mirror off
+///   (round 39, brief 201). It takes effect at the next launch, and
 ///   the app sees to that launch itself at the first quiet moment (`SyncEngineMoveFinish`). At most one try per
 ///   launch; a try that failed is written in the sync log and tried again at a later launch, never in a loop.
 /// - **R2 A device follows its own account.** One look per launch on the mirror for the engine's zone in the
 ///   engine's container (one CloudKit call, no record read), and again no sooner than half an hour later when the
 ///   app comes forward. Found: another device of this account has moved, so this one moves as soon as R1 allows,
 ///   **whatever George's word says now** (a pause must never leave one person's devices on two syncs), and until it
-///   has, the line says it is waiting to join. A device on a build before this one cannot look, so the moved device
-///   says that the other devices need the update.
+///   has, the line says it is waiting to join and that until then what changes here reaches no other device. A
+///   device on a build before this one cannot look, so the moved device says that the other devices need the
+///   update.
 /// - **Always a merge.** A device that moves keeps its own store and merges it with what the engine's zone holds
 ///   (`dev/SYNC-ENGINE.md` section 7). Round 33 had a third rule, by which a freshly installed device set its store
 ///   aside and took the engine's copy; the review of round 34 (brief 171) showed that the merge already does the
 ///   right thing with a stale copy (an item deleted on the engine since stays deleted, an item changed since keeps
 ///   the change), and that taking a copy could hide everything when the engine's zone was not yet whole. It is gone.
-/// - **R4 Words.** One line, nothing to tap (`line`); the hidden group stays as the way back. A move that waits
-///   and is cancelled there is the person's word like a move back: the app never makes it again (the "stay" key).
+/// - **R4 Words.** One line, nothing to tap (`line`); the group "For troubleshooting", shown only where it was
+///   revealed by the seven taps, stays as the way back. A move that waits and is cancelled there is the person's word
+///   like a move back: the app never makes it again (the "stay" key). A move the app takes back because the Apple
+///   Account changed before it finished (`SyncEngineMoveFinish.checkAccount`) is not: the app may make it again.
 ///
 /// A Debug build runs none of this unless it is asked to (`-syncEngineAutoMove YES` on a side store): agents'
 /// stores and a Development build's own would otherwise follow whatever zone a rehearsal left in iCloud's
@@ -72,7 +83,9 @@ enum SyncEngineAutoMove {
         /// No record, or one for a later build.
         case notYet
         case paused
-        /// iCloud could not be asked (offline, busy, the type not yet deployed): known as no.
+        /// iCloud could not be asked (offline, busy, a field that cannot be read): known as no. (A record type not yet
+        /// deployed in Production reads as `notYet`: the fetch by name finds no such record and a failed query adds
+        /// nothing, `CloudKitRollout.answer`.)
         case unknown
     }
 
@@ -96,6 +109,10 @@ enum SyncEngineAutoMove {
         /// differ is known. Patience never runs out before that (a launch is always behind at its start).
         var mirrorTriedThisLaunch = false
         var word: Word = .notAsked
+        /// The word is a yes that is asked again before a move made on it (round 39, brief 201): one heard more than
+        /// `askAgainAfter` ago or with the clock set back since, and one being asked again right now (brief 201's second
+        /// review, finding 1). George's pause then reaches a device that heard "go" and waited for its mirror.
+        var wordIsStale = false
         /// Settings → Reset local cache waits for the next launch.
         var resetWaiting = false
         /// This store was moved by itself before, or moved back by hand: never again by itself.
@@ -107,6 +124,8 @@ enum SyncEngineAutoMove {
     enum Why: String, Equatable, Sendable {
         case off, onEngine, moveWaiting, argument, inMemory, mirrorOff, movedBefore, triedThisLaunch
         case signedOut, resetWaiting, zoneNotLooked, wordNotAsked, notReleased, paused, wordUnknown, mirrorBehind
+        /// Ready to move on a yes older than `askAgainAfter`: asked again first.
+        case wordStale
     }
 
     enum Decision: Equatable, Sendable {
@@ -145,14 +164,19 @@ enum SyncEngineAutoMove {
             }
         }
         if !f.caughtUp, !(f.waitedLongEnough && f.mirrorTriedThisLaunch) { return .wait(.mirrorBehind) }
+        // R0: a device that heard "go" and then waited for its mirror (hours, days on a Mac left open) asks again
+        // before it moves, once that yes is older than half an hour: a pause given meanwhile then stops it (round 39,
+        // brief 201). A device that follows its account (the zone found) needs no word, now as before.
+        if f.zone != .found, f.wordIsStale { return .wait(.wordStale) }
         return .move
     }
 
     /// R0: whether this launch asks for George's word now. Once when it is first needed; again, no sooner than
-    /// `askAgainAfter`, while the answer was not yes (the caller passes how long ago it asked).
+    /// `askAgainAfter`, while the answer was not yes (the caller passes how long ago it asked); and again before a move
+    /// on a yes older than that (`wordStale`).
     static func shouldAsk(_ f: Facts, sinceLastAsk: TimeInterval?) -> Bool {
         switch decide(f) {
-        case .wait(.wordNotAsked): return true
+        case .wait(.wordNotAsked), .wait(.wordStale): return true
         case .wait(.notReleased), .wait(.paused), .wait(.wordUnknown):
             guard let sinceLastAsk else { return true }
             return sinceLastAsk >= askAgainAfter
@@ -175,6 +199,14 @@ enum SyncEngineAutoMove {
 
     /// How long before a "not yet" is asked again in one launch (a Mac stays open for weeks): events ask, never a timer.
     static let askAgainAfter: TimeInterval = 30 * 60
+
+    /// Whether a yes this old is asked again before a move: half an hour or more, and **any age below zero** (brief
+    /// 201's first review, finding 3): a clock set back further than the yes's age would otherwise keep it fresh for as
+    /// long as it was set back, and a pause given meanwhile would not be heard. The wall clock stays the measure (the
+    /// tests give their own, `Live.now`). What is left (brief 201's second readings): a clock set back by less than
+    /// the yes's age makes the yes look that much younger, so it stands past the half hour by as much, and a pause
+    /// given in that time is missed; a clock set forward only costs one more question.
+    static func isStale(age: TimeInterval) -> Bool { age < 0 || age >= askAgainAfter }
 
     /// R1's patience: how long, and over how many launches, a device waits for a mirror that does not catch up.
     static let patience: TimeInterval = 7 * 86_400
@@ -204,12 +236,90 @@ enum SyncEngineAutoMove {
 
     // MARK: - The words (R4)
 
-    /// The one line a person sees, or nil: while this device waits to join (another device moved), and once the move
-    /// is written and waits for the app to start again.
-    static func line(zone: ZoneLook, moved: Bool) -> String? {
+    /// Why this launch's try to move did not happen (`Runner.failedThisLaunch`): the copy kept before the new sync
+    /// couldn't be saved (`SyncEngine.KeptCopyNotWritten`), or the backup before it (anything else the move throws),
+    /// told apart where the backup's own error says the disk is full (`isDiskFull`).
+    enum FailedTry: Sendable { case copy, backup, diskFull }
+
+    /// The one line a person sees, or nil: while this device waits to join (another device moved), once the move is
+    /// written and waits for the app to start again, and after this launch's try to move failed (brief 201's reviews:
+    /// the first device of an account said nothing then, and one waiting to join said "once it's up to date", which it
+    /// was). Which failure is said, and when, is the runner's (`Runner.failedShown`).
+    static func line(zone: ZoneLook, moved: Bool, failed: FailedTry? = nil) -> String? {
         if moved { return movingLine }
-        if zone == .found { return "Waiting to join the new sync: HITList moves this device once it's up to date." }
-        return nil
+        if zone == .found {
+            switch failed {
+            case .copy?: return keptCopyWaitingLine
+            case .backup?: return backupWaitingLine
+            case .diskFull?: return diskFullWaitingLine
+            case nil: return waitingToJoinLine
+            }
+        }
+        switch failed {
+        case .copy?: return keptCopyFailedLine
+        case .backup?: return backupFailedLine
+        case .diskFull?: return diskFullFailedLine
+        case nil: return nil
+        }
+    }
+
+    /// What waiting to join costs (round 39, brief 201: a friend who could not find here what they made on the moved
+    /// device made it again, and the two copies, with different ids, are never merged). The devices it does not reach
+    /// are the ones on the new sync: a third device still on the earlier sync does see it (the second review).
+    static let waitingCost = "Until then, what you change here doesn't reach your devices on the new sync."
+
+    /// While this device waits to join (another of the account's devices has moved).
+    static let waitingToJoinLine = "Waiting to join the new sync: HITList moves this device once it's up to date. " + waitingCost
+
+    /// What to do when a try keeps failing for a reason the line cannot name (brief 201, round 2b: "Free some space"
+    /// was a guess; on this file system a copy is a clone, and a full disk the least likely cause of a failed one).
+    static let keepsHappening = "If this keeps happening, send the sync log."
+
+    /// While this device waits to join and its last try stopped because the copy kept before the new sync couldn't be
+    /// saved: it is up to date, so "once it's up to date" would be untrue (brief 201's first review, finding 6).
+    static let keptCopyWaitingLine = "Waiting to join the new sync: HITList couldn't save a copy of your tasks before "
+        + "moving this device; it tries again the next time it opens. " + keepsHappening + " " + waitingCost
+
+    /// While this device waits to join and its last try stopped because the backup before it couldn't be saved.
+    static let backupWaitingLine = "Waiting to join the new sync: HITList couldn't save a backup of your tasks before "
+        + "moving this device; it tries again the next time it opens. " + keepsHappening + " " + waitingCost
+
+    /// While this device waits to join and the backup's own error said the disk is full (`isDiskFull`).
+    static let diskFullWaitingLine = "Waiting to join the new sync: there isn't enough space on this device to save a "
+        + "backup of your tasks before moving it. Free some space; HITList tries again the next time it opens. " + waitingCost
+
+    /// The first device of an account whose try to move failed (brief 201's second review, finding 3: it said nothing).
+    /// Nothing of its account has moved yet, so it costs nothing to wait.
+    static let keptCopyFailedLine = "HITList couldn't move this device to the new sync: it couldn't save a copy of your "
+        + "tasks first. It tries again the next time it opens. " + keepsHappening
+    static let backupFailedLine = "HITList couldn't move this device to the new sync: it couldn't save a backup of your "
+        + "tasks first. It tries again the next time it opens. " + keepsHappening
+    static let diskFullFailedLine = "HITList couldn't move this device to the new sync: there isn't enough space on it to "
+        + "save a backup of your tasks first. Free some space; HITList tries again the next time it opens."
+
+    /// Whether an error says itself that the disk is full (no space, or over a quota), here or in an error beneath it.
+    static func isDiskFull(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain, error.code == CocoaError.fileWriteOutOfSpace.rawValue { return true }
+        if error.domain == NSPOSIXErrorDomain, error.code == Int(ENOSPC) || error.code == Int(EDQUOT) { return true }
+        guard let beneath = error.userInfo[NSUnderlyingErrorKey] as? Error else { return false }
+        return isDiskFull(beneath)
+    }
+
+    /// One full stop where an error's own words end, then the rest of a sentence (the sync log's "…couldn't be saved..
+    /// HITList tries again", brief 201's second review).
+    static func sentence(_ words: String) -> String { words.hasSuffix(".") ? words : words + "." }
+
+    /// The sync log's line for a move made because R1's patience ran out: how many records only the earlier sync's
+    /// iCloud holds stay there, or that nobody knows how many when no comparison of iCloud's records was believed in
+    /// this launch (round 39, brief 201: the line said nothing then, which read as none).
+    static func patienceLine(leftBehind: Int?) -> String {
+        let head = "The earlier sync has not caught up in \(patientDays) days: moving with what this device holds"
+        guard let leftBehind else {
+            return head + "; how many records only the earlier sync's iCloud holds is not known (no comparison of iCloud's "
+                + "records in this launch); any there stay there (kept, not deleted)"
+        }
+        return head + "; \(leftBehind) record(s) that only the earlier sync's iCloud holds stay there (kept, not deleted)"
     }
 
     /// While a written move waits: the app finishes it itself (`SyncEngineMoveFinish`), so the words name when.
@@ -329,8 +439,11 @@ extension SyncEngineAutoMove {
         }
         /// The mirror has ended an import in this launch (`CloudSyncMonitor.importEndedThisLaunch`).
         var mirrorTried: @MainActor () -> Bool = { CloudSyncMonitor.shared.importEndedThisLaunch }
-        /// What a move now would leave in the earlier sync's zone (for the log, when patience ran out).
-        var leftBehind: @MainActor () -> Int = { SyncEngineAutoMove.leftBehind(CloudSyncMonitor.shared.recordDifference) }
+        /// What a move now would leave in the earlier sync's zone (for the log, when patience ran out); nil when no
+        /// comparison of iCloud's records was believed in this launch, so nobody knows.
+        var leftBehind: @MainActor () -> Int? = {
+            CloudSyncMonitor.shared.recordDifference.map { SyncEngineAutoMove.leftBehind($0) }
+        }
         var now: @MainActor () -> Date = { Date() }
         var log: @MainActor (String) -> Void = { CloudSyncMonitor.shared.write(.note, $0) }
         /// The hand move's steps, without a relaunch.
@@ -359,12 +472,18 @@ extension SyncEngineAutoMove {
         @ObservationIgnored private(set) var looks = 0
         @ObservationIgnored private(set) var asks = 0
         @ObservationIgnored private(set) var tried = false
+        /// Why this launch's try failed, or nil (brief 201, round 2b: a key outlived the launch, and later launches said
+        /// "tries again the next time it opens" where they would not try, or before they tried). The sync log keeps
+        /// every failure (`failureKey` and its line).
+        @ObservationIgnored private(set) var failedThisLaunch: FailedTry?
         @ObservationIgnored private var lastLooked: Date?
         @ObservationIgnored private var lastAsked: Date?
         @ObservationIgnored private var isLooking = false
         @ObservationIgnored private var isAsking = false
         @ObservationIgnored private var countedThisLaunch = false
         @ObservationIgnored private var watching = false
+        /// The Mac's own activation, heard (`listenForActivation`).
+        @ObservationIgnored private var activation: NSObjectProtocol?
         /// Whether the launch was signed in when it last decided: what a look found belongs to that account.
         @ObservationIgnored private var wasSignedIn: Bool?
         /// The move, the look and the question in flight (the tests wait for them).
@@ -406,7 +525,23 @@ extension SyncEngineAutoMove {
                                 asker: CloudKitWord())
             shared = runner
             runner.begin()
+            runner.listenForActivation()
             return runner
+        }
+
+        /// The Mac: a person coming back to the app is its own activation (round 39, brief 201: runbook F3). A Mac app
+        /// left for another keeps its scene "active" (round 35, as `StreamInbox` and `CloudSyncMonitor` found), so
+        /// SwiftUI's scene hook never told the runner, and a Mac left open for days asked again only when the mirror's
+        /// marks changed. Each activation is a `cameForward`, under the same half-hour floor (`shouldAsk`,
+        /// `shouldLook`). The iPhone and iPad come forward through the scene hook, as before: nothing here.
+        func listenForActivation(center: NotificationCenter = .default) {
+            #if os(macOS)
+            guard activation == nil else { return }
+            activation = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+                                            queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.cameForward() }
+            }
+            #endif
         }
 
         /// The first decision (which starts the look where the rules want it), and the watch on the mirror's state.
@@ -417,13 +552,20 @@ extension SyncEngineAutoMove {
 
         func facts() -> Facts {
             let preferred = SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults)
+            let clock = live.now()
             let waited = SyncEngineAutoMove.waitedLongEnough(
                 readySince: defaults.object(forKey: SyncEngineAutoMove.readySinceKey(storeName)) as? Date,
-                launches: defaults.integer(forKey: SyncEngineAutoMove.readyLaunchesKey(storeName)), now: live.now())
+                launches: defaults.integer(forKey: SyncEngineAutoMove.readyLaunchesKey(storeName)), now: clock)
+            // A yes is stale while it is being asked again: `lastAsked` is then the new question's start and `word` still
+            // the old yes, so any decision before the answer lands would read it as fresh and move (brief 201's second
+            // review, finding 1). Otherwise it is as old as the question that brought it (`lastAsked`, set when that ask
+            // began), and stale from half an hour on or when the clock reads earlier (`isStale(age:)`).
+            let stale = word == .go
+                && (isAsking || (lastAsked.map { SyncEngineAutoMove.isStale(age: clock.timeIntervalSince($0)) } ?? true))
             return Facts(isOn: true, engine: live.engine(), preferred: preferred, byArgument: live.byArgument(),
                          inMemory: live.inMemory(), mirrorRunning: live.mirrorRunning(), signedIn: live.signedIn(),
                          caughtUp: live.caughtUp(), waitedLongEnough: waited, mirrorTriedThisLaunch: live.mirrorTried(),
-                         word: word,
+                         word: word, wordIsStale: stale,
                          resetWaiting: ModelContainerFactory.requestedReset(in: defaults) == storeName,
                          movedBefore: SyncEngineAutoMove.movedBefore(store: storeName, defaults: defaults),
                          triedThisLaunch: tried, zone: zone)
@@ -445,11 +587,7 @@ extension SyncEngineAutoMove {
             switch decision {
             case .move:
                 tried = true
-                if !now.caughtUp {
-                    let left = live.leftBehind()
-                    live.log("The earlier sync has not caught up in \(SyncEngineAutoMove.patientDays) days: moving with what this device holds"
-                        + (left > 0 ? "; \(left) record(s) that only the earlier sync's iCloud holds stay there (kept, not deleted)" : ""))
-                }
+                if !now.caughtUp { live.log(SyncEngineAutoMove.patienceLine(leftBehind: live.leftBehind())) }
                 moving = Task { await self.move() }
             case .wait(.mirrorBehind):
                 // Counted once the mirror has had its chance in this launch: every launch is behind at its start, and
@@ -495,7 +633,11 @@ extension SyncEngineAutoMove {
             } catch {
                 let words = SyncEngineWords.error(error)
                 defaults.set("\(ISO8601DateFormatter().string(from: Date())) \(words)", forKey: SyncEngineAutoMove.failureKey(storeName))
-                live.log("The move to the new sync didn't happen: \(words). HITList tries again at its next launch")
+                failedThisLaunch = error is SyncEngine.KeptCopyNotWritten ? .copy
+                    : SyncEngineAutoMove.isDiskFull(error) ? .diskFull : .backup
+                live.log("The move to the new sync didn't happen: \(SyncEngineAutoMove.sentence(words)) HITList tries again at its next launch")
+                // The line follows the earlier sync's state from here on (`failedShown`): the watch stays while it is said.
+                watchMirror()
             }
             refreshLine()
         }
@@ -549,10 +691,31 @@ extension SyncEngineAutoMove {
             evaluate()
         }
 
+        /// The waiting move was taken back (`SyncEngineMoveFinish.checkAccount`): the line no longer says it moves.
+        func moveTakenBack() { refreshLine() }
+
         private func refreshLine() {
             let moved = SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) == .own
                 && live.engine() == .mirror
-            line = SyncEngineAutoMove.line(zone: zone, moved: moved)
+            line = SyncEngineAutoMove.line(zone: zone, moved: moved, failed: failedShown())
+        }
+
+        /// This launch's failed try, while it is what the person needs to read (brief 201, rounds 2 and 2b), or nil:
+        /// - only where the app may still move this store by itself: on the earlier sync, and never moved by itself
+        ///   nor kept there by its person since (a later move by hand, a Cancel, a move back);
+        /// - on a device waiting to join (the account's zone found), whenever that holds: its line says why it waits;
+        /// - on the first device of an account, only while the rules would move it now (as if it had not tried: the
+        ///   word go and not since paused, signed in) with the earlier sync caught up. Signed out, paused for a full
+        ///   iCloud, offline or behind, the earlier sync's own words come first, as before brief 201. A yes old
+        ///   enough to be asked again before a move still counts here: asking again is for a move, not for words.
+        private func failedShown() -> FailedTry? {
+            guard let failed = failedThisLaunch, live.engine() == .mirror,
+                  !SyncEngineAutoMove.movedBefore(store: storeName, defaults: defaults) else { return nil }
+            if zone == .found { return failed }
+            var now = facts()
+            now.triedThisLaunch = false
+            now.wordIsStale = false
+            return SyncEngineAutoMove.decide(now) == .move && now.caughtUp ? failed : nil
         }
 
         /// Each change of the mirror's marks asks again (no timer).
@@ -567,7 +730,13 @@ extension SyncEngineAutoMove {
                 Task { @MainActor in
                     guard let self else { return }
                     self.watching = false
-                    guard !self.tried else { return }
+                    guard !self.tried else {
+                        // Tried: nothing more to decide this launch, only the line while it says the try failed.
+                        guard self.failedThisLaunch != nil else { return }
+                        self.refreshLine()
+                        self.watchMirror()
+                        return
+                    }
                     self.evaluate()
                     self.watchMirror()
                 }

@@ -2,6 +2,9 @@ import XCTest
 import SwiftData
 import HITListCore
 @testable import HITList
+#if os(macOS)
+import AppKit
+#endif
 
 /// Brief 167 and round 34: the move to the new sync made by the app itself (`SyncEngineAutoMove`), one test per rule,
 /// and the proof that with the move off a launch makes nothing. Nothing here talks to iCloud: George's word and the
@@ -59,7 +62,7 @@ final class SyncEngineAutoMoveTests: XCTestCase {
     /// `imported`: whether the mirror has ended an import in this launch (it has, unless a test is about that).
     /// `account`: a sign-in state that changes while the launch runs.
     private func runner(look: Look = Look(.success(false)), bolt: Bool = true, signedIn: Bool = true,
-                        asker: Asker = Asker(.go), clock: Clock = Clock(), left: Int = 0,
+                        asker: Asker = Asker(.go), clock: Clock = Clock(), left: Int? = 0,
                         imported: @escaping @MainActor () -> Bool = { true },
                         account: (@MainActor () -> Bool)? = nil,
                         logged: @escaping @MainActor (String) -> Void = { _ in },
@@ -192,6 +195,176 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         run.cameForward()
         await settle(run)
         XCTAssertEqual(asker.asked, 2, "nothing is asked once the move is made")
+    }
+
+    /// Round 39, brief 201 (lose-data 3, runbook F2): a device that heard "go" and then waited for its mirror asks
+    /// again before it moves, once that yes is older than half an hour, and a pause given meanwhile stops it. A yes
+    /// heard within the half hour moves at once, as before; a move already written still finishes (nothing here
+    /// reads the word once the preference is written).
+    func testR0_aPauseReachesADeviceThatHeardGoAndStillWaitsForItsMirror() async {
+        let clock = Clock()
+        let asker = Asker(.go)
+        var caughtUp = false
+        var moves = 0
+        let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                           mirrorRunning: { true }, signedIn: { true }, caughtUp: { caughtUp },
+                                           mirrorTried: { true }, leftBehind: { 0 }, now: { clock.now }, log: { _ in },
+                                           move: { moves += 1 })
+        let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: Look(.success(false)),
+                                            asker: asker)
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(run.word, .go)
+        XCTAssertEqual(asker.asked, 1)
+        XCTAssertEqual(run.evaluate(), .wait(.mirrorBehind))
+        // Two hours on, George pauses; then this device's mirror catches up.
+        clock.now.addTimeInterval(2 * 3600)
+        asker.answer = .paused
+        caughtUp = true
+        XCTAssertNotEqual(run.evaluate(), .move, "a yes two hours old is asked again before the device moves on it")
+        await settle(run)
+        XCTAssertEqual(asker.asked, 2)
+        XCTAssertEqual(run.word, .paused)
+        XCTAssertEqual(moves, 0, "the pause reached a device that had heard go")
+        XCTAssertEqual(run.evaluate(), .wait(.paused))
+        // The word given again: asked half an hour on, and the device moves.
+        clock.now.addTimeInterval(SyncEngineAutoMove.askAgainAfter)
+        asker.answer = .go
+        run.cameForward()
+        await settle(run)
+        XCTAssertEqual(asker.asked, 3)
+        XCTAssertEqual(moves, 1)
+
+        // A yes heard ten minutes before the mirror catches up: moved on at once, not asked again.
+        defaults.removeObject(forKey: SyncEngineAutoMove.movedAtKey(store))
+        let soon = Asker(.go)
+        var ready = false
+        var movedSoon = 0
+        let fresh = SyncEngineAutoMove.Runner(
+            storeName: store, defaults: defaults,
+            live: SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false }, mirrorRunning: { true },
+                                          signedIn: { true }, caughtUp: { ready }, mirrorTried: { true }, leftBehind: { 0 },
+                                          now: { clock.now }, log: { _ in }, move: { movedSoon += 1 }),
+            look: Look(.success(false)), asker: soon)
+        fresh.evaluate()
+        await settle(fresh)
+        clock.now.addTimeInterval(10 * 60)
+        ready = true
+        XCTAssertEqual(fresh.evaluate(), .move)
+        await settle(fresh)
+        XCTAssertEqual(soon.asked, 1)
+        XCTAssertEqual(movedSoon, 1)
+    }
+
+    /// The rule itself: a yes older than half an hour is asked again before the move, and only then; a device that
+    /// follows its account needs no word.
+    func testR0_aStaleYesIsAskedAgainOnlyBeforeAMove() {
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.wordIsStale = true }), .wait(.wordStale))
+        XCTAssertTrue(SyncEngineAutoMove.shouldAsk(ready { $0.wordIsStale = true }, sinceLastAsk: SyncEngineAutoMove.askAgainAfter))
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.wordIsStale = true; $0.zone = .found }), .move,
+                       "a device that follows its account needs no word")
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.wordIsStale = true; $0.zone = .unknown }), .wait(.wordStale))
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.wordIsStale = true; $0.caughtUp = false }), .wait(.mirrorBehind),
+                       "still behind: patience counts as before, and nothing is asked until the move would be made")
+        XCTAssertFalse(SyncEngineAutoMove.shouldAsk(ready { $0.wordIsStale = true; $0.caughtUp = false }, sinceLastAsk: 99_999))
+        XCTAssertEqual(SyncEngineAutoMove.decide(ready()), .move, "a fresh yes moves")
+    }
+
+    /// Brief 201's first review (finding 3; its own test, kept under its name): a yes's age is read from the wall clock,
+    /// so a clock set back after the yes would keep it fresh for as long as it was set back, and a pause given
+    /// meanwhile would not be heard. An age below zero is stale too.
+    func testREV201_aClockSetBackKeepsAnOldYesFreshAndThePauseIsMissed() async {
+        let clock = Clock()
+        let asker = Asker(.go)
+        var caughtUp = false
+        var moves = 0
+        let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                           mirrorRunning: { true }, signedIn: { true }, caughtUp: { caughtUp },
+                                           mirrorTried: { true }, leftBehind: { 0 }, now: { clock.now }, log: { _ in },
+                                           move: { moves += 1 })
+        let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: Look(.success(false)),
+                                            asker: asker)
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(run.word, .go)
+        // Two hours pass for the person; the device's clock reads an hour earlier than when it heard the yes.
+        clock.now.addTimeInterval(-3600)
+        asker.answer = .paused
+        caughtUp = true
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(moves, 0, "an old yes is asked again whatever the wall clock says, and the pause is heard")
+        XCTAssertEqual(run.word, .paused)
+        XCTAssertTrue(SyncEngineAutoMove.isStale(age: -1))
+        XCTAssertFalse(SyncEngineAutoMove.isStale(age: 0))
+        // What is left, as its comment says (brief 201, round 2b): a clock set back by less than the yes's age makes the
+        // yes look younger, and it can then stand past the half hour by that much.
+        XCTAssertFalse(SyncEngineAutoMove.isStale(age: (SyncEngineAutoMove.askAgainAfter + 600) - 900),
+                       "a yes 40 minutes old, the clock set back 15 minutes: 25 minutes by the clock, not asked again")
+        XCTAssertFalse(SyncEngineAutoMove.isStale(age: SyncEngineAutoMove.askAgainAfter - 1))
+        XCTAssertTrue(SyncEngineAutoMove.isStale(age: SyncEngineAutoMove.askAgainAfter))
+    }
+
+    /// Brief 201's first review (finding 6): a device whose move stopped because the copy kept before the new sync
+    /// couldn't be saved said "once it's up to date" while it was up to date. Its waiting line now says why it waits
+    /// and what to do, in the launch whose try failed (brief 201, round 2b: not at the next, which tries again itself),
+    /// and the words go once a move is made.
+    func testR2_aDeviceThatCouldNotKeepItsCopySaysWhyItWaits() async {
+        let other = runner(look: Look(.success(true))) { throw CocoaError(.fileWriteUnknown) }
+        other.evaluate()
+        await settle(other)
+        XCTAssertEqual(other.line, SyncEngineAutoMove.backupWaitingLine,
+                       "the backup failed (brief 201's second review: any failed try says so)")
+        let failing = runner(look: Look(.success(true))) { throw SyncEngine.KeptCopyNotWritten() }
+        failing.evaluate()
+        await settle(failing)
+        let line = failing.line ?? ""
+        XCTAssertTrue(line.hasPrefix("Waiting to join the new sync"), line)
+        XCTAssertTrue(line.contains("couldn't save a copy of your tasks"), line)
+        XCTAssertFalse(line.contains("Free some space"), "a guess: the copy's own error is not known (brief 201, round 2b)")
+        XCTAssertTrue(line.contains("If this keeps happening, send the sync log."), line)
+        XCTAssertTrue(line.hasSuffix("Until then, what you change here doesn't reach your devices on the new sync."), line)
+        // The next launch has not tried yet (its mirror behind here): the usual words, which are true of it now.
+        let next = runner(look: Look(.success(true)), bolt: false) {}
+        next.evaluate()
+        await settle(next)
+        XCTAssertEqual(next.line, SyncEngineAutoMove.waitingToJoinLine,
+                       "a failed try is said only in the launch in which it failed (brief 201, round 2b)")
+        // A move that is made puts the words away.
+        let moving = runner(look: Look(.success(true))) {}
+        moving.evaluate()
+        await settle(moving)
+        XCTAssertEqual(moving.line, SyncEngineAutoMove.waitingToJoinLine)
+    }
+
+    /// Round 39, brief 201 (lose-data 5): the line a waiting device shows says what waiting costs.
+    func testR2_theWaitingLineSaysWhatWaitingCosts() {
+        let line = SyncEngineAutoMove.line(zone: .found, moved: false) ?? ""
+        XCTAssertTrue(line.hasPrefix("Waiting to join the new sync: HITList moves this device once it's up to date."), line)
+        // Brief 201's second review: a third device still on the earlier sync does see it; the devices on the new sync don't.
+        XCTAssertTrue(line.hasSuffix("Until then, what you change here doesn't reach your devices on the new sync."), line)
+    }
+
+    /// Round 39, brief 201 (lose-data 6): the log line of a move made because the mirror never caught up names how
+    /// many records stay in the earlier sync's zone, or says that nobody knows when no comparison ran (it used to say
+    /// nothing then, which read as none).
+    func testR1_aMoveAfterSevenDaysNamesWhatStaysBehindOrSaysItIsNotKnown() async {
+        XCTAssertTrue(SyncEngineAutoMove.patienceLine(leftBehind: 4).contains("; 4 record(s) that only the earlier sync's iCloud holds stay there"))
+        XCTAssertTrue(SyncEngineAutoMove.patienceLine(leftBehind: 0).contains("; 0 record(s)"))
+        let unknown = SyncEngineAutoMove.patienceLine(leftBehind: nil)
+        XCTAssertTrue(unknown.hasPrefix("The earlier sync has not caught up in 7 days: moving with what this device holds"), unknown)
+        XCTAssertTrue(unknown.contains("is not known"), unknown)
+        XCTAssertTrue(unknown.hasSuffix("(kept, not deleted)"), unknown)
+        // Through the runner: patience run out, no comparison believed in this launch.
+        defaults.set(Date(timeIntervalSince1970: 1_000_000_000), forKey: SyncEngineAutoMove.readySinceKey(store))
+        defaults.set(5, forKey: SyncEngineAutoMove.readyLaunchesKey(store))
+        var lines: [String] = []
+        var moves = 0
+        let run = runner(bolt: false, left: nil, logged: { lines.append($0) }) { moves += 1 }
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(moves, 1)
+        XCTAssertTrue(lines.contains(unknown), "\(lines)")
     }
 
     /// A pause stops the accounts that have not started.
@@ -361,9 +534,9 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertEqual(SyncEngineAutoMove.decide(ready { $0.triedThisLaunch = true }), .never(.triedThisLaunch))
     }
 
-    /// The move is the hand move's own steps: a backup that succeeded, rows that share an id merged, the preference
-    /// written, no relaunch, and **never a fresh copy**: the device keeps its store and merges. A backup that fails
-    /// moves nothing.
+    /// The move is the hand move's own steps: a backup that succeeded, the preference written, no relaunch, and
+    /// **never a fresh copy**: the device keeps its store and merges. A backup that fails moves nothing. Rows that
+    /// share an id are left as they are on the mirror (round 39, brief 201): the engine merges them at its start.
     func testR1_aBackupThatSucceededComesFirstAndTheStoreIsKept() async throws {
         let container = ModelContainerFactory.preview()
         let context = container.mainContext
@@ -387,7 +560,8 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertEqual(moving.evaluate(), .wait(.zoneNotLooked), "the look is waited for")
         await settle(moving)
         XCTAssertEqual(backups, 1)
-        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 1, "rows that shared an id merged")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 2,
+                       "rows that share an id are never merged on the mirror, the move's own context included")
         XCTAssertEqual(SyncEngineSwitch.nextEngine(storeName: store, defaults: defaults), .own, "takes effect at the next launch")
         XCTAssertTrue(SyncEngineAutoMove.movedByItself(store: store, defaults: defaults))
         XCTAssertNil(ModelContainerFactory.requestedReset(in: defaults), "the store is never set aside by this move")
@@ -480,7 +654,8 @@ final class SyncEngineAutoMoveTests: XCTestCase {
     /// The hidden group says what George's word is now, in a word a person reads at once.
     func testR4_theHiddenGroupSaysWhatTheWordIs() {
         XCTAssertEqual(SyncEngineWords.everyoneValue(.go), "Moving by themselves")
-        XCTAssertEqual(SyncEngineWords.everyoneValue(.notYet), "Not moving yet: you have not given the word")
+        // Round 39, brief 201: "not yet" is also a record for a later build; it was "you have not given the word".
+        XCTAssertEqual(SyncEngineWords.everyoneValue(.notYet), "Not moving yet: you have not given the word for this build")
         XCTAssertEqual(SyncEngineWords.everyoneValue(.paused), "Paused")
         XCTAssertEqual(SyncEngineWords.everyoneValue(.unknown), "Couldn't ask iCloud")
         XCTAssertEqual(SyncEngineWords.everyoneValue(.notAsked), "Asking iCloud…")
@@ -531,6 +706,41 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertEqual(moves, 1)
     }
 
+    #if os(macOS)
+    /// Round 39, brief 201 (runbook F3): on a Mac the scene stays "active" when the app is left, so coming back never
+    /// reached the runner through the scene hook. The app's own activation does, with the same half-hour floor: a Mac
+    /// left open for days hears George's word when the person next comes back to it.
+    func testOnTheMacTheAppsOwnActivationAsksAgainNoSoonerThanHalfAnHour() async throws {
+        let center = NotificationCenter()
+        let clock = Clock()
+        let asker = Asker(.notYet)
+        var moves = 0
+        let run = runner(asker: asker, clock: clock) { moves += 1 }
+        run.begin()
+        run.listenForActivation(center: center)
+        run.listenForActivation(center: center) // once: a second call adds no second listener
+        await settle(run)
+        XCTAssertEqual(asker.asked, 1)
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        await settle(run)
+        XCTAssertEqual(asker.asked, 1, "not again within half an hour")
+        clock.now.addTimeInterval(SyncEngineAutoMove.askAgainAfter)
+        asker.answer = .go
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        for _ in 0..<100 where asker.asked < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        await settle(run)
+        XCTAssertEqual(asker.asked, 2, "the person came back to the Mac half an hour on: asked again")
+        XCTAssertEqual(moves, 1, "and the word given meanwhile moves it")
+        // The launch wires it (the rules' tests call it themselves).
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appending(path: "HITList/Services/SyncEngine/SyncEngineAutoMove.swift")
+        guard let text = try? String(contentsOf: source, encoding: .utf8) else { throw XCTSkip("the sources are out of reach") }
+        XCTAssertTrue(text.contains("runner.begin()\n            runner.listenForActivation()"))
+        XCTAssertTrue(text.contains("NSApplication.didBecomeActiveNotification"))
+    }
+    #endif
+
     /// The words of a move that waits say what is true since the app finishes it itself: nothing to quit, nothing
     /// to swipe away (brief 172's finding 9).
     func testR4_aWaitingMovesWordsSayTheAppFinishesIt() {
@@ -571,5 +781,393 @@ final class SyncEngineAutoMoveTests: XCTestCase {
                                   backUp: { _ in nil }, relaunch: false)
         XCTAssertEqual(SyncEngineSwitch.nextEngine(storeName: store, defaults: defaults), .own)
         XCTAssertNil(ModelContainerFactory.requestedReset(in: defaults), "nothing is set aside on the engine it never left")
+    }
+}
+
+// MARK: - Brief 201's second review
+
+/// The second reviewer's own tests of brief 201 (`round-39/201/rev201b-reviewer-tests.patch`), taken whole: the first
+/// as written, the second changed with its finding's mend (it pinned the untrue line).
+@MainActor
+final class Review201bAutoMoveTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suite: String!
+    private let store = "HITList-r201b.store"
+
+    override func setUp() async throws {
+        suite = "Review201bAutoMoveTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
+        defaults = nil
+    }
+
+    /// A question whose answer can be held back, as a slow network holds it.
+    private final class SlowAsker: SyncEngineWordAsking, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _answer: SyncEngineAutoMove.Word
+        private var _asked = 0
+        private var _holds = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        init(_ answer: SyncEngineAutoMove.Word) { _answer = answer }
+        var answer: SyncEngineAutoMove.Word {
+            get { lock.withLock { _answer } }
+            set { lock.withLock { _answer = newValue } }
+        }
+        var holds: Bool {
+            get { lock.withLock { _holds } }
+            set { lock.withLock { _holds = newValue } }
+        }
+        var asked: Int { lock.withLock { _asked } }
+        var inFlight: Int { lock.withLock { waiting.count } }
+        func ask() async -> SyncEngineAutoMove.Word {
+            let hold = lock.withLock { () -> Bool in _asked += 1; return _holds }
+            if hold { await withCheckedContinuation { c in lock.withLock { waiting.append(c) } } }
+            return answer
+        }
+        func release() {
+            let all = lock.withLock { () -> [CheckedContinuation<Void, Never>] in let w = waiting; waiting = []; return w }
+            all.forEach { $0.resume() }
+        }
+    }
+
+    private struct NoZone: SyncEngineZoneLooking { func zoneExists() async throws -> Bool { false } }
+    private struct Zone: SyncEngineZoneLooking { func zoneExists() async throws -> Bool { true } }
+    private final class Clock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+
+    private func settle(_ run: SyncEngineAutoMove.Runner) async {
+        for _ in 0..<4 {
+            await run.looking?.value
+            await run.asking?.value
+            await run.moving?.value
+        }
+    }
+
+    /// Brief 201's second review (finding 3): the first device of an account whose try to move failed said nothing; a
+    /// device waiting to join said "once it's up to date". Both now say the move did not happen and why, for the copy
+    /// and for the backup, until a try moves.
+    func testAFailedTryIsSaidOnTheFirstDeviceAndOnOneWaitingToJoin() async throws {
+        for (zone, error, expected) in [
+            (false, SyncEngine.KeptCopyNotWritten() as Error, SyncEngineAutoMove.keptCopyFailedLine),
+            (false, CocoaError(.fileWriteUnknown) as Error, SyncEngineAutoMove.backupFailedLine),
+            (false, CocoaError(.fileWriteOutOfSpace) as Error, SyncEngineAutoMove.diskFullFailedLine),
+            (true, SyncEngine.KeptCopyNotWritten() as Error, SyncEngineAutoMove.keptCopyWaitingLine),
+            (true, CocoaError(.fileWriteUnknown) as Error, SyncEngineAutoMove.backupWaitingLine),
+            (true, CocoaError(.fileWriteOutOfSpace) as Error, SyncEngineAutoMove.diskFullWaitingLine),
+        ] {
+            let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                               mirrorRunning: { true }, signedIn: { true }, caughtUp: { true },
+                                               mirrorTried: { true }, leftBehind: { 0 }, now: { Date() }, log: { _ in },
+                                               move: { throw error })
+            let look: SyncEngineZoneLooking = zone ? Zone() : NoZone()
+            let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: look,
+                                                asker: SlowAsker(.go))
+            run.evaluate()
+            await settle(run)
+            XCTAssertEqual(run.line, expected, "zone \(zone), \(error)")
+        }
+        XCTAssertNil(SyncEngineAutoMove.line(zone: .absent, moved: false), "nothing failed: nothing to say on the first device")
+        // "Free some space" only where the error itself says the disk is full (brief 201, round 2b: on this file
+        // system a copy is a clone, and a full disk is the least likely cause of a failed one).
+        for words in [SyncEngineAutoMove.keptCopyFailedLine, SyncEngineAutoMove.backupFailedLine,
+                      SyncEngineAutoMove.keptCopyWaitingLine, SyncEngineAutoMove.backupWaitingLine] {
+            XCTAssertFalse(words.contains("Free some space"), words)
+            XCTAssertTrue(words.contains("If this keeps happening, send the sync log."), words)
+        }
+        for words in [SyncEngineAutoMove.diskFullFailedLine, SyncEngineAutoMove.diskFullWaitingLine] {
+            XCTAssertTrue(words.contains("Free some space"), words)
+        }
+        XCTAssertTrue(SyncEngineAutoMove.isDiskFull(CocoaError(.fileWriteOutOfSpace)))
+        XCTAssertTrue(SyncEngineAutoMove.isDiskFull(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))))
+        XCTAssertTrue(SyncEngineAutoMove.isDiskFull(NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue,
+                                                            userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain,
+                                                                                                     code: Int(ENOSPC))])),
+                      "said by the error beneath")
+        XCTAssertFalse(SyncEngineAutoMove.isDiskFull(CocoaError(.fileWriteUnknown)))
+        XCTAssertFalse(SyncEngineAutoMove.isDiskFull(SyncEngine.KeptCopyNotWritten()))
+        for words in [SyncEngineAutoMove.keptCopyFailedLine, SyncEngineAutoMove.backupFailedLine,
+                      SyncEngineAutoMove.diskFullFailedLine, SyncEngineAutoMove.keptCopyWaitingLine,
+                      SyncEngineAutoMove.backupWaitingLine, SyncEngineAutoMove.diskFullWaitingLine] {
+            XCTAssertTrue(words.localizedCaseInsensitiveContains("tries again the next time it opens"), words)
+            for word in ["CloudKit", "engine", "zone", "mirror", "up to date"] {
+                XCTAssertFalse(words.localizedCaseInsensitiveContains(word), "\(words): \(word)")
+            }
+        }
+        XCTAssertEqual(SyncEngineAutoMove.sentence("saved."), "saved.")
+        XCTAssertEqual(SyncEngineAutoMove.sentence("saved"), "saved.")
+    }
+
+    /// A failed try's words are for a store that may still move by itself: never on the new sync (a move made later by
+    /// hand), never on a store its person kept on the earlier sync (Cancel the move, or a move back: the stay key), and
+    /// only in the launch whose try failed (brief 201, round 2b).
+    func testAFailedTryIsSaidOnlyWhereTheAppMayStillMoveTheStore() async throws {
+        func runner(engine: SyncEngineBoard.Engine) -> SyncEngineAutoMove.Runner {
+            let live = SyncEngineAutoMove.Live(engine: { engine }, byArgument: { false }, inMemory: { false },
+                                               mirrorRunning: { engine == .mirror }, signedIn: { true }, caughtUp: { true },
+                                               mirrorTried: { true }, leftBehind: { 0 }, now: { Date() }, log: { _ in },
+                                               move: { throw SyncEngine.KeptCopyNotWritten() })
+            return SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: NoZone(),
+                                             asker: SlowAsker(.go))
+        }
+        let onTheMirror = runner(engine: .mirror)
+        onTheMirror.evaluate()
+        await settle(onTheMirror)
+        XCTAssertEqual(onTheMirror.line, SyncEngineAutoMove.keptCopyFailedLine, "on the earlier sync, still to move: said")
+        let onTheEngine = runner(engine: .own)
+        onTheEngine.evaluate()
+        await settle(onTheEngine)
+        XCTAssertNil(onTheEngine.line, "on the new sync it has moved: nothing to say of a try that failed before")
+        // Later in that launch its person keeps it on the earlier sync (Cancel the move): the line goes.
+        defaults.set(true, forKey: SyncEngineAutoMove.stayKey(store))
+        onTheMirror.moveTakenBack()
+        XCTAssertNil(onTheMirror.line, "kept on the earlier sync by its person: the app never moves it, so nothing is said of a try")
+        let kept = runner(engine: .mirror)
+        kept.evaluate()
+        await settle(kept)
+        XCTAssertNil(kept.line)
+    }
+
+    // MARK: - Brief 201, round 2 and 2b: a failed try is said in its own launch, after the earlier sync's own trouble
+
+    /// The facts a test changes after the try.
+    private final class Facts201 {
+        var signedIn = true
+        var caughtUp = true
+    }
+
+    /// The first device of an account whose try fails in this launch (the kept copy): its runner and the facts.
+    private func failedFirstDevice(caughtUp: Bool = true, patient: Bool = false) async -> (SyncEngineAutoMove.Runner, Facts201) {
+        let facts = Facts201()
+        facts.caughtUp = caughtUp
+        if patient {
+            defaults.set(Date().addingTimeInterval(-8 * 86_400), forKey: SyncEngineAutoMove.readySinceKey(store))
+            defaults.set(SyncEngineAutoMove.patientLaunches, forKey: SyncEngineAutoMove.readyLaunchesKey(store))
+        }
+        let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                           mirrorRunning: { true }, signedIn: { facts.signedIn }, caughtUp: { facts.caughtUp },
+                                           mirrorTried: { true }, leftBehind: { 0 }, now: { Date() }, log: { _ in },
+                                           move: { throw SyncEngine.KeptCopyNotWritten() })
+        let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: NoZone(),
+                                            asker: SlowAsker(.go))
+        run.evaluate()
+        await settle(run)
+        XCTAssertTrue(run.tried)
+        return (run, facts)
+    }
+
+    /// Signed out of iCloud after the try: the earlier sync's own words ("Not signed in to iCloud") come first.
+    func testAFailedTryGivesWayToTheEarlierSyncsWordsWhenSignedOut() async {
+        let (run, facts) = await failedFirstDevice()
+        XCTAssertEqual(run.line, SyncEngineAutoMove.keptCopyFailedLine)
+        facts.signedIn = false
+        run.evaluate()
+        XCTAssertNil(run.line, "signed out: the earlier sync's own words")
+    }
+
+    /// The earlier sync paused (its iCloud full) after the try, or all along on a try made because R1's patience ran
+    /// out: "Sync paused: iCloud storage is full" is what the person needs to read, and it comes first.
+    func testAFailedTryGivesWayToTheEarlierSyncsWordsWhilePausedForAFullICloud() async {
+        let (run, facts) = await failedFirstDevice()
+        XCTAssertEqual(run.line, SyncEngineAutoMove.keptCopyFailedLine)
+        facts.caughtUp = false
+        run.evaluate()
+        XCTAssertNil(run.line, "the earlier sync's trouble comes first")
+        defaults.removePersistentDomain(forName: suite)
+        let (patient, _) = await failedFirstDevice(caughtUp: false, patient: true)
+        XCTAssertNotNil(defaults.string(forKey: SyncEngineAutoMove.failureKey(store)), "patience ran out: it tried, and failed")
+        XCTAssertNil(patient.line, "tried with its mirror paused: the earlier sync's words come first")
+        // In the app the earlier sync's changes reach the line through the watch on its marks, kept after a failed try:
+        // the sources say it (the watch reads the live monitor, which a hosted test does not drive).
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        guard let source = try? String(contentsOf: root.appending(path: "HITList/Services/SyncEngine/SyncEngineAutoMove.swift"),
+                                       encoding: .utf8) else { return }
+        let code = source.replacingOccurrences(of: " ", with: "")
+        XCTAssertTrue(code.contains("guardself.failedThisLaunch!=nilelse{return}\nself.refreshLine()\nself.watchMirror()"),
+                      "the watch refreshes the line after a failed try")
+        XCTAssertTrue(code.contains("failedThisLaunch=errorisSyncEngine.KeptCopyNotWritten"), "set where the move catches")
+    }
+
+    /// George's word paused after the try: no try is coming on that word, and the earlier sync's own words come first.
+    func testAFailedTryGivesWayToTheEarlierSyncsWordsWhenTheWordIsPaused() async {
+        let (run, _) = await failedFirstDevice()
+        XCTAssertEqual(run.line, SyncEngineAutoMove.keptCopyFailedLine)
+        run.wordAnswered(.paused)
+        XCTAssertEqual(run.word, .paused)
+        XCTAssertNil(run.line, "the word paused: the earlier sync's own words")
+    }
+
+    /// Finding (items 6 and 8), with its mend (brief 201's second review, finding 3): a device whose other devices have
+    /// moved and whose own move failed (the copy kept before the new sync could not be written: a full disk) said it
+    /// moves "once it's up to date"; it is up to date. Its line now says the move didn't happen and why, and the sync
+    /// log's line has one full stop where the error's own words end.
+    func testTheWaitingLineAfterAFailedMoveSaysWhyItWaits() async throws {
+        var lines: [String] = []
+        let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                           mirrorRunning: { true }, signedIn: { true }, caughtUp: { true },
+                                           mirrorTried: { true }, leftBehind: { 0 }, now: { Date() },
+                                           log: { lines.append($0) },
+                                           move: { throw SyncEngine.KeptCopyNotWritten() })
+        let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: Zone(),
+                                            asker: SlowAsker(.paused))
+        run.evaluate()
+        await settle(run)
+        XCTAssertTrue(run.tried)
+        XCTAssertNotNil(defaults.string(forKey: SyncEngineAutoMove.failureKey(store)))
+        XCTAssertNotEqual(run.line, SyncEngineAutoMove.waitingToJoinLine, "not the line of a device that is merely behind")
+        XCTAssertTrue(run.line?.contains("couldn't save a copy of your tasks") == true, run.line ?? "")
+        XCTAssertFalse(lines.contains { $0.contains("..") }, "\(lines)")
+        XCTAssertTrue(lines.contains { $0.contains("couldn't be saved. HITList tries again") }, "\(lines)")
+    }
+
+    /// Finding (item 2): while a stale yes is being asked again, `lastAsked` is already the new question's start and
+    /// `word` is still the old `.go`, so any decision made before the answer lands (the mirror's marks changing again,
+    /// the Mac's activation, the scene coming forward) reads the old yes as fresh and moves: George's pause, given
+    /// meanwhile, does not reach this device.
+    func testAYesBeingAskedAgainIsNotAFreshYes() async throws {
+        let clock = Clock()
+        let asker = SlowAsker(.go)
+        var caughtUp = false
+        var moves = 0
+        let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                           mirrorRunning: { true }, signedIn: { true }, caughtUp: { caughtUp },
+                                           mirrorTried: { true }, leftBehind: { 0 }, now: { clock.now }, log: { _ in },
+                                           move: { moves += 1 })
+        let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: NoZone(), asker: asker)
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(run.word, .go)
+        XCTAssertEqual(run.evaluate(), .wait(.mirrorBehind))
+        // Two hours on George pauses; the mirror catches up; the question goes out again and is slow to come back.
+        clock.now.addTimeInterval(2 * 3600)
+        asker.answer = .paused
+        asker.holds = true
+        caughtUp = true
+        XCTAssertEqual(run.evaluate(), .wait(.wordStale))
+        for _ in 0..<200 where asker.inFlight == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(asker.inFlight, 1, "the second question is on its way")
+        // The mirror's marks change once more while it is (or the person brings the app forward).
+        clock.now.addTimeInterval(1)
+        let during = run.evaluate()
+        asker.release()
+        await settle(run)
+        XCTAssertNotEqual(during, .move, "the old yes moved the device while it was being asked again")
+        XCTAssertEqual(moves, 0, "George's pause did not reach a device that had heard go two hours before")
+    }
+}
+
+// MARK: - Review 201b, second reading
+
+/// The second reviewer's tests of the mends (round 1b, second reading). Each pinned what the code did then, and is
+/// changed with its mend (brief 201, round 2b).
+@MainActor
+final class Review201bSecondReadingTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suite: String!
+    private let store = "HITList-r201c.store"
+
+    override func setUp() async throws {
+        suite = "Review201bSecondReadingTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
+        defaults = nil
+    }
+
+    private struct NoZone: SyncEngineZoneLooking { func zoneExists() async throws -> Bool { false } }
+    private struct Answer: SyncEngineWordAsking {
+        let word: SyncEngineAutoMove.Word
+        func ask() async -> SyncEngineAutoMove.Word { word }
+    }
+
+    private func settle(_ run: SyncEngineAutoMove.Runner) async {
+        for _ in 0..<4 {
+            await run.looking?.value
+            await run.asking?.value
+            await run.moving?.value
+        }
+    }
+
+    /// Finding 1 of the second reading, with its mend: a failed try written in an earlier launch was said at every later
+    /// launch until a move succeeded, in place of the earlier sync's own status words, also where this launch will not
+    /// try (George paused, the word withdrawn, iCloud off for HITList) and with "tries again the next time it opens",
+    /// which was then untrue. Now a try is said only in the launch in which it failed.
+    func testAnEarlierLaunchsFailedTryIsSaidWhereThisLaunchWillNotTry() async {
+        // An earlier launch: the backup failed.
+        let earlier = SyncEngineAutoMove.Runner(
+            storeName: store, defaults: defaults,
+            live: SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false }, mirrorRunning: { true },
+                                          signedIn: { true }, caughtUp: { true }, mirrorTried: { true }, leftBehind: { 0 },
+                                          now: { Date() }, log: { _ in }, move: { throw CocoaError(.fileWriteUnknown) }),
+            look: NoZone(), asker: Answer(word: .go))
+        earlier.evaluate()
+        await settle(earlier)
+        XCTAssertEqual(earlier.line, SyncEngineAutoMove.backupFailedLine, "said in the launch whose try failed")
+        for (word, mirrorRunning, why) in [(SyncEngineAutoMove.Word.paused, true, "George paused"),
+                                           (.notYet, true, "the word withdrawn"),
+                                           (.go, false, "iCloud off for HITList on this device")] {
+            let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                               mirrorRunning: { mirrorRunning }, signedIn: { true }, caughtUp: { true },
+                                               mirrorTried: { true }, leftBehind: { 0 }, now: { Date() }, log: { _ in },
+                                               move: {})
+            let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: NoZone(),
+                                                asker: Answer(word: word))
+            let decision = run.evaluate()
+            await settle(run)
+            XCTAssertNotEqual(run.evaluate(), .move, "\(why): this launch does not move (\(decision))")
+            XCTAssertNil(run.line, "\(why): the earlier sync's own words, not an earlier launch's try")
+        }
+    }
+
+    /// Finding 2 of the second reading, with its mend: once the merge failed again the status line said "Tidying up …"
+    /// (SyncWords) just above a group titled "Couldn't tidy up" (SyncEngineWords), with a hollow bolt beside a red icon.
+    /// Both now say it couldn't, and the marks have the look of something that needs the person.
+    func testTheStatusLineAndTheHoldGroupAgreeOnceTheMergeFailedAgain() throws {
+        let key = SyncSchema.key(SyncSchema.taskItem, id: UUID())
+        let hold = SyncHold.duplicates([key])
+        XCTAssertEqual(SyncWords.engineHold(hold, waiting: 0, duplicates: 1), "Tidying up 1 item saved twice on this device",
+                       "while the merge may still come: as before")
+        XCTAssertEqual(SyncEngineMarks.held(hold, waiting: 0),
+                       .engine(SyncEngineMarks(look: .hollow, words: "Tidying up 1 item saved twice on this device")))
+        XCTAssertEqual(SyncWords.engineHold(hold, waiting: 0, duplicates: 1, unmerged: 1),
+                       "Couldn't tidy up 1 item saved twice on this device")
+        XCTAssertEqual(SyncWords.engineHold(hold, waiting: 0, duplicates: 1, unmerged: 2),
+                       "Couldn't tidy up 2 items saved twice on this device")
+        XCTAssertEqual(SyncEngineWords.holdTitle(hold, unmerged: 1), "Couldn't tidy up", "the group below it says the same")
+        XCTAssertEqual(SyncEngineMarks.held(hold, waiting: 0, unmerged: 1),
+                       .engine(SyncEngineMarks(look: .needsYou, words: "Couldn't tidy up 1 item saved twice on this device")),
+                       "the look of something that needs the person, as the group's red icon")
+        // The marks read the engine's own count (`SyncEngine.unmerged`), as the group does: the sources say it (no
+        // engine runs under hosted tests).
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let source = try String(contentsOf: root.appending(path: "HITList/Services/SyncState.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("held(hold, waiting: status.waiting, unmerged: SyncEngine.shared?.unmerged.count)"))
+    }
+
+    /// Finding 3 of the second reading, with its mend: `wholeKey` was forgotten only by a move to the new sync. A purge of
+    /// HITList's data in iCloud, or the check's own `sameKey` from an earlier stint, left the fallback's row offered
+    /// where iCloud may hold nothing. Now the key follows the new sync's status, and the check's key is not read.
+    func testWhatKeepsTheFallbacksRowOffered() async throws {
+        XCTAssertTrue(LocalCacheReset.noteIfWhole(SyncStatus(state: .idle, firstFetchDone: true), store: store, defaults: defaults))
+        // Later the person removes HITList's data in iCloud's settings: the engine holds `zonePurged`.
+        XCTAssertTrue(LocalCacheReset.noteIfWhole(SyncStatus(state: .held(.zonePurged), firstFetchDone: true), store: store,
+                                                  defaults: defaults), "the hold is written: iCloud no longer holds the store")
+        XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults),
+                       "after a purge the key no longer says iCloud holds this store whole")
+        XCTAssertEqual(LocalCacheReset.blocker(syncRuns: false, inMemory: true, signedIn: true, moveWaiting: false, onEngine: true,
+                                               engine: SyncStatus(state: .held(.failed("x"))), mirrorPaused: false,
+                                               wasWholeInICloud: LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults)),
+                       .notKnownInICloud, "the fallback no longer offers a reset that downloads an empty zone")
+        // The check's key from an earlier stint outlives a new move; it no longer vouches.
+        defaults.set(true, forKey: SyncEngineMoveCheck.sameKey(store))
+        try await SyncEngine.move(to: .own, container: ModelContainerFactory.preview(), storeName: store, defaults: defaults,
+                                  current: .mirror, backUp: { _ in nil }, relaunch: false)
+        XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults),
+                       "\"a store just moved must be whole again first\" is true whatever sameKey says")
     }
 }

@@ -77,8 +77,9 @@ enum SyncWords {
     }
 
     /// A hold's words for the status line, in a person's words: what happened and, for the red ones, that nothing was
-    /// lost. (`SyncHold.words` is the engine's own, for its log.) `duplicates`: how many rows share an id.
-    static func engineHold(_ hold: SyncHold, waiting: Int, duplicates: Int = 0) -> String {
+    /// lost. (`SyncHold.words` is the engine's own, for its log.) `duplicates`: how many rows share an id; `unmerged`:
+    /// how many items HITList could not merge in this launch (`SyncEngine.unmerged`), nil while a merge may still come.
+    static func engineHold(_ hold: SyncHold, waiting: Int, duplicates: Int = 0, unmerged: Int? = nil) -> String {
         switch hold {
         case .noAccount: return SyncState.notSignedIn.summary()
         case .zonePurged: return "HITList's data was removed from iCloud in Settings."
@@ -91,8 +92,12 @@ enum SyncWords {
             return "iCloud isn't ready for this version of HITList yet: \(waiting == 1 ? "1 change is" : "\(waiting) changes are") waiting."
         case .failed(let words): return "Sync stopped: \(words)"
         case .duplicates(let keys):
-            let count = max(duplicates, keys.count)
-            return "Tidying up \(count == 1 ? "1 item" : "\(count) items") saved twice on this device"
+            // Once the engine's merge has failed again (`SyncEngine.unmerged`) the line says so, as the hold's group
+            // below it does (brief 201, round 2b): "Tidying up" above "Couldn't tidy up" said opposite things.
+            let count = unmerged ?? max(duplicates, keys.count)
+            let items = count == 1 ? "1 item" : "\(count) items"
+            return unmerged == nil ? "Tidying up \(items) saved twice on this device"
+                : "Couldn't tidy up \(items) saved twice on this device"
         }
     }
 }

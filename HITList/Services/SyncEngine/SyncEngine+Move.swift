@@ -9,13 +9,16 @@ import AppKit
 /// Moving a device's store from one engine to the other (`dev/SYNC-ENGINE.md` section 11; `SyncEngineBoard.Actions.move`).
 ///
 /// The store file itself never changes hands: the next launch opens the same file with the mirror or without it. In
-/// order: a backup (none, nothing moves: the move throws), the rows that share an `id` merged (moving to the engine: its
-/// records are keyed by `id`; the merge runs again before the engine starts, with the mirror off, so this one is only
-/// the first), the preference (`SyncEngineSwitch`), then the relaunch. A crash between any two leaves either the old
-/// engine with a backup written (and perhaps rows merged, which any launch would merge too) or the new preference,
-/// which the next launch reads. The engine's ledger needs nothing: a store that comes back to the engine after time on
-/// the mirror keeps its file, so its ledger is still bound to it, and the brain's compare finds whatever the mirror
-/// brought or changed meanwhile as changed here, as it finds any write.
+/// order: a backup and, moving to the engine, the copy of it kept before the new sync (either one not written, nothing
+/// moves: the move throws), the preference (`SyncEngineSwitch`), then the relaunch. A
+/// crash between the two leaves either the old engine with a backup written or the new preference, which the next
+/// launch reads. **Rows that share an `id` are not merged here** (round 39, brief 201): while the move runs the
+/// container is still the mirror's, and on the mirror such rows are never merged (`Deduplicator.run` says why: two
+/// devices that each keep "their own" of two equal rows delete the item everywhere). The engine merges them itself,
+/// with the mirror off, before its brain reads anything (`SyncEngine.start`). The engine's ledger needs nothing: a
+/// store that comes back to the engine after time on the mirror keeps its file, so its ledger is still bound to it,
+/// and the brain's compare finds whatever the mirror brought or changed meanwhile as changed here, as it finds any
+/// write.
 ///
 /// **The way back** (rehearsed in round 32 on CloudKit Development, two stores): the first device to go back keeps
 /// its file, and the mirror, reopened, sends everything that changed while it was off (SwiftData records history on
@@ -48,6 +51,14 @@ extension SyncEngine {
         }
     }
 
+    /// The copy kept before the new sync ("HITList before the new sync <day>.json") could not be written, so nothing was
+    /// moved (round 39, brief 201, from brief 198). Not a `MoveError`: the hand move's row reads every `MoveError` but
+    /// `inMemory` as "made, waiting for a reopen", and this one moved nothing. Its words follow "Nothing moved:" in
+    /// Settings and "The move to the new sync didn't happen:" in the sync log.
+    struct KeptCopyNotWritten: Error, LocalizedError, Equatable {
+        var errorDescription: String? { "the copy of this device's tasks kept before the new sync couldn't be saved." }
+    }
+
     private static let moveLog = Logger(subsystem: "com.trammells.hitlist", category: "sync")
 
     /// Moves this store to `engine` and relaunches (the Mac's real store) or asks to be reopened (`reopenToFinish`).
@@ -59,10 +70,12 @@ extension SyncEngine {
                      current: SyncEngineBoard.Engine = SyncEngineSwitch.current,
                      freshCopy: Bool = false,
                      backUp: @MainActor (ModelContext) throws -> URL? = { try SyncRepair.backUp(context: $0) },
+                     account: @MainActor () -> String? = { CloudSyncMonitor.shared.accountKey },
                      relaunch: Bool = true) async throws {
         guard engine != current else {
             if SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) != engine {
                 SyncEngineSwitch.setPreference(engine, storeName: storeName, defaults: defaults)
+                SyncEngineMoveFinish.rememberAccount(nil, storeName: storeName, defaults: defaults)
                 // A waiting move that asked for a fresh copy is taken back whole: without this the store was still set
                 // aside at the next launch, on the engine it never left (brief 167's finding).
                 if ModelContainerFactory.requestedReset(in: defaults) == storeName {
@@ -82,17 +95,35 @@ extension SyncEngine {
         let backup = try backUp(context)
         moveLog.notice("move to \(engine.rawValue, privacy: .public): backup \(backup?.lastPathComponent ?? "not needed (empty store)", privacy: .public)")
         // 1b. Moving to the engine, that backup is also kept under a name the daily rotation never removes: the
-        //     person's tasks as they were on this device before the new sync touched anything.
-        if engine == .own, let backup { LocalBackup.keepBeforeTheNewSync(backup) }
-        // 2. Rows that share an id, merged.
-        if engine == .own {
-            let merged = try Deduplicator.mergeSharedIDs(in: context)
-            moveLog.notice("move to the engine: \(merged.description, privacy: .public)")
+        //     person's tasks as they were on this device before the new sync touched anything. A copy that cannot be
+        //     written stops the move, as a failed backup does (round 39, brief 201, from brief 198): the friends are
+        //     told it is there. Nothing has changed yet; the daily backup just written stays.
+        if engine == .own, let backup, LocalBackup.keepBeforeTheNewSync(backup) == nil {
+            moveLog.error("move to the engine: the copy kept before the new sync was not written; nothing moved")
+            throw KeptCopyNotWritten()
         }
+        // 2. Rows that share an id are left as they are (round 39, brief 201: lose-data finding 1). Merged here they
+        //    were merged on the mirror's own context, and the mirror took each deletion to every device still on it:
+        //    a phone and a Mac that heard the word in the same minute could each keep the row it listed first and
+        //    delete the other, and the task was then gone everywhere. The engine merges them at its first start, with
+        //    the mirror off and before its brain reads the store (`SyncEngine.start`): there the row a merge deletes
+        //    is no deletion of the item (its id is still here; the start's whole compare forgets that note), and two
+        //    devices that kept different rows meet in iCloud as one record (`RecordMerge` M5).
+        // 2b. A store moved to the new sync must be whole there before Reset local cache is offered on its in-memory
+        //     fallback (`LocalCacheReset.wholeKey`, brief 201's reviews): what it was on an earlier stint says nothing of
+        //     now. Forgotten before the preference names the new sync, so a process that ends between the two leaves
+        //     no earlier stint's word standing (the second reviewer's second reading).
+        if engine == .own { defaults.removeObject(forKey: LocalCacheReset.wholeKey(storeName)) }
         // 3. The preference: from here on the next launch opens the store on `engine`. A move back is the person's
         //    word that this store stays on the mirror: the move made by the app itself never moves it again.
         SyncEngineSwitch.setPreference(engine, storeName: storeName, defaults: defaults)
         if engine == .mirror { defaults.set(true, forKey: SyncEngineAutoMove.stayKey(storeName)) }
+        // 3a. The Apple Account the move was written under (round 39, brief 201: lose-data finding 4), as the earlier
+        //     sync knows it (`AccountIdentity`'s one-way key; nil when this launch has not identified it yet): a
+        //     change of account while the move still waits in this process takes it back (`SyncEngineMoveFinish
+        //     .checkAccount`). Only a process that was not left: leaving it finishes the move; a change made while the
+        //     app is closed is not seen.
+        SyncEngineMoveFinish.rememberAccount(engine == .own ? account() : nil, storeName: storeName, defaults: defaults)
         // 3b. A move that takes a fresh copy (the hand move back, for every device but the first): the store is set
         //     aside at that launch (as Reset local cache does, never deleted), and the mirror downloads its zone into
         //     a new one. The move the app makes by itself never takes one: it always merges (round 34).

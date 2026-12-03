@@ -178,15 +178,52 @@ struct ResetLocalCacheGroup: View {
     @Environment(\.modelContext) private var context
     @State private var confirmReset = false
     @State private var showReopenAlert = false
+    /// Why a reset answered in the question did not happen (the rule asked again then).
+    @State private var notReset: String?
 
-    /// Under the reset row: what it does and what it costs.
-    static let subtitle = "Downloads it all again; unsynced changes are lost"
+    /// Under the reset row: what it does and what it costs, promising nothing a person cannot count on (brief 201's
+    /// second review: the backup before a reset is best effort, and on a store that would not open it holds nothing).
+    static let subtitle = "Downloads it all again; changes that haven't synced yet won't come back"
+    /// Under the row while it is off because sync is paused (round 39, brief 201). Only that is known: a pause may have
+    /// nothing waiting (offline with everything sent) or be a build that needs an update.
+    static let pausedSubtitle = "Not while sync is paused."
+    /// The reset's question: true of a reset offered on either sync, and of a backup that could not be written.
+    static let question = "Your tasks stay in iCloud and are downloaded again into a fresh copy on this device. Changes "
+        + "made here that haven't synced yet won't be in it: HITList tries to save a backup of them first."
+
+    /// The question as this launch asks it. On a store that could not be opened (the in-memory fallback) the backup
+    /// before the reset is of an empty store, so it promises none there (brief 201, round 2b) and says what is so: the
+    /// copy that would not open is set aside and kept (`ModelContainerFactory.trashKeepsFor`), and what iCloud holds
+    /// comes down into a fresh one.
+    static func question(inMemory: Bool) -> String {
+        guard inMemory else { return question }
+        let days = Int(ModelContainerFactory.trashKeepsFor / 86_400)
+        return "This device's copy of your tasks can't be opened. HITList sets it aside, keeps it for at least \(days) "
+            + "days, and downloads what iCloud holds into a fresh copy. Changes made here that hadn't synced won't be in it."
+    }
+    static let notYetSubtitle = "Not until your changes here are in iCloud."
+    /// The in-memory fallback of a store on the new sync that iCloud is not known to have held whole (brief 201's
+    /// reviews: the row is off there, and says what is known and what to do instead).
+    static let notKnownSubtitle = "Not while this device's tasks can't be opened: quit HITList and open it again. "
+        + "If this keeps happening, send the sync log."
+
+    /// The words under the row for why it is off; its usual words when it is offered, or off for a reason of before
+    /// (signed out, sync off, a move waiting).
+    static func subtitle(for blocker: LocalCacheReset.Blocker?) -> String {
+        switch blocker {
+        case .paused?: return pausedSubtitle
+        case .notYetInICloud?: return notYetSubtitle
+        case .notKnownInICloud?: return notKnownSubtitle
+        case .nothingInICloud?, .moveWaiting?, nil: return subtitle
+        }
+    }
 
     var body: some View {
+        let blocker = LocalCacheReset.blocker
         HITGroup {
-            HITMenuRow("Reset local cache…", subtitle: Self.subtitle, systemImage: "arrow.counterclockwise",
+            HITMenuRow("Reset local cache…", subtitle: Self.subtitle(for: blocker), systemImage: "arrow.counterclockwise",
                        role: .destructive, accessory: .none) { confirmReset = true }
-                .disabled(!LocalCacheReset.isAvailable)
+                .disabled(blocker != nil)
                 .accessibilityIdentifier("settings-reset-cache")
             if includesDeleteAll {
                 DeleteAllFromICloudRows()
@@ -196,12 +233,26 @@ struct ResetLocalCacheGroup: View {
             Button(resetActionTitle, role: .destructive) { resetLocalCache() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your tasks stay in iCloud and are downloaded again into a fresh copy on this device. A backup is saved first; changes made here that haven't synced yet are only in that backup.")
+            Text(Self.question(inMemory: ModelContainerFactory.isRunningInMemory))
         }
         .alert("Quit and reopen HITList to finish", isPresented: $showReopenAlert) {
             Button("OK") {}
         } message: {
             Text(reopenMessage)
+        }
+        .alert("Nothing was reset", isPresented: Binding(get: { notReset != nil }, set: { if !$0 { notReset = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(notReset ?? "")
+        }
+    }
+
+    /// What "Nothing was reset" says when the rule turned the reset off between the row and the answer.
+    static func notResetWords(_ blocker: LocalCacheReset.Blocker) -> String {
+        switch blocker {
+        case .paused, .notYetInICloud, .notKnownInICloud: return subtitle(for: blocker)
+        case .nothingInICloud: return "Not while this device isn't syncing with iCloud: nothing could be downloaded into a fresh copy."
+        case .moveWaiting: return "Not while a move to the other sync waits to finish."
         }
     }
 
@@ -214,6 +265,11 @@ struct ResetLocalCacheGroup: View {
     #endif
 
     private func resetLocalCache() {
+        // The question can be answered long after the row was drawn (brief 201's first review): the rule is asked again.
+        if let blocker = LocalCacheReset.blocker {
+            notReset = Self.notResetWords(blocker)
+            return
+        }
         // A backup first (round 32, review 151): the copy set aside is out of a person's reach, a backup is not.
         // Best effort: a reset is the way out of a store that can't be read, so a failed backup doesn't stop it.
         _ = try? SyncRepair.backUp(context: context)

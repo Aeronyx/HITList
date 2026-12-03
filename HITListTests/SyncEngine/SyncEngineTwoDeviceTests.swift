@@ -516,4 +516,144 @@ final class SyncEngineTwoDeviceTests: XCTestCase {
         let status = await a.status
         XCTAssertTrue(status.isSynced, "\(status)")
     }
+
+    /// Both of brief 201's reviewers found nothing that fails if `SyncEngine.start`'s own merge is taken out: the hold's
+    /// merge does the same a moment later. Since item 1 that merge is the one a moved store relies on, so it is held:
+    /// the brain never holds `duplicates` for a pair the start can merge, and nothing is said of one.
+    func testTheStartMergesAPairBeforeTheBrainReadsSoNoDuplicatesHoldIsShown() async throws {
+        let container = ModelContainerFactory.preview()
+        let id = UUID()
+        for title in ["One", "Two"] {
+            let row = TaskItem(title: title)
+            row.id = id
+            container.mainContext.insert(row)
+        }
+        try container.mainContext.save()
+        @MainActor final class Holds { var seen: [SyncHold] = [] }
+        let holds = Holds()
+        let a = Device("A", cloud: cloud, container: container)
+        devices.append(a)
+        let board = a.board
+        let observer = NotificationCenter.default.addObserver(forName: SyncEngineBoard.statusChanged, object: board,
+                                                              queue: nil) { _ in
+            MainActor.assumeIsolated { if let hold = board.status?.hold { holds.seen.append(hold) } }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        await a.start()
+        try await a.sync()
+        XCTAssertEqual(holds.seen, [], "the start merged the pair before the brain read the store")
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })), 1)
+        let status = await a.status
+        XCTAssertTrue(status.isSynced, "\(status)")
+    }
+
+    /// Brief 201's first review (finding 4): since item 1 a pair of rows that share an id is merged only at the engine's
+    /// start. A store whose merge cannot be saved holds `duplicates`, whose words said "HITList merges them, then sync
+    /// starts again by itself", untrue once the merge the hold asks for has failed too (the second in the launch).
+    /// They now say what is so; nothing is deleted.
+    func testAMergeThatFailsAgainSaysSoAndDeletesNothing() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "SyncEngineUnmerged-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "HITList-unmerged.store")
+        let schema = HITListSchema.schema
+        let id = UUID()
+        do {
+            let writable = try ModelContainer(for: schema, migrationPlan: HITListMigrationPlan.self, configurations: [
+                ModelConfiguration("HITList", schema: schema, url: url, cloudKitDatabase: .none)])
+            for title in ["One", "Two"] {
+                let row = TaskItem(title: title)
+                row.id = id
+                writable.mainContext.insert(row)
+            }
+            try writable.mainContext.save()
+        }
+        // The same file, opened so that no save lands: the merge before the start and the one the hold asks for fail.
+        let readOnly = try ModelContainer(for: schema, migrationPlan: HITListMigrationPlan.self, configurations: [
+            ModelConfiguration("HITList", schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)])
+        let a = await device("A", container: readOnly)
+        let key = SyncSchema.key(SyncSchema.taskItem, id: id)
+        let status = await a.status
+        XCTAssertEqual(status.hold, .duplicates([key]), "\(status)")
+        XCTAssertEqual(a.engine.unmerged.count, 1, "the merge failed again: the words must say so")
+        XCTAssertEqual(try ModelContext(readOnly).fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })), 2,
+                       "nothing deleted: the store still holds both rows")
+        let hold = try XCTUnwrap(status.hold)
+        let note = SyncEngineWords.holdNote(hold, unmerged: a.engine.unmerged.count)
+        XCTAssertEqual(note, "HITList couldn't merge 1 item that has more than one copy on this device. Nothing is lost, "
+                       + "and nothing syncs until they're merged; HITList tries again the next time it opens. Send the sync "
+                       + "log to get help.")
+        XCTAssertFalse(note.contains("starts again by itself"))
+        XCTAssertEqual(SyncEngineWords.holdTitle(hold, unmerged: a.engine.unmerged.count), "Couldn't tidy up")
+        XCTAssertEqual(SyncEngineWords.holdNote(hold), "Nothing to do: HITList merges them, then sync starts again by itself.",
+                       "while the merge is still to come, as before")
+        XCTAssertEqual(SyncEngineWords.holdTitle(hold), "Tidying up")
+        // Three rows may share an id: "two copies" was untrue then (brief 201, round 2b).
+        XCTAssertTrue(SyncEngineWords.unmergedNote(3).contains("3 items that have more than one copy"))
+        XCTAssertFalse(SyncEngineWords.unmergedNote(3).contains("two copies"))
+    }
+
+    /// Round 39, brief 201 (the lose-data review's finding 1): the move never merges rows that share an id while the
+    /// mirror runs. Two devices each hold the same pair of rows of one task, each listing a different one as the copy
+    /// changed last (an Import JSON of one backup on both, with a later edit on each). The move leaves both rows on
+    /// both devices; each engine merges its pair at its start, with the mirror off, and the two survivors, different
+    /// on each device, meet in iCloud as one record: the task is on both devices, the same, and deleted nowhere. (Two
+    /// survivors with one stamp settle the same way, to the copy iCloud held first: core's
+    /// `testTwoDevicesThatKeptDifferentRowsOfOneItemSettleAsOneAndDeleteNothing`.)
+    func testAPairOfRowsThatShareAnIdMovesWholeAndTheEnginesMergeKeepsTheTaskOnBothDevices() async throws {
+        let suite = "SyncEngineMovePair-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        let made = Date(timeIntervalSince1970: 1_790_000_000)
+        func pair(on container: ModelContainer, newer: String, by seconds: TimeInterval) throws {
+            for title in ["Row one", "Row two"] {
+                let row = TaskItem(title: title)
+                row.id = id
+                row.createdAt = made
+                row.updatedAt = title == newer ? made.addingTimeInterval(seconds) : made
+                container.mainContext.insert(row)
+            }
+            try container.mainContext.save()
+        }
+        func rows(_ container: ModelContainer) throws -> [TaskItem] {
+            try container.mainContext.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id }))
+        }
+        let phone = ModelContainerFactory.preview(), mac = ModelContainerFactory.preview()
+        try pair(on: phone, newer: "Row one", by: 60)
+        try pair(on: mac, newer: "Row two", by: 120)
+
+        // The move, on each device, on the mirror: a backup, the preference. Nothing merged, nothing deleted.
+        for (store, container) in [("HITList-t201a.store", phone), ("HITList-t201b.store", mac)] {
+            try await SyncEngine.move(to: .own, container: container, storeName: store, defaults: defaults, current: .mirror,
+                                      backUp: { _ in nil }, relaunch: false)
+            XCTAssertEqual(try rows(container).count, 2, "\(store): the move leaves both rows on the mirror")
+        }
+
+        // Each device's first launch on the new sync: its engine merges the pair before its brain reads the store,
+        // and its launch syncs. The phone first, into an empty iCloud: it keeps, and sends, the row it holds newer.
+        let a = await device("phone", container: phone)
+        XCTAssertEqual(try rows(phone).map(\.title), ["Row one"], "the phone keeps the row it holds as changed last")
+        try await a.sync()
+        // The Mac keeps the other row, changed later still: it meets the phone's in iCloud and wins, whole (M5).
+        let b = await device("mac", container: mac)
+        for _ in 0..<2 {
+            try await b.sync()
+            try await a.sync()
+        }
+        let onPhone = try rows(phone), onMac = try rows(mac)
+        XCTAssertEqual(onPhone.count, 1)
+        XCTAssertEqual(onMac.count, 1)
+        XCTAssertEqual(onMac.first?.title, "Row two", "the Mac's own survivor, the copy changed last")
+        XCTAssertEqual(onPhone.first?.title, onMac.first?.title, "both devices end with the same task")
+        let key = SyncSchema.key(SyncSchema.taskItem, id: id)
+        let held = await cloud.records().filter { $0.key == key }
+        XCTAssertEqual(held.count, 1)
+        XCTAssertEqual(held.first?.record.isDeleted, false, "the task is deleted nowhere: no marker in iCloud")
+        XCTAssertEqual(held.first?.record["title"], .string(onPhone.first?.title ?? ""))
+        for device in [a, b] {
+            let status = await device.status
+            XCTAssertTrue(status.isSynced, "\(device.name): \(status)")
+        }
+    }
 }
