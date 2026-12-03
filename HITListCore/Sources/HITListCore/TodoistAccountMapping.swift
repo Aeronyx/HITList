@@ -114,7 +114,7 @@ private struct Planner {
     /// His open tasks' ids by title and Group (the smallest id of several, so the plan is the same each time it is made).
     var hisTaskIDs: [TodoistExisting.OpenTask: String] = [:]
     /// Data review 1: what the open part would have brought, when the run writes completed tasks only.
-    var openLeft: (tasks: Int, groups: Int, labels: Int, filters: Int)?
+    var openLeft: (tasks: Int, groups: Int, labels: Int, filters: Int, alreadyThere: Int)?
     var nextID = 0
     var sectionLabels: [String] = []
     var sectionsInNotes = 0
@@ -183,7 +183,7 @@ private struct Planner {
     /// (one line says how to bring it: the switch off) and planned no further: no task, Group, label or filter, and the
     /// completed tasks wear only the Groups and labels that are here. The title matches are kept, for the record.
     mutating func leaveTheOpenPart() {
-        openLeft = (plan.taskCount, plan.groupsToMake.count, plan.labelsToMake.count, plan.filters.count)
+        openLeft = (plan.taskCount, plan.groupsToMake.count, plan.labelsToMake.count, plan.filters.count, report.alreadyThereThen)
         for line in plan.projects {
             guard let id = line.todoistID else { continue }
             switch line.destination {
@@ -198,6 +198,9 @@ private struct Planner {
         var kept = TodoistPlan.AccountReport()
         kept.completedLeft = report.completedLeft
         kept.caughtUp = report.caughtUp
+        // For the copy: the open tasks that were already there at the first import, by title.
+        kept.alreadyThereThen = report.alreadyThereThen
+        kept.alreadyThereThenTitles = report.alreadyThereThenTitles
         only.account = kept
         plan = only
     }
@@ -441,6 +444,19 @@ private struct Planner {
         return made
     }
 
+    /// Brief 188 (data review, second reading): on a record begun by 0.9.21, an open task Todoist made before that
+    /// record's first run (`added_at` against `Brought.matchesUnrecordedBefore`) that it does not name. Never on a first
+    /// import, nor on a record begun since 0.9.22 (it names every title match, so what it does not name never came: a
+    /// stopped run's rest, say, which comes). An `added_at` missing or unreadable holds it (the safe side: a task not
+    /// brought is listed in the copy, to add by hand; one brought wrongly is his own task open again).
+    func alreadyThereAtFirstRun(_ item: TodoistAccount.Item) -> Bool {
+        guard !existing.brought.isEmpty, let before = existing.brought.matchesUnrecordedBefore else { return false }
+        // Brought by a run and taken back by Undo: it was not left then, and comes again.
+        if existing.brought.undoneTaskIDs.contains(item.id) { return false }
+        guard let added = item.addedAt.flatMap(TodoistCompleted.moment) else { return true }
+        return added < before
+    }
+
     /// A sub-task with any of these cannot be a checklist line.
     func hasOwn(_ item: TodoistAccount.Item) -> Bool {
         item.due != nil || item.priority != 1 || !item.labels.isEmpty || item.deadline != nil
@@ -561,6 +577,15 @@ private struct Planner {
             if let mine = hisTaskIDs[openKey] {
                 for id in [item.id] + task.checklistTodoistIDs { plan.titleMatches[id] = mine }
             }
+            return nil
+        }
+        // Data review, second reading: already in Todoist at the first run of a record 0.9.21 began, and not named by
+        // it: that run matched it to one of his by title (0.9.21 never wrote that down) or left it. Changed here since, it
+        // no longer matches; brought now, his own completed one would come back open. Counted apart, its title for the copy.
+        if alreadyThereAtFirstRun(item) {
+            report = reportBefore
+            report.alreadyThereThen += 1
+            report.alreadyThereThenTitles.append(task.title)
             return nil
         }
         // Labels the task wears that are not here yet (a shared label, a section): made, without a colour of Todoist's.
@@ -732,7 +757,7 @@ private struct Planner {
         counts.calendar = calendar
         if let openLeft {
             counts.completedOnly = true
-            (counts.openTasksNew, counts.groupsNew, counts.labelsNew, counts.filtersNew) = openLeft
+            (counts.openTasksNew, counts.groupsNew, counts.labelsNew, counts.filtersNew, counts.openAlreadyThere) = openLeft
         }
 
         // A completion of a repeating task (API review 2): its listed due repeats, or its task is in the account and

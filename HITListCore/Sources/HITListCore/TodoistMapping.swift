@@ -47,10 +47,21 @@ public struct TodoistExisting: Sendable {
         /// is filed into it (rules 6 and 7); the names go in the notes.
         public var deletedGroups: Set<String> = []
         public var deletedLabels: Set<String> = []
+        /// Brief 188 (data review, second reading): on a record begun by 0.9.21, which matched tasks of his by title and
+        /// never wrote it down, the moment of its first run. An open task Todoist made before it that the record does not
+        /// name was there at that run, matched (or left), and is not brought now. Nil for a record begun by 0.9.22 or
+        /// later, which names every match; `distantFuture` when a 0.9.21 record's first run cannot be found (the safe
+        /// side: no task it does not name is brought).
+        public var matchesUnrecordedBefore: Date?
+        /// Todoist item ids a run brought and Undo took back: they may come again, whenever Todoist made them.
+        public var undoneTaskIDs: Set<String> = []
         public init(taskIDs: Set<String> = [], filterIDs: Set<String> = [], groups: [String: String] = [:],
                     labels: [String: String] = [:], deletedTaskIDs: Set<String> = [], deletedFilterIDs: Set<String> = [],
                     completionKeys: Set<String> = [], deletedCompletionKeys: Set<String> = [],
-                    deletedGroups: Set<String> = [], deletedLabels: Set<String> = []) {
+                    deletedGroups: Set<String> = [], deletedLabels: Set<String> = [], matchesUnrecordedBefore: Date? = nil,
+                    undoneTaskIDs: Set<String> = []) {
+            self.matchesUnrecordedBefore = matchesUnrecordedBefore
+            self.undoneTaskIDs = undoneTaskIDs
             self.taskIDs = taskIDs
             self.filterIDs = filterIDs
             self.groups = groups
@@ -273,6 +284,10 @@ public struct TodoistPlan: Equatable, Sendable {
         public var labelsDeletedHere: [String] = []
         public var tasksInGroupsDeletedHere = 0
         public var tasksWithLabelsDeletedHere = 0
+        /// Brief 188 (data review, second reading): open tasks already in Todoist at this device's first import that the
+        /// record does not name (matched by title then, or of no readable `added_at`): not brought, titles for the copy.
+        public var alreadyThereThen = 0
+        public var alreadyThereThenTitles: [String] = []
         public init() {}
     }
 
@@ -371,6 +386,8 @@ public struct TodoistPlan: Equatable, Sendable {
         public var groupsNew = 0
         public var labelsNew = 0
         public var filtersNew = 0
+        /// Open tasks that were already in Todoist at the first import and stay as they are (data review, second reading).
+        public var openAlreadyThere = 0
         public init() {}
 
         public var alreadyHere: Int { alreadyBrought + sameTitleAndMoment + broughtOpen }

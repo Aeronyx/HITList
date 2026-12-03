@@ -94,6 +94,11 @@ extension TodoistPlan {
             lines.append("\(TodoistMapping.count(n, "filter")) brought before and deleted here since \(n == 1 ? "is" : "are") not brought again.")
         }
         lines += Self.deletedHereLines(report)
+        // Data review, second reading (with completed tasks only, `completedNotes` says it instead).
+        if report.alreadyThereThen > 0, completedReport?.completedOnly != true {
+            let n = report.alreadyThereThen
+            lines.append("\(TodoistMapping.count(n, "open task")) \(n == 1 ? "was" : "were") already in Todoist at your first import and \(n == 1 ? "is" : "are") not brought now: that import took \(n == 1 ? "it" : "them") for tasks of yours of the same title. “Copy what can’t come across” lists \(n == 1 ? "it" : "them"), to add by hand.")
+        }
         lines += report.unreadLines.map { $0 + "." }
         return lines
     }
@@ -183,6 +188,11 @@ extension TodoistPlan {
             lines.append("")
             lines.append("Dates HITList could not read (they come in without a date):")
             lines += dates.map { "- \($0.title): “\($0.unreadDate ?? "")”" }
+        }
+        if let report = account, !report.alreadyThereThenTitles.isEmpty {
+            lines.append("")
+            lines.append("Open tasks already in Todoist at your first import, not brought (add one by hand if you want it):")
+            lines += report.alreadyThereThenTitles.map { "- \($0)" }
         }
         if !filtersLeft.isEmpty {
             lines.append("")

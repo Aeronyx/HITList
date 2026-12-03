@@ -504,7 +504,7 @@ final class TodoistCompletedTests: XCTestCase {
         XCTAssertEqual(p.completedNotes, [
             "The read stopped after 5 completed tasks (Todoist asked HITList to wait): what was read can be imported now, and connecting again later brings the rest.",
             "4 completed tasks will come.",
-            "1 open task is new in Todoist: switch completed tasks off to bring it.",
+            "1 open task is new in Todoist since your first import: switch completed tasks off to bring it.",
             "The oldest completion Todoist listed is from 1 Oct 2026.",
             "2 of them are completions of a task that repeats: each comes on its own, with no date and no repeat.",
             "1 comes without a Group: its project is archived, deleted or not here, and “Was in:” in the notes names it where Todoist did.",

@@ -295,7 +295,13 @@ extension TodoistPlan {
             if !parts.isEmpty {
                 let one = done.openTasksNew + done.groupsNew + done.labelsNew + done.filtersNew == 1
                 let list = parts.count == 1 ? parts[0] : parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
-                lines.append("\(list) \(one ? "is" : "are") new in Todoist: switch completed tasks off to bring \(one ? "it" : "them").")
+                lines.append("\(list) \(one ? "is" : "are") new in Todoist since your first import: switch completed tasks off to bring \(one ? "it" : "them").")
+            }
+            // Data review, second reading: already there at the first import (matched by title to tasks of his then):
+            // switching off does not bring them either.
+            if done.openAlreadyThere > 0 {
+                let m = done.openAlreadyThere
+                lines.append("\(n(m, "open task")) \(m == 1 ? "was" : "were") already in Todoist at your first import and \(m == 1 ? "stays as it is" : "stay as they are"): “Copy what can’t come across” lists \(m == 1 ? "it" : "them").")
             }
         }
         // API review 2: one line that shows whether a plan cut the history and whether the read reached the account's

@@ -67,7 +67,7 @@ final class TodoistCompletedOnlyTests: XCTestCase {
         XCTAssertEqual(report.groupsNew, 1)
         XCTAssertEqual(report.labelsNew, 1)
         XCTAssertEqual(report.filtersNew, 1)
-        XCTAssertTrue(p.completedNotes.contains("2 open tasks, 1 Group, 1 label and 1 filter are new in Todoist: switch completed tasks off to bring them."),
+        XCTAssertTrue(p.completedNotes.contains("2 open tasks, 1 Group, 1 label and 1 filter are new in Todoist since your first import: switch completed tasks off to bring them."),
                       "\(p.completedNotes)")
         XCTAssertTrue(p.hasWork)
         XCTAssertEqual(p.account?.completedLeft, nil)
@@ -86,7 +86,7 @@ final class TodoistCompletedOnlyTests: XCTestCase {
         XCTAssertFalse(none.completedNotes.contains { $0.contains("new in Todoist") }, "\(none.completedNotes)")
         a.items.append(A.Item(id: "t9", projectID: "work", content: "One more"))
         let one = TodoistAccountMapping.plan(a, existing: hisStore, now: Fixed.now, calendar: Fixed.calendar, completed: listing())
-        XCTAssertTrue(one.completedNotes.contains("1 open task is new in Todoist: switch completed tasks off to bring it."), "\(one.completedNotes)")
+        XCTAssertTrue(one.completedNotes.contains("1 open task is new in Todoist since your first import: switch completed tasks off to bring it."), "\(one.completedNotes)")
     }
 
     func testWithTheSwitchOffTheOpenPartIsAsBeforeAndTheMatchIsRecorded() {

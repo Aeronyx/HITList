@@ -94,6 +94,9 @@ public struct TodoistAccount: Equatable, Sendable {
         public var dayOrder: Int?
         /// Brief 188: `completed_count`, "Increments on every completion, including recurring occurrences" (tasks.md).
         public var completedCount: Int?
+        /// Brief 188 (data review, second reading): `added_at`, when the task was made in Todoist, as Todoist wrote it.
+        /// An open task already there at this device's first import that the record does not name is not brought.
+        public var addedAt: String?
         public init(id: String, projectID: String?, content: String) {
             self.id = id; self.projectID = projectID; self.content = content
         }
@@ -663,6 +666,7 @@ extension TodoistAccount.Item: Decodable {
         isDeleted = c.flexibleBool("is_deleted") ?? false
         responsibleUID = c.flexibleString("responsible_uid")
         completedCount = c.flexibleInt("completed_count")
+        addedAt = c.flexibleString("added_at")
     }
 }
 

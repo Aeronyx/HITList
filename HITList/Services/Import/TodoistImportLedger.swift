@@ -28,10 +28,21 @@ struct TodoistImportLedger: Codable, Equatable {
     /// one that did not repeat) → the completed task it became. Apart from `tasks`, so an open task's id never hides its
     /// completions and a completion never takes an open task's place. Absent from a record written before 0.9.22.
     var completions: [String: Place] = [:]
+    /// Brief 188 (data review, second reading): this record was begun by 0.9.22 or later, which writes down every Todoist
+    /// task matched to one of his by title (`titleMatches`). A record without it was begun by 0.9.21, which did not.
+    var recordsMatches = false
+    /// On a record 0.9.21 began: the moment of its first run, found once (`unrecordedMatchesBefore`) and written down by
+    /// the next run, so an Undo of that run's receipt does not lose it.
+    var matchesUnrecordedBefore: Date?
+    /// Todoist item ids a run brought and Undo took back: known as brought, not as left at the first run, so they may
+    /// come again (data review, second reading).
+    var undoneTasks: Set<String> = []
 
     init() {}
 
-    private enum Keys: String, CodingKey { case tasks, filters, groups, labels, completions }
+    private enum Keys: String, CodingKey {
+        case tasks, filters, groups, labels, completions, recordsMatches, matchesUnrecordedBefore, undoneTasks
+    }
 
     /// A record from the first round kept a task's and a filter's run only (`[String: UUID]`): read as places with no id.
     init(from decoder: Decoder) throws {
@@ -46,6 +57,9 @@ struct TodoistImportLedger: Codable, Equatable {
         groups = try places(.groups)
         labels = try places(.labels)
         completions = try c.decodeIfPresent([String: Place].self, forKey: .completions) ?? [:]
+        recordsMatches = (try? c.decodeIfPresent(Bool.self, forKey: .recordsMatches)) ?? false
+        matchesUnrecordedBefore = try? c.decodeIfPresent(Date.self, forKey: .matchesUnrecordedBefore)
+        undoneTasks = (try? c.decodeIfPresent(Set<String>.self, forKey: .undoneTasks)) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -56,9 +70,31 @@ struct TodoistImportLedger: Codable, Equatable {
         try c.encode(labels, forKey: .labels)
         // Written only when there are some, so a record with none reads as 0.9.21 wrote it.
         if !completions.isEmpty { try c.encode(completions, forKey: .completions) }
+        if recordsMatches { try c.encode(true, forKey: .recordsMatches) }
+        if let matchesUnrecordedBefore { try c.encode(matchesUnrecordedBefore, forKey: .matchesUnrecordedBefore) }
+        if !undoneTasks.isEmpty { try c.encode(undoneTasks.sorted(), forKey: .undoneTasks) }
     }
 
+    /// No id is recorded (the marks above alone are no record: with nothing named, they go too).
     var isEmpty: Bool { tasks.isEmpty && filters.isEmpty && groups.isEmpty && labels.isEmpty && completions.isEmpty }
+
+    /// Brief 188 (data review, second reading): before when this record may have matched tasks by title without writing
+    /// it down. Nil for no record, and for one begun by 0.9.22 or later (`recordsMatches`). For one 0.9.21 began: the
+    /// moment written down, else the earliest receipt of a run the record names (`Receipt.date`, when that run began
+    /// writing), else the earliest of the tasks and filters it names that are still here (each made at its run's moment;
+    /// not its Groups and labels, which may be his own and older); and when none of these is known, `distantFuture`
+    /// (the safe side: no open task the record does not name is brought).
+    @MainActor
+    func unrecordedMatchesBefore(in context: ModelContext, receipts: [TodoistImporter.Receipt]) throws -> Date? {
+        guard !isEmpty, !recordsMatches else { return nil }
+        if let matchesUnrecordedBefore { return matchesUnrecordedBefore }
+        let runs = Set([tasks, filters, groups, labels, completions].flatMap(\.values).map(\.run))
+        if let date = receipts.filter({ $0.runID.map(runs.contains) ?? false }).map(\.date).min() { return date }
+        let ids = Set([tasks, filters, completions].flatMap(\.values).compactMap(\.id))
+        var moments = try context.fetch(FetchDescriptor<TaskItem>()).filter { ids.contains($0.id) }.map(\.createdAt)
+        moments += try context.fetch(FetchDescriptor<SavedFilter>()).filter { ids.contains($0.id) }.map(\.createdAt)
+        return moments.min() ?? .distantFuture
+    }
 
     /// Per store; in the in-memory fallback a file of its own, so nothing there can touch the real store's record (data
     /// review F6; the model refuses to read or import there anyway).
@@ -92,17 +128,24 @@ struct TodoistImportLedger: Codable, Equatable {
             guard let id = place.id else { return false }
             return !named.contains(id) || stillHere.contains(id)
         }
+        undoneTasks.formUnion(tasks.filter { !keep($0.value) }.keys)
         tasks = tasks.filter { keep($0.value) }
         filters = filters.filter { keep($0.value) }
         groups = groups.filter { keep($0.value) }
         labels = labels.filter { keep($0.value) }
         completions = completions.filter { keep($0.value) }
+        // A record emptied by Undo is no record: the next import is a first one again.
+        if isEmpty {
+            recordsMatches = false
+            matchesUnrecordedBefore = nil
+            undoneTasks = []
+        }
     }
 
     /// What the plan needs: the ids brought and still here, the ones deleted here since (counted apart, not brought
     /// again), and the names the Groups and labels have now, or that they were deleted here since.
     @MainActor
-    func brought(in context: ModelContext) throws -> TodoistExisting.Brought {
+    func brought(in context: ModelContext, receipts: [TodoistImporter.Receipt] = []) throws -> TodoistExisting.Brought {
         var taskIDs = Set<String>(), deletedTaskIDs = Set<String>()
         var completionKeys = Set<String>(), deletedCompletionKeys = Set<String>()
         if !tasks.isEmpty || !completions.isEmpty {
@@ -142,6 +185,7 @@ struct TodoistImportLedger: Codable, Equatable {
         return TodoistExisting.Brought(taskIDs: taskIDs, filterIDs: filterIDs, groups: groupNames, labels: labelNames,
                                        deletedTaskIDs: deletedTaskIDs, deletedFilterIDs: deletedFilterIDs,
                                        completionKeys: completionKeys, deletedCompletionKeys: deletedCompletionKeys,
-                                       deletedGroups: deletedGroups, deletedLabels: deletedLabels)
+                                       deletedGroups: deletedGroups, deletedLabels: deletedLabels,
+                                       matchesUnrecordedBefore: try unrecordedMatchesBefore(in: context, receipts: receipts), undoneTaskIDs: undoneTasks)
     }
 }

@@ -338,7 +338,8 @@ final class TodoistImportModel {
     func freshPlan(context: ModelContext) throws -> TodoistPlan {
         // Brief 188: completed tasks only while the switch is on and the listing is read.
         let completed = bringCompleted && account != nil ? completedRead : nil
-        let existing = try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: completed != nil)
+        let existing = try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: completed != nil,
+                                                    receiptURL: receiptURL)
         let options = TodoistImportOptions(sectionsAsLabels: sectionsAsLabels)
         let moment = previewMoment ?? clock()
         if let account {

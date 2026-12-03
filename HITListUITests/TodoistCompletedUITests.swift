@@ -145,7 +145,7 @@ final class TodoistCompletedUITests: XCTestCase {
         toggle.tap()
         let notes = element("todoist-preview-completed-notes")
         XCTAssertTrue(notes.waitForExistence(timeout: 60))
-        XCTAssertTrue(notes.label.contains("5 open tasks are new in Todoist: switch completed tasks off to bring them."), notes.label)
+        XCTAssertTrue(notes.label.contains("5 open tasks are new in Todoist since your first import: switch completed tasks off to bring them."), notes.label)
         scroll(to: notes)
         shot("17-completed-only-line")
         let confirm = element("todoist-import-confirm")

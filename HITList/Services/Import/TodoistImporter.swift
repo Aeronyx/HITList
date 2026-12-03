@@ -118,14 +118,17 @@ enum TodoistImporter {
     /// filters, and what earlier connections to Todoist's API brought (the device's record).
     /// Brief 188: `completed` also reads every completed task's title and moment (rule 14), only when completed tasks
     /// are being planned.
-    static func existing(in context: ModelContext, ledgerURL: URL, completed: Bool = false) throws -> TodoistExisting {
+    /// `receiptURL`: the store's receipts, where a record written by 0.9.21 finds its first run's moment (data review,
+    /// second reading); without them it is found from the rows the record names.
+    static func existing(in context: ModelContext, ledgerURL: URL, completed: Bool = false,
+                         receiptURL: URL? = nil) throws -> TodoistExisting {
         let groups = try context.fetch(FetchDescriptor<Project>()).map(\.name)
         let labels = try context.fetch(FetchDescriptor<TaskLabel>()).map(\.name)
         let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
             .map { TodoistExisting.OpenTask(title: $0.title, groupName: $0.project?.name, id: $0.id.uuidString) }
         let filters = try context.fetch(FetchDescriptor<SavedFilter>()).map { TodoistExisting.Filter(name: $0.name, query: $0.query) }
         let ledger = TodoistImportLedger.load(at: ledgerURL)
-        let brought = try ledger.brought(in: context)
+        let brought = try ledger.brought(in: context, receipts: receiptURL.map(loadReceipts(at:)) ?? [])
         var existing = TodoistExisting(groupNames: groups, labelNames: labels, openTasks: open, filters: filters, brought: brought)
         if completed {
             // Rule 14 stands in for a missing record only (data review 3): a completed task the record's completions
@@ -161,6 +164,16 @@ enum TodoistImporter {
         // Written only when this run adds to it: an import from the files never touches it.
         let ledgerBefore = TodoistImportLedger.load(at: ledgerURL)
         var ledger = ledgerBefore
+        // Data review, second reading: a record this run begins writes down every title match, and says so; a record 0.9.21
+        // began gets its first run's moment written down (found from its receipts and rows, `distantFuture` if not), so
+        // an Undo of that run's receipt cannot lose it.
+        if plan.account != nil {
+            if ledgerBefore.isEmpty {
+                ledger.recordsMatches = true
+            } else if !ledger.recordsMatches, ledger.matchesUnrecordedBefore == nil {
+                ledger.matchesUnrecordedBefore = ((try? ledgerBefore.unrecordedMatchesBefore(in: context, receipts: earlier)) ?? nil) ?? .distantFuture
+            }
+        }
 
         var groups: [String: Project] = [:]
         var allGroups = try context.fetch(FetchDescriptor<Project>())
