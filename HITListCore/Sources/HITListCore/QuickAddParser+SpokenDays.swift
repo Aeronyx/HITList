@@ -194,10 +194,14 @@ extension QuickAddParser {
         // from now": the count is theirs.
         if k > 0 {
             let previous = plain(lowers[k - 1])
-            if lowers[k - 1].hasPrefix("!") || isNumber(previous) || previous == "half" || spanCountOwners.contains(previous) {
+            // Only an unmarked number word joins the count: digits and a time before it are no part of it ("Dentist at 4pm
+            // two weeks from now", "Room 4 an hour from now"), and a mark ends a number ("p one, two weeks from now";
+            // review round 2, finding 3).
+            func isNumberWord(_ word: String) -> Bool { plain(word) == word && word.first?.isLetter == true && isNumber(word) }
+            if lowers[k - 1].hasPrefix("!") || isNumberWord(lowers[k - 1]) || previous == "half" || spanCountOwners.contains(previous) {
                 return nil
             }
-            if spanJoins.contains(previous), k > 1, isNumber(plain(lowers[k - 2])) { return nil }
+            if spanJoins.contains(previous), k > 1, isNumberWord(lowers[k - 2]) { return nil }
         }
         if !allCaps, (k...(u + 2)).contains(where: { isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
             return nil
