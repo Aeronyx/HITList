@@ -1526,7 +1526,7 @@ beside the "+" (a swipe that starts on it puts it away); his phone for ten minut
 title at a machine's typing speed; whether he allowed "Claude" to capture windows on macOS 27; Quill. Side stores of
 the round's agents and of the supervisor's look (`HITList-r40a`) are in the app group on this Mac: nothing reads
 them, and nobody but him may clear that folder. Known and left: `ROUND-40.md`, "Left open". **His usage**: the round
-took the all-models week from 55% to about 80% and the Fable week from 46% to about 72% in an afternoon (four
+took the all-models week from 55% to 82% and the Fable week from 46% to 82% in an afternoon, with six days to its reset (four
 builders resumed three to five times, four reviewers, and a supervisor whose every turn re-read half a million
 tokens): section 4's lesson. The next brief number is 216.
 
