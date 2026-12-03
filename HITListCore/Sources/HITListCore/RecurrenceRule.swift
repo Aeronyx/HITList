@@ -336,12 +336,13 @@ public struct RecurrenceRule: Codable, Hashable, Sendable {
     /// a nonsense date (0.9.21 stopped at 1,000 steps, under three years of a daily task, under four of a weekday one).
     ///
     /// What a walk costs, on the main thread, one step per occurrence (round 39's review, finding 2: CPU time for one
-    /// completion, release build, on a loaded Mac). "Every weekday" one year overdue is 3.6 ms, ten years 28 to 35 ms, due
-    /// in 1988 (9,915 steps) 262 ms, 428 ms with a time. 0.9.21 never walked longer than 41 ms (80 ms with a time) because
-    /// it gave up at 1,000 steps and left the task in the past. Rules that leap ("every n days", "every n weeks") take
-    /// under 0.05 ms at any age. A rule on all seven days ("every sun, mon, tue, wed, thu, fri and sat") more than about
-    /// 27 years behind reaches the cap and stays in the past (due in 1990 and completed in 2026, it lands in 2017).
-    /// Left so on purpose: no real task is that old, and a second way of leaping is a second way of being wrong.
+    /// completion, release build, on a loaded Mac). "Every weekday" one year overdue is 3.6 ms; ten years 23 to 28 ms,
+    /// about 47 ms with a time; due in 1988 (9,915 steps) 262 ms, 428 ms with a time. 0.9.21 took at most 41 ms (80 ms
+    /// with a time) for these because it gave up at 1,000 steps and left the task in the past. Rules that leap ("every n
+    /// days", "every n weeks") take under 0.1 ms at any age. A rule on all seven days ("every sun, mon, tue, wed, thu,
+    /// fri and sat") more than about 27 years behind reaches the cap and stays in the past (due in 1990 and completed in
+    /// 2026, it lands in 2017). Left so on purpose: no real task is that old, and a second way of leaping is a second way
+    /// of being wrong.
     static let maxSkips = 10_000
 
     /// Where the walk to the next future occurrence may start instead of `due`: `due` itself, or, for "every n days" and
@@ -360,9 +361,13 @@ public struct RecurrenceRule: Codable, Hashable, Sendable {
     ///   the next day there (Lord Howe's 02:15 on Sun 4 Oct 2026 is Mon 5 Oct 02:15; New York's 02:30 on its change is
     ///   03:00 the same day). So a walk that meets that night puts the occurrence a day late and counts every later one
     ///   from there, a day for each such night it meets, while the leap jumps the nights in its stretch and lands on the
-    ///   cycle counted from `due`. The leap's day is kept: it is the cycle the rule names, and the walk's lost day is
-    ///   `nextOccurrence`'s, which brief 208 may not change (round 39's review, finding 1). A completion that does not
-    ///   leap (on time, or under three periods behind) walks, and so keeps 0.9.21's series, its lost days included.
+    ///   cycle counted from `due`, unless the two or three periods it still walks hold such a night, where it loses that
+    ///   day as the walk does (Troll, every 5 days at 02:30 from Thu 13 Nov 2025, completed Sun 4 Apr 2027 at noon: the
+    ///   leap stops at Tue 23 Mar, the walk meets Sun 28 Mar, and the task lands Thu 8 Apr where the cycle says Wed 7 Apr;
+    ///   leap and walk agree, so it is 0.9.21's behaviour). The leap's day is kept: it is the cycle the rule names, and
+    ///   the walk's lost day is `nextOccurrence`'s, which brief 208 may not change (round 39's review, finding 1). A
+    ///   completion that does not leap (on time, or under three periods behind) walks, and so keeps 0.9.21's series, its
+    ///   lost days included.
     ///   `OverdueRepeatTests.testTheLeapKeepsTheCycleWhereASpringGapIsNotAnHour` pins three cases, the walk's dates beside.
     ///
     /// Rules on weekdays walk, as monthly and yearly ones do: their weeks are counted from each occurrence's own
