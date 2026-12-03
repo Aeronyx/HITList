@@ -65,6 +65,32 @@ final class Rev213ReviewTests: XCTestCase {
                        "Undo puts back the day and its time")
     }
 
+    /// Second reading: a timed shared task moved to Tomorrow, then its time changed by someone else (its card, another
+    /// member) before the Undo: the Undo does nothing. And moved, undone, then No date and undone again: back each time.
+    func testSharedUndoAfterTheTimeChangedDoesNothing() throws {
+        let store = SharedTasksStore(persistence: .memory)
+        store.setMe("_me000000000000000000000000000000")
+        let list = try store.createList(title: "Trip")
+        let nine = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: today)!
+        let shared = try store.addTask(to: list.id, title: "Book the cabin", notes: "", priority: 4,
+                                       due: SharedDue(date: nine, hasTime: true))
+        let rows = SharedRows(store: { store })
+        let popouts = controller(rows: rows)
+        try popouts.moveShared(try XCTUnwrap(rows.row(shared.id)), to: day(1), now: now)
+        try rows.setTime(try XCTUnwrap(rows.row(shared.id)), hour: 15, minute: 0, now: now)
+        let changed = rows.row(shared.id)?.task.due.value
+        popouts.undoMove(in: context)
+        XCTAssertEqual(rows.row(shared.id)?.task.due.value, changed, "the later time stays: the Undo no longer applies")
+
+        // Moved twice through No date and back, each undone.
+        try popouts.moveShared(try XCTUnwrap(rows.row(shared.id)), to: nil, now: now)
+        popouts.undoMove(in: context)
+        XCTAssertEqual(rows.row(shared.id)?.task.due.value, changed)
+        try popouts.moveShared(try XCTUnwrap(rows.row(shared.id)), to: day(5), now: now)
+        popouts.undoMove(in: context)
+        XCTAssertEqual(rows.row(shared.id)?.task.due.value, changed)
+    }
+
     // MARK: Reschedule all of 200 on a store of 5,000, and its Undo: the cost
 
     func testRescheduleAllOf200AndItsUndoOnA5000Store() throws {
@@ -136,6 +162,78 @@ final class Rev213ReviewTests: XCTestCase {
         spin(0.3)
         XCTAssertFalse(taken, "⌘Z in a text field is the field's (Edit → Undo), not the toast's")
         XCTAssertEqual(moved.dueDate, day(1), "the move was not undone behind the typing")
+    }
+
+    // MARK: Second reading: `commandZ`
+
+    private func keyZ(_ window: NSWindow, _ flags: NSEvent.ModifierFlags, _ characters: String = "z") throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                       windowNumber: window.windowNumber, context: nil, characters: characters,
+                                       charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 6))
+    }
+
+    /// A window with the popouts' host (a move's toast in it) and, beside it, `extra` (a field, a table).
+    private func hostWindow(_ popouts: PopoutController, extra: NSView?) -> NSWindow {
+        let root = Color.clear.frame(width: 700, height: 500)
+            .popoutHost(popouts, style: .panel)
+            .environment(popouts)
+            .modelContainer(container)
+        let host = NSHostingView(rootView: root)
+        host.frame = NSRect(x: 0, y: 0, width: 700, height: 500)
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 700, height: 500))
+        content.addSubview(host)
+        if let extra { content.addSubview(extra) }
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 700, height: 500), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = content
+        return window
+    }
+
+    /// No text focused: ⌘Z is the toast's. ⌘⇧Z and ⌘⌥Z are not. ⌘Z with Caps Lock on is still ⌘Z (SwiftUI's
+    /// `keyboardShortcut` and the menu's Undo take it). Once the toast has gone, ⌘Z is no longer taken.
+    func testCommandZVariants() throws {
+        let popouts = controller()
+        let moved = task("Moved", due: today)
+        let window = hostWindow(popouts, extra: nil)
+        defer { window.contentView = nil; window.close() }
+        spin(0.3)
+        popouts.move(moved, to: day(1), in: context, now: now)
+        spin(0.6)
+        XCTAssertFalse(window.performKeyEquivalent(with: try keyZ(window, [.command, .shift], "Z")), "⌘⇧Z is Redo's")
+        XCTAssertFalse(window.performKeyEquivalent(with: try keyZ(window, [.command, .option])), "⌘⌥Z is not ⌘Z")
+        XCTAssertEqual(moved.dueDate, day(1))
+        let capsTaken = window.performKeyEquivalent(with: try keyZ(window, [.command, .capsLock]))
+        spin(0.3)
+        XCTAssertTrue(capsTaken, "⌘Z with Caps Lock on undoes the move too")
+        if !capsTaken { XCTAssertTrue(window.performKeyEquivalent(with: try keyZ(window, .command))) }
+        spin(0.5)
+        XCTAssertEqual(moved.dueDate, today, "undone")
+        XCTAssertNil(popouts.moveToast)
+        XCTAssertFalse(window.performKeyEquivalent(with: try keyZ(window, .command)), "the toast gone: ⌘Z is the menu's")
+    }
+
+    /// A secure field focused: not the toast's. A table (a list) focused: the toast's.
+    func testCommandZWithASecureFieldAndATable() throws {
+        let popouts = controller()
+        let moved = task("Moved", due: today)
+        let secure = NSSecureTextField(frame: NSRect(x: 20, y: 20, width: 200, height: 24))
+        let table = NSTableView(frame: NSRect(x: 300, y: 20, width: 200, height: 100))
+        let both = NSView(frame: NSRect(x: 0, y: 0, width: 700, height: 200))
+        both.addSubview(secure)
+        both.addSubview(table)
+        let window = hostWindow(popouts, extra: both)
+        defer { window.contentView = nil; window.close() }
+        spin(0.3)
+        popouts.move(moved, to: day(1), in: context, now: now)
+        spin(0.6)
+        XCTAssertTrue(window.makeFirstResponder(secure))
+        XCTAssertFalse(window.performKeyEquivalent(with: try keyZ(window, .command)), "a secure field's ⌘Z is its own")
+        XCTAssertEqual(moved.dueDate, day(1))
+        XCTAssertTrue(window.makeFirstResponder(table))
+        XCTAssertTrue(window.performKeyEquivalent(with: try keyZ(window, .command)), "a list focused: the toast's")
+        spin(0.3)
+        XCTAssertEqual(moved.dueDate, today)
     }
 
     private func spin(_ seconds: TimeInterval) {

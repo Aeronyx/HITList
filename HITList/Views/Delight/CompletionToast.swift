@@ -3,8 +3,8 @@ import SwiftUI
 import AppKit
 #endif
 
-/// "Completed ‘Title’ · Undo", and a move's "Moved to Tomorrow · Undo" (brief 213): the whole pill is the Undo button (George, build 13: "entirely
-/// clickable"), 48 pt tall and only as wide as its text. Swiping it down or sideways puts it away without
+/// "Completed ‘Title’ · Undo", and a move's "Moved to Tomorrow · Undo" (brief 213): the whole pill is the Undo button
+/// (George, build 13: "entirely clickable"; a move's too, the supervisor's ruling after the second review), 48 pt tall and only as wide as its text. Swiping it down or sideways puts it away without
 /// undoing (`CompletionMotion.toastSwipe`). Callers place it: beside the iPhone's "+" (`PopoutHost`),
 /// at the bottom-trailing corner of a Mac or iPad list (`completionToast`). Insert it with
 /// `.transition(CompletionMotion.toastTransition(reduceMotion:))` so it enters with `HITMotion.enter` and
@@ -21,107 +21,70 @@ struct CompletionToast: View {
     var symbol = "checkmark.circle.fill"
     /// What VoiceOver says Undo does.
     var hint = "Undoes the completion"
-    /// A move's toast (brief 213's review, B2): only its "Undo" takes a touch or a click; everywhere else on the pill
-    /// they pass through to the list beneath, so a swipe on the row it lies over moves that row. It has no swipe of its
-    /// own: it goes after its lifetime or when the next toast replaces it. A completion's toast (false) is the Undo
-    /// all over, and a swipe puts it away.
-    var undoOnly = false
+    /// A move's toast (brief 213's second review, C2): at the accessibility text sizes it leaves out its glyph and its
+    /// words may take two lines, so they are never cut to a letter ("M · Undo"). The completion toast keeps one line.
+    var wrapsAtLargeSizes = false
     let onUndo: () -> Void
     /// A swipe put the toast away; the owner clears it without undoing.
     var onDismiss: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Where the finger has dragged the pill.
     @State private var drag: CGSize = .zero
 
-    /// Where "Undo" sits in the pill, for VoiceOver's and a test's tap on the one element (`undoOnly`).
-    @State private var undoCenter = CGPoint.zero
+    /// Two lines and no glyph (`wrapsAtLargeSizes`).
+    private var wraps: Bool { wrapsAtLargeSizes && typeSize.isAccessibilitySize }
+
+    /// A capsule at 48 pt (a rounded rectangle whose radius is half that height is exactly `Capsule`'s shape); with two
+    /// lines, the same 24 pt ends on a taller pill.
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.height / 2) }
 
     var body: some View {
-        if undoOnly { undoOnlyPill } else { wholePill }
-    }
-
-    /// A move's pill: the words drawn, not touched; "Undo" a button the pill's full height (48 pt) with its padding.
-    private var undoOnlyPill: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(Theme.accent)
-                .allowsHitTesting(false)
-            Text(message)
-                .foregroundStyle(HITColor.text)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .allowsHitTesting(false)
-            Text("·").foregroundStyle(Theme.secondaryText)
-                .allowsHitTesting(false)
-            Button(action: onUndo) {
-                Text("Undo")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.accent)
-                    .padding(.leading, 6)
-                    .padding(.trailing, 18)
-                    .frame(height: Self.height)
-                    .contentShape(Rectangle())
-            }
+        Button(action: onUndo) { pill }
             .buttonStyle(ToastPressStyle())
-            .layoutPriority(1)
-            .onGeometryChange(for: CGPoint.self) { proxy in
-                let frame = proxy.frame(in: .named(Self.space))
-                return CGPoint(x: frame.midX, y: frame.midY)
-            } action: { undoCenter = $0 }
-        }
-        .font(HITType.subheadline)
-        .padding(.leading, 18)
-        .frame(height: Self.height)
-        .background { Capsule().fill(Theme.elevated).allowsHitTesting(false) }
-        .overlay { Capsule().strokeBorder(Theme.separator).allowsHitTesting(false) }
-        .coordinateSpace(.named(Self.space))
-        .commandZ(onUndo)
-        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-        // One element for VoiceOver, as the completion's: its words and Undo; activating it is the Undo.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(message), Undo")
-        .accessibilityHint(hint)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityActivationPoint(undoCenter)
-        .accessibilityAction { onUndo() }
+            .commandZ(onUndo)
+            .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+            .offset(drag)
+            .opacity(1 - min(1, hypot(drag.width, drag.height) / 160) * 0.6)
+            // High priority: a drag takes over from the button once it moves, a tap stays an Undo.
+            .highPriorityGesture(swipe)
+            .accessibilityLabel("\(message), Undo")
+            .accessibilityHint(hint)
+            .accessibilityAction(named: "Dismiss", onDismiss)
     }
 
-    private static let space = "moveToast"
-
-    private var wholePill: some View {
-        Button(action: onUndo) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).foregroundStyle(Theme.accent)
-                Text(message)
-                    .foregroundStyle(HITColor.text)
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    // The end of a long title goes, never the "Completed" in front: middle truncation read
-                    // "Complete…r the plants'" beside the iPhone "+" (brief 56).
-                    .truncationMode(.tail)
-                Text("·").foregroundStyle(Theme.secondaryText)
-                Text("Undo")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.accent)
-                    .layoutPriority(1)
-            }
+    /// The glyph, the words, the dot and "Undo" on the elevated capsule.
+    private var pill: some View {
+        words
             .font(HITType.subheadline)
             .padding(.horizontal, 18)
-            .frame(height: Self.height)
-            .background(Theme.elevated, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.separator))
-            .contentShape(Capsule())
+            .padding(.vertical, wraps ? 8 : 0)
+            .frame(minHeight: Self.height, maxHeight: wraps ? nil : Self.height)
+            .background(Theme.elevated, in: shape)
+            .overlay(shape.strokeBorder(Theme.separator))
+            .contentShape(shape)
+    }
+
+    private var words: some View {
+        HStack(spacing: 8) {
+            if !wraps {
+                Image(systemName: symbol).foregroundStyle(Theme.accent)
+            }
+            Text(message)
+                .foregroundStyle(HITColor.text)
+                .contentTransition(.numericText())
+                .lineLimit(wraps ? 2 : 1)
+                // The end of a long title goes, never the "Completed" in front: middle truncation read
+                // "Complete…r the plants'" beside the iPhone "+" (brief 56).
+                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: wraps)
+            Text("·").foregroundStyle(Theme.secondaryText)
+            Text("Undo")
+                .fontWeight(.semibold)
+                .foregroundStyle(Theme.accent)
+                .layoutPriority(1)
         }
-        .buttonStyle(ToastPressStyle())
-        .commandZ(onUndo)
-        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-        .offset(drag)
-        .opacity(1 - min(1, hypot(drag.width, drag.height) / 160) * 0.6)
-        // High priority: a drag takes over from the button once it moves, a tap stays an Undo.
-        .highPriorityGesture(swipe)
-        .accessibilityLabel("\(message), Undo")
-        .accessibilityHint(hint)
-        .accessibilityAction(named: "Dismiss", onDismiss)
     }
 
     private var swipe: some Gesture {
@@ -189,8 +152,10 @@ private struct CommandZCatcher: NSViewRepresentable {
         }
 
         static func isCommandZ(_ event: NSEvent) -> Bool {
+            // Command alone among the modifiers a shortcut uses: Caps Lock (and the function and numeric-pad flags) do
+            // not make ⌘Z another key (brief 213's second review, C1).
             event.type == .keyDown && event.charactersIgnoringModifiers?.lowercased() == "z"
-                && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+                && event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
         }
 
         /// A text field's field editor or a text view is the first responder.

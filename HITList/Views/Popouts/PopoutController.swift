@@ -569,7 +569,7 @@ final class PopoutController {
         try? sharedRows.setDue(move.before, row)
     }
 
-    /// The move's toast goes without undoing: replaced by a completion's or by Add to Calendar's notice.
+    /// The move's toast goes without undoing: swiped away, or replaced by a completion's or by Add to Calendar's notice.
     func dismissMoveToast() {
         guard moveToast != nil else { return }
         withAnimation(HITMotion.exit) { moveToast = nil }
