@@ -42,14 +42,11 @@ final class RowSwipeUITests: XCTestCase {
         super.tearDown()
     }
 
-    private func launch(confirmDelete: Bool? = nil, extra: [String] = []) {
+    private func launch(extra: [String] = []) {
         app.terminate()
         app.launchEnvironment["HITLIST_STORE_SUFFIX"] = "r183-\(UUID().uuidString.prefix(8))"
         app.launchArguments = ["-disableCloudKit", "YES", "-hideTips", "YES", "-seedDemoData", "YES",
                                "-voiceOverRows", "YES"] + extra
-        // Settings → General → Confirm before deleting, as a property-list Bool (the setting is read `as? Bool`, and
-        // "YES" on the command line arrives as a string).
-        if let confirmDelete { app.launchArguments += ["-pref.confirmDelete", confirmDelete ? "<true/>" : "<false/>"] }
         app.launch()
         XCTAssertTrue(app.buttons["tab-inbox"].waitForExistence(timeout: 30)
                           || (isPad && app.staticTexts["Inbox"].firstMatch.waitForExistence(timeout: 10)), "the app is up")
@@ -73,7 +70,7 @@ final class RowSwipeUITests: XCTestCase {
     /// one shows Tomorrow and a tap on it moves the task; carried through to the left it asks (once on Upcoming, Cancel
     /// keeps the row at rest). Every row function shares one modifier: Inbox proves the system's swipe.
     func test1AFullSwipeDoesItsAction() throws {
-        launch(confirmDelete: false)
+        launch()
         open(.inbox)
         let undated = row(titled: Demo.undated)
         XCTAssertTrue(undated.waitForExistence(timeout: 10))
@@ -81,6 +78,10 @@ final class RowSwipeUITests: XCTestCase {
         XCTAssertTrue(waitUntil { self.value(of: Demo.undated).hasPrefix("Tomorrow") },
                       "a full swipe right moves it to tomorrow, no press: \(value(of: Demo.undated))")
         XCTAssertFalse(swipeButton("Tomorrow").isHittable, "and leaves no button showing")
+        // The move's toast (brief 213) sits beside the "+", over the list's last row, which is the next one dragged. The
+        // whole toast is its Undo and a swipe on it puts it away (George's rule), so a finger waits for it to go, as it
+        // does after a completion (`Rev213ToastUITests` holds what a swipe on it does).
+        XCTAssertTrue(app.buttons["Moved to Tomorrow, Undo"].waitForNonExistence(timeout: 10), "the move's toast goes by itself")
 
         let other = row(titled: Demo.alsoUndated)
         drag(other, .leading, .short)
@@ -112,7 +113,7 @@ final class RowSwipeUITests: XCTestCase {
     /// Tomorrow, Next Week, Pick Date…; no Remove Date), and Pick Date… opens the app's calendar on the row with the
     /// task's day ringed; on Today a tap on a day moves the task there (it leaves Today).
     func test4RescheduleEndsInACalendar() throws {
-        launch(confirmDelete: false)
+        launch()
         for (screen, title) in [(Screen.today, Demo.todayMenu), (.upcoming, Demo.upcomingMenu)] {
             open(screen)
             let target = row(titled: title)
@@ -157,7 +158,7 @@ final class RowSwipeUITests: XCTestCase {
     /// right its row moves nothing and stays red in Today; a short swipe shows no Tomorrow; its menu has no Reschedule
     /// (Priority, Delete stay); the trailing side still offers Delete. An ordinary row beside it keeps its Tomorrow.
     func test6ASwitchsRowMovesNoDate() throws {
-        launch(confirmDelete: false)
+        launch()
         let water = "Water the plants"
         optInToToday(water)
         open(.today)
@@ -249,13 +250,13 @@ final class RowSwipeUITests: XCTestCase {
     /// the largest text size and, on an iPhone, on its side, from a row in Today; the pictures are the brief's. With
     /// `TEST_RUNNER_HITLIST_ROWCAL_SHOTS=<folder>` each case also writes its screen there.
     func test7TheRowsCalendarFitsTheLargestText() throws {
-        launch(confirmDelete: false, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         openRowCalendar(on: .today, title: Demo.todayMenu, case: "largest text")
     }
 
     func test8TheRowsCalendarFitsOnItsSide() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "an iPhone held on its side")
-        launch(confirmDelete: false)
+        launch()
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         pause(1.5)
@@ -265,14 +266,14 @@ final class RowSwipeUITests: XCTestCase {
     /// The same at the default text size on whatever this runs on: the Duo's outer display (its own simulator, upright),
     /// an iPad, an iPhone. A row low on the screen, so the card has the less room of the two sides to choose from too.
     func test11TheRowsCalendarFitsThisScreen() throws {
-        launch(confirmDelete: false)
+        launch()
         openRowCalendar(on: .today, title: Demo.todayMenu, case: "default size, \(Int(app.windows.firstMatch.frame.width)) pt across")
         openRowCalendar(on: .today, title: Demo.today, case: "default size, a lower row")
     }
 
     /// Pick Date… twice on the same row, and once from Upcoming: the calendar opens each time (the flag never sticks).
     func test9PickDateOpensEveryTime() throws {
-        launch(confirmDelete: false)
+        launch()
         for (screen, title) in [(Screen.today, Demo.todayMenu), (.today, Demo.todayMenu), (.upcoming, Demo.upcomingMenu)] {
             open(screen)
             let target = row(titled: title)
@@ -355,7 +356,7 @@ final class RowSwipeUITests: XCTestCase {
     /// Upcoming's Week layout → Overdue (a popover on iPad, a sheet on iPhone) → a row's menu → Pick Date…: the calendar
     /// shows, never nothing (brief 196, item 4), and a day picked there moves the task out of Overdue.
     func test10ACalendarFromTheOverdueList() throws {
-        launch(confirmDelete: false, extra: ["-upcomingLayout", "week"])
+        launch(extra: ["-upcomingLayout", "week"])
         let late = "Pay the plumber"
         addTask("\(late) yesterday p1")
         open(.upcoming)
@@ -439,14 +440,116 @@ final class RowSwipeUITests: XCTestCase {
         }
     }
 
+    // MARK: Brief 213: the menu's Delete asks; a move shows its toast with Undo
+
+    /// A long press on a row of Today, then Delete: the one question, saying it can't be undone; Cancel keeps the task.
+    func test7TheMenusDeleteAsks() throws {
+        launch()
+        open(.today)
+        let title = Demo.todayMenu
+        let target = row(titled: title)
+        XCTAssertTrue(target.waitForExistence(timeout: 10), title)
+        openMenu(on: target)
+        let delete = menuItem("Delete")
+        XCTAssertTrue(delete.waitForExistence(timeout: 3), "the row's menu: Delete")
+        delete.tap()
+        let question = app.staticTexts[Self.question(title)]
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "the menu's Delete asks")
+        XCTAssertTrue(app.staticTexts["This can’t be undone."].exists, "and says it can't be undone")
+        XCTAssertTrue(target.exists, "nothing goes before the answer")
+        pause()
+        snapshot("213 The delete question from a row's menu")
+        cancelQuestion()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row(titled: title).waitForExistence(timeout: 5), "Cancel keeps the task")
+    }
+
+    /// Today: a swipe to Tomorrow shows "Moved to Tomorrow · Undo" beside the "+"; Undo puts the task back under Today. A
+    /// second move replaces the toast, and its Undo puts back only the second.
+    func test8AMovesToastUndoes() throws {
+        launch()
+        open(.today)
+        let title = Demo.today
+        let target = row(titled: title)
+        XCTAssertTrue(target.waitForExistence(timeout: 10), title)
+        let heading = Self.heading(above: target.frame, in: app)
+        drag(target, .leading, .fast)
+        XCTAssertTrue(target.waitForNonExistence(timeout: 5), "moved out of Today")
+        let toast = app.buttons["Moved to Tomorrow, Undo"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 3), "the move's toast")
+        pause()
+        snapshot("213 The toast after a swipe to Tomorrow")
+        toast.tap()
+        let back = row(titled: title)
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "Undo: back in Today")
+        XCTAssertEqual(Self.heading(above: back.frame, in: app), heading, "under the same heading as before")
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 3), "the toast goes with its Undo")
+
+        // Two moves: one toast, the second's.
+        drag(row(titled: title), .leading, .fast)
+        XCTAssertTrue(toast.waitForExistence(timeout: 3))
+        let second = row(titled: Demo.todayMenu)
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        drag(second, .leading, .fast)
+        XCTAssertTrue(second.waitForNonExistence(timeout: 5), "the second moved out of Today")
+        let toasts = app.buttons.matching(NSPredicate(format: "label ENDSWITH ', Undo'"))
+        XCTAssertTrue(waitUntil { toasts.count == 1 }, "one toast at a time: \(toasts.count)")
+        toasts.firstMatch.tap()
+        XCTAssertTrue(row(titled: Demo.todayMenu).waitForExistence(timeout: 5), "the second move undone")
+        XCTAssertFalse(row(titled: title).exists, "the first stays on tomorrow")
+    }
+
+    /// At the largest text size (Accessibility XXXL): the move's toast leaves out its glyph and its words take two lines
+    /// rather than being cut to a letter (brief 213's second review, C2); a completion's toast at the same size beside it,
+    /// for comparison.
+    func test10TheToastsAtTheLargestTextSize() throws {
+        launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        open(.today)
+        // The first row: at this size the screen holds two.
+        let title = Demo.todayMenu
+        let target = row(titled: title)
+        XCTAssertTrue(target.waitForExistence(timeout: 10), title)
+        drag(target, .leading, .fast)
+        let toast = app.buttons["Moved to Tomorrow, Undo"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5), "the move's toast")
+        pause()
+        snapshot("213 The move toast at the largest text size")
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 10))
+        let gym = row(titled: "Gym")
+        XCTAssertTrue(gym.waitForExistence(timeout: 5))
+        gym.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.12)).tap()
+        let completed = app.buttons["Completed ‘Gym’, Undo"]
+        XCTAssertTrue(completed.waitForExistence(timeout: 5), "the completion's toast")
+        pause()
+        snapshot("213 The completion toast at the largest text size")
+    }
+
+    /// Settings → General has no "Confirm before deleting" any more.
+    func test9GeneralHasNoConfirmBeforeDeleting() throws {
+        launch()
+        open(.inbox)
+        app.buttons["browseButton"].firstMatch.tap()
+        let gear = app.buttons["settingsButton"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 5))
+        gear.tap()
+        let general = app.descendants(matching: .any)["settings-page-general"].firstMatch
+        XCTAssertTrue(general.waitForExistence(timeout: 5), "Settings opened")
+        general.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings-badge"].firstMatch.waitForExistence(timeout: 5), "General")
+        XCTAssertFalse(app.descendants(matching: .any)["settings-confirm-delete"].firstMatch.exists, "no Confirm before deleting")
+        XCTAssertFalse(app.staticTexts["Confirm before deleting"].exists)
+        pause()
+        snapshot("213 Settings → General")
+    }
+
     // MARK: The swipe's Delete always asks, however it is reached (round 38's ruling)
 
-    /// The three ways a finger reaches the swipe's Delete, with Confirm before deleting off (the default, and the case a
-    /// guess got wrong; `requestSwipeDelete` never reads the setting, and the unit test holds both): the question shows;
+    /// The three ways a finger reaches the swipe's Delete (every Delete asks since brief 213, which took the setting
+    /// Confirm before deleting away): the question shows;
     /// Cancel leaves the row at rest and the task in place; Delete removes that task and no other. The third way is the
     /// review's finding 1: a touch that begins on the system's red button, dragged on across the row.
     func test5TheSwipesDeleteAlwaysAsks() throws {
-        launch(confirmDelete: false)
+        launch()
         open(.inbox)
         var left = Demo.deletable
         for (way, title) in zip(DeleteWay.allCases, Demo.deletable) {
@@ -458,7 +561,7 @@ final class RowSwipeUITests: XCTestCase {
             reach(target, way)
             XCTAssertTrue(question.waitForExistence(timeout: 5), "\(way): it asks")
             XCTAssertTrue(target.exists, "\(way): nothing goes before the answer")
-            if way == .dragTheButton { snapshot("Confirm off, \(way): the question") }
+            if way == .dragTheButton { snapshot("\(way): the question") }
             cancelQuestion()
             XCTAssertTrue(question.waitForNonExistence(timeout: 5))
             XCTAssertTrue(waitUntil { target.exists && abs(target.frame.minX - rest) < 2 }, "\(way): Cancel, the row at rest")
@@ -527,7 +630,7 @@ final class RowSwipeUITests: XCTestCase {
         // Four screens, six drags each, a fresh launch per screen: about a quarter of an hour on a simulator.
         executionTimeAllowance = 1800
         for screen in Screen.allCases {
-            launch(confirmDelete: true)
+            launch()
             open(screen)
             var moved: Set<String> = []
             for side in [Side.trailing, .leading] {
@@ -844,7 +947,7 @@ extension RowSwipeUITests {
     /// the sheet has nowhere to stand (its presenter, the Overdue button, goes when nothing is overdue): the app must be
     /// left usable, with no sheet or card behind.
     func testRev196R1TheOverdueSheetEmptiedFromTheCalendar() throws {
-        launch(confirmDelete: false, extra: ["-upcomingLayout", "week"])
+        launch(extra: ["-upcomingLayout", "week"])
         addTask("Pay the plumber yesterday p1")
         open(.upcoming)
         let overdue = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Overdue")).firstMatch
@@ -897,7 +1000,7 @@ extension RowSwipeUITests {
     /// R2. The shared cap's reach: quick add's Reminder card at the third accessibility size. Prints the height of the
     /// card's first offset label; compared across builds (with and without the short cap) by the reviewer.
     func testRev196R2QuickAddsReminderCardAtAX3() throws {
-        launch(confirmDelete: false, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
         let island = app.buttons["quickAddButton"].firstMatch, toolbar = app.buttons["toolbarAddTask"].firstMatch
         XCTAssertTrue(island.waitForExistence(timeout: 10) || toolbar.exists, "the +")
         (island.exists ? island : toolbar).tap()
@@ -928,7 +1031,7 @@ extension RowSwipeUITests {
     func testRev196R3QuickAddsCardsOnItsSideAtAX3() throws {
         try XCTSkipIf(isPad, "an iPhone held on its side")
         let floors = ["quickAddGroupChip": CGFloat(30), "quickAddReminderChip": 27]
-        launch(confirmDelete: false, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         pause(1.5)

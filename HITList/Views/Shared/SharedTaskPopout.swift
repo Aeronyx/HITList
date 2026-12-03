@@ -521,13 +521,18 @@ struct SharedTaskPopout: View {
     }
 
     private func delete(_ row: SharedRow) {
-        popouts.requestDelete(title: row.filterTitle) {
-            isClosing = true
-            popouts.closeSharedTask()
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(450))
-                try? rows.delete(row)
-            }
+        isClosing = true
+        let rows = rows
+        Self.deleteAnswered(popouts: popouts) { try? rows.delete(row) }
+    }
+
+    /// The shared card's Delete, answered: the card asked with its own dialog, so nothing asks again (brief 213). The card
+    /// closes, and the task goes once it has (`wait`).
+    static func deleteAnswered(popouts: PopoutController, wait: Duration = .milliseconds(450), delete: @escaping () -> Void) {
+        popouts.closeSharedTask()
+        Task { @MainActor in
+            try? await Task.sleep(for: wait)
+            delete()
         }
     }
 

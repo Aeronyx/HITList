@@ -258,9 +258,9 @@ private struct InboxContent: View {
             .tag(ListSelection.task(task))
             .completionRowBackground(flashing: phase == .pending)
             // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again
-            // (`NotificationScheduler.triggers`), as on every list.
+            // (`NotificationScheduler.triggers`), as on every list, and its toast offers Undo (brief 213).
             .taskRowSwipes(tomorrow: {
-                TaskActions.reschedule(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now), in: context)
+                popouts.move(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now), in: context)
             }, delete: {
                 popouts.requestSwipeDelete(task) {
                     if selectedTask?.id == task.id { selectedTask = nil }
@@ -279,7 +279,7 @@ private struct InboxContent: View {
             .tag(ListSelection.shared(SharedTaskRef(row)))
             .completionRowBackground(flashing: phase == .pending)
             .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
-                try? sharedRows.reschedule(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
+                try? popouts.moveShared(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
             }, delete: {
                 popouts.requestSwipeDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
             })

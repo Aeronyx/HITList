@@ -973,16 +973,22 @@ struct TaskPopout: View {
 
     private func delete() {
         guard let taskID else { return }
-        popouts.requestDelete(task) {
-            popouts.closeTask()
-            // Delete once the popout has gone, so nothing draws a deleted task while it animates out; by id, since by
-            // then it may be gone already (another device, another window; brief 157).
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(450))
-                guard let doomed = TaskActions.task(withID: taskID, in: context) else { return }
-                TaskActions.delete(doomed, in: context)
-                rescheduleNotifications()
-            }
+        Self.deleteAnswered(taskID: taskID, popouts: popouts, in: context)
+    }
+
+    /// The card's Delete, answered: the card asked with its own dialog ("Delete this task?"), so nothing asks again
+    /// (brief 213: 0.9.22 asked a second time when Confirm before deleting was on). The card closes, and the task goes once
+    /// it has (`wait`), so nothing draws a deleted task while it animates out; by id, since by then it may be gone
+    /// already (another device, another window; brief 157).
+    static func deleteAnswered(taskID: UUID, popouts: PopoutController, in context: ModelContext,
+                               wait: Duration = .milliseconds(450), then done: @escaping () -> Void = {}) {
+        popouts.closeTask()
+        Task { @MainActor in
+            try? await Task.sleep(for: wait)
+            guard let doomed = TaskActions.task(withID: taskID, in: context) else { return }
+            TaskActions.delete(doomed, in: context)
+            Task { await NotificationScheduler.reschedule(context: context) }
+            done()
         }
     }
 

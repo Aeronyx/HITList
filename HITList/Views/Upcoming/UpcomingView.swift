@@ -646,11 +646,15 @@ struct UpcomingView: View {
         let moved = withAnimation(reduceMotion ? nil : .snappy) {
             TaskRescheduling.drop(payload, on: day, among: allTasks, now: now, calendar: calendar, in: context)
         }
-        let shared = withAnimation(reduceMotion ? nil : .snappy) {
-            sharedRows.drop(payload, on: day, now: now, calendar: calendar)
+        var shared: (moved: [SharedRow], refusal: String?) = ([], nil)
+        let sharedMoves = popouts.sharedMoves(of: TaskRescheduling.taskIDs(in: payload)) {
+            shared = withAnimation(reduceMotion ? nil : .snappy) {
+                sharedRows.drop(payload, on: day, now: now, calendar: calendar)
+            }
         }
         if let refused = shared.refusal { showRefusal(refused) }
         if !moved.isEmpty { rescheduleNotifications() }
+        popouts.showMoves(moved, shared: sharedMoves, now: now, calendar: calendar) // its toast offers Undo (brief 213)
         return !moved.isEmpty || !shared.moved.isEmpty
     }
 
@@ -661,10 +665,13 @@ struct UpcomingView: View {
         }
     }
 
-    /// A shared task to `day` (nil: no date), keeping its time; a word if its list won't take the change.
+    /// A shared task to `day` (nil: no date), keeping its time, with the move's toast (brief 213); a word if its list won't
+    /// take the change.
     private func move(_ row: SharedRow, to day: Date?) {
         do {
-            try withAnimation(reduceMotion ? nil : .snappy) { try sharedRows.reschedule(row, to: day, calendar: calendar) }
+            try withAnimation(reduceMotion ? nil : .snappy) {
+                _ = try popouts.moveShared(row, to: day, calendar: calendar, now: now)
+            }
         } catch let refusal as SharedRows.Refusal where refusal != .gone {
             showRefusal(refusal.localizedDescription)
         } catch {}
@@ -683,20 +690,26 @@ struct UpcomingView: View {
     }
 
     /// A task of yours to `day` (nil: no date) from its row (swipe, menu, calendar), animated; its save plans its
-    /// reminders again (`NotificationScheduler.triggers`), as on every list (brief 183).
+    /// reminders again (`NotificationScheduler.triggers`), as on every list (brief 183), and its toast offers Undo
+    /// (brief 213).
     private func move(_ task: TaskItem, to day: Date?) {
-        withAnimation(reduceMotion ? nil : .snappy) { TaskActions.reschedule(task, to: day, in: context) }
+        withAnimation(reduceMotion ? nil : .snappy) { _ = popouts.move(task, to: day, in: context, now: now) }
     }
 
     /// "Reschedule all to today" and the board's Overdue Reschedule: yours, and the shared ones you may change.
     private func rescheduleAll(_ entries: [Entry], to day: Date) {
         let own = entries.compactMap(\.ownTask)
         let shared = entries.compactMap(\.sharedTask).filter(\.canWrite)
+        var moved: [TaskActions.Move] = []
+        var sharedMoves: [PopoutController.SharedMove] = []
         withAnimation(reduceMotion ? nil : .snappy) {
-            TaskRescheduling.reschedule(own, to: day, calendar: calendar, in: context)
-            for row in shared { try? sharedRows.reschedule(row, to: day, calendar: calendar) }
+            moved = TaskRescheduling.reschedule(own, to: day, calendar: calendar, in: context)
+            sharedMoves = popouts.sharedMoves(of: shared.map(\.id)) {
+                for row in shared { try? sharedRows.reschedule(row, to: day, calendar: calendar) }
+            }
         }
         rescheduleNotifications()
+        popouts.showMoves(moved, shared: sharedMoves, now: now, calendar: calendar) // one toast, one Undo (brief 213)
     }
 
     private func rescheduleNotifications() {

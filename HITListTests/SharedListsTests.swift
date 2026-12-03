@@ -55,14 +55,14 @@ final class SharedListsTests: XCTestCase {
         XCTAssertNil(popouts.state.sharedTask, "another Apple account sees nothing the previous one opened")
     }
 
-    func testDeletingASharedTaskAsksFirstWhenTheSettingSaysSo() {
+    /// Deleting a shared task asks first, always (brief 213: the setting "Confirm before deleting" went).
+    func testDeletingASharedTaskAsksFirst() {
         let popouts = controller()
         var deleted = false
         popouts.requestDelete(title: "Book the cabin") { deleted = true }
-        if Preferences.value(Preferences.confirmDelete, default: Preferences.confirmDeleteDefault) {
-            XCTAssertEqual(popouts.pendingDelete?.title, "Book the cabin")
-            popouts.confirmPendingDelete()
-        }
+        XCTAssertEqual(popouts.pendingDelete?.title, "Book the cabin")
+        XCTAssertFalse(deleted, "nothing goes before the answer")
+        popouts.confirmPendingDelete()
         XCTAssertTrue(deleted)
     }
 

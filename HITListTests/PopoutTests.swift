@@ -937,7 +937,6 @@ final class PopoutTests: XCTestCase {
         try main.save()
         let id = task.id
         let popouts = PopoutController()
-        popouts.asksBeforeDeleting = { true }
         var performed = 0
         popouts.requestDelete(task) { performed += 1 }
         XCTAssertNotNil(popouts.pendingDelete)
@@ -967,7 +966,6 @@ final class PopoutTests: XCTestCase {
         try TaskActions.addSubtask("Socks", to: task, in: context)
         try TaskActions.addSubtask("Shirts", to: task, in: context)
         let popouts = PopoutController()
-        popouts.asksBeforeDeleting = { true }
         var performed = 0
         popouts.requestDelete(task) { performed += 1 }
         XCTAssertEqual(popouts.pendingDelete?.message, "Its 2 sub-tasks go with it. This can’t be undone.")

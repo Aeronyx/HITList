@@ -26,6 +26,7 @@ struct AddToCalendarButton: View {
     static func add(_ task: TaskItem) {
         guard let due = task.dueDate else { return }
         CalendarNoticeWindow.shared.install()
+        PopoutController.dismissMoveToasts() // its notice shows where a move's toast does: one at a time (brief 213)
         let id = task.id, title = task.title, notes = task.notes, hasTime = task.hasDueTime
         Task { await CalendarAdds.shared.add(taskID: id, title: title, notes: notes, due: due, hasTime: hasTime) }
     }
@@ -108,6 +109,7 @@ final class CalendarNoticeWindow {
 
     private func show(_ notice: CalendarAdds.Notice?) {
         guard let notice else { return hide() }
+        PopoutController.dismissMoveToasts() // shown where a move's toast is: one at a time (brief 213's second review, C3)
         AccessibilityNotification.Announcement(notice.message).post()
         let toast = CalendarNoticeToast(notice: notice,
                                         onUndo: { Task { await CalendarAdds.shared.undo() } },

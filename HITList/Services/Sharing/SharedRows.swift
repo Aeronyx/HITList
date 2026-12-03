@@ -111,6 +111,12 @@ final class SharedRows {
         try edit(row) { try $0.setDue(SharedDue(date: at, hasTime: true), task: row.id, in: row.listID) }
     }
 
+    /// The due exactly as given (nil: no date), its time included: the Undo of a move (brief 213's review, A1), which
+    /// must put back a time that `reschedule` could not copy from a task with no date.
+    func setDue(_ due: SharedDue?, _ row: SharedRow) throws {
+        try edit(row) { try $0.setDue(due, task: row.id, in: row.listID) }
+    }
+
     /// The date card's "No time": all day, on the same day.
     func clearTime(_ row: SharedRow, calendar: Calendar = .current) throws {
         guard let due = row.task.due.value, due.hasTime else { return }

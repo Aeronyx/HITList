@@ -161,11 +161,12 @@ final class PopoutController {
     @ObservationIgnored private var accountObserver: NSObjectProtocol?
     @ObservationIgnored private var claudeObserver: NSObjectProtocol?
 
-    /// Closes every popout (the card's stored draft goes with it) and drops the undo toasts without undoing.
+    /// Closes every popout (the card's stored draft goes with it) and drops the undo toasts (a move's too) without undoing.
     func accountDidSwitch() {
         closeAll()
         _ = toast.takeAll()
         listToast = nil
+        moveToast = nil
     }
     /// The task the task popout shows; kept in step with `state.taskID`. Written only when it changes (`setTask`).
     private(set) var task: TaskItem?
@@ -201,13 +202,15 @@ final class PopoutController {
         /// Duo's outer display it sat 15.5 pt in, the rows 20); nil keeps the island's side inset.
         var margin: CGFloat? = nil
     }
-    /// A deletion waiting for the user's yes (Settings → General → Confirm before deleting); `PopoutHost`
-    /// shows the dialog. Nil when nothing is pending.
+    /// A deletion waiting for the user's yes; `PopoutHost` shows the dialog. Nil when nothing is pending. Every Delete of a
+    /// task asks, once (brief 213; George, 2026-12-03: "always ask/confirm before outright deleting a task"): a row's
+    /// swipe and its menu, a shared task's, a Flipboard switch's. The two cards ask with a dialog of their own and then
+    /// delete without coming here (`TaskPopout.deleteAnswered`, `SharedTaskPopout.deleteAnswered`).
     private(set) var pendingDelete: PendingDelete?
 
     struct PendingDelete {
         let title: String
-        /// Under the question: what else goes with the task (its sub-tasks), and that it can't be undone.
+        /// Under the question: what else goes with the task (its sub-tasks), and whether it can be undone.
         var message = PendingDelete.message(subtasks: 0)
         /// The task's id, read while it certainly existed; nil for a shared task (known by its title).
         var taskID: UUID? = nil
@@ -216,60 +219,47 @@ final class PopoutController {
         var isStillThere: () -> Bool = { true }
         let perform: () -> Void
 
-        static func message(subtasks: Int) -> String {
+        /// What is true of the delete: a task's can't be undone; a Flipboard switch's (`undoable`) shows a toast with
+        /// Undo for its lifetime (`CompletionToastState.lifetime`, five seconds).
+        static func message(subtasks: Int, undoable: Bool = false) -> String {
+            let after = undoable ? "You can undo this for a few seconds after." : "This can’t be undone."
             switch subtasks {
-            case 0: "This can’t be undone."
-            case 1: "Its sub-task goes with it. This can’t be undone."
-            default: "Its \(subtasks) sub-tasks go with it. This can’t be undone."
+            case 0: return after
+            case 1: return "Its sub-task goes with it. " + after
+            default: return "Its \(subtasks) sub-tasks go with it. " + after
             }
         }
     }
 
-    /// Settings → General → Confirm before deleting; tests set their own.
-    @ObservationIgnored var asksBeforeDeleting: () -> Bool = {
-        Preferences.value(Preferences.confirmDelete, default: Preferences.confirmDeleteDefault)
-    }
-
     // MARK: Delete
 
-    /// Every delete path comes through here with what deleting means for it (`perform`): it runs at
-    /// once, or after the confirmation dialog when the preference asks for one.
-    func requestDelete(_ task: TaskItem, perform: @escaping () -> Void) {
-        requestDelete(task, asking: asksBeforeDeleting(), perform: perform)
-    }
-
-    /// A task row's swipe to Delete: it always asks, whatever the preference says, however the swipe was made (a tap
-    /// on the button, carried through from the row or the button, a trackpad). A list has no undo for a delete
-    /// (brief 183, round 38's ruling).
-    func requestSwipeDelete(_ task: TaskItem, perform: @escaping () -> Void) {
-        requestDelete(task, asking: true, perform: perform)
-    }
-
-    private func requestDelete(_ task: TaskItem, asking: Bool, perform: @escaping () -> Void) {
-        guard asking else { return perform() }
+    /// Every Delete of a task outside its card comes through here with what deleting means for it (`perform`), which
+    /// runs only on the dialog's Delete. `undoable`: the caller offers Undo afterwards (the Flipboard's toast), and the
+    /// dialog says so.
+    func requestDelete(_ task: TaskItem, undoable: Bool = false, perform: @escaping () -> Void) {
         let id = task.id
         let context = task.modelContext
-        pendingDelete = PendingDelete(title: task.title, message: PendingDelete.message(subtasks: task.subtasks?.count ?? 0),
+        pendingDelete = PendingDelete(title: task.title,
+                                      message: PendingDelete.message(subtasks: task.subtasks?.count ?? 0, undoable: undoable),
                                       taskID: id, isStillThere: { context.map { Self.taskExists(id, in: $0) } ?? false },
                                       perform: perform)
     }
 
+    /// A task row's swipe to Delete, however the swipe was made (a tap on the button, carried through from the row or the
+    /// button, a trackpad): the same question as every Delete. A list has no undo for a delete (brief 183, round 38's
+    /// ruling).
+    func requestSwipeDelete(_ task: TaskItem, perform: @escaping () -> Void) {
+        requestDelete(task, perform: perform)
+    }
+
     /// The same for a task known by its title alone (a shared task, brief 62).
     func requestDelete(title: String, perform: @escaping () -> Void) {
-        requestDelete(title: title, asking: asksBeforeDeleting(), perform: perform)
+        pendingDelete = PendingDelete(title: title, perform: perform)
     }
 
-    /// A shared task's swipe to Delete: it always asks, as a task of yours does (`requestSwipeDelete`).
+    /// A shared task's swipe to Delete: the same question.
     func requestSwipeDelete(title: String, perform: @escaping () -> Void) {
-        requestDelete(title: title, asking: true, perform: perform)
-    }
-
-    private func requestDelete(title: String, asking: Bool, perform: @escaping () -> Void) {
-        if asking {
-            pendingDelete = PendingDelete(title: title, perform: perform)
-        } else {
-            perform()
-        }
+        requestDelete(title: title, perform: perform)
     }
 
     /// Delete in the question: runs the delete, unless its task has gone meanwhile (then nothing is left to do).
@@ -452,6 +442,7 @@ final class PopoutController {
     /// "Completed ‘Title’ · Undo" for a completion that has already been saved (from a popout, or by Claude),
     /// gone after `CompletionToastState.lifetime` unless another completion joins it.
     func showToast(_ record: CompletedTask) {
+        dismissMoveToast() // one toast at a time (brief 213)
         let generation = withAnimation(HITMotion.enter) { toast.add(record) }
         AccessibilityNotification.Announcement(toast.message).post()
         Task {
@@ -463,12 +454,139 @@ final class PopoutController {
     /// ⌘← / ⌘→ and the popout's "A day earlier / later": the task's due day moves by `offset` days,
     /// keeping its time of day. An undated task counts from today. Completed tasks stay put, and so does a Flipboard
     /// switch, which moves only when it is flipped (brief 196, its review's finding 5): nothing happens, as on a
-    /// completed task. Its editor's own date chip still sets its date, by choice.
+    /// completed task. Its editor's own date chip still sets its date, by choice. No toast (brief 213): the card shows the
+    /// date it moved to.
     func shiftDay(_ task: TaskItem, by offset: Int, in context: ModelContext, now: Date = Date()) {
         guard !task.isCompleted, TaskRescheduling.movesDate(of: task) else { return }
         let day = TaskRescheduling.day(offset, from: task.dueDate, now: now)
         TaskActions.reschedule(task, to: day, in: context)
         Task { await NotificationScheduler.reschedule(context: context) }
+    }
+
+    // MARK: Moves (brief 213)
+
+    /// "Moved to Tomorrow · Undo": a move of a task's date made outside its card (a row's swipe, its menu's Reschedule and
+    /// Pick Date…, the row's calendar, a drop on a day in Upcoming, Upcoming's Reschedule all), for the completion toast's
+    /// lifetime. One toast at a time: a move's replaces whatever toast shows (the popout's, a list's, an earlier move's),
+    /// and a completion's replaces a move's; the action it replaced can no longer be undone from a toast. `PopoutHost`
+    /// draws it where the completion toasts are.
+    struct MoveToast {
+        let message: String
+        /// Your tasks' moves, in the order they were made.
+        let moves: [TaskActions.Move]
+        /// Shared tasks' moves (brief 62's rows), put back through the shared store.
+        var shared: [SharedMove] = []
+        let generation: Int
+    }
+
+    /// A shared task's move: its due as the move found it and left it, and whether it was completed.
+    struct SharedMove: Equatable {
+        let id: UUID
+        let wasCompleted: Bool
+        let before: SharedDue?
+        let after: SharedDue?
+    }
+
+    private(set) var moveToast: MoveToast?
+    /// Counts the moves' toasts shown: a list's own toast goes when it changes (`ListCompletionToast`), so one shows.
+    private(set) var moveGeneration = 0
+    /// How long a move's toast stays: the completion toast's five seconds; tests pass their own.
+    @ObservationIgnored var moveLifetime: Duration = CompletionToastState.lifetime
+
+    /// Moves a task's date from outside its card and shows the toast. A Flipboard switch has no move from a row (brief
+    /// 196): nothing moves. A move that changes nothing shows no toast. The save plans the reminders again
+    /// (`NotificationScheduler.triggers`), as every move's did.
+    @discardableResult
+    func move(_ task: TaskItem, to day: Date?, in context: ModelContext, calendar: Calendar = .current,
+              now: Date = Date()) -> TaskActions.Move? {
+        guard TaskRescheduling.movesDate(of: task) else { return nil }
+        let move = TaskActions.move(task, to: day, calendar: calendar, in: context)
+        if let move { showMoves([move], now: now) }
+        return move
+    }
+
+    /// A shared task's move (`SharedRows.reschedule`) with the same toast. Throws the shared store's refusal (a list you
+    /// can only look at), which shows no toast.
+    @discardableResult
+    func moveShared(_ row: SharedRow, to day: Date?, calendar: Calendar = .current, now: Date = Date()) throws -> SharedMove? {
+        let moves = try sharedMoves(of: [row.id]) { try sharedRows.reschedule(row, to: day, calendar: calendar) }
+        showMoves([], shared: moves, now: now)
+        return moves.first
+    }
+
+    /// The shared tasks named by `ids`, read before and after `change` (a drop, a Reschedule all): those whose due changed.
+    func sharedMoves(of ids: [UUID], _ change: () throws -> Void) rethrows -> [SharedMove] {
+        let before = ids.compactMap { id in sharedRows.row(id).map { (id, $0.task.isCompleted, $0.task.due.value) } }
+        try change()
+        return before.compactMap { id, wasCompleted, due in
+            guard let after = sharedRows.row(id), after.task.due.value != due else { return nil }
+            return SharedMove(id: id, wasCompleted: wasCompleted, before: due, after: after.task.due.value)
+        }
+    }
+
+    /// Shows the toast for moves already made (nothing when none moved), in place of any toast that shows.
+    func showMoves(_ moves: [TaskActions.Move], shared: [SharedMove] = [], now: Date = Date(), calendar: Calendar = .current) {
+        let count = moves.count + shared.count
+        guard count > 0 else { return }
+        let day: Date? = if let first = moves.first { first.after.dueDate } else { shared.first?.after?.date }
+        moveGeneration += 1
+        let generation = moveGeneration
+        // One toast at a time: the popout's completions go without undoing; the lists put theirs away (`moveGeneration`);
+        // Add to Calendar's notice, drawn where this one sits, goes too (the review's B3).
+        _ = withAnimation(HITMotion.exit) { toast.takeAll() }
+        CalendarAdds.shared.dismiss()
+        let message = Self.moveMessage(to: day, count: count, now: now, calendar: calendar)
+        withAnimation(HITMotion.enter) {
+            moveToast = MoveToast(message: message, moves: moves, shared: shared, generation: generation)
+        }
+        var words = AttributedString(message)
+        words.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(words).post()
+        let lifetime = moveLifetime
+        Task { [weak self] in
+            try? await Task.sleep(for: lifetime)
+            guard let self, self.moveToast?.generation == generation else { return }
+            withAnimation(HITMotion.exit) { self.moveToast = nil }
+        }
+    }
+
+    /// The toast's Undo (a tap, ⌘Z on the Mac): each move put back while it still applies (`TaskActions.undo`); one that
+    /// no longer does stays as it is, and nothing is said.
+    func undoMove(in context: ModelContext) {
+        guard let shown = moveToast else { return }
+        withAnimation(HITMotion.exit) { moveToast = nil }
+        withAnimation(HITMotion.standard) {
+            for move in shown.moves.reversed() { TaskActions.undo(move, in: context) }
+            for move in shown.shared.reversed() { undoShared(move) }
+        }
+    }
+
+    /// A shared task's due back exactly as the move found it, its time included (the review's A1: a time removed with the
+    /// date came back without it), unless it is gone, its completion changed or its date changed since.
+    private func undoShared(_ move: SharedMove) {
+        guard let row = sharedRows.row(move.id), row.canWrite, row.task.isCompleted == move.wasCompleted,
+              row.task.due.value == move.after else { return }
+        try? sharedRows.setDue(move.before, row)
+    }
+
+    /// The move's toast goes without undoing: swiped away, or replaced by a completion's or by Add to Calendar's notice.
+    func dismissMoveToast() {
+        guard moveToast != nil else { return }
+        withAnimation(HITMotion.exit) { moveToast = nil }
+    }
+
+    /// Every window's move toast goes (Add to Calendar's notice replaces it, drawn in the same place; the review's B3).
+    static func dismissMoveToasts() {
+        for controller in controllers.allObjects { controller.dismissMoveToast() }
+    }
+
+    /// "Moved to Tomorrow": the day as a row says it (`DueFormatter`: Today, Tomorrow, a weekday inside the coming week,
+    /// otherwise the date), never its time. "Moved 3 tasks to Friday" for a drop of several; "Removed the date" for the
+    /// calendar's No date.
+    static func moveMessage(to day: Date?, count: Int, now: Date, calendar: Calendar = .current) -> String {
+        guard let day else { return count == 1 ? "Removed the date" : "Removed \(count) dates" }
+        let words = DueFormatter.text(for: day, hasTime: false, now: now, calendar: calendar)
+        return count == 1 ? "Moved to \(words)" : "Moved \(count) tasks to \(words)"
     }
 
     // MARK: List toasts (iPhone)

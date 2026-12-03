@@ -36,12 +36,11 @@ final class RowSwipeAndCalendarTests: XCTestCase {
 
     // MARK: The question on a swipe (round 38's ruling)
 
-    /// A swipe's Delete always asks, whatever Settings → General → Confirm before deleting says, a task of yours and a
-    /// shared one alike; Cancel keeps it, Delete removes it.
+    /// A swipe's Delete always asks, a task of yours and a shared one alike; Cancel keeps it, Delete removes it. (Brief 213
+    /// took the setting "Confirm before deleting" away: every Delete asks, `DeleteAlwaysAsksTests`.)
     func testASwipesDeleteAlwaysAsks() {
         let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "RowSwipeAndCalendarTests")!)
         for setting in [false, true] {
-            popouts.asksBeforeDeleting = { setting }
             let doomed = task("Swiped \(setting)")
             var deleted = 0
             popouts.requestSwipeDelete(doomed) { deleted += 1 }
@@ -60,25 +59,19 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         }
     }
 
-    /// The row menu's Delete follows the setting, as in 0.9.20: off, the task goes at once; on, it asks first.
-    func testTheMenusDeleteFollowsTheSetting() throws {
+    /// The row menu's Delete asks, as the swipe's does (brief 213; until then it followed the setting "Confirm before
+    /// deleting", off by default, and deleted at once). The list's own tidy-up runs on the answer.
+    func testTheMenusDeleteAlwaysAsks() throws {
         let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "RowSwipeAndCalendarTests")!)
-        popouts.asksBeforeDeleting = { false }
-        let quick = task("From the menu, setting off")
         var cleared = 0
-        TaskRow.deleteFromMenu(quick, popouts: popouts, in: context) { cleared += 1 }
-        XCTAssertNil(popouts.pendingDelete, "off: no question")
-        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 0, "and the task is gone")
-        XCTAssertEqual(cleared, 1, "the list's own tidy-up ran (Upcoming's selection)")
-
-        popouts.asksBeforeDeleting = { true }
-        let asked = task("From the menu, setting on")
+        let asked = task("From the menu")
         TaskRow.deleteFromMenu(asked, popouts: popouts, in: context) { cleared += 1 }
-        XCTAssertEqual(popouts.pendingDelete?.title, "From the menu, setting on", "on: it asks")
+        XCTAssertEqual(popouts.pendingDelete?.title, "From the menu", "it asks")
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 1, "nothing goes before the answer")
+        XCTAssertEqual(cleared, 0)
         popouts.confirmPendingDelete()
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 0)
-        XCTAssertEqual(cleared, 2)
+        XCTAssertEqual(cleared, 1, "the list's own tidy-up ran (Upcoming's selection)")
     }
 
     #if os(macOS)
