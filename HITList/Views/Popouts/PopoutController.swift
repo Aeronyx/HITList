@@ -461,9 +461,11 @@ final class PopoutController {
     }
 
     /// ⌘← / ⌘→ and the popout's "A day earlier / later": the task's due day moves by `offset` days,
-    /// keeping its time of day. An undated task counts from today. Completed tasks stay put.
+    /// keeping its time of day. An undated task counts from today. Completed tasks stay put, and so does a Flipboard
+    /// switch, which moves only when it is flipped (brief 196, its review's finding 5): nothing happens, as on a
+    /// completed task. Its editor's own date chip still sets its date, by choice.
     func shiftDay(_ task: TaskItem, by offset: Int, in context: ModelContext, now: Date = Date()) {
-        guard !task.isCompleted else { return }
+        guard !task.isCompleted, TaskRescheduling.movesDate(of: task) else { return }
         let day = TaskRescheduling.day(offset, from: task.dueDate, now: now)
         TaskActions.reschedule(task, to: day, in: context)
         Task { await NotificationScheduler.reschedule(context: context) }

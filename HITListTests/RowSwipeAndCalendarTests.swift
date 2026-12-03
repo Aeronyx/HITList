@@ -235,6 +235,20 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         }
     }
 
+    // MARK: ⌘← / ⌘→ and the editor's "A day earlier / later" leave a switch (the review of brief 196, finding 5)
+
+    /// A switch moves only when it is flipped: the editor's day shift (⌘←, ⌘→, its … menu) leaves it where it is; an
+    /// ordinary task still moves (`PopoutTests` holds the rest).
+    func testTheEditorsDayShiftLeavesASwitch() throws {
+        let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "RowSwipeAndCalendarTests")!)
+        let red = try Flipboard.createSwitch(title: "Red switch", rule: .weekly, in: context)
+        let due = red.dueDate
+        popouts.shiftDay(red, by: 1, in: context)
+        XCTAssertEqual(red.dueDate, due, "⌘→ leaves the switch")
+        popouts.shiftDay(red, by: -1, in: context)
+        XCTAssertEqual(red.dueDate, due, "⌘← leaves the switch")
+    }
+
     /// The swipes by side: an ordinary row's Tomorrow (and Upcoming's Pick Date); nothing on the leading side of a
     /// switch's row; Delete on the trailing side of both; nothing where the row may not be written.
     func testTheSwipesOfASwitchsRow() {
