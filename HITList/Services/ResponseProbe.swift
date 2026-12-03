@@ -293,9 +293,35 @@ enum ResponseAutopilot {
     #endif
 
     /// Brief 193's plan: the lists of a grown store (`TaskActions.seedGrownStore`), on either device.
+    /// Whether the store is one the grown-store seed made (`TaskActions.seedGrownStore`): its 30 Groups, 40 labels and
+    /// its filter "Grown p1", which no person's store holds by chance (review of brief 193, finding 3).
+    static func isSeededStore(_ context: ModelContext) -> Bool {
+        func names<T: PersistentModel>(_ type: T.Type, _ name: (T) -> String) -> Set<String> {
+            Set(((try? context.fetch(FetchDescriptor<T>())) ?? []).map(name))
+        }
+        let groups = names(Project.self, \.name), labels = names(TaskLabel.self, \.name)
+        return (1...30).allSatisfy { groups.contains("Grown \($0)") } && (1...40).allSatisfy { labels.contains("grown-\($0)") }
+            && names(SavedFilter.self, \.name).contains("Grown p1")
+    }
+
+    /// Keeps Upcoming's layout as it is now; the closure puts it back (or takes away one the plan set where none was).
+    static func keepUpcomingLayout(in defaults: UserDefaults = AppGroup.defaults) -> () -> Void {
+        let kept = defaults.string(forKey: UpcomingLayout.key)
+        return {
+            if let kept { defaults.set(kept, forKey: UpcomingLayout.key) } else { defaults.removeObject(forKey: UpcomingLayout.key) }
+        }
+    }
+
+    /// The plan adds, completes and undoes tasks, sets Upcoming's layout and switches Show completed: only on a store
+    /// the grown-store seed made (`isSeededStore`), never on a person's, and Upcoming's layout is given back at its end.
     private static func storeTour() async {
         let driver = ProbeDriver.shared
         guard let context = ProbeDriver.shared.modelContext else { return say("store no context") }
+        guard isSeededStore(context) else {
+            return say("store refused: not a store -seedGrownStore made (it would add tasks and change settings)")
+        }
+        let giveBackLayout = keepUpcomingLayout()
+        defer { giveBackLayout() }
         func first<T: PersistentModel>(_ type: T.Type, _ matches: (T) -> Bool) -> T? {
             ((try? context.fetch(FetchDescriptor<T>())) ?? []).first(where: matches)
         }

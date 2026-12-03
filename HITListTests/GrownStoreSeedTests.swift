@@ -85,3 +85,36 @@ final class GrownStoreSeedTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), seeded, "once")
     }
 }
+
+/// Review of brief 193, finding 3: the autopilot's `store` plan adds, completes and undoes tasks, forces Upcoming's
+/// layout and switches Show completed; it runs only on a store the grown-store seed made, and gives Upcoming's
+/// layout back at its end.
+@MainActor
+final class ProbeStorePlanTests: XCTestCase {
+    func testThePlanRunsOnlyOnASeededStore() throws {
+        let container = ModelContainerFactory.preview()
+        let context = container.mainContext
+        XCTAssertFalse(ResponseAutopilot.isSeededStore(context), "an empty store")
+        // A store of somebody's that happens to have a Group of that name is not the seed's.
+        context.insert(Project(name: "Grown 1"))
+        try context.save()
+        XCTAssertFalse(ResponseAutopilot.isSeededStore(context), "one Group of the name")
+        let seeded = ModelContainerFactory.preview()
+        try TaskActions.seedGrownStore(.init(open: 10, completed: 10), in: seeded.mainContext)
+        XCTAssertTrue(ResponseAutopilot.isSeededStore(seeded.mainContext))
+    }
+
+    func testUpcomingsLayoutIsGivenBack() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "ProbeStorePlan-\(UUID().uuidString)"))
+        defaults.set(UpcomingLayout.week.rawValue, forKey: UpcomingLayout.key)
+        let restore = ResponseAutopilot.keepUpcomingLayout(in: defaults)
+        defaults.set(UpcomingLayout.tasks.rawValue, forKey: UpcomingLayout.key)
+        restore()
+        XCTAssertEqual(defaults.string(forKey: UpcomingLayout.key), UpcomingLayout.week.rawValue)
+        defaults.removeObject(forKey: UpcomingLayout.key)
+        let restoreNone = ResponseAutopilot.keepUpcomingLayout(in: defaults)
+        defaults.set(UpcomingLayout.week.rawValue, forKey: UpcomingLayout.key)
+        restoreNone()
+        XCTAssertNil(defaults.string(forKey: UpcomingLayout.key), "none chosen, none left")
+    }
+}
