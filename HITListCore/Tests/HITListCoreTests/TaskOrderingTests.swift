@@ -215,16 +215,22 @@ final class TaskOrderingTests: XCTestCase {
 
     // MARK: - Search
 
+    /// Brief 212 changed this on purpose: every completed match was listed after the open ones; now at most
+    /// `searchCompletedShown` (3) of them are, a title match before a match only in the notes.
     func testSearchMatchesTitlesAndNotesIncludingCompletedTasks() {
         let tasks = [
             PlainTask(title: "Renew passport", isCompleted: true),
             PlainTask(title: "Call the bank", notes: "about the passport fee"),
             PlainTask(title: "Buy milk"),
             PlainTask(title: "Passport photos", priority: 1, projectName: "Travel"),
+            PlainTask(title: "Mail the form", notes: "passport copy", isCompleted: true),
+            PlainTask(title: "Passport renewed", isCompleted: true),
+            PlainTask(title: "Old passport", isCompleted: true),
         ]
         XCTAssertEqual(titles(TaskOrdering.search(tasks, text: "PASSPORT")),
-                       ["Passport photos", "Call the bank", "Renew passport"], "open first, completed last")
-        XCTAssertEqual(titles(TaskOrdering.search(tasks, text: "renew")), ["Renew passport"])
+                       ["Passport photos", "Call the bank", "Renew passport", "Passport renewed", "Old passport"],
+                       "open first, then three completed, title matches before the notes match")
+        XCTAssertEqual(titles(TaskOrdering.search(tasks, text: "renew")), ["Renew passport", "Passport renewed"])
     }
 
     func testSearchNeedsEveryWordAndIgnoresAccents() {

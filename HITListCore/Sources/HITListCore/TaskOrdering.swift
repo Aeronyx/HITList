@@ -265,21 +265,85 @@ public enum TaskOrdering {
 
     // MARK: - Search
 
-    /// Browse search: every task whose title or notes contain each word of `text` (case and accent
-    /// insensitive), completed ones included. Open tasks first in `priorityThenDue` order, then
-    /// completed ones. Blank text matches nothing. Switches are on the Flipboard only (an opted-in one that is due
-    /// is found as today's).
-    public static func search<T: FilterableTask>(_ tasks: [T], text: String, now: Date = Date(),
-                                                 calendar: Calendar = .current) -> [T] {
-        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return [] }
-        let matches = topLevel(tasks).filter { task in
-            FlipboardSwitch.listing(for: task, now: now, calendar: calendar) != .hidden && words.allSatisfy { word in
-                task.filterTitle.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-                    || task.filterNotes.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-            }
+    /// How many completed tasks search shows under its open matches (brief 212, George: "a max of 2-3 completed tasks
+    /// will appear directly below the search bar"). The rest are one row away, in Completed, with the same words in its
+    /// own field.
+    public static let searchCompletedShown = 3
+
+    /// What search looks for: the words of `text`, split at spaces. Blank text has none, and matches nothing.
+    public static func searchWords(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    /// Whether `text` holds `word`, whatever the case or the accents.
+    public static func searchFinds(_ word: String, in text: String) -> Bool {
+        text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+    }
+
+    /// Every word in the title or the notes (each word in either).
+    public static func matchesSearch<T: FilterableTask>(_ task: T, words: [String]) -> Bool {
+        !words.isEmpty && words.allSatisfy { searchFinds($0, in: task.filterTitle) || searchFinds($0, in: task.filterNotes) }
+    }
+
+    /// Every word in the title: a title match, which search lists before a match that needs the notes.
+    public static func matchesSearchInTitle<T: FilterableTask>(_ task: T, words: [String]) -> Bool {
+        !words.isEmpty && words.allSatisfy { searchFinds($0, in: task.filterTitle) }
+    }
+
+    /// What a plain-text search found: the open matches in a list's order, and of the completed ones the few it shows
+    /// (`searchCompletedShown`, in `searchCompletedOrder`) and how many there are.
+    public struct SearchMatches<T> {
+        public let open: [T]
+        public let completed: [T]
+        public let completedCount: Int
+
+        public init(open: [T], completed: [T], completedCount: Int) {
+            self.open = open
+            self.completed = completed
+            self.completedCount = completedCount
         }
-        return sorted(matches.filter { !$0.filterIsCompleted }, now: now, calendar: calendar)
-            + sorted(matches.filter(\.filterIsCompleted), now: now, calendar: calendar)
+    }
+
+    /// The completed matches in the order search shows them: a title match before a match only in the notes, and inside
+    /// each the most recently completed first (no moment is the oldest); equal ones keep the order given.
+    public static func searchCompletedOrder<T: FilterableTask>(_ completed: [T], words: [String],
+                                                               completedAt: (T) -> Date?) -> [T] {
+        completed.enumerated()
+            .map { (offset: $0.offset, task: $0.element, inTitle: matchesSearchInTitle($0.element, words: words),
+                    at: completedAt($0.element) ?? .distantPast) }
+            .sorted { a, b in
+                if a.inTitle != b.inTitle { return a.inTitle }
+                if a.at != b.at { return a.at > b.at }
+                return a.offset < b.offset
+            }
+            .map(\.task)
+    }
+
+    /// Plain-text search over tasks in memory: every top-level task whose title or notes hold each word of `text` (case
+    /// and accent insensitive). The open ones in `sorted` order; of the completed ones, the first
+    /// `searchCompletedShown` by `searchCompletedOrder`, and their count. Blank text matches nothing. Switches are on
+    /// the Flipboard only (an opted-in one that is due is found as today's). The app finds completed matches with the
+    /// store's own fetches (`CompletedSearch`), by the same words and order, never by walking them.
+    public static func searchMatches<T: FilterableTask>(_ tasks: [T], text: String, now: Date = Date(),
+                                                        calendar: Calendar = .current,
+                                                        completedAt: (T) -> Date? = { _ in nil }) -> SearchMatches<T> {
+        let words = searchWords(text)
+        guard !words.isEmpty else { return SearchMatches(open: [], completed: [], completedCount: 0) }
+        let matches = topLevel(tasks).filter { task in
+            FlipboardSwitch.listing(for: task, now: now, calendar: calendar) != .hidden && matchesSearch(task, words: words)
+        }
+        let completed = matches.filter(\.filterIsCompleted)
+        return SearchMatches(open: sorted(matches.filter { !$0.filterIsCompleted }, now: now, calendar: calendar),
+                             completed: Array(searchCompletedOrder(completed, words: words, completedAt: completedAt)
+                                .prefix(searchCompletedShown)),
+                             completedCount: completed.count)
+    }
+
+    /// Browse search as one list: the open matches, then the completed ones search shows (`searchMatches`).
+    public static func search<T: FilterableTask>(_ tasks: [T], text: String, now: Date = Date(),
+                                                 calendar: Calendar = .current,
+                                                 completedAt: (T) -> Date? = { _ in nil }) -> [T] {
+        let found = searchMatches(tasks, text: text, now: now, calendar: calendar, completedAt: completedAt)
+        return found.open + found.completed
     }
 }
