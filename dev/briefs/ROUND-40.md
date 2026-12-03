@@ -90,7 +90,20 @@ stays pinned.
 
 ## Proof on the merged tree
 
-@@PROOF@@
+On master at `f96e240b` (all four briefs merged, and the supervisor's two small mends to search's hand-off), on
+macOS 27.2.1 with Xcode 27.2, 2026-12-03 from 16:28 to 17:54:
+
+| What | Result |
+|---|---|
+| `scripts/test.sh core macos ios`, as the release's preflight runs the first two | core 1,530 tests (4 skipped), the Mac 3,094 (7 skipped), the iPhone simulator 2,948 (5 skipped): no failure |
+| The UI classes the round touched, on an iPhone 16 simulator: `RowSwipeUITests`, `SearchCompletedUITests`, `CompletedScrollUITests`, `Review212HandoffUITests`, `Review212SecondUITests`, `Rev213ToastUITests`, `ScreenPillUITests`, `CardInsetsUITests`, `ScreenInsetsUITests`, `SettingsTidyUITests`, `EditorReminderPhraseUITests`, and the Flipboard's opt-in test | 54 tests, 5 skipped by design, none failed |
+| The toolbar's mend, read through Accessibility in a running Debug app on macOS 27.2.1 | 28 visits to five screens, every one in place (5 of 19 were not, before) |
+| Each brief's own proof | in its builder's and reviewer's reports: the reviewers' corpora for 215 (919 titles at twelve moments, old beside new), the pixel comparison of Today and a Group against the tree before the round for 212, every stored field before a move and after its Undo for 213, the six earlier states of the carry-over for 214 |
+
+Not run, on his word ("no need to run advanced full testing suites again unless they're directly related to these
+changes"): the whole UI suite (262 tests on 0.9.22's tree the night before), anything on his iPhone, an archive and
+export (proved on 0.9.22's tree; nothing in targets, signing or entitlements changed since). **No model and no
+record changed since 0.9.21**: no schema to deploy.
 
 ## Left open
 
