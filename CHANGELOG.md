@@ -5,6 +5,122 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 0.9.22
+
+George, 2026-12-02, the day he released 0.9.21 and brought his Todoist into it: "I would also like to import all of
+my completed tasks for bookkeeping's sake", Siri by the ring's name, "the Mac app lags for a moment on close/when I
+press the red X", "timed tasks should have slight list priority over untimed tasks", Phase "a bit more detail" and
+Hush's "colorway and sprites" finished. The same afternoon thirteen reviewers read 0.9.21 as released, one lens each
+(the friends' move, Shared Tasks with two accounts, backups, the update dot, security, a stranger's first minutes);
+what they found is the rest of this release. Every piece was built by one agent and read by a reviewer told to break
+it, again and again until it said ship (`dev/briefs/ROUND-39.md`).
+
+**HITList needs iOS 26 or macOS 26 from this version** (George: "shipping only for the latest/later OSs is okay"; the
+older systems had never been run).
+
+Completed tasks from Todoist (brief 188; two reviewers, four readings each):
+
+- **Import from Todoist… has a switch, Bring completed tasks.** HITList reads the account's completed tasks from
+  Todoist itself, shows what will come, and brings them completed, on their completion dates, after a backup of its
+  own, with Undo. The preview says what Todoist does not hand over (the past completions of a repeating task; what
+  someone else completed stays there) and the oldest completion it listed.
+- **Connecting again for completed tasks writes completed tasks only.** It never brings back, open, a task you have
+  since completed, renamed, moved or deleted here. One line says how many open tasks are new in Todoist and how to
+  bring them; an open task that was already in Todoist when 0.9.21 last imported, and that its record does not
+  name, stays there and is listed in "Copy what can't come across".
+- **A Group or label you deleted here is not made again.** Its tasks come to the Inbox with "Was in: …" in their
+  notes.
+- **Undo says it is working** ("Removing 5,074 tasks from the last import…") and takes no other press meanwhile.
+- The read copes with what Todoist's documentation leaves open: windows it refuses, an end date it calls the
+  future (a Mac whose clock runs ahead), workspaces, pages that repeat, waits it asks for ("Todoist asked HITList to
+  wait 20 s").
+- After a large import the bolt shows changes waiting for a minute or two while the sync catches up. Nothing is
+  lost; making that cheaper is the sync's own work, for a later version.
+
+The order of a day (brief 194):
+
+- **Inside a day and a priority, the tasks with a time come first, by time, then the tasks without one.** A p3 at
+  1 PM stands above the day's untimed p3 tasks, and below every p2. The same in Today, the Inbox, Upcoming and its
+  Week, the widgets, Siri and search.
+- **A Group's, a label's and a saved filter's list read a day the way Today does**: by priority, then timed before
+  untimed (0.9.21 put a day's untimed tasks first, then its timed ones whatever their priority).
+- Days are counted between local dates, so where the clocks change at midnight tomorrow's tasks stay tomorrow's.
+
+Repeats (brief 208; 60,000 cases beside 0.9.21 in 28 time zones):
+
+- **A repeating task completed late lands on its next date in the future**, as Todoist does: a daily task that was
+  due yesterday or earlier goes to tomorrow (0.9.21 put it back on today), and one long overdue no longer stops in
+  the past. Completed on time it lands where it always did. A reminder that belonged to a skipped occurrence is
+  cleared.
+
+Siri (brief 189):
+
+- **"Hey Siri, add to HITList"** joins "Add a task in HITList" and "New HITList task"; the app's name alone is a
+  phrase too. Each asks "What's the task?" and reads the answer as quick add does, with a capital at its start.
+  Siri also knows the app by the name George's ring uses.
+
+The companions (briefs 191 and 192; nothing moved, every pose and every other pixel held to 0.9.21's by tests):
+
+- **Phase** has a third fold in his cloth. **Hush** is finished: a frost-blue lining in his ears, his outline closed
+  at the crown, his lower body lightly shaded, and his right ear flicks as his left does.
+
+A first run, and a new device (brief 209):
+
+- **HITList no longer asks for your location when it first opens.** It asks once, a few seconds after your first
+  task (on a device that already holds tasks, after the lists have been up for a moment), never over a card, a
+  sheet, a tip, the keyboard or another question.
+- **A device still receiving its tasks says so**: an empty Today or Inbox reads "Bringing your tasks from iCloud.
+  This can take a minute." until the first download ends.
+- **A phone restored from another device is asked once for notifications**, when you add or change a task that
+  would remind you; a no switches Reminders off.
+- Empty screens say what to do first; the Inbox says "Nothing here yet" to someone who has done nothing; an empty
+  saved filter says "No task matches this filter."; Browse describes the Inbox as "Dated tasks, and tasks with no
+  Group".
+
+Shared Tasks (brief 199; still a preview, now fit for two people who have never seen it):
+
+- **A change iCloud did not take is never lost or hidden**: its row says "Not in iCloud", the task says why (a full
+  iCloud, by name: yours or the owner's), and Sharing… has Try Again.
+- A new shared task goes to the list the other person sees. A second device looks for your shared lists before it
+  offers to start new ones, and says that Shared Tasks is switched on device by device.
+- **An invitation is for the people you name**, and always asks before it joins (someone already in the list is
+  taken straight to it). Leaving sends what was waiting, then takes your name and picture with you.
+- A list deleted on one of your devices does not come back from another; signing out keeps what had not reached
+  iCloud and sends it when you sign in again.
+
+The move to the new sync, before George gives the word (brief 201; each of two reviewers read it three times):
+
+- **The move merges nothing on the earlier sync** (two devices could each delete the other's copy of a task saved
+  twice); the new sync merges after the move.
+- **A pause reaches a device that is still waiting**, and a Mac left open hears the word when you come back to it.
+- **Reset local cache is offered only while iCloud holds this device's changes.**
+- A move remembers its Apple Account; a copy kept before the move that cannot be written stops it; a device that is
+  waiting says what waiting costs, and one whose move failed says why.
+
+Backups (brief 198):
+
+- A daily backup in flight when the iCloud account changes never lands among the next account's; a backup just
+  written is never rotated out, and one dated ahead by a wrong clock goes first; the sync log says when the day's
+  backup was written.
+
+The Mac's update dot (brief 197):
+
+- Update and Restart never relaunches over a Todoist import, its preview or a pasted token; a check answered late
+  in the evening no longer holds back the next day's; a Mac that changes where it gets HITList asks again.
+
+Small hardening (brief 200):
+
+- What Claude writes into a task and what a backup restores is kept within the app's limits; a restore compares
+  on the file's own dates. What you copy for Claude is hidden from clipboard histories and expires on the iPhone;
+  the pasted inbox link leaves the clipboard once it has connected.
+
+Under the hood:
+
+- A save's changed rows are read whether the system hands them over as a list or a set (two places read a list
+  only).
+- `scripts/release.sh` stops if the iPhone app carries no Siri phrase data, and writes the Mac's update file only
+  when the Mac's build was uploaded. Push a release once App Store Connect shows the Mac build Ready to Test.
+
 ## 0.9.21 — build 36, 2026-12-02
 
 George, 2026-12-01, the day after releasing 0.9.20: six notes from his iPhone and his Mac, and "I want to import my
