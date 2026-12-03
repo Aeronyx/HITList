@@ -42,7 +42,9 @@ should the engine fail in the field; the safety net (Import JSON held until a de
 backups, a daily backup after an account change); the Mac (⌘Q with a card open loses typing; the menus after the
 red button; the list that re-measures every row); days counted between local dates everywhere; "every third day"
 and "a week from Friday" read right; work at rest; the system surfaces; the iPad's three mends; a sweep of words
-that are untrue for a friend; Shared Tasks' later list; and Quill, beginning with a question to George.
+that are untrue for a friend; Shared Tasks' later list; the editor's title keeping every key typed at a machine's
+speed on a real iPhone ("!30mb" in half a second loses "!3", on 0.9.21 too: found on his phone the night before the
+release); and Quill, beginning with a question to George.
 
 ## Before: 0.9.21, the build George means to live in, with his Todoist in it (round 38, 2026-12-02)
 

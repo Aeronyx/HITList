@@ -158,7 +158,42 @@ the Mac's Built row, Store size and Show store in Finder behind `Troubleshooting
 
 ## Proof on the merged tree
 
-Filled in at the round's end: see the hand-over in `dev/SUPERVISOR.md` section 8.
+All on the final tree, the night of 2026-12-03, the Mac on power and no agent building.
+
+- **`scripts/test.sh core macos ios`**: core 1,490 tests (4 skipped), Mac 2,982 (5 skipped), iPhone simulator
+  2,848 (3 skipped); no failures.
+- **The whole UI suite in two lanes** (one `build-for-testing`, two `test-without-building` on two iPhone 17
+  simulators of the supervisor's own): 262 tests, 179 passed, 83 on demand or for the Duo, none failed, no restart
+  (83 and 92 minutes). Each test was allowed twenty minutes: an earlier run that night with five had "failed"
+  `testFlipboardSwitchesStayOnTheBoardUnlessTheyOptIn`, which takes fifteen in every round.
+- **On George's iPhone 16, iOS 27.2.1** (his word, twice; a Debug build from a clean folder, every launch a side
+  store, iCloud off): `TimedBeforeUntimedUITests`, `ShowCompletedUITests` (a store of 60,600), `EmptyStatesUITests`,
+  `RowSwipeUITests`, the editor's date row, the friend's Settings pictures, and the quick add, reminder list,
+  repeat, pill, Upcoming, Browse and Shared Tasks classes: 56 tests, 54 passed, 2 on demand, **1 failed**:
+  `EditorReminderPhraseUITests.testThePhraseAtTheEndShowsAndSavesBeforeConfirm` (its sibling with a space after
+  the phrase failed on the rerun). On the phone XCUITest types " !30mb" in half a second and the title holds
+  "0mb": the "!3" is gone. Typed a key a second by a copy of the test, every key lands and the pill reads "30 min
+  before". **0.9.21, built from its tag and run on the phone the same night, fails the same two tests the same
+  way**, and the simulators pass them. Left open below. Not run on the phone, on purpose: Siri's phrases, the sweep,
+  the location question, the first run, the calendar's, the Duo's, the companions', widgets, the share sheet, the
+  Flipboard's own classes.
+- **An archive and an export of each platform** from a derived-data folder of their own, as `release.sh` makes
+  them, nothing uploaded and no build number bumped: both succeed; the entitlements say Production and production
+  push, the Mac's is sandboxed, both ask for iOS 26.0 and macOS 26.0, and the iPhone app carries Siri's phrase data
+  (`Metadata.appintents/nlu`). The same night an incremental Release build after the night's Swift edits came out
+  without it, as brief 189's review had found: the release is made from a clean folder (the supervisor removed
+  this checkout's folder under Xcode's derived data after the last run; `release.sh` stops if it meets a stale one).
+- **The screens**: `ScreenTourUITests` on an iPhone 16 simulator (14 pictures), the Mac's Inbox, Today, Upcoming,
+  Flipboard, Completed and a Group in the supervisor's Debug app, and every page of Settings as a friend's device
+  shows it on both (the notes folder, `round-39/handover/`).
+- **The update**: no model and no CloudKit record changed since v0.9.21 (`git diff v0.9.21..HEAD --
+  HITList/Models dev/cloudkit`): nothing to migrate, no schema to deploy.
+- **The night's two notes**, looked at running: the date card's five names begin on one pixel row on the Mac at
+  2x and on his iPhone at 3x; the Mac's About and Data with and without the troubleshooting rows.
+
+Not proven: Siri by voice (his: "Hey Siri, add to HITList", "Hey Siri, add to Tars", "Hey Siri, Tars"); completed
+tasks read from a real Todoist account; a phone restored from another device; the move on real iCloud (the
+rehearsal, below).
 
 ## Left open
 
@@ -185,6 +220,12 @@ Filled in at the round's end: see the hand-over in `dev/SUPERVISOR.md` section 8
 - **Quill**: the next round on him starts with a question to George, not a drawing.
 - A restored phone is never asked for location again; Snooze on a timed switch's reminder still moves it; the
   Deduplicator's save can pass for a person's on a restored phone on the earlier sync.
+- **The editor's title loses keys typed at a machine's speed on a real iPhone** (0.9.21 too): " !30mb" in half a
+  second leaves "0mb". Likely `HighlightTextField.apply`, which sets the view's text from the owner whenever the
+  two differ: an update that still carries the title from before the "!" (the reminder list opening is one) can
+  land after "!3" is in the view and write the older text over it. A mend would never write a text the field
+  itself reported earlier over a newer one; every keystroke passes through it, so a brief with a reviewer.
+- **UI test stores are never swept** from a device's app group (56 on his phone from this night alone, small).
 
 ## Lessons
 

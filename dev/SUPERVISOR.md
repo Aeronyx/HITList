@@ -581,6 +581,28 @@ Next round: do not carry `.standard` into a side store's suite; scroll a row cle
 make Settings' first screen fit a 6.1-inch phone, as brief 86 meant. It replaces the app on his phone with a test
 build: tell him, and that TestFlight puts his back.
 
+Lessons from round 39 (2026-12-02 and 03: his notes on 0.9.21 and thirteen one-lens reviews of it; fifteen builders,
+their reviewers; 0.9.22; `ROUND-39.md` has the round's own list: "iterate" on a creature, three readings, a ruling
+can be wrong, one scratchpad, the Mac's load, battery). From the night before the release, alone with the Mac on
+power and his iPhone on the wire: **Measure before capping.** The supervisor gave every UI test five minutes after a
+simulator hung for thirty-six, and the next run "failed" a test that has taken fifteen minutes in every round
+(`testFlipboardSwitchesStayOnTheBoardUnlessTheyOptIn`: a minute's wait for idle at each step with a menu open on the
+Flipboard); read the last round's log for the slowest tests first (now 1,200 s, 1,800 at most). **Read a failing
+test's picture before its code, and run the released tag beside it.** On his phone a reminder-phrase test failed
+with every simulator green: the screenshot showed the typed "!30mb" arriving as "0mb", a slow-typing copy of the
+test passed, and 0.9.21 built from its tag failed the same way on the phone, all inside twenty minutes. An old race
+at machine typing speed is a line in the hand-over; a regression would have held the release. (A side checkout of
+the tag builds for his phone in two minutes; put the round's own build back afterwards and say when the phone is
+his again.) **When he says a page shows too much, look at it as his device shows it, then as a friend's.** A
+friend's Settings were clean; his own Mac had held the reveal key since before the seven taps existed, so what he
+saw was the troubleshooting group and the Sync log. The mend was one launch-time line (`Troubleshooting.hideOnce`),
+and three rows of the Mac's that were everyone's. **A foreground wait is an `until` loop of at most ten minutes**
+(`until grep -q … ; do sleep 20; done`); a longer one moves itself to the background and notifies. **The clock
+moves slowly beside the work**: a dozen steps fit in a minute, so start the long runs first and do everything
+else under them (the unit suites, two UI lanes and the phone's run overlapped without a single flaky failure once
+no agent was building). **Uncommitted tests in reviewers' worktrees are work**: save every worktree's diff before
+the clean-up; one was a passing test nobody had run.
+
 Lessons from round 38 (2026-12-01 and 02: George's six notes on 0.9.20 and his whole Todoist account; five agents,
 six reviewers each resumed for a second and third reading; 0.9.21; `ROUND-38.md`): **Ask what the platform already
 does before building around it.** A swipe carried three quarters across a row already ran its action in 0.9.20 (the
@@ -1411,7 +1433,44 @@ the reveal key from before the gesture existed starts hidden, once (`Troubleshoo
 the troubleshooting group, the Sync log and the Stream Ring's relay rows since round 34). Kept for everyone, his to
 reverse: Copy diagnostics, Send sync log…, Check iCloud…, Reminders' "If reminders don't arrive".
 
-## 8. Where things stand (2026-12-02, morning: 0.9.20 released; 0.9.21 on master, proven, for George to release)
+## 8. Where things stand (2026-12-03, before dawn: 0.9.21 released; 0.9.22 on master, proven, for George to release)
+
+**0.9.21 (build 36) was released on 2026-12-02** and George brought his Todoist account into it that morning on his
+Mac ("quite successful"). **0.9.22 is on master** (round 39, `dev/briefs/ROUND-39.md`): fifteen pieces, briefs 188
+to 201, 208, 209 and 211 (190, Quill, withdrawn on his word), each read by a reviewer told to break it until it said
+ship, and his two notes of the night before (the date card's tiles, Settings without the seven taps). Nothing is
+pushed: he pushes.
+
+**Proven on the final tree** (`ROUND-39.md`, "Proof on the merged tree", has every number): the three suites with
+no failure (core 1,490, Mac 2,982, iPhone 2,848); the whole UI suite in two lanes, 262 tests, none failed; the same on **his iPhone 16 on iOS 27.2.1** for
+the classes this round touched, 56 tests with one failure that 0.9.21 fails the same way (the editor's title loses
+"!3" when typed at a machine's speed; a key a second, it is right: next round); an archive and an export of each
+platform from a clean build folder, nothing uploaded; the screens on an iPhone 16 simulator and the Mac. **No model
+and no record changed since 0.9.21: nothing to migrate, no schema to deploy.** Not proven: Siri by voice; a real
+read of completed tasks from Todoist; a phone restored from another device; the friends' move on real iCloud.
+
+**What he does**: check in App Store Connect → TestFlight that no friend's device is below iOS 26 or macOS 26;
+`scripts/release.sh --version 0.9.22 --quick`; when the macOS build shows Ready to Test, `git push origin master
+--tags`; TestFlight → HITList → Install on his iPhone (it carries the night's test build) and the update on his
+Mac. Then his completed tasks, on the Mac only: Todoist on the web → Settings → Integrations → Developer → copy the
+token; HITList → Settings → Data → Import from Todoist… → With your Todoist token → Read my Todoist → switch on
+Bring completed tasks → read the lines ("Copy what can't come across" pasted into the chat if anything looks off)
+→ Import N completed; Undo last import is on the same page; the bolt shows changes waiting for a minute or two
+after about 4,400 tasks. **The release needs a clean build folder for Siri's phrases** (an incremental Release
+build drops them, shown again that night): the supervisor removed this checkout's folder under Xcode's derived data
+after the last run, and `release.sh` stops and says so if it ever meets a stale one.
+
+**Open with him**: the word for his friends (the rehearsal on iCloud's Development side with his iPhone as the
+second device is still owed, an evening with him near; then the seven conditions in the hand-over; the developer
+rows he needs for it come back with seven taps on About → Version); Siri's unlock before it reads or completes
+tasks (the patch waits in the notes folder, asked twice); whether a timed task should remind by default, a
+repeating reminder that rings once, Delete in the Mac's right-click menu with no question, a move with no undo;
+Quill (his next round starts with a question to him); whether a move made from a row should have an Undo. Side
+stores of this round's agents, named for their briefs, and of the supervisor's own looks (`HITList-night39a` to
+`-d`) are in the app group on this Mac: nothing reads them, and nobody but him may clear that folder. Known and
+left: `ROUND-39.md`, "Left open". The next brief number is 212.
+
+## 8-38. Round 38's state (2026-12-02, morning: 0.9.20 released; 0.9.21 on master; kept for the record)
 
 **0.9.20 (build 35) was released on 2026-11-30** and its relay redeployed; his ring works. **0.9.21 is on master**
 (round 38, `dev/briefs/ROUND-38.md`): briefs 183 to 187, each reviewed two or three times by a reviewer told to break
