@@ -333,11 +333,16 @@ enum LocalBackup {
     @MainActor
     @discardableResult
     static func setAside(previousAccount: String, currentAccount: String, directory: URL = directory,
-                         root: URL = setAsideRoot, defaults: UserDefaults = AppGroup.defaults) -> SetAside {
+                         root: URL = setAsideRoot, defaults: UserDefaults = AppGroup.defaults,
+                         lines: (@MainActor (_ line: String, _ isError: Bool) -> Void)? = nil) -> SetAside {
         accountChanges += 1
         let fm = FileManager.default
         var result = SetAside()
         let tag = whose(directory)
+        // Where its lines go: the app's log, or a test's own (round 2: so the tag here is pinned, not only the words).
+        let say: @MainActor (String, Bool) -> Void = lines ?? { line, isError in
+            if isError { log.error("\(line, privacy: .public)") } else { log.notice("\(line, privacy: .public)") }
+        }
         let previousFolder = setAsideFolder(for: previousAccount, in: root)
         // The daily backups, the copy kept before the new sync and the copies kept before Todoist imports (round 38):
         // all of them are the previous account's tasks.
@@ -348,14 +353,14 @@ enum LocalBackup {
                 for file in leaving {
                     let target = previousFolder.appending(path: file.lastPathComponent)
                     guard !fm.fileExists(atPath: target.path) else {
-                        log.error("Setting a backup aside\(tag, privacy: .public): \(file.lastPathComponent, privacy: .public) stays in the backups folder, since one of that name is already set aside for the previous account")
+                        say("Setting a backup aside\(tag): \(file.lastPathComponent) stays in the backups folder, since one of that name is already set aside for the previous account", true)
                         continue
                     }
                     do { try fm.moveItem(at: file, to: target); result.movedAside += 1 }
-                    catch { log.error("Setting a backup aside failed: \(error.localizedDescription, privacy: .public)") }
+                    catch { say("Setting a backup aside\(tag) failed: \(error.localizedDescription)", true) }
                 }
             } catch {
-                log.error("Backups by account folder unavailable: \(error.localizedDescription, privacy: .public)")
+                say("Backups by account folder unavailable\(tag): \(error.localizedDescription)", true)
             }
         }
         result.leftBehind = leaving.count - result.movedAside
@@ -366,17 +371,17 @@ enum LocalBackup {
         for file in returning {
             let target = directory.appending(path: file.lastPathComponent)
             guard !fm.fileExists(atPath: target.path) else {
-                log.error("Restoring a set-aside backup\(tag, privacy: .public): \(file.lastPathComponent, privacy: .public) stays set aside, since the backups folder already holds one of that name")
+                say("Restoring a set-aside backup\(tag): \(file.lastPathComponent) stays set aside, since the backups folder already holds one of that name", true)
                 continue
             }
             do { try fm.moveItem(at: file, to: target); result.restored += 1 }
-            catch { log.error("Restoring a set-aside backup failed: \(error.localizedDescription, privacy: .public)") }
+            catch { say("Restoring a set-aside backup\(tag) failed: \(error.localizedDescription)", true) }
         }
         result.notRestored = returning.count - result.restored
         defaults.removeObject(forKey: lastBackupKey)
         let summary = setAsideSummary(result, whose: tag)
-        log.notice("\(summary.notice, privacy: .public)")
-        if let error = summary.error { log.error("\(error, privacy: .public)") }
+        say(summary.notice, false)
+        if let error = summary.error { say(error, true) }
         return result
     }
 

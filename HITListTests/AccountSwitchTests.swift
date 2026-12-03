@@ -366,6 +366,27 @@ final class AccountSwitchTests: XCTestCase {
         XCTAssertTrue(test.error?.hasPrefix("Account changed (a test's folder): 1 of the previous account's") == true)
     }
 
+    /// Brief 198, round 2 (review item 3): the tag is pinned where `setAside` writes its lines, not only in the words:
+    /// with a test's folder, every line it writes says so (both files that stayed, the notice and the summary error).
+    func testEveryLineATestsSetAsideWritesNamesTheTestsFolder() throws {
+        let documents = try tempDir(), root = try tempDir()
+        let aliceFolder = LocalBackup.setAsideFolder(for: alice, in: root)
+        let bobFolder = LocalBackup.setAsideFolder(for: bob, in: root)
+        try fm.createDirectory(at: aliceFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: bobFolder, withIntermediateDirectories: true)
+        try backup("HITList-2026-11-01.json", in: aliceFolder, "alice earlier")
+        try backup("HITList-2026-11-01.json", in: documents, "alice today")
+        try backup("HITList-2026-11-01.json", in: bobFolder, "bob")
+        var lines: [(text: String, isError: Bool)] = []
+
+        LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: documents, root: root, defaults: defaults,
+                             lines: { lines.append(($0, $1)) })
+        XCTAssertEqual(lines.count, 4)
+        XCTAssertEqual(lines.filter(\.isError).count, 3)
+        for line in lines { XCTAssertTrue(line.text.contains("(a test's folder)"), line.text) }
+        XCTAssertEqual(lines.first { !$0.isError }?.text, "Account changed (a test's folder): 0 backup(s) set aside, 0 restored")
+    }
+
     /// Brief 198, round 1 (review finding 3): the error line is true. Nothing is renamed, replaced or deleted by the
     /// set-aside, but a file left in the backups folder sits among the next account's, whose backups may replace it or
     /// rotate it out; the line says so instead of promising it is safe there.
