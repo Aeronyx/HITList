@@ -388,9 +388,10 @@ final class LocalBackupTests: XCTestCase {
     }
 
     /// Round 1 (review finding 4b): a kill between the write and the move leaves the daily backup's own folder, a whole
-    /// copy of the tasks, in tmp. The next activation removes one older than an hour, leaves a fresh one and anything
-    /// not its own, and touches none while a backup is in flight.
-    func testAFolderLeftByAnInterruptedDailyBackupIsRemovedAtTheNextActivation() async throws {
+    /// copy of the tasks, in tmp. Round 2: it is swept only as a day's backup starts, never at an activation at which
+    /// nothing is due; one older than an hour goes, a fresh one and anything not its own stay, and nothing goes while a
+    /// backup is in flight.
+    func testAFolderLeftByAnInterruptedDailyBackupIsRemovedWhenTheNextBackupStarts() async throws {
         let dir = try tempDir()
         let old = stagingRoot.appending(path: LocalBackup.stagingPrefix + "left by a kill", directoryHint: .isDirectory)
         let fresh = stagingRoot.appending(path: LocalBackup.stagingPrefix + "a minute old", directoryHint: .isDirectory)
@@ -411,7 +412,7 @@ final class LocalBackupTests: XCTestCase {
         let task = LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                         syncLog: { _, _, _ in }, staging: stagingRoot, write: held.write)
         guard await held.hold(task, in: self) else { return XCTFail(Self.notHeld) }
-        // Left while this backup is in flight (an activation with nothing in flight would already have removed it).
+        // Left while this backup is in flight (the sweep as it began would already have removed it).
         try leave(old, made: hoursAgo)
         XCTAssertNil(LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                           syncLog: { _, _, _ in }, staging: stagingRoot), "one daily backup at a time")
@@ -420,9 +421,15 @@ final class LocalBackupTests: XCTestCase {
         await task?.value
         XCTAssertTrue(fm.fileExists(atPath: dir.appending(path: LocalBackup.fileName(for: t0)).path))
 
-        // The next activation: the day is done, so nothing is written, but the folder left by a kill goes.
+        // The next activation: the day is done, so nothing is written and tmp is not even listed.
         XCTAssertNil(LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0.addingTimeInterval(60),
                                           ownsBackups: true, syncLog: { _, _, _ in }, staging: stagingRoot))
+        XCTAssertTrue(fm.fileExists(atPath: old.path), "nothing due: left until the next day's backup")
+
+        // The next day's backup: the folder left by a kill goes as it starts.
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: day(1), ownsBackups: true,
+                                   syncLog: { _, _, _ in }, staging: stagingRoot)?.value
+        XCTAssertTrue(fm.fileExists(atPath: dir.appending(path: LocalBackup.fileName(for: day(1))).path))
         XCTAssertFalse(fm.fileExists(atPath: old.path), "an hour old: removed")
         XCTAssertTrue(fm.fileExists(atPath: fresh.path), "a minute old: perhaps another backup's, left")
         XCTAssertTrue(fm.fileExists(atPath: other.path), "not the daily backup's: left")
