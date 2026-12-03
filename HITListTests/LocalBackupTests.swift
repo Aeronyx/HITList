@@ -435,6 +435,14 @@ final class LocalBackupTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: other.path), "not the daily backup's: left")
     }
 
+    /// Round 2: the sweep's line names a test's own folder as such; the app's own tmp keeps the plain words.
+    func testTheSweepsLineNamesATestsFolderAsSuch() {
+        XCTAssertEqual(LocalBackup.leftStagingLine(removed: 1, root: stagingRoot),
+                       "Local backup (a test's folder): 1 folder(s) left in tmp by an interrupted daily backup removed")
+        XCTAssertEqual(LocalBackup.leftStagingLine(removed: 2, root: FileManager.default.temporaryDirectory),
+                       "Local backup: 2 folder(s) left in tmp by an interrupted daily backup removed")
+    }
+
     /// Round 1 (review finding 8): the race tests stand alone. One whose backup no longer calls the writer it holds (a
     /// writer that stopped taking the injected closure) fails at once with words, not after a minute's wait, and one with
     /// no backup to hold fails at once too; the tear-down leaves no daily backup in flight for the next test.

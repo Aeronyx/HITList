@@ -125,7 +125,7 @@ final class SyncEngineHost: SyncHost, @unchecked Sendable {
         let result = LocalBackup.setAside(previousAccount: AccountIdentity.key(recordName: previous),
                                           currentAccount: AccountIdentity.key(recordName: current),
                                           directory: directory, root: root, defaults: defaults)
-        log.notice("sync engine: account switch: \(result.movedAside) backup(s) set aside, \(result.restored) restored")
+        log.notice("sync engine: account switch\(LocalBackup.whose(directory), privacy: .public): \(result.movedAside) backup(s) set aside, \(result.restored) restored")
         // Brief 198, round 1: a backup that stayed where it was reaches the person's sync log, as the mirror's switch line
         // says it (`AccountSwitch.handleSwitch`, which leaves the backups to this on the engine).
         if result.couldNotMove > 0 {

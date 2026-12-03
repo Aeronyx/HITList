@@ -231,8 +231,14 @@ enum LocalBackup {
                   now.timeIntervalSince(made) > stagingLeftAfter else { continue }
             if (try? fm.removeItem(at: entry)) != nil { removed += 1 }
         }
-        if removed > 0 { log.notice("Local backup: \(removed) folder(s) left in tmp by an interrupted daily backup removed") }
+        if removed > 0 { log.notice("\(leftStagingLine(removed: removed, root: root), privacy: .public)") }
         return removed
+    }
+
+    /// The sweep's line, naming a test's own folder as such (round 2): any root but the system's temporary folder.
+    nonisolated static func leftStagingLine(removed: Int, root: URL) -> String {
+        let tag = root.standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL ? "" : " (a test's folder)"
+        return "Local backup\(tag): \(removed) folder(s) left in tmp by an interrupted daily backup removed"
     }
 
     /// Moves the daily backup written in its own folder into `directory` under its own name, replacing one of the same

@@ -168,13 +168,13 @@ final class AccountSwitchTests: XCTestCase {
         try Data("{}".utf8).write(to: dir.appending(path: "HITList-2026-11-16.json"))
         defaults.set(Date(), forKey: LocalBackup.lastBackupKey)
         SyncEngineHost.setAsideBackups(previous: "_alice", current: "_bob", ownsBackups: true, directory: dir, root: root,
-                                       defaults: defaults)
+                                       defaults: defaults, syncLog: { _, _, _ in })
         let aside = LocalBackup.backups(in: LocalBackup.setAsideFolder(for: alice, in: root))
         XCTAssertEqual(aside.map(\.lastPathComponent), ["HITList-2026-11-16.json"])
         XCTAssertNil(defaults.object(forKey: LocalBackup.lastBackupKey), "the day's backup is not marked done")
         try Data("{}".utf8).write(to: dir.appending(path: "HITList-2026-11-17.json"))
         SyncEngineHost.setAsideBackups(previous: "_bob", current: "_alice", ownsBackups: false, directory: dir, root: root,
-                                       defaults: defaults)
+                                       defaults: defaults, syncLog: { _, _, _ in })
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 1, "a side store's run leaves the real backups alone")
     }
 
