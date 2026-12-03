@@ -107,9 +107,10 @@ enum QuickAddGuide {
             ]),
             // Brief 175: "!" opens a list (At time of task, 10 minutes before… or In 5 minutes… and Later) and a pick writes
             // its words; the same words work typed or said; and a line of codes for those who like them. Two rows, as
-            // before: the page stays within two iPhone screens.
+            // before: the page stays within two iPhone screens. Brief 214: a task's "!" is what notifies (a time alone does
+            // only while Settings → Reminders → Tasks with a time is on), so the first caption says so.
             Section(title: "Reminders", examples: [
-                Example(typed: "haircut tom 11am !30 minutes before", caption: "Type ! for a list; a pick writes this",
+                Example(typed: "haircut tom 11am !30 minutes before", caption: "A ! reminds you; type it for a list",
                         claims: [.title("haircut"), .moment(dates.at(dates.day(1), 11)), .reminderBefore(30)]),
                 Example(typed: "tea remind me in 10 minutes", caption: "Or say it; codes: !10m, !1hb before",
                         claims: [.title("tea"), .noDate, .reminderIn(10)]),
