@@ -199,6 +199,12 @@ struct TodoistAPIClient: TodoistAccountReading {
         var waits = 0
         var requests = 0
         var untilCapped = false
+        // Where a span ends once Todoist has refused an end in its future (API review 3): ten minutes before this
+        // device's now, so a clock a little ahead of Todoist's is still in Todoist's past. Ending "now", one second ahead
+        // was refused again, halved twice, and stopped the read at its fourth request with nothing read, at every
+        // connection. What it costs: a completion made in Todoist in the last ten minutes comes at the next connection
+        // (the record skips what is already here).
+        let pastEnd = now.addingTimeInterval(-600)
         let onWait: @Sendable (Int, Int) async -> Void = { seconds, read in await progress(.waiting(seconds: seconds, read: read)) }
         walks: for workspace in workspaces {
             // The windows, newest first, and the pieces of one Todoist refused in its place.
@@ -218,8 +224,8 @@ struct TodoistAPIClient: TodoistAccountReading {
                     queue.insert(contentsOf: pieces, at: 0)
                     continue spans
                 }
-                // A `until` Todoist refused in the future is now from here on (API review 2, A).
-                if untilCapped, window.until > now { window.until = max(now, window.since.addingTimeInterval(1)) }
+                // A `until` Todoist refused in the future ends ten minutes ago from here on (API review 2, A; 3).
+                if untilCapped, window.until > pastEnd { window.until = max(pastEnd, window.since.addingTimeInterval(1)) }
                 var cursor: String?
                 var cursors = Set<String>()
                 var restarted = false
@@ -267,12 +273,13 @@ struct TodoistAPIClient: TodoistAccountReading {
                             continue
                         }
                         if refused.status == 400, refused.argument?.contains("until") == true, window.until > now, !untilCapped {
-                            // A `until` in the future refused (API review 2, A): halving keeps a future end, so first now.
+                            // A `until` in the future refused (API review 2, A): halving keeps a future end, so first
+                            // ten minutes ago (`pastEnd`, API review 3: a clock ahead of Todoist's).
                             untilCapped = true
-                            window.until = max(now, window.since.addingTimeInterval(1))
+                            window.until = max(pastEnd, window.since.addingTimeInterval(1))
                             cursor = nil
                             cursors = []
-                            log("Todoist read (completed): a future end was refused; the span ends now")
+                            log("Todoist read (completed): a future end was refused; the span ends ten minutes ago")
                             continue
                         }
                         if refused.status == 400, window.depth < 2, refused.argument != "cursor" {

@@ -228,7 +228,7 @@ final class TodoistCompletedReadTests: XCTestCase {
         let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 100), now: now) { _ in }
         XCTAssertNil(listing.stop)
         XCTAssertEqual(listing.count, 3, "the refused span's two halves, then the short one")
-        // Its refusal names `until` on a span ending in the future: first asked again ending now (refused too: still
+        // Its refusal names `until` on a span ending in the future: first asked again ending ten minutes ago (refused too: still
         // wider than 50 days), then halved.
         XCTAssertEqual(StubTodoist.requests.count, 5)
     }
@@ -299,7 +299,8 @@ final class TodoistCompletedReadTests: XCTestCase {
 
     // MARK: The API review's second reading (round 39)
 
-    /// A: a `until` in the future that Todoist refuses is asked again ending now, before any halving.
+    /// A: a `until` in the future that Todoist refuses is asked again ending ten minutes ago (API review 3), before
+    /// any halving.
     func testAPIReview2A_ARefusedFutureEndIsAskedAgainEndingNow() async throws {
         StubTodoist.answer = { request in
             guard let until = Self.query(request)["until"].flatMap(TodoistCompleted.moment) else { return (400, Data()) }
@@ -311,7 +312,26 @@ final class TodoistCompletedReadTests: XCTestCase {
         let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 100), now: now) { _ in }
         XCTAssertNil(listing.stop, "his read does not stop at its first request")
         let untils = StubTodoist.requests.map { Self.query($0)["until"] ?? "" }
-        XCTAssertEqual(Array(untils.prefix(2)), ["2026-12-03T15:00:00Z", "2026-12-02T15:00:00Z"], "the same span, ending now")
+        XCTAssertEqual(Array(untils.prefix(2)), ["2026-12-03T15:00:00Z", "2026-12-02T14:50:00Z"], "the same span, ending ten minutes ago (API review 3)")
+        XCTAssertEqual(StubTodoist.requests.count, 3, "then the next span; no halving")
+        XCTAssertEqual(listing.count, 2)
+    }
+
+    /// API review 3: Todoist's clock two minutes behind this Mac's. The retry must end inside Todoist's past: ending
+    /// "now" it was refused again, halved twice, and the read stopped at its fourth request with nothing read.
+    func testAPIReview3_AClockAheadOfTodoistsStillReadsEverything() async throws {
+        StubTodoist.answer = { request in
+            guard let until = Self.query(request)["until"].flatMap(TodoistCompleted.moment) else { return (400, Data()) }
+            // Todoist's now: two minutes before the client's (2026-12-02 15:00 UTC).
+            if until > Date(timeIntervalSince1970: 1_796_223_600 - 120) {
+                return (400, Data(#"{"error_tag":"INVALID_ARGUMENT_VALUE","error_extra":{"argument":"until"},"http_code":400}"#.utf8))
+            }
+            return (200, Self.page([Self.entry("k\(StubTodoist.requests.count)", at: "2026-12-01T10:00:00Z")]))
+        }
+        let listing = await client(LogLines()).readCompleted(token: Self.token, account: account(days: 100), now: now) { _ in }
+        XCTAssertNil(listing.stop, "the read goes on")
+        let untils = StubTodoist.requests.map { Self.query($0)["until"] ?? "" }
+        XCTAssertEqual(Array(untils.prefix(2)), ["2026-12-03T15:00:00Z", "2026-12-02T14:50:00Z"], "the same span, ending ten minutes ago")
         XCTAssertEqual(StubTodoist.requests.count, 3, "then the next span; no halving")
         XCTAssertEqual(listing.count, 2)
     }
