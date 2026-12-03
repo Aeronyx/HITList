@@ -37,11 +37,29 @@ extension QuickAddParser {
     /// The days and spans said in words in `said` (their lowercased words `lowers`), left to right: what is read before
     /// the times and counts (`spokenTimes`).
     func spokenDays(_ said: [String], _ lowers: [String], allCaps: Bool) -> [SpokenTime] {
+        var refused = false
+        return spokenDays(said, lowers, allCaps: allCaps, refused: &refused)
+    }
+
+    /// Whether `said` holds a day said in words that this build refuses to read although its words make one: a name month
+    /// with no lead word ("dentist June fourth"), a rank noun after the ordinal ("December twentieth birthday party"), a
+    /// year said in words after it ("March third twenty twenty eight"). The parser then reads no date, time or repeat in
+    /// the line (review round 2, findings 1 and 2: its time or repeat put the task on today or tomorrow).
+    func refusesADaySaidInWords(_ said: [String]) -> Bool {
+        let lowers = said.map { $0.lowercased() }
+        var refused = false
+        _ = spokenDays(said, lowers, allCaps: !said.contains { $0.contains(where: \.isLowercase) }, refused: &refused)
+        return refused
+    }
+
+    /// `spokenDays`, and whether a day said in words was refused (`refusesADaySaidInWords`).
+    func spokenDays(_ said: [String], _ lowers: [String], allCaps: Bool, refused: inout Bool) -> [SpokenTime] {
         guard lowers.contains(where: { Self.mayStartSpokenDay(Self.plain($0)) || $0 == "from" }) else { return [] }
         var found: [SpokenTime] = []
         var k = 0
         while k < said.count {
-            if let day = spokenDay(said, lowers, at: k, allCaps: allCaps) ?? Self.spokenSpan(said, lowers, at: k, allCaps: allCaps) {
+            if let day = spokenDay(said, lowers, at: k, allCaps: allCaps, refused: &refused)
+                ?? Self.spokenSpan(said, lowers, at: k, allCaps: allCaps) {
                 found.append(day)
                 k = day.range.upperBound
             } else {
@@ -54,7 +72,8 @@ extension QuickAddParser {
     // MARK: - A day of the month
 
     /// The ordinal said in words at `lowers[k]`, read as its digits where those digits are a day the parser reads.
-    func spokenDay(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool) -> SpokenTime? {
+    /// `refused` is set where the words make a day this build will not read (`refusesADaySaidInWords`).
+    func spokenDay(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool, refused: inout Bool) -> SpokenTime? {
         guard let (day, length) = Self.spokenOrdinal(lowers, at: k) else { return nil }
         // After "twenty" or "thirty" an ordinal is never read alone (review round 1, finding 2): "thirty first September"
         // cannot be, and is no September 1; "twenty ninth February" with no 29th is no February 9.
@@ -64,14 +83,9 @@ extension QuickAddParser {
         if !allCaps, (k..<end).contains(where: { Self.isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
             return nil
         }
-        // Read already as said: "every first Monday", "the first day of the month". And a rank noun after any ordinal keeps
-        // it a word ("December first thing in the morning", "Finish the December first draft", "Help May third grade
-        // homework"; review round 1, finding 4).
-        if end < lowers.count, lowers[end - 1] == Self.plain(lowers[end - 1]) {
-            let next = Self.plain(lowers[end])
-            if length == 1, day <= 5, DateExpressionParser.weekdayNames[next] != nil || next == "day" { return nil }
-            if Self.rankNouns.contains(next) { return nil }
-        }
+        // Read already as said: "every first Monday", "the first day of the month".
+        let nextWord = end < lowers.count && lowers[end - 1] == Self.plain(lowers[end - 1]) ? Self.plain(lowers[end]) : nil
+        if let next = nextWord, length == 1, day <= 5, DateExpressionParser.weekdayNames[next] != nil || next == "day" { return nil }
         // Only near a month's name or "month" can it be a day: most ordinals ("first aid kit") stop here.
         let near = lowers[max(0, k - 5)..<min(lowers.count, end + 4)].map(DateExpressionParser.normalize)
         guard near.contains(where: { DateExpressionParser.monthNames[$0] != nil || Self.monthWords.contains($0) }) else { return nil }
@@ -92,12 +106,14 @@ extension QuickAddParser {
             }
         }
         guard let phrase else { return nil }
+        // From here the words make a day: where it is refused, so is every date, time and repeat in the line (`refused`).
         // A year said in words after it ("March third twenty twenty eight", "June twentieth two thousand twenty eight") is
         // not this brief's to read, and the day is not read without it (review round 1, finding 3).
         let after = end + (phrase.endIndex - at - 1)
         if after < lowers.count {
             let next = Self.plain(lowers[after])
             if next == "twenty" || (next == "two" && after + 1 < lowers.count && Self.plain(lowers[after + 1]) == "thousand") {
+                refused = true
                 return nil
             }
         }
@@ -125,12 +141,19 @@ extension QuickAddParser {
                 // "remind me" says a day is coming as "on" does ("Remind me June fourth to renew passport").
                 let remindMe = lead == "me" && first > 1 && Self.plain(lowers[first - 2]) == "remind"
                 guard !Self.isMidSentence(said, first) || remindMe || lead.map({ Self.dayLeads.contains($0) }) == true else {
+                    refused = true
                     return nil
                 }
             }
         } else {
             // "every third day", "every second": no day of the month without a month in the phrase.
             guard phrase.contains(where: { Self.monthWords.contains(DateExpressionParser.normalize($0)) }) else { return nil }
+        }
+        // A rank noun after the ordinal keeps it a word ("December first thing in the morning", "Finish the December first
+        // draft", "Help May third grade homework"; review round 1, finding 4), and the day is refused.
+        if let next = nextWord, Self.rankNouns.contains(next) {
+            refused = true
+            return nil
         }
         return SpokenTime(range: k..<end, standIns: [.init(lower: digits, covers: k..<end)])
     }
