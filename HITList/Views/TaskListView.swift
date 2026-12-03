@@ -52,7 +52,9 @@ struct TaskListView: View {
     /// its words. On the screen's ground, so no row shows through it as the list scrolls under it.
     private var completedField: some View {
         CompletedSearchField(text: $completedSearch)
-            .background(Theme.background)
+            // Its own frame only: a background reaches into the safe area by default, and there it covered the large
+            // title on the iPhone.
+            .background(Theme.background, ignoresSafeAreaEdges: [])
             .followsSystemListMargin()
             .onAppear {
                 if let handed = CompletedSearchHandoff.take() { setCompletedSearch(handed) }

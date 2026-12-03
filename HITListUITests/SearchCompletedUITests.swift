@@ -73,6 +73,36 @@ final class SearchCompletedUITests: XCTestCase {
         shot("completed-nothing-found")
     }
 
+    /// Completed at rest, opened both ways: from Browse's own row (empty field) and from the search's row (its words).
+    /// The large title is drawn in both, over the field.
+    func testCompletedAtRestBothWays() throws {
+        app.launch()
+        let inbox = app.buttons["tab-inbox"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 30))
+        inbox.tap()
+        app.buttons["browseButton"].firstMatch.tap()
+        let field = app.textFields["browseSearch"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        let row = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Completed")).firstMatch
+        for _ in 0..<10 where !(row.exists && row.isHittable) { app.collectionViews.firstMatch.swipeUp(); pause(0.4) }
+        row.tap()
+        XCTAssertTrue(app.textFields["completedSearchField"].waitForExistence(timeout: 10))
+        pause(2)
+        shot("completed-rest-from-browse")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        app.swipeDown()
+        pause(1)
+        field.tap()
+        app.typeText("task 1")
+        let all = app.descendants(matching: .any)["searchAllCompleted"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        all.tap()
+        XCTAssertTrue(app.textFields["completedSearchField"].waitForExistence(timeout: 10))
+        pause(2)
+        shot("completed-rest-from-search")
+    }
+
     /// Review of 212, C3 (left as it is): two quick taps on "All N completed matches" may push Completed twice. Is that so
     /// for Browse's own rows too (unchanged from master)? This says how many Backs lead from a double-tapped Completed row
     /// back to Browse, and asserts nothing about it.

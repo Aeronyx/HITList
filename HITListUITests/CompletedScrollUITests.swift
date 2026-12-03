@@ -57,15 +57,24 @@ final class CompletedScrollUITests: XCTestCase {
         app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", "Done task"))
     }
 
-    /// Rows that show through the field: the list scrolls under the field (an inset over the list, on the screen's
-    /// ground), so a row's title there is covered and cannot be reached. A title whose middle is in the field's band and
-    /// can be reached would be one showing through.
+    /// Rows that show through the field. The list scrolls under the field (an inset over the list, on the screen's
+    /// ground), so XCUITest lists the rows there; what matters is what is drawn. The field's own fill is opaque; around it
+    /// (the strip above it and the strip under it, the field's padding) the picture must be the screen's ground alone,
+    /// one colour from edge to edge. Returns how many points of those two lines differ from their first pixel.
     private func rowsUnderTheField(_ field: XCUIElement) -> Int {
-        let band = field.frame.minY...field.frame.maxY
-        let through = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Done task")).allElementsBoundByIndex
-            .filter { band.contains($0.frame.midY) && $0.isHittable }
-        for title in through { say("a row's title shows through the field: \(title.label) \(title.frame)") }
-        return through.count
+        let image = XCUIScreen.main.screenshot().image
+        guard let cg = image.cgImage, let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return -1 }
+        let scale = CGFloat(cg.width) / app.frame.width
+        let perRow = cg.bytesPerRow, perPixel = cg.bitsPerPixel / 8
+        var differing = 0
+        for y in [field.frame.minY - 2, field.frame.maxY + 4] {
+            let row = Int(y * scale)
+            func pixel(_ x: Int) -> [UInt8] { (0..<3).map { bytes[row * perRow + x * perPixel + $0] } }
+            let ground = pixel(2)
+            for x in stride(from: 0, to: cg.width, by: 2) where pixel(x) != ground { differing += 1 }
+            if differing > 0 { say("the strip at y \(y) is not the ground alone: \(differing) pixels differ") }
+        }
+        return differing
     }
 
     /// One short drag of the list above the keyboard: the kind of scroll that puts the keyboard away.
@@ -84,6 +93,7 @@ final class CompletedScrollUITests: XCTestCase {
         let titleTop = title.frame
         let fieldTop = field.frame
         say("at rest: title \(titleTop), field \(fieldTop)")
+        shot("completed-rest")
         XCTAssertEqual(rowsUnderTheField(field), 0)
 
         // About thirty rows down, the field empty.
