@@ -19,12 +19,16 @@ import Foundation
 //   - "every third day", "every second": no month in the phrase (their digits read as a day of every month);
 //   - a month's short name beside it ("Call Jan first thing");
 //   - "may" and "march" in lower case are verbs ("we march first", "Sam may second it");
-//   - April, May, June and August are names too: with "first" or "second" beside one as a date, the month (or the
-//     ordinal, when it comes first) opens the text or a sentence or comes after a word that says a day is coming (on,
-//     by, due, until, till, from, starting, before, after, for): "Dentist on June first", "June first call the
-//     dentist"; not "Ask June first about the car", "Plan the first June meeting".
+//   - April, May, June and August are names too: with any ordinal beside one as a date, the month (or the ordinal, when
+//     it comes first) opens the text or a sentence or comes after a word that says a day is coming (on, by, due, until,
+//     till, from, starting, before, after, for): "Dentist on June first", "June third call the dentist"; not "Ask June
+//     first about the car", "Plan the first June meeting", "Call mom June third" (review round 1: one rule for every
+//     ordinal, the stricter);
 //   - What is already read as said stays as it was: "every first Monday", "every first day of the month";
-//   - "first thing" is the saying ("December first thing in the morning call Sam").
+//   - a rank noun after the ordinal keeps it a word (`rankNouns`): "December first thing in the morning", "Finish the
+//     December first draft", "Help May third grade homework";
+//   - an ordinal right after "twenty" or "thirty" ("thirty first September", which cannot be);
+//   - a year said in words after the day ("March third twenty twenty eight"): not read, nor the day.
 //
 // A span said with "from now" ("two weeks from now", "an hour from now") reads as the same span with "in" before it
 // ("in 2 weeks", "in an hour"), which 0.9.21 reads (`spokenSpan`). No new meaning: "a week from Friday" is read as 0.9.21
@@ -60,12 +64,13 @@ extension QuickAddParser {
         if !allCaps, (k..<end).contains(where: { Self.isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
             return nil
         }
-        // Read already as said: "every first Monday", "the first day of the month". And "first thing" is the saying
-        // ("December first thing in the morning call Sam").
-        if length == 1, day <= 5, end < lowers.count, lowers[end - 1] == Self.plain(lowers[end - 1]) {
+        // Read already as said: "every first Monday", "the first day of the month". And a rank noun after any ordinal keeps
+        // it a word ("December first thing in the morning", "Finish the December first draft", "Help May third grade
+        // homework"; review round 1, finding 4).
+        if end < lowers.count, lowers[end - 1] == Self.plain(lowers[end - 1]) {
             let next = Self.plain(lowers[end])
-            if DateExpressionParser.weekdayNames[next] != nil || next == "day" { return nil }
-            if day == 1, ["thing", "things"].contains(next) { return nil }
+            if length == 1, day <= 5, DateExpressionParser.weekdayNames[next] != nil || next == "day" { return nil }
+            if Self.rankNouns.contains(next) { return nil }
         }
         // Only near a month's name or "month" can it be a day: most ordinals ("first aid kit") stop here.
         let near = lowers[max(0, k - 5)..<min(lowers.count, end + 4)].map(DateExpressionParser.normalize)
@@ -112,8 +117,9 @@ extension QuickAddParser {
             if Self.monthsThatAreVerbs.contains(month.name), !allCaps, !said[month.said].contains(where: \.isUppercase) {
                 return nil
             }
-            // "Ask June first about the car", "Plan the first June meeting": the names.
-            if isDate, Self.monthsThatAreNames.contains(month.name), day <= 2 {
+            // "Ask June first about the car", "Plan the first June meeting", "Call mom June third": the names, one rule
+            // whatever the ordinal (review round 1, finding 4).
+            if isDate, Self.monthsThatAreNames.contains(month.name) {
                 let first = min(month.said, k)
                 let lead = first > 0 ? Self.plain(lowers[first - 1]) : nil
                 guard !Self.isMidSentence(said, first) || lead.map({ Self.dayLeads.contains($0) }) == true else { return nil }
@@ -237,6 +243,13 @@ extension QuickAddParser {
     static let monthsThatAreNames: Set<String> = ["april", "may", "june", "august"]
     /// Months that are verbs too: in lower case, they are ("we march first").
     static let monthsThatAreVerbs: Set<String> = ["may", "march"]
+    /// After an ordinal these make it a rank, not a day: "the December first draft", "May third grade homework", "first
+    /// thing" (review round 1, finding 4).
+    static let rankNouns = ["thing", "things", "grade", "grades", "time", "times", "anniversary", "birthday", "floor", "draft",
+                            "half", "place", "round", "quarter", "inning", "class", "edition", "aid", "century", "street",
+                            "avenue", "person", "prize", "step", "chapter", "season", "episode", "period", "semester", "week",
+                            "year", "date", "choice", "lady", "base", "string", "team", "row", "seat", "gear", "wheel", "cousin",
+                            "generation", "degree", "amendment", "lieutenant", "mate"]
     /// A monthly repeat's words: without one of them or a month's name in its phrase, an ordinal is no day ("every third
     /// day", "every second").
     static let monthWords: Set<String> = ["month", "months", "monthly", "quarter", "quarterly"]

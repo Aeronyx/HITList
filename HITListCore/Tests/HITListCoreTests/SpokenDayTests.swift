@@ -124,21 +124,23 @@ final class SpokenDayTests: XCTestCase {
 
     // MARK: A month that is a name or a verb
 
-    /// April, May, June and August are names too: "first" and "second" after one ("Ask June first", "Tell April second
-    /// thoughts") read only after a word that says a day is coming (on, by, due, until, every…) or where the month opens
-    /// the text or a sentence. May and March are verbs too: lower-case, they are ("we march first", "Sam may second it").
+    /// April, May, June and August are names too: an ordinal after one ("Ask June first", "Call mom June third") reads only
+    /// after a word that says a day is coming (on, by, due, until, every…) or where the month opens the text or a sentence
+    /// (one rule for every ordinal since review round 1). May and March are verbs too: lower-case, they are ("we march
+    /// first", "Sam may second it").
     func testAMonthThatIsANameOrAVerb() {
         let p = parser()
         for line in ["Ask June first about the car", "Call April first thing", "Tell August second thoughts",
                      "Have May first look", "we march first to the park", "Sam may second it", "Call Jan first thing",
-                     "Plan the first June meeting", "Book the second May trip"] {
+                     "Plan the first June meeting", "Book the second May trip", "Call mom June third", "Call mom May fourth",
+                     "Text June third reminder"] {
             let r = p.parse(line)
             XCTAssertNil(r.dueDate, line)
             XCTAssertEqual(r.title, line, line)
         }
         for (line, month, day) in [("Dentist on June first", 6, 1), ("Pay taxes by April second", 4, 2),
                                    ("June first call the dentist", 6, 1), ("Lunch. May second, call mom", 5, 2),
-                                   ("Call mom June third", 6, 3), ("Call mom May fourth", 5, 4), ("Hike March twentieth", 3, 20),
+                                   ("Call mom on June third", 6, 3), ("May fourth call mom", 5, 4), ("Hike March twentieth", 3, 20),
                                    ("Call mom due August first", 8, 1)] {
             let r = p.parse(line)
             let parts = Fixed.calendar.dateComponents([.month, .day], from: r.dueDate ?? .distantPast)
@@ -192,5 +194,40 @@ final class SpokenDayTests: XCTestCase {
         let r = p.parse(SpokenTask.text(from: "Task, call mom December twentieth.") ?? "")
         XCTAssertEqual(r.title, "Call mom")
         assertDate(r.dueDate, 2026, 12, 20)
+    }
+
+    // MARK: The rules no test held (review round 1, mutants D5 and D8)
+
+    func testTheMonthWordsListNamesEveryMember() {
+        XCTAssertEqual(QuickAddParser.monthWords, ["month", "months", "monthly", "quarter", "quarterly"])
+        let p = parser(Fixed.date(2026, 10, 21, 9, 0))
+        for line in ["Pay rent every month on the fifth", "Pay rent every 2 months on the fifth", "Pay rent monthly on the fifth",
+                     "Pay rent on the fifth of every month", "Pay rent every quarter on the fifth", "Pay rent quarterly on the fifth"] {
+            XCTAssertEqual(p.parse(line).recurrence?.place, .day(5), line)
+        }
+    }
+
+    /// A month's short name beside an ordinal is not read: speech writes the full name, and "Jan" is a name too (D5).
+    func testAShortMonthNameIsNotRead() {
+        let p = parser(Fixed.date(2026, 10, 21, 9, 0))
+        for line in ["Call mom Dec twentieth", "Call mom Sept fifth", "Pay rent Nov thirtieth", "Call mom twentieth Dec",
+                     "Call Jan twentieth again"] {
+            let r = p.parse(line)
+            XCTAssertNil(r.dueDate, line)
+            XCTAssertEqual(r.title, line, line)
+        }
+    }
+
+    /// With a month's word near but not in the phrase that would read the ordinal, it is no day (D8): "every second this
+    /// month" is no repeat on the 2nd, and "quarterly every fifth" stays the quarterly repeat.
+    func testNoMonthInThePhraseIsNoDay() {
+        let p = parser(Fixed.date(2026, 10, 21, 9, 0))
+        let second = p.parse("Stretch every second this month")
+        XCTAssertNil(second.recurrence)
+        XCTAssertEqual(second.title, "Stretch every second this month")
+        let quarterly = p.parse("Pay estimated tax quarterly every fifth")
+        XCTAssertEqual(quarterly.recurrence?.interval, 3)
+        XCTAssertNil(quarterly.recurrence?.place)
+        XCTAssertEqual(quarterly.title, "Pay estimated tax every fifth")
     }
 }
