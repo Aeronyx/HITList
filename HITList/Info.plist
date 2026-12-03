@@ -45,6 +45,15 @@
 	<string>$(HIT_FEEDBACK_ADDRESS)</string>
 	<key>HITListWidgetSuffix</key>
 	<string>$(HITLIST_WIDGET_SUFFIX)</string>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Tars</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>tahrz</string>
+		</dict>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationCategoryType</key>

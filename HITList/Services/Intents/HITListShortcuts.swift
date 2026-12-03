@@ -14,6 +14,9 @@ struct HITListShortcuts: AppShortcutsProvider {
             "Add a task to \(.applicationName)",
             "New \(.applicationName) task",
             "Add to \(.applicationName)",
+            // Brief 189: the name alone, as to the Stream ring: "Hey Siri, Tars" (or "HITList") → "What's the task?".
+            // "Tars" is the Info.plist's one `INAlternativeAppNames`; "Open HITList" still opens the app.
+            "\(.applicationName)",
         ], shortTitle: "Add Task", systemImageName: "plus.circle")
 
         AppShortcut(intent: TodayTasksIntent(), phrases: [
