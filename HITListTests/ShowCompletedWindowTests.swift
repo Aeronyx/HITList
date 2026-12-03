@@ -213,3 +213,166 @@ final class ShowCompletedWindowTests: XCTestCase {
         XCTAssertNil(ShowCompletedWindow.groupID(for: .inbox, in: all))
     }
 }
+
+/// Review of brief 211 (uncommitted): the edges of the number, Groups that share a name or change it, sub-tasks of a
+/// completed task, Today's day edges and a sync that brings fifty completions at once, each beside 0.9.21's rows.
+@MainActor
+final class Review211WindowTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext { container.mainContext }
+
+    override func setUp() async throws { container = ModelContainerFactory.preview() }
+    override func tearDown() async throws { container = nil }
+
+    private func everyTask() throws -> [TaskItem] {
+        try context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)]))
+    }
+
+    private func query(_ selection: SidebarItem) throws -> String? {
+        guard case .project(let id) = selection else { return nil }
+        return try context.fetch(FetchDescriptor<Project>()).first { $0.id == id }.map { "#\"\($0.name)\"" } ?? "all"
+    }
+
+    private func ruled(_ selection: SidebarItem, _ tasks: [TaskItem], now: Date) throws -> [TaskItem] {
+        switch selection {
+        case .today: return tasks.filter { TaskOrdering.isInToday($0, now: now, includeCompleted: true) }
+        case .inbox: return TaskOrdering.inbox(tasks, includeCompleted: true, now: now)
+        default:
+            let source = "(\(try query(selection) ?? "all")) & (completed | !completed)"
+            return try FilterQuery(source, now: now).apply(to: tasks, now: now)
+        }
+    }
+
+    /// What the list does now: the open fetch, the store's page where it has one, the rules, the window.
+    private func new(_ selection: SidebarItem, now: Date) throws -> (items: [TaskItem], leftOut: Bool) {
+        let groups = try context.fetch(FetchDescriptor<Project>())
+        let predicate = ShowCompletedWindow.completedPredicate(for: selection, day: now,
+                                                               groupID: ShowCompletedWindow.groupID(for: selection, in: groups))
+        let open = try context.fetch(TaskListView.tasks(for: selection, showCompleted: predicate == nil, today: now))
+        let fetched = try predicate.map {
+            ShowCompletedWindow.candidates(open: open, page: try context.fetch(ShowCompletedWindow.completedPage($0)),
+                                           predicate: $0, in: context)
+        } ?? open
+        return ShowCompletedWindow.window(try ruled(selection, fetched, now: now))
+    }
+
+    private func expected(_ old: [TaskItem]) -> [UUID] {
+        let completed = old.filter(\.isCompleted)
+        guard completed.count > 100 else { return old.map(\.id) }
+        let keep = Set(completed.sorted { ShowCompletedWindow.newerFirst(($0.completedAt, $0.id), ($1.completedAt, $1.id)) }
+            .prefix(100).map(\.id))
+        return old.filter { !$0.isCompleted || keep.contains($0.id) }.map(\.id)
+    }
+
+    private func assertSame(_ selection: SidebarItem, now: Date, _ message: String,
+                            file: StaticString = #filePath, line: UInt = #line) throws {
+        let was = try ruled(selection, try everyTask(), now: now)
+        let shown = try new(selection, now: now)
+        XCTAssertEqual(shown.items.map(\.id), expected(was), message, file: file, line: line)
+        XCTAssertEqual(shown.leftOut, was.filter(\.isCompleted).count > 100, "\(message): the foot row", file: file, line: line)
+    }
+
+    @discardableResult
+    private func completedTask(_ title: String, at moment: Date?, due: Date? = nil, in group: Project? = nil) -> TaskItem {
+        let task = TaskItem(title: title, dueDate: due, project: group)
+        task.isCompleted = true
+        task.completedAt = moment
+        task.createdAt = (moment ?? Date(timeIntervalSince1970: 1_700_000_000)).addingTimeInterval(-3600)
+        context.insert(task)
+        return task
+    }
+
+    /// 0, 1, 99, 100, 101 and 2,000 completed tasks in the Inbox, with ties at the hundredth row and some with no moment.
+    func testTheEdgesOfTheNumber() throws {
+        let now = Date()
+        for n in [0, 1, 99, 100, 101, 2_000] {
+            container = ModelContainerFactory.preview()
+            try TaskActions.seedGrownStore(.init(open: 25, completed: 0), in: context, now: now)
+            for i in 0..<n {
+                let k = (98...104).contains(i) ? 98 : i
+                completedTask("C\(i)", at: i >= 1_990 ? nil : now.addingTimeInterval(-Double(k) * 600))
+            }
+            try context.save()
+            try assertSame(.inbox, now: now, "Inbox with \(n) completed")
+            XCTAssertEqual(try new(.inbox, now: now).items.filter(\.isCompleted).count, min(n, 100), "\(n)")
+        }
+    }
+
+    /// Two Groups of one name (any case), then one renamed apart, renamed onto the other's name, and one deleted.
+    func testGroupsThatShareANameOrChangeIt() throws {
+        let now = Date()
+        let a = Project(name: "Home"), b = Project(name: "HOME")
+        context.insert(a)
+        context.insert(b)
+        for i in 0..<130 {
+            completedTask("A\(i)", at: now.addingTimeInterval(-Double(i) * 700), in: a)
+            completedTask("B\(i)", at: now.addingTimeInterval(-Double(i) * 500), in: b)
+        }
+        context.insert(TaskItem(title: "open A", project: a))
+        try context.save()
+        try assertSame(.project(a.id), now: now, "Home beside HOME")
+        try assertSame(.project(b.id), now: now, "HOME beside Home")
+        b.name = "Away"
+        try context.save()
+        try assertSame(.project(a.id), now: now, "Home alone after the rename")
+        try assertSame(.project(b.id), now: now, "Away after the rename")
+        a.name = "away"
+        try context.save()
+        try assertSame(.project(a.id), now: now, "renamed onto the other's name")
+        let gone = b.id
+        context.delete(b)
+        try context.save()
+        try assertSame(.project(gone), now: now, "a deleted Group")
+    }
+
+    /// Sub-tasks, open and completed, of completed tasks never count and never show.
+    func testSubtasksOfACompletedTask() throws {
+        let now = Date()
+        let group = Project(name: "Work")
+        context.insert(group)
+        for i in 0..<110 {
+            let parent = completedTask("P\(i)", at: now.addingTimeInterval(-Double(i) * 60), in: group)
+            let done = completedTask("S\(i)", at: now.addingTimeInterval(Double(i)), in: group)
+            let open = TaskItem(title: "O\(i)", project: group)
+            context.insert(open)
+            done.parent = parent
+            open.parent = parent
+        }
+        try context.save()
+        try assertSame(.project(group.id), now: now, "a Group whose completed tasks have sub-tasks")
+        try assertSame(.inbox, now: now, "the Inbox")
+        XCTAssertFalse(try new(.project(group.id), now: now).items.contains { $0.parent != nil })
+    }
+
+    /// Today: completed tasks due today at every hour, tomorrow just after midnight, and yesterday just before it.
+    func testTodaysEdges() throws {
+        let cal = Calendar.current
+        let now = Date()
+        let start = cal.startOfDay(for: now)
+        for i in 0..<120 {
+            completedTask("T\(i)", at: now.addingTimeInterval(-Double(i) * 30),
+                          due: start.addingTimeInterval(Double(i % 24) * 3600 + 59 * 60))
+        }
+        completedTask("tomorrow", at: now, due: start.addingTimeInterval(86_400 + 60))
+        completedTask("yesterday", at: now, due: start.addingTimeInterval(-60))
+        try context.save()
+        try assertSame(.today, now: now, "Today")
+    }
+
+    /// A sync brings fifty completions at one moment, newer than all: they take fifty places of the hundred.
+    func testFiftyCompletionsAtOnce() throws {
+        let now = Date()
+        try TaskActions.seedGrownStore(.init(open: 300, completed: 400), in: context, now: now.addingTimeInterval(-86_400))
+        try assertSame(.inbox, now: now, "before the sync")
+        let open = try everyTask().filter { !$0.isCompleted && $0.parent == nil && $0.project == nil && $0.recurrence == nil }
+            .prefix(50)
+        XCTAssertEqual(open.count, 50)
+        for task in open {
+            task.isCompleted = true
+            task.completedAt = now
+        }
+        try context.save()
+        try assertSame(.inbox, now: now, "after fifty at once")
+        XCTAssertTrue(Set(open.map(\.id)).isSubset(of: Set(try new(.inbox, now: now).items.map(\.id))))
+    }
+}
