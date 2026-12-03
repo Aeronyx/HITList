@@ -271,20 +271,53 @@ final class LocalBackupTests: XCTestCase {
 
     /// A daily backup's write held open until the test lets it go, so an account change can come in the middle.
     private final class HeldWrite: @unchecked Sendable {
-        let began = XCTestExpectation(description: "the daily backup began writing")
+        private let lock = NSLock()
         private let gate = DispatchSemaphore(value: 0)
+        private var wasCalled = false
+        private var askedFolder: URL?
+        /// Whether the backup has called this writer.
+        var began: Bool { lock.withLock { wasCalled } }
         /// Where the backup was asked to write, read once it has been let go.
-        private(set) var folder: URL?
+        var folder: URL? { lock.withLock { askedFolder } }
 
         func write(_ data: Data, _ folder: URL, _ now: Date) throws -> URL {
-            self.folder = folder
-            began.fulfill()
+            lock.withLock { wasCalled = true; askedFolder = folder }
             _ = gate.wait(timeout: .now() + 60)
             return try LocalBackup.write(data, in: folder, now: now)
         }
 
         func letGo() { gate.signal() }
+
+        private final class Ended: @unchecked Sendable {
+            private let lock = NSLock()
+            private var ended = false
+            var value: Bool { lock.withLock { ended } }
+            func set() { lock.withLock { ended = true } }
+        }
+
+        /// Brief 198, round 1 (review finding 8): holds `task` for `test`. Its tear-down lets the write go and waits for
+        /// the backup to end, so a test that fails half way never leaves a daily backup in flight for the next one (a
+        /// later `runIfDue` would be answered nil). Waits until the backup calls this writer, and returns false at once
+        /// when it ended without calling it (a writer that stopped taking the injected closure) or there was none.
+        @MainActor
+        func hold(_ task: Task<Void, Never>?, in test: XCTestCase) async -> Bool {
+            guard let task else { return false }
+            test.addTeardownBlock { [self] in
+                letGo()
+                await task.value
+                let inFlight = await MainActor.run { LocalBackup.isDailyInFlight }
+                XCTAssertFalse(inFlight, "the held backup ended in this test's tear-down")
+            }
+            let ended = Ended()
+            Task.detached { await task.value; ended.set() }
+            let deadline = Date().addingTimeInterval(60)
+            while !began, !ended.value, Date() < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+            return began
+        }
     }
+
+    /// The words a race test fails with when it has nothing to hold.
+    private static let notHeld = "the daily backup did not call the writer this test holds open, or made no backup: the test no longer drives the race"
 
     private let alice = AccountIdentity.key(recordName: "_alice")
     private let bob = AccountIdentity.key(recordName: "_bob")
@@ -312,7 +345,7 @@ final class LocalBackupTests: XCTestCase {
 
         let task = LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                         syncLog: { lines.append(($0, $1, $2)) }, staging: stagingRoot, write: held.write)
-        await fulfillment(of: [held.began], timeout: 60)
+        guard await held.hold(task, in: self) else { return XCTFail(Self.notHeld) }
         let change = LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: dir, root: root, defaults: defaults)
         XCTAssertEqual(change.restored, 14)
         held.letGo()
@@ -342,7 +375,7 @@ final class LocalBackupTests: XCTestCase {
 
         let task = LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                         syncLog: { _, _, _ in }, staging: stagingRoot, write: held.write)
-        await fulfillment(of: [held.began], timeout: 60)
+        guard await held.hold(task, in: self) else { return XCTFail(Self.notHeld) }
         LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: dir, root: root, defaults: defaults)
         held.letGo()
         await task?.value
@@ -375,7 +408,7 @@ final class LocalBackupTests: XCTestCase {
 
         let task = LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                         syncLog: { _, _, _ in }, staging: stagingRoot, write: held.write)
-        await fulfillment(of: [held.began], timeout: 60)
+        guard await held.hold(task, in: self) else { return XCTFail(Self.notHeld) }
         XCTAssertNil(LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
                                           syncLog: { _, _, _ in }, staging: stagingRoot), "one daily backup at a time")
         XCTAssertTrue(fm.fileExists(atPath: old.path), "nothing is removed while a backup is in flight")
@@ -389,6 +422,28 @@ final class LocalBackupTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: old.path), "an hour old: removed")
         XCTAssertTrue(fm.fileExists(atPath: fresh.path), "a minute old: perhaps another backup's, left")
         XCTAssertTrue(fm.fileExists(atPath: other.path), "not the daily backup's: left")
+    }
+
+    /// Round 1 (review finding 8): the race tests stand alone. One whose backup no longer calls the writer it holds (a
+    /// writer that stopped taking the injected closure) fails at once with words, not after a minute's wait, and one with
+    /// no backup to hold fails at once too; the tear-down leaves no daily backup in flight for the next test.
+    func testARaceTestSaysAtOnceWhenTheBackupDoesNotCallItsWriter() async throws {
+        let dir = try tempDir()
+        let container = ModelContainerFactory.preview()
+        container.mainContext.insert(TaskItem(title: "Buy milk"))
+        try container.mainContext.save()
+        let held = HeldWrite()
+        let started = Date()
+
+        let task = LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
+                                        syncLog: { _, _, _ in }, staging: stagingRoot,
+                                        write: { try LocalBackup.write($0, in: $1, now: $2) })
+        let heldIt = await held.hold(task, in: self)
+        XCTAssertFalse(heldIt, "the backup never called the held writer")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10, "said at once, not after the minute's wait")
+        let heldNothing = await held.hold(nil, in: self)
+        XCTAssertFalse(heldNothing, "no backup to hold")
+        XCTAssertFalse(LocalBackup.isDailyInFlight)
     }
 
     /// What 0.9.21's daily backup did in the backups folder it still does now that it is written aside and moved in: it

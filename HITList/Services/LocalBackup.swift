@@ -126,6 +126,8 @@ enum LocalBackup {
 
     /// The daily backup in flight, so two activations close together make one.
     @MainActor private static var dailyInFlight: Task<Void, Never>?
+    /// Whether a daily backup is in flight (the race tests' tear-down asks, brief 198 round 1).
+    @MainActor static var isDailyInFlight: Bool { dailyInFlight != nil }
 
     /// How many times this process has set the backups aside for an iCloud account change (`setAside`; brief 198). The
     /// daily backup notes it as it begins and puts its file in the backups folder only if it is unchanged when the file
