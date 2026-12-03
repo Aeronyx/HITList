@@ -33,16 +33,27 @@ enum LocalCacheReset {
     @MainActor
     static var isAvailable: Bool { blocker == nil }
 
-    /// Why the row is off now, or nil when it is offered.
+    /// Why the row is off now, or nil when it is offered: the live read, each input taken from this launch.
     @MainActor
     static var blocker: Blocker? {
-        blocker(syncRuns: ModelContainerFactory.isCloudKitEnabled || ModelContainerFactory.isOwnEngineEnabled,
+        blocker(current: SyncEngineSwitch.current, board: .shared, cloudKitEnabled: ModelContainerFactory.isCloudKitEnabled,
                 inMemory: ModelContainerFactory.isRunningInMemory,
                 signedIn: CloudSyncMonitor.shared.accountStatus == .available,
-                moveWaiting: SyncEngineMoveFinish.isWaiting(),
-                onEngine: SyncEngineSwitch.current == .own,
-                engine: SyncEngineBoard.shared.status,
-                mirrorPaused: { if case .error = CloudSyncMonitor.shared.rawState { true } else { false } }())
+                moveWaiting: SyncEngineMoveFinish.isWaiting(), mirrorState: CloudSyncMonitor.shared.rawState)
+    }
+
+    /// The live read with its inputs as arguments, so that a hosted test drives it as a launch does (brief 201's first
+    /// review, finding 7: with `onEngine` answered wrongly in the live read every test of the rule stayed green, and
+    /// the row would have been offered on a just-moved first device). `current`: the engine this launch runs
+    /// (`SyncEngineSwitch.current`); `board`: where the new sync's status is published; `mirrorState`: the earlier
+    /// sync's raw state (`CloudSyncMonitor.rawState`), whose error reads "Sync paused: …".
+    @MainActor
+    static func blocker(current: SyncEngineBoard.Engine, board: SyncEngineBoard, cloudKitEnabled: Bool, inMemory: Bool,
+                        signedIn: Bool, moveWaiting: Bool, mirrorState: SyncState) -> Blocker? {
+        let onEngine = current == .own
+        let mirrorPaused: Bool = { if case .error = mirrorState { true } else { false } }()
+        return blocker(syncRuns: cloudKitEnabled || (onEngine && !inMemory), inMemory: inMemory, signedIn: signedIn,
+                       moveWaiting: moveWaiting, onEngine: onEngine, engine: board.status, mirrorPaused: mirrorPaused)
     }
 
     static func isAvailable(syncRuns: Bool, inMemory: Bool, signedIn: Bool, moveWaiting: Bool,

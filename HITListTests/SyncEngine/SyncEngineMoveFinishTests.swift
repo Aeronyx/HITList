@@ -144,6 +144,56 @@ final class SyncEngineMoveFinishTests: XCTestCase {
         }
     }
 
+    /// Brief 201's first review (finding 7): the row's live read, driven as a launch drives it. A store on the new sync
+    /// (`current: .own`) reads the board's status: off right after the move, during the first send, while held; offered
+    /// once iCloud holds everything. On the earlier sync a paused state turns it off. With `onEngine` answered wrongly
+    /// in the live read, the just-moved case fails here.
+    func testTheResetRowsLiveReadFollowsTheEnginesOwnStatus() {
+        let board = SyncEngineBoard()
+        func blocker(_ current: SyncEngineBoard.Engine, mirror: SyncState = .synced(Date())) -> LocalCacheReset.Blocker? {
+            LocalCacheReset.blocker(current: current, board: board, cloudKitEnabled: current == .mirror, inMemory: false,
+                                    signedIn: true, moveWaiting: false, mirrorState: mirror)
+        }
+        board.launched(.own, actions: nil)
+        XCTAssertEqual(blocker(.own), .notYetInICloud, "launched on the new sync, nothing said yet")
+        board.publish(SyncStatus(state: .fetching))
+        XCTAssertEqual(blocker(.own), .notYetInICloud, "the just-moved first device, before its first whole fetch")
+        board.publish(SyncStatus(state: .sending, waiting: 412, firstFetchDone: true))
+        XCTAssertEqual(blocker(.own), .notYetInICloud, "its first send under way")
+        board.publish(SyncStatus(state: .held(.storageFull), waiting: 412, firstFetchDone: true))
+        XCTAssertEqual(blocker(.own), .paused)
+        board.publish(SyncStatus(state: .idle, firstFetchDone: true))
+        XCTAssertNil(blocker(.own), "iCloud holds everything: offered")
+        // The earlier sync: the board has no status; its own state decides.
+        let mirrorBoard = SyncEngineBoard()
+        mirrorBoard.launched(.mirror, actions: nil)
+        XCTAssertNil(LocalCacheReset.blocker(current: .mirror, board: mirrorBoard, cloudKitEnabled: true, inMemory: false,
+                                             signedIn: true, moveWaiting: false, mirrorState: .synced(Date())))
+        XCTAssertEqual(LocalCacheReset.blocker(current: .mirror, board: mirrorBoard, cloudKitEnabled: true, inMemory: false,
+                                               signedIn: true, moveWaiting: false,
+                                               mirrorState: .error("iCloud storage is full", Date())), .paused)
+        XCTAssertEqual(LocalCacheReset.blocker(current: .mirror, board: mirrorBoard, cloudKitEnabled: false, inMemory: false,
+                                               signedIn: true, moveWaiting: false, mirrorState: .localOnly("off")),
+                       .nothingInICloud, "no sync on this store")
+    }
+
+    /// Brief 201's first review (finding 7; its pin, kept under its name and changed to the live read's new shape): the
+    /// launch's own values reach the live read, and the row is off whenever the rule says why.
+    func testREV201_theResetRowReadsTheEnginesOwnStatus() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        guard let reset = try? String(contentsOf: root.appending(path: "HITList/Services/LocalCacheReset.swift"), encoding: .utf8),
+              let row = try? String(contentsOf: root.appending(path: "HITList/Views/Settings/ICloudSettingsGroups.swift"),
+                                    encoding: .utf8) else { throw XCTSkip("the sources are out of reach") }
+        XCTAssertTrue(reset.contains("blocker(current: SyncEngineSwitch.current, board: .shared,"),
+                      "the live rule is told which sync this launch runs, and reads the board the engine publishes to")
+        XCTAssertTrue(reset.contains("mirrorState: CloudSyncMonitor.shared.rawState"), "and the earlier sync's raw state")
+        XCTAssertTrue(reset.contains("let onEngine = current == .own"))
+        XCTAssertTrue(reset.contains("onEngine: onEngine, engine: board.status"))
+        XCTAssertTrue(row.contains("let blocker = LocalCacheReset.blocker") && row.contains(".disabled(blocker != nil)"),
+                      "the row is off whenever the rule says why")
+    }
+
     /// Round 39, brief 201 (lose-data 4): a move remembers the Apple Account it was written under, and a change of
     /// account before it finishes (a sign-out, or another account, while the app stayed open on the earlier sync)
     /// takes it back: the earlier sync empties the device or fills it with the other account's tasks, and the first
