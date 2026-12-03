@@ -19,7 +19,8 @@ The Mac on macOS 27:
   before the toolbar had finished placing its last item. It is now measured again when the item is placed.
 
 George's answers to the questions 0.9.22 left open, each built by one agent and read by a reviewer told to break it
-until it said ship (briefs 212 to 215; nine readings and forty-odd failing tests between them):
+until it said ship (briefs 212 to 215; thirteen readings between them, each fix proved by the reviewer's own failing
+test):
 
 Completed tasks are there when you look for them (brief 212). George: "Completed tasks should only be visible when
 sought out by the user ... a max of 2-3 completed tasks will appear directly below the search bar ... and if not

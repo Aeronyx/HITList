@@ -867,6 +867,41 @@ of your report). What is new:
   what you could not prove. Then: every file you changed outside "Yours", every test whose expectation you changed on
   purpose, and what a reviewer should try first to break it.
 
+## Round 40 record (2026-12-03; briefs 212 to 215 merged for 0.9.23): what a session must know now
+
+`ROUND-40.md` says how the round went. For a session that comes after it:
+
+- **0.9.22 was never released; 0.9.23 carries it.** The changelog has one section for both and What's New one entry.
+- **This Mac runs macOS 27.2.1.** A window off every screen is not displayed there (the Round 40 block says what
+  that means for a hosted test), and nothing captures the Mac's screen until George says he allowed it.
+- **Search** (brief 212): a plain-text search reads the open tasks in memory and the completed ones from the store,
+  by one rule (`TaskOrdering.searchFinds`: every word, title or notes, whatever the case, the accents or the width;
+  each word once, at most `searchWordLimit`). It shows `TaskOrdering.searchCompletedShown` completed matches and a
+  row that hands its words to Completed (`CompletedSearchHandoff`: with the press, taken once, dropped if nothing
+  takes them). Completed's own field narrows its paged fetch. **`TaskListView` is one view reused for every list in
+  the Mac's and the iPad's detail column**: an `if/else` in its body throws away the list's state (the toast, the
+  scroll); what one screen alone needs goes in a modifier that is always there.
+- **Delete** (brief 213): every Delete of a task asks once (`PopoutController.requestDelete`; a card's own question
+  then calls `deleteAnswered`). There is no setting.
+- **A move made outside a task's card** goes through `PopoutController.move` and shows the toast with Undo
+  (`TaskActions.move` and `undo`, `MovedFields`: Undo puts back what the move wrote and does nothing if the task
+  changed since). **The toast is entirely clickable** (George's rule): one `CompletionToast` for completions and
+  moves, a tap anywhere undoes, its swipe dismisses; on the Mac it takes ⌘Z only while no text field has focus.
+- **Reminders** (brief 214): only a task's own reminder notifies (`reminderOffsetMinutes`, 0 included, or
+  `reminderDate`); "Tasks with a time" (`pref.reminders.everyTimedTask`, off for anyone new, carried over once
+  where notifications were on) also reminds at every timed task's time, with the default reminder under it; a
+  Flipboard switch with a time reminds at that time whatever that switch says. `NotificationScheduler.Settings` is
+  the one reading of the switches. **A clock reminder typed on a timed repeat is stored as an offset at save**
+  (`RepeatClockReminder`), so it repeats; a from-now moment goes off once and is cleared at completion
+  (`settleReminder`). A completion's Undo restores the offset too.
+- **The parser** (brief 215): an ordinal in words before day, or any ordinal before week, month or year, is a count
+  ("every third day"); an ordinal in digits before "day" is Todoist's day of the month; `<span> from <day>` reads
+  from today, tomorrow and now, and in weeks or months from a weekday; days from a weekday, a span after "for" or
+  before "off", and an ordinal count before "of" or a place after "in" stay words, read exactly as 0.9.21 reads
+  them. The reviewer's corpora are the measure for any change here.
+- **A reviewer's failing test travels by commit**: the builder takes the file (`git checkout <commit> -- <path>`),
+  sees it fail, makes it pass unweakened, and names any expectation a ruling overturned.
+
 ## Round 39 (2026-12-02; briefs 188 to 194, seven Opus 5.5 agents at once beside the supervisor; `ROUND-39.md` will say how it went)
 
 0.9.21 (build 36) was released on 2026-12-02, and that morning George imported his whole Todoist account into it on
