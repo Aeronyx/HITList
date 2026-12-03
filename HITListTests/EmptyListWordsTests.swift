@@ -93,6 +93,32 @@ final class EmptyListWordsTests: XCTestCase {
                                                             $0.mirrorImportedBefore = false; $0.engineFirstFetchDone = true }))
     }
 
+    /// Review 1 of brief 209: the engine opens the store without the mirror, so the mirror's flag is false there.
+    func testTheEngineBringsWithoutTheMirrorsFlag() {
+        let engine = signals { $0.cloudKitEnabled = false; $0.onEngine = true; $0.engineStarted = true }
+        XCTAssertTrue(FirstImportWait.isBringing(engine))
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.cloudKitEnabled = false }),
+                       "on the mirror with the mirror off: iCloud is off")
+    }
+
+    func testAHeldEngineIsNotBringing() {
+        let held = signals { $0.cloudKitEnabled = false; $0.onEngine = true; $0.engineStarted = true; $0.engineHeld = true }
+        XCTAssertFalse(FirstImportWait.isBringing(held), "no account, an update needed, a purged zone: nothing is on its way")
+    }
+
+    func testOfflineSaysTheOrdinaryWords() {
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.isOnline = false }))
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.onEngine = true; $0.engineStarted = true; $0.isOnline = false }))
+        XCTAssertTrue(FirstImportWait.isBringing(signals { $0.isOnline = true }))
+        XCTAssertTrue(FirstImportWait.isBringing(signals { $0.isOnline = nil }), "not known yet: not known to be offline")
+    }
+
+    func testAStoreThatHoldsTasksIsNotBringing() {
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.storeIsEmpty = false }))
+        XCTAssertFalse(FirstImportWait.isBringing(signals { $0.onEngine = true; $0.engineStarted = true; $0.storeIsEmpty = false }),
+                       "a store that has just moved to the engine starts its memory afresh, with its tasks already here")
+    }
+
     func testICloudOffOrSignedOutSaysTheOrdinaryWords() {
         XCTAssertFalse(FirstImportWait.isBringing(signals { $0.cloudKitEnabled = false }))
         for account in [CKAccountStatus.noAccount, .restricted, .couldNotDetermine, .temporarilyUnavailable] {

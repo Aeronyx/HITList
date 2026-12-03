@@ -460,8 +460,9 @@ private struct TaskListContent: View {
                         // iPhone: one quiet grey line (two while the store is empty); the "+" is right there. It
                         // starts where the rows and headers do, under the title. Brief 209: `EmptyListWords`.
                         StoreEmptiness { storeIsEmpty in
+                            let bringing = FirstImportWait.isBringing(storeIsEmpty: storeIsEmpty)
                             EmptyListText(words: EmptyListWords.phone(emptyList, storeIsEmpty: storeIsEmpty,
-                                                                      bringing: FirstImportWait.isBringing))
+                                                                      bringing: bringing))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .listMarginPadding()
@@ -469,8 +470,8 @@ private struct TaskListContent: View {
                         .frame(maxHeight: .infinity, alignment: .top)
                     } else if groups.isEmpty, events.isEmpty {
                         StoreEmptiness { storeIsEmpty in
-                            let words = EmptyListWords.card(emptyList, storeIsEmpty: storeIsEmpty,
-                                                            bringing: FirstImportWait.isBringing)
+                            let bringing = FirstImportWait.isBringing(storeIsEmpty: storeIsEmpty)
+                            let words = EmptyListWords.card(emptyList, storeIsEmpty: storeIsEmpty, bringing: bringing)
                             ContentUnavailableView {
                                 Label(words.title, systemImage: words.symbol)
                             } description: {

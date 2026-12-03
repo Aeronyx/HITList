@@ -87,7 +87,8 @@ enum EmptyListWords {
 /// sync already publishes, read as it is, so the words follow it.
 enum FirstImportWait {
     struct Signals: Equatable {
-        /// This launch syncs with iCloud at all (`ModelContainerFactory.isCloudKitEnabled`).
+        /// SwiftData's mirror syncs this launch's store (`ModelContainerFactory.isCloudKitEnabled`). False on HITList's
+        /// own engine, which opens the store without the mirror (`isOwnEngineEnabled` is that half: `onEngine`).
         var cloudKitEnabled: Bool
         /// The iCloud account, steadied; nil until the first check returns.
         var account: CKAccountStatus?
@@ -97,39 +98,54 @@ enum FirstImportWait {
         var engineStarted: Bool = false
         /// The engine has finished a whole fetch since its memory began (`SyncStatus.firstFetchDone`).
         var engineFirstFetchDone: Bool = false
+        /// The engine is held (no account, needs an update, the zone purged, storage full): it is not fetching.
+        var engineHeld: Bool = false
         /// The mirror has finished an import on this store before (`CloudSyncMonitor.lastImportAt`, kept across
         /// launches, cleared when the store is reset or the account changes).
         var mirrorImportedBefore: Bool = false
         /// The mirror has ended an import in this launch, well or badly.
         var mirrorImportEndedThisLaunch: Bool = false
+        /// The network as last reported (`CloudSyncMonitor.isOnline`); nil until the first path.
+        var isOnline: Bool? = nil
+        /// The store holds no task at all. A store that holds tasks has them already (a friend's store that has just
+        /// moved to the engine starts its memory afresh, and its first fetch brings nothing new).
+        var storeIsEmpty: Bool = true
     }
 
-    /// Still waiting for the first import: only with iCloud on and signed in (an unknown account says nothing).
+    /// Still waiting for the first import (review 1 of brief 209: true on both syncs): signed in (an unknown account
+    /// says nothing), not known to be offline, the store empty; then on the engine, started and not held, before its
+    /// first whole fetch; on the mirror, before its first import ends.
     static func isBringing(_ signals: Signals) -> Bool {
-        guard signals.cloudKitEnabled, signals.account == .available else { return false }
-        if signals.onEngine { return signals.engineStarted && !signals.engineFirstFetchDone }
-        return !signals.mirrorImportedBefore && !signals.mirrorImportEndedThisLaunch
+        guard signals.account == .available, signals.isOnline != false, signals.storeIsEmpty else { return false }
+        if signals.onEngine {
+            return signals.engineStarted && !signals.engineHeld && !signals.engineFirstFetchDone
+        }
+        return signals.cloudKitEnabled && !signals.mirrorImportedBefore && !signals.mirrorImportEndedThisLaunch
     }
 
     /// The signals now. A view that reads this is drawn again when any of them changes (each is observed).
     @MainActor
-    static var signals: Signals {
+    static func signals(storeIsEmpty: Bool) -> Signals {
         let monitor = CloudSyncMonitor.shared
         let status = SyncEngineBoard.shared.status
+        var held = false
+        if let status, case .held = status.state { held = true }
         return Signals(cloudKitEnabled: ModelContainerFactory.isCloudKitEnabled, account: monitor.accountStatus,
-                       onEngine: monitor.isOnEngine, engineStarted: status != nil,
-                       engineFirstFetchDone: status?.firstFetchDone ?? false,
-                       mirrorImportedBefore: monitor.lastImportAt != nil,
-                       mirrorImportEndedThisLaunch: monitor.importEndedThisLaunch)
+                       onEngine: monitor.isOnEngine || ModelContainerFactory.isOwnEngineEnabled,
+                       engineStarted: status != nil, engineFirstFetchDone: status?.firstFetchDone ?? false,
+                       engineHeld: held, mirrorImportedBefore: monitor.lastImportAt != nil,
+                       mirrorImportEndedThisLaunch: monitor.importEndedThisLaunch, isOnline: monitor.isOnline,
+                       storeIsEmpty: storeIsEmpty)
     }
 
-    /// Whether this device is still receiving its tasks. `-demoFirstImport YES` (Debug) says yes, for pictures.
+    /// Whether this device is still receiving its tasks. `-demoFirstImport YES` (Debug) says yes while the store is
+    /// empty, for pictures.
     @MainActor
-    static var isBringing: Bool {
+    static func isBringing(storeIsEmpty: Bool) -> Bool {
         #if DEBUG
-        if demo { return true }
+        if demo { return storeIsEmpty }
         #endif
-        return isBringing(signals)
+        return isBringing(signals(storeIsEmpty: storeIsEmpty))
     }
 
     #if DEBUG

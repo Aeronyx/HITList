@@ -15,7 +15,7 @@ struct InboxZeroView: View {
             InboxZeroDrawing(title: title, message: message, celebrates: true)
         } else {
             StoreEmptiness { storeIsEmpty in
-                let words = EmptyListWords.inbox(storeIsEmpty: storeIsEmpty, bringing: FirstImportWait.isBringing)
+                let words = EmptyListWords.inbox(storeIsEmpty: storeIsEmpty, bringing: FirstImportWait.isBringing(storeIsEmpty: storeIsEmpty))
                 InboxZeroDrawing(title: words.title, message: words.detail ?? "", celebrates: words.celebrates)
             }
         }
