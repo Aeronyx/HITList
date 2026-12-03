@@ -21,6 +21,10 @@ final class WeatherServiceTests: XCTestCase {
     /// What is on screen for the first launch's question: in front and clear unless a test says otherwise.
     private var inFront = true
     private var screenClear = true
+    /// Whether the store holds a task (brief 209): yes unless a test says otherwise.
+    private var holds = true
+    /// The dry run's own alerts shown.
+    private var dryRunAlerts = 0
 
     override func setUp() {
         fresh()
@@ -37,6 +41,8 @@ final class WeatherServiceTests: XCTestCase {
         madeWeather = 0
         inFront = true
         screenClear = true
+        holds = true
+        dryRunAlerts = 0
     }
 
     override func tearDown() {
@@ -56,10 +62,22 @@ final class WeatherServiceTests: XCTestCase {
                          zone: { [unowned self] in zones },
                          sky: sky, defaults: defaults, now: { [unowned self] in now }, onForTheRun: onForTheRun,
                          launch: .init(build: build, arguments: arguments, isTestHost: false),
-                         screen: { [unowned self] in (inFront, screenClear) })
+                         screen: { [unowned self] in (inFront, screenClear) },
+                         holdsTasks: { [unowned self] in holds },
+                         dryRunAlert: { [unowned self] in dryRunAlerts += 1 })
     }
 
     private func advance(minutes: Double) { now = now.addingTimeInterval(minutes * 60) }
+    private func advance(seconds: TimeInterval) { now = now.addingTimeInterval(seconds) }
+
+    /// The question's moment on a store that already holds tasks (brief 209): one look starts the quiet time, the
+    /// next comes `afterTheLists` later.
+    private func atTheMoment(_ service: CompanionWeather) async -> LaunchLocationQuestion.Decision {
+        let first = await service.considerAskingAtLaunch()
+        guard first == .later else { return first }
+        advance(seconds: LaunchLocationQuestion.afterTheLists)
+        return await service.considerAskingAtLaunch()
+    }
 
     /// On, allowed, with one rain observation made at `now`.
     private func onWithRain() async -> CompanionWeather {
@@ -108,7 +126,113 @@ final class WeatherServiceTests: XCTestCase {
         }
     }
 
-    // MARK: - The first launch's question (brief 83)
+    // MARK: - The question (briefs 83, 209)
+
+    /// Brief 209: a new install's first screen asks nothing, however long it stays up, until the first task.
+    func testAnEmptyFirstLaunchAsksNothingUntilTheFirstTask() async {
+        holds = false
+        let service = service()
+        for _ in 0..<5 {
+            let decision = await service.considerAskingAtLaunch()
+            XCTAssertEqual(decision, .waitForTask)
+            advance(minutes: 5)
+        }
+        XCTAssertEqual(location.requests, 0)
+        XCTAssertEqual(madeLocation, 0, "Core Location untouched before the first task")
+        XCTAssertFalse(service.hasAsked)
+
+        // The first task, added here; the card closes. A moment later, the question.
+        holds = true
+        service.tasksArrived(addedHere: true)
+        XCTAssertTrue(service.addedTaskHere)
+        var decision = await service.considerAskingAtLaunch()
+        XCTAssertEqual(decision, .later, "not the instant the card closes")
+        advance(seconds: LaunchLocationQuestion.afterATask - 1)
+        decision = await service.considerAskingAtLaunch()
+        XCTAssertEqual(decision, .later)
+        advance(seconds: 1)
+        decision = await service.considerAskingAtLaunch()
+        XCTAssertEqual(decision, .ask)
+        XCTAssertEqual(location.requests, 1)
+    }
+
+    /// Review 7 of brief 209: the save and import watchers go once the question is settled, whichever way.
+    func testTheWatchersGoOnceTheQuestionIsSettled() async {
+        let asked = service()
+        asked.start(holdsTasks: { true })
+        XCTAssertTrue(asked.isWatchingForTasks)
+        let decision = await atTheMoment(asked)
+        XCTAssertEqual(decision, .ask)
+        XCTAssertFalse(asked.isWatchingForTasks, "asked: nothing more to watch for")
+
+        let never = service(build: .debug)
+        never.start()
+        XCTAssertTrue(never.isWatchingForTasks)
+        let quiet = await never.considerAskingAtLaunch()
+        XCTAssertEqual(quiet, .never)
+        XCTAssertFalse(never.isWatchingForTasks, "a run that never asks stops watching at its first look")
+
+        let settled = service(build: .debug)
+        _ = await settled.considerAskingAtLaunch()
+        settled.start()
+        XCTAssertFalse(settled.isWatchingForTasks, "settled before it started: no watcher at all")
+    }
+
+    /// Review 6 of brief 209: once started, a task saved before the app first came to the front (a seed, a Shortcut in
+    /// the background) is not a task a person added here; after it, it is.
+    func testOnlyATaskAddedOnceTheAppHasBeenInFrontIsAddedHere() {
+        screenClear = false // the look that coming forward starts stays quiet
+        let service = service()
+        service.start(holdsTasks: { true })
+        service.tasksArrived(addedHere: true)
+        XCTAssertFalse(service.addedTaskHere, "saved before the app came to the front")
+        service.becameActive()
+        service.tasksArrived(addedHere: false)
+        XCTAssertFalse(service.addedTaskHere, "tasks from iCloud")
+        service.tasksArrived(addedHere: true)
+        XCTAssertTrue(service.addedTaskHere)
+    }
+
+    /// Brief 209: the quiet time starts again whenever something covers the screen or a task arrives.
+    func testTheQuietMomentStartsAgainWhenCoveredOrWhenTasksArrive() async {
+        let service = service()
+        var decision = await service.considerAskingAtLaunch()
+        XCTAssertEqual(decision, .later)
+        advance(seconds: LaunchLocationQuestion.afterTheLists - 2)
+        screenClear = false // a card opens
+        decision = await service.considerAskingAtLaunch()
+        XCTAssertEqual(decision, .later)
+        screenClear = true
+        decision = await service.considerAskingAtLaunch()
+        XCTAssertEqual(decision, .later)
+        advance(seconds: 4)
+        decision = await service.considerAskingAtLaunch()
+        XCTAssertEqual(decision, .later, "the quiet time started again when the card closed")
+        service.tasksArrived(addedHere: false) // tasks from iCloud: the lists change
+        decision = await service.considerAskingAtLaunch()
+        XCTAssertEqual(decision, .later)
+        XCTAssertFalse(service.addedTaskHere, "tasks from iCloud were not added here")
+        advance(seconds: LaunchLocationQuestion.afterTheLists)
+        decision = await service.considerAskingAtLaunch()
+        XCTAssertEqual(decision, .ask)
+        XCTAssertEqual(location.requests, 1)
+    }
+
+    /// `-askLocationAtLaunch dryrun` (Debug): the moment comes as it would, the app's own alert shows, the system is
+    /// never asked and nothing else changes; the next launch asks nothing.
+    func testADryRunShowsTheMomentWithoutTheSystemsQuestion() async {
+        let service = service(build: .debug, arguments: ["HITList", "-askLocationAtLaunch", "dryrun"])
+        let decision = await atTheMoment(service)
+        XCTAssertEqual(decision, .ask)
+        XCTAssertEqual(dryRunAlerts, 1)
+        XCTAssertEqual(location.requests, 0, "the system's question never shows")
+        XCTAssertTrue(service.hasAsked)
+        XCTAssertEqual(service.access, .notDetermined)
+        XCTAssertNil(defaults.object(forKey: Preferences.companionWeather), "the switch is untouched")
+        let next = await atTheMoment(self.service(build: .debug, arguments: ["HITList", "-askLocationAtLaunch", "dryrun"]))
+        XCTAssertEqual(next, .never)
+        XCTAssertEqual(dryRunAlerts, 1)
+    }
 
     func testTheFirstLaunchAsksOnceAndAllowedStartsTheWeather() async {
         location.answer = .allowed
@@ -117,7 +241,7 @@ final class WeatherServiceTests: XCTestCase {
         location.onRequest = { XCTAssertTrue(flagAtPrompt!.bool(forKey: Preferences.companionWeatherAsked),
                                              "marked asked before the prompt, so a killed launch never asks twice") }
         let service = service()
-        let decision = await service.considerAskingAtLaunch()
+        let decision = await atTheMoment(service)
         XCTAssertEqual(decision, .ask)
         XCTAssertEqual(location.requests, 1)
         XCTAssertTrue(service.hasAsked)
@@ -131,7 +255,7 @@ final class WeatherServiceTests: XCTestCase {
         let again = await service.considerAskingAtLaunch()
         XCTAssertEqual(again, .never)
         let nextLaunch = self.service()
-        let next = await nextLaunch.considerAskingAtLaunch()
+        let next = await atTheMoment(nextLaunch)
         XCTAssertEqual(next, .never, "the second launch asks nothing")
         XCTAssertEqual(location.requests, 1)
     }
@@ -142,7 +266,7 @@ final class WeatherServiceTests: XCTestCase {
             fresh()
             location.answer = answer
             let service = service()
-            let decision = await service.considerAskingAtLaunch()
+            let decision = await atTheMoment(service)
             XCTAssertEqual(decision, .ask)
             XCTAssertFalse(service.isOn)
             XCTAssertEqual(defaults.object(forKey: Preferences.companionWeather) as? Bool, false)
@@ -174,7 +298,7 @@ final class WeatherServiceTests: XCTestCase {
         XCTAssertFalse(service.hasAsked)
         XCTAssertEqual(madeLocation, 0, "not even the permission is read while waiting")
         screenClear = true
-        decision = await service.considerAskingAtLaunch()
+        decision = await atTheMoment(service)
         XCTAssertEqual(decision, .ask)
         XCTAssertEqual(location.requests, 1)
     }
@@ -186,7 +310,7 @@ final class WeatherServiceTests: XCTestCase {
         XCTAssertEqual(madeLocation, 0, "Core Location untouched")
         XCTAssertFalse(quiet.hasAsked)
         let told = service(build: .debug, arguments: ["HITList", "-askLocationAtLaunch", "YES"])
-        let asked = await told.considerAskingAtLaunch()
+        let asked = await atTheMoment(told)
         XCTAssertEqual(asked, .ask)
         XCTAssertEqual(location.requests, 1)
     }
@@ -208,7 +332,7 @@ final class WeatherServiceTests: XCTestCase {
         location.status = .allowed
         weather.reading = WeatherReading(condition: "snow", date: now)
         let service = service()
-        let decision = await service.considerAskingAtLaunch()
+        let decision = await atTheMoment(service)
         XCTAssertEqual(decision, .answered)
         XCTAssertEqual(location.requests, 0, "no prompt")
         XCTAssertTrue(service.hasAsked)
@@ -219,7 +343,7 @@ final class WeatherServiceTests: XCTestCase {
         fresh()
         location.status = .denied
         let refused = self.service()
-        let again = await refused.considerAskingAtLaunch()
+        let again = await atTheMoment(refused)
         XCTAssertEqual(again, .answered)
         XCTAssertEqual(location.requests, 0)
         XCTAssertEqual(refused.access, .denied, "Extras can say why")

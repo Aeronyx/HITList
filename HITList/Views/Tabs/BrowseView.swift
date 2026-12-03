@@ -17,6 +17,10 @@ import HITListCore
 /// "Save as filter…" under the field; other text matches titles and notes, completed ones too
 /// (`SearchIntent`). A result opens the task popout.
 struct BrowseView: View {
+    /// The Inbox row's second line: what the Inbox holds (brief 209, review 9: it is not a Group, and "Default Group"
+    /// said it was).
+    static let inboxSubtitle = "Dated tasks, and tasks with no Group"
+
     @Environment(\.modelContext) private var context
     @Environment(PopoutController.self) private var popouts
     @Query(sort: \SavedFilter.sortOrder) private var filters: [SavedFilter]
@@ -161,7 +165,7 @@ struct BrowseView: View {
             Section {
                 link(.inbox) {
                     BrowseRow(title: "Inbox", symbol: "tray.fill", tint: Theme.secondaryText,
-                              count: counts.inbox + SharedRows.shared.inboxCount(), subtitle: "Default Group")
+                              count: counts.inbox + SharedRows.shared.inboxCount(), subtitle: Self.inboxSubtitle)
                 }
                 ForEach(projects) { project in
                     link(.project(project.id)) {

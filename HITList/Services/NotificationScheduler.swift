@@ -24,11 +24,26 @@ enum NotificationScheduler {
     }
 
     static func requestPermission() async -> Bool {
-        do {
-            return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-        } catch {
-            return false
+        await whileAsking {
+            do {
+                return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            } catch {
+                return false
+            }
         }
+    }
+
+    /// The system's notification question is on its way or on screen (brief 209, review 4): on the Mac the app stays in
+    /// front under it, so the location question's screen probe reads this and waits (`LaunchScreenProbe`).
+    @MainActor static var isAskingForPermission: Bool { askingForPermission > 0 }
+    @MainActor private static var askingForPermission = 0
+
+    /// Runs `ask` with `isAskingForPermission` true throughout.
+    static func whileAsking<T: Sendable>(_ ask: () async -> T) async -> T {
+        await MainActor.run { askingForPermission += 1 }
+        let answer = await ask()
+        await MainActor.run { askingForPermission -= 1 }
+        return answer
     }
 
     // MARK: - The first reminder
@@ -91,6 +106,97 @@ enum NotificationScheduler {
         let granted = await requestPermission()
         isEnabled = granted
         log.notice("Asked for notifications at the first task with a reminder: \(granted ? "allowed" : "not allowed", privacy: .public)")
+    }
+
+    // MARK: - A device whose settings came from another (brief 209)
+
+    /// What the restored device's ask needs of the notification centre, so its tests pass a fake: never the real
+    /// centre from a test.
+    protocol PermissionAsking {
+        func authorizationStatus() async -> UNAuthorizationStatus
+        func requestAuthorization() async -> Bool
+    }
+
+    /// The system's own centre.
+    struct SystemPermissionAsking: PermissionAsking {
+        func authorizationStatus() async -> UNAuthorizationStatus { await NotificationScheduler.authorizationStatus() }
+        func requestAuthorization() async -> Bool { await NotificationScheduler.requestPermission() }
+    }
+
+    /// The questions a reschedule may put before it plans: the first reminder's (round 32) and the restored device's
+    /// (brief 209), in that order. `reschedule` passes the system's centre; the tests a fake.
+    @MainActor
+    static func askBeforeReschedule(context: ModelContext, reason: String, center: some PermissionAsking,
+                                    latch: OnceLatch) async {
+        await askAtFirstReminderIfNeeded(context: context)
+        await askOnRestoredDeviceIfNeeded(context: context, reason: reason, center: center, latch: latch,
+                                          remindersOn: isEnabled, inFront: { isInFront },
+                                          refused: { isEnabled = false })
+    }
+
+    /// Once a run: set when the restored device's ask has been put.
+    @MainActor
+    final class OnceLatch {
+        var done = false
+    }
+
+    @MainActor private static let restoredAsk = OnceLatch()
+
+    /// Whether to ask now on a device whose settings say reminders are on while the system was never asked here
+    /// (brief 209, review item 6). A phone restored from another device's backup brings back the App Group's settings
+    /// (`notifications.enabled`, and the first reminder's "asked" mark) but not the system's permission: Settings showed
+    /// reminders on and none ever went off. So, once, at the moment a first reminder would be asked for: a save made
+    /// here (never the launch or the app coming forward, whatever else ran with them) that leaves a task to remind,
+    /// with the app in front and the system's permission still undecided.
+    static func shouldAskOnRestoredDevice(remindersOn: Bool, authorization: UNAuthorizationStatus, inFront: Bool,
+                                          reason: String, hasSomethingToRemind: Bool, askedThisRun: Bool) -> Bool {
+        remindersOn && authorization == .notDetermined && inFront && !askedThisRun && hasSomethingToRemind
+            && isAPersonsSave(reason)
+    }
+
+    /// A reschedule's reasons (`triggers`, folded by the debounce as "import, local change") name a person's save made
+    /// here ("local change": a task inserted or changed, not by the engine: `saveReason`), and nothing but saves and
+    /// imports came with it: not the launch, the app coming forward, or a calendar change (the day's roll-over saves
+    /// tasks by itself at midnight).
+    static func isAPersonsSave(_ reason: String) -> Bool {
+        let reasons = Set(reason.components(separatedBy: ", "))
+        return reasons.contains("local change")
+            && reasons.isSubset(of: ["local change", "local change without a task", "sync save", "import"])
+    }
+
+    /// Whether any open task has a time, which reminds while reminders are on.
+    @MainActor
+    static func hasTimedTask(in context: ModelContext) -> Bool {
+        var timed = FetchDescriptor<TaskItem>(predicate: #Predicate { task in
+            task.isCompleted == false && task.hasDueTime == true && task.dueDate != nil
+        })
+        timed.fetchLimit = 1
+        return ((try? context.fetchCount(timed)) ?? 0) > 0
+    }
+
+    /// Asks once if `shouldAskOnRestoredDevice` says so. A yes lets this reschedule plan the reminders; a no switches
+    /// Reminders off (`refused`), as the Settings switch and the first reminder's question do (review 5 of brief 209).
+    /// True if it asked.
+    @MainActor
+    @discardableResult
+    static func askOnRestoredDeviceIfNeeded(context: ModelContext, reason: String, center: some PermissionAsking,
+                                            latch: OnceLatch, remindersOn: Bool,
+                                            inFront: @MainActor () -> Bool,
+                                            refused: @MainActor () -> Void) async -> Bool {
+        // The cheap checks first: most reschedules stop here without a fetch or a call to the centre.
+        guard remindersOn, !latch.done, inFront(), isAPersonsSave(reason) else { return false }
+        let something = hasOwnReminder(in: context) || hasTimedTask(in: context)
+        guard something else { return false }
+        let status = await center.authorizationStatus()
+        // Asked again after the wait above: the app may have been left meanwhile.
+        guard shouldAskOnRestoredDevice(remindersOn: remindersOn, authorization: status, inFront: inFront(),
+                                        reason: reason, hasSomethingToRemind: something,
+                                        askedThisRun: latch.done) else { return false }
+        latch.done = true
+        let granted = await center.requestAuthorization()
+        if !granted { refused() }
+        log.notice("Asked for notifications: reminders were on and this device was never asked: \(granted ? "allowed" : "not allowed", privacy: .public)")
+        return true
     }
 
     // MARK: - Settings: status, pending summary, test
@@ -204,11 +310,37 @@ enum NotificationScheduler {
     static func observeTriggers(in center: NotificationCenter = .default,
                                 _ handle: @escaping @MainActor (String) -> Void) -> [NSObjectProtocol] {
         triggers.map { trigger in
-            center.addObserver(forName: trigger.name, object: nil, queue: .main) { note in
-                let reason = note.userInfo?[CalendarChange.reasonKey] as? String ?? trigger.reason
-                MainActor.assumeIsolated { handle(reason) }
+            guard trigger.name == ModelContext.didSave else {
+                return center.addObserver(forName: trigger.name, object: nil, queue: .main) { note in
+                    let reason = note.userInfo?[CalendarChange.reasonKey] as? String ?? trigger.reason
+                    MainActor.assumeIsolated { handle(reason) }
+                }
+            }
+            // A save is told apart on the posting thread (no queue), while the saving context still has the author
+            // it saved with (brief 209, review 1): the engine's own saves are tasks from iCloud, not a person's.
+            return center.addObserver(forName: trigger.name, object: nil, queue: nil) { note in
+                let reason = saveReason(note)
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { handle(reason) }
+                } else {
+                    Task { @MainActor in handle(reason) }
+                }
             }
         }
+    }
+
+    /// The reason a save is logged and judged under (brief 209): "sync save" for HITList's own engine's saves (tasks
+    /// that came from iCloud), "local change" for a save made here that inserted or changed a task (a person's: quick
+    /// add, a row, the editor, Siri, the share sheet, the ring), and "local change without a task" for the rest (a
+    /// Group, a label, a filter, a deletion only). Every one of them reschedules; only "local change" is a person's
+    /// moment (`isAPersonsSave`).
+    nonisolated static func saveReason(_ note: Notification) -> String {
+        if (note.object as? ModelContext)?.author == SwiftDataSyncStore.author { return "sync save" }
+        let taskEntity = String(describing: TaskItem.self)
+        let touched = [ModelContext.NotificationKey.insertedIdentifiers, .updatedIdentifiers].contains { key in
+            (note.userInfo?[key.rawValue] as? [PersistentIdentifier] ?? []).contains { $0.entityName == taskEntity }
+        }
+        return touched ? "local change" : "local change without a task"
     }
 
     /// Reschedules once triggers stop arriving for 2 s (imports come in bursts, one event per zone).
@@ -263,7 +395,7 @@ enum NotificationScheduler {
     static func reschedule(context: ModelContext, reason: String = "app",
                            isMainStore: Bool = ModelContainerFactory.ownsDeviceState) async {
         guard isMainStore else { return }
-        await askAtFirstReminderIfNeeded(context: context)
+        await askBeforeReschedule(context: context, reason: reason, center: SystemPermissionAsking(), latch: restoredAsk)
         guard !isRescheduling else {
             rerunReasons.insert(reason)
             return

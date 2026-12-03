@@ -49,12 +49,8 @@ final class StrangerSweepUITests: XCTestCase {
         app.resetAuthorizationStatus(for: .location)
         launch(seed: false, tips: true, extra: ["-askLocationAtLaunch", "YES"], waitForTabs: false)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let alert = springboard.alerts.firstMatch
-        if alert.waitForExistence(timeout: 15) {
-            snap("location-question")
-            let button = alert.buttons.matching(NSPredicate(format: yes ? "label CONTAINS 'While Using'" : "label BEGINSWITH 'Don'")).firstMatch
-            if button.exists { button.tap() } else { note("no answer button on the location question") }
-        } else { note("no location question at the first launch") }
+        // Brief 209: nothing is asked at the first launch; the location question comes a moment after the first task.
+        if springboard.alerts.firstMatch.waitForExistence(timeout: 8) { note("a question at the first launch (brief 209 says none)") }
         _ = app.buttons["tab-inbox"].waitForExistence(timeout: 10) || app.staticTexts["Inbox"].waitForExistence(timeout: 5)
         pause(4)
         snap("first-screen")
@@ -76,6 +72,13 @@ final class StrangerSweepUITests: XCTestCase {
                 button.tap()
                 pause(1)
             } else { note("no notification question after the first task with a reminder") }
+            let location = springboard.alerts.firstMatch
+            if location.waitForExistence(timeout: 10) {
+                snap("location-question")
+                let button = location.buttons.matching(NSPredicate(format: yes ? "label CONTAINS 'While Using'" : "label BEGINSWITH 'Don'")).firstMatch
+                if button.exists { button.tap() } else { note("no answer button on the location question") }
+                pause(1)
+            } else { note("no location question after the first task") }
             snap("after-first-task")
         } else { note("no + on the first screen") }
         for name in ["today", "upcoming", "flipboard", "inbox"] {
