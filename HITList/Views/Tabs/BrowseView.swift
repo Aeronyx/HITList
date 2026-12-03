@@ -14,8 +14,8 @@ import HITListCore
 /// Account), What's New, Send Beta Feedback… and the version.
 /// A row pushes its list on the same stack, where the tab bar and the "+" stay. Typing in the search field swaps the sections for
 /// matching tasks: a filter query (`#Work`, `@waiting & p1`, `overdue`) filters as a saved filter would, with
-/// "Save as filter…" under the field; other text matches titles and notes, completed ones too
-/// (`SearchIntent`). A result opens the task popout.
+/// "Save as filter…" under the field; other text matches titles and notes: the open matches, then at most three completed
+/// ones and a row to the rest in Completed (`SearchIntent`, brief 212). A result opens the task popout.
 struct BrowseView: View {
     /// The Inbox row's second line: what the Inbox holds (brief 209, review 9: it is not a Group, and "Default Group"
     /// said it was).
@@ -73,9 +73,9 @@ struct BrowseView: View {
                 sections
             case .query(let query):
                 saveRow(query)
-                BrowseSearchResults(intent: intent, now: now)
+                BrowseSearchResults(text: fed, now: now)
             case .text:
-                BrowseSearchResults(intent: intent, now: now)
+                BrowseSearchResults(text: fed, now: now)
             }
         }
         .task(id: search) {
@@ -500,68 +500,76 @@ private struct BrowseRow: View {
     }
 }
 
-/// Browse's results for what the field holds once rested: the query of every task lives here, so Browse itself no
-/// longer reads every task on each save while nothing is being searched (review 154, finding 2).
+/// Browse's results for what the field holds once rested (`SearchReader`): the tasks are read here, so Browse itself
+/// no longer reads them on each save while nothing is being searched (review 154, finding 2). Plain text reads the open
+/// tasks and only the completed matches it shows (brief 212); a filter query reads every task, as its saved filter would.
 private struct BrowseSearchResults: View {
-    let intent: SearchIntent
+    let text: String
     let now: Date
-    @Query(sort: \TaskItem.createdAt) private var allTasks: [TaskItem]
 
     var body: some View {
-        switch intent {
-        case .empty:
-            EmptyView()
-        case .query(let query):
-            // The query's tasks, as its saved filter would list them.
-            SearchResults(results: (try? FilterQuery(query, now: now).apply(to: allTasks, now: now)) ?? [], now: now,
-                          emptyMessage: "No task matches this filter.")
-        case .text(let text, let unfinished):
-            SearchResults(results: TaskOrdering.search(allTasks, text: text, now: now), now: now,
-                          emptyMessage: unfinished.map { "Not a filter yet: \($0)" }
-                              ?? "Search looks through task names and descriptions, completed tasks too.")
-        }
+        SearchReader(text: text, now: now) { SearchResults(model: $0, now: now) }
     }
 }
 
-/// Browse search results: every matching task, open ones first, completed ones struck through.
-/// Selecting a row opens the task popout.
+/// Browse search results: the open matches under their count, then (brief 212) at most three completed ones, struck
+/// through, under "Completed", and when more match, the row to all of them in Completed. Selecting a row opens the task
+/// popout; its checkbox shows the lists' toast with Undo.
 private struct SearchResults: View {
-    let results: [TaskItem]
+    let model: SearchResultsModel
     let now: Date
-    /// Under "No matching tasks": what the search looked through, or what a filter query still lacks.
-    let emptyMessage: String
     @Environment(\.modelContext) private var context
     @Environment(PopoutController.self) private var popouts
+    @State private var toggles = SearchToggles()
 
     var body: some View {
-        if results.isEmpty {
-            ContentUnavailableView {
-                Label("No matching tasks", systemImage: "magnifyingglass")
-            } description: {
-                Text(emptyMessage)
-            }
-            .frame(maxHeight: .infinity)
-        } else {
-            List(selection: popouts.selection) {
-                Section {
-                    ForEach(results) { task in
-                        TaskRow(task: task, now: now) {
-                            Flipboard.completeRow(task, in: context)
-                            Task { await NotificationScheduler.reschedule(context: context) }
-                        }
-                        .tag(task)
-                        .slateRow()
-                    }
-                } header: {
-                    Text(results.count == 1 ? "1 task" : "\(results.count) tasks")
-                        .foregroundStyle(Theme.secondaryText)
+        SwiftUI.Group {
+            if model.isEmpty {
+                ContentUnavailableView {
+                    Label("No matching tasks", systemImage: "magnifyingglass")
+                } description: {
+                    Text(model.emptyMessage)
                 }
+                .frame(maxHeight: .infinity)
+            } else {
+                List(selection: popouts.selection) {
+                    if !model.tasks.isEmpty {
+                        Section {
+                            ForEach(model.tasks) { row($0) }
+                        } header: {
+                            Text(model.countLine)
+                                .foregroundStyle(Theme.secondaryText)
+                        }
+                    }
+                    if !model.completed.isEmpty {
+                        Section {
+                            ForEach(model.completed) { row($0) }
+                            if model.leadsToCompleted {
+                                SearchAllCompletedRow(count: model.completedCount, text: model.text)
+                                    .slateRow()
+                            }
+                        } header: {
+                            Text(SearchResultsModel.completedHeading)
+                                .foregroundStyle(Theme.secondaryText)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("searchCompletedSection")
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .modifier(CardsClearTheBarColumn())
+                .slateList()
+                .scrollDismissesKeyboard(.immediately)
             }
-            .listStyle(.insetGrouped)
-            .modifier(CardsClearTheBarColumn())
-            .slateList()
-            .scrollDismissesKeyboard(.immediately)
         }
+        // Completing or reopening a result: the lists' toast with Undo (brief 212, item 7), drawn by the host beside "+".
+        .completionToast(toggles.message, onUndo: { toggles.undo(in: context) }, onDismiss: { toggles.dismiss() })
+    }
+
+    private func row(_ task: TaskItem) -> some View {
+        TaskRow(task: task, now: now) { toggles.toggle(task, in: context) }
+            .tag(task)
+            .slateRow()
     }
 }
 

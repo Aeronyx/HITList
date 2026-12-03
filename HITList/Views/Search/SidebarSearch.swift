@@ -77,9 +77,11 @@ extension EnvironmentValues {
     @Entry var sidebarSearch: SidebarSearch?
 }
 
-/// What the results column shows for the field's text: Browse's rule (brief 61) on the Mac. Plain text looks
-/// through titles and descriptions, completed tasks too (`TaskOrdering.search`); a filter query lists what its saved
-/// filter would (`FilterQuery.apply`), with "Save as filter…" offered.
+/// What the results show for the field's text: Browse's rule (brief 61), on the Mac and the iPhone. Plain text looks
+/// through titles and descriptions: its open matches under their count, then a few completed ones (brief 212: at most
+/// `TaskOrdering.searchCompletedShown`, found by the store, `CompletedSearch`) and how many completed tasks match in all;
+/// a filter query lists what its saved filter would (`FilterQuery.apply`), with "Save as filter…" offered, and no
+/// Completed section of this kind (it lists completed tasks only when its words name them, as a saved filter does).
 struct SearchResultsModel: Equatable {
     enum Kind: Equatable {
         case empty
@@ -88,20 +90,44 @@ struct SearchResultsModel: Equatable {
     }
 
     let kind: Kind
+    /// Plain text's open matches, or a query's tasks.
     let tasks: [TaskItem]
+    /// Plain text's completed matches as shown (at most `TaskOrdering.searchCompletedShown`), and how many there are.
+    let completed: [TaskItem]
+    let completedCount: Int
+    /// The words searched for, which the "All N completed matches" row carries to Completed.
+    let text: String
 
+    /// From tasks in memory (tests): every task given, completed ones too, by core's rule.
     init(text: String, tasks all: [TaskItem], now: Date = Date(), calendar: Calendar = .current) {
         switch SearchIntent(text, calendar: calendar, now: now) {
         case .empty:
-            kind = .empty
-            tasks = []
+            self.init(kind: .empty, tasks: [], completed: [], completedCount: 0, text: "")
         case .text(let words, let unfinished):
-            kind = .text(unfinishedQuery: unfinished)
-            tasks = TaskOrdering.search(all, text: words, now: now)
+            let found = TaskOrdering.searchMatches(all, text: words, now: now, calendar: calendar) { $0.completedAt }
+            self.init(kind: .text(unfinishedQuery: unfinished), tasks: found.open, completed: found.completed,
+                      completedCount: found.completedCount, text: words)
         case .query(let query):
-            kind = .query(query)
-            tasks = (try? FilterQuery(query, calendar: calendar, now: now).apply(to: all, now: now)) ?? []
+            let tasks = (try? FilterQuery(query, calendar: calendar, now: now).apply(to: all, now: now)) ?? []
+            self.init(kind: .query(query), tasks: tasks, completed: [], completedCount: 0, text: query)
         }
+    }
+
+    /// Plain text from the store: `open`, the open top-level tasks, searched in memory as before; the completed matches
+    /// as the store found them (`TextSearchReader`).
+    init(text words: String, unfinishedQuery: String?, open: [TaskItem], completed: [TaskItem], completedCount: Int,
+         now: Date = Date(), calendar: Calendar = .current) {
+        self.init(kind: .text(unfinishedQuery: unfinishedQuery),
+                  tasks: TaskOrdering.search(open.filter { !$0.isCompleted }, text: words, now: now, calendar: calendar),
+                  completed: completed, completedCount: completedCount, text: words)
+    }
+
+    private init(kind: Kind, tasks: [TaskItem], completed: [TaskItem], completedCount: Int, text: String) {
+        self.kind = kind
+        self.tasks = tasks
+        self.completed = completed
+        self.completedCount = completedCount
+        self.text = text
     }
 
     /// The query to save as a filter, when the text is one.
@@ -109,6 +135,15 @@ struct SearchResultsModel: Equatable {
         if case .query(let query) = kind { return query }
         return nil
     }
+
+    /// Nothing to list: "No matching tasks".
+    var isEmpty: Bool { tasks.isEmpty && completed.isEmpty }
+
+    /// More completed tasks match than are shown: the row that leads to them all in Completed (brief 212, item 3).
+    var leadsToCompleted: Bool { completedCount > TaskOrdering.searchCompletedShown }
+
+    /// The completed section's heading.
+    static let completedHeading = "Completed"
 
     /// Under "No matching tasks".
     var emptyMessage: String {
@@ -120,6 +155,6 @@ struct SearchResultsModel: Equatable {
         }
     }
 
-    /// The count above the rows.
+    /// The count above the open rows (above a query's rows).
     var countLine: String { tasks.count == 1 ? "1 task" : "\(tasks.count) tasks" }
 }

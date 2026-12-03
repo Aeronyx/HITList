@@ -124,9 +124,13 @@ final class MacSearchTests: XCTestCase {
         task("Call mom")
         let model = SearchResultsModel(text: "milk", tasks: try all())
         XCTAssertEqual(model.kind, .text(unfinishedQuery: nil))
-        XCTAssertEqual(Set(model.tasks.map(\.title)), ["Buy milk", "Groceries", "milk the cows"])
+        // Brief 212 changed this on purpose: the open matches are counted alone ("2 tasks"; it was "3 tasks", the
+        // completed one among them), and the completed match is listed in a section of its own.
+        XCTAssertEqual(Set(model.tasks.map(\.title)), ["Buy milk", "Groceries"])
+        XCTAssertEqual(model.completed.map(\.title), ["milk the cows"])
+        XCTAssertEqual(model.completedCount, 1)
         XCTAssertNil(model.query)
-        XCTAssertEqual(model.countLine, "3 tasks")
+        XCTAssertEqual(model.countLine, "2 tasks")
     }
 
     func testAFilterQueryFiltersAsItsSavedFilterWouldAndCanBeSaved() throws {
