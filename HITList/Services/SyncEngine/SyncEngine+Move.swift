@@ -117,6 +117,10 @@ extension SyncEngine {
         //     sync knows it (`AccountIdentity`'s one-way key; nil when this launch has not identified it yet): a
         //     change of account before the move finishes takes it back (`SyncEngineMoveFinish.checkAccount`).
         SyncEngineMoveFinish.rememberAccount(engine == .own ? account() : nil, storeName: storeName, defaults: defaults)
+        // 3c. A store moved to the new sync must be whole there before Reset local cache is offered on its in-memory
+        //     fallback (`LocalCacheReset.wholeKey`, brief 201's first review): what it was on an earlier stint says
+        //     nothing of now.
+        if engine == .own { defaults.removeObject(forKey: LocalCacheReset.wholeKey(storeName)) }
         // 3b. A move that takes a fresh copy (the hand move back, for every device but the first): the store is set
         //     aside at that launch (as Reset local cache does, never deleted), and the mirror downloads its zone into
         //     a new one. The move the app makes by itself never takes one: it always merges (round 34).

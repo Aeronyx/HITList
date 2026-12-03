@@ -139,6 +139,9 @@ enum SyncEngineMoveFinish {
         }
         // On the earlier sync with a move to the new sync waiting: a change of Apple Account takes the move back.
         if SyncEngineSwitch.current == .mirror { watchAccount() }
+        // On the new sync: the first time iCloud holds everything is written down, for Reset local cache on a later
+        // launch that cannot open the store (`LocalCacheReset.watchUntilWhole`).
+        if SyncEngineSwitch.current == .own { LocalCacheReset.watchUntilWhole() }
         #if os(macOS)
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { finishIfQuiet() }

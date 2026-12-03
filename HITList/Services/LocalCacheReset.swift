@@ -39,7 +39,8 @@ enum LocalCacheReset {
         blocker(current: SyncEngineSwitch.current, board: .shared, cloudKitEnabled: ModelContainerFactory.isCloudKitEnabled,
                 inMemory: ModelContainerFactory.isRunningInMemory,
                 signedIn: CloudSyncMonitor.shared.accountStatus == .available,
-                moveWaiting: SyncEngineMoveFinish.isWaiting(), mirrorState: CloudSyncMonitor.shared.rawState)
+                moveWaiting: SyncEngineMoveFinish.isWaiting(), mirrorState: CloudSyncMonitor.shared.rawState,
+                wasWholeInICloud: wasWholeInICloud())
     }
 
     /// The live read with its inputs as arguments, so that a hosted test drives it as a launch does (brief 201's first
@@ -49,17 +50,19 @@ enum LocalCacheReset {
     /// sync's raw state (`CloudSyncMonitor.rawState`), whose error reads "Sync paused: …".
     @MainActor
     static func blocker(current: SyncEngineBoard.Engine, board: SyncEngineBoard, cloudKitEnabled: Bool, inMemory: Bool,
-                        signedIn: Bool, moveWaiting: Bool, mirrorState: SyncState) -> Blocker? {
+                        signedIn: Bool, moveWaiting: Bool, mirrorState: SyncState, wasWholeInICloud: Bool = false) -> Blocker? {
         let onEngine = current == .own
         let mirrorPaused: Bool = { if case .error = mirrorState { true } else { false } }()
         return blocker(syncRuns: cloudKitEnabled || (onEngine && !inMemory), inMemory: inMemory, signedIn: signedIn,
-                       moveWaiting: moveWaiting, onEngine: onEngine, engine: board.status, mirrorPaused: mirrorPaused)
+                       moveWaiting: moveWaiting, onEngine: onEngine, engine: board.status, mirrorPaused: mirrorPaused,
+                       wasWholeInICloud: wasWholeInICloud)
     }
 
     static func isAvailable(syncRuns: Bool, inMemory: Bool, signedIn: Bool, moveWaiting: Bool,
-                            onEngine: Bool = false, engine: SyncStatus? = nil, mirrorPaused: Bool = false) -> Bool {
+                            onEngine: Bool = false, engine: SyncStatus? = nil, mirrorPaused: Bool = false,
+                            wasWholeInICloud: Bool = false) -> Bool {
         blocker(syncRuns: syncRuns, inMemory: inMemory, signedIn: signedIn, moveWaiting: moveWaiting, onEngine: onEngine,
-                engine: engine, mirrorPaused: mirrorPaused) == nil
+                engine: engine, mirrorPaused: mirrorPaused, wasWholeInICloud: wasWholeInICloud) == nil
     }
 
     /// Why the row is off. The first three are as before (their row shows its usual words); the last two are what
@@ -75,19 +78,66 @@ enum LocalCacheReset {
         case paused
         /// The new sync has not yet sent all of this device's changes, or not yet fetched once: busy, not paused.
         case notYetInICloud
+        /// A store on the new sync that could not be opened (the in-memory fallback), of which nothing says that iCloud
+        /// ever held it whole: the reset would set it aside and download what may be nothing.
+        case notKnownInICloud
     }
 
     /// Pure, for the tests. `onEngine`: this store syncs on the new sync (also on its in-memory fallback, where the
     /// engine never runs and its board says so: off). `engine`: the new sync's status. `mirrorPaused`: on the earlier
     /// sync, its state is an error ("Sync paused: …").
     static func blocker(syncRuns: Bool, inMemory: Bool, signedIn: Bool, moveWaiting: Bool,
-                        onEngine: Bool, engine: SyncStatus?, mirrorPaused: Bool) -> Blocker? {
+                        onEngine: Bool, engine: SyncStatus?, mirrorPaused: Bool, wasWholeInICloud: Bool = false) -> Blocker? {
         guard (syncRuns || inMemory) && signedIn else { return .nothingInICloud }
         if moveWaiting { return .moveWaiting }
         guard onEngine else { return mirrorPaused && !inMemory ? .paused : nil }
+        // The in-memory fallback of a store on the new sync (its file would not open): the engine never runs there, so
+        // nothing says now what iCloud holds. Offered where iCloud is known to have held this store whole once (brief
+        // 201's first review, finding 2): before round 39 the row was the only way back from a store that would not
+        // open, and on a Mac nothing else in the app mends one.
+        if inMemory { return wasWholeInICloud ? nil : .notKnownInICloud }
         guard let engine else { return .notYetInICloud }
         if engine.hold != nil || engine.lastError != nil { return .paused }
         return iCloudHoldsEverything(engine) ? nil : .notYetInICloud
+    }
+
+    // MARK: - Known once to be whole in iCloud (for the in-memory fallback)
+
+    /// Set the first time the new sync said iCloud holds everything this store has (`noteIfWhole`); forgotten when a
+    /// move to the new sync is written (`SyncEngine.move`), so a store just moved must be whole again first.
+    static func wholeKey(_ store: String) -> String { "syncEngine.reset.wasWhole.\(store)" }
+
+    /// Whether iCloud is known to have held this store whole on the new sync: the engine said so at rest once
+    /// (`wholeKey`), or the check after a move found iCloud and the device the same (`SyncEngineMoveCheck.sameKey`).
+    @MainActor
+    static func wasWholeInICloud(store: String = ModelContainerFactory.storeName,
+                                 defaults: UserDefaults = AppGroup.defaults) -> Bool {
+        defaults.bool(forKey: wholeKey(store)) || defaults.bool(forKey: SyncEngineMoveCheck.sameKey(store))
+    }
+
+    /// Writes `wholeKey` when `status` says iCloud holds everything and it was not written yet. Returns whether it wrote.
+    @discardableResult
+    static func noteIfWhole(_ status: SyncStatus?, store: String, defaults: UserDefaults) -> Bool {
+        guard let status, iCloudHoldsEverything(status), !defaults.bool(forKey: wholeKey(store)) else { return false }
+        defaults.set(true, forKey: wholeKey(store))
+        return true
+    }
+
+    @MainActor private static var wholeObserver: NSObjectProtocol?
+
+    /// On a launch on the new sync (`SyncEngineMoveFinish.install`): each status the board publishes is read until the
+    /// first that says iCloud holds everything, then the observer goes. Nothing when the key is already written.
+    @MainActor
+    static func watchUntilWhole(board: SyncEngineBoard = .shared, center: NotificationCenter = .default,
+                                store: String = ModelContainerFactory.storeName, defaults: UserDefaults = AppGroup.defaults) {
+        guard wholeObserver == nil, !defaults.bool(forKey: wholeKey(store)) else { return }
+        wholeObserver = center.addObserver(forName: SyncEngineBoard.statusChanged, object: board, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                guard noteIfWhole(board.status, store: store, defaults: defaults), let observer = wholeObserver else { return }
+                center.removeObserver(observer)
+                wholeObserver = nil
+            }
+        }
     }
 
     /// The new sync's own account of it: running (not starting, off or held), its first whole fetch done, nothing
