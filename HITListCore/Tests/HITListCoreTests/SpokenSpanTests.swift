@@ -104,4 +104,52 @@ final class SpokenSpanTests: XCTestCase {
         XCTAssertEqual(r.title, text)
         XCTAssertNil(r.dueDate)
     }
+
+    // MARK: The rules no test held (review round 1, mutants S2, S2b, S4, S5)
+
+    func testTheUnitsListNamesEveryMember() {
+        XCTAssertEqual(QuickAddParser.spanUnits, ["minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month",
+                                                  "months", "year", "years"])
+        let p = parser(Fixed.date(2026, 10, 21, 9, 0))
+        for unit in QuickAddParser.spanUnits {
+            XCTAssertNotNil(p.parse("Call mom two \(unit) from now").dueDate, unit)
+        }
+        for unit in ["min", "mins", "hr", "hrs", "wk", "d", "seconds", "decades"] {
+            XCTAssertEqual(p.parse("Call mom two \(unit) from now").title, "Call mom two \(unit) from now", unit)
+        }
+    }
+
+    /// "from today" only with days and longer (S4): "an hour from today" reads "today" alone, as 0.9.21 does.
+    func testFromTodayOnlyWithDaysAndLonger() {
+        let p = parser(Fixed.date(2026, 10, 21, 9, 0))
+        for line in ["Call mom an hour from today", "Call mom ten minutes from today"] {
+            let r = p.parse(line)
+            XCTAssertFalse(r.hasDueTime, line)
+            XCTAssertNil(r.reminderFromNow, line)
+            XCTAssertTrue(r.title.hasSuffix("from"), line)
+        }
+    }
+
+    /// "half an" only before "hour" (S5): "half a day from now" is no span, nor is "a day" after "half".
+    func testHalfOnlyBeforeAnHour() {
+        let p = parser(Fixed.date(2026, 10, 21, 9, 0))
+        for line in ["Call mom half a day from now", "Call mom half a week from now", "Call mom half an day from now"] {
+            let r = p.parse(line)
+            XCTAssertNil(r.dueDate, line)
+            XCTAssertEqual(r.title, line, line)
+        }
+        XCTAssertEqual(p.parse("Call mom half an hour from now").dueDate, Fixed.date(2026, 10, 21, 9, 30))
+    }
+
+    /// Not after "in" or "every" (S2, S2b): the count is theirs, read as 0.9.21 reads it.
+    func testNotAfterInOrEvery() {
+        let p = parser(Fixed.date(2026, 10, 21, 9, 0))
+        let every = p.parse("Water plants every two weeks from now")
+        XCTAssertEqual(every.recurrence?.frequency, .weekly)
+        XCTAssertEqual(every.recurrence?.interval, 2)
+        XCTAssertEqual(every.title, "Water plants from now")
+        let inTwo = p.parse("Call mom in two weeks from now")
+        assertDate(inTwo.dueDate, 2026, 11, 4)
+        XCTAssertEqual(inTwo.title, "Call mom from now")
+    }
 }

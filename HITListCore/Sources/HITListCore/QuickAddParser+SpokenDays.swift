@@ -118,8 +118,9 @@ extension QuickAddParser {
     /// A span said with "from now" ("two weeks from now", "an hour from now", "half an hour from now"), or for days and
     /// longer "from today" ("a week from today"), read as the same span with "in" before it is ("in 2 weeks", "in 1
     /// hour", "in 30 minutes"), the whole phrase its words. The count: "a", "an", one to twelve, fifteen, twenty, thirty,
-    /// forty-five, sixty, ninety, or "half an" before "hour". Not after "in" or "every" (the count is theirs), not before
-    /// "from now on", and no word of it with a capital in the middle of a sentence.
+    /// forty-five, sixty, ninety, or "half an" before "hour", read whole: not after another number, a number and "and" or
+    /// "or", "half" or a "!" word (`spanJoins`). Not after "in" or "every" (`spanCountOwners`: the count is theirs), not
+    /// before "from now on", and no word of it with a capital in the middle of a sentence.
     static func spokenSpan(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool) -> SpokenTime? {
         func word(_ j: Int) -> String? { j < lowers.count && plain(lowers[j]) == lowers[j] ? lowers[j] : nil }
         var count: Int
@@ -142,8 +143,17 @@ extension QuickAddParser {
         if reach == .days, !inDays { return nil }
         // "from now on": from this moment, not a moment to come.
         if lowers[u + 2] == "now", u + 3 < lowers.count, plain(lowers[u + 3]) == "on" { return nil }
-        // "in two weeks from now", "every two weeks from now": the count is theirs.
-        if k > 0, ["in", "every"].contains(plain(lowers[k - 1])) { return nil }
+        // The count is read whole or not at all (review round 1, finding 1): never the last word of a longer count
+        // ("twenty five minutes from now" is no 5 minutes; "a hundred and twenty"; "one or two"), nor after "half" ("half a
+        // day") or a "!" word (the reminder's: "!forty five minutes from now"). And "in two weeks from now", "every two weeks
+        // from now": the count is theirs.
+        if k > 0 {
+            let previous = plain(lowers[k - 1])
+            if lowers[k - 1].hasPrefix("!") || isNumber(previous) || previous == "half" || spanCountOwners.contains(previous) {
+                return nil
+            }
+            if spanJoins.contains(previous), k > 1, isNumber(plain(lowers[k - 2])) { return nil }
+        }
         if !allCaps, (k...(u + 2)).contains(where: { isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
             return nil
         }
@@ -160,6 +170,10 @@ extension QuickAddParser {
     static let spanEnds: [String: SpanReach] = ["now": .all, "today": .days]
     /// The counts of a span besides the number words (`spokenCountWords`).
     static let spanCountWords = ["a": 1, "an": 1]
+    /// Before these the count is theirs, not a span's: "in two weeks from now", "every two weeks from now".
+    static let spanCountOwners = ["in", "every"]
+    /// After a number, these join it to the count ("a hundred and twenty", "one or two"): no span of the rest.
+    static let spanJoins = ["and", "or"]
     /// The units of a span said in words.
     static let spanUnits: Set<String> = ["minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month",
                                          "months", "year", "years"]
