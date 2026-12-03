@@ -52,6 +52,9 @@ extension QuickAddParser {
     /// The ordinal said in words at `lowers[k]`, read as its digits where those digits are a day the parser reads.
     func spokenDay(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool) -> SpokenTime? {
         guard let (day, length) = Self.spokenOrdinal(lowers, at: k) else { return nil }
+        // After "twenty" or "thirty" an ordinal is never read alone (review round 1, finding 2): "thirty first September"
+        // cannot be, and is no September 1; "twenty ninth February" with no 29th is no February 9.
+        if k > 0, Self.ordinalTensWords[lowers[k - 1]] != nil { return nil }
         let end = k + length
         // A capital in the middle of a sentence is a name ("December Third Street").
         if !allCaps, (k..<end).contains(where: { Self.isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
