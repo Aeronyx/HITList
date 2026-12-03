@@ -5,7 +5,90 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
-## 0.9.22
+## 0.9.23
+
+0.9.22 was prepared and never released: on 2026-12-03 its release stopped at the preflight, on the morning George's
+Mac went from macOS 26 to 27.2.1 (two Mac tests failed; one had found a fault of the app's on macOS 27). 0.9.23 is
+that mend, his answers to the questions 0.9.22's hand-over left open, and everything 0.9.22 held, which follows under
+"From 0.9.22" (`dev/briefs/ROUND-40.md`).
+
+The Mac on macOS 27:
+
+- **The buttons at the top right keep their place.** On macOS 27 the pill and the "+" sat 4 pt nearer the window's
+  edge on some visits to a screen than on others (about one visit in four): the space kept at the edge was measured
+  before the toolbar had finished placing its last item. It is now measured again when the item is placed.
+
+George's answers to the questions 0.9.22 left open, each built by one agent and read by a reviewer told to break it
+until it said ship (briefs 212 to 215; nine readings and forty-odd failing tests between them):
+
+Completed tasks are there when you look for them (brief 212). George: "Completed tasks should only be visible when
+sought out by the user ... a max of 2-3 completed tasks will appear directly below the search bar ... and if not
+there's a button to head to the full Completed tasks page."
+
+- **Search lists the open tasks that match, then at most three completed ones** under "Completed": a match in the
+  title before a match only in the notes, the most recently completed first. 0.9.21 listed every completed match,
+  hundreds after an import.
+- **"All 41 completed matches" opens Completed with your words already in its own field.** The row shows when more
+  than three match.
+- **Completed has a search field**, "Search completed". It narrows the list over every completed task, by every word,
+  in the title or the notes, whatever the case or the accents, most recently completed first. Empty, Completed is as
+  it was. Leaving Completed forgets the words.
+- **Search no longer reads every completed task.** A keystroke with 5,000 completed tasks took 96 ms and takes 17;
+  with 50,000, a second and now a tenth of one.
+- Completing or reopening a task in the results shows the toast with Undo, as a list does.
+- Not changed: a search that is a filter's own word ("today", "p1", "#Work") is still a filter, and shows completed
+  tasks only when it names them. Completed's own field has no such rule.
+
+Delete, and Undo (brief 213). George: "Yes, always ask/confirm before outright deleting a task", and "a small undo
+popup/button for task moves/completions would be good."
+
+- **Delete always asks, once.** A row's menu (the Mac's right click, the iPhone's long press), a shared task's, a
+  Flipboard switch's (its Undo toast stays, and the question says so) and the cards' own Delete. The task card could
+  ask twice. **The setting "Confirm before deleting" is gone** from Settings → General.
+- **Moving a task from its row can be undone.** A swipe to Tomorrow, Reschedule's Today, Tomorrow and Next week, Pick
+  Date…, a drop on a day in Upcoming and "Reschedule all" show "Moved to Tomorrow · Undo" (or "Moved 5 tasks to
+  Today") for five seconds, where the completion toast shows; ⌘Z undoes it on the Mac. Undo puts back the date, the
+  time, the reminder and the repeat's time exactly, and does nothing if the task has since been changed, completed or
+  deleted. A shared task's move too.
+- **On the Mac, ⌘Z while you are typing in a field is the field's own undo** (a toast used to take it, the completion
+  toast's included), and ⌘Z with Caps Lock on still reaches a toast.
+- **At the largest text sizes a toast keeps its words** ("Moved to / Tomorrow · Undo" on two lines; the completion
+  toast had shown "…" alone).
+- As it was: the swipe's Delete asks; the Inbox review's Delete has its own Undo and waits five seconds; a checklist
+  line is deleted at once. Known: a swipe that starts on a toast, over the row it covers beside the "+", puts the
+  toast away; the next swipe moves the row.
+
+Reminders (brief 214). George: "Reminders/Notifications should be on by default if accepted, but normal tasks should
+not trigger reminders, only tasks with actual "!" reminders attached."
+
+- **Only a task's own reminder notifies.** A task with a time and no reminder of its own does not, for everyone new.
+- **Reminders are on once you say yes to notifications.** The first reminder asks, as before; there is nothing to
+  switch on.
+- **Settings → Reminders has two switches**: Reminders, and under it **Tasks with a time**, which also reminds at the
+  time of every task that has one (with "Default reminder" under it). It is off for everyone new and **starts on
+  where notifications were already on**, so nobody loses a reminder by updating. George switches his own off.
+- **A Flipboard switch with a time reminds at that time**, as it always has: a switch's card has no "!" to give it.
+- **A reminder typed as a clock on a repeating task repeats with it.** "Standup every day 9am !8:45am" is saved as
+  15 minutes before and rings every day (0.9.21 rang at 8:45 once and at 9:00 from then on). "In 1 hour", "!1h" and
+  Snooze still go off once.
+- **The reminder card shows what will fire**: no chip is chosen and nothing says "Fires" for a time that will not
+  remind, and its foot says so. The Todoist import's preview and Copy diagnostics say the new rule.
+- Undo after completing a task puts its reminder back exactly.
+- Known: a clock reminder that was already on a repeating task before this version rings once more and is then
+  cleared, as in every version so far; with Tasks with a time off, nothing takes its place.
+
+What you type or say (brief 215; 919 titles of the reviewer's own at twelve moments, old beside new):
+
+- **"every third day" is every 3 days**, and so "every second week", "every fourth month", "every 2nd year".
+  0.9.21 read "every third day" as the 3rd of each month. An ordinal in digits before "day" keeps Todoist's meaning
+  ("every 15th day" is the 15th of each month), and "every second week of the month" stays words.
+- **"a week from Friday", "two weeks from Monday", "a month from Sunday"** are that day plus the span, and
+  **"21 days from today"**, "3 days from tomorrow". 0.9.21 read the day alone.
+- A count of days from a weekday stays words ("PTO 3 days from Monday" is how long, not how far), and so does a span
+  after "for" or before "off". A refusal reads the rest of the title exactly as 0.9.21 does.
+- "a week from Friday" typed on a Friday is the Friday after next.
+
+### From 0.9.22
 
 George, 2026-12-02, the day he released 0.9.21 and brought his Todoist into it: "I would also like to import all of
 my completed tasks for bookkeeping's sake", Siri by the ring's name, "the Mac app lags for a moment on close/when I

@@ -85,6 +85,16 @@ How George works with you:
 - GitHub: private repo `github.com/Aeronyx/HITList`, default branch `master`, `gh` logged in as Aeronyx.
   Commits end with `Co-Authored-By: <model name> <noreply@anthropic.com>`.
 
+- **This Mac runs macOS 27.2.1 since 2026-12-03** (26 before; his friends are on 26 or 27, mostly 27; Xcode 27.2 as
+  before). On 27 a window that is off every screen is never displayed: a hosted test's hidden window gets no
+  tracking-area update and its toolbar's last placement is not final, so the test asks for what it reads
+  (`MacScreenPillTests`, `HighlightFieldTests`). The toolbar places an item after the item's own layout: anything
+  that measures its place in the window measures again when a view above it moves (`EdgeReader`). The first
+  `scripts/window-shot.sh` after the upgrade raised macOS's question "Claude is requesting to bypass the system
+  private window picker" on his screen: his to answer, and until he says he allowed it, read the Mac app by hosted
+  tests and by Accessibility (the notes folder's `tools/ax.swift`: the toolbar's frames, a sidebar row selected, a
+  button pressed, on an app under `build.noindex` only), not by captures.
+
 ## 3. Rules that must never break
 
 - Production CloudKit schema is additive only, forever: never rename, delete or retype a field; new
@@ -580,6 +590,32 @@ that phone ("the default filters are seeded"), so `testBrowseTakesFiltersInTheSe
 Next round: do not carry `.standard` into a side store's suite; scroll a row clear of the edge before a tap; and
 make Settings' first screen fit a 6.1-inch phone, as brief 86 meant. It replaces the app on his phone with a test
 build: tell him, and that TestFlight puts his back.
+
+Lessons from round 40 (2026-12-03: 0.9.22's release failed at its preflight on a Mac updated that morning; four
+builders and four reviewers for 0.9.23, resumed until each reviewer said ship): **an operating system update is a
+release event.** The Mac went from macOS 26 to 27 between the hand-over and his release, and two tests that had
+passed 2,982 strong the night before failed: ask what his machines run before saying "release", and run the
+release's own preflight again on the day if anything under it moved. **A test that fails on a new system may be
+telling the truth about the app**: the pill's test was "flaky" from run to run because the app was (the toolbar's
+last item measured before 27 had placed it); read the running app before mending the test, and when captures are
+not to be had, read it through Accessibility (frames of the toolbar's items, a sidebar row selected with AXSelected:
+no synthetic input, no capture, only on an app under `build.noindex`). **A window off every screen is not displayed
+on macOS 27**: no tracking-area update, no final toolbar placement; a hosted test asks for what it reads. **A
+system dialog raised by the supervisor's own tool is still George's**: the first window capture after the upgrade
+put macOS's screen-capture question on his screen; it was read (its own window only), reported once, never
+answered, and the round went without Mac pictures. **The reviewer finds what the supervisor's own ruling broke.**
+Three times a fix asked for in the supervisor's words was wrong: "only Completed's view tree may change" as an
+if/else threw away every list's state on the Mac, where one view is reused; a reminder carried over at completion
+could not tell a typed clock from "In 1 hour"; an Undo-only toast went against George's own rule that the toast is
+entirely clickable. Each cost a builder's pass and a reviewer's reading: **before sending a ruling, check it against
+section 7 and against how the code holds the view or the field, and say the intent rather than the mechanism**.
+**The same reviewer, resumed with the diff alone, converges**: 215 in three readings, 214 in four, 213 in three,
+212 in three, each later reading shorter than the last; a reviewer's failing tests go to the builder by commit and
+come back passing unweakened, and the one expectation a ruling overturns is named. **Count the week before a wave
+and after it**: a "small fixes" round of four briefs cost a quarter of his week, most of it in the fix loops and in
+the supervisor's own turns at half a million tokens of context each. Keep closing notes to a line while agents run,
+batch what a turn does, start from a compacted context where he offers one, and say the cost to him while it can
+still change a decision.
 
 Lessons from round 39 (2026-12-02 and 03: his notes on 0.9.21 and thirteen one-lens reviews of it; fifteen builders,
 their reviewers; 0.9.22; `ROUND-39.md` has the round's own list: "iterate" on a creature, three readings, a ruling
@@ -1433,7 +1469,68 @@ the reveal key from before the gesture existed starts hidden, once (`Troubleshoo
 the troubleshooting group, the Sync log and the Stream Ring's relay rows since round 34). Kept for everyone, his to
 reverse: Copy diagnostics, Send sync log…, Check iCloud…, Reminders' "If reminders don't arrive".
 
-## 8. Where things stand (2026-12-03, before dawn: 0.9.21 released; 0.9.22 on master, proven, for George to release)
+**Round 40 (2026-12-03), his answers to 0.9.22's open questions, each quoted in `dev/briefs/ROUND-40.md`**: "Completed
+tasks should only be visible when sought out by the user" (search shows at most three and a row to Completed's own
+search; he looks things up in completed tasks by searching, and rarely opens the Completed page); "No unlocks needed
+for Siri"; a repeating task left overdue need not remind every time; "normal tasks should not trigger reminders, only
+tasks with actual "!" reminders attached", and reminders are "on by default if accepted"; "always ask/confirm before
+outright deleting a task"; "a small undo popup/button for task moves/completions would be good"; his friends are all
+on iOS and macOS 26 or 27, mostly 27; and he wants the friends' move forced rather than walked through ("I want to
+make it as easy as possible for my friends, and I'd prefer not to have them break anything while migrating").
+Decided by that: **only a task's own reminder notifies; "Tasks with a time" is a switch, off for anyone new**;
+**every Delete of a task asks, once, and there is no setting for it**; **a move made outside a task's card shows the
+toast with Undo**; **the toast is entirely clickable** (his rule from build 13, applied again when an Undo-only pill
+was tried and taken back). The supervisor's choices in the round, his to reverse: friends who already got a
+notification for every timed task keep it (the switch starts on where notifications were on); a timed Flipboard
+switch reminds at its time whatever that switch says; search lists the open matches before the three completed ones;
+an ordinal in digits before "day" keeps Todoist's meaning ("every 15th day" is the 15th) while "every third day" in
+words is every 3 days; a count of days from a weekday stays words ("PTO 3 days from Monday"); a clock reminder typed
+on a timed repeat is stored as an offset so it repeats.
+
+## 8. Where things stand (2026-12-03, evening: 0.9.21 released; 0.9.22 never released; 0.9.23 on master for George to release)
+
+**0.9.21 (build 36) is what everyone runs.** 0.9.22 was handed over before dawn on 2026-12-03 and George's release
+of it stopped at the preflight: his Mac had gone from macOS 26 to **27.2.1** that morning, and two Mac tests failed
+(one had found a fault of the app's on 27, section 2). **0.9.23 is on master** (round 40, `dev/briefs/ROUND-40.md`):
+that mend, briefs 212 to 215 (his answers to the questions 0.9.22 left open: search and completed tasks, Delete and
+Undo, reminders, three phrases), each read by a reviewer told to break it until it said ship, and everything 0.9.22
+held. `CHANGELOG.md` has one section, 0.9.23, with 0.9.22's under "From 0.9.22"; What's New has one entry for both.
+Nothing is pushed: he pushes.
+
+**Proven on the final tree** (`ROUND-40.md`, "Proof", has the numbers): core, the Mac's suite on macOS 27.2.1 and the
+iPhone simulator's suite with no failure; the UI classes the round touched on an iPhone 16 simulator. He asked for no
+full UI suite and no device run this round ("no need to run advanced full testing suites again unless they're directly
+related"), so 0.9.22's proof of the rest stands (section 8-39). **No model and no record changed since 0.9.21:
+nothing to migrate, no schema to deploy.** Not proven: Siri by voice; a real read of completed tasks from Todoist; a
+phone restored from another device; the friends' move on real iCloud; **nothing of this round on his iPhone**; **no
+picture of the Mac app on macOS 27** (the first window capture after the upgrade raised macOS's own question about
+screen capture on his screen, which is his to answer: the round read the Mac by hosted tests and Accessibility).
+
+**What he does**: `scripts/release.sh --version 0.9.23 --quick`; when the macOS build shows Ready to Test, `git push
+origin master --tags`; TestFlight → HITList → Install on his iPhone (it may still carry round 39's test build) and
+the update on his Mac. Settings → Reminders → **Tasks with a time** starts ON on his devices (the carry-over): he
+switches it off on each, knowing that the timed tasks from his Todoist import then stop notifying unless they have a
+reminder of their own, and that a clock reminder stored on a repeating task before 0.9.23 rings once more and is
+cleared. Then his completed tasks, on the Mac only, as section 8-39 says. **The release needs a clean build folder
+for Siri's phrases**: the supervisor removed this checkout's folder under Xcode's derived data again after the last
+run.
+
+**Open with him**: the word for his friends. He asked on 2026-12-03 whether to walk them through the move or force
+it: forcing it is what is built (one `HLRollout` record named `everyone`, `minBuild` 0.9.23's build number, in the
+CloudKit Console; every device then moves itself, after a backup, and a device follows its own account). Still owed
+before he makes it: the rehearsal on iCloud's Development side with his iPhone as the second device (an evening with
+him near), and every friend's every device on 0.9.23. Also open: whether timed Flipboard switches should go quiet
+with "Tasks with a time" (they remind at their time, the supervisor's choice); search's order (open tasks, then the
+three completed ones; his words put the completed ones "directly below the search bar"); the toast over the row
+beside the "+" (a swipe that starts on it puts it away); his phone for ten minutes to prove a mend of the editor's
+title at a machine's typing speed; whether he allowed "Claude" to capture windows on macOS 27; Quill. Side stores of
+the round's agents and of the supervisor's look (`HITList-r40a`) are in the app group on this Mac: nothing reads
+them, and nobody but him may clear that folder. Known and left: `ROUND-40.md`, "Left open". **His usage**: the round
+took the all-models week from 55% to about 80% and the Fable week from 46% to about 72% in an afternoon (four
+builders resumed three to five times, four reviewers, and a supervisor whose every turn re-read half a million
+tokens): section 4's lesson. The next brief number is 216.
+
+## 8-39. Round 39's state (2026-12-03, before dawn: 0.9.21 released; 0.9.22 on master, proven, never released; kept for the record)
 
 **0.9.21 (build 36) was released on 2026-12-02** and George brought his Todoist account into it that morning on his
 Mac ("quite successful"). **0.9.22 is on master** (round 39, `dev/briefs/ROUND-39.md`): fifteen pieces, briefs 188

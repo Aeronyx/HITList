@@ -68,3 +68,61 @@ repeating task reminds for the occurrence it is on.
 - **The Inbox review's Delete and a checklist line's delete stay as they are** (the first has its own Undo).
 - **Not in this build**: the editor's title losing keys at a machine's typing speed on a real iPhone (it needs his
   phone to prove a mend); ⌘Q with a card open on the Mac; the sync's whole comparison per inserting save.
+
+## How it went
+
+Four Opus builders in worktrees, started together; each reviewed by one Opus reviewer told to break it, in a
+worktree of its own, resumed with the diff alone after every fix until it said ship. A reviewer's failing tests went
+to the builder by commit and came back passing unweakened. Merged as reviewed, in the order they finished: 215, 214,
+213, 212. The generated project file was the only conflict.
+
+| Brief | Readings | What the reviewer found, and what was done |
+|---|---|---|
+| 215 phrases | 3 | First: an ordinal count before "of" or "in" is a place ("every second week of the month"); "a day from Friday off", "for 10 days from Monday", "PTO 3 days from Monday" are how long, not how far; the digit path lacked brief 195's guards. Ruled: days from a weekday stay words, weeks and months are read; "for" before and "off" after refuse; a refusal reads as 0.9.21. Second: four guards too wide ("every third day in the morning", "Table for 2 a week from Friday", "!1d" before a span, "starting in March"). Third: ship. An ordinal in digits before "day" keeps Todoist's meaning (its help page: "every 15th day" is an absolute date), so the importer is untouched. |
+| 214 reminders | 4 | First: a repeat's own "!9am" rang once and never again; the card showed a chip chosen that set nothing; switching "Tasks with a time" on rang a rung moment; a timed switch never asked the first-reminder question; four untrue sentences. Second: the fix for the first (carry the moment over at completion) made "In 1 hour" on a repeat a daily reminder for good; Undo did not restore the offset. Ruled: the conversion happens at save, where the parser says a clock was typed (`RepeatClockReminder`). Third: a clock already past today was still saved as a moment. Fourth: ship. |
+| 213 Delete and Undo | 3 | First: Undo of "No date" on a shared task lost its time; ⌘Z in a text field undid the move; the toast ate a swipe on the row it covers; the calendar's notice drew over it. The supervisor ruled an Undo-only pill with touches passing through. Second: ship, with pictures of what that ruling meant (a tap on the words opened the card beneath). The ruling was reversed: George's rule is that the toast is entirely clickable. Third: ship. |
+| 212 search and Completed | 3 | The supervisor first sent the builder back for wrapping every list in a container, asking for an if/else. First reading: that if/else threw away the list's state on the Mac and iPad, where one view is reused (a completion's toast lost on the way to Completed); stale words handed to Completed; Undo of a reopened repeat left its checklist unticked; a thousand pasted words broke the query. Second: one tap on the row pushed Completed twice (a link inside a selectable list). Third: @@212THIRD@@ |
+
+Decided along the way, beyond "Decided by the supervisor" above: a timed Flipboard switch reminds at its time
+whatever "Tasks with a time" says (its card cannot set a reminder); a clock reminder typed on a timed repeat is stored
+as an offset; search's word list is each word once, at most 32; Completed's large title collapses and its field
+stays pinned.
+
+## Proof on the merged tree
+
+@@PROOF@@
+
+## Left open
+
+- **Nothing of this round ran on his iPhone**, and no picture was taken of the Mac app (macOS 27's screen-capture
+  question is his to answer). The whole Mac app has never been photographed on macOS 27.
+- **A toast covers the row beside the "+" for five seconds**: a swipe that starts on it puts it away and the next
+  swipe moves the row. A toast that takes a tap anywhere and lets a swipe through needs UIKit's gesture machinery
+  (a tap recognizer the list's recognizers wait on): a brief of its own.
+- **A clock reminder stored on a repeating task before 0.9.23** (his Todoist import may hold some) rings once more
+  and is cleared; with "Tasks with a time" off nothing takes its place. A one-time rewrite of stored tasks was not
+  done: two reviewers, as for any stored-data rewrite.
+- **Reminders, small**: a "Later today…" pick at exactly a repeat's own minute becomes a daily ring at the task's
+  time; an offset saved across a clock-change hour is an hour off on other days; a clock typed beside an existing
+  offset in the editor stays a one-off; switching "Tasks with a time" on sends the overdue banner for a timed task
+  due in the last hour.
+- **Search**: a word that is a filter's own ("today", "may", "p1", "#Work") is a filter, as on master, so search
+  cannot find it as text in old tasks (Completed's field can); words after the 32nd are dropped silently; the
+  decomposed-Hangul difference between the store and memory; rows blur in the bar's glass above Completed's field.
+- **The parser**: "a week from Friday" typed on a Friday is the Friday after next; a mark on the unit lets a place
+  through ("every second week. In March"); digit pairs read the second number; live typing shows a repeat before the
+  word that refuses it; "in a week from today", number words past brief 195's, and typed "for 10 days from today"
+  against said "for ten days from today" are 0.9.21's own readings.
+- **At XXXL (below the accessibility sizes) a long completion toast loses its title**, as on 0.9.21.
+- Everything `ROUND-39.md` left open, except the three phrases: the friends' move's rehearsal, the sync told
+  "everything" by every inserting save, the Mac's ⌘Q with a card open, the editor's title at a machine's speed.
+- The reviewers' last tests that pin something left on purpose are on their branches and were not merged; the
+  branches were deleted at clean-up after their commits were noted in the notes folder.
+
+## Lessons
+
+In `dev/SUPERVISOR.md` section 4, "Lessons from round 40": an operating system update is a release event; a test that
+fails on a new system may be telling the truth about the app; read the running app through Accessibility when
+captures are not to be had; check a ruling against George's recorded decisions and against how the code holds its
+state before sending it; the same reviewer resumed with the diff alone converges; count the week before a wave and
+after it.

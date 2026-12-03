@@ -20,18 +20,22 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
-        // 0.9.22: George's notes on 0.9.21 the day he imported his Todoist, and what thirteen reviews of 0.9.21 found.
-        // Siri's second name is George's ring's and is not listed; the move to the new sync is not a friend's to read.
-        Entry(version: "0.9.22", items: [
-            "Your completed tasks can come from Todoist too: Import from Todoist… has a switch, Bring completed tasks. Connecting again never brings back a task you have finished, renamed or deleted here.",
+        // 0.9.23: 0.9.22 was prepared and never released (its preflight failed the morning George's Mac went to macOS 27),
+        // so this is both rounds' list, kept to thirteen lines: George's notes on 0.9.21, thirteen reviews of it, and his
+        // answers to the questions 0.9.22 left open. Siri's second name is George's ring's and is not listed; the move to
+        // the new sync is not a friend's to read.
+        Entry(version: "0.9.23", items: [
+            "Your completed tasks can come from Todoist too: Import from Todoist… has a switch, Bring completed tasks.",
+            "Completed tasks stay out of the way. Search shows your open tasks, then up to three completed ones and a row that opens Completed, which now has a search field of its own. Show completed shows a list’s 100 most recent.",
+            "Moving a task from its row can be undone: “Moved to Tomorrow · Undo” shows for a few seconds. Delete now always asks first.",
+            "Reminders: only a task with a ! reminder notifies you, and reminders are on once you allow notifications. Settings → Reminders → Tasks with a time also reminds at every timed task’s time; it starts on if your notifications were already on.",
+            "A reminder typed as a time on a repeating task, like “Standup every day 9am !8:45am”, rings every day.",
             "A task with a time comes first: inside a day and a priority, timed tasks stand above the ones without a time, in every list.",
             "A repeating task you complete late lands on its next date in the future, not back on today.",
-            "Dates said aloud are read: “Call mom December twentieth”, “two weeks from now”, “p one”, “Four o’clock dentist tomorrow”. “Hey Siri, add to HITList” asks what the task is.",
-            "Mac: the red button closes the window at once.",
-            "Pick Date… on a task’s row opens a calendar that fits the screen, every time. A Flipboard switch’s row no longer offers to move its date.",
-            "The Completed list opens at once however much you have finished, and Show completed shows a list’s 100 most recent, with a row that leads to the rest.",
-            "HITList asks for your location after your first task, not when it first opens, and a new device says when its tasks are still on their way from iCloud.",
-            "Shared Tasks says when iCloud did not take a change, and an invitation is only for the people you name.",
+            "More of what you type or say is read: “every third day”, “a week from Friday”, “21 days from today”, “Call mom December twentieth”, “p one”. “Hey Siri, add to HITList” asks what the task is.",
+            "Mac: the red button closes the window at once, and on macOS 27 the buttons at the top right keep their place.",
+            "Pick Date… on a task’s row opens a calendar that fits the screen, every time.",
+            "HITList asks for your location after your first task, not when it first opens.",
             "Phase has a new fold and Hush is finished.",
             "HITList now needs iOS 26 or macOS 26.",
         ]),

@@ -5,7 +5,17 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 0.9.22, the build George uses before 1.0 (round 39, 2026-12-02 to 03)
+## Now: 0.9.23, the build George uses before 1.0 (round 40, 2026-12-03)
+
+0.9.22 was prepared and never released: its release stopped at the preflight on 2026-12-03, the morning George's Mac
+went from macOS 26 to 27.2.1. Round 40 (`dev/briefs/ROUND-40.md`, briefs 212 to 215) is that mend (the toolbar's last
+item on macOS 27, and two tests that leaned on a hidden window being displayed) and his answers to the questions
+0.9.22 left open: search shows at most three completed tasks and Completed has a search field of its own; Delete
+always asks and a move from a row can be undone; only a task's own reminder notifies, with "Tasks with a time" a
+switch that starts on where notifications already were; and "every third day", "a week from Friday" and "21 days from
+today" read right. 0.9.23 carries everything 0.9.22 held, which follows.
+
+### What 0.9.22 held (round 39, 2026-12-02 to 03)
 
 0.9.21 (build 36) was released on 2026-12-02 and George imported his Todoist account into it on his Mac that morning
 ("quite successful … I am quite happy with the import and am ready to officially start using HITList for myself").
@@ -23,9 +33,9 @@ remain an app for friends for now"):
 
 1. **His friends move to the new engine** (stage 6 in the table below). The code that moves a store was mended in
    round 39 and read three times each by two reviewers; a device on 0.9.16 to 0.9.21 still moves the old way. So:
-   every device of every friend on 0.9.22 first (checked device by device; every Mac quit and reopened), the
+   every device of every friend on 0.9.23 first (checked device by device; every Mac quit and reopened), the
    rehearsal on iCloud's Development side with a second device, then one `HLRollout` record named `everyone` that
-   he makes in the CloudKit Console with `minBuild` set to 0.9.22's build, paused first, then not. The conditions
+   he makes in the CloudKit Console with `minBuild` set to 0.9.23's build, paused first, then not. The conditions
    are in `dev/SYNC-ENGINE.md` section 14 and in the round's hand-over. He has said: "I'll wait on telling my
    friends to move until we're ready."
 2. Whether 1.0 waits for the mirror's removal (stage 7 wanted two weeks without a sync report after the last friend
@@ -40,11 +50,14 @@ The App Store's paperwork (support and privacy URLs, privacy answers, screenshot
 inserted (today every such save costs a whole compare: 88 of them after his import); a way back for everyone,
 should the engine fail in the field; the safety net (Import JSON held until a device has its tasks, named copies of
 backups, a daily backup after an account change); the Mac (⌘Q with a card open loses typing; the menus after the
-red button; the list that re-measures every row); days counted between local dates everywhere; "every third day"
-and "a week from Friday" read right; work at rest; the system surfaces; the iPad's three mends; a sweep of words
-that are untrue for a friend; Shared Tasks' later list; the editor's title keeping every key typed at a machine's
-speed on a real iPhone ("!30mb" in half a second loses "!3", on 0.9.21 too: found on his phone the night before the
-release); and Quill, beginning with a question to George.
+red button; the list that re-measures every row); days counted between local dates everywhere; work at rest; the
+system surfaces; the iPad's three mends; a sweep of words that are untrue for a friend; Shared Tasks' later list;
+the editor's title keeping every key typed at a machine's speed on a real iPhone ("!30mb" in half a second loses
+"!3", on 0.9.21 too: it needs his phone to prove a mend); a toast that takes a tap anywhere and lets a swipe through
+to the row it covers (round 40 tried an Undo-only pill and took it back: George's rule is that the toast is entirely
+clickable); a search word that is also a filter's word ("today", "may", "p1") searched as text too; a look at the
+whole Mac app on macOS 27, which this Mac runs since 2026-12-03 and no round has photographed; and Quill, beginning
+with a question to George.
 
 ## Before: 0.9.21, the build George means to live in, with his Todoist in it (round 38, 2026-12-02)
 
