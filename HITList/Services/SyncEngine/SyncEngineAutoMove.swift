@@ -235,9 +235,9 @@ enum SyncEngineAutoMove {
 
     /// The one line a person sees, or nil: while this device waits to join (another device moved), and once the move
     /// is written and waits for the app to start again.
-    static func line(zone: ZoneLook, moved: Bool) -> String? {
+    static func line(zone: ZoneLook, moved: Bool, keptCopyFailed: Bool = false) -> String? {
         if moved { return movingLine }
-        if zone == .found { return waitingToJoinLine }
+        if zone == .found { return keptCopyFailed ? keptCopyWaitingLine : waitingToJoinLine }
         return nil
     }
 
@@ -246,6 +246,13 @@ enum SyncEngineAutoMove {
     /// again, and the two copies, with different ids, are never merged).
     static let waitingToJoinLine = "Waiting to join the new sync: HITList moves this device once it's up to date. "
         + "Until then, what you change here doesn't reach your other devices."
+
+    /// While this device waits to join and its last move stopped because the copy kept before the new sync couldn't
+    /// be saved (`SyncEngine.KeptCopyNotWritten`): it is up to date, so the usual words would be untrue (brief 201's
+    /// first review, finding 6). It tries again at its next launch.
+    static let keptCopyWaitingLine = "Waiting to join the new sync: HITList couldn't save a copy of your tasks before "
+        + "moving this device. Free some space on it; HITList tries again the next time it opens. Until then, what you "
+        + "change here doesn't reach your other devices."
 
     /// The sync log's line for a move made because R1's patience ran out: how many records only the earlier sync's
     /// iCloud holds stay there, or that nobody knows how many when no comparison of iCloud's records was believed in
@@ -277,6 +284,8 @@ enum SyncEngineAutoMove {
     static func movedAtKey(_ store: String) -> String { "syncEngine.autoMove.movedAt.\(store)" }
     static func stayKey(_ store: String) -> String { "syncEngine.autoMove.stay.\(store)" }
     static func failureKey(_ store: String) -> String { "syncEngine.autoMove.lastFailure.\(store)" }
+    /// The last move stopped because the copy kept before the new sync couldn't be saved (`keptCopyWaitingLine`).
+    static func keptCopyFailedKey(_ store: String) -> String { "syncEngine.autoMove.keptCopyFailed.\(store)" }
     /// When this store was first ready to move but for a mirror that had not caught up, and how many launches since.
     static func readySinceKey(_ store: String) -> String { "syncEngine.autoMove.readySince.\(store)" }
     static func readyLaunchesKey(_ store: String) -> String { "syncEngine.autoMove.readyLaunches.\(store)" }
@@ -555,6 +564,7 @@ extension SyncEngineAutoMove {
                 try await live.move()
                 defaults.set(Date(), forKey: SyncEngineAutoMove.movedAtKey(storeName))
                 defaults.removeObject(forKey: SyncEngineAutoMove.failureKey(storeName))
+                defaults.removeObject(forKey: SyncEngineAutoMove.keptCopyFailedKey(storeName))
                 defaults.removeObject(forKey: SyncEngineAutoMove.readySinceKey(storeName))
                 defaults.removeObject(forKey: SyncEngineAutoMove.readyLaunchesKey(storeName))
                 live.log("Moved to the new sync by itself, after a backup; finishes at the next launch")
@@ -562,6 +572,11 @@ extension SyncEngineAutoMove {
             } catch {
                 let words = SyncEngineWords.error(error)
                 defaults.set("\(ISO8601DateFormatter().string(from: Date())) \(words)", forKey: SyncEngineAutoMove.failureKey(storeName))
+                if error is SyncEngine.KeptCopyNotWritten {
+                    defaults.set(true, forKey: SyncEngineAutoMove.keptCopyFailedKey(storeName))
+                } else {
+                    defaults.removeObject(forKey: SyncEngineAutoMove.keptCopyFailedKey(storeName))
+                }
                 live.log("The move to the new sync didn't happen: \(words). HITList tries again at its next launch")
             }
             refreshLine()
@@ -622,7 +637,8 @@ extension SyncEngineAutoMove {
         private func refreshLine() {
             let moved = SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) == .own
                 && live.engine() == .mirror
-            line = SyncEngineAutoMove.line(zone: zone, moved: moved)
+            line = SyncEngineAutoMove.line(zone: zone, moved: moved,
+                                           keptCopyFailed: defaults.bool(forKey: SyncEngineAutoMove.keptCopyFailedKey(storeName)))
         }
 
         /// Each change of the mirror's marks asks again (no timer).

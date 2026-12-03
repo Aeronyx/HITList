@@ -301,6 +301,35 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertTrue(SyncEngineAutoMove.isStale(age: SyncEngineAutoMove.askAgainAfter))
     }
 
+    /// Brief 201's first review (finding 6): a device whose move stopped because the copy kept before the new sync
+    /// couldn't be saved said "once it's up to date" while it was up to date. Its waiting line now says why it waits
+    /// and what to do, at the next launch too, and the words go once a move is made; any other failure keeps the
+    /// usual words.
+    func testR2_aDeviceThatCouldNotKeepItsCopySaysWhyItWaits() async {
+        let other = runner(look: Look(.success(true))) { throw CocoaError(.fileWriteUnknown) }
+        other.evaluate()
+        await settle(other)
+        XCTAssertEqual(other.line, SyncEngineAutoMove.waitingToJoinLine, "another failure: the usual words")
+        let failing = runner(look: Look(.success(true))) { throw SyncEngine.KeptCopyNotWritten() }
+        failing.evaluate()
+        await settle(failing)
+        let line = failing.line ?? ""
+        XCTAssertTrue(line.hasPrefix("Waiting to join the new sync"), line)
+        XCTAssertTrue(line.contains("couldn't save a copy of your tasks"), line)
+        XCTAssertTrue(line.contains("Free some space"), line)
+        XCTAssertTrue(line.hasSuffix("Until then, what you change here doesn't reach your other devices."), line)
+        // The next launch says it before it tries again (its mirror behind here, so it does not try yet).
+        let next = runner(look: Look(.success(true)), bolt: false) {}
+        next.evaluate()
+        await settle(next)
+        XCTAssertEqual(next.line, line)
+        // A move that is made puts the words away.
+        let moving = runner(look: Look(.success(true))) {}
+        moving.evaluate()
+        await settle(moving)
+        XCTAssertEqual(moving.line, SyncEngineAutoMove.waitingToJoinLine)
+    }
+
     /// Round 39, brief 201 (lose-data 5): the line a waiting device shows says what waiting costs.
     func testR2_theWaitingLineSaysWhatWaitingCosts() {
         let line = SyncEngineAutoMove.line(zone: .found, moved: false) ?? ""
