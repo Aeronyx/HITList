@@ -517,6 +517,49 @@ final class SyncEngineTwoDeviceTests: XCTestCase {
         XCTAssertTrue(status.isSynced, "\(status)")
     }
 
+    /// Brief 201's first review (finding 4): since item 1 a pair of rows that share an id is merged only at the engine's
+    /// start. A store whose merge cannot be saved holds `duplicates`, whose words said "HITList merges them, then sync
+    /// starts again by itself", untrue once the merge the hold asks for has failed too (the second in the launch).
+    /// They now say what is so; nothing is deleted.
+    func testAMergeThatFailsAgainSaysSoAndDeletesNothing() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "SyncEngineUnmerged-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "HITList-unmerged.store")
+        let schema = HITListSchema.schema
+        let id = UUID()
+        do {
+            let writable = try ModelContainer(for: schema, migrationPlan: HITListMigrationPlan.self, configurations: [
+                ModelConfiguration("HITList", schema: schema, url: url, cloudKitDatabase: .none)])
+            for title in ["One", "Two"] {
+                let row = TaskItem(title: title)
+                row.id = id
+                writable.mainContext.insert(row)
+            }
+            try writable.mainContext.save()
+        }
+        // The same file, opened so that no save lands: the merge before the start and the one the hold asks for fail.
+        let readOnly = try ModelContainer(for: schema, migrationPlan: HITListMigrationPlan.self, configurations: [
+            ModelConfiguration("HITList", schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)])
+        let a = await device("A", container: readOnly)
+        let key = SyncSchema.key(SyncSchema.taskItem, id: id)
+        let status = await a.status
+        XCTAssertEqual(status.hold, .duplicates([key]), "\(status)")
+        XCTAssertEqual(a.engine.unmerged.count, 1, "the merge failed again: the words must say so")
+        XCTAssertEqual(try ModelContext(readOnly).fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })), 2,
+                       "nothing deleted: the store still holds both rows")
+        let hold = try XCTUnwrap(status.hold)
+        let note = SyncEngineWords.holdNote(hold, unmerged: a.engine.unmerged.count)
+        XCTAssertEqual(note, "HITList couldn't merge two copies of 1 item on this device. Nothing is lost, and nothing syncs "
+                       + "until they're merged; HITList tries again the next time it opens. Send the sync log to get help.")
+        XCTAssertFalse(note.contains("starts again by itself"))
+        XCTAssertEqual(SyncEngineWords.holdTitle(hold, unmerged: a.engine.unmerged.count), "Couldn't tidy up")
+        XCTAssertEqual(SyncEngineWords.holdNote(hold), "Nothing to do: HITList merges them, then sync starts again by itself.",
+                       "while the merge is still to come, as before")
+        XCTAssertEqual(SyncEngineWords.holdTitle(hold), "Tidying up")
+        XCTAssertTrue(SyncEngineWords.unmergedNote(3).contains("two copies of 3 items"))
+    }
+
     /// Round 39, brief 201 (the lose-data review's finding 1): the move never merges rows that share an id while the
     /// mirror runs. Two devices each hold the same pair of rows of one task, each listing a different one as the copy
     /// changed last (an Import JSON of one backup on both, with a later edit on each). The move leaves both rows on

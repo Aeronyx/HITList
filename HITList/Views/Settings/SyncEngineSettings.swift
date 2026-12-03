@@ -114,12 +114,15 @@ struct SyncEngineHoldGroup: View {
     var body: some View {
         if let hold = board.status?.hold, hold != .noAccount {
             let waiting = board.status?.waiting ?? 0
+            // Brief 201's first review (finding 4): a merge that failed again says so, not "HITList merges them".
+            let unmerged = SyncEngine.shared?.unmerged.count
+            let needsYou = SyncEngineWords.needsYou(hold) || unmerged != nil
             // The hold's own words are the status line's, just above; the group says what stands still and what each
             // button will do.
-            HITGroup(SyncEngineWords.holdTitle(hold)) {
-                HITMenuRowLabel(SyncEngineWords.holdNote(hold, waiting: waiting),
-                                systemImage: SyncEngineWords.needsYou(hold) ? "exclamationmark.icloud" : "arrow.triangle.2.circlepath.icloud",
-                                iconTint: SyncEngineWords.needsYou(hold) ? HITColor.dueOverdue : Theme.secondaryText)
+            HITGroup(SyncEngineWords.holdTitle(hold, unmerged: unmerged)) {
+                HITMenuRowLabel(SyncEngineWords.holdNote(hold, waiting: waiting, unmerged: unmerged),
+                                systemImage: needsYou ? "exclamationmark.icloud" : "arrow.triangle.2.circlepath.icloud",
+                                iconTint: needsYou ? HITColor.dueOverdue : Theme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .hitRowPadding()
                     .accessibilityElement(children: .combine)
@@ -430,8 +433,10 @@ enum SyncEngineWords {
         }
     }
 
-    static func holdTitle(_ hold: SyncHold) -> String {
-        switch hold {
+    /// `unmerged`: how many items share an id that HITList could not merge in this launch (`SyncEngine.unmerged`).
+    static func holdTitle(_ hold: SyncHold, unmerged: Int? = nil) -> String {
+        if case .duplicates = hold, unmerged != nil { return "Couldn't tidy up" }
+        return switch hold {
         case .zonePurged: "Removed from iCloud"
         case .needsUpdate: "Update HITList"
         case .storageFull: "iCloud is full"
@@ -443,7 +448,8 @@ enum SyncEngineWords {
     }
 
     /// What stands still and why, in the hold's group (the hold's own words are the status line's).
-    static func holdNote(_ hold: SyncHold, waiting: Int = 0) -> String {
+    static func holdNote(_ hold: SyncHold, waiting: Int = 0, unmerged: Int? = nil) -> String {
+        if case .duplicates = hold, let unmerged { return unmergedNote(unmerged) }
         switch hold {
         case .zonePurged:
             return "Nothing has been deleted on this device. Nothing is sent or received until you choose."
@@ -468,6 +474,13 @@ enum SyncEngineWords {
             // Brief 165: a sign-out keeps every item here; the one sentence, the same as the hold's own words.
             return SyncHold.noAccountWords
         }
+    }
+
+    /// A merge of rows that share an id failed again in this launch (brief 201's first review, finding 4).
+    static func unmergedNote(_ count: Int) -> String {
+        "HITList couldn't merge two copies of \(count == 1 ? "1 item" : "\(count) items") on this device. Nothing is "
+            + "lost, and nothing syncs until they're merged; HITList tries again the next time it opens. Send the sync log "
+            + "to get help."
     }
 
     static let removeSubtitle = "Saves a backup first, then what came from iCloud leaves this device"
