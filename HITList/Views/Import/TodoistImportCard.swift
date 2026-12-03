@@ -545,7 +545,8 @@ final class TodoistImportModel {
     func undoButtonTitle(context: ModelContext) -> String {
         guard let receipt else { return "Undo this import" }
         let going = (try? TodoistImporter.tasksUndoWouldRemove(receipt, in: context)) ?? 0
-        return going > 0 ? "Remove \(TodoistMapping.count(going, "task"))" : "Undo this import"
+        // Digits grouped, as the question above it says them ("Remove 5,074 tasks").
+        return going > 0 ? "Remove \(TodoistCompleted.number(going)) \(going == 1 ? "task" : "tasks")" : "Undo this import"
     }
 
     /// The copy button's caption (round 2, D): exactly what it copies.

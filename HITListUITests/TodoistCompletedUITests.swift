@@ -126,6 +126,39 @@ final class TodoistCompletedUITests: XCTestCase {
         shot("13-undone")
     }
 
+    /// Data review 1 on screen: he imported before, and Todoist has 5 open tasks new since (`-todoistAPIFixtureGrows`):
+    /// with the switch on only the completed tasks come, the open ones are one line, and the button names what it writes.
+    func testConnectedAgainTheSwitchOnBringsOnlyCompletedTasks() {
+        app.launchArguments += ["-todoistAPIFixtureGrows"]
+        app.launch()
+        openICloudAndData()
+        readWithAGoodToken()
+        let first = element("todoist-import-confirm")
+        scroll(to: first)
+        XCTAssertTrue(first.label.contains("Import 47 tasks"), first.label)
+        first.tap()
+        XCTAssertTrue(element("todoist-undo-row").waitForExistence(timeout: 30))
+
+        readWithAGoodToken()
+        let toggle = element("todoist-preview-completed-switch")
+        scroll(to: toggle)
+        toggle.tap()
+        let notes = element("todoist-preview-completed-notes")
+        XCTAssertTrue(notes.waitForExistence(timeout: 60))
+        XCTAssertTrue(notes.label.contains("5 open tasks are new in Todoist: switch completed tasks off to bring them."), notes.label)
+        scroll(to: notes)
+        shot("17-completed-only-line")
+        let confirm = element("todoist-import-confirm")
+        scroll(to: confirm)
+        XCTAssertTrue(confirm.label.hasPrefix("Import ") && confirm.label.hasSuffix(" completed"), confirm.label)
+        shot("18-completed-only-button")
+        // Off: the open tasks new in Todoist come, as 0.9.21 brings them.
+        scroll(to: toggle)
+        toggle.tap()
+        scroll(to: confirm)
+        XCTAssertTrue(waitForLabel(confirm, containing: "Import 5 tasks"), confirm.label)
+    }
+
     /// Cancel on the read stops it, and what it read can be imported.
     func testCancelTheReadPartWay() {
         app.launchArguments += ["-todoistAPIFixtureManyCompleted"]
