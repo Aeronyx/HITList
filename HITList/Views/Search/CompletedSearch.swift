@@ -72,44 +72,40 @@ enum CompletedSearch {
 /// The words search carried to Completed (brief 212, item 3): the "All N completed matches" row hands them over, and
 /// Completed takes them into its own field as it opens. One at a time, taken once.
 ///
-/// On the Mac (and the iPad) the row hands them over as it is pressed and opens Completed in the sidebar (`openList`);
-/// Completed's field then takes the keyboard too (`focuses`), which the sidebar's field had (review of 212, C4). On the
-/// iPhone the row is a link on the tab's stack, which runs no code of ours when tapped, so the row offers the words it
-/// shows while it is on screen, offers them again whenever they change (review B1), and takes them back when it leaves
-/// (review B2); the pushed Completed appears before the row it was pushed from has gone, and takes them first.
+/// The iPhone's row had been a `NavigationLink(value:)` inside the results' selectable list, which pushed Completed twice
+/// for one tap, and ran nothing of ours, so its words had to be offered while it was on screen.
+///
+/// The row is a button everywhere (second review of 212): pressed, it hands over the words it shows and opens Completed,
+/// in the sidebar on the Mac and the iPad (`openList`, where Completed's field also takes the keyboard the sidebar's field
+/// had, `focuses`) and on the tab's stack on the iPhone (`pushList`). The words travel with the press: nothing is offered
+/// before it and nothing is left behind, so Completed opened any other way starts empty.
 @MainActor
 enum CompletedSearchHandoff {
     private(set) static var pending: String?
-    /// Who offered `pending`: a row withdraws only its own offer, whatever its words have become since.
-    private(set) static var owner: UUID?
     /// Completed's field takes the keyboard as it takes the words (the Mac's and the iPad's row).
     private(set) static var focuses = false
+    /// When the words were handed over: a second press while Completed is still opening opens nothing more.
+    private static var handedAt: Date?
+    /// How long a hand-over not yet taken holds back another press (two quick taps open Completed once).
+    static let opening: TimeInterval = 1
 
-    /// The row's words, ready for the next Completed to open. Empty words are no offer.
-    static func offer(_ text: String, by owner: UUID? = nil, focus: Bool = false) {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            if let owner { withdraw(by: owner) }
-            return
-        }
+    /// The row was pressed: its words for the Completed it opens. False while an earlier press's Completed is still
+    /// opening (its words not yet taken): the caller opens nothing.
+    @discardableResult
+    static func hand(_ text: String, focus: Bool = false, now: Date = Date()) -> Bool {
+        if pending != nil, let handedAt, now.timeIntervalSince(handedAt) < opening { return false }
         pending = text
-        self.owner = owner
         focuses = focus
-    }
-
-    /// The row left the screen: its offer goes too, unless Completed took it already or another row offered its own.
-    static func withdraw(by owner: UUID) {
-        guard self.owner == owner else { return }
-        pending = nil
-        self.owner = nil
-        focuses = false
+        handedAt = now
+        return true
     }
 
     /// Completed opens: the words handed to it, once.
     static func take() -> String? {
         defer {
             pending = nil
-            owner = nil
             focuses = false
+            handedAt = nil
         }
         return pending
     }

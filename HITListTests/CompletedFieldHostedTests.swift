@@ -125,11 +125,55 @@ final class CompletedFieldHostedTests: XCTestCase {
         XCTAssertTrue(tableAfter === table, "the same table")
     }
 
+    /// Second review, C1: Completed scrolled down goes back to its top when its words change, typed or handed over.
+    func testCompletedGoesToItsTopWhenItsWordsChange() throws {
+        let context = container.mainContext
+        let today = Calendar.current.startOfDay(for: Date())
+        for n in 0..<60 { context.insert(TaskItem(title: "Today task \(n)", dueDate: today)) }
+        for n in 0..<80 {
+            let done = TaskItem(title: "Done before \(n)")
+            done.isCompleted = true
+            done.completedAt = Date().addingTimeInterval(-3_600 - Double(n) * 60)
+            context.insert(done)
+        }
+        try context.save()
+
+        let pick = Pick()
+        let window = host(pick)
+        func scrollDown() throws -> NSScrollView {
+            let scroll = try XCTUnwrap(listScrollView(in: window))
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 900))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            run(0.3)
+            XCTAssertGreaterThan(scroll.contentView.bounds.origin.y, 800, "scrolled down")
+            return scroll
+        }
+        func top(_ scroll: NSScrollView) -> CGFloat { scroll.contentView.bounds.origin.y + scroll.contentInsets.top }
+
+        // Handed over: Today scrolled down, then Completed with words.
+        _ = try scrollDown()
+        CompletedSearchHandoff.hand("Done", focus: true)
+        pick.item = .completed
+        run(1.0)
+        let handed = try XCTUnwrap(listScrollView(in: window))
+        print("REV212-C1 handed: offset \(handed.contentView.bounds.origin.y) inset \(handed.contentInsets.top)")
+        XCTAssertLessThanOrEqual(top(handed), 12, "Completed at its top with the words handed over (its newest row first; the list's own top margin may be above it)")
+
+        // Typed: scrolled down, then a word added in the field (which has the keyboard).
+        let scroll = try scrollDown()
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "Completed's field has the keyboard")
+        editor.insertText(" before", replacementRange: NSRange(location: editor.string.count, length: 0))
+        run(1.0)
+        print("REV212-C1 typed '\(editor.string)': offset \(scroll.contentView.bounds.origin.y) inset \(scroll.contentInsets.top)")
+        XCTAssertEqual(editor.string, "Done before")
+        XCTAssertLessThanOrEqual(top(scroll), 12, "Completed at its top after the words changed")
+    }
+
     /// C4: the words handed over by the sidebar's row bring the keyboard to Completed's field.
     func testHandedWordsBringTheKeyboardToCompletedsField() throws {
         let pick = Pick()
         let window = host(pick)
-        CompletedSearchHandoff.offer("passport", by: UUID(), focus: true)
+        CompletedSearchHandoff.hand("passport", focus: true)
         pick.item = .completed
         run(1.0)
         let responder = window.firstResponder

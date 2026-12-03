@@ -130,41 +130,34 @@ final class CompletedSearchTests: XCTestCase {
         XCTAssertFalse(model.leadsToCompleted)
     }
 
+    /// The words travel with the press and are taken once; nothing is pending before a press or after Completed opened.
     func testTheRowHandsItsWordsToCompletedOnce() {
-        let row = UUID(), other = UUID()
         XCTAssertNil(CompletedSearchHandoff.take())
-        CompletedSearchHandoff.offer("passport", by: row)
-        CompletedSearchHandoff.withdraw(by: other)
-        XCTAssertEqual(CompletedSearchHandoff.take(), "passport", "another row never takes these back")
-        XCTAssertNil(CompletedSearchHandoff.take(), "taken once")
-        CompletedSearchHandoff.offer("passport", by: row)
-        CompletedSearchHandoff.withdraw(by: row)
-        XCTAssertNil(CompletedSearchHandoff.take(), "the row left the screen: Completed opened another way starts empty")
+        XCTAssertTrue(CompletedSearchHandoff.hand("passport"))
+        XCTAssertEqual(CompletedSearchHandoff.take(), "passport")
+        XCTAssertNil(CompletedSearchHandoff.take(), "taken once: Completed opened another way starts empty")
     }
 
-    /// Review of 212, B1 and B2: the row's words are the ones it shows now, and nothing stays pending once it goes, even
-    /// after its words changed.
-    func testTheRowOffersTheWordsItShowsNow() {
-        let row = UUID()
-        CompletedSearchHandoff.offer("task", by: row)
-        CompletedSearchHandoff.offer("task 1", by: row) // refined while the row stayed
+    /// Second review of 212: two quick presses open Completed once; a press after the first one's Completed took its
+    /// words, or long after a hand-over nothing took, opens it again, with the words of that press.
+    func testTwoQuickPressesOpenCompletedOnce() {
+        let now = Date()
+        XCTAssertTrue(CompletedSearchHandoff.hand("task 1", now: now))
+        XCTAssertFalse(CompletedSearchHandoff.hand("task 1", now: now.addingTimeInterval(0.2)), "the second quick press")
         XCTAssertEqual(CompletedSearchHandoff.take(), "task 1")
-        CompletedSearchHandoff.offer("task", by: row)
-        CompletedSearchHandoff.offer("task 1", by: row)
-        CompletedSearchHandoff.withdraw(by: row) // the row went, its words changed since it first offered
-        XCTAssertNil(CompletedSearchHandoff.take())
-        CompletedSearchHandoff.offer("task", by: row)
-        CompletedSearchHandoff.offer("  ", by: row) // its words emptied
-        XCTAssertNil(CompletedSearchHandoff.take())
+        XCTAssertTrue(CompletedSearchHandoff.hand("task", now: now.addingTimeInterval(0.4)), "Completed took the first")
+        XCTAssertTrue(CompletedSearchHandoff.hand("task 2", now: now.addingTimeInterval(0.4 + CompletedSearchHandoff.opening)),
+                      "nothing took the last one")
+        XCTAssertEqual(CompletedSearchHandoff.take(), "task 2", "the words of the press that opens")
     }
 
     /// Review of 212, C4: the Mac's and the iPad's row hands the keyboard over with the words; the iPhone's does not.
     func testTheSidebarsRowHandsTheKeyboardOver() {
-        CompletedSearchHandoff.offer("task", by: UUID(), focus: true)
+        CompletedSearchHandoff.hand("task", focus: true)
         XCTAssertTrue(CompletedSearchHandoff.focuses)
         _ = CompletedSearchHandoff.take()
         XCTAssertFalse(CompletedSearchHandoff.focuses)
-        CompletedSearchHandoff.offer("task", by: UUID())
+        CompletedSearchHandoff.hand("task")
         XCTAssertFalse(CompletedSearchHandoff.focuses)
         _ = CompletedSearchHandoff.take()
     }
@@ -277,6 +270,16 @@ final class CompletedSearchTests: XCTestCase {
         XCTAssertEqual(whole.count, 40)
         XCTAssertEqual(whole.first?.title, "Task 0")
         XCTAssertEqual(try completedRows(words: TaskOrdering.searchWords("   "), limit: CompletedPaging.page).count, 40)
+    }
+
+    /// Second review of 212, C2: the line quotes at most `completedSearchQuoted` (40) characters, then an ellipsis.
+    func testTheLineQuotesAtMost40Characters() {
+        XCTAssertEqual(EmptyListWords.completedSearchQuoted, 40)
+        let long = String(repeating: "x", count: 5_000)
+        XCTAssertEqual(EmptyListWords.completedSearch(long, card: false).title,
+                       "No completed task matches ‘\(String(repeating: "x", count: 40))…’.")
+        let forty = String(repeating: "y", count: 40)
+        XCTAssertEqual(EmptyListWords.completedSearch(forty, card: true).detail, "No completed task matches ‘\(forty)’.")
     }
 
     func testAFieldThatFindsNothingSaysSo() {

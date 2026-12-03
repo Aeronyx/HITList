@@ -89,6 +89,12 @@ struct SearchCompletedHeader: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Pushes a list on the iPhone's tab stack, the path the tab's links use (set by `MobileShell`); nil elsewhere, where
+    /// `openList` opens it in the sidebar.
+    @Entry var pushList: ((SidebarItem) -> Void)?
+}
+
 /// The row under the results' few completed tasks when more match (brief 212, item 3): "All 41 completed matches". Not a
 /// task row (no checkbox, swipe, menu or selection). It opens Completed with the search's words in Completed's own field:
 /// in the sidebar where there is one (`openList`), pushed on the tab's stack on the iPhone (`CompletedSearchHandoff`
@@ -97,29 +103,23 @@ struct SearchAllCompletedRow: View {
     let count: Int
     let text: String
     @Environment(\.openList) private var openList
-    /// This row's offer of its words (`CompletedSearchHandoff`), which it alone withdraws.
-    @State private var owner = UUID()
+    @Environment(\.pushList) private var pushList
 
     static func words(_ count: Int) -> String { "All \(count) completed matches" }
 
     var body: some View {
-        SwiftUI.Group {
+        // A button everywhere (second review of 212: on the iPhone a link in the results' selectable list pushed
+        // Completed twice for one tap). Pressed, it hands over the words it shows and opens Completed once: in the
+        // sidebar on the Mac and the iPad, where the keyboard goes with the words (the sidebar's field had it); on the
+        // tab's stack on the iPhone. A second press while Completed is still opening opens nothing.
+        Button {
             if let openList {
-                Button {
-                    // The words shown as it is pressed, and the keyboard with them (the sidebar's field had it).
-                    CompletedSearchHandoff.offer(text, by: owner, focus: true)
-                    openList(.completed)
-                } label: { label(chevron: true) }
-                .buttonStyle(.plain)
-            } else {
-                // The link draws its own chevron. It runs nothing of ours when tapped: the row offers the words it shows,
-                // again whenever they change, and takes its offer back when it leaves.
-                NavigationLink(value: SidebarItem.completed) { label(chevron: false) }
-                    .onAppear { CompletedSearchHandoff.offer(text, by: owner) }
-                    .onChange(of: text) { _, new in CompletedSearchHandoff.offer(new, by: owner) }
-                    .onDisappear { CompletedSearchHandoff.withdraw(by: owner) }
+                if CompletedSearchHandoff.hand(text, focus: true) { openList(.completed) }
+            } else if let pushList {
+                if CompletedSearchHandoff.hand(text) { pushList(.completed) }
             }
-        }
+        } label: { label(chevron: true) }
+        .buttonStyle(.plain)
         .selectionDisabled()
         .moveDisabled(true)
         .deleteDisabled(true)

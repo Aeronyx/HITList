@@ -20,18 +20,26 @@ struct TaskListView: View {
     /// text once it has rested `SearchScreen.feedDelay`, at once when emptied). The screen's own: another list forgets it.
     @State private var completedSearch = ""
     @State private var completedFed = ""
+    @Environment(\.modelContext) private var modelContext
 
     var body: some View {
         // One structure for every list (the Mac's and the iPad's detail column keeps this one view from list to list, and
         // the list's own state with it: its toast and Undo, its animations, its cache, its scroll). Brief 212: Completed's
-        // field is the content of an inset that is always there and holds nothing on any other list.
+        // field is the content of an inset that is always there and holds nothing on any other list; the reader lets
+        // Completed go back to its top when its words change (second review of 212, C1), and reads nothing elsewhere.
+        ScrollViewReader { proxy in
+            list
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if selection == .completed { completedField(proxy) }
+                }
+        }
+    }
+
+    private var list: some View {
         TaskListContent(selection: selection, showCompleted: $showCompleted, day: day, filterQuery: filterQuery,
                         groupID: ShowCompletedWindow.groupID(for: selection, in: groups),
                         completedLimit: completedLimit, completedSearch: selection == .completed ? completedFed : "",
                         showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if selection == .completed { completedField }
-            }
             #if os(iOS)
             // Completed's list puts the keyboard away on a scroll, as Browse's results do; every other list keeps the
             // system's own behaviour (`.automatic`, what it always had).
@@ -50,7 +58,7 @@ struct TaskListView: View {
     /// Completed's field (brief 212), with its own hooks: opened from search's "All N completed matches" it takes the
     /// words handed over (and, on the Mac and the iPad, the keyboard); opened any other way it is empty; left, it forgets
     /// its words. On the screen's ground, so no row shows through it as the list scrolls under it.
-    private var completedField: some View {
+    private func completedField(_ proxy: ScrollViewProxy) -> some View {
         CompletedSearchField(text: $completedSearch)
             // Its own frame only: a background reaches into the safe area by default, and there it covered the large
             // title on the iPhone.
@@ -69,7 +77,23 @@ struct TaskListView: View {
                 guard !Task.isCancelled else { return }
                 completedFed = completedSearch
             }
-            .onChange(of: completedFed) { _, _ in completedLimit = CompletedPaging.page }
+            .onChange(of: completedFed) { _, words in
+                completedLimit = CompletedPaging.page
+                scrollToNewest(matching: words, proxy)
+            }
+    }
+
+    /// Completed's words changed (typed, emptied, or handed over): back to its top, where the newest of what it now lists
+    /// is (second review of 212, C1: the list kept its place, and the newest matches were above the rows on show). The
+    /// newest is asked of the store as Completed orders it (newest completion first); the scroll waits a moment for the list
+    /// to take its new rows.
+    private func scrollToNewest(matching words: String, _ proxy: ScrollViewProxy) {
+        let descriptor = CompletedSearch.newest(TaskOrdering.searchWords(words), limit: 1)
+        guard let newest = (try? modelContext.fetch(descriptor))?.first?.id else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            proxy.scrollTo(newest, anchor: .top)
+        }
     }
 
     /// Completed's field and what it narrows by, at once (no rest for words handed over, nor for a field emptied).

@@ -300,6 +300,8 @@ struct MobileShell: View {
                     case .browse:
                         BrowseView()
                             .environment(\.mobileChrome, MobileChrome(control: .forScreen(atTabRoot: false)))
+                            // Brief 212: search's "All N completed matches" pushes Completed on this stack.
+                            .environment(\.pushList) { paths[tab, default: NavigationPath()].append($0) }
                             .onAppear { appeared(.browse, on: tab) }
                     }
                 }

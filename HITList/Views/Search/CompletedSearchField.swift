@@ -32,9 +32,14 @@ struct CompletedSearchField: View {
 
 extension EmptyListWords {
     /// Completed narrowed by its field to nothing (brief 212): it says so, with the words it looked for.
+    /// How much of the words the line quotes; longer words end in an ellipsis (second review of 212, C2: a 5,000-character
+    /// word made a 5,000-character line).
+    static let completedSearchQuoted = 40
+
     static func completedSearch(_ text: String, card: Bool) -> Words {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let line = "No completed task matches ‘\(words)’."
+        let quoted = words.count > completedSearchQuoted ? String(words.prefix(completedSearchQuoted)) + "…" : words
+        let line = "No completed task matches ‘\(quoted)’."
         return card ? Words(title: "No matches", detail: line, symbol: "magnifyingglass") : Words(title: line)
     }
 }
