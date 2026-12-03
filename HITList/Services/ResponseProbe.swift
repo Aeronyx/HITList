@@ -176,9 +176,9 @@ enum ResponseProbe {
 ///   rest on each, then Settings, each of its pages pushed, scrolled top to bottom and popped, twice;
 /// - `store` (brief 193, iPhone and Mac): the lists of a grown store (`-seedGrownStore`): each list opened three
 ///   times (Inbox, Today, Upcoming in both layouts, the Flipboard, Browse on the iPhone, the Group "Grown 1", the label
-///   "grown-1", the filter "Grown p1", Completed), Completed scrolled to its end, Show completed on in the Inbox and in
-///   "Grown 1" (and scrolled), a search typed letter by letter, quick add saved, a task completed and undone, and the
-///   work behind them timed where it runs (the sidebar's counts, the widgets' snapshot, the daily backup's snapshot,
+///   "grown-1", the filter "Grown p1", Completed), Completed scrolled to its end, Show completed on and off in the Inbox,
+///   "Grown 1" and "grown-1", then on, scrolled to the foot and off (brief 211), a search typed letter by letter, quick
+///   add saved, a task completed and undone, and the work behind them timed where it runs (the sidebar's counts, the widgets' snapshot, the daily backup's snapshot,
 ///   Spotlight's list), memory at rest;
 /// - `close` (Mac): the window put away as its red button does (`performClose`) and brought back as a Dock click does
 ///   (`MacWindowKeeper.reopen`), twenty times each, with `-autopilotActivate YES` the app made active first, as it is
@@ -343,16 +343,22 @@ enum ResponseAutopilot {
         await step("open completed", window: 2) { driver.send(.open(.completed)) }
         await pause(1)
         await scroll("completed")
-        // Show completed in the Inbox and in a Group, switched on, scrolled, switched off.
+        // Show completed in the Inbox, a Group and a label: switched on and off, then on, scrolled to the foot, and off
+        // (brief 211: each under a second of main-thread work).
         var withCompleted: [(String, SidebarItem)] = [("inbox", .inbox)]
         if let group { withCompleted.append(("group", .project(group.id))) }
+        if let label { withCompleted.append(("label", .label(label.id))) }
         for (name, item) in withCompleted {
             driver.send(.open(item))
             await pause(1.5)
             await step("show completed on \(name)", window: 2) { driver.send(.showCompleted(true)) }
             await pause(1)
-            await scroll("\(name) with completed")
             await step("show completed off \(name)", window: 2) { driver.send(.showCompleted(false)) }
+            await pause(1)
+            await step("show completed on again \(name)", window: 2) { driver.send(.showCompleted(true)) }
+            await pause(1)
+            await scroll("\(name) with completed")
+            await step("show completed off after the foot \(name)", window: 2) { driver.send(.showCompleted(false)) }
             await pause(1)
         }
         // A search typed letter by letter (Browse on the iPhone, the sidebar's field on the Mac).

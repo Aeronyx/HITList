@@ -195,6 +195,8 @@ private struct SplitContent: View {
         .modifier(BalancedSplit(isOn: duo))
         // Siri / Shortcuts "Open Today / Inbox / Upcoming" (brief 46).
         .intentRouting(selection: $selection)
+        // Brief 211: a list's foot row opens Completed in this sidebar.
+        .environment(\.openList, { selection = $0 })
         .onChange(of: selection) { old, new in
             popouts.closeAll()
             // The search results are no place of their own: a fold or Settings goes back to where the search began.
