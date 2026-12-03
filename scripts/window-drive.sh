@@ -9,6 +9,7 @@
 #   click X Y          left click at window point (X, Y)
 #   dclick X Y         double click
 #   move X Y           move the pointer there (hover tests) and wait 0.3 s
+#   scroll X Y DY      scroll the content under window point (X, Y) down by DY points (negative: up)
 #   type "text"        type the text
 #   key NAME           return, delete, escape, tab, left, right, up, down, space, cmd+z, cmd+shift+z, cmd+n,
 #                      cmd+comma, cmd+return
@@ -172,6 +173,20 @@ while !args.isEmpty {
     case "move":
         let p = point(number(next()), number(next()))
         guardFront(); mouse(.mouseMoved, p); usleep(300_000)
+    case "scroll":
+        let p = point(number(next()), number(next()))
+        let dy = number(next())
+        guardFront(); mouse(.mouseMoved, p); usleep(80_000)
+        // In steps, as a wheel sends them: one large event is clamped by some scroll views.
+        var left = dy
+        while abs(left) > 0.5 {
+            let step = max(-40, min(40, left))
+            let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(-step), wheel2: 0, wheel3: 0)!
+            e.location = p
+            guardFront(); e.post(tap: .cghidEventTap); usleep(12_000)
+            left -= step
+        }
+        usleep(350_000)
     case "type": type(next())
     case "key": key(next())
     case "wait": usleep(UInt32(number(next()) * 1_000_000))
