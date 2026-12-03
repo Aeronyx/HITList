@@ -4,15 +4,37 @@ import HITListCore
 
 struct TaskListView: View {
     let selection: SidebarItem
+    /// The saved filters, for the query of the one on show (its fetch follows it: `tasks(for:…, filterQuery:)`).
+    @Query private var savedFilters: [SavedFilter]
+    /// The Groups, for whether the store can name a Group's completed tasks by its id (brief 211, `ShowCompletedWindow`).
+    @Query private var groups: [Project]
     /// Here, not in the list, so the list's query can follow it (review 154, finding 2(a)); kept from list to list, as
     /// it always was.
     @State private var showCompleted = false
     /// The day Today's query reaches from (`tasks(for:showCompleted:today:)`): a new day, zone or clock builds it again.
     @State private var day = Date()
+    /// How many of the newest completed tasks Completed fetches (brief 193, `CompletedPaging`): twice as many each time
+    /// its last row comes on screen; back to one page when another list is chosen.
+    @State private var completedLimit = CompletedPaging.page
 
     var body: some View {
-        TaskListContent(selection: selection, showCompleted: $showCompleted, day: day)
+        TaskListContent(selection: selection, showCompleted: $showCompleted, day: day, filterQuery: filterQuery,
+                        groupID: ShowCompletedWindow.groupID(for: selection, in: groups),
+                        completedLimit: completedLimit, showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
             .onReceive(CalendarChange.moments) { day = $0 }
+            .onChange(of: selection) { _, _ in completedLimit = CompletedPaging.page }
+            #if DEBUG || RESPONSE_PROBE
+            // Brief 193: the autopilot's Show completed, as the view options' switch sets it.
+            .onChange(of: ProbeDriver.shared.order) { _, order in
+                if case .showCompleted(let on)? = order?.command { showCompleted = on }
+            }
+            #endif
+    }
+
+    /// The query of the saved filter on show; nil for any other list.
+    private var filterQuery: String? {
+        guard case .filter(let id) = selection else { return nil }
+        return savedFilters.first { $0.id == id }?.query
     }
 
     private static let topLevel = #Predicate<TaskItem> { task in task.parent == nil }
@@ -58,8 +80,13 @@ struct TaskListView: View {
     /// that isn't a switch is in Today only when due by the end of `today` (the bound leaves a day to spare, for a list
     /// whose moment moves before its query is built again), in the Inbox only when it has a date or no Group; a switch
     /// repeats, and an opted-in one is today's whatever its date, so every repeating task is fetched.
+    /// A saved filter fetches completed tasks only when its query names completion or Show completed is on (brief 193:
+    /// every filter fetched all of them, 4,400 after an import of completed tasks, for a query that drops them all).
+    /// `filterQuery` is the filter's query; nil (not known) fetches them, as before.
+    /// Completed with `completedLimit` fetches only the newest that many (`CompletedPaging`); nil fetches every one.
     static func tasks(for selection: SidebarItem, showCompleted: Bool, today: Date = Date(),
-                      calendar: Calendar = .current) -> FetchDescriptor<TaskItem> {
+                      calendar: Calendar = .current, filterQuery: String? = nil,
+                      completedLimit: Int? = nil) -> FetchDescriptor<TaskItem> {
         let predicate: Predicate<TaskItem>
         switch selection {
         case .today:
@@ -70,15 +97,27 @@ struct TaskListView: View {
         case .completed:
             predicate = #Predicate<TaskItem> { task in task.isCompleted && task.parent == nil }
         case .filter:
-            predicate = topLevel
+            predicate = showCompleted || namesCompletion(filterQuery) ? topLevel : openTopLevel
         default:
             predicate = showCompleted ? topLevel : openTopLevel
         }
         var descriptor = FetchDescriptor<TaskItem>(predicate: predicate)
         descriptor.sortBy = [SortDescriptor(\.createdAt)]
+        if selection == .completed, let completedLimit {
+            descriptor.sortBy = [SortDescriptor(\.completedAt, order: .reverse), SortDescriptor(\.createdAt)]
+            descriptor.fetchLimit = completedLimit
+        }
         // Every rule asks whether a task is a switch, which reads its labels: in the fetch, not one fault per task.
-        descriptor.relationshipKeyPathsForPrefetching = [\.labels]
+        // Its checklist too (brief 193): SwiftData read each row's sub-tasks with a query of its own, one per row.
+        descriptor.relationshipKeyPathsForPrefetching = [\.labels, \.subtasks]
         return descriptor
+    }
+
+    /// Whether a filter's query can list a completed task: it names completion, or it is not known or not valid (then
+    /// everything is fetched, as before, and the list says what is wrong with it).
+    static func namesCompletion(_ query: String?) -> Bool {
+        guard let query, let parsed = try? FilterQuery(query) else { return true }
+        return parsed.mentionsCompleted
     }
 }
 
@@ -119,6 +158,9 @@ private struct TaskListContent: View {
     @Environment(\.modelContext) private var context
     @Environment(PopoutController.self) private var popouts
     @Query private var allTasks: [TaskItem]
+    /// With Show completed on, where the store can say which completed tasks the list holds: its newest ones, beside
+    /// `allTasks`, which then holds its open tasks alone (brief 211, `ShowCompletedWindow`). Nothing otherwise.
+    @Query private var recentCompleted: [TaskItem]
     @Query(sort: \Project.sortOrder) private var projects: [Project]
     @Query private var labels: [TaskLabel]
     /// Today's view options → Sort by (brief 61): Priority or Group, remembered for Today alone.
@@ -151,10 +193,30 @@ private struct TaskListContent: View {
     private let isCompact = false
     #endif
 
-    init(selection: SidebarItem, showCompleted: Binding<Bool>, day: Date) {
+    /// How many completed tasks Completed fetched at most, and the way to fetch a page more (`CompletedPaging`).
+    let completedLimit: Int
+    let showMoreCompleted: () -> Void
+
+    /// Whether Show completed's rows are cut to the newest (`ShowCompletedWindow`), and the store's predicate for the
+    /// list's completed tasks when it has one.
+    private let windowed: Bool
+    private let completedPredicate: Predicate<TaskItem>?
+
+    init(selection: SidebarItem, showCompleted: Binding<Bool>, day: Date, filterQuery: String?, groupID: UUID?,
+         completedLimit: Int, showMoreCompleted: @escaping () -> Void) {
         self.selection = selection
         _showCompleted = showCompleted
-        _allTasks = Query(TaskListView.tasks(for: selection, showCompleted: showCompleted.wrappedValue, today: day))
+        self.completedLimit = completedLimit
+        self.showMoreCompleted = showMoreCompleted
+        let windowed = showCompleted.wrappedValue && ShowCompletedWindow.isOn
+            && ShowCompletedWindow.cuts(selection, filterQuery: filterQuery)
+        let predicate = windowed ? ShowCompletedWindow.completedPredicate(for: selection, day: day, groupID: groupID) : nil
+        self.windowed = windowed
+        completedPredicate = predicate
+        _allTasks = Query(TaskListView.tasks(for: selection, showCompleted: showCompleted.wrappedValue && predicate == nil,
+                                             today: day, filterQuery: filterQuery,
+                                             completedLimit: CompletedPaging.limit(completedLimit)))
+        _recentCompleted = Query(ShowCompletedWindow.completedPage(predicate))
     }
 
     private var currentProject: Project? {
@@ -258,6 +320,8 @@ private struct TaskListContent: View {
         let matched: Set<UUID>
         /// The next moment one of the query's tasks changes by itself (`ListClock`).
         let moment: Date?
+        /// Show completed's rows were cut to the newest: the foot row says so (brief 211).
+        var leftOutCompleted = false
     }
 
     /// The rows: held while nothing they were worked out from has changed (`ListCache`), else worked out again.
@@ -265,32 +329,56 @@ private struct TaskListContent: View {
         listing.watch(context)
         let key = ListingKey(selection: selection, showCompleted: showCompleted, now: now, todaySort: todaySort,
                              anchors: completions.anchors, shared: showsSharedRows ? sharedRows.rows : [])
-        let sources = [ListSources.of(allTasks), ListSources.of(projects), ListSources.of(labels), ListSources.of(filters)]
+        let sources = [ListSources.of(allTasks), ListSources.of(projects), ListSources.of(labels), ListSources.of(filters),
+                       ListSources.of(recentCompleted)]
         return listing.value(key: key, sources: sources) {
-            let matching = Result { try matchedTasks() }
+            let windowedMatch = Result { try matchedTasks() }
+            let matching = windowedMatch.map(\.items)
             let shared = matchedShared()
             let matched = Set(((try? matching.get()) ?? []).map(\.id)).union(shared.map(\.id))
             return Listing(result: result(from: matching), matched: matched,
-                           moment: ListClock.next(after: now, tasks: allTasks, shared: showsSharedRows ? sharedRows.rows : []))
+                           moment: ListClock.next(after: now, tasks: allTasks, shared: showsSharedRows ? sharedRows.rows : []),
+                           leftOutCompleted: (try? windowedMatch.get().leftOut) ?? false)
         }
     }
 
 
-    private func matchedTasks() throws -> [TaskItem] {
+    /// The list's own tasks by its rules, then, with Show completed on, only its newest completed ones among them
+    /// (brief 211): the window, and whether it left any out.
+    private func matchedTasks() throws -> (items: [TaskItem], leftOut: Bool) {
+        let matched = try listedTasks()
+        return windowed ? ShowCompletedWindow.window(matched) : (matched, false)
+    }
+
+    private func listedTasks() throws -> [TaskItem] {
         // The Shared Tasks Group holds no task of yours.
         if isSharedTasks { return [] }
+        // With Show completed on and a store that can say which completed tasks the list holds: its open tasks and its
+        // newest completed ones (brief 211); otherwise the one fetch, as before.
+        let fetched = completedPredicate.map {
+            ShowCompletedWindow.candidates(open: allTasks, page: recentCompleted, predicate: $0, in: context)
+        } ?? allTasks
         // Today and the Inbox follow `TaskOrdering`'s rules rather than a query (an undated task in a
         // Group is a note: never in Today or the Inbox, only in its Group).
         switch selection {
         case .today:
-            return allTasks.filter { TaskOrdering.isInToday($0, now: now, includeCompleted: showCompleted) }
+            return fetched.filter { TaskOrdering.isInToday($0, now: now, includeCompleted: showCompleted) }
         case .inbox:
-            return TaskOrdering.inbox(allTasks, includeCompleted: showCompleted, now: now)
+            return TaskOrdering.inbox(fetched, includeCompleted: showCompleted, now: now)
         default: break
         }
         var source = queryString
         if showCompleted, selection != .completed { source = "(\(source)) & (completed | !completed)" }
-        return try FilterQuery(source, now: now).apply(to: allTasks, now: now)
+        let paged = selection == .completed && CompletedPaging.limit(completedLimit) != nil
+        let tasks = paged ? CompletedPaging.tasks(fetched: allTasks, limit: completedLimit, in: context) : fetched
+        return try FilterQuery(source, now: now).apply(to: tasks, now: now)
+    }
+
+    /// Completed's last row came on screen: more of them (`CompletedPaging.next`), when the last fetch was full.
+    private func completedRowAppeared(_ id: UUID, in group: Group) {
+        guard selection == .completed, CompletedPaging.limit(completedLimit) != nil, id == group.rows.last?.id,
+              allTasks.count >= completedLimit else { return }
+        showMoreCompleted()
     }
 
     /// The matched tasks (yours and shared ones) plus the recently completed ones, each under the due date it is
@@ -314,7 +402,7 @@ private struct TaskListContent: View {
         do {
             let matched = try matching.get()
             if selection == .completed {
-                let sorted = matched.sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
+                let sorted = CompletedPaging.ordered(matched)
                 // None yet: no section, so the empty state shows (an empty section drew a blank page).
                 return .success(sorted.isEmpty ? [] : [Group(id: "completed", title: "", rows: sorted.map { .own($0) })])
             }
@@ -501,7 +589,9 @@ private struct TaskListContent: View {
                                 Section {
                                     ForEach(group.rows) { row in
                                         switch row.kind {
-                                        case .own(let task): taskRow(task, in: group)
+                                        case .own(let task):
+                                            taskRow(task, in: group)
+                                                .onAppear { completedRowAppeared(task.id, in: group) }
                                         case .shared(let shared): sharedRow(shared, in: group)
                                         }
                                     }
@@ -529,6 +619,10 @@ private struct TaskListContent: View {
                             }
                             if selection != .completed, !isCompact {
                                 Section { InlineAddRow(context: addContext, key: "list") }
+                            }
+                            if currentListing.leftOutCompleted {
+                                // Brief 211: the newest completed tasks only, and the way to the rest.
+                                Section { ShowCompletedFoot() }
                             }
                         }
                         #if os(macOS)

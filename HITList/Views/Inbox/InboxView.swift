@@ -16,6 +16,12 @@ struct InboxView: View {
 
     var body: some View {
         InboxContent(selectedTask: $selectedTask, showCompleted: $showCompleted)
+            #if DEBUG || RESPONSE_PROBE
+            // Brief 193: the autopilot's Show completed, as the view options' switch sets it.
+            .onChange(of: ProbeDriver.shared.order) { _, order in
+                if case .showCompleted(let on)? = order?.command { showCompleted = on }
+            }
+            #endif
     }
 }
 
@@ -29,6 +35,9 @@ private struct InboxContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PopoutController.self) private var popouts
     @Query private var allTasks: [TaskItem]
+    /// With Show completed on: the Inbox's newest completed tasks, beside `allTasks`, which then holds its open tasks
+    /// alone (brief 211, `ShowCompletedWindow`). Nothing otherwise.
+    @Query private var recentCompleted: [TaskItem]
     @Query(sort: \Project.sortOrder) private var projects: [Project]
     /// View options → Sort by, remembered for the Inbox (brief 61), read through `Preferences.sort`.
     @AppStorage(Preferences.inboxSort, store: AppGroup.defaults) private var storedSort = ""
@@ -48,10 +57,17 @@ private struct InboxContent: View {
     private let isCompact = false
     #endif
 
+    /// The store's predicate for the Inbox's completed tasks while Show completed's rows are cut (brief 211).
+    private let completedPredicate: Predicate<TaskItem>?
+
     init(selectedTask: Binding<TaskItem?>, showCompleted: Binding<Bool>) {
         _selectedTask = selectedTask
         _showCompleted = showCompleted
-        _allTasks = Query(TaskListView.tasks(for: .inbox, showCompleted: showCompleted.wrappedValue))
+        let windowed = showCompleted.wrappedValue && ShowCompletedWindow.isOn
+        let predicate = windowed ? ShowCompletedWindow.completedPredicate(for: .inbox, day: Date(), groupID: nil) : nil
+        completedPredicate = predicate
+        _allTasks = Query(TaskListView.tasks(for: .inbox, showCompleted: showCompleted.wrappedValue && predicate == nil))
+        _recentCompleted = Query(ShowCompletedWindow.completedPage(predicate))
     }
 
     /// What the rows are worked out from besides the models they read.
@@ -74,6 +90,8 @@ private struct InboxContent: View {
         let matched: Set<UUID>
         let reviewCount: Int
         let moment: Date?
+        /// Show completed's rows were cut to the newest: the foot row says so (brief 211).
+        var leftOutCompleted = false
     }
 
     /// The rows: held while nothing they were worked out from has changed (`ListCache`), else worked out again.
@@ -81,18 +99,27 @@ private struct InboxContent: View {
         listing.watch(context)
         let key = ListingKey(showCompleted: showCompleted, now: now, sort: sort, anchors: completions.anchors,
                              shared: sharedRows.rows)
-        return listing.value(key: key, sources: [ListSources.of(allTasks), ListSources.of(projects)]) {
-            let own = matchedTasks(), shared = matchedShared()
+        return listing.value(key: key, sources: [ListSources.of(allTasks), ListSources.of(projects),
+                                                 ListSources.of(recentCompleted)]) {
+            let windowed = matchedTasks(), shared = matchedShared()
+            let own = windowed.items
             let placed = rows(own: own, shared: shared)
             return Listing(rows: placed, sections: sections(placed),
                            matched: Set(own.map(\.id)).union(shared.map(\.id)),
                            reviewCount: InboxReview.count(allTasks),
-                           moment: ListClock.next(after: now, tasks: allTasks, shared: sharedRows.rows))
+                           moment: ListClock.next(after: now, tasks: allTasks, shared: sharedRows.rows),
+                           leftOutCompleted: windowed.leftOut)
         }
     }
 
-    private func matchedTasks() -> [TaskItem] {
-        TaskOrdering.inbox(allTasks, includeCompleted: showCompleted, now: now)
+    /// The Inbox's tasks by its rule; with Show completed on, its open tasks and only its newest completed ones among
+    /// them (brief 211), and whether any were left out.
+    private func matchedTasks() -> (items: [TaskItem], leftOut: Bool) {
+        let fetched = completedPredicate.map {
+            ShowCompletedWindow.candidates(open: allTasks, page: recentCompleted, predicate: $0, in: context)
+        } ?? allTasks
+        let matched = TaskOrdering.inbox(fetched, includeCompleted: showCompleted, now: now)
+        return showCompleted && ShowCompletedWindow.isOn ? ShowCompletedWindow.window(matched) : (matched, false)
     }
 
     /// The shared tasks in the Inbox, by the same rule as yours: dated ones (an undated one stays in its list).
@@ -137,7 +164,7 @@ private struct InboxContent: View {
                     InboxZeroView()
                         .transition(.opacity)
                 } else {
-                    list(listed.sections)
+                    list(listed.sections, leftOutCompleted: listed.leftOutCompleted)
                 }
             }
             .frame(maxHeight: .infinity)
@@ -178,7 +205,7 @@ private struct InboxContent: View {
         }
     }
 
-    private func list(_ sections: [ListSection<ListRowGroup, TaskListRow>]) -> some View {
+    private func list(_ sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool) -> some View {
         List(selection: popouts.listSelection) {
             ForEach(sections, id: \.key) { section in
                 Section {
@@ -198,6 +225,10 @@ private struct InboxContent: View {
             }
             if !isCompact {
                 Section { InlineAddRow(context: .inbox, key: "inbox") }
+            }
+            if leftOutCompleted {
+                // Brief 211: the newest completed tasks only, and the way to the rest.
+                Section { ShowCompletedFoot() }
             }
         }
         #if os(macOS)

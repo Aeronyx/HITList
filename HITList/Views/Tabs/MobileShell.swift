@@ -100,7 +100,7 @@ struct MobileShell: View {
         // Siri / Shortcuts "Open Today / Inbox / Upcoming" (brief 46).
         .intentRouting(tab: $tab)
         #if DEBUG || RESPONSE_PROBE
-        .modifier(ProbeHooks(tab: $tab))
+        .modifier(ProbeHooks(tab: $tab, open: probeOpen))
         #endif
     }
 
@@ -128,6 +128,8 @@ struct MobileShell: View {
     /// island's tap sets it, Settings as the screen menu's sheet shows it.
     private struct ProbeHooks: ViewModifier {
         @Binding var tab: MobileTab
+        /// Brief 193: a list opened as Browse's row opens it (a tab's own list: that tab), or Browse itself (nil).
+        let open: (SidebarItem?) -> Void
         @Environment(PopoutController.self) private var popouts
         @Environment(\.modelContext) private var context
         @State private var settings: SettingsSheetRequest?
@@ -139,25 +141,38 @@ struct MobileShell: View {
                     case .tab(let new)?: tab = new
                     case .openSettings?: settings = SettingsSheetRequest()
                     case .closeSettings?: settings = nil
-                    case .addTask(let line)?:
-                        // As quick add's Add saves a line.
-                        let parsed = QuickAddParser(now: .now, weekStart: Preferences.weekStartWeekday()).parse(line)
-                        _ = try? TaskActions.create(from: parsed, defaultProject: nil, defaultLabel: nil, in: context)
-                    case .complete(let title)?:
-                        // As a row's check does.
-                        let tasks = (try? context.fetch(FetchDescriptor<TaskItem>())) ?? []
-                        if let task = tasks.first(where: { $0.title == title && !$0.isCompleted }) {
-                            withAnimation(HITMotion.standard) { TaskActions.toggleCompletion(task, in: context) }
-                        }
+                    case .addTask(let line)?: ProbeDriver.add(line, in: context)
+                    case .complete(let title)?: ProbeDriver.complete(title, in: context)
+                    case .undo(let title)?: ProbeDriver.undo(title, in: context)
+                    case .open(let item)?: open(item)
+                    case .browse?: open(nil)
+                    case .search(let text)?: ProbeDriver.type(text)
                     default: break
                     }
                 }
                 .onAppear {
                     let popouts = popouts
                     ProbeDriver.shared.contextReader = { "\(popouts.listContext)" }
+                    ProbeDriver.shared.modelContext = context
                 }
                 .sheet(item: $settings) { request in SettingsView(page: request.page).slateSheet() }
         }
+    }
+    #endif
+
+    #if DEBUG || RESPONSE_PROBE
+    /// The autopilot's "open" (brief 193): a tab's own list switches to that tab; any other list is pushed on the tab on
+    /// show behind Browse, as Browse's row pushes it; nil pushes Browse alone.
+    private func probeOpen(_ item: SidebarItem?) {
+        if let item, let own = ShellPlace.tab(for: item) {
+            if own == tab { popToRoot(own) } else { tab = own }
+            return
+        }
+        var path = NavigationPath()
+        path.append(MobileDestination.browse)
+        if let item { path.append(item) }
+        stacks[tab] = PhoneStack()
+        paths[tab] = path
     }
     #endif
 

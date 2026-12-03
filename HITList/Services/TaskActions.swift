@@ -488,6 +488,145 @@ enum TaskActions {
         }
     }
 
+    /// Developer aid (brief 193): `-seedGrownStore 600,4400` fills an empty side store with a store shaped like George's
+    /// after his Todoist import of completed tasks: `open` open top-level tasks (every twentieth with a checklist of two
+    /// sub-tasks besides) over 30 Groups, 40 labels, dates, times, repeats and reminders, with five loose switches and a daily Switchboard of three, and `completed`
+    /// completed tasks whose completion moments spread over the eight years before now, some in each Group and a fifth
+    /// in none. The same arguments make the same store (a fixed generator), so a store seeded for one build can be
+    /// seeded again for another. Debug builds only, side stores only, once; a Release build opens the store a Debug
+    /// build seeded (same app group, same `HITLIST_STORE_SUFFIX`).
+    @MainActor
+    static func seedGrownStoreIfRequested(in context: ModelContext, arguments: [String] = CommandLine.arguments,
+                                          storeName: String = ModelContainerFactory.storeName, now: Date = Date()) {
+        guard let index = arguments.firstIndex(of: "-seedGrownStore"), arguments.indices.contains(index + 1),
+              let size = GrownStoreSize(arguments[index + 1]), storeName != ModelContainerFactory.mainStoreName,
+              ((try? context.fetchCount(FetchDescriptor<TaskItem>())) ?? 1) == 0 else { return }
+        do {
+            try seedGrownStore(size, in: context, now: now)
+            print("-seedGrownStore \(size.open),\(size.completed) seeded \(storeName)")
+        } catch {
+            print("-seedGrownStore failed: \(error)")
+        }
+        fflush(stdout)
+    }
+
+    /// How many open and completed tasks `-seedGrownStore` makes ("600,4400").
+    struct GrownStoreSize: Equatable {
+        let open: Int
+        let completed: Int
+
+        init(open: Int, completed: Int) {
+            self.open = open
+            self.completed = completed
+        }
+
+        init?(_ text: String) {
+            let parts = text.split(separator: ",").map { Int($0.trimmingCharacters(in: .whitespaces)) }
+            guard parts.count == 2, let open = parts[0], let completed = parts[1], open >= 0, completed >= 0,
+                  open + completed > 0, open + completed <= 50_000 else { return nil }
+            self.init(open: open, completed: completed)
+        }
+    }
+
+    /// The grown store itself (`seedGrownStoreIfRequested`), into `context`, saved once at the end.
+    @MainActor
+    static func seedGrownStore(_ size: GrownStoreSize, in context: ModelContext, now: Date = Date()) throws {
+        var random = SeedRandom(seed: UInt64(size.open) &* 1_000_003 &+ UInt64(size.completed))
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let groups = try (1...30).map { try findOrCreateProject(named: "Grown \($0)", in: context) }
+        let labels = try (1...40).map { try findOrCreateLabel(named: "grown-\($0)", in: context) }
+        let saved = [("Grown p1", "p1"), ("Grown errands", "@grown-1 | @grown-2"), ("Grown week", "next 7 days & !#\"Grown 3\"")]
+        for (i, filter) in saved.enumerated() {
+            context.insert(SavedFilter(name: filter.0, query: filter.1, colorHex: "#B07CF5", sortOrder: 100 + i))
+        }
+        func pickLabels() -> [TaskLabel] {
+            switch random.next(100) {
+            case 0..<55: return []
+            case 55..<85: return [labels[random.next(labels.count)]]
+            default:
+                let a = random.next(labels.count)
+                return [labels[a], labels[(a + 1 + random.next(labels.count - 1)) % labels.count]]
+            }
+        }
+        // Open tasks: a quarter in no Group (the Inbox), the rest over the Groups; dated tasks a month back to two
+        // months ahead, a third of them at a time; repeats, reminders, deadlines and notes as a real list has them.
+        let rules: [RecurrenceRule] = [.daily, .weekly, .monthly, .weekdays]
+        var parents: [TaskItem] = []
+        for n in 0..<size.open {
+            let group = random.next(4) == 0 ? nil : groups[random.next(groups.count)]
+            let dated = random.next(100) < 45
+            let timed = dated && random.next(3) == 0
+            var due: Date?
+            if dated {
+                let day = cal.date(byAdding: .day, value: random.next(90) - 30, to: today) ?? today
+                due = timed ? cal.date(bySettingHour: 7 + random.next(13), minute: 15 * random.next(4), second: 0, of: day) : day
+            }
+            let task = TaskItem(title: "Grown task \(n + 1)", notes: random.next(5) == 0 ? "A note of ordinary length, as a real task has." : "",
+                                priority: 1 + random.next(4), dueDate: due, hasDueTime: timed, project: group,
+                                labels: pickLabels(),
+                                recurrence: dated && random.next(100) < 12 ? rules[random.next(rules.count)] : nil)
+            if timed, random.next(3) == 0 { task.reminderOffsetMinutes = [0, 10, 30, 60][random.next(4)] }
+            if random.next(50) == 0 { task.reminderDate = now.addingTimeInterval(Double(1 + random.next(14)) * 86_400) }
+            if random.next(40) == 0 { task.deadline = cal.date(byAdding: .day, value: 3 + random.next(30), to: today) }
+            task.createdAt = now.addingTimeInterval(-Double(random.next(400 * 86_400)))
+            task.updatedAt = task.createdAt
+            context.insert(task)
+            // Every twentieth task has a checklist of two.
+            if n % 20 == 0 { parents.append(task) }
+        }
+        for parent in parents {
+            for i in 1...2 {
+                let subtask = TaskItem(title: "Grown step \(i)", project: parent.project)
+                subtask.sortOrder = i
+                subtask.createdAt = parent.createdAt
+                context.insert(subtask)
+                subtask.parent = parent
+            }
+        }
+        // Completed tasks over the eight years before now: a fifth in no Group, the rest over every Group (each Group
+        // gets one before any gets two), most dated near their completion, a few that repeated once.
+        let span = 8 * 365 * 86_400
+        for n in 0..<size.completed {
+            let group: Project? = n < groups.count ? groups[n] : (random.next(5) == 0 ? nil : groups[random.next(groups.count)])
+            let done = now.addingTimeInterval(-Double(60 + random.next(span)))
+            let dated = random.next(100) < 60
+            let task = TaskItem(title: "Done task \(n + 1)", priority: 1 + random.next(4),
+                                dueDate: dated ? cal.startOfDay(for: done.addingTimeInterval(-Double(random.next(3)) * 86_400)) : nil,
+                                project: group, labels: pickLabels())
+            task.isCompleted = true
+            task.completedAt = done
+            task.createdAt = done.addingTimeInterval(-Double(random.next(60 * 86_400)))
+            task.updatedAt = done
+            context.insert(task)
+        }
+        try context.save()
+        // A few switches, as his Flipboard has: five loose and a daily board of three.
+        for (i, title) in ["Grown water", "Grown stretch", "Grown journal", "Grown vitamins", "Grown inbox zero"].enumerated() {
+            try Flipboard.createSwitch(title: title, rule: i % 2 == 0 ? .daily : .weekly, in: context, now: now)
+        }
+        let board = try Flipboard.createSwitchboard(name: "Grown evening", cadence: .daily, in: context)
+        for title in ["Grown dishes", "Grown lunch", "Grown lights"] {
+            try Flipboard.createSwitch(title: title, rule: Flipboard.cadenceRule(.daily), board: board, in: context, now: now)
+        }
+        try context.save()
+    }
+
+    /// A small fixed generator (SplitMix64), so a grown store is the same store every time it is seeded.
+    struct SeedRandom {
+        private var state: UInt64
+        init(seed: UInt64) { state = seed }
+
+        mutating func next(_ bound: Int) -> Int {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            z ^= z >> 31
+            return Int(z % UInt64(max(1, bound)))
+        }
+    }
+
     /// Developer aid (round 32, the move's rehearsal: `dev/SYNC-ENGINE.md` section 14, stage 4):
     /// `-seedFromNewestBackup` fills an empty side store from the newest daily backup of the real store on this
     /// device (`LocalBackup.directory`, which every build on a device shares), ids kept, so that a Debug Mac and a

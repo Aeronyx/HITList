@@ -195,6 +195,8 @@ private struct SplitContent: View {
         .modifier(BalancedSplit(isOn: duo))
         // Siri / Shortcuts "Open Today / Inbox / Upcoming" (brief 46).
         .intentRouting(selection: $selection)
+        // Brief 211: a list's foot row opens Completed in this sidebar.
+        .environment(\.openList, { selection = $0 })
         .onChange(of: selection) { old, new in
             popouts.closeAll()
             // The search results are no place of their own: a fold or Settings goes back to where the search began.
@@ -229,6 +231,9 @@ private struct SplitContent: View {
         #endif
         #if os(macOS)
         .environment(\.sidebarSearch, search)
+        #if DEBUG || RESPONSE_PROBE
+        .modifier(MacProbeHooks(selection: $selection, search: search)) // brief 193: the autopilot's orders
+        #endif
         // Typing shows the results; emptying the field goes back (brief 66).
         .onChange(of: search.text) { _, _ in
             let next = search.selection(afterTextChangeFrom: selection)

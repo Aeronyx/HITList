@@ -10,7 +10,7 @@ struct SearchScreen: View {
     @Environment(\.sidebarSearch) private var search
     @Environment(\.modelContext) private var context
     @Environment(PopoutController.self) private var popouts
-    @Query(sort: \TaskItem.createdAt) private var allTasks: [TaskItem]
+    @Query(SearchScreen.everyTask) private var allTasks: [TaskItem]
     @State private var now = Date()
     /// "Save as filter…": the query typed, for the filter editor to name.
     @State private var savingQuery: QueryToSave?
@@ -21,6 +21,14 @@ struct SearchScreen: View {
     /// How long the field rests before the results follow it. The field itself never waits: only this screen reads the
     /// rested text, and only `SearchFeed` reads every keystroke.
     static let feedDelay: Duration = .milliseconds(150)
+
+    /// Every task, oldest first, with what the search reads of each in the same fetch (brief 193): whether a task is a
+    /// switch reads its labels, and SwiftData read each task's sub-tasks with a query of its own.
+    static var everyTask: FetchDescriptor<TaskItem> {
+        var descriptor = FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)])
+        descriptor.relationshipKeyPathsForPrefetching = [\.labels, \.subtasks]
+        return descriptor
+    }
 
     var body: some View {
         let model = SearchResultsModel(text: fed ?? "", tasks: fed == nil ? [] : allTasks, now: now)
