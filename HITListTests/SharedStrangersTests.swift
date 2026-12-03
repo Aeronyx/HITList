@@ -464,3 +464,57 @@ final class SharedStrangersTests: XCTestCase {
         XCTAssertNil(SharedRows(store: { store }).row(task.id))
     }
 }
+
+// MARK: - Reviewer of brief 199 (uncommitted): the size cap on a real picture, and the ledger's bound
+
+extension SharedStrangersTests {
+    /// The existing size test uses a file of zeros, which is refused as "no picture" before its size matters: this one
+    /// is a real PNG, inside the side limit and over the byte limit, so only the size check can refuse it.
+    func testReviewARealPictureOverTheByteLimitIsRefused() throws {
+        let side = 1_200
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        for i in bytes.indices {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            bytes[i] = UInt8(truncatingIfNeeded: seed)
+        }
+        let png: Data = try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                                  bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            let image = try XCTUnwrap(context.makeImage())
+            let data = NSMutableData()
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, image, nil)
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+            return data as Data
+        }
+        XCTAssertGreaterThan(png.count, SharedTasksRecords.maxAvatarBytes, "noise doesn't compress")
+        XCTAssertLessThanOrEqual(side, SharedTasksRecords.maxAvatarSide, "within the side limit: only the size can refuse it")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "SharedStrangersReview-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "noise.png")
+        try png.write(to: url)
+        XCTAssertNil(SharedTasksRecords.avatarData(at: url), "read side")
+        XCTAssertNil(SharedTasksRecords.acceptableAvatar(png), "write side")
+    }
+
+    /// The ledger holds one entry per record however often it is edited and refused, and a list's entries go with it.
+    func testReviewTheUnsentListHoldsOneEntryPerRecord() throws {
+        let store = SharedTasksStore(persistence: .memory, clock: { [unowned self] in now })
+        store.setMe(me)
+        let list = try store.createList(title: "Shared Tasks")
+        let task = try store.addTask(to: list.id, title: "Bread")
+        let name = SharedTasksSchema.taskRecordName(for: task.id)
+        for i in 0..<200 {
+            try store.setTitle("Bread \(i)", task: task.id, in: list.id)
+            _ = store.valueToSend(for: store.ref(list, name))
+            store.noteSendFailed(listID: list.id, recordName: name, kind: .save, problem: .storageFull)
+        }
+        XCTAssertEqual(store.unsent.filter { $0.recordName == name }.count, 1)
+        XCTAssertEqual(store.unsent.count, 3, "the list record, my member record and the task")
+        try store.deleteList(list.id)
+        XCTAssertTrue(store.unsent.isEmpty)
+    }
+}
