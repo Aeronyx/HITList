@@ -41,11 +41,19 @@ extension QuickAddParser {
     /// A repeat's count before its unit (both normalised): digits before any unit ("every 3 days", "every 2 wks"), or an
     /// ordinal before one of `ordinalCountUnits` ("every third day", "every 2nd week"); before "day" an ordinal in words
     /// only ("every 3rd day" is Todoist's 3rd of the month, `ordinalDayCount`).
-    static func intervalCount(_ word: String, before unit: String) -> Int? {
+    ///
+    /// `next` is the word after the unit (normalised). After an ordinal, "of" or "in" there names a place, not a count
+    /// (the review of brief 215): "every second week of the month", "every second year in March", "every third month of
+    /// the year", "every twelfth day of Christmas" are refused (`ordinalPlaceWords`), their words left as words.
+    static func intervalCount(_ word: String, before unit: String, then next: String?) -> Int? {
         if let n = Int(word) { return (1...RecurrenceRule.maxInterval).contains(n) ? n : nil }
+        if let next, ordinalPlaceWords.contains(next) { return nil }
         if unit == "day" { return ordinalDayCount(word) }
         return ordinalCountUnits.contains(unit) ? ordinalCount(word) : nil
     }
+
+    /// After an ordinal and its unit, these make it a place ("the second week of the month"), not a count.
+    static let ordinalPlaceWords: Set<String> = ["of", "in"]
 
     /// The count an ordinal before "day" stands for: in words only ("third" → 3; `ordinalCountWords`).
     static func ordinalDayCount(_ word: String) -> Int? { ordinalCountWords[word] }
@@ -148,7 +156,7 @@ private struct PhraseReader {
         default:
             // "every 3 months", "every third month" (brief 215)
             guard let word = self[i + 1], let unitWord = self[i + 2],
-                  let n = QuickAddParser.intervalCount(word, before: unitWord),
+                  let n = QuickAddParser.intervalCount(word, before: unitWord, then: self[i + 3]),
                   let unit = DateExpressionParser.unitDays(unitWord) else { return nil }
             switch unit.component {
             case .month: return Head(frequency: .monthly, interval: n, consumed: 3)

@@ -152,6 +152,31 @@ final class ThreePhrasesTests: XCTestCase {
         }
     }
 
+    /// The review of brief 215 (A1): after an ordinal and its unit, "of" or "in" names a place ("the second week of the
+    /// month"), not a count: the words stay words, in the plain grammar, the head of a placed repeat and the weekday list.
+    /// "every third day of the month" keeps its 3rd, and a plain number keeps its count ("every 2 weeks in December").
+    func testAnOrdinalBeforeOfOrInIsAPlace() {
+        XCTAssertEqual(QuickAddParser.ordinalPlaceWords, ["of", "in"])
+        for now in Self.moments {
+            let p = Self.parser(now)
+            for text in ["Book club every second week of the month", "Order tree every second week of December",
+                         "Renew passport every second year in March", "Estimated taxes every third month of the year",
+                         "Walk every third day of the week", "Walk every third day in the month",
+                         "Sing every twelfth day of Christmas", "Inventory every third week of the month",
+                         "Pay sitter every second week of each month", "Check every 3rd week of the month",
+                         "Renew every 2nd year in June", "Review every fourth month of the year",
+                         "Gym every second week of the month on Monday", "Plan every second month in the summer",
+                         "Plan every second month in the summer on the 15th"] {
+                let r = p.parse(text)
+                XCTAssertFalse(r.recurrence.map { $0.interval > 1 } ?? false, "\(text) at \(now)")
+                XCTAssertFalse(r.tokens.contains { $0.kind == .recurrence }, text)
+            }
+            XCTAssertEqual(p.parse("Pay rent every third day of the month").recurrence?.place, .day(3))
+            XCTAssertEqual(p.parse("Visit every 2 weeks in December").recurrence?.interval, 2)
+            XCTAssertEqual(p.parse("Gym every second week on Monday").recurrence?.interval, 2)
+        }
+    }
+
     /// What stays as it was: an ordinal alone, before a weekday, before "day of the month", "first" and "last", the words
     /// after it that are not a unit, and "every other day".
     func testWhatAnOrdinalStillIs() {

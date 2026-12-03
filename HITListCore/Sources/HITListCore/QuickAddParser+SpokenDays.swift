@@ -196,8 +196,11 @@ extension QuickAddParser {
         // A span from tomorrow or a weekday ("a week from Friday", "two weeks from Monday"; brief 215): its count read as
         // digits, for `matchSpanFromDay`. The day as a date is read: its ",", "." or ";" dropped, any other mark a word's.
         let end = DateExpressionParser.normalize(lowers[u + 2])
+        // Under the refusals the digits take too (`refusesSpanFromDay`: days from a weekday, "for", "off", a range), so a
+        // refused span keeps its words and "a day from Friday" never reads as "1 day".
         let fromADay = spanEnds[plain(lowers[u + 2])] == nil && !half && spanFromDayUnits.contains(unit)
-            && (end == "tomorrow" || DateExpressionParser.weekdayNames[end] != nil)
+            && (end == "tomorrow" || spanFromDayWeekdays[end] != nil)
+            && !refusesSpanFromDay(lowers, count: k, unit: unit, day: u + 2)
         guard let reach = fromADay ? SpanReach.days : spanEnds[plain(lowers[u + 2])] else { return nil }
         if half, unit != "hour" { return nil }
         let inDays = DateExpressionParser.unitDays(unit) != nil

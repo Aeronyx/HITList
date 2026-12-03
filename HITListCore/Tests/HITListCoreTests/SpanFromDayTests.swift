@@ -37,8 +37,9 @@ final class SpanFromDayTests: XCTestCase {
         ("3 days from tomorrow", "tomorrow", .day, 3), ("21 days from today", "today", .day, 21),
         ("a month from today", "today", .month, 1), ("3 days from now", "today", .day, 3),
         ("2 weeks from now", "today", .day, 14), ("one week from Sunday", "sun", .day, 7),
-        ("1 week from sat", "sat", .day, 7), ("twelve days from Wednesday", "wed", .day, 12),
-        ("fifteen days from tomorrow", "tomorrow", .day, 15), ("forty five days from Thursday", "thu", .day, 45),
+        ("1 week from thurs", "thu", .day, 7), ("twelve weeks from Wednesday", "wed", .day, 84),
+        ("fifteen days from tomorrow", "tomorrow", .day, 15), ("forty five weeks from Thursday", "thu", .day, 315),
+        ("a month from Sunday", "sun", .month, 1), ("2 weeks from wednesday", "wed", .day, 14),
         ("forty-five days from today", "today", .day, 45), ("ninety days from tomorrow", "tomorrow", .day, 90),
         ("2 months from Tuesday", "tue", .month, 2), ("a day from tomorrow", "tomorrow", .day, 1),
         ("an week from Friday", "fri", .day, 7), ("6 weeks from today", "today", .day, 42),
@@ -71,6 +72,12 @@ final class SpanFromDayTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// "a week from Friday" typed on a Friday is the Friday after next, on purpose (the review of brief 215): "Friday" alone
+    /// read on a Friday is the next one, and the span moves it. Pinned at Fri 4 Dec 13:00.
+    func testAWeekFromFridayOnAFridayIsTheFridayAfterNext() {
+        XCTAssertEqual(T.parser(T.date(2026, 12, 4, 13, 0)).parse("Call Sam a week from Friday").dueDate, T.date(2026, 12, 18))
     }
 
     /// A time after it attaches, as after any day: "a week from Friday at 3pm", "… at four".
@@ -117,9 +124,63 @@ final class SpanFromDayTests: XCTestCase {
         let inAWeek = p.parse("Call Sam in a week from Friday")
         XCTAssertEqual(inAWeek.title, "Call Sam in a week from")
         XCTAssertEqual(inAWeek.dueDate, T.date(2026, 12, 11))
+        // On purpose (the review of brief 215): a repeat keeps its count and leaves "from" in the title, as 0.9.22 did.
         let every = p.parse("Gym every 2 weeks from Monday")
         XCTAssertEqual(every.recurrence?.interval, 2)
         XCTAssertEqual(every.title, "Gym from")
+        XCTAssertEqual(p.parse("Gym every second week from Monday").title, "Gym from")
+        // On purpose: number words past those brief 195 reads stay words ("a hundred"), and a count up to 9999 days is
+        // read ("999 days from today").
+        XCTAssertEqual(p.parse("Call Sam a hundred days from today").title, "Call Sam a hundred days from")
+        XCTAssertEqual(p.parse("Call Sam 999 days from today").dueDate,
+                       T.calendar.date(byAdding: .day, value: 999, to: T.date(2026, 12, 4)))
+    }
+
+    // MARK: The review of brief 215: what is refused
+
+    /// The review's titles and the supervisor's rulings (A2, A3, B, C1): each refused span reads exactly as 0.9.22 reads
+    /// it, which is the reading of the same title with "from" made a word the parser does not know ("frm"), at every
+    /// moment.
+    static let refused = [
+        // A2: days from a weekday's name are how long, not how far.
+        "Take a day from Friday off", "PTO 3 days from Monday", "Jury duty 5 days from Monday", "Cruise 7 days from Sunday",
+        "Call Sam 10 days from Monday", "Call Sam a day from Friday", "Call Sam three days from Friday",
+        "Ask for a day from Monday off", "Steal a day from Sunday for chores", "Call Sam 1 day from fri",
+        // A3: "for" before the count, "off" after the day.
+        "Antibiotics for 10 days from today", "Physical therapy for 6 weeks from Monday", "Take 2 weeks from Monday off",
+        "Take 3 days from tomorrow off", "Take two weeks from Monday off", "Rest for a week from tomorrow",
+        "Antibiotics for 10 days from Monday",
+        // B: a range or a share, another number, a "!" word, "in", "every", "half"; "from now on".
+        "Call Sam 2 or 3 days from today", "Call Sam 1 or 2 weeks from Friday", "Call Sam 2 to 3 weeks from Friday",
+        "Call Sam 10 15 days from today", "Take 1 of 3 days from Friday", "Call Sam 2 and 3 weeks from Monday",
+        "Call Sam two or three days from today", "Call Sam one or two weeks from Friday", "Call Sam two to three weeks from Friday",
+        "Call Sam !1h 2 weeks from Monday", "Call Sam in 2 weeks from Monday", "Call Sam half 2 weeks from Monday",
+        "Call Sam every 2 weeks from tomorrow", "No sugar 3 days from now on", "Call Sam twenty 1 days from today",
+        // C1: "sun", "sat", "wed", "weds" are words too.
+        "Rest 2 weeks from sun exposure", "Two weeks from Sat Night Live tickets", "A week from Wed Addams marathon",
+        "Call Sam 2 weeks from weds",
+    ]
+
+    func testEachRefusalReadsAsBefore() {
+        for now in T.moments {
+            let p = T.parser(now)
+            for text in Self.refused {
+                let r = p.parse(text)
+                let plain = p.parse(text.replacingOccurrences(of: " from ", with: " frm "))
+                XCTAssertEqual(r.dueDate, plain.dueDate, "\(text) at \(now)")
+                XCTAssertEqual(r.hasDueTime, plain.hasDueTime, text)
+                XCTAssertEqual(r.recurrence, plain.recurrence, text)
+                XCTAssertEqual(r.priority, plain.priority, text)
+                XCTAssertEqual(r.title, plain.title.replacingOccurrences(of: "frm", with: "from"), text)
+                XCTAssertFalse(r.tokens.contains { !$0.isSuperseded && $0.text.lowercased().contains("from") }, text)
+            }
+            // Read, beside them: weeks and months from a weekday, days from today, tomorrow and now; "off" after a mark;
+            // "for" not right before the count.
+            for text in ["Call Sam a week from Friday", "Call Sam a month from Monday", "Call Sam 3 days from tomorrow",
+                         "Call Sam 3 days from now", "Take 2 weeks from Monday, then off", "Call Sam for sure 2 weeks from Monday"] {
+                XCTAssertTrue(p.parse(text).tokens.contains { $0.kind == .date && $0.text.contains("from") }, "\(text) at \(now)")
+            }
+        }
     }
 
     /// Item 3: the whole phrase is one box. A tap on it gives every word back, and while it is typed it never lights half.
@@ -170,13 +231,32 @@ final class SpanFromDayTests: XCTestCase {
     func testTheListsNameEveryMember() {
         XCTAssertEqual(QuickAddParser.spanFromDayUnits, ["day", "days", "week", "weeks", "month", "months"])
         XCTAssertEqual(QuickAddParser.spanFromDayEnds, ["today", "tomorrow", "now"])
+        XCTAssertEqual(QuickAddParser.spanFromDayWeekdays, [
+            "sunday": 1, "mon": 2, "monday": 2, "tue": 3, "tues": 3, "tuesday": 3, "wednesday": 4, "thu": 5, "thur": 5,
+            "thurs": 5, "thursday": 5, "fri": 6, "friday": 6, "saturday": 7])
+        XCTAssertEqual(QuickAddParser.spanFromDayRefusingLeads, ["for", "or", "and", "to", "of", "in", "every", "half"])
         let p = T.parser(T.moments[0])
         for unit in QuickAddParser.spanFromDayUnits {
-            for end in QuickAddParser.spanFromDayEnds.union(DateExpressionParser.weekdayNames.keys) {
+            for end in QuickAddParser.spanFromDayEnds {
                 let r = p.parse("Call Sam 2 \(unit) from \(end)")
                 XCTAssertEqual(r.title, "Call Sam", "\(unit) \(end)")
                 XCTAssertEqual(r.tokens.map(\.text), ["2 \(unit) from \(end)"])
             }
+            // From a weekday's name: weeks and months only.
+            for end in QuickAddParser.spanFromDayWeekdays.keys {
+                let r = p.parse("Call Sam 2 \(unit) from \(end)")
+                if unit.hasPrefix("day") {
+                    XCTAssertNotEqual(r.title, "Call Sam", "\(unit) \(end)")
+                } else {
+                    XCTAssertEqual(r.tokens.map(\.text), ["2 \(unit) from \(end)"], "\(unit) \(end)")
+                }
+            }
+            for end in ["sun", "sat", "wed", "weds"] {
+                XCTAssertNotEqual(p.parse("Call Sam 2 \(unit) from \(end)").title, "Call Sam", "\(unit) \(end)")
+            }
+        }
+        for lead in QuickAddParser.spanFromDayRefusingLeads {
+            XCTAssertTrue(p.parse("Call Sam \(lead) 2 weeks from Monday").tokens.allSatisfy { !$0.text.contains("from") }, lead)
         }
         for unit in ["d", "wk", "wks", "mo", "year", "years", "hours"] {
             XCTAssertNotEqual(p.parse("Call Sam 2 \(unit) from friday").title, "Call Sam", unit)
