@@ -337,13 +337,25 @@ public struct RecurrenceRule: Codable, Hashable, Sendable {
     static let maxSkips = 10_000
 
     /// Where the walk to the next future occurrence may start instead of `due`: `due` itself, or, for "every n days" and
-    /// "every n weeks" (no weekdays) far behind, `due` moved on by whole periods (n days, 7n days) to between two and three
-    /// periods before `today`. Each step of such a rule adds its period in days (`step`), so the occurrences after that
-    /// day are exactly the ones after `due` beyond it, each on the day a whole number of periods from `due`'s and at the
-    /// rule's time when it has one. Nothing it leaps over can be in the future: it all falls before today. A date with no
-    /// time keeps its day; its time of day may differ from a step-by-step walk's only where a midnight did not exist (a
-    /// zone that changes its clocks at midnight), where the walk carries 01:00 on and the leap keeps 00:00.
+    /// "every n weeks" (no weekdays) three or more periods behind, `due` moved on by whole periods (n days, 7n days) to
+    /// between two and three periods before `today`. Each step of such a rule adds its period in days (`step`), so the
+    /// walk from there lands on the cycle counted from `due`: each occurrence on a day a whole number of periods from
+    /// `due`'s, at the rule's time when it has one. Nothing it leaps over can be in the future: it all falls before today.
     /// So "every day" ten years overdue takes a few steps, not 3,650.
+    ///
+    /// A step-by-step walk keeps that cycle too wherever the clocks skip one hour (New York, Berlin, Santiago at
+    /// midnight), so the two land on the same date. They part only on nights where a time does not exist:
+    /// - A date with no time, in a zone that changes its clocks at midnight: the same day, but the walk carries 01:00 on
+    ///   from the night midnight was skipped, and the leap keeps 00:00.
+    /// - A timed rule whose time falls in a spring gap that is not one hour long (Lord Howe skips 02:00 to 02:29 on the
+    ///   first Sunday of October, Troll 01:00 to 02:59 on the last Sunday of March). Foundation rebuilds such a time on
+    ///   the next day there (Lord Howe's 02:15 on Sun 4 Oct 2026 is Mon 5 Oct 02:15; New York's 02:30 on its change is
+    ///   03:00 the same day). So a walk that meets that night puts the occurrence a day late and counts every later one
+    ///   from there, a day for each such night it meets, while the leap jumps the nights in its stretch and lands on the
+    ///   cycle counted from `due`. The leap's day is kept: it is the cycle the rule names, and the walk's lost day is
+    ///   `nextOccurrence`'s, which brief 208 may not change (round 39's review, finding 1). A completion that does not
+    ///   leap (on time, or under three periods behind) walks, and so keeps 0.9.21's series, its lost days included.
+    ///   `OverdueRepeatTests.testTheLeapKeepsTheCycleWhereASpringGapIsNotAnHour` pins three cases, the walk's dates beside.
     ///
     /// Rules on weekdays walk, as monthly and yearly ones do: their weeks are counted from each occurrence's own
     /// (`step`), and in a zone that changes its clocks at midnight that count can fall a week off where a week begins at

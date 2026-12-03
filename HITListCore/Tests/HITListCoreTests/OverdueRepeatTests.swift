@@ -289,7 +289,8 @@ final class OverdueRepeatTests: XCTestCase {
 
     /// The leap lands where a day-by-day walk of the same series does: the same moment for a timed task, the same day for
     /// one with no time. 200 random daily and weekly rules (weekday ones walk, and are here to show it), 100 days to two
-    /// years behind, in zones that change their clocks (Santiago and Havana at midnight, Lord Howe by half an hour).
+    /// years behind, in zones that change their clocks (Santiago and Havana at midnight, Lord Howe by half an hour). The
+    /// one place they part, a time inside a spring gap that is not an hour, is the next test's.
     func testTheLeapLandsWhereADayByDayWalkDoes() {
         var r = SeededRandom(2080)
         let ids = ["America/New_York", "America/Santiago", "America/Havana", "Australia/Lord_Howe", "Pacific/Auckland",
@@ -323,6 +324,35 @@ final class OverdueRepeatTests: XCTestCase {
             }
         }
         XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    /// Where a zone's spring gap is not an hour (Lord Howe skips 02:00 to 02:29, Troll 01:00 to 02:59), Foundation rebuilds
+    /// a time inside it on the next day, so a step-by-step walk of a timed rule at that time puts the occurrence a day late
+    /// on each such night and counts on from there. Three or more periods behind, the leap jumps those nights and lands on
+    /// the cycle counted from the task's date: this pins that it does, for round 39's review's three cases (finding 1).
+    /// The walk's dates are in each message: Troll Mon 7 Jun 2027, Lord Howe Mon 6 Apr 2026 and Thu 24 Jun 2027.
+    func testTheLeapKeepsTheCycleWhereASpringGapIsNotAnHour() {
+        typealias Moment = (Int, Int, Int, Int, Int)
+        let cases: [(String, String, Moment, Moment, Moment)] = [
+            // Every 5 days at 02:30 from Sat 20 Oct 2018, done Thu 3 Jun 2027 at noon: Sat 5 Jun 02:30.
+            ("Antarctica/Troll", "daily;5;;;02:30", (2018, 10, 20, 2, 30), (2027, 6, 3, 12, 0), (2027, 6, 5, 2, 30)),
+            // Every 2 weeks at 02:00 from Sun 31 Jul 2022, done Sun 5 Apr 2026 at 10:55: Sun 19 Apr 02:00.
+            ("Australia/Lord_Howe", "weekly;2;;;02:00", (2022, 7, 31, 2, 0), (2026, 4, 5, 10, 55), (2026, 4, 19, 2, 0)),
+            // Every 2 days at 02:15 from Thu 28 Feb 2013, done Tue 22 Jun 2027 at 16:28: Wed 23 Jun 02:15.
+            ("Australia/Lord_Howe", "daily;2;;;02:15", (2013, 2, 28, 2, 15), (2027, 6, 22, 16, 28), (2027, 6, 23, 2, 15)),
+        ]
+        for (zone, encoded, from, done, lands) in cases {
+            let cal = Self.calendar(zone, firstWeekday: 1)
+            let rule = RecurrenceRule(encoded: encoded)!
+            let due = Self.at(cal, from.0, from.1, from.2, from.3, from.4)
+            let now = Self.at(cal, done.0, done.1, done.2, done.3, done.4)
+            var walk = rule.nextOccurrence(after: due, calendar: cal)
+            while walk <= now { walk = rule.nextOccurrence(after: walk, calendar: cal) }
+            let rolled = rule.rolledOver(from: due, hasTime: true, now: now, calendar: cal)
+            XCTAssertEqual(rolled.due, Self.at(cal, lands.0, lands.1, lands.2, lands.3, lands.4),
+                           "\(zone) \(encoded): the cycle counted from the task's date; a step-by-step walk gives \(walk)")
+            XCTAssertEqual(rolled.rule.encoded, encoded, "\(zone): the stored rule is unchanged")
+        }
     }
 
     // MARK: - Item 1, at random: on time is exactly 0.9.21; overdue is the first future member of the series
