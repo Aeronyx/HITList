@@ -8,13 +8,17 @@ final class SpokenDayTensTests: XCTestCase {
         for now in [Fixed.date(2026, 10, 21, 9, 0), Fixed.date(2027, 1, 30, 23, 50)] {
             let p = QuickAddParser(now: now, calendar: Fixed.calendar)
             for line in ["Rent due thirty first September", "Call mom thirty first November", "Call mom thirty first February",
-                         "Call mom thirty second December", "Rent due on thirty first April", "Call mom twenty tenth May",
-                         "Pay rent every month on the thirty second"] {
+                         "Call mom thirty second December", "Rent due on thirty first April", "Call mom twenty tenth May"] {
                 let r = p.parse(line)
                 XCTAssertNil(r.dueDate, line)
                 XCTAssertNil(r.recurrence, line)
                 XCTAssertEqual(r.title, line, line)
             }
+            // "every month" is read as 0.9.21 reads it; "on the thirty second" is no day of it, nor is "second".
+            let monthly = p.parse("Pay rent every month on the thirty second")
+            XCTAssertEqual(monthly.recurrence?.frequency, .monthly)
+            XCTAssertNil(monthly.recurrence?.place)
+            XCTAssertEqual(monthly.title, "Pay rent on the thirty second")
         }
         // February 29th, said in words, reads as its digits do at every moment (the next 29th there is, or nothing when the
         // year after has none), never February 9.
