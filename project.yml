@@ -15,8 +15,8 @@ settings:
     # The version and build of everything in the app: the app, its widget extension (whose version must equal the
     # app's) and the helpers inherit these. scripts/release.sh reads and bumps exactly one line of each, so no target
     # sets its own.
-    CURRENT_PROJECT_VERSION: 36
-    MARKETING_VERSION: "0.9.21"
+    CURRENT_PROJECT_VERSION: 37
+    MARKETING_VERSION: "0.9.23"
 packages:
   HITListCore:
     path: HITListCore
@@ -95,8 +95,8 @@ targets:
         INAlternativeAppNames:
           - INAlternativeAppName: Tars
             INAlternativeAppNamePronunciationHint: tahrz
-        CFBundleShortVersionString: "0.9.21"
-        CFBundleVersion: "36"
+        CFBundleShortVersionString: "0.9.23"
+        CFBundleVersion: "37"
         LSApplicationCategoryType: public.app-category.productivity
         # Brief 81: fetch for the widgets' background refresh (WidgetRefresh), beside the silent pushes.
         UIBackgroundModes: [remote-notification, fetch]

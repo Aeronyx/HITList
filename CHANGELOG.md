@@ -5,7 +5,7 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
-## 0.9.23
+## 0.9.23 — build 37, 2026-12-03
 
 0.9.22 was prepared and never released: on 2026-12-03 its release stopped at the preflight, on the morning George's
 Mac went from macOS 26 to 27.2.1 (two Mac tests failed; one had found a fault of the app's on macOS 27). 0.9.23 is
