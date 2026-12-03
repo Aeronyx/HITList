@@ -69,10 +69,16 @@ final class ThreePhrasesTests: XCTestCase {
                 XCTAssertEqual(r.title, "Water plants", "\(word) \(unit)")
             }
         }
-        // Digits from 2nd, each suffix, up to the longest interval a repeat holds.
+        // Digits from 2nd, each suffix, up to the longest interval a repeat holds: before week, month and year (before
+        // "day", digits are Todoist's day of the month: `testDigitsBeforeDayAreTodoistsDayOfTheMonth`).
         for word in ["2nd", "3rd", "4th", "11th", "15th", "21st", "22nd", "100th", "999th"] {
-            XCTAssertEqual(p.parse("Water plants every \(word) day").recurrence?.interval, Int(word.dropLast(2)), word)
+            for unit in ["week", "month", "year"] {
+                XCTAssertEqual(p.parse("Water plants every \(word) \(unit)").recurrence?.interval, Int(word.dropLast(2)),
+                               "\(word) \(unit)")
+            }
         }
+        XCTAssertEqual(QuickAddParser.ordinalDayCount("third"), 3)
+        XCTAssertNil(QuickAddParser.ordinalDayCount("3rd"))
         XCTAssertEqual(QuickAddParser.ordinalCount("1000th"), nil)
         for word in ["first", "1st", "last", "0th", "thirteenth", "twentieth", "twenty-first", "3", "third,", "+3rd", "3rdx"] {
             XCTAssertNil(QuickAddParser.ordinalCount(word), word)
@@ -83,9 +89,10 @@ final class ThreePhrasesTests: XCTestCase {
     /// token over the whole phrase.
     func testEachOrdinalFormReadsAsItsDigits() {
         let forms: [(said: String, digits: String)] = [
-            ("every third day", "every 3 days"), ("every 3rd day", "every 3 days"), ("every second week", "every 2 weeks"),
+            ("every third day", "every 3 days"), ("every second day", "every 2 days"), ("every second week", "every 2 weeks"),
             ("every fourth month", "every 4 months"), ("every 2nd year", "every 2 years"), ("every sixth day", "every 6 days"),
-            ("every 15th day", "every 15 days"), ("every twelfth month", "every 12 months"),
+            ("every twelfth day", "every 12 days"), ("every twelfth month", "every 12 months"), ("every 3rd week", "every 3 weeks"),
+            ("every 4th month", "every 4 months"),
             // With a place or days after it, as the digits are read (they read nothing in 0.9.22).
             ("every second month on the 15th", "every 2 months on the 15th"),
             ("every third year on March 3", "every 3 years on March 3"),
@@ -110,6 +117,37 @@ final class ThreePhrasesTests: XCTestCase {
                     XCTAssertNotNil(a.recurrence, said)
                     XCTAssertEqual(a.tokens.map(\.kind), b.tokens.map(\.kind), said)
                 }
+            }
+        }
+    }
+
+    /// The supervisor's ruling on brief 215: an ordinal in digits before "day" is Todoist's absolute date (its help gives
+    /// "every 15th day" as the 15th of each month) and reads as 0.9.22 read it; in words it is the count said aloud. Both
+    /// sides, at every moment.
+    func testDigitsBeforeDayAreTodoistsDayOfTheMonth() {
+        for now in Self.moments {
+            let p = Self.parser(now)
+            let said = p.parse("Water plants every third day")
+            XCTAssertEqual(said.recurrence?.frequency, .daily, "\(now)")
+            XCTAssertEqual(said.recurrence?.interval, 3, "\(now)")
+            XCTAssertEqual(said.dueDate, Self.day(0, from: now), "\(now)")
+            for (digits, day) in [("3rd", 3), ("15th", 15), ("2nd", 2), ("20th", 20), ("31st", 31)] {
+                let r = p.parse("Water plants every \(digits) day")
+                XCTAssertEqual(r.recurrence?.frequency, .monthly, "\(digits) at \(now)")
+                XCTAssertEqual(r.recurrence?.interval, 1, digits)
+                XCTAssertEqual(r.recurrence?.place, .day(day), digits)
+                XCTAssertEqual(r.title, "Water plants", digits)
+                XCTAssertEqual(r.tokens.map(\.text), ["every \(digits) day"], digits)
+                if day < 29 {
+                    XCTAssertEqual(Self.calendar.component(.day, from: r.dueDate ?? .distantPast), day, "\(digits) at \(now)")
+                }
+            }
+            // Past the 31st, as 0.9.22: no day of a month, so words ("every 32nd day", "every 100th day").
+            for line in ["Water plants every 32nd day", "Water plants every 100th day"] {
+                let r = p.parse(line)
+                XCTAssertNil(r.recurrence, line)
+                XCTAssertNil(r.dueDate, line)
+                XCTAssertEqual(r.title, line, line)
             }
         }
     }

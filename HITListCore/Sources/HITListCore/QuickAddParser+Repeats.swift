@@ -10,13 +10,16 @@ import Foundation
 //   every first Monday (of the month) · every last Friday · every 2nd Tuesday · every month on the third Wednesday
 //   every year on Mar 3 · every March 3 · yearly on March 3rd · annually on 3 March · every 2 years on 3 Mar
 //
-// An ordinal before a unit is a count (brief 215): "every third day", "every 3rd day", "every second week", "every fourth
+// An ordinal before a unit is a count (brief 215): "every third day", "every second week", "every 2nd week", "every fourth
 // month", "every 2nd year" repeat every 3 days, every 2 weeks, every 4 months, every 2 years, as their digits do ("every 3
 // days"), and so with a place or weekdays after them ("every second month on the 15th", "every second week on tue and
-// thu"). The ordinals: "second" to "twelfth" in words (`ordinalCountWords`), and "2nd" or more in digits. Not "first",
-// "1st" or "last", which name a place ("every first day of the month", "every last day"), nor an ordinal alone ("every
-// 3rd" is the 3rd of every month; "every third" stays words), nor before a weekday ("every third Friday" is the month's
-// third Friday), nor "every third day of the month" (its 3rd).
+// thu"). The ordinals: "second" to "twelfth" in words (`ordinalCountWords`), and "2nd" or more in digits, but before "day"
+// only in words: "every 3rd day", "every 15th day" are Todoist's absolute dates (its help: the 15th of each month), which
+// George types from habit and the importer reads through this parser, so they read as 0.9.22 read them (the supervisor's
+// ruling on brief 215). "every third day" is the form said aloud. Not "first", "1st" or "last", which name a place ("every
+// first day of the month", "every last day"), nor an ordinal alone ("every 3rd" is the 3rd of every month; "every third"
+// stays words), nor before a weekday ("every third Friday" is the month's third Friday), nor "every third day of the
+// month" (its 3rd).
 extension QuickAddParser {
     /// "second" to "twelfth": the ordinals said in words that are a count before a unit (`ordinalCount`).
     static let ordinalCountWords = ["second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
@@ -36,11 +39,16 @@ extension QuickAddParser {
     static let ordinalCountUnits: Set<String> = ["day", "week", "month", "year"]
 
     /// A repeat's count before its unit (both normalised): digits before any unit ("every 3 days", "every 2 wks"), or an
-    /// ordinal before one of `ordinalCountUnits` ("every third day").
+    /// ordinal before one of `ordinalCountUnits` ("every third day", "every 2nd week"); before "day" an ordinal in words
+    /// only ("every 3rd day" is Todoist's 3rd of the month, `ordinalDayCount`).
     static func intervalCount(_ word: String, before unit: String) -> Int? {
         if let n = Int(word) { return (1...RecurrenceRule.maxInterval).contains(n) ? n : nil }
+        if unit == "day" { return ordinalDayCount(word) }
         return ordinalCountUnits.contains(unit) ? ordinalCount(word) : nil
     }
+
+    /// The count an ordinal before "day" stands for: in words only ("third" → 3; `ordinalCountWords`).
+    static func ordinalDayCount(_ word: String) -> Int? { ordinalCountWords[word] }
 
     /// The words after which a lone "quarterly" is an adjective, not a repeat.
     private static let determiners: Set<String> = ["the", "a", "an", "my", "our", "your", "his", "her", "their", "this", "that"]
@@ -70,9 +78,9 @@ extension QuickAddParser {
             // "every March 3", "every 3 March"
             if let (place, n) = reader.yearPlace(at: i + 1, after: .nothing),
                let rule = RecurrenceRule(.yearly, place: place) { return (rule, 1 + n) }
-            // "every third day", "every 3rd day": a count (brief 215), for the plain grammar; "every third day of the
-            // month" is still its 3rd.
-            if reader[i + 1].flatMap(QuickAddParser.ordinalCount) != nil, reader[i + 2] == "day",
+            // "every third day": a count (brief 215), for the plain grammar; "every third day of the month" is still its
+            // 3rd, and "every 3rd day" (digits) Todoist's 3rd of the month.
+            if reader[i + 1].flatMap(QuickAddParser.ordinalDayCount) != nil, reader[i + 2] == "day",
                reader.ofTheMonth(at: i + 3, every: false) == 0 { return nil }
             // "every 28th", "every first Monday of the month", "every last day of the month"
             if let (place, n) = reader.monthPlace(at: i + 1, after: .nothing, ordinalOnly: true),
