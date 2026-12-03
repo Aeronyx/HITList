@@ -77,6 +77,8 @@ final class MacWindowKeeper {
         // Off the screen for the hand too (review of brief 193): the window server still hit-tests a window at alpha 0,
         // and a click where it was belongs to whatever is behind.
         window.ignoresMouseEvents = true
+        // A child window (the completion's flourish, Add to Calendar's toast) has an alpha of its own: it leaves too.
+        for child in window.childWindows ?? [] { child.alphaValue = 0 }
         DispatchQueue.main.async { [weak self, weak window] in
             MainActor.assumeIsolated {
                 guard let self, let window, self.hidden === window else { return }
@@ -92,10 +94,11 @@ final class MacWindowKeeper {
         showsAgain(window)
     }
 
-    /// Opaque and clickable again, for its return.
+    /// Opaque and clickable again, with its child windows, for its return.
     private func showsAgain(_ window: NSWindow) {
         window.alphaValue = 1
         window.ignoresMouseEvents = false
+        for child in window.childWindows ?? [] { child.alphaValue = 1 }
     }
 
     /// Shows the hidden window again. False when there is none (SwiftUI then opens a new one).

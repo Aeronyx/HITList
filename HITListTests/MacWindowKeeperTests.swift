@@ -86,5 +86,26 @@ final class MacWindowKeeperTests: XCTestCase {
         XCTAssertFalse(window.ignoresMouseEvents)
     }
 
+    /// Review of brief 193, finding 2: a child window (the completion's flourish, Add to Calendar's toast) keeps an
+    /// alpha of its own; it leaves the screen with its parent, and is opaque again when the parent is back.
+    func testAChildWindowLeavesTheScreenWithItsParent() async {
+        let keeper = MacWindowKeeper()
+        let parent = window(), child = window()
+        parent.addChildWindow(child, ordered: .above)
+        keeper.adopt(parent)
+        XCTAssertFalse(keeper.shouldClose(parent))
+        XCTAssertEqual(parent.alphaValue, 0)
+        XCTAssertFalse(child.isVisible && child.alphaValue > 0.01, "the child is not drawn while its parent is transparent")
+        await nextTurn()
+        XCTAssertFalse(child.isVisible, "ordered out with its parent")
+        XCTAssertEqual(child.alphaValue, 1, "opaque again for its return")
+        XCTAssertTrue(keeper.reopen())
+        XCTAssertEqual(child.alphaValue, 1)
+        // A return inside the turn.
+        XCTAssertFalse(keeper.shouldClose(parent))
+        XCTAssertEqual(child.alphaValue, 0)
+        XCTAssertTrue(keeper.reopen())
+        XCTAssertEqual(child.alphaValue, 1)
+    }
 }
 #endif
