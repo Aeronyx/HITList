@@ -22,26 +22,26 @@ struct TaskListView: View {
     @State private var completedFed = ""
 
     var body: some View {
-        VStack(spacing: 0) {
-            if selection == .completed {
+        if selection == .completed {
+            // Brief 212: Completed alone has its own field above the list. Every other list is `list(narrowedBy:)` with
+            // nothing around it, the view tree it always had.
+            VStack(spacing: 0) {
                 CompletedSearchField(text: $completedSearch)
+                list(narrowedBy: completedFed)
             }
-            TaskListContent(selection: selection, showCompleted: $showCompleted, day: day, filterQuery: filterQuery,
-                            groupID: ShowCompletedWindow.groupID(for: selection, in: groups),
-                            completedLimit: completedLimit, completedSearch: completedFed,
-                            showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
-        }
             .background(Theme.background)
             .followsSystemListMargin()
-            .onReceive(CalendarChange.moments) { day = $0 }
-            .onChange(of: selection) { _, _ in completedLimit = CompletedPaging.page }
-            // Brief 212: Completed opened from search's "All N completed matches" takes its words into the field; any
-            // other list (or Completed opened any other way) starts with the field empty.
+            // As Browse's results: a scroll puts the keyboard away.
+            .scrollDismissesKeyboard(.immediately)
+            // Opened from search's "All N completed matches": its words in the field. Opened any other way: empty.
             .onAppear {
-                if selection == .completed, let handed = CompletedSearchHandoff.take() { setCompletedSearch(handed) }
+                if let handed = CompletedSearchHandoff.take() { setCompletedSearch(handed) }
             }
-            .onChange(of: selection) { _, new in
-                setCompletedSearch(new == .completed ? CompletedSearchHandoff.take() ?? "" : "")
+            // Left: the field forgets its words, and the next Completed starts from one page (as another list's
+            // `onChange(of: selection)` does).
+            .onDisappear {
+                setCompletedSearch("")
+                completedLimit = CompletedPaging.page
             }
             .task(id: completedSearch) {
                 if completedSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -53,6 +53,19 @@ struct TaskListView: View {
                 completedFed = completedSearch
             }
             .onChange(of: completedFed) { _, _ in completedLimit = CompletedPaging.page }
+        } else {
+            list(narrowedBy: "")
+        }
+    }
+
+    /// The list, with the modifiers every list has always had.
+    private func list(narrowedBy completedSearch: String) -> some View {
+        TaskListContent(selection: selection, showCompleted: $showCompleted, day: day, filterQuery: filterQuery,
+                        groupID: ShowCompletedWindow.groupID(for: selection, in: groups),
+                        completedLimit: completedLimit, completedSearch: completedSearch,
+                        showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
+            .onReceive(CalendarChange.moments) { day = $0 }
+            .onChange(of: selection) { _, _ in completedLimit = CompletedPaging.page }
             #if DEBUG || RESPONSE_PROBE
             // Brief 193: the autopilot's Show completed, as the view options' switch sets it.
             .onChange(of: ProbeDriver.shared.order) { _, order in
