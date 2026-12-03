@@ -95,24 +95,32 @@ enum SnapshotBuilder {
 
     /// Upserts every record by id. A record in the snapshot replaces the local copy only when
     /// its `updatedAt` is newer, so restoring an old backup never clobbers recent edits. `addMissing` false: only
-    /// what is on this device is updated, and what is not (`missing`) stays out. A description is cut to the limit.
+    /// what is on this device is updated, and what is not (`missing`) stays out. A description and a title are cut to
+    /// their limits.
+    ///
+    /// Dates (brief 200, review round 1): the file's copy wins on its own date, as written. What is stored is capped,
+    /// so a forged far-future date cannot outlive the restore and beat every later edit, here or on another device:
+    /// `min(file's date, max(now, the replaced copy's date))`. A winner is never dated before the copy it replaced (a
+    /// device whose clock is behind keeps the order sync gave it); a record new here stores `min(file's date, now)`.
     @MainActor
     @discardableResult
     static func restore(_ snapshot: Snapshot, into context: ModelContext, addMissing: Bool = true,
-                        overwriteNewer: Bool = false) throws -> RestoreSummary {
+                        overwriteNewer: Bool = false, now: Date = Date()) throws -> RestoreSummary {
         var summary = RestoreSummary()
+        /// What a restored record is dated: its own date, capped at now or at the copy it replaced, whichever is later.
+        func stored(_ date: Date, replacing existing: Date?) -> Date { min(date, max(now, existing ?? now)) }
 
         var projectsByID: [UUID: Project] = [:]
         for p in try context.fetch(FetchDescriptor<Project>()) { projectsByID[p.id] = p }
         for r in snapshot.projects {
             if let existing = projectsByID[r.id] {
                 guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
-                existing.name = r.name; existing.colorHex = r.colorHex; existing.sortOrder = r.sortOrder; existing.updatedAt = r.updatedAt
+                existing.name = r.name; existing.colorHex = r.colorHex; existing.sortOrder = r.sortOrder; existing.updatedAt = stored(r.updatedAt, replacing: existing.updatedAt)
                 summary.updated += 1
             } else {
                 guard addMissing else { continue }
                 let p = Project(name: r.name, colorHex: r.colorHex, sortOrder: r.sortOrder)
-                p.id = r.id; p.createdAt = r.createdAt; p.updatedAt = r.updatedAt
+                p.id = r.id; p.createdAt = r.createdAt; p.updatedAt = stored(r.updatedAt, replacing: nil)
                 context.insert(p); projectsByID[r.id] = p
                 summary.inserted += 1
             }
@@ -123,12 +131,12 @@ enum SnapshotBuilder {
         for r in snapshot.labels {
             if let existing = labelsByID[r.id] {
                 guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
-                existing.name = r.name; existing.colorHex = r.colorHex; existing.updatedAt = r.updatedAt
+                existing.name = r.name; existing.colorHex = r.colorHex; existing.updatedAt = stored(r.updatedAt, replacing: existing.updatedAt)
                 summary.updated += 1
             } else {
                 guard addMissing else { continue }
                 let l = TaskLabel(name: r.name, colorHex: r.colorHex)
-                l.id = r.id; l.createdAt = r.createdAt; l.updatedAt = r.updatedAt
+                l.id = r.id; l.createdAt = r.createdAt; l.updatedAt = stored(r.updatedAt, replacing: nil)
                 context.insert(l); labelsByID[r.id] = l
                 summary.inserted += 1
             }
@@ -139,12 +147,12 @@ enum SnapshotBuilder {
         for r in snapshot.filters {
             if let existing = filtersByID[r.id] {
                 guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
-                existing.name = r.name; existing.query = r.query; existing.colorHex = r.colorHex; existing.sortOrder = r.sortOrder; existing.updatedAt = r.updatedAt
+                existing.name = r.name; existing.query = r.query; existing.colorHex = r.colorHex; existing.sortOrder = r.sortOrder; existing.updatedAt = stored(r.updatedAt, replacing: existing.updatedAt)
                 summary.updated += 1
             } else {
                 guard addMissing else { continue }
                 let f = SavedFilter(name: r.name, query: r.query, colorHex: r.colorHex, sortOrder: r.sortOrder)
-                f.id = r.id; f.createdAt = r.createdAt; f.updatedAt = r.updatedAt
+                f.id = r.id; f.createdAt = r.createdAt; f.updatedAt = stored(r.updatedAt, replacing: nil)
                 context.insert(f)
                 summary.inserted += 1
             }
@@ -155,9 +163,11 @@ enum SnapshotBuilder {
         for b in try context.fetch(FetchDescriptor<Switchboard>()) { boardsByID[b.id] = b }
         for r in snapshot.switchboards ?? [] {
             let board: Switchboard
+            var replaced: Date?
             if let existing = boardsByID[r.id] {
                 guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
                 board = existing
+                replaced = existing.updatedAt
                 summary.updated += 1
             } else {
                 guard addMissing else { continue }
@@ -170,7 +180,7 @@ enum SnapshotBuilder {
             }
             board.name = r.name; board.sortOrder = r.sortOrder; board.cadence = r.cadence
             board.resetMinutes = r.resetMinutes; board.resetWeekday = r.resetWeekday
-            board.overdueBecomesTask = r.overdueBecomesTask; board.updatedAt = r.updatedAt
+            board.overdueBecomesTask = r.overdueBecomesTask; board.updatedAt = stored(r.updatedAt, replacing: replaced)
         }
 
         var tasksByID: [UUID: TaskItem] = [:]
@@ -178,9 +188,11 @@ enum SnapshotBuilder {
         var restoredTasks: [(record: Snapshot.TaskRecord, task: TaskItem)] = []
         for r in snapshot.tasks {
             let target: TaskItem
+            var replaced: Date?
             if let existing = tasksByID[r.id] {
                 guard overwriteNewer || r.updatedAt > existing.updatedAt else { summary.skipped += 1; continue }
                 target = existing
+                replaced = existing.updatedAt
                 summary.updated += 1
             } else {
                 guard addMissing else { continue }
@@ -192,7 +204,7 @@ enum SnapshotBuilder {
                 summary.inserted += 1
             }
             restoredTasks.append((r, target))
-            target.title = r.title; target.notes = TaskLimits.clampedNotes(r.notes); target.priority = r.priority
+            target.title = Self.restoredTitle(r.title); target.notes = TaskLimits.clampedNotes(r.notes); target.priority = r.priority
             target.dueDate = r.dueDate; target.hasDueTime = r.hasDueTime
             target.isCompleted = r.isCompleted; target.completedAt = r.completedAt
             target.recurrence = r.recurrence; target.sortOrder = r.sortOrder
@@ -215,7 +227,7 @@ enum SnapshotBuilder {
                 target.switchboard = r.switchboardID.flatMap { boardsByID[$0] }
                 target.overdueBecomesTask = r.overdueBecomesTask ?? false
             }
-            target.updatedAt = r.updatedAt
+            target.updatedAt = stored(r.updatedAt, replacing: replaced)
         }
         // Subtasks once every task exists (a child may come before its parent). One level only: a parent
         // that is itself a subtask in the backup (a damaged one) hands its children to its own parent.
@@ -236,6 +248,12 @@ enum SnapshotBuilder {
 
         try context.save()
         return summary
+    }
+
+    /// A restored title as the file holds it, spaces and all (a restore gives back what was there); only one over
+    /// `TaskLimits.titleCharacters` is cut to it (brief 200, review round 1, finding 3).
+    static func restoredTitle(_ title: String) -> String {
+        title.count > TaskLimits.titleCharacters ? String(title.prefix(TaskLimits.titleCharacters)) : title
     }
 }
 

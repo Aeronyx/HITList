@@ -26,6 +26,10 @@ struct ClaudeToolHandler {
         static let noTask = ToolError("No task with that id. List tasks to get current ids.")
     }
 
+    /// Said in a reply's `description_cut` when a description was longer than a task keeps (brief 200, review round 1,
+    /// finding 8), so Claude never tells the person the whole of it was saved.
+    static let descriptionCut = "The description was longer than HITList keeps, so only its first 100,000 characters were saved."
+
     func call(_ tool: String, _ arguments: [String: JSONValue]) -> MCPToolResult {
         do {
             switch tool {
@@ -138,14 +142,18 @@ struct ClaudeToolHandler {
         guard !parsed.title.isEmpty else { throw ToolError("That text is all syntax: give the task a title too.") }
         parsed.labelNames = rule.labelsKeepingAccess(parsed.labelNames)
         let task = try TaskActions.create(from: parsed, defaultProject: nil, defaultLabel: nil, in: context)
+        var cut = false
         if let notes = arguments["description"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
-            task.notes = notes
+            // Cut to the limit as every other way in is (brief 200): a pasted document never makes a record too big to sync.
+            task.notes = TaskLimits.clampedNotes(notes)
+            cut = task.notes.count < notes.count
             task.touch() // brief 143: the notes carry their own moment
             try context.save()
         }
         log("Claude added a task", ["tool": ClaudeTools.addTask, "task": task.id.uuidString])
         didWrite()
         var reply: [String: JSONValue] = ["added": json(task, full: true)]
+        if cut { reply["description_cut"] = .string(Self.descriptionCut) }
         if !isVisible(task) {
             reply["note"] = .string("It carries @\(rule.hiddenLabel), so it is hidden from you from now on.")
         }
@@ -188,9 +196,13 @@ struct ClaudeToolHandler {
             guard let clear = value.boolValue else { throw ToolError("clear_description is true or false.") }
             return clear
         } ?? false
+        var notesCut = false
         var notes = try arguments["description"].map { value -> String in
             guard let text = value.stringValue else { throw ToolError("description must be text.") }
-            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let whole = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let kept = TaskLimits.clampedNotes(whole)
+            notesCut = kept.count < whole.count
+            return kept
         }
         // Brief 159: no undo here, so words are erased only when asked for in so many words.
         if clearNotes {
@@ -250,6 +262,7 @@ struct ClaudeToolHandler {
                                       "fields": fields.sorted().joined(separator: ",")])
         didWrite()
         var reply: [String: JSONValue] = ["updated": json(task, full: true)]
+        if notesCut { reply["description_cut"] = .string(Self.descriptionCut) }
         if !previous.isEmpty { reply["previous"] = .object(previous) }
         if !isVisible(task) {
             reply["note"] = .string("It now carries @\(rule.hiddenLabel), so it is hidden from you from now on.")

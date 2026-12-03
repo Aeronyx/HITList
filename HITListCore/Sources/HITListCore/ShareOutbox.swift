@@ -102,7 +102,8 @@ public struct ShareRequest: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// Only the id and the moment are required: a request from a newer or older build, or one missing a part, still
-    /// makes its task (the fallback title covers a missing one).
+    /// makes its task (the fallback title covers a missing one). What was shared is cut again as the extension cuts it
+    /// (brief 200): a file the extension did not write, or one from a build that cut less, never brings more.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         format = try c.decodeIfPresent(Int.self, forKey: .format) ?? Self.currentFormat
@@ -110,10 +111,17 @@ public struct ShareRequest: Codable, Equatable, Sendable, Identifiable {
         askedAt = try c.decode(Date.self, forKey: .askedAt)
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         switchedOff = try c.decodeIfPresent(Set<QuickAddDisabledPhrase>.self, forKey: .switchedOff) ?? []
-        address = try c.decodeIfPresent(String.self, forKey: .address)
-        pageTitle = try c.decodeIfPresent(String.self, forKey: .pageTitle)
-        text = try c.decodeIfPresent(String.self, forKey: .text)
-        textLength = try c.decodeIfPresent(Int.self, forKey: .textLength)
+        address = try c.decodeIfPresent(String.self, forKey: .address).map { ShareText.cut($0, limit: ShareText.notesLimit) }
+        pageTitle = try c.decodeIfPresent(String.self, forKey: .pageTitle).map { ShareText.cut($0, limit: TaskLimits.titleCharacters * 2) }
+        let text = try c.decodeIfPresent(String.self, forKey: .text)
+        var textLength = try c.decodeIfPresent(Int.self, forKey: .textLength)
+        if let text, text.count > ShareText.notesLimit {
+            self.text = ShareText.cut(text, limit: ShareText.notesLimit)
+            textLength = max(textLength ?? 0, text.count)
+        } else {
+            self.text = text
+        }
+        self.textLength = textLength
         recordedBy = try c.decodeIfPresent(String.self, forKey: .recordedBy) ?? ""
     }
 
@@ -148,7 +156,8 @@ public struct ShareRequest: Codable, Equatable, Sendable, Identifiable {
             fellBack = true
         }
         result.title = TaskLimits.clampedTitle(result.title)
-        let notes = ShareText.notes(taskTitle: result.title, content: content, textLength: textLength)
+        // Never more than a task's description holds, whatever the file brought (brief 200).
+        let notes = TaskLimits.clampedNotes(ShareText.notes(taskTitle: result.title, content: content, textLength: textLength))
         return SharePlan(result: result, notes: notes, titleFellBack: fellBack)
     }
 }
