@@ -55,7 +55,10 @@ final class EmptyStatesUITests: XCTestCase {
     }
 
     func testADeviceStillReceivingItsTasksSaysSo() {
-        app.launchArguments += ["-demoFirstImport", "YES"]
+        // The engine's made-up status of a first fetch under way (`-syncEngineDemo checking`), so the bolt shows what
+        // a device bringing its tasks shows rather than sync off's crossed-out bolt (review 7 of brief 209); the words
+        // stand in for the account this run has not got.
+        app.launchArguments += ["-demoFirstImport", "YES", "-syncEngineDemo", "checking"]
         app.launch()
         go("today")
         XCTAssertTrue(line(bringing).waitForExistence(timeout: 10))
