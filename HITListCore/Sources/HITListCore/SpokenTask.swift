@@ -86,7 +86,10 @@ public enum SpokenTask {
         guard let first = title.first, first.isLowercase else { return title }
         let firstWord = title.prefix { !$0.isWhitespace }
         guard !firstWord.dropFirst().contains(where: \.isUppercase) else { return title }
-        return first.uppercased() + title.dropFirst()
+        // A letter whose capital is more than one letter stays as said ("ß" would open the title "SS", "ﬁ" "FI").
+        let capital = first.uppercased()
+        guard capital.count == 1 else { return title }
+        return capital + title.dropFirst()
     }
 
     /// Whether the capture's first word is "Task".

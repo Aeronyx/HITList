@@ -143,6 +143,9 @@ final class SpokenTaskTests: XCTestCase {
         XCTAssertEqual(SpokenTask.capitalized("3 eggs"), "3 eggs")
         XCTAssertEqual(SpokenTask.capitalized(""), "")
         XCTAssertEqual(SpokenTask.capitalized("élan"), "Élan")
+        // A capital that is more than one letter would change the word: left as said.
+        XCTAssertEqual(SpokenTask.capitalized("ßtraße aufräumen"), "ßtraße aufräumen")
+        XCTAssertEqual(SpokenTask.capitalized("ﬁx sink"), "ﬁx sink")
     }
 
     /// The review's corpus through the whole Siri road (ring word, parser, capital), at both times of day it read them:
