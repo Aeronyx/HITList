@@ -371,14 +371,22 @@ private struct DatePresetTile: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The room every tile gives its symbol, whatever the symbol's own height: 16 pt in a 40 pt tile (the tallest of
+    /// the five at 13 pt is the star, 16.5), 11 in the short layout's 32 pt tile, where the name's line already
+    /// reaches within 3 pt of the tile's foot (its 11 pt symbols are 9 to 11.6 pt tall).
+    static func symbolHeight(tile: CGFloat) -> CGFloat { tile < 40 ? 11 : 16 }
+
     var body: some View {
         let look = HITChipAppearance(tint: preset.tint, isSelected: isSelected, isHovered: isHovered && isEnabled)
         let shape = RoundedRectangle(cornerRadius: HITRadius.field, style: .continuous)
         Button(action: action) {
             VStack(spacing: height < 40 ? 1 : 3) {
+                // One height for every symbol: a star, a sunrise and a sofa are not as tall as each other, and a stack
+                // centred in its tile put each name at a height of its own (George, round 39: "horizontally off-level").
                 Image(systemName: preset.symbol)
                     .font(.system(size: height < 40 ? 11 : 13, weight: .semibold))
                     .foregroundStyle(look.icon)
+                    .frame(height: DatePresetTile.symbolHeight(tile: height))
                 Text(preset.title)
                     .font(HITType.caption2)
                     .foregroundStyle(look.label)
