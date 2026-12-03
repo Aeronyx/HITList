@@ -32,17 +32,19 @@ enum CompletedPaging {
     }
 
     /// The page `fetched` (newest first, at most `limit`), with the tasks completed at the same moment as its last one,
-    /// oldest first by creation, as Completed's query listed every task before.
+    /// oldest first by creation, as Completed's query listed every task before. `words`: Completed narrowed by its field
+    /// (brief 212); the tied tasks are those that hold the words too.
     @MainActor
-    static func tasks(fetched: [TaskItem], limit: Int, in context: ModelContext) -> [TaskItem] {
+    static func tasks(fetched: [TaskItem], limit: Int, words: [String] = [], in context: ModelContext) -> [TaskItem] {
         var tasks = fetched
         if fetched.count >= limit, let last = fetched.last {
             let seen = Set(fetched.map(\.id))
+            let matching = CompletedSearch.predicate(words)
             let descriptor: FetchDescriptor<TaskItem>
             if let edge = last.completedAt {
-                descriptor = FetchDescriptor(predicate: #Predicate { $0.isCompleted && $0.parent == nil && $0.completedAt == edge })
+                descriptor = FetchDescriptor(predicate: #Predicate { matching.evaluate($0) && $0.completedAt == edge })
             } else {
-                descriptor = FetchDescriptor(predicate: #Predicate { $0.isCompleted && $0.parent == nil && $0.completedAt == nil })
+                descriptor = FetchDescriptor(predicate: #Predicate { matching.evaluate($0) && $0.completedAt == nil })
             }
             tasks += ((try? context.fetch(descriptor)) ?? []).filter { !seen.contains($0.id) }
         }

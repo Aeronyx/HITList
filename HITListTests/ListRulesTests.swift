@@ -149,15 +149,24 @@ final class ListRulesTests: XCTestCase {
 
     // MARK: - Browse search
 
+    /// Brief 212 changed this on purpose: every completed match was listed after the open ones; now the open ones, then
+    /// at most three completed ones (title matches first, the most recently completed first), and the count of them all.
     func testBrowseSearchFindsCompletedTasksAndNotes() throws {
-        let done = task("Renew passport")
-        TaskActions.toggleCompletion(done, in: context)
+        for title in ["Renew passport", "Passport photos", "Old passport", "Passport form"] {
+            let done = task(title)
+            TaskActions.toggleCompletion(done, in: context, now: Date().addingTimeInterval(-Double(title.count) * 60))
+        }
+        let byNotes = task("Mail the form", notes: "passport copy")
+        TaskActions.toggleCompletion(byNotes, in: context)
         task("Call the bank", notes: "passport fee")
         task("Buy milk")
         try context.save()
 
-        let results = TaskOrdering.search(try allTasks(), text: "passport")
-        XCTAssertEqual(results.map(\.title), ["Call the bank", "Renew passport"])
-        XCTAssertTrue(results.last?.isCompleted == true)
+        let found = TaskOrdering.searchMatches(try allTasks(), text: "passport") { $0.completedAt }
+        XCTAssertEqual(found.open.map(\.title), ["Call the bank"])
+        XCTAssertEqual(found.completed.map(\.title), ["Old passport", "Passport form", "Renew passport"],
+                       "three title matches, newest first; the newer notes match waits in Completed")
+        XCTAssertEqual(found.completedCount, 5)
+        XCTAssertTrue(found.completed.allSatisfy(\.isCompleted))
     }
 }

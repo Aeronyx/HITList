@@ -16,11 +16,35 @@ struct TaskListView: View {
     /// How many of the newest completed tasks Completed fetches (brief 193, `CompletedPaging`): twice as many each time
     /// its last row comes on screen; back to one page when another list is chosen.
     @State private var completedLimit = CompletedPaging.page
+    /// Completed's own field (brief 212, `CompletedSearchField`): what it holds, and what Completed is narrowed by (the
+    /// text once it has rested `SearchScreen.feedDelay`, at once when emptied). The screen's own: another list forgets it.
+    @State private var completedSearch = ""
+    @State private var completedFed = ""
+    @Environment(\.modelContext) private var modelContext
 
     var body: some View {
+        // One structure for every list (the Mac's and the iPad's detail column keeps this one view from list to list, and
+        // the list's own state with it: its toast and Undo, its animations, its cache, its scroll). Brief 212: Completed's
+        // field is the content of an inset that is always there and holds nothing on any other list; the reader lets
+        // Completed go back to its top when its words change (second review of 212, C1), and reads nothing elsewhere.
+        ScrollViewReader { proxy in
+            list
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if selection == .completed { completedField(proxy) }
+                }
+        }
+    }
+
+    private var list: some View {
         TaskListContent(selection: selection, showCompleted: $showCompleted, day: day, filterQuery: filterQuery,
                         groupID: ShowCompletedWindow.groupID(for: selection, in: groups),
-                        completedLimit: completedLimit, showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
+                        completedLimit: completedLimit, completedSearch: selection == .completed ? completedFed : "",
+                        showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
+            #if os(iOS)
+            // Completed's list puts the keyboard away on a scroll, as Browse's results do; every other list keeps the
+            // system's own behaviour (`.automatic`, what it always had).
+            .scrollDismissesKeyboard(selection == .completed ? .immediately : .automatic)
+            #endif
             .onReceive(CalendarChange.moments) { day = $0 }
             .onChange(of: selection) { _, _ in completedLimit = CompletedPaging.page }
             #if DEBUG || RESPONSE_PROBE
@@ -29,6 +53,53 @@ struct TaskListView: View {
                 if case .showCompleted(let on)? = order?.command { showCompleted = on }
             }
             #endif
+    }
+
+    /// Completed's field (brief 212), with its own hooks: opened from search's "All N completed matches" it takes the
+    /// words handed over (and, on the Mac and the iPad, the keyboard); opened any other way it is empty; left, it forgets
+    /// its words. On the screen's ground, so no row shows through it as the list scrolls under it.
+    private func completedField(_ proxy: ScrollViewProxy) -> some View {
+        CompletedSearchField(text: $completedSearch)
+            // Its own frame only: a background reaches into the safe area by default, and there it covered the large
+            // title on the iPhone.
+            .background(Theme.background, ignoresSafeAreaEdges: [])
+            .followsSystemListMargin()
+            .onAppear {
+                if let handed = CompletedSearchHandoff.take() { setCompletedSearch(handed) }
+            }
+            .onDisappear { setCompletedSearch("") }
+            .task(id: completedSearch) {
+                if completedSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    completedFed = completedSearch
+                    return
+                }
+                try? await Task.sleep(for: SearchScreen.feedDelay)
+                guard !Task.isCancelled else { return }
+                completedFed = completedSearch
+            }
+            .onChange(of: completedFed) { _, words in
+                completedLimit = CompletedPaging.page
+                scrollToNewest(matching: words, proxy)
+            }
+    }
+
+    /// Completed's words changed (typed, emptied, or handed over): back to its top, where the newest of what it now lists
+    /// is (second review of 212, C1: the list kept its place, and the newest matches were above the rows on show). The
+    /// newest is asked of the store as Completed orders it (newest completion first); the scroll waits a moment for the list
+    /// to take its new rows.
+    private func scrollToNewest(matching words: String, _ proxy: ScrollViewProxy) {
+        let descriptor = CompletedSearch.newest(TaskOrdering.searchWords(words), limit: 1)
+        guard let newest = (try? modelContext.fetch(descriptor))?.first?.id else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            proxy.scrollTo(newest, anchor: .top)
+        }
+    }
+
+    /// Completed's field and what it narrows by, at once (no rest for words handed over, nor for a field emptied).
+    private func setCompletedSearch(_ text: String) {
+        completedSearch = text
+        completedFed = text
     }
 
     /// The query of the saved filter on show; nil for any other list.
@@ -84,9 +155,11 @@ struct TaskListView: View {
     /// every filter fetched all of them, 4,400 after an import of completed tasks, for a query that drops them all).
     /// `filterQuery` is the filter's query; nil (not known) fetches them, as before.
     /// Completed with `completedLimit` fetches only the newest that many (`CompletedPaging`); nil fetches every one.
+    /// Completed with `completedWords` (its own field, brief 212) fetches only the completed tasks that hold every word,
+    /// in the title or the notes (`CompletedSearch.predicate`): the store narrows, over every completed task.
     static func tasks(for selection: SidebarItem, showCompleted: Bool, today: Date = Date(),
                       calendar: Calendar = .current, filterQuery: String? = nil,
-                      completedLimit: Int? = nil) -> FetchDescriptor<TaskItem> {
+                      completedLimit: Int? = nil, completedWords: [String] = []) -> FetchDescriptor<TaskItem> {
         let predicate: Predicate<TaskItem>
         switch selection {
         case .today:
@@ -95,7 +168,7 @@ struct TaskListView: View {
         case .inbox:
             predicate = showCompleted ? inboxTasks : openInboxTasks
         case .completed:
-            predicate = #Predicate<TaskItem> { task in task.isCompleted && task.parent == nil }
+            predicate = CompletedSearch.predicate(completedWords)
         case .filter:
             predicate = showCompleted || namesCompletion(filterQuery) ? topLevel : openTopLevel
         default:
@@ -196,6 +269,9 @@ private struct TaskListContent: View {
     /// How many completed tasks Completed fetched at most, and the way to fetch a page more (`CompletedPaging`).
     let completedLimit: Int
     let showMoreCompleted: () -> Void
+    /// What Completed's own field narrows it by (brief 212), and its words.
+    private let completedSearch: String
+    private let completedWords: [String]
 
     /// Whether Show completed's rows are cut to the newest (`ShowCompletedWindow`), and the store's predicate for the
     /// list's completed tasks when it has one.
@@ -203,11 +279,14 @@ private struct TaskListContent: View {
     private let completedPredicate: Predicate<TaskItem>?
 
     init(selection: SidebarItem, showCompleted: Binding<Bool>, day: Date, filterQuery: String?, groupID: UUID?,
-         completedLimit: Int, showMoreCompleted: @escaping () -> Void) {
+         completedLimit: Int, completedSearch: String = "", showMoreCompleted: @escaping () -> Void) {
         self.selection = selection
         _showCompleted = showCompleted
         self.completedLimit = completedLimit
         self.showMoreCompleted = showMoreCompleted
+        let completedWords = selection == .completed ? TaskOrdering.searchWords(completedSearch) : []
+        self.completedSearch = completedSearch
+        self.completedWords = completedWords
         let windowed = showCompleted.wrappedValue && ShowCompletedWindow.isOn
             && ShowCompletedWindow.cuts(selection, filterQuery: filterQuery)
         let predicate = windowed ? ShowCompletedWindow.completedPredicate(for: selection, day: day, groupID: groupID) : nil
@@ -215,7 +294,8 @@ private struct TaskListContent: View {
         completedPredicate = predicate
         _allTasks = Query(TaskListView.tasks(for: selection, showCompleted: showCompleted.wrappedValue && predicate == nil,
                                              today: day, filterQuery: filterQuery,
-                                             completedLimit: CompletedPaging.limit(completedLimit)))
+                                             completedLimit: CompletedPaging.limit(completedLimit),
+                                             completedWords: completedWords))
         _recentCompleted = Query(ShowCompletedWindow.completedPage(predicate))
     }
 
@@ -370,7 +450,8 @@ private struct TaskListContent: View {
         var source = queryString
         if showCompleted, selection != .completed { source = "(\(source)) & (completed | !completed)" }
         let paged = selection == .completed && CompletedPaging.limit(completedLimit) != nil
-        let tasks = paged ? CompletedPaging.tasks(fetched: allTasks, limit: completedLimit, in: context) : fetched
+        let tasks = paged ? CompletedPaging.tasks(fetched: allTasks, limit: completedLimit, words: completedWords,
+                                                  in: context) : fetched
         return try FilterQuery(source, now: now).apply(to: tasks, now: now)
     }
 
@@ -549,8 +630,9 @@ private struct TaskListContent: View {
                         // starts where the rows and headers do, under the title. Brief 209: `EmptyListWords`.
                         StoreEmptiness { storeIsEmpty in
                             let bringing = FirstImportWait.isBringing(storeIsEmpty: storeIsEmpty)
-                            EmptyListText(words: EmptyListWords.phone(emptyList, storeIsEmpty: storeIsEmpty,
-                                                                      bringing: bringing))
+                            EmptyListText(words: completedWords.isEmpty
+                                ? EmptyListWords.phone(emptyList, storeIsEmpty: storeIsEmpty, bringing: bringing)
+                                : EmptyListWords.completedSearch(completedSearch, card: false)) // brief 212
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .listMarginPadding()
@@ -559,7 +641,9 @@ private struct TaskListContent: View {
                     } else if groups.isEmpty, events.isEmpty {
                         StoreEmptiness { storeIsEmpty in
                             let bringing = FirstImportWait.isBringing(storeIsEmpty: storeIsEmpty)
-                            let words = EmptyListWords.card(emptyList, storeIsEmpty: storeIsEmpty, bringing: bringing)
+                            let words = completedWords.isEmpty
+                                ? EmptyListWords.card(emptyList, storeIsEmpty: storeIsEmpty, bringing: bringing)
+                                : EmptyListWords.completedSearch(completedSearch, card: true) // brief 212
                             ContentUnavailableView {
                                 Label(words.title, systemImage: words.symbol)
                             } description: {
