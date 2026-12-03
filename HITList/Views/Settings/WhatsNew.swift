@@ -28,6 +28,7 @@ enum WhatsNew {
             "A repeating task you complete late lands on its next date in the future, not back on today.",
             "Dates said aloud are read: “Call mom December twentieth”, “two weeks from now”, “p one”, “Four o’clock dentist tomorrow”. “Hey Siri, add to HITList” asks what the task is.",
             "Mac: the red button closes the window at once.",
+            "Pick Date… on a task’s row opens a calendar that fits the screen, every time. A Flipboard switch’s row no longer offers to move its date.",
             "The Completed list opens at once however much you have finished, and Show completed shows a list’s 100 most recent, with a row that leads to the rest.",
             "HITList asks for your location after your first task, not when it first opens, and a new device says when its tasks are still on their way from iCloud.",
             "Shared Tasks says when iCloud did not take a change, and an invitation is only for the people you name.",

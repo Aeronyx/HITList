@@ -61,6 +61,16 @@ reviewer):
 - Not mended: on the Mac, switching Show completed off after scrolling to the foot of a long Inbox still takes two
   to three seconds (the Mac's list measuring its rows again).
 
+Task rows (brief 196):
+
+- **Pick Date… on a row opens a calendar that fits the screen**, as the task card's does: on the side of the row
+  with more room, never wider than the screen, scrolling inside itself where room is short (an iPhone on its side,
+  the Duo's outer display), with the days' numbers kept at the largest text sizes (0.9.21 showed "…"). It opens
+  every time, however slowly the menu closes, and from Upcoming's Week layout → Overdue it shows over the list.
+- **A Flipboard switch's row no longer offers to move its date**: no swipe to Tomorrow, no Reschedule in its menu,
+  no drop onto a day in Upcoming; ⌘← and ⌘→ and the card's "A day earlier / later" leave it too. A switch moves
+  when it is flipped. Priority, Add to Calendar and Delete stay.
+
 Repeats (brief 208; 60,000 cases beside 0.9.21 in 28 time zones):
 
 - **A repeating task completed late lands on its next date in the future**, as Todoist does: a daily task that was

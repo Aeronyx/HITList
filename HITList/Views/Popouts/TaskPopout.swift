@@ -258,11 +258,12 @@ struct TaskPopout: View {
             Button(Self.menuTitle("A day earlier", key: "⌘←"), systemImage: "arrow.left.circle") {
                 popouts.shiftDay(task, by: -1, in: context)
             }
-            .disabled(task.isCompleted)
+            // A switch moves only when it is flipped (brief 196): greyed, as for a completed task.
+            .disabled(task.isCompleted || Flipboard.isMember(task))
             Button(Self.menuTitle("A day later", key: "⌘→"), systemImage: "arrow.right.circle") {
                 popouts.shiftDay(task, by: 1, in: context)
             }
-            .disabled(task.isCompleted)
+            .disabled(task.isCompleted || Flipboard.isMember(task))
             // One event on the calendar, by choice (brief 136); only for a dated task.
             AddToCalendarButton(task: task)
             Divider()
