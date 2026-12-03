@@ -17,6 +17,8 @@ struct ReminderPickerCard: View {
     /// Settings → Reminders → Default reminder (`Preferences.defaultReminderOffset`): what a task with no offset of its
     /// own gets, and what the card shows for one.
     var defaultOffsetMinutes = 0
+    /// Settings → Reminders → "Tasks with a time" (brief 214): whether a time with no offset of the task's own reminds.
+    var timeAloneReminds = NotificationScheduler.remindsEveryTimedTask()
     var now = Date()
     /// Nil removes the time.
     var onTime: (PickerTime?) -> Void
@@ -79,6 +81,21 @@ struct ReminderPickerCard: View {
         let clock = fire.formatted(date: .omitted, time: .shortened)
         if calendar.isDate(fire, inSameDayAs: due) { return "Fires " + clock }
         return "Fires " + fire.formatted(.dateTime.weekday(.abbreviated)) + " " + clock
+    }
+
+    /// What the card's foot says fires (brief 214): with an offset of the task's own, always; with none, only while a time
+    /// alone reminds ("Tasks with a time"), at Settings' default; nil without a time, or when nothing will fire.
+    static func firesText(day: Date?, time: PickerTime?, own: Int?, defaultMinutes: Int, timeAloneReminds: Bool,
+                          now: Date = Date(), calendar: Calendar = .current) -> String? {
+        guard own != nil || timeAloneReminds else { return nil }
+        return fireText(day: day, time: time, offsetMinutes: chosenOffset(own: own, defaultMinutes: defaultMinutes),
+                        now: now, calendar: calendar)
+    }
+
+    /// The foot's note with no offset of the task's own (brief 214): true under both positions of "Tasks with a time".
+    static func timeNote(timeAloneReminds: Bool) -> String {
+        timeAloneReminds ? "Tasks with a time remind you (Settings → Reminders)."
+                         : "A time alone doesn’t remind you; choose a reminder."
     }
 
     /// An offset chip's title, short enough for two per row at iPhone sizes: "At time", "5 min", "1 hour",
@@ -158,10 +175,9 @@ struct ReminderPickerCard: View {
                     }
                 }
             }
-            // When it will fire: the task's own offset, else Settings' default.
-            let fire = Self.fireText(day: day, time: time,
-                                     offsetMinutes: Self.chosenOffset(own: offsetMinutes, defaultMinutes: defaultOffsetMinutes),
-                                     now: now)
+            // When it will fire: the task's own offset, else Settings' default while a time alone reminds (brief 214).
+            let fire = Self.firesText(day: day, time: time, own: offsetMinutes, defaultMinutes: defaultOffsetMinutes,
+                                      timeAloneReminds: timeAloneReminds, now: now)
             let clears = time != nil || reminderDate != nil
             // The short layout keeps its room for the choices (brief 114): the general note goes, the hint that an offset
             // needs a time stays; with neither, nor "Fires…" or "No reminder", the foot takes no room at all.
@@ -178,7 +194,7 @@ struct ReminderPickerCard: View {
                         .accessibilityIdentifier("reminderFires")
                     } else if notes {
                         Text((offsetMinutes ?? 0) > 0 ? "Pick a time too: the reminder counts back from it."
-                                                      : "Reminders arrive at the task’s time when notifications are on.")
+                                                      : Self.timeNote(timeAloneReminds: timeAloneReminds))
                             .font(HITType.caption)
                             .foregroundStyle(Theme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)

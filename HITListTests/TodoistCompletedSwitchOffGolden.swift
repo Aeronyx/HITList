@@ -134,7 +134,7 @@ NOTES
 Reminders: 4 before a task’s time, 3 at a moment of their own, 2 as the task’s place, 4 in the notes.
 A place becomes the task’s location; HITList does not remind by place.
 1 reminder already past is left out.
-4 tasks with a time have no reminder at their time in Todoist; HITList reminds at a task’s time (Settings → Reminders).
+4 tasks with a time have no reminder at their time in Todoist; HITList reminds at a task’s time only while Settings → Reminders → Tasks with a time is on.
 Todoist gives each new timed task a reminder 30 minutes before; HITList’s own default reminder is in Settings → Reminders.
 Todoist’s label “flipboard” is HITList’s Flipboard label: its 2 tasks become switches on the Flipboard.
 1 repeat fixed to another time zone repeats at this device’s clock; the notes say Todoist’s time.
@@ -314,7 +314,7 @@ NOTES
 Reminders: 4 before a task’s time, 3 at a moment of their own, 2 as the task’s place, 4 in the notes.
 A place becomes the task’s location; HITList does not remind by place.
 1 reminder already past is left out.
-4 tasks with a time have no reminder at their time in Todoist; HITList reminds at a task’s time (Settings → Reminders).
+4 tasks with a time have no reminder at their time in Todoist; HITList reminds at a task’s time only while Settings → Reminders → Tasks with a time is on.
 Todoist gives each new timed task a reminder 30 minutes before; HITList’s own default reminder is in Settings → Reminders.
 Todoist’s label “flipboard” is HITList’s Flipboard label: its 2 tasks become switches on the Flipboard.
 1 repeat fixed to another time zone repeats at this device’s clock; the notes say Todoist’s time.
