@@ -1503,6 +1503,24 @@ final class Review188AppTests: XCTestCase {
         XCTAssertEqual(next.completedReport?.sameTitleAndMoment, 1)
         XCTAssertEqual(next.completed.map(\.projectName), ["Home"], "B comes")
     }
+
+    // Round 5: on a 0.9.21 record of two runs the moment is the later run's (every 0.9.21 run matched by title and wrote
+    // nothing down), by its receipt, or with no receipt by the earliest task that run made.
+    func testA0921RecordOfTwoRunsTakesTheLaterRunsMoment() async throws {
+        let a1 = account([item("t1", "Pay rent")])
+        let first = try await run(try plan(a1, nil))
+        var a2 = a1
+        a2.items.append(item("t2", "Book flights"))
+        try await Task.sleep(for: .seconds(1.1))
+        let second = try await run(try plan(a2, nil))
+        XCTAssertGreaterThan(second.date.timeIntervalSince(first.date), 1)
+        var record = TodoistImportLedger.load(at: ledgerURL)
+        record.recordsMatches = false
+        record.matchesUnrecordedBefore = nil
+        XCTAssertEqual(try record.unrecordedMatchesBefore(in: context, receipts: [first, second]), second.date)
+        let fromRows = try XCTUnwrap(try record.unrecordedMatchesBefore(in: context, receipts: []))
+        XCTAssertLessThan(abs(fromRows.timeIntervalSince(second.date)), 0.01, "the later run's earliest task")
+    }
 }
 
 // MARK: - Round 3, item 6: what an import's saves tell the sync engine, on a store on disk
@@ -1847,5 +1865,96 @@ final class Review188EngineTests: XCTestCase {
         XCTAssertEqual(try store(mac.context), afterHisDay, "Undo leaves his day exactly")
         XCTAssertEqual(try store(phone.context), afterHisDay, "and so does the phone")
         XCTAssertEqual(TodoistImporter.loadReceipts(at: receiptURL), [r1])
+    }
+}
+
+// MARK: - The data reviewer's third reading (brief 188, round 5), kept in the suite
+
+extension Review188AppTests {
+    private func dated(_ item: A.Item, _ at: Date) -> A.Item {
+        var item = item
+        item.addedAt = ISO8601DateFormatter().string(from: at)
+        return item
+    }
+
+    /// Make the record look as 0.9.21 left it: no mark, no title match written.
+    private func as0921(removing ids: [String]) throws {
+        var record = TodoistImportLedger.load(at: ledgerURL)
+        record.recordsMatches = false
+        record.matchesUnrecordedBefore = nil
+        for id in ids { record.tasks.removeValue(forKey: id) }
+        try record.save(at: ledgerURL)
+    }
+
+    private func planHere(_ a: A, _ completed: TodoistCompletedListing?) throws -> TodoistPlan {
+        TodoistAccountMapping.plan(a, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: completed != nil,
+                                                                             receiptURL: receiptURL),
+                                   now: Date(), completed: completed)
+    }
+
+    // George's road with Todoist's dates: switch on, then off.
+    func testRound3_GeorgesRoadWithTodoistsDatesSwitchOnThenOff() async throws {
+        let work = Project(name: "Work")
+        context.insert(work)
+        let call = TaskItem(title: "Call the bank", project: work)
+        context.insert(call)
+        let fern = TaskItem(title: "Water the fern", project: work)
+        context.insert(fern)
+        try context.save()
+        let monthAgo = Date().addingTimeInterval(-86_400 * 30)
+        var a = account([dated(item("t-call", "Call the bank"), monthAgo), dated(item("t-memo", "Draft memo"), monthAgo)])
+        let r1 = try await run(try planHere(a, nil))
+        XCTAssertEqual(r1.taskIDs.count, 1)
+        try as0921(removing: ["t-call"])
+        TaskActions.toggleCompletion(call, in: context, now: Date())
+        // In Todoist since: a new task; one of the same title and Group as his open fern; one completed long before the
+        // first import and reopened since.
+        a.items.append(dated(item("t-new", "Added in Todoist since"), Date().addingTimeInterval(60)))
+        a.items.append(dated(item("t-fern", "Water the fern"), Date().addingTimeInterval(60)))
+        a.items.append(dated(item("t-reopened", "Reopened in Todoist"), Date().addingTimeInterval(-86_400 * 365)))
+
+        let on = try planHere(a, listing([done("c1", "Old one", at: Date().addingTimeInterval(-86_400 * 40))]))
+        print("R188-R3 on: tasks \(on.tasks.map(\.title)) new \(on.completedReport?.openTasksNew ?? -1) there \(on.completedReport?.openAlreadyThere ?? -1) matches \(on.titleMatches.keys.sorted()) lines \(on.completedNotes)")
+        XCTAssertEqual(on.tasks, [])
+        XCTAssertEqual(on.completedReport?.openTasksNew, 1, "only the task added since")
+        XCTAssertEqual(on.completedReport?.openAlreadyThere, 2, "his completed bank, and the reopened one (held: the safe side)")
+        XCTAssertEqual(Set(on.titleMatches.keys), ["t-fern"], "the fern added since is his, by title and Group")
+        try await run(on)
+
+        let off = try planHere(a, nil)
+        print("R188-R3 off: tasks \(off.tasks.map(\.title)) there \(off.account?.alreadyThereThenTitles ?? []) notes \(off.accountNotes)")
+        XCTAssertEqual(off.tasks.map(\.title), ["Added in Todoist since"])
+        let r3 = try await run(off)
+        XCTAssertEqual(try fetch(TaskItem.self).filter { $0.title == "Call the bank" }.map(\.isCompleted), [true], "his, once, completed")
+        XCTAssertEqual(try fetch(TaskItem.self).filter { $0.title == "Water the fern" }.count, 1)
+        XCTAssertNil(try fetch(TaskItem.self).first { $0.title == "Reopened in Todoist" })
+        try TodoistImporter.undo(r3, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
+        XCTAssertNil(try fetch(TaskItem.self).first { $0.title == "Added in Todoist since" })
+        XCTAssertEqual(try planHere(a, nil).tasks.map(\.title), ["Added in Todoist since"], "what Undo took comes again")
+    }
+
+    // Two connections with 0.9.21: the second matched a task Todoist made between the two to one of his by title.
+    func testRound3_AMatchMadeBy0921sSecondConnectionStaysInTodoist() async throws {
+        let monthAgo = Date().addingTimeInterval(-86_400 * 30)
+        var a = account([dated(item("t1", "Pay rent"), monthAgo)])
+        let first = try await run(try planHere(a, nil))
+        try as0921(removing: [])
+        try await Task.sleep(for: .seconds(2.5))
+        // Between the two: "Call mom" made in Todoist, and his own in Work here.
+        let work = try XCTUnwrap(try fetch(Project.self).first { $0.name == "Work" })
+        let his = TaskItem(title: "Call mom", project: work)
+        context.insert(his)
+        try context.save()
+        a.items.append(dated(item("t2", "Call mom"), Date().addingTimeInterval(-0.5)))
+        a.items.append(dated(item("t3", "Book flights"), Date().addingTimeInterval(-0.5)))
+        try await Task.sleep(for: .seconds(1.2))
+        let second = try await run(try planHere(a, nil))
+        XCTAssertEqual(second.taskIDs.count, 1, "Book flights; Call mom matched his")
+        XCTAssertGreaterThan(second.date, first.date)
+        try as0921(removing: ["t2"])
+        TaskActions.toggleCompletion(his, in: context, now: Date())
+        let off = try planHere(a, nil)
+        print("R188-R3 two runs: moment \(String(describing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, receiptURL: receiptURL).brought.matchesUnrecordedBefore)) first \(first.date) second \(second.date) off \(off.tasks.map(\.title))")
+        XCTAssertFalse(off.tasks.contains { $0.title == "Call mom" }, "his own, completed here, comes back open")
     }
 }

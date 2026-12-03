@@ -31,8 +31,8 @@ struct TodoistImportLedger: Codable, Equatable {
     /// Brief 188 (data review, second reading): this record was begun by 0.9.22 or later, which writes down every Todoist
     /// task matched to one of his by title (`titleMatches`). A record without it was begun by 0.9.21, which did not.
     var recordsMatches = false
-    /// On a record 0.9.21 began: the moment of its first run, found once (`unrecordedMatchesBefore`) and written down by
-    /// the next run, so an Undo of that run's receipt does not lose it.
+    /// On a record 0.9.21 began: the moment of its last 0.9.21 run, found once (`unrecordedMatchesBefore`) and written
+    /// down by the next run, so an Undo of a receipt does not lose it.
     var matchesUnrecordedBefore: Date?
     /// Todoist item ids a run brought and Undo took back: known as brought, not as left at the first run, so they may
     /// come again (data review, second reading).
@@ -78,22 +78,38 @@ struct TodoistImportLedger: Codable, Equatable {
     /// No id is recorded (the marks above alone are no record: with nothing named, they go too).
     var isEmpty: Bool { tasks.isEmpty && filters.isEmpty && groups.isEmpty && labels.isEmpty && completions.isEmpty }
 
-    /// Brief 188 (data review, second reading): before when this record may have matched tasks by title without writing
-    /// it down. Nil for no record, and for one begun by 0.9.22 or later (`recordsMatches`). For one 0.9.21 began: the
-    /// moment written down, else the earliest receipt of a run the record names (`Receipt.date`, when that run began
-    /// writing), else the earliest of the tasks and filters it names that are still here (each made at its run's moment;
-    /// not its Groups and labels, which may be his own and older); and when none of these is known, `distantFuture`
-    /// (the safe side: no open task the record does not name is brought).
+    /// Brief 188 (data review, second and third readings): before when this record may have matched tasks by title
+    /// without writing it down. Nil for no record, and for one begun by 0.9.22 or later (`recordsMatches`). For one
+    /// 0.9.21 began, the LATEST of its runs, since every 0.9.21 run matched by title and wrote nothing down (one made in
+    /// Todoist between two 0.9.21 connections and matched at the second is not new; later only holds back more, the safe
+    /// side): the moment written down, else the latest of each run's own moment, a run's being its receipt's date (when
+    /// it began writing) or else the earliest of the tasks and filters it names that are still here (each made at its
+    /// run's moment; not its Groups and labels, which may be his own and older). When no run's moment is known,
+    /// `distantFuture` (the safe side: no open task the record does not name is brought).
     @MainActor
     func unrecordedMatchesBefore(in context: ModelContext, receipts: [TodoistImporter.Receipt]) throws -> Date? {
         guard !isEmpty, !recordsMatches else { return nil }
         if let matchesUnrecordedBefore { return matchesUnrecordedBefore }
         let runs = Set([tasks, filters, groups, labels, completions].flatMap(\.values).map(\.run))
-        if let date = receipts.filter({ $0.runID.map(runs.contains) ?? false }).map(\.date).min() { return date }
-        let ids = Set([tasks, filters, completions].flatMap(\.values).compactMap(\.id))
-        var moments = try context.fetch(FetchDescriptor<TaskItem>()).filter { ids.contains($0.id) }.map(\.createdAt)
-        moments += try context.fetch(FetchDescriptor<SavedFilter>()).filter { ids.contains($0.id) }.map(\.createdAt)
-        return moments.min() ?? .distantFuture
+        var began: [UUID: Date] = [:]
+        for receipt in receipts {
+            guard let run = receipt.runID, runs.contains(run) else { continue }
+            began[run] = min(began[run] ?? receipt.date, receipt.date)
+        }
+        let unknown = [tasks, filters, completions].flatMap(\.values).filter { $0.id != nil && began[$0.run] == nil }
+        if !unknown.isEmpty {
+            let ids = Set(unknown.compactMap(\.id))
+            var made: [UUID: Date] = [:]
+            for task in try context.fetch(FetchDescriptor<TaskItem>()) where ids.contains(task.id) { made[task.id] = task.createdAt }
+            for filter in try context.fetch(FetchDescriptor<SavedFilter>()) where ids.contains(filter.id) { made[filter.id] = filter.createdAt }
+            var earliest: [UUID: Date] = [:]
+            for place in unknown {
+                guard let id = place.id, let at = made[id] else { continue }
+                earliest[place.run] = min(earliest[place.run] ?? at, at)
+            }
+            began.merge(earliest) { receipt, _ in receipt }
+        }
+        return began.values.max() ?? .distantFuture
     }
 
     /// Per store; in the in-memory fallback a file of its own, so nothing there can touch the real store's record (data

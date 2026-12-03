@@ -45,8 +45,8 @@ final class TodoistAlreadyThereTests: XCTestCase {
         XCTAssertEqual(p.tasks.map(\.title), ["Book the venue"], "his own, completed here, does not come back open")
         XCTAssertEqual(p.account?.alreadyThereThen, 3, "made before the first import, or of no readable date")
         XCTAssertEqual(p.account?.alreadyThereThenTitles, ["Call the bank", "Water the fern", "Pay the rent"])
-        XCTAssertTrue(p.accountNotes.contains("3 open tasks were already in Todoist at your first import and are not brought now: that import took them for tasks of yours of the same title. “Copy what can’t come across” lists them, to add by hand."), "\(p.accountNotes)")
-        XCTAssertTrue(p.leftBehindText.contains("Open tasks already in Todoist at your first import, not brought (add one by hand if you want it):\n- Call the bank\n- Water the fern\n- Pay the rent"), p.leftBehindText)
+        XCTAssertTrue(p.accountNotes.contains("3 open tasks were already in Todoist when you last imported with an earlier version of HITList and are not brought now: that version took them for tasks of yours of the same title. “Copy what can’t come across” lists them, to add by hand."), "\(p.accountNotes)")
+        XCTAssertTrue(p.leftBehindText.contains("Open tasks already in Todoist when you last imported with an earlier version of HITList, not brought (add one by hand if you want it):\n- Call the bank\n- Water the fern\n- Pay the rent"), p.leftBehindText)
         XCTAssertEqual(TodoistAccountMapping.plan(account(), existing: hisStore, now: Fixed.now, calendar: Fixed.calendar), p,
                        "the same plan each time it is made")
     }
@@ -57,7 +57,7 @@ final class TodoistAlreadyThereTests: XCTestCase {
         XCTAssertEqual(p.completedReport?.openTasksNew, 1)
         XCTAssertEqual(p.completedReport?.openAlreadyThere, 3)
         XCTAssertTrue(p.completedNotes.contains("1 open task is new in Todoist since your first import: switch completed tasks off to bring it."), "\(p.completedNotes)")
-        XCTAssertTrue(p.completedNotes.contains("3 open tasks were already in Todoist at your first import and stay as they are: “Copy what can’t come across” lists them."), "\(p.completedNotes)")
+        XCTAssertTrue(p.completedNotes.contains("3 open tasks were already in Todoist when you last imported with an earlier version of HITList and stay as they are: “Copy what can’t come across” lists them."), "\(p.completedNotes)")
         XCTAssertFalse(p.accountNotes.contains { $0.contains("already in Todoist") }, "said once, in the completed lines")
         XCTAssertTrue(p.leftBehindText.contains("- Call the bank"), p.leftBehindText)
     }

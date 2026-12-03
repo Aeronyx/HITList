@@ -48,9 +48,9 @@ public struct TodoistExisting: Sendable {
         public var deletedGroups: Set<String> = []
         public var deletedLabels: Set<String> = []
         /// Brief 188 (data review, second reading): on a record begun by 0.9.21, which matched tasks of his by title and
-        /// never wrote it down, the moment of its first run. An open task Todoist made before it that the record does not
+        /// never wrote it down, the moment of its last 0.9.21 run (every one matched). An open task Todoist made before it that the record does not
         /// name was there at that run, matched (or left), and is not brought now. Nil for a record begun by 0.9.22 or
-        /// later, which names every match; `distantFuture` when a 0.9.21 record's first run cannot be found (the safe
+        /// later, which names every match; `distantFuture` when no 0.9.21 run's moment can be found (the safe
         /// side: no task it does not name is brought).
         public var matchesUnrecordedBefore: Date?
         /// Todoist item ids a run brought and Undo took back: they may come again, whenever Todoist made them.

@@ -445,7 +445,7 @@ private struct Planner {
     }
 
     /// Brief 188 (data review, second reading): on a record begun by 0.9.21, an open task Todoist made before that
-    /// record's first run (`added_at` against `Brought.matchesUnrecordedBefore`) that it does not name. Never on a first
+    /// record's last 0.9.21 run (`added_at` against `Brought.matchesUnrecordedBefore`) that it does not name. Never on a first
     /// import, nor on a record begun since 0.9.22 (it names every title match, so what it does not name never came: a
     /// stopped run's rest, say, which comes). An `added_at` missing or unreadable holds it (the safe side: a task not
     /// brought is listed in the copy, to add by hand; one brought wrongly is his own task open again).
@@ -579,7 +579,7 @@ private struct Planner {
             }
             return nil
         }
-        // Data review, second reading: already in Todoist at the first run of a record 0.9.21 began, and not named by
+        // Data review, second reading: already in Todoist at the last 0.9.21 run of a record 0.9.21 began, and not named by
         // it: that run matched it to one of his by title (0.9.21 never wrote that down) or left it. Changed here since, it
         // no longer matches; brought now, his own completed one would come back open. Counted apart, its title for the copy.
         if alreadyThereAtFirstRun(item) {

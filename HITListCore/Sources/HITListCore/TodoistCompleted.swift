@@ -301,7 +301,7 @@ extension TodoistPlan {
             // switching off does not bring them either.
             if done.openAlreadyThere > 0 {
                 let m = done.openAlreadyThere
-                lines.append("\(n(m, "open task")) \(m == 1 ? "was" : "were") already in Todoist at your first import and \(m == 1 ? "stays as it is" : "stay as they are"): “Copy what can’t come across” lists \(m == 1 ? "it" : "them").")
+                lines.append("\(n(m, "open task")) \(m == 1 ? "was" : "were") already in Todoist when you last imported with an earlier version of HITList and \(m == 1 ? "stays as it is" : "stay as they are"): “Copy what can’t come across” lists \(m == 1 ? "it" : "them").")
             }
         }
         // API review 2: one line that shows whether a plan cut the history and whether the read reached the account's
