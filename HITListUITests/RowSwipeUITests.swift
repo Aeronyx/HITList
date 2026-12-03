@@ -286,7 +286,9 @@ final class RowSwipeUITests: XCTestCase {
             dismissPopover()
             XCTAssertTrue(card.waitForNonExistence(timeout: 5), "\(screen): a tap outside closes it")
         }
-        // Upcoming's swipe sets the flag itself (no menu, no opener), twice on a row that never had its calendar.
+        // Upcoming's swipe sets the flag itself (no menu, no opener), twice on a row that never had its calendar. An
+        // iPad's Upcoming is the board, whose cards have no swipes.
+        guard !isPad else { return }
         let other = row(titled: Demo.upcoming)
         XCTAssertTrue(other.waitForExistence(timeout: 5), "Upcoming: \(Demo.upcoming)")
         for pass in 1...2 {
