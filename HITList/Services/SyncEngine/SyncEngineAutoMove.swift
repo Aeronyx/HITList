@@ -234,13 +234,14 @@ enum SyncEngineAutoMove {
 
     // MARK: - The words (R4)
 
-    /// Why this device's last try to move did not happen (`failedTryKey`): the copy kept before the new sync couldn't
-    /// be saved (`SyncEngine.KeptCopyNotWritten`), or the backup before it (anything else the move throws).
-    enum FailedTry: String, Sendable { case copy, backup }
+    /// Why this launch's try to move did not happen (`Runner.failedThisLaunch`): the copy kept before the new sync
+    /// couldn't be saved (`SyncEngine.KeptCopyNotWritten`), or the backup before it (anything else the move throws).
+    enum FailedTry: Sendable { case copy, backup }
 
     /// The one line a person sees, or nil: while this device waits to join (another device moved), once the move is
-    /// written and waits for the app to start again, and while its last try to move failed (brief 201's reviews: the
-    /// first device of an account said nothing then, and one waiting to join said "once it's up to date", which it was).
+    /// written and waits for the app to start again, and after this launch's try to move failed (brief 201's reviews:
+    /// the first device of an account said nothing then, and one waiting to join said "once it's up to date", which it
+    /// was). Which failure is said, and when, is the runner's (`Runner.failedShown`).
     static func line(zone: ZoneLook, moved: Bool, failed: FailedTry? = nil) -> String? {
         if moved { return movingLine }
         if zone == .found {
@@ -315,8 +316,6 @@ enum SyncEngineAutoMove {
     static func movedAtKey(_ store: String) -> String { "syncEngine.autoMove.movedAt.\(store)" }
     static func stayKey(_ store: String) -> String { "syncEngine.autoMove.stay.\(store)" }
     static func failureKey(_ store: String) -> String { "syncEngine.autoMove.lastFailure.\(store)" }
-    /// Why the last try to move failed (`FailedTry`'s raw value), until a try moves: the line says so.
-    static func failedTryKey(_ store: String) -> String { "syncEngine.autoMove.failedTry.\(store)" }
     /// When this store was first ready to move but for a mirror that had not caught up, and how many launches since.
     static func readySinceKey(_ store: String) -> String { "syncEngine.autoMove.readySince.\(store)" }
     static func readyLaunchesKey(_ store: String) -> String { "syncEngine.autoMove.readyLaunches.\(store)" }
@@ -449,6 +448,10 @@ extension SyncEngineAutoMove {
         @ObservationIgnored private(set) var looks = 0
         @ObservationIgnored private(set) var asks = 0
         @ObservationIgnored private(set) var tried = false
+        /// Why this launch's try failed, or nil (brief 201, round 2b: a key outlived the launch, and later launches said
+        /// "tries again the next time it opens" where they would not try, or before they tried). The sync log keeps
+        /// every failure (`failureKey` and its line).
+        @ObservationIgnored private(set) var failedThisLaunch: FailedTry?
         @ObservationIgnored private var lastLooked: Date?
         @ObservationIgnored private var lastAsked: Date?
         @ObservationIgnored private var isLooking = false
@@ -599,7 +602,6 @@ extension SyncEngineAutoMove {
                 try await live.move()
                 defaults.set(Date(), forKey: SyncEngineAutoMove.movedAtKey(storeName))
                 defaults.removeObject(forKey: SyncEngineAutoMove.failureKey(storeName))
-                defaults.removeObject(forKey: SyncEngineAutoMove.failedTryKey(storeName))
                 defaults.removeObject(forKey: SyncEngineAutoMove.readySinceKey(storeName))
                 defaults.removeObject(forKey: SyncEngineAutoMove.readyLaunchesKey(storeName))
                 live.log("Moved to the new sync by itself, after a backup; finishes at the next launch")
@@ -607,9 +609,10 @@ extension SyncEngineAutoMove {
             } catch {
                 let words = SyncEngineWords.error(error)
                 defaults.set("\(ISO8601DateFormatter().string(from: Date())) \(words)", forKey: SyncEngineAutoMove.failureKey(storeName))
-                let failed: FailedTry = error is SyncEngine.KeptCopyNotWritten ? .copy : .backup
-                defaults.set(failed.rawValue, forKey: SyncEngineAutoMove.failedTryKey(storeName))
+                failedThisLaunch = error is SyncEngine.KeptCopyNotWritten ? .copy : .backup
                 live.log("The move to the new sync didn't happen: \(SyncEngineAutoMove.sentence(words)) HITList tries again at its next launch")
+                // The line follows the earlier sync's state from here on (`failedShown`): the watch stays while it is said.
+                watchMirror()
             }
             refreshLine()
         }
@@ -669,12 +672,25 @@ extension SyncEngineAutoMove {
         private func refreshLine() {
             let moved = SyncEngineSwitch.nextEngine(storeName: storeName, defaults: defaults) == .own
                 && live.engine() == .mirror
-            // A failed try is said only where the app may still move this store by itself: on the earlier sync, and never
-            // moved by itself nor kept there by its person since (a later move by hand, a Cancel, a move back).
-            let mayStillMove = live.engine() == .mirror && !SyncEngineAutoMove.movedBefore(store: storeName, defaults: defaults)
-            let failed = mayStillMove
-                ? defaults.string(forKey: SyncEngineAutoMove.failedTryKey(storeName)).flatMap(FailedTry.init(rawValue:)) : nil
-            line = SyncEngineAutoMove.line(zone: zone, moved: moved, failed: failed)
+            line = SyncEngineAutoMove.line(zone: zone, moved: moved, failed: failedShown())
+        }
+
+        /// This launch's failed try, while it is what the person needs to read (brief 201, rounds 2 and 2b), or nil:
+        /// - only where the app may still move this store by itself: on the earlier sync, and never moved by itself
+        ///   nor kept there by its person since (a later move by hand, a Cancel, a move back);
+        /// - on a device waiting to join (the account's zone found), whenever that holds: its line says why it waits;
+        /// - on the first device of an account, only while the rules would move it now (as if it had not tried: the
+        ///   word go and not since paused, signed in) with the earlier sync caught up. Signed out, paused for a full
+        ///   iCloud, offline or behind, the earlier sync's own words come first, as before brief 201. A yes old
+        ///   enough to be asked again before a move still counts here: asking again is for a move, not for words.
+        private func failedShown() -> FailedTry? {
+            guard let failed = failedThisLaunch, live.engine() == .mirror,
+                  !SyncEngineAutoMove.movedBefore(store: storeName, defaults: defaults) else { return nil }
+            if zone == .found { return failed }
+            var now = facts()
+            now.triedThisLaunch = false
+            now.wordIsStale = false
+            return SyncEngineAutoMove.decide(now) == .move && now.caughtUp ? failed : nil
         }
 
         /// Each change of the mirror's marks asks again (no timer).
@@ -689,7 +705,13 @@ extension SyncEngineAutoMove {
                 Task { @MainActor in
                     guard let self else { return }
                     self.watching = false
-                    guard !self.tried else { return }
+                    guard !self.tried else {
+                        // Tried: nothing more to decide this launch, only the line while it says the try failed.
+                        guard self.failedThisLaunch != nil else { return }
+                        self.refreshLine()
+                        self.watchMirror()
+                        return
+                    }
                     self.evaluate()
                     self.watchMirror()
                 }
