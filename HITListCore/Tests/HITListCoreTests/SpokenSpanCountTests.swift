@@ -77,7 +77,7 @@ final class SpokenSpanCountTests: XCTestCase {
     }
 
     func testTheListNamesEveryWord() {
-        XCTAssertEqual(QuickAddParser.spanCountOwners, ["in", "every"])
+        XCTAssertEqual(QuickAddParser.spanCountOwners, ["in", "every", "of"])
         XCTAssertEqual(QuickAddParser.spanJoins, ["and", "or"])
     }
 }

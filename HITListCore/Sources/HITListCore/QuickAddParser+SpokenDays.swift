@@ -219,8 +219,9 @@ extension QuickAddParser {
     static let spanEnds: [String: SpanReach] = ["now": .all, "today": .days]
     /// The counts of a span besides the number words (`spokenCountWords`).
     static let spanCountWords = ["a": 1, "an": 1]
-    /// Before these the count is theirs, not a span's: "in two weeks from now", "every two weeks from now".
-    static let spanCountOwners = ["in", "every"]
+    /// Before these the count is theirs, not a span's: "in two weeks from now", "every two weeks from now", and "of" a
+    /// fraction's ("a quarter of an hour from now" is no hour from now; review round 2, finding 4).
+    static let spanCountOwners = ["in", "every", "of"]
     /// After a number, these join it to the count ("a hundred and twenty", "one or two"): no span of the rest.
     static let spanJoins = ["and", "or"]
     /// The units of a span said in words.
