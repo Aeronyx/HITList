@@ -135,7 +135,12 @@ struct RescheduleMenu: View {
 /// again, up to `tries` times, then left cleared. However long a device takes to close its menu, within those tries the
 /// calendar opens, and the flag never says the calendar is open when it is not. However the calendar goes (a day picked,
 /// a tap outside, the row leaving its list), the flag goes with it (`cardDisappeared`, `rowDisappeared`).
-@MainActor
+///
+/// A row carries the editor's anchor probe (a UIKit view that knows where the row is on the screen, for the side and the
+/// room) only from its first Pick Date… on (`armed`): on every row of every list it was a UIKit view per row for a
+/// calendar most rows never open, and one that `ImageRenderer` cannot draw. Any other road to the flag (Upcoming's swipe
+/// sets it directly) is sent through `open` first (`rowCalendar`), so the probe is there before the calendar is.
+@MainActor @Observable
 final class RowCalendarOpener {
     /// The first wait, for the menu to close: 0.9.20's 150 ms, timed on an iPhone.
     static let firstWait: Duration = .milliseconds(150)
@@ -146,19 +151,22 @@ final class RowCalendarOpener {
     /// About two and a half seconds in all before Pick Date… gives up (the flag cleared, so it can be chosen again).
     static let tries = 5
 
+    /// The row carries the anchor probe: from its first Pick Date… on, for good. The one property a row's body reads.
+    private(set) var armed = false
     /// The calendar is on screen.
-    private(set) var isShowing = false
+    @ObservationIgnored private(set) var isShowing = false
     /// The calendar has appeared since the last Pick Date….
-    private(set) var answered = false
+    @ObservationIgnored private(set) var answered = false
     /// The row is in its list (a row scrolled away or gone is not asked for a calendar).
-    private(set) var rowIsShown = true
+    @ObservationIgnored private(set) var rowIsShown = true
     /// The ask in progress.
-    private(set) var asking: Task<Void, Never>?
+    @ObservationIgnored private(set) var asking: Task<Void, Never>?
     /// How the opener waits; tests pass one that only yields.
-    var sleep: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    @ObservationIgnored var sleep: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
-    /// Pick Date…: the calendar on the row, once the menu has closed.
+    /// Pick Date…: the calendar on the row, once the menu has closed (and the probe is in place).
     func open(_ flag: Binding<Bool>) {
+        if !armed { armed = true }
         asking?.cancel()
         answered = false
         // A flag left set by an ask that never showed would make the next ask no change at all.
@@ -198,7 +206,7 @@ final class RowCalendarOpener {
     /// How long a card that has gone must stay gone before its flag is cleared.
     static let settleWait: Duration = .milliseconds(300)
     /// The wait after a card went, in progress.
-    private(set) var settling: Task<Void, Never>?
+    @ObservationIgnored private(set) var settling: Task<Void, Never>?
 
     /// The row is in its list again.
     func rowAppeared() { rowIsShown = true }
@@ -269,19 +277,43 @@ extension View {
     /// No date removes the date (`onRemove`). `opener` keeps `isPresented` honest (`RowCalendarOpener`).
     func rowCalendar(isPresented: Binding<Bool>, opener: RowCalendarOpener, selected: Date?, now: Date,
                      onPick: @escaping (Date) -> Void, onRemove: @escaping () -> Void) -> some View {
-        self
-            .pickerPopover(.date, isPresented: isPresented) {
+        modifier(RowCalendar(isPresented: isPresented, opener: opener, selected: selected, now: now,
+                             onPick: onPick, onRemove: onRemove))
+    }
+}
+
+private struct RowCalendar: ViewModifier {
+    @Binding var isPresented: Bool
+    let opener: RowCalendarOpener
+    let selected: Date?
+    let now: Date
+    let onPick: (Date) -> Void
+    let onRemove: () -> Void
+
+    /// What the popover sees: the flag, once the row carries its probe. Before that the flag goes through `open`.
+    private var shown: Binding<Bool> {
+        Binding(get: { isPresented && opener.armed }, set: { isPresented = $0 })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .pickerPopover(.date, isPresented: shown, probes: opener.armed) {
                 PickDateCard(selected: selected, now: now, onPick: { day in
-                    isPresented.wrappedValue = false
+                    isPresented = false
                     onPick(day)
                 }, onRemove: {
-                    isPresented.wrappedValue = false
+                    isPresented = false
                     onRemove()
                 })
                 .onAppear { opener.cardAppeared() }
-                .onDisappear { opener.cardDisappeared(isPresented) }
+                .onDisappear { opener.cardDisappeared($isPresented) }
+            }
+            // Upcoming's swipe sets the flag itself: the first time, the ask goes through the opener, which puts the probe
+            // in place and asks once the swipe has closed.
+            .onChange(of: isPresented) { _, open in
+                if open, !opener.armed { opener.open($isPresented) }
             }
             .onAppear { opener.rowAppeared() }
-            .onDisappear { opener.rowDisappeared(isPresented) }
+            .onDisappear { opener.rowDisappeared($isPresented) }
     }
 }

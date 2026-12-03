@@ -295,8 +295,13 @@ final class RowSwipeAndCalendarTests: XCTestCase {
     /// The calendar shows at the first ask: one ask, the flag set, nothing taken back.
     func testPickDateAsksOnceWhenTheCalendarShows() async {
         let opener = opener(), flag = Flag()
-        flag.onAsk = { _ in opener.cardAppeared() }
+        XCTAssertFalse(opener.armed, "a row carries no anchor probe until it is to open its calendar")
+        flag.onAsk = { _ in
+            XCTAssertTrue(opener.armed, "the probe is in place before the calendar is asked for")
+            opener.cardAppeared()
+        }
         opener.open(flag.binding)
+        XCTAssertTrue(opener.armed)
         await opener.asking?.value
         XCTAssertEqual(flag.asks, 1)
         XCTAssertTrue(flag.value)

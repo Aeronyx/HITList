@@ -93,8 +93,12 @@ extension View {
     /// side of the row with the more room, the card no wider than the screen, its short layout and scrolling inside when
     /// that side is short, the size cap), so the row's calendar fits wherever the editor's does. Mac: a system popover
     /// at the card's width, as before (a list has no `pickerOverlay`, and the Mac has no Dynamic Type).
+    ///
+    /// `probes` false leaves out the anchor probe (a UIKit view behind the anchor) until it is wanted: a row asks for it
+    /// only once it is to open its calendar (`RowCalendarOpener.armed`), and it must be in place a moment before the card
+    /// is asked for, or the card has no side or room to go by.
     @ViewBuilder
-    func pickerPopover<Card: View>(_ kind: PickerKind, isPresented: Binding<Bool>,
+    func pickerPopover<Card: View>(_ kind: PickerKind, isPresented: Binding<Bool>, probes: Bool = true,
                                    @ViewBuilder content: @escaping () -> Card) -> some View {
         #if os(macOS)
         popover(isPresented: isPresented) {
@@ -105,7 +109,7 @@ extension View {
                 .tint(Theme.accent)
         }
         #else
-        modifier(PickerAnchorModifier(kind: kind, isPresented: isPresented, card: content))
+        modifier(PickerAnchorModifier(kind: kind, isPresented: isPresented, probes: probes, card: content))
         #endif
     }
 
@@ -195,6 +199,8 @@ extension EnvironmentValues {
 private struct PickerAnchorModifier<Card: View>: ViewModifier {
     let kind: PickerKind
     @Binding var isPresented: Bool
+    /// The anchor probe behind the anchor; false only for a row that has not asked for its calendar (`pickerPopover`).
+    var probes = true
     let card: () -> Card
 
     @Environment(\.pickerSettleInset) private var settleInset
@@ -211,7 +217,9 @@ private struct PickerAnchorModifier<Card: View>: ViewModifier {
         content
             // Hidden from accessibility: with the chip's identifier passed down to it, it stood beside the chip's
             // button as a second element of the same name that cannot be tapped (brief 114, quick add's wrapping row).
-            .background(PickerChipReveal(isPresented: isPresented, probe: probe).accessibilityHidden(true))
+            .background {
+                if probes { PickerChipReveal(isPresented: isPresented, probe: probe).accessibilityHidden(true) }
+            }
             // `arrowEdge` is the card's own edge that carries the arrow: its top for a card below the chip (measured on
             // the iPhone Duo simulator, iOS 27.1).
             .popover(isPresented: $isPresented, arrowEdge: placement.map { $0.edge == .below ? .top : .bottom }) {

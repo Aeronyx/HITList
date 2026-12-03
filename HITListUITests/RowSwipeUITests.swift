@@ -281,6 +281,20 @@ final class RowSwipeUITests: XCTestCase {
             dismissPopover()
             XCTAssertTrue(card.waitForNonExistence(timeout: 5), "\(screen): a tap outside closes it")
         }
+        // Upcoming's swipe sets the flag itself (no menu, no opener), twice on a row that never had its calendar.
+        let other = row(titled: Demo.upcoming)
+        XCTAssertTrue(other.waitForExistence(timeout: 5), "Upcoming: \(Demo.upcoming)")
+        for pass in 1...2 {
+            drag(other, .leading, .short)
+            let pick = swipeButton("Pick Date")
+            XCTAssertTrue(pick.waitForExistence(timeout: 3), "Upcoming's swipe shows Pick Date (\(pass))")
+            pick.tap()
+            let card = app.descendants(matching: .any)["pickDateCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 6), "the swipe's Pick Date opens the calendar (\(pass))")
+            dismissPopover()
+            XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+            putAway()
+        }
     }
 
     private func openRowCalendar(on screen: Screen, title: String, case name: String) {
