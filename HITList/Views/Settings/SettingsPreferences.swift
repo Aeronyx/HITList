@@ -51,10 +51,6 @@ extension Preferences {
     static let showBadge = "pref.showBadge"
     static let showBadgeDefault = false
 
-    /// Ask before deleting a task. Stored here; the delete paths (task popout, swipe actions) read it.
-    static let confirmDelete = "pref.confirmDelete"
-    static let confirmDeleteDefault = false
-
     // MARK: Lists (briefs 57, 61)
 
     /// The Inbox's and Today's "Sort by" (`ListSort`, stored by raw value), each remembered on its own. New keys

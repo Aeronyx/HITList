@@ -179,7 +179,6 @@ final class SettingsTests: XCTestCase {
 
     func testOtherGeneralDefaults() {
         XCTAssertFalse(Preferences.showBadgeDefault)
-        XCTAssertFalse(Preferences.confirmDeleteDefault)
         XCTAssertFalse(Preferences.morningSummaryEnabledDefault)
         XCTAssertEqual(Preferences.morningSummaryMinutesDefault, 480, "8:00")
     }
@@ -378,8 +377,8 @@ final class SettingsTidyTests: XCTestCase {
             // Rows and the groups that hold them, by the names the pages show.
             "Account": ["Your name", "Delete profile", "iCloud account", "Sign out"],
             "Appearance": ["Reduce effects", "Compact rows", "Themes"],
-            "General": ["Start screen", "Week starts on", "App icon badge", "Confirm before deleting",
-                        "Keyboard shortcuts", "Quick add guide"],
+            // "Confirm before deleting" left in brief 213: every Delete asks.
+            "General": ["Start screen", "Week starts on", "App icon badge", "Keyboard shortcuts", "Quick add guide"],
             "Calendar": ["Show calendar events", "Access", "Add tasks to", "Add to Calendar", "Google Calendar"],
             "Reminders": ["Notify at due time", "Default reminder", "Morning summary", "If reminders don't arrive",
                           "Send a test notification"],
@@ -417,7 +416,8 @@ final class SettingsTidyTests: XCTestCase {
         XCTAssertEqual(Preferences.startTab, "pref.startTab")
         XCTAssertEqual(Preferences.weekStart, "pref.weekStart")
         XCTAssertEqual(Preferences.showBadge, "pref.showBadge")
-        XCTAssertEqual(Preferences.confirmDelete, "pref.confirmDelete")
+        // "pref.confirmDelete" (Confirm before deleting) was removed on George's word (brief 213: every Delete asks); its
+        // stored value is left where it lies and read nowhere (`DeleteAlwaysAsksTests`).
         XCTAssertEqual(Preferences.defaultReminderOffsetMinutes, "pref.defaultReminderOffsetMinutes")
         XCTAssertEqual(Preferences.morningSummaryEnabled, "pref.morningSummary.enabled")
         XCTAssertEqual(Preferences.morningSummaryMinutes, "pref.morningSummary.minutes")

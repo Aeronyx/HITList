@@ -1,8 +1,8 @@
 import SwiftUI
 import SwiftData
 
-/// Settings → General: where the iPhone opens, the first day of the week, the app icon badge and whether
-/// deleting asks first (calendar events have their own page since brief 136, `CalendarSettingsPage`). Keys in `SettingsPreferences.swift`. No header: the page's
+/// Settings → General: where the iPhone opens, the first day of the week and the app icon badge (deleting always asks
+/// since brief 213, so "Confirm before deleting" went; its stored value is left where it lies and read nowhere; calendar events have their own page since brief 136, `CalendarSettingsPage`). Keys in `SettingsPreferences.swift`. No header: the page's
 /// title says General (the Mac adds the keyboard shortcuts under it).
 struct GeneralSettingsSection: View {
     @Environment(\.modelContext) private var context
@@ -10,7 +10,6 @@ struct GeneralSettingsSection: View {
     @AppStorage(Preferences.startTab, store: AppGroup.defaults) private var startTab = Preferences.startTabDefault
     @AppStorage(Preferences.weekStart, store: AppGroup.defaults) private var weekStart = Preferences.weekStartDefault
     @AppStorage(Preferences.showBadge, store: AppGroup.defaults) private var showBadge = Preferences.showBadgeDefault
-    @AppStorage(Preferences.confirmDelete, store: AppGroup.defaults) private var confirmDelete = Preferences.confirmDeleteDefault
 
     var body: some View {
         HITGroup {
@@ -62,12 +61,6 @@ struct GeneralSettingsSection: View {
                     await NotificationScheduler.reschedule(context: context, reason: "badge setting")
                 }
             }
-            Toggle(isOn: $confirmDelete) {
-                HITMenuRowLabel("Confirm before deleting", systemImage: "trash")
-            }
-            .toggleStyle(.hit)
-            .hitRowPadding()
-            .accessibilityIdentifier("settings-confirm-delete")
         }
         // Brief 98: the quick add guide, a page on iPhone and iPad, shown below the row on the Mac.
         QuickAddGuideSettingsRow()
