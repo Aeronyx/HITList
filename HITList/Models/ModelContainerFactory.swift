@@ -68,8 +68,9 @@ enum ModelContainerFactory {
     /// brings its own folder, centre or closure.
     ///
     /// Brief 198: the rule is `ownsDeviceState(isMainStore:environment:)`, whose tests run it both ways (a real app
-    /// owns, a test host and a side store do not); this hands it this process's own values. A launch that owns these
-    /// says so once in the sync log (`NotificationScheduler.ownershipNotice`), so a launch without that line is evidence.
+    /// owns, a test host and a side store do not); this hands it this process's own values. In the sync log a launch's
+    /// reminders and badge say so once (`NotificationScheduler.ownershipNotice`) and each day's backup says it was written
+    /// (`LocalBackup.writtenLine`): beside its own `[launch]` line, a missing one is evidence.
     static var ownsDeviceState: Bool {
         ownsDeviceState(isMainStore: isMainStoreOpen, environment: ProcessInfo.processInfo.environment)
     }

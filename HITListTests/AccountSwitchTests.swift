@@ -253,7 +253,7 @@ final class AccountSwitchTests: XCTestCase {
     func testRemindersBadgeAndLedgerAreCleared() async {
         defaults.set(["\(UUID().uuidString)@800000000"], forKey: NotificationScheduler.ledgerKey)
         let center = FakeCenter()
-        await NotificationScheduler.clearForAccountChange(center: center, defaults: defaults)
+        await NotificationScheduler.clearForAccountChange(center: center, defaults: defaults, notice: { _ in })
         XCTAssertEqual(center.pendingRemoved, 1, "Alice's reminders and morning summary")
         XCTAssertEqual(center.deliveredRemoved, 1, "and the ones already in Notification Center")
         XCTAssertEqual(center.badge, 0)

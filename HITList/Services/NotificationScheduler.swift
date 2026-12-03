@@ -154,7 +154,8 @@ enum NotificationScheduler {
     /// and rescheduling from its other tasks removed every real reminder until the TestFlight app ran again.
     ///
     /// A launch that owns them says so once in the sync log (`ownershipNotice`, brief 198), so a launch without that
-    /// line planned no reminders, set no badge and kept no backups.
+    /// line beside its own `[launch]` line planned no reminders and set no badge. (A 0.9.21 launch, or a log trimmed past
+    /// the line, has none either. The backups read their own defaults; the day's backup says itself it was written.)
     @MainActor
     static func bootstrap(container: ModelContainer, isMainStore: Bool = ModelContainerFactory.ownsDeviceState) {
         guard self.container == nil else { return }
@@ -176,9 +177,10 @@ enum NotificationScheduler {
         scheduleReschedule(reason: "launch")
     }
 
-    /// The sync log's line from a launch that owns the device's reminders, badge and backups (brief 198): no path, no task.
+    /// The sync log's line from a launch whose reminders and badge are its own (brief 198): only what `bootstrap`'s own
+    /// rule proves (round 1, review finding 7). No path, no task.
     static var ownershipNotice: String {
-        "Reminders, badge and backups: this launch owns \(ModelContainerFactory.mainStoreName)'s"
+        "Reminders and badge: this launch owns \(ModelContainerFactory.mainStoreName)'s"
     }
 
     /// What makes the pending set stale, with the reason each is logged under: another device's change (an
@@ -425,9 +427,11 @@ enum NotificationScheduler {
     /// summary (they name the previous account's tasks), the delivered ones in Notification Center, the
     /// badge, and the ledger of task ids already announced. The next import's reschedule adds the new
     /// account's reminders. A reschedule waiting in the debounce still runs, against the purged store.
+    /// `notice`: where its line goes (the app's log when nil); a test passes its own and reads it.
     @MainActor
     static func clearForAccountChange(center: Clearing = UNUserNotificationCenter.current(),
-                                      defaults: UserDefaults = AppGroup.defaults) async {
+                                      defaults: UserDefaults = AppGroup.defaults,
+                                      notice: (@MainActor (String) -> Void)? = nil) async {
         center.removeAllPendingNotificationRequests()
         center.removeAllDeliveredNotifications()
         do {
@@ -438,7 +442,8 @@ enum NotificationScheduler {
             log.error("Clearing the badge failed: \(error.localizedDescription, privacy: .public)")
         }
         defaults.removeObject(forKey: ledgerKey)
-        log.notice("\(accountChangeNotice(isDeviceCentre: isDeviceCentre(center)), privacy: .public)")
+        let line = accountChangeNotice(isDeviceCentre: isDeviceCentre(center))
+        if let notice { notice(line) } else { log.notice("\(line, privacy: .public)") }
     }
 
     /// Whether `center` is the device's own notification centre rather than a test's.

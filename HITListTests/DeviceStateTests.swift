@@ -96,7 +96,7 @@ final class DeviceStateTests: XCTestCase {
     /// badge and ledger cleared and the backups set aside at an account change (the mirror's road and the engine's),
     /// the reminders and badge cleared at a sign-out. The reminder plan and the badge's count read the same rule as
     /// `NotificationScheduler.bootstrap`'s and `reschedule`'s default, and their pass is the device's own centre, so it is
-    /// not run here: a real launch that owns them says so in its sync log (`ownershipNotice`).
+    /// not run here: a real launch whose reminders and badge are its own says so in its sync log (`ownershipNotice`).
     func testARealAppsLaunchStillDoesEveryDutyItDidIn0921() async throws {
         let owns = ModelContainerFactory.ownsDeviceState(isMainStore: true, environment: Self.aRealAppsEnvironment)
         XCTAssertTrue(owns)
@@ -123,7 +123,7 @@ final class DeviceStateTests: XCTestCase {
         defaults.set(["a ledger key"], forKey: NotificationScheduler.ledgerKey)
         let cleanup = AccountSwitch.Cleanup(
             clearDraft: { false },
-            clearReminders: { await NotificationScheduler.clearForAccountChange(center: center, defaults: defaults) },
+            clearReminders: { await NotificationScheduler.clearForAccountChange(center: center, defaults: defaults, notice: { _ in }) },
             setAsideBackups: { LocalBackup.setAside(previousAccount: $0, currentAccount: $1, directory: dir, root: root, defaults: defaults) },
             forgetCaches: {})
         let report = await AccountSwitch.handleSwitch(from: alice, to: bob, ownsDeviceState: owns, cleanup: cleanup,
@@ -151,10 +151,20 @@ final class DeviceStateTests: XCTestCase {
         XCTAssertEqual(LocalBackup.backups(in: LocalBackup.setAsideFolder(for: bob, in: root)).count, 1)
     }
 
-    /// Every launch that owns the device's state says so once, positively, in the sync log (`NotificationScheduler
-    /// .bootstrap`): a launch with no such line did not plan reminders, set the badge or keep backups. No path, no task.
+    /// Every launch whose reminders and badge are its own says so once, positively, in the sync log (`NotificationScheduler
+    /// .bootstrap`), and only that: the backups read their own defaults, and the day's backup says itself that it was
+    /// written (`LocalBackup.writtenLine`; round 1, review finding 7). No path, no task.
     func testTheLineALaunchThatOwnsTheDevicesStateWrites() {
-        XCTAssertEqual(NotificationScheduler.ownershipNotice, "Reminders, badge and backups: this launch owns HITList.store's")
+        XCTAssertEqual(NotificationScheduler.ownershipNotice, "Reminders and badge: this launch owns HITList.store's")
+        XCTAssertEqual(LocalBackup.writtenLine(tasks: 3), "Daily backup written (3 tasks)")
+    }
+
+    /// The call site: clearing with a test's own centre writes the test's words, never the device's (round 1, review
+    /// finding 7: a clearing that always said "the device's centre" failed no test).
+    func testClearingWithATestsCentreWritesTheTestsWords() async {
+        var lines: [String] = []
+        await NotificationScheduler.clearForAccountChange(center: FakeCenter(), defaults: defaults, notice: { lines.append($0) })
+        XCTAssertEqual(lines, [NotificationScheduler.accountChangeNotice(isDeviceCentre: false)])
     }
 
     // MARK: Review 5: the log says what happened, not what a test pretended

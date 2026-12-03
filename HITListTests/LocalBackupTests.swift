@@ -133,6 +133,27 @@ final class LocalBackupTests: XCTestCase {
                        "after a fortnight the folder holds fourteen real days")
     }
 
+    // MARK: Brief 198, round 1 (review finding 7): the day's backup says so in the sync log
+
+    /// A friend's sync log shows the day's backup, once, with its count and no path.
+    func testTheDailyBackupSaysItWasWrittenInTheSyncLog() async throws {
+        let dir = try tempDir()
+        let container = ModelContainerFactory.preview()
+        container.mainContext.insert(TaskItem(title: "Buy milk"))
+        container.mainContext.insert(TaskItem(title: "Call the vet"))
+        try container.mainContext.save()
+        var lines: [(String, SyncLogEntry.Level, [String: String])] = []
+
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true,
+                                   syncLog: { lines.append(($0, $1, $2)) }, staging: stagingRoot)?.value
+        XCTAssertEqual(lines.map(\.0), ["Daily backup written (2 tasks)"])
+        XCTAssertEqual(lines.first?.1, .notice)
+        XCTAssertEqual(lines.first?.2, [:], "no path")
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0.addingTimeInterval(60),
+                                   ownsBackups: true, syncLog: { lines.append(($0, $1, $2)) }, staging: stagingRoot)?.value
+        XCTAssertEqual(lines.count, 1, "once a day")
+    }
+
     func testDueOnlyAfter24Hours() {
         XCTAssertTrue(LocalBackup.isDue(lastBackup: nil, now: t0))
         XCTAssertFalse(LocalBackup.isDue(lastBackup: t0, now: t0.addingTimeInterval(23 * 3600 + 59 * 60)))
@@ -163,17 +184,17 @@ final class LocalBackupTests: XCTestCase {
         context.insert(TaskItem(title: "Buy milk"))
         try context.save()
 
-        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: t0, ownsBackups: true, staging: stagingRoot)?.value
+        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: t0, ownsBackups: true, syncLog: { _, _, _ in }, staging: stagingRoot)?.value
         let first = try XCTUnwrap(LocalBackup.backups(in: dir).first)
         let snapshot = try Snapshot.from(json: try Data(contentsOf: first))
         XCTAssertEqual(snapshot.tasks.map(\.title), ["Buy milk"])
         XCTAssertEqual(defaults.object(forKey: LocalBackup.lastBackupKey) as? Date, t0)
 
-        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: day(1).addingTimeInterval(-60), ownsBackups: true, staging: stagingRoot)?.value
+        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: day(1).addingTimeInterval(-60), ownsBackups: true, syncLog: { _, _, _ in }, staging: stagingRoot)?.value
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 1, "under 24 h: skipped")
         XCTAssertEqual(defaults.object(forKey: LocalBackup.lastBackupKey) as? Date, t0)
 
-        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: day(1), ownsBackups: true, staging: stagingRoot)?.value
+        await LocalBackup.runIfDue(context: context, defaults: defaults, directory: dir, now: day(1), ownsBackups: true, syncLog: { _, _, _ in }, staging: stagingRoot)?.value
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 2)
     }
 
@@ -199,7 +220,7 @@ final class LocalBackupTests: XCTestCase {
     func testEmptyStoreIsNotBackedUp() async throws {
         let dir = try tempDir()
         let container = ModelContainerFactory.preview()
-        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true, staging: stagingRoot)?.value
+        await LocalBackup.runIfDue(context: container.mainContext, defaults: defaults, directory: dir, now: t0, ownsBackups: true, syncLog: { _, _, _ in }, staging: stagingRoot)?.value
         XCTAssertTrue(LocalBackup.backups(in: dir).isEmpty)
         XCTAssertNil(defaults.object(forKey: LocalBackup.lastBackupKey), "retried on the next activation")
     }

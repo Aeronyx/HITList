@@ -121,6 +121,9 @@ enum LocalBackup {
     /// The sync log's words when a daily backup finished after an account change and was not kept (brief 198).
     static let discardedAfterAccountChange = "The daily backup begun before the iCloud account changed was not kept, since it may hold the previous account's tasks: this account's first backup is made the next time HITList comes to the front"
 
+    /// The sync log's line when the day's backup is in the backups folder (brief 198, round 1): its count, no path.
+    static func writtenLine(tasks: Int) -> String { "Daily backup written (\(tasks) tasks)" }
+
     /// The daily backup in flight, so two activations close together make one.
     @MainActor private static var dailyInFlight: Task<Void, Never>?
 
@@ -180,6 +183,8 @@ enum LocalBackup {
                 }
                 do {
                     recordSuccess(url: try place(written.0, in: directory, now: now), tasks: written.1, now: now, defaults: defaults)
+                    // Round 1 (review finding 7): once a day, in the person's sync log, with no path.
+                    syncLog(writtenLine(tasks: written.1), .notice, [:])
                 } catch {
                     recordFailure(error, defaults: defaults, syncLog: syncLog)
                 }
