@@ -150,12 +150,13 @@ final class SpanFromDayTests: XCTestCase {
         "Antibiotics for 10 days from today", "Physical therapy for 6 weeks from Monday", "Take 2 weeks from Monday off",
         "Take 3 days from tomorrow off", "Take two weeks from Monday off", "Rest for a week from tomorrow",
         "Antibiotics for 10 days from Monday",
-        // B: a range or a share, another number, a "!" word, "in", "every", "half"; "from now on".
+        // B: a range or a share, two number words, a "!" word still open, "in", "every", "half"; "from now on".
         "Call Sam 2 or 3 days from today", "Call Sam 1 or 2 weeks from Friday", "Call Sam 2 to 3 weeks from Friday",
-        "Call Sam 10 15 days from today", "Take 1 of 3 days from Friday", "Call Sam 2 and 3 weeks from Monday",
+        "Take 1 of 3 days from Friday", "Call Sam 2 and 3 weeks from Monday", "Call Sam twenty one weeks from Friday",
         "Call Sam two or three days from today", "Call Sam one or two weeks from Friday", "Call Sam two to three weeks from Friday",
-        "Call Sam !1h 2 weeks from Monday", "Call Sam in 2 weeks from Monday", "Call Sam half 2 weeks from Monday",
-        "Call Sam every 2 weeks from tomorrow", "No sugar 3 days from now on", "Call Sam twenty 1 days from today",
+        "Call Sam ! 2 weeks from Monday", "Call Sam !in 2 weeks from Monday", "Call Sam !at 2 weeks from Monday",
+        "Call Sam in 2 weeks from Monday", "Call Sam half 2 weeks from Monday",
+        "Call Sam every 2 weeks from tomorrow", "No sugar 3 days from now on",
         // C1: "sun", "sat", "wed", "weds" are words too.
         "Rest 2 weeks from sun exposure", "Two weeks from Sat Night Live tickets", "A week from Wed Addams marathon",
         "Call Sam 2 weeks from weds",
@@ -182,6 +183,38 @@ final class SpanFromDayTests: XCTestCase {
                          "Call Sam 3 days from now", "Take 2 weeks from Monday, then off", "Call Sam for sure 2 weeks from Monday"] {
                 XCTAssertTrue(p.parse(text).tokens.contains { $0.kind == .date && $0.text.contains("from") }, "\(text) at \(now)")
             }
+        }
+    }
+
+    /// The second review (B2, B3): a number in digits before the count is another number, "a" and "an" join none, and a
+    /// finished reminder code takes no words after it: the span reads, at every moment, as it does with the code after it.
+    func testANumberOrAFinishedCodeBeforeTheSpanLeavesItRead() {
+        XCTAssertEqual(QuickAddParser.spanFromDayOpenCodes, ["!", "!in", "!at"])
+        for now in T.moments {
+            let p = T.parser(now)
+            let friday = T.coming(6, after: now), saturday = T.coming(7, after: now)
+            let monday = T.coming(2, after: now), sunday = T.coming(1, after: now)
+            func plus(_ days: Int, _ d: Date) -> Date { T.calendar.date(byAdding: .day, value: days, to: d)! }
+            for (text, due, title) in [("Table for 2 a week from Friday", plus(7, friday), "Table for 2"),
+                                       ("Dinner for 6 two weeks from Saturday", plus(14, saturday), "Dinner for 6"),
+                                       ("Dinner for six a week from Friday", plus(7, friday), "Dinner for six"),
+                                       ("Gate 4 a week from Friday", plus(7, friday), "Gate 4"),
+                                       ("Room 12 two weeks from Monday", plus(14, monday), "Room 12"),
+                                       ("Flight 22 2 weeks from Sunday", plus(14, sunday), "Flight 22"),
+                                       ("Call Sam 10 15 days from today", T.day(15, from: now), "Call Sam 10"),
+                                       ("Call Sam !1d 2 weeks from Friday", plus(14, friday), "Call Sam"),
+                                       ("Call Sam !15mb 2 weeks from Friday", plus(14, friday), "Call Sam !15mb"),
+                                       ("Call Sam !6pm 2 weeks from Friday", plus(14, friday), "Call Sam")] {
+                let r = p.parse(text)
+                XCTAssertEqual(r.dueDate, due, "\(text) at \(now)")
+                XCTAssertEqual(r.title, title, text)
+            }
+            // The code before or after: one reading.
+            XCTAssertEqual(p.parse("Call Sam !1d 2 weeks from Friday").dueDate, p.parse("Call Sam 2 weeks from Friday !1d").dueDate)
+            XCTAssertEqual(p.parse("Call Sam !1d two weeks from Friday").dueDate, p.parse("Call Sam !1d 2 weeks from Friday").dueDate)
+            // A time typed before it attaches to the span's day.
+            let timed = p.parse("Call Sam tomorrow at 9 2 weeks from Friday")
+            XCTAssertEqual(timed.dueDate, T.calendar.date(bySettingHour: 9, minute: 0, second: 0, of: plus(14, friday)), "\(now)")
         }
     }
 

@@ -42,21 +42,49 @@ extension QuickAddParser {
     /// ordinal before one of `ordinalCountUnits` ("every third day", "every 2nd week"); before "day" an ordinal in words
     /// only ("every 3rd day" is Todoist's 3rd of the month, `ordinalDayCount`).
     ///
-    /// `next` is the word after the unit (normalised). After an ordinal, "of" or "in" there names a place, not a count
-    /// (the review of brief 215): "every second week of the month", "every second year in March", "every third month of
-    /// the year", "every twelfth day of Christmas" are refused (`ordinalPlaceWords`), their words left as words.
+    /// `words` are as typed, lowercased, the count at `k` and its unit after it. Digits are read through a trailing mark,
+    /// as before ("every 3, days"); an ordinal with a mark after it is no count ("every third, day" reads as 0.9.22 read
+    /// it; the second review of brief 215).
     ///
-    /// `word` is as typed, lowercased: digits are read through a trailing mark, as before ("every 3, days"); an ordinal
-    /// with a mark after it is no count ("every third, day" reads as 0.9.22 read it; the second review of brief 215).
-    static func intervalCount(_ word: String, before unit: String, then next: String?) -> Int? {
+    /// After an ordinal and its unit, a place, not a count (the reviews of brief 215; `ordinalNamesAPlace`): "of" ("every
+    /// second week of the month", "every twelfth day of Christmas"), "in" before a month's name, "the month", "the year",
+    /// "each" or "every" ("every second year in March"), and "starting in" ("every second month starting in March"):
+    /// refused, the words left as words. "in the morning" is a time of day and reads ("every third day in the morning"
+    /// as "every 3 days in the morning"), and a mark on the unit ends the phrase ("every third day, in March").
+    static func intervalCount(_ words: [String], at k: Int) -> Int? {
+        guard k >= 0, k + 1 < words.count else { return nil }
+        let word = words[k].lowercased(), unit = DateExpressionParser.normalize(words[k + 1])
         if let n = Int(DateExpressionParser.normalize(word)) { return (1...RecurrenceRule.maxInterval).contains(n) ? n : nil }
-        if let next, ordinalPlaceWords.contains(next) { return nil }
+        if ordinalNamesAPlace(words, after: k + 1) { return nil }
         if unit == "day" { return ordinalDayCount(word) }
         return ordinalCountUnits.contains(unit) ? ordinalCount(word) : nil
     }
 
-    /// After an ordinal and its unit, these make it a place ("the second week of the month"), not a count.
-    static let ordinalPlaceWords: Set<String> = ["of", "in"]
+    /// The words after an ordinal's unit at `words[u]` name a place, not a count (`intervalCount`).
+    static func ordinalNamesAPlace(_ words: [String], after u: Int) -> Bool {
+        // A mark on the unit ends the phrase: nothing after it is the repeat's.
+        guard u < words.count, plain(words[u].lowercased()) == words[u].lowercased() else { return false }
+        func word(_ j: Int) -> String? { j < words.count ? DateExpressionParser.normalize(words[j]) : nil }
+        switch word(u + 1) {
+        case "of": return true
+        case "in": return inNamesAPlace(word(u + 2), word(u + 3))
+        case "starting": return word(u + 2) == "in"
+        default: return false
+        }
+    }
+
+    /// "in" before these names a place ("in March", "in the month", "in each quarter"), not a time of day ("in the
+    /// morning"): a month's name, `ordinalPlaceAfterIn`, or "the" before `ordinalPlaceAfterInThe`.
+    static func inNamesAPlace(_ next: String?, _ after: String?) -> Bool {
+        guard let next else { return false }
+        if DateExpressionParser.monthNames[next] != nil || ordinalPlaceAfterIn.contains(next) { return true }
+        return next == "the" && after.map { ordinalPlaceAfterInThe.contains($0) } == true
+    }
+
+    /// After "in", besides a month's name: "every second week in each month".
+    static let ordinalPlaceAfterIn: Set<String> = ["each", "every"]
+    /// After "in the": "every third day in the month", "every second week in the year".
+    static let ordinalPlaceAfterInThe: Set<String> = ["month", "year"]
 
     /// The count an ordinal before "day" stands for: in words only ("third" → 3; `ordinalCountWords`).
     static func ordinalDayCount(_ word: String) -> Int? { ordinalCountWords[word] }
@@ -158,8 +186,7 @@ private struct PhraseReader {
             }
         default:
             // "every 3 months", "every third month" (brief 215)
-            guard i + 1 < words.count, let unitWord = self[i + 2], case let word = words[i + 1].lowercased(),
-                  let n = QuickAddParser.intervalCount(word, before: unitWord, then: self[i + 3]),
+            guard let unitWord = self[i + 2], let n = QuickAddParser.intervalCount(words, at: i + 1),
                   let unit = DateExpressionParser.unitDays(unitWord) else { return nil }
             switch unit.component {
             case .month: return Head(frequency: .monthly, interval: n, consumed: 3)

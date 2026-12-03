@@ -217,10 +217,17 @@ extension QuickAddParser {
             // two weeks from now", "Room 4 an hour from now"), and a mark ends a number ("p one, two weeks from now";
             // review round 2, finding 3).
             func isNumberWord(_ word: String) -> Bool { plain(word) == word && word.first?.isLetter == true && isNumber(word) }
-            if lowers[k - 1].hasPrefix("!") || isNumberWord(lowers[k - 1]) || previous == "half" || spanCountOwners.contains(previous) {
-                return nil
+            if fromADay {
+                // From a day (brief 215, the second review): only two number words make one count ("twenty one days from
+                // Friday"); "a" and "an" never join a number ("Dinner for six a week from Friday"). The rest ("!", "or",
+                // "for", "in", "every", "half" …) is `refusesSpanFromDay`'s, which the digits take too.
+                if spanCountWords[lowers[k]] == nil, isNumberWord(lowers[k - 1]) { return nil }
+            } else {
+                if lowers[k - 1].hasPrefix("!") || isNumberWord(lowers[k - 1]) || previous == "half" || spanCountOwners.contains(previous) {
+                    return nil
+                }
+                if spanJoins.contains(previous), k > 1, isNumberWord(lowers[k - 2]) { return nil }
             }
-            if spanJoins.contains(previous), k > 1, isNumberWord(lowers[k - 2]) { return nil }
         }
         // A weekday's name has its capital wherever it stands ("a week from Friday"): only the count, the unit and "from".
         if !allCaps, (k...(fromADay ? u + 1 : u + 2)).contains(where: { isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {

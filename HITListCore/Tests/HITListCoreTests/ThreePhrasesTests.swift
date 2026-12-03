@@ -156,7 +156,8 @@ final class ThreePhrasesTests: XCTestCase {
     /// month"), not a count: the words stay words, in the plain grammar, the head of a placed repeat and the weekday list.
     /// "every third day of the month" keeps its 3rd, and a plain number keeps its count ("every 2 weeks in December").
     func testAnOrdinalBeforeOfOrInIsAPlace() {
-        XCTAssertEqual(QuickAddParser.ordinalPlaceWords, ["of", "in"])
+        XCTAssertEqual(QuickAddParser.ordinalPlaceAfterIn, ["each", "every"])
+        XCTAssertEqual(QuickAddParser.ordinalPlaceAfterInThe, ["month", "year"])
         for now in Self.moments {
             let p = Self.parser(now)
             for text in ["Book club every second week of the month", "Order tree every second week of December",
@@ -165,8 +166,10 @@ final class ThreePhrasesTests: XCTestCase {
                          "Sing every twelfth day of Christmas", "Inventory every third week of the month",
                          "Pay sitter every second week of each month", "Check every 3rd week of the month",
                          "Renew every 2nd year in June", "Review every fourth month of the year",
-                         "Gym every second week of the month on Monday", "Plan every second month in the summer",
-                         "Plan every second month in the summer on the 15th"] {
+                         "Gym every second week of the month on Monday", "Plan every second week in each month",
+                         "Plan every third month in the year",
+                         // "starting in" after the unit (the second review): master leaves the words.
+                         "Change filter every second month starting in March", "Plan every 2nd week starting in January"] {
                 let r = p.parse(text)
                 XCTAssertFalse(r.recurrence.map { $0.interval > 1 } ?? false, "\(text) at \(now)")
                 XCTAssertFalse(r.tokens.contains { $0.kind == .recurrence }, text)
@@ -179,6 +182,28 @@ final class ThreePhrasesTests: XCTestCase {
             XCTAssertNil(p.parse("Water every second, week").recurrence)
             XCTAssertEqual(p.parse("Water every 3, days").recurrence?.interval, 3)
             XCTAssertEqual(p.parse("Gym every second week on Monday").recurrence?.interval, 2)
+        }
+    }
+
+    /// The second review (B1): "in" before a time of day is no place. The ordinal reads as its digits do, at every moment
+    /// ("every third day in the morning" as "every 3 days in the morning"); and a mark on the unit ends the phrase, so
+    /// nothing after it refuses the count ("every third day, in March").
+    func testAnOrdinalBeforeATimeOfDayReadsAsItsDigits() {
+        for now in Self.moments {
+            let p = Self.parser(now)
+            for (said, typed) in [("Water plants every third day in the morning", "Water plants every 3 days in the morning"),
+                                  ("Take meds every second day in the evening", "Take meds every 2 days in the evening"),
+                                  ("Gym every third day in the afternoon at 4", "Gym every 3 days in the afternoon at 4"),
+                                  ("Call every second week in the evening", "Call every 2 weeks in the evening"),
+                                  ("Plan every second month in the summer", "Plan every 2 months in the summer"),
+                                  ("Water every third day, in March", "Water every 3 days, in March"),
+                                  ("Water every second week, of course", "Water every 2 weeks, of course")] {
+                let s = p.parse(said), t = p.parse(typed)
+                XCTAssertEqual(s.recurrence, t.recurrence, "\(said) at \(now)")
+                XCTAssertNotNil(s.recurrence, said)
+                XCTAssertEqual(s.dueDate, t.dueDate, "\(said) at \(now)")
+                XCTAssertEqual(s.hasDueTime, t.hasDueTime, said)
+            }
         }
     }
 

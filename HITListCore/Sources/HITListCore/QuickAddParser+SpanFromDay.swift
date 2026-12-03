@@ -23,8 +23,10 @@ import Foundation
 //   - days from a weekday's name, whatever the count ("PTO 3 days from Monday", "Take a day from Friday off"); weeks and
 //     months from one are read;
 //   - "for" before the count ("Antibiotics for 10 days from today"), "off" after the day ("Take 2 weeks from Monday off");
-//   - before the count, a number (digits, or a number word with no mark: "10 15 days from today"), a "!" word, or one of
-//     `spanFromDayRefusingLeads` ("2 or 3 days from today", "2 to 3 weeks from Friday", "Take 1 of 3 days from Friday");
+//   - before the count, a number word when the count is one too ("twenty one days from today"), a "!" word still open
+//     ("!", "!in", "!at"; `spanFromDayOpenCodes`), or one of `spanFromDayRefusingLeads` ("2 or 3 days from today", "2 to 3
+//     weeks from Friday", "Take 1 of 3 days from Friday"); a number in digits before it is another number ("Table for 2 a
+//     week from Friday", "Gate 4", "10 15 days from today" reads 15 days), and "a" or "an" never joins a number;
 //   - "from now on";
 //   - a weekday that opens a list of days, a weekly repeat's ("a week from Friday and Monday");
 //   - "sun", "sat", "wed" and "weds", which are words too ("Rest 2 weeks from sun exposure").
@@ -40,6 +42,8 @@ extension QuickAddParser {
     /// Before the count, these make it part of something else: a range ("2 or 3", "2 to 3", "1 and 2"), a share ("1 of
     /// 3"), how long ("for 10 days"), or another phrase's count ("in", "every", "half").
     static let spanFromDayRefusingLeads: Set<String> = ["for", "or", "and", "to", "of", "in", "every", "half"]
+    /// "!" words still open before the count: they take the words after them (a reminder being typed).
+    static let spanFromDayOpenCodes: Set<String> = ["!", "!in", "!at"]
 
     /// The day a span from a day at `words[i]` (lowercased; its count in digits) lands on, and the words it takes.
     func matchSpanFromDay(_ words: [String], at i: Int) -> (date: ParsedDate, consumed: Int)? {
@@ -87,12 +91,11 @@ extension QuickAddParser {
         }
         guard k > 0 else { return false }
         let previous = lowers[k - 1]
-        if previous.hasPrefix("!") { return true }
-        // A number with no mark after it joins the count ("10 15 days", "twenty 1 days"); a mark ends a number.
-        if plain(previous) == previous,
-           previous.allSatisfy({ $0.isASCII && $0.isNumber }) || (previous.first?.isLetter == true && isNumber(previous)) {
-            return true
-        }
+        // A "!" word still open takes the words after it ("!", "!in", "!at"); a finished code ("!1d", "!15mb", "!6pm")
+        // takes none (the second review).
+        if spanFromDayOpenCodes.contains(DateExpressionParser.normalize(previous)) { return true }
+        // A number before the count is another number ("Table for 2 a week from Friday", "Gate 4", "at 9"), not part of
+        // it: only two number words make one ("twenty one"), and `spokenSpan` refuses those before the count is digits.
         return spanFromDayRefusingLeads.contains(plain(previous))
     }
 }
