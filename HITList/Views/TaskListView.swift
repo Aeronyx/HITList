@@ -22,27 +22,42 @@ struct TaskListView: View {
     @State private var completedFed = ""
 
     var body: some View {
-        if selection == .completed {
-            // Brief 212: Completed alone has its own field above the list. Every other list is `list(narrowedBy:)` with
-            // nothing around it, the view tree it always had.
-            VStack(spacing: 0) {
-                CompletedSearchField(text: $completedSearch)
-                list(narrowedBy: completedFed)
+        // One structure for every list (the Mac's and the iPad's detail column keeps this one view from list to list, and
+        // the list's own state with it: its toast and Undo, its animations, its cache, its scroll). Brief 212: Completed's
+        // field is the content of an inset that is always there and holds nothing on any other list.
+        TaskListContent(selection: selection, showCompleted: $showCompleted, day: day, filterQuery: filterQuery,
+                        groupID: ShowCompletedWindow.groupID(for: selection, in: groups),
+                        completedLimit: completedLimit, completedSearch: selection == .completed ? completedFed : "",
+                        showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if selection == .completed { completedField }
             }
+            #if os(iOS)
+            // Completed's list puts the keyboard away on a scroll, as Browse's results do; every other list keeps the
+            // system's own behaviour (`.automatic`, what it always had).
+            .scrollDismissesKeyboard(selection == .completed ? .immediately : .automatic)
+            #endif
+            .onReceive(CalendarChange.moments) { day = $0 }
+            .onChange(of: selection) { _, _ in completedLimit = CompletedPaging.page }
+            #if DEBUG || RESPONSE_PROBE
+            // Brief 193: the autopilot's Show completed, as the view options' switch sets it.
+            .onChange(of: ProbeDriver.shared.order) { _, order in
+                if case .showCompleted(let on)? = order?.command { showCompleted = on }
+            }
+            #endif
+    }
+
+    /// Completed's field (brief 212), with its own hooks: opened from search's "All N completed matches" it takes the
+    /// words handed over (and, on the Mac and the iPad, the keyboard); opened any other way it is empty; left, it forgets
+    /// its words. On the screen's ground, so no row shows through it as the list scrolls under it.
+    private var completedField: some View {
+        CompletedSearchField(text: $completedSearch)
             .background(Theme.background)
             .followsSystemListMargin()
-            // As Browse's results: a scroll puts the keyboard away.
-            .scrollDismissesKeyboard(.immediately)
-            // Opened from search's "All N completed matches": its words in the field. Opened any other way: empty.
             .onAppear {
                 if let handed = CompletedSearchHandoff.take() { setCompletedSearch(handed) }
             }
-            // Left: the field forgets its words, and the next Completed starts from one page (as another list's
-            // `onChange(of: selection)` does).
-            .onDisappear {
-                setCompletedSearch("")
-                completedLimit = CompletedPaging.page
-            }
+            .onDisappear { setCompletedSearch("") }
             .task(id: completedSearch) {
                 if completedSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     completedFed = completedSearch
@@ -53,25 +68,6 @@ struct TaskListView: View {
                 completedFed = completedSearch
             }
             .onChange(of: completedFed) { _, _ in completedLimit = CompletedPaging.page }
-        } else {
-            list(narrowedBy: "")
-        }
-    }
-
-    /// The list, with the modifiers every list has always had.
-    private func list(narrowedBy completedSearch: String) -> some View {
-        TaskListContent(selection: selection, showCompleted: $showCompleted, day: day, filterQuery: filterQuery,
-                        groupID: ShowCompletedWindow.groupID(for: selection, in: groups),
-                        completedLimit: completedLimit, completedSearch: completedSearch,
-                        showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
-            .onReceive(CalendarChange.moments) { day = $0 }
-            .onChange(of: selection) { _, _ in completedLimit = CompletedPaging.page }
-            #if DEBUG || RESPONSE_PROBE
-            // Brief 193: the autopilot's Show completed, as the view options' switch sets it.
-            .onChange(of: ProbeDriver.shared.order) { _, order in
-                if case .showCompleted(let on)? = order?.command { showCompleted = on }
-            }
-            #endif
     }
 
     /// Completed's field and what it narrows by, at once (no rest for words handed over, nor for a field emptied).

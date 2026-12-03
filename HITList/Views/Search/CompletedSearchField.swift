@@ -8,11 +8,15 @@ import HITListCore
 /// Completed forgets it.
 struct CompletedSearchField: View {
     @Binding var text: String
+    /// Opened by the Mac's or the iPad's "All N completed matches": the field takes the keyboard as it appears (review of
+    /// 212, C4: the sidebar's field kept it, and the next keystroke went back to search). Read once, as the field is made,
+    /// before Completed takes the words.
+    @State private var takesKeyboard = CompletedSearchHandoff.focuses
 
     static let placeholder = "Search completed"
 
     var body: some View {
-        HITField(Self.placeholder, text: $text, systemImage: "magnifyingglass", clearable: true)
+        HITField(Self.placeholder, text: $text, systemImage: "magnifyingglass", clearable: true, autofocus: takesKeyboard)
             #if os(iOS)
             .submitLabel(.search)
             .textInputAutocapitalization(.never)
