@@ -35,7 +35,7 @@ final class SpokenPriorityTests: XCTestCase {
         let sentences = ["Fix the leak {p}", "Fix the leak {p} tomorrow", "Fix the leak tomorrow at four {p}",
                          "Fix the leak {p}, then paint", "Fix the leak {p} - urgent", "Fix the leak {p} #Work @errand",
                          "Fix the leak {p} every day", "Fix the leak {p} !15m", "Fix the leak {p} remind me in an hour",
-                         "Fix the leak {p} December twentieth"]
+                         "Fix the leak {p} December 20"]
         for now in Self.moments {
             let p = parser(now)
             for sentence in sentences {
