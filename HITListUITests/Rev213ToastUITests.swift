@@ -52,7 +52,12 @@ final class Rev213ToastUITests: XCTestCase {
         }
     }
 
-    func testASecondSwipeAtOnceAfterAMove() throws {
+    /// The accepted behaviour (the supervisor's ruling after the second review of brief 213): the move's toast is the
+    /// completion toast in the hand, its whole pill the Undo and a swipe on it puts it away (George's rule since build 13:
+    /// "entirely clickable"). It lies over the Inbox's last row beside the "+", so a swipe at once that starts on that
+    /// row starts on the toast: it puts the toast away and does not undo the first move, and it does not move the row.
+    /// The swipe after it, the toast gone, moves the row.
+    func testASwipeOnTheCoveredRowPutsTheToastAwayAndTheNextMovesIt() throws {
         app.launchEnvironment["HITLIST_STORE_SUFFIX"] = "rev213-\(UUID().uuidString.prefix(8))"
         app.launchArguments = ["-disableCloudKit", "YES", "-hideTips", "YES", "-seedDemoData", "YES", "-voiceOverRows", "YES"]
         app.launch()
@@ -60,14 +65,6 @@ final class Rev213ToastUITests: XCTestCase {
         XCTAssertTrue(inbox.waitForExistence(timeout: 30))
         inbox.tap()
         Thread.sleep(forTimeInterval: 1.2)
-
-        // Every row on the Inbox, top to bottom, with its frame.
-        let rows = app.descendants(matching: .any).matching(identifier: "taskRow").allElementsBoundByIndex
-            .filter { $0.exists && $0.frame.height > 0 }
-            .sorted { $0.frame.minY < $1.frame.minY }
-        for row in rows { print("REV213 row \(row.label) \(row.frame)") }
-        let plus = app.buttons["quickAddButton"].firstMatch
-        print("REV213 plus \(plus.exists ? "\(plus.frame)" : "none") tab \(inbox.frame) screen \(app.frame)")
 
         let first = "Read the article Alex sent", next = "Birthday present ideas for Mum"
         XCTAssertTrue(row(first).waitForExistence(timeout: 10))
@@ -78,15 +75,21 @@ final class Rev213ToastUITests: XCTestCase {
         let target = row(next)
         XCTAssertTrue(target.exists)
         print("REV213 toast \(toast.frame) next row \(target.frame) overlap \(toast.frame.intersection(target.frame))")
+        XCTAssertFalse(toast.frame.intersection(target.frame).isEmpty, "the toast lies over the next row")
         shot("rev213-toast-over-the-next-row")
 
-        // At once: the next row, a full swipe across its middle, as a thumb would.
+        // At once: the covered row, a full swipe across its middle, starting on the toast.
         let before = value(next)
         swipeToTomorrow(target)
-        let moved = waitUntil(3) { self.value(next).hasPrefix("Tomorrow") }
-        shot("rev213-after-the-second-swipe") // the builder's picture: the second row moved, the toast still showing
-        print("REV213 second swipe: \(moved ? "moved" : "did not move") (before \(before), now \(value(next))); toast still \(toast.exists)")
-        XCTAssertTrue(moved, "a second swipe at once moves the next row: the toast must not take it")
-        XCTAssertEqual(value(first).hasPrefix("Tomorrow"), true, "the first stays moved (the swipe did not Undo it)")
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 3), "the swipe put the toast away")
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertEqual(value(next), before, "and did not move the row under it")
+        XCTAssertTrue(value(first).hasPrefix("Tomorrow"), "nor undo the first move")
+        shot("rev213-after-the-swipe-on-the-toast")
+
+        // The next swipe, the toast gone, moves the row.
+        swipeToTomorrow(row(next))
+        XCTAssertTrue(waitUntil(3) { self.value(next).hasPrefix("Tomorrow") }, "the swipe after it moves the row")
+        XCTAssertTrue(value(first).hasPrefix("Tomorrow"))
     }
 }
