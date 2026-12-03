@@ -1097,6 +1097,32 @@ final class Review201bSecondReadingTests: XCTestCase {
         }
     }
 
+    /// Finding 2 of the second reading, with its mend: once the merge failed again the status line said "Tidying up …"
+    /// (SyncWords) just above a group titled "Couldn't tidy up" (SyncEngineWords), with a hollow bolt beside a red icon.
+    /// Both now say it couldn't, and the marks have the look of something that needs the person.
+    func testTheStatusLineAndTheHoldGroupAgreeOnceTheMergeFailedAgain() throws {
+        let key = SyncSchema.key(SyncSchema.taskItem, id: UUID())
+        let hold = SyncHold.duplicates([key])
+        XCTAssertEqual(SyncWords.engineHold(hold, waiting: 0, duplicates: 1), "Tidying up 1 item saved twice on this device",
+                       "while the merge may still come: as before")
+        XCTAssertEqual(SyncEngineMarks.held(hold, waiting: 0),
+                       .engine(SyncEngineMarks(look: .hollow, words: "Tidying up 1 item saved twice on this device")))
+        XCTAssertEqual(SyncWords.engineHold(hold, waiting: 0, duplicates: 1, unmerged: 1),
+                       "Couldn't tidy up 1 item saved twice on this device")
+        XCTAssertEqual(SyncWords.engineHold(hold, waiting: 0, duplicates: 1, unmerged: 2),
+                       "Couldn't tidy up 2 items saved twice on this device")
+        XCTAssertEqual(SyncEngineWords.holdTitle(hold, unmerged: 1), "Couldn't tidy up", "the group below it says the same")
+        XCTAssertEqual(SyncEngineMarks.held(hold, waiting: 0, unmerged: 1),
+                       .engine(SyncEngineMarks(look: .needsYou, words: "Couldn't tidy up 1 item saved twice on this device")),
+                       "the look of something that needs the person, as the group's red icon")
+        // The marks read the engine's own count (`SyncEngine.unmerged`), as the group does: the sources say it (no
+        // engine runs under hosted tests).
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let source = try String(contentsOf: root.appending(path: "HITList/Services/SyncState.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("held(hold, waiting: status.waiting, unmerged: SyncEngine.shared?.unmerged.count)"))
+    }
+
     /// Finding 3 of the second reading, with its mend: `wholeKey` was forgotten only by a move to the new sync. A purge of
     /// HITList's data in iCloud, or the check's own `sameKey` from an earlier stint, left the fallback's row offered
     /// where iCloud may hold nothing. Now the key follows the new sync's status, and the check's key is not read.

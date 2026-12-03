@@ -327,6 +327,7 @@ struct SyncEngineMarks: Hashable {
     /// remembers across launches that its first whole fetch was made, so its first status of a launch is "idle,
     /// nothing waiting" before it has asked iCloud anything, and the marks said "Synced just now" for the half
     /// second before the launch's fetch began (George's Mac, 2026-11-20 11:31:33.244). It is checking.
+    @MainActor
     static func state(status: SyncStatus?, account: CKAccountStatus?, isOnline: Bool, errorSince: Date?,
                       now: Date) -> SyncState {
         // The account first, as on the mirror: without one nothing can sync, whatever the engine last said.
@@ -336,7 +337,7 @@ struct SyncEngineMarks: Hashable {
         default: break
         }
         guard let status else { return .engine(checking) }
-        if let hold = status.hold { return held(hold, waiting: status.waiting) }
+        if let hold = status.hold { return held(hold, waiting: status.waiting, unmerged: SyncEngine.shared?.unmerged.count) }
         // Offline before any error: what stopped early offline stopped for that reason.
         if !isOnline {
             let words = SyncWords.engineOffline(waiting: status.waiting, firstFetchDone: status.firstFetchDone)
@@ -385,11 +386,15 @@ struct SyncEngineMarks: Hashable {
         return .routine
     }
 
-    /// A hold's marks: signed out as today; red for the ones the person must act on; tidying up hollow.
-    static func held(_ hold: SyncHold, waiting: Int) -> SyncState {
+    /// A hold's marks: signed out as today; red for the ones the person must act on; tidying up hollow, and red once
+    /// the merge has failed again in this launch (`unmerged`, `SyncEngine.unmerged`; brief 201, round 2b).
+    static func held(_ hold: SyncHold, waiting: Int, unmerged: Int? = nil) -> SyncState {
         switch hold {
         case .noAccount: return .notSignedIn
-        case .duplicates(let keys): return .engine(SyncEngineMarks(look: .hollow, words: SyncWords.engineHold(hold, waiting: waiting, duplicates: keys.count)))
+        case .duplicates(let keys):
+            return .engine(SyncEngineMarks(look: unmerged == nil ? .hollow : .needsYou,
+                                           words: SyncWords.engineHold(hold, waiting: waiting, duplicates: keys.count,
+                                                                       unmerged: unmerged)))
         case .zonePurged, .needsUpdate, .storageFull, .iCloudNotReady, .failed:
             return .engine(SyncEngineMarks(look: .needsYou, words: SyncWords.engineHold(hold, waiting: waiting)))
         }
