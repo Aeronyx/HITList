@@ -383,21 +383,30 @@ final class SharedTasksCenter {
         guard let store, let sync, let list = store.list(listID) else { throw SharedTasksStore.StoreError.noSuchList }
         guard SharedTasksPermissions.allows(.leave, in: list) else { throw SharedTasksStore.StoreError.notAllowed }
         let database = sync.container.sharedCloudDatabase
-        sync.forgetPendingChanges(in: SharedTasksRecords.zoneID(of: list), scope: .joined)
+        let zoneID = SharedTasksRecords.zoneID(of: list)
         try await Self.leave(list, me: store.me,
+                             send: {
+                                 // What I did just before leaving reaches the others (review round 1); then nothing
+                                 // more of mine goes into the list.
+                                 try await sync.send(.joined)
+                                 sync.forgetPendingChanges(in: zoneID, scope: .joined)
+                             },
                              delete: { try await Self.delete($0, in: database) },
                              deleteZone: { _ = try await database.modifyRecordZones(saving: [], deleting: [$0]) })
         try store.leave(listID)
         Self.log.notice("Shared Tasks: left a list")
     }
 
-    /// Leaving, in order: my member record (`member-<me>`, my HITList name and picture in everyone's copy), then the
-    /// share. `delete` treats a record that was never there as deleted; any other failure of the first step stops
-    /// here, so I'm never out of a list that still shows my face. A share I may not delete is left by removing its
-    /// zone from my shared database instead.
+    /// Leaving, in order: what is waiting to be sent (`send`: a completion made just before Leave), my member record
+    /// (`member-<me>`, my HITList name and picture in everyone's copy), then the share. `delete` treats a record that
+    /// was never there as deleted; any other failure of the first two steps stops here, as an offline leave does, so
+    /// I'm never out of a list that still shows my face or misses my last change. A share I may not delete is left by
+    /// removing its zone from my shared database instead.
     static func leave(_ list: SharedList, me: SharedMemberID?,
+                      send: () async throws -> Void,
                       delete: (CKRecord.ID) async throws -> Void,
                       deleteZone: (CKRecordZone.ID) async throws -> Void) async throws {
+        try await send()
         if let me {
             try await delete(CKRecord.ID(recordName: SharedTasksSchema.memberRecordName(for: me), zoneID: SharedTasksRecords.zoneID(of: list)))
         }

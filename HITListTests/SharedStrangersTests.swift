@@ -301,14 +301,28 @@ final class SharedStrangersTests: XCTestCase {
 
     // MARK: - 5. Leaving takes your name and picture with you
 
-    func testLeavingDeletesMyMemberRecordBeforeTheShare() async throws {
+    func testLeavingSendsWhatIsWaitingThenDeletesMyMemberRecordThenTheShare() async throws {
+        let store = makeStore(me: me)
+        let sams = try XCTUnwrap(store.list(joinedList(in: store)))
+        var steps: [String] = []
+        try await SharedTasksCenter.leave(sams, me: me, send: { steps.append("send") },
+                                          delete: { steps.append($0.recordName) }, deleteZone: { _ in XCTFail("the share went") })
+        XCTAssertEqual(steps, ["send", "member-\(me)", SharedTasksSchema.zoneWideShareRecordName],
+                       "a completion made just before Leave reaches the others first")
+    }
+
+    func testIfWhatIsWaitingCantBeSentNothingIsLeft() async throws {
         let store = makeStore(me: me)
         let sams = try XCTUnwrap(store.list(joinedList(in: store)))
         var deleted: [CKRecord.ID] = []
-        try await SharedTasksCenter.leave(sams, me: me, delete: { deleted.append($0) }, deleteZone: { _ in XCTFail("the share went") })
-        let zone = SharedTasksRecords.zoneID(of: sams)
-        XCTAssertEqual(deleted, [CKRecord.ID(recordName: "member-\(me)", zoneID: zone),
-                                 SharedTasksRecords.shareRecordID(listID: sams.id, ownerName: sam)])
+        do {
+            try await SharedTasksCenter.leave(sams, me: me, send: { throw CKError(.networkUnavailable) },
+                                              delete: { deleted.append($0) }, deleteZone: { _ in })
+            XCTFail("offline, leaving stops")
+        } catch {
+            XCTAssertEqual((error as? CKError)?.code, .networkUnavailable)
+        }
+        XCTAssertTrue(deleted.isEmpty, "nothing is deleted before what was waiting has gone")
     }
 
     func testIfMyNameCantBeTakenOffNothingIsLeft() async throws {
@@ -316,7 +330,7 @@ final class SharedStrangersTests: XCTestCase {
         let sams = try XCTUnwrap(store.list(joinedList(in: store)))
         var deleted: [CKRecord.ID] = []
         do {
-            try await SharedTasksCenter.leave(sams, me: me, delete: { id in
+            try await SharedTasksCenter.leave(sams, me: me, send: {}, delete: { id in
                 if id.recordName.hasPrefix("member-") { throw CKError(.networkUnavailable) }
                 deleted.append(id)
             }, deleteZone: { _ in })
@@ -331,7 +345,7 @@ final class SharedStrangersTests: XCTestCase {
         let store = makeStore(me: me)
         let sams = try XCTUnwrap(store.list(joinedList(in: store)))
         var zones: [CKRecordZone.ID] = []
-        try await SharedTasksCenter.leave(sams, me: me, delete: { id in
+        try await SharedTasksCenter.leave(sams, me: me, send: {}, delete: { id in
             if id.recordName == SharedTasksSchema.zoneWideShareRecordName { throw CKError(.permissionFailure) }
         }, deleteZone: { zones.append($0) })
         XCTAssertEqual(zones, [SharedTasksRecords.zoneID(of: sams)])

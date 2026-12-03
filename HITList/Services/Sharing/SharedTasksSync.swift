@@ -71,6 +71,16 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
         if reached { await MainActor.run { onProblem?(nil) } }
     }
 
+    /// One engine sends what is waiting now (before leaving a list). A failure that is only some records' is resolved
+    /// record by record (and a refusal kept); any other is thrown, and leaving stops on it.
+    func send(_ scope: SharedListScope) async throws {
+        do {
+            try await engine(scope).sendChanges()
+        } catch let error as CKError where Self.isHandledPerRecord(error) {
+            Self.log.notice("Shared Tasks: sending before leaving had per-record results; leaving anyway")
+        }
+    }
+
     func sendNow() async {
         for scope in SharedListScope.allCases {
             do {
