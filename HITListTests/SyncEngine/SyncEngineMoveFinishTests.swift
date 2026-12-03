@@ -323,6 +323,24 @@ final class SyncEngineMoveFinishTests: XCTestCase {
         }
         XCTAssertFalse(ResetLocalCacheGroup.question.contains("are only in that backup"), "the backup is best effort")
         XCTAssertTrue(ResetLocalCacheGroup.question.contains("tries to save a backup"))
+        // Brief 201, round 2b (the second reviewer's finding 3): on a store that cannot be opened the backup would be of
+        // an empty store, so the question there promises none and says what is so. Neither question promises that every
+        // change is in iCloud (round 2: a change made in the moments before the new sync counts it may not be).
+        let fallback = ResetLocalCacheGroup.question(inMemory: true)
+        XCTAssertEqual(fallback, "This device's copy of your tasks can't be opened. HITList sets it aside, keeps it for at "
+                       + "least 30 days, and downloads what iCloud holds into a fresh copy. Changes made here that hadn't "
+                       + "synced won't be in it.")
+        XCTAssertFalse(fallback.localizedCaseInsensitiveContains("backup"), fallback)
+        XCTAssertEqual(ModelContainerFactory.trashKeepsFor, 30 * 86_400, "the words name the days the copy is kept")
+        XCTAssertEqual(ResetLocalCacheGroup.question(inMemory: false), ResetLocalCacheGroup.question)
+        for words in [ResetLocalCacheGroup.question, fallback] {
+            XCTAssertTrue(words.contains("synced") && words.contains("won't be in it"), words)
+        }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        if let row = try? String(contentsOf: root.appending(path: "HITList/Views/Settings/ICloudSettingsGroups.swift"), encoding: .utf8) {
+            XCTAssertTrue(row.contains("Text(Self.question(inMemory: ModelContainerFactory.isRunningInMemory))"))
+        }
     }
 
     /// Brief 201's second review (finding 4): the take-back forgets the move's date and its account before it sets the

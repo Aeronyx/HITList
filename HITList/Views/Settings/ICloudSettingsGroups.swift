@@ -190,6 +190,17 @@ struct ResetLocalCacheGroup: View {
     /// The reset's question: true of a reset offered on either sync, and of a backup that could not be written.
     static let question = "Your tasks stay in iCloud and are downloaded again into a fresh copy on this device. Changes "
         + "made here that haven't synced yet won't be in it: HITList tries to save a backup of them first."
+
+    /// The question as this launch asks it. On a store that could not be opened (the in-memory fallback) the backup
+    /// before the reset is of an empty store, so it promises none there (brief 201, round 2b) and says what is so: the
+    /// copy that would not open is set aside and kept (`ModelContainerFactory.trashKeepsFor`), and what iCloud holds
+    /// comes down into a fresh one.
+    static func question(inMemory: Bool) -> String {
+        guard inMemory else { return question }
+        let days = Int(ModelContainerFactory.trashKeepsFor / 86_400)
+        return "This device's copy of your tasks can't be opened. HITList sets it aside, keeps it for at least \(days) "
+            + "days, and downloads what iCloud holds into a fresh copy. Changes made here that hadn't synced won't be in it."
+    }
     static let notYetSubtitle = "Not until your changes here are in iCloud."
     /// The in-memory fallback of a store on the new sync that iCloud is not known to have held whole (brief 201's
     /// reviews: the row is off there, and says what is known and what to do instead).
@@ -222,7 +233,7 @@ struct ResetLocalCacheGroup: View {
             Button(resetActionTitle, role: .destructive) { resetLocalCache() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(Self.question)
+            Text(Self.question(inMemory: ModelContainerFactory.isRunningInMemory))
         }
         .alert("Quit and reopen HITList to finish", isPresented: $showReopenAlert) {
             Button("OK") {}
