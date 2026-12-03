@@ -353,6 +353,20 @@ final class MoveUndoTests: XCTestCase {
         XCTAssertEqual(moved.dueDate, day(1))
     }
 
+    /// Add to Calendar's notice is drawn where a move's toast is: adding to the calendar puts every window's move toast
+    /// away without undoing (the review's B3; `AddToCalendarButton.add` calls this). The other way round, `showMoves`
+    /// dismisses the notice (`CalendarAdds.shared.dismiss()`), whose notice a test cannot raise without calendar access.
+    func testAddToCalendarPutsTheMoveToastAway() {
+        let one = controller(), two = controller()
+        let a = task("Moved here", due: today), b = task("Moved in another window", due: today)
+        one.move(a, to: day(1), in: context, now: now)
+        two.move(b, to: day(1), in: context, now: now)
+        PopoutController.dismissMoveToasts()
+        XCTAssertNil(one.moveToast)
+        XCTAssertNil(two.moveToast)
+        XCTAssertEqual(a.dueDate, day(1), "nothing undone")
+    }
+
     /// The toast goes by itself after the completion toast's lifetime, unless a newer move replaced it.
     func testTheToastGoesByItself() async throws {
         let popouts = controller()
