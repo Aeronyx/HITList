@@ -5,31 +5,44 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 0.9.22, the build George uses before 1.0 (round 39, 2026-12-02)
+## Now: 0.9.22, the build George uses before 1.0 (round 39, 2026-12-02 to 03)
 
 0.9.21 (build 36) was released on 2026-12-02 and George imported his Todoist account into it on his Mac that morning
 ("quite successful … I am quite happy with the import and am ready to officially start using HITList for myself").
-His notes the same day are round 39 (`dev/briefs/ROUND-39.md`, briefs 188 to 194): his 4,396 completed tasks brought
-from Todoist too ("for bookkeeping's sake"); Siri taking a task by the ring's names, "Task" and "Tars"; Phase given
-a little more detail, Hush's colours and frames finished (Quill's sprites wait for a round of their own: he liked
-none of the candidates, and said so twice); the Mac's window, which lags for a moment at the red button; a task with
-a time before the day's tasks without one, inside each priority; and a test of the build on his iPhone 16 on iOS
-27.2.1.
+His notes the same day, and thirteen one-lens reviews of 0.9.21 as released, are round 39 (`dev/briefs/ROUND-39.md`,
+briefs 188 to 201, 208, 209 and 211): his 4,396 completed tasks brought from Todoist too ("for bookkeeping's sake");
+Siri by the app's name and by his ring's; Phase's third fold and Hush finished (Quill's sprites wait for a round of
+their own: he liked none of the candidates, and said so twice); the Mac's window, which lagged for a moment at the
+red button; a task with a time before the day's tasks without one, inside each priority; an overdue repeat landing
+on its next future date; the location question after the first task; dates said in words; Shared Tasks made fit
+for two people who have not seen it; backups, the update dot and small hardening from the reviews; and the move to
+the new sync mended before he gives the word. From this version HITList needs iOS 26 or macOS 26.
 
-**For 1.0, in his order** (2026-12-02: "Later this week, we'll ensure all my friends migrate to the new engine as
-well. Keep that as one of our priority roadmap tasks after this/for 1.0 release"):
+**For 1.0, as he has decided it** (2026-12-02: "I'm not planning to post on the App Store yet, if ever; this will
+remain an app for friends for now"):
 
-1. **His friends move to the new engine** (stage 6 in the table below). It is built, switched on since 0.9.16 and
-   waiting for his word: one `HLRollout` record he makes in the CloudKit Console (`dev/SUPERVISOR.md` section 3 and
-   `dev/SYNC-ENGINE.md` section 14 say where), after which each friend's devices move by themselves; a device that
-   has not opened the app has not moved, and `paused` 1 on the record holds the accounts that have not started.
-   Before he makes it: every friend on the newest build (App Store Connect → TestFlight shows who is), each told
-   beforehand so they can export first, and the move never yet having run in Production said plainly to him. After
-   it: his Mac's revealed group reads "Friends' devices: Moving by themselves"; a moved device says what happened.
+1. **His friends move to the new engine** (stage 6 in the table below). The code that moves a store was mended in
+   round 39 and read three times each by two reviewers; a device on 0.9.16 to 0.9.21 still moves the old way. So:
+   every device of every friend on 0.9.22 first (checked device by device; every Mac quit and reopened), the
+   rehearsal on iCloud's Development side with a second device, then one `HLRollout` record named `everyone` that
+   he makes in the CloudKit Console with `minBuild` set to 0.9.22's build, paused first, then not. The conditions
+   are in `dev/SYNC-ENGINE.md` section 14 and in the round's hand-over. He has said: "I'll wait on telling my
+   friends to move until we're ready."
 2. Whether 1.0 waits for the mirror's removal (stage 7 wanted two weeks without a sync report after the last friend
    moved) or ships with both engines in it.
-3. The App Store's paperwork (support and privacy URLs, privacy answers, screenshots).
-4. What was never proven: iOS 18 and macOS 15, Shared Tasks with two accounts, VoiceOver with a person.
+3. What was never proven: Shared Tasks with two accounts (a fourteen-step script for him and one friend is in the
+   hand-over), VoiceOver with a person, Siri's phrases by voice on his own phone.
+
+The App Store's paperwork (support and privacy URLs, privacy answers, screenshots, the name beside an app called
+"The Hit List") is shelved with that decision; the draft is kept in the supervisor's notes.
+
+**The round after this one** (from the reviews; briefs not yet written): the sync engine told which rows a save
+inserted (today every such save costs a whole compare: 88 of them after his import); a way back for everyone,
+should the engine fail in the field; the safety net (Import JSON held until a device has its tasks, named copies of
+backups, a daily backup after an account change); the Mac (⌘Q with a card open loses typing; the menus after the
+red button; the list that re-measures every row); days counted between local dates everywhere; "every third day"
+and "a week from Friday" read right; work at rest; the system surfaces; the iPad's three mends; a sweep of words
+that are untrue for a friend; Shared Tasks' later list; and Quill, beginning with a question to George.
 
 ## Before: 0.9.21, the build George means to live in, with his Todoist in it (round 38, 2026-12-02)
 
@@ -212,7 +225,8 @@ the Flipboard's rows with lights) and round 23's (116 to 120) are in the same re
 
 ## George's, no code needed
 
-- App Store prerequisites when the public release is near: support URL, screenshots per platform, age rating.
+- The App Store is shelved (2026-12-02): if that changes, its prerequisites are a support URL, screenshots per
+  platform, an age rating and a look at the name.
 - CloudKit schema deploys before a release that changes the model (the supervisor says so in bold).
 - Side stores and old worktrees to delete by hand (listed in each round's hand-over).
 
@@ -227,7 +241,9 @@ the Flipboard's rows with lights) and round 23's (116 to 120) are in the same re
 
 Newest first; one line per release, details in `CHANGELOG.md`.
 
-- **0.9.20**, prepared 2026-11-30: every Switchboard folds; a reminder at the task's own time rings once; "tonight at
+- **0.9.21**, 2026-12-02: the whole Todoist account through the person's own token; a swipe carried through acts;
+  one pill of one size on every screen; times said in words; an orange dot on the Mac when an update is out.
+- **0.9.20**, 2026-11-30: every Switchboard folds; a reminder at the task's own time rings once; "tonight at
   1", "!at 5pm" and "Remind me tomorrow to …" read right; the ring's relay and its inbox hardened after a review;
   a build run from Xcode keeps its own settings.
 - **0.9.19**, 2026-11-23: the ring's wake words (Task, Jarvis, TARS), chosen on Settings → Stream Ring; the relay

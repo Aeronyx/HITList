@@ -1366,6 +1366,37 @@ is worse than a missed one; one device imports from Todoist, completed tasks and
 projects come in as Groups after his own, "every weekend" is refused, a task deleted here is not brought again, and
 Undo takes back one import at a time, keeping a task that holds a checklist line he added.
 
+Round 39 (2026-12-02). George's words on 0.9.21, the day he released it and imported his Todoist ("I am quite happy
+with the import and am ready to officially start using HITList for myself"): "I would also like to import all of
+my completed tasks for bookkeeping's sake"; "Siri should allow saying Task or Tars like the Stream ring"; "Please
+iterate on Quill to make him cuter and more unique … I like Phase (although he could perhaps use a bit more
+detail), and although I love the vibe of Hush, something about his colorway and sprites feels a bit unfinished";
+"The Mac app lags for a moment on close/when I press the red X"; "Timed tasks should have slight list priority over
+untimed tasks … Same goes for tasks within other priority groups." Of the creatures, twice that afternoon: "Do not
+heavily modify the creatures! I asked for new iterations, not complete redesigns", then "I don't really like any of
+the new options for Quill. Revert them all please, we'll save his spritework for a separate one." Of Siri: "Tars
+and HITList are both acceptable … Tars can be like an easter egg, with HITList being the primary name. You can
+remove Task if it conflicts with iOS." And to what the reviews of 0.9.21 raised: "Yes, please do Todoist's way of
+putting the repeating task on the next future date"; "I'll wait on telling my friends to move until we're ready";
+"Yes, shipping only for the latest/later OSs is okay"; "I'm not planning to post on the App Store yet, if ever; this
+will remain an app for friends for now"; "Shared Tasks should work, but aren't essential. I'm sure we'll find some
+bugs in using them after release, and that's okay"; "Location indeed should be asked after the first task or at
+least after a moment." Decided by that: **"iterate" on a creature means the same creature in the same poses, and
+Quill's next round begins with a question to him**; **Siri: HITList first, Tars unannounced, never "Task"**; **inside
+a day and a priority, timed before untimed, in every list**; **an overdue repeat completed lands on its next future
+date**; **HITList needs iOS 26 or macOS 26**; **no App Store for now: TestFlight's wording and the seven taps stay**;
+**the friends' move waits until every device of every friend has 0.9.22, and for his word**; **the location question
+comes after the first task**. My choices in the round, his to reverse (`dev/briefs/ROUND-39.md` has each): Show
+completed shows a list's 100 most recently completed tasks with a row to Completed; Siri asks for no unlock before
+it reads or completes (asked once, unanswered; the patch waits in the notes folder); connecting again to Todoist
+for completed tasks writes completed tasks only, a deleted Group's tasks come to the Inbox, and an open task that
+was already in Todoist when 0.9.21 last imported stays there; a spoken date the parser refuses leaves the
+sentence's time and repeat as words too; a green switch cannot be moved from its row; a no on a restored phone
+switches Reminders off; what is copied for Claude reaches his other devices; the wait at the engine's start for a
+changed Apple Account stays out, and the runbook's line stands in for it. Not answered, ask once more: whether a
+timed task should remind by default; a repeating reminder that rings once; Delete from the Mac's right-click menu
+with no question; that a move has no undo.
+
 ## 8. Where things stand (2026-12-02, morning: 0.9.20 released; 0.9.21 on master, proven, for George to release)
 
 **0.9.20 (build 35) was released on 2026-11-30** and its relay redeployed; his ring works. **0.9.21 is on master**
