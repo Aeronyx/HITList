@@ -242,3 +242,52 @@ final class Review209SyncSaveReasonTests: XCTestCase {
                        "the engine's save was read as \(reasons): the restored device would be asked with nobody acting")
     }
 }
+
+// MARK: - Reviewer of brief 209, round 2 (uncommitted)
+
+@MainActor
+final class Review209EverySaveReschedulesTests: XCTestCase {
+    /// 0.9.21 rescheduled after every `ModelContext.didSave`. The triggers now read each save's reason on the posting
+    /// thread; every kind of save, on the main thread or off it, must still reach the reschedule.
+    func testEverySaveStillReachesTheReschedule() async throws {
+        let container = ModelContainerFactory.preview()
+        var handled: [String] = []
+        let tokens = NotificationScheduler.observeTriggers { handled.append($0) }
+        defer { tokens.forEach(NotificationCenter.default.removeObserver) }
+        var saves = 0
+
+        // The engine's own save, on a context of its own (on this thread).
+        let engine = SwiftDataSyncStore.makeContext(container)
+        engine.insert(TaskItem(title: "From iCloud"))
+        try engine.save(); saves += 1
+        // A person's insert, an edit, a sub-task added and ticked, a label only, a deletion only.
+        let main = container.mainContext
+        let task = TaskItem(title: "Dentist", dueDate: Date().addingTimeInterval(3_600))
+        main.insert(task)
+        try main.save(); saves += 1
+        task.hasDueTime = true
+        try main.save(); saves += 1
+        let sub = TaskItem(title: "Bring the card")
+        main.insert(sub)
+        sub.parent = task
+        try main.save(); saves += 1
+        sub.isCompleted = true
+        try main.save(); saves += 1
+        main.insert(TaskLabel(name: "errands"))
+        try main.save(); saves += 1
+        main.delete(sub)
+        try main.save(); saves += 1
+        // A save off the main thread (a context of its own on another thread).
+        try await Task.detached {
+            let background = ModelContext(container)
+            background.insert(TaskItem(title: "Said to Siri"))
+            try background.save()
+        }.value
+        saves += 1
+        for _ in 0..<100 where handled.count < saves { try await Task.sleep(for: .milliseconds(20)) }
+
+        XCTAssertGreaterThanOrEqual(handled.count, saves, "every save reaches the reschedule: \(handled)")
+        XCTAssertTrue(handled.contains("sync save") && handled.contains("local change")
+                      && handled.contains("local change without a task"), "\(handled)")
+    }
+}
