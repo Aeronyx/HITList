@@ -122,7 +122,11 @@ extension QuickAddParser {
             if isDate, Self.monthsThatAreNames.contains(month.name) {
                 let first = min(month.said, k)
                 let lead = first > 0 ? Self.plain(lowers[first - 1]) : nil
-                guard !Self.isMidSentence(said, first) || lead.map({ Self.dayLeads.contains($0) }) == true else { return nil }
+                // "remind me" says a day is coming as "on" does ("Remind me June fourth to renew passport").
+                let remindMe = lead == "me" && first > 1 && Self.plain(lowers[first - 2]) == "remind"
+                guard !Self.isMidSentence(said, first) || remindMe || lead.map({ Self.dayLeads.contains($0) }) == true else {
+                    return nil
+                }
             }
         } else {
             // "every third day", "every second": no day of the month without a month in the phrase.

@@ -50,6 +50,10 @@ final class SpokenDayRankTests: XCTestCase {
                 }
             }
         }
+        // "Remind me" says a day is coming too (the corpus: "Remind me June fourth to renew passport").
+        assertDate(p.parse("Remind me June fourth to renew passport").dueDate, 2027, 6, 4)
+        XCTAssertEqual(p.parse("Remind me June fourth to renew passport").title, "Renew passport")
+        XCTAssertNil(p.parse("Have Sam remind June fourth").dueDate)
         // The other months read where they stand.
         assertDate(p.parse("Call mom December third").dueDate, 2026, 12, 3)
         assertDate(p.parse("Call mom March third").dueDate, 2027, 3, 3)
