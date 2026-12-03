@@ -15,10 +15,11 @@ enum TaskRescheduling {
     /// Drops `payload` (dragged task ids) on `day`: each open task among `tasks` named there moves to
     /// that day, keeping its time of day and its repeat's time (`TaskActions.reschedule`). Days before
     /// today take nothing (they are the Overdue column's); a task already on `day` is left untouched, so
-    /// dropping a card back where it came from saves and syncs nothing. Returns the tasks that moved.
+    /// dropping a card back where it came from saves and syncs nothing. Returns the moves, for the toast's Undo
+    /// (brief 213).
     @MainActor @discardableResult
     static func drop(_ payload: [String], on day: Date, among tasks: [TaskItem], now: Date,
-                     calendar: Calendar = .current, in context: ModelContext) -> [TaskItem] {
+                     calendar: Calendar = .current, in context: ModelContext) -> [TaskActions.Move] {
         let target = calendar.startOfDay(for: day)
         guard target >= calendar.startOfDay(for: now) else { return [] }
         let ids = Set(taskIDs(in: payload))
@@ -27,16 +28,16 @@ enum TaskRescheduling {
             guard ids.contains(task.id), !task.isCompleted, movesDate(of: task) else { return false }
             return task.dueDate.map { calendar.startOfDay(for: $0) } != target
         }
-        for task in moving { TaskActions.reschedule(task, to: target, in: context) }
-        return moving
+        return moving.compactMap { TaskActions.move($0, to: target, in: context) }
     }
 
     /// The Overdue column's Reschedule (and Upcoming's "Reschedule all to today"): every open task in
-    /// `tasks` to `day`, each keeping its time of day and its repeat's time. A Flipboard switch stays (brief 196).
-    @MainActor
-    static func reschedule(_ tasks: [TaskItem], to day: Date, calendar: Calendar = .current, in context: ModelContext) {
+    /// `tasks` to `day`, each keeping its time of day and its repeat's time. A Flipboard switch stays (brief 196). Returns
+    /// the moves, for the toast's Undo (brief 213).
+    @MainActor @discardableResult
+    static func reschedule(_ tasks: [TaskItem], to day: Date, calendar: Calendar = .current, in context: ModelContext) -> [TaskActions.Move] {
         let target = calendar.startOfDay(for: day)
-        for task in tasks where !task.isCompleted && movesDate(of: task) { TaskActions.reschedule(task, to: target, in: context) }
+        return tasks.filter { !$0.isCompleted && movesDate(of: $0) }.compactMap { TaskActions.move($0, to: target, in: context) }
     }
 
     /// The day `offset` days from the task's due day, or from today for an undated task (⌘← / ⌘→).

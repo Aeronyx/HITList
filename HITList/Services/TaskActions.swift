@@ -385,6 +385,66 @@ enum TaskActions {
         try? context.save()
     }
 
+    /// Every stored field `reschedule` writes (brief 213), read before and after a move so the toast's Undo can put them
+    /// back: the date; whether it has a time (a move to no date takes it away); the reminder's offset before the due time
+    /// (a move to no date takes that away too); the repeat's rule, whose time follows a timed task's (`syncRepeatTime`).
+    /// The task's own reminder moment (`reminderDate`) is not one of them: a move leaves it where it is. The modification
+    /// stamp (`updatedAt`) is written by every move and every Undo (`touch`), and is not put back.
+    struct MovedFields: Equatable {
+        var dueDate: Date?
+        var hasDueTime: Bool
+        var reminderOffsetMinutes: Int?
+        var recurrence: String?
+
+        init(_ task: TaskItem) {
+            dueDate = task.dueDate
+            hasDueTime = task.hasDueTime
+            reminderOffsetMinutes = task.reminderOffsetMinutes
+            recurrence = task.recurrence
+        }
+
+        func apply(to task: TaskItem) {
+            task.dueDate = dueDate
+            task.hasDueTime = hasDueTime
+            task.reminderOffsetMinutes = reminderOffsetMinutes
+            task.recurrence = recurrence
+        }
+    }
+
+    /// A move of a task's date made outside its card, as its Undo needs it: the task (by id), whether it was completed,
+    /// and the fields as the move found them and as it left them.
+    struct Move: Equatable {
+        let id: UUID
+        let title: String
+        let wasCompleted: Bool
+        let before: MovedFields
+        let after: MovedFields
+    }
+
+    /// `reschedule`, and what it changed, for the toast's Undo (brief 213): a row's swipe, menu and calendar, a drop on a
+    /// day. Nil when it changed nothing (Tomorrow on a task already due tomorrow), which shows no toast.
+    @discardableResult
+    static func move(_ task: TaskItem, to date: Date?, calendar: Calendar = .current, in context: ModelContext) -> Move? {
+        let before = MovedFields(task)
+        reschedule(task, to: date, calendar: calendar, in: context)
+        let after = MovedFields(task)
+        guard after != before else { return nil }
+        return Move(id: task.id, title: task.title, wasCompleted: task.isCompleted, before: before, after: after)
+    }
+
+    /// Undo of a `move`: the fields as the move found them, saved; true if it put them back. It does nothing while the
+    /// move no longer applies: the task is gone, it was completed or reopened since, or any field the move wrote has
+    /// changed since (its card, a sync, another move). Fetched by id: the task may have gone since (brief 157).
+    @discardableResult
+    static func undo(_ move: Move, in context: ModelContext) -> Bool {
+        guard let task = task(withID: move.id, in: context), task.isCompleted == move.wasCompleted,
+              MovedFields(task) == move.after else { return false }
+        move.before.apply(to: task)
+        task.touch()
+        try? context.save()
+        return true
+    }
+
     /// Sets (or, with nil, removes) the task's own reminder moment ("!15m", brief 48) and saves. Its
     /// notification follows on the save (`NotificationScheduler.triggers`).
     static func setReminderDate(_ date: Date?, of task: TaskItem, in context: ModelContext) {
