@@ -45,8 +45,11 @@ extension QuickAddParser {
     /// `next` is the word after the unit (normalised). After an ordinal, "of" or "in" there names a place, not a count
     /// (the review of brief 215): "every second week of the month", "every second year in March", "every third month of
     /// the year", "every twelfth day of Christmas" are refused (`ordinalPlaceWords`), their words left as words.
+    ///
+    /// `word` is as typed, lowercased: digits are read through a trailing mark, as before ("every 3, days"); an ordinal
+    /// with a mark after it is no count ("every third, day" reads as 0.9.22 read it; the second review of brief 215).
     static func intervalCount(_ word: String, before unit: String, then next: String?) -> Int? {
-        if let n = Int(word) { return (1...RecurrenceRule.maxInterval).contains(n) ? n : nil }
+        if let n = Int(DateExpressionParser.normalize(word)) { return (1...RecurrenceRule.maxInterval).contains(n) ? n : nil }
         if let next, ordinalPlaceWords.contains(next) { return nil }
         if unit == "day" { return ordinalDayCount(word) }
         return ordinalCountUnits.contains(unit) ? ordinalCount(word) : nil
@@ -88,7 +91,7 @@ extension QuickAddParser {
                let rule = RecurrenceRule(.yearly, place: place) { return (rule, 1 + n) }
             // "every third day": a count (brief 215), for the plain grammar; "every third day of the month" is still its
             // 3rd, and "every 3rd day" (digits) Todoist's 3rd of the month.
-            if reader[i + 1].flatMap(QuickAddParser.ordinalDayCount) != nil, reader[i + 2] == "day",
+            if i + 1 < words.count, QuickAddParser.ordinalDayCount(words[i + 1].lowercased()) != nil, reader[i + 2] == "day",
                reader.ofTheMonth(at: i + 3, every: false) == 0 { return nil }
             // "every 28th", "every first Monday of the month", "every last day of the month"
             if let (place, n) = reader.monthPlace(at: i + 1, after: .nothing, ordinalOnly: true),
@@ -155,7 +158,7 @@ private struct PhraseReader {
             }
         default:
             // "every 3 months", "every third month" (brief 215)
-            guard let word = self[i + 1], let unitWord = self[i + 2],
+            guard i + 1 < words.count, let unitWord = self[i + 2], case let word = words[i + 1].lowercased(),
                   let n = QuickAddParser.intervalCount(word, before: unitWord, then: self[i + 3]),
                   let unit = DateExpressionParser.unitDays(unitWord) else { return nil }
             switch unit.component {

@@ -159,6 +159,8 @@ final class SpanFromDayTests: XCTestCase {
         // C1: "sun", "sat", "wed", "weds" are words too.
         "Rest 2 weeks from sun exposure", "Two weeks from Sat Night Live tickets", "A week from Wed Addams marathon",
         "Call Sam 2 weeks from weds",
+        // A weekday that opens a list of days is a weekly repeat's (the second review).
+        "Call Sam a week from Friday and Monday", "Call Sam 2 weeks from Tue Thu Sat", "Gym two weeks from mon/wed/fri",
     ]
 
     func testEachRefusalReadsAsBefore() {

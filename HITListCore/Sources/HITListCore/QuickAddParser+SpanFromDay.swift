@@ -26,6 +26,7 @@ import Foundation
 //   - before the count, a number (digits, or a number word with no mark: "10 15 days from today"), a "!" word, or one of
 //     `spanFromDayRefusingLeads` ("2 or 3 days from today", "2 to 3 weeks from Friday", "Take 1 of 3 days from Friday");
 //   - "from now on";
+//   - a weekday that opens a list of days, a weekly repeat's ("a week from Friday and Monday");
 //   - "sun", "sat", "wed" and "weds", which are words too ("Rest 2 weeks from sun exposure").
 extension QuickAddParser {
     /// The units of a span from a day.
@@ -75,6 +76,9 @@ extension QuickAddParser {
         guard isWeekday || spanFromDayEnds.contains(end) else { return true }
         // How long from a weekday: "3 days from Monday".
         if isWeekday, DateExpressionParser.unitDays(unit)?.component == .day { return true }
+        // A weekday that opens a list of days is a weekly repeat's ("a week from Friday and Monday", "Tue Thu Sat"), as 0.9.22
+        // read it (the second review of brief 215).
+        if isWeekday, matchWeekdayRepeat(lowers, at: d) != nil { return true }
         // "from now on"; "… from Monday off".
         if d + 1 < lowers.count {
             let after = plain(lowers[d + 1])

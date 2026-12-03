@@ -173,6 +173,11 @@ final class ThreePhrasesTests: XCTestCase {
             }
             XCTAssertEqual(p.parse("Pay rent every third day of the month").recurrence?.place, .day(3))
             XCTAssertEqual(p.parse("Visit every 2 weeks in December").recurrence?.interval, 2)
+            // An ordinal with a mark after it is no count: "every third, day" and "every second, week" read as 0.9.22 read
+            // them (the 3rd of every month; words), and digits read through the mark as before ("every 3, days").
+            XCTAssertEqual(p.parse("Water every third, day").recurrence?.place, .day(3))
+            XCTAssertNil(p.parse("Water every second, week").recurrence)
+            XCTAssertEqual(p.parse("Water every 3, days").recurrence?.interval, 3)
             XCTAssertEqual(p.parse("Gym every second week on Monday").recurrence?.interval, 2)
         }
     }

@@ -81,7 +81,7 @@ private struct WeekdayListReader {
         if self[k] == "week" { return (1, 1) }
         if self[k] == "other", self[k + 1] == "week" { return (2, 2) }
         // "2 weeks", "second week" (brief 215)
-        guard let word = self[k], let unit = self[k + 1], let n = QuickAddParser.intervalCount(word, before: unit, then: self[k + 2]),
+        guard k >= 0, k < words.count, case let word = words[k].lowercased(), let unit = self[k + 1], let n = QuickAddParser.intervalCount(word, before: unit, then: self[k + 2]),
               DateExpressionParser.unitDays(unit)?.component == .weekOfYear else { return nil }
         return (n, 2)
     }
