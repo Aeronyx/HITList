@@ -148,3 +148,26 @@ final class Review209EngineAuthorTests: XCTestCase {
         XCTAssertEqual(seen, [true, false, false], "only the engine's own save is tasks arriving")
     }
 }
+
+/// Brief 209, review 4 and 8: on the Mac the two system questions never stand together, and a card left open with the
+/// focus elsewhere still covers the screen.
+@MainActor
+final class LaunchScreenClearTests: XCTestCase {
+    func testTheScreenIsClearOnlyWithNoQuestionAndNoCard() {
+        XCTAssertTrue(LaunchScreenProbe.clear(surface: true, askingForNotifications: false, cardOpen: false))
+        XCTAssertFalse(LaunchScreenProbe.clear(surface: true, askingForNotifications: true, cardOpen: false),
+                       "the notification question is up: the location question waits for its answer")
+        XCTAssertFalse(LaunchScreenProbe.clear(surface: true, askingForNotifications: false, cardOpen: true),
+                       "a quick-add or task card is open")
+        XCTAssertFalse(LaunchScreenProbe.clear(surface: false, askingForNotifications: false, cardOpen: false))
+    }
+
+    func testTheNotificationQuestionIsMarkedWhileItIsAsked() async {
+        XCTAssertFalse(NotificationScheduler.isAskingForPermission)
+        let during = await NotificationScheduler.whileAsking {
+            await MainActor.run { NotificationScheduler.isAskingForPermission }
+        }
+        XCTAssertTrue(during, "marked while the system's question is on its way")
+        XCTAssertFalse(NotificationScheduler.isAskingForPermission, "and no longer once it is answered")
+    }
+}

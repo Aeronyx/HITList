@@ -24,11 +24,26 @@ enum NotificationScheduler {
     }
 
     static func requestPermission() async -> Bool {
-        do {
-            return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-        } catch {
-            return false
+        await whileAsking {
+            do {
+                return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            } catch {
+                return false
+            }
         }
+    }
+
+    /// The system's notification question is on its way or on screen (brief 209, review 4): on the Mac the app stays in
+    /// front under it, so the location question's screen probe reads this and waits (`LaunchScreenProbe`).
+    @MainActor static var isAskingForPermission: Bool { askingForPermission > 0 }
+    @MainActor private static var askingForPermission = 0
+
+    /// Runs `ask` with `isAskingForPermission` true throughout.
+    static func whileAsking<T: Sendable>(_ ask: () async -> T) async -> T {
+        await MainActor.run { askingForPermission += 1 }
+        let answer = await ask()
+        await MainActor.run { askingForPermission -= 1 }
+        return answer
     }
 
     // MARK: - The first reminder

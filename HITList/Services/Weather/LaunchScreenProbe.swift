@@ -23,6 +23,18 @@ enum LaunchScreenProbe {
     /// quick-add card rides it), or Mac sheet, modal, child window, inline card that holds typing (`OpenInlineCards`)
     /// or field being typed in (the Mac's quick-add card and add rows: brief 209).
     static func isScreenClear() -> Bool {
+        clear(surface: isSurfaceClear(), askingForNotifications: NotificationScheduler.isAskingForPermission,
+              cardOpen: PopoutController.isAnyCardOpen)
+    }
+
+    /// Brief 209, review 4 and 8: the screen is clear only when nothing covers it, the system's notification question
+    /// is not on its way (on the Mac the app stays in front under it), and no quick-add or task card is open in any
+    /// window (on the Mac one can stay open with the focus elsewhere).
+    nonisolated static func clear(surface: Bool, askingForNotifications: Bool, cardOpen: Bool) -> Bool {
+        surface && !askingForNotifications && !cardOpen
+    }
+
+    private static func isSurfaceClear() -> Bool {
         #if os(iOS)
         guard let scene = activeScene() else { return false }
         for window in scene.windows where !window.isHidden {
