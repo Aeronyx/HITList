@@ -52,9 +52,11 @@ final class RealCalendarTests: XCTestCase {
         assertWall(RecurrenceRule.weekly.nextOccurrence(after: at(2027, 3, 10, 9), calendar: ny), 2027, 3, 17, 9)
         assertWall(RecurrenceRule(frequency: .monthly, anchorDay: 14).nextOccurrence(after: at(2027, 2, 14, 9), calendar: ny),
                    2027, 3, 14, 9)
-        // Overdue since Friday, completed Sunday afternoon: today at 9, not a day in the past.
-        assertWall(RecurrenceRule.daily.nextDueDate(from: at(2027, 3, 12, 9), now: at(2027, 3, 14, 15), calendar: ny),
-                   2027, 3, 14, 9)
+        // Overdue since Friday, completed Sunday afternoon: Monday at 9, the first 9:00 still ahead (brief 208; 0.9.21
+        // gave Sunday at 9, already past).
+        assertWall(RecurrenceRule.daily.nextDueDate(from: at(2027, 3, 12, 9), hasTime: true, now: at(2027, 3, 14, 15),
+                                                    calendar: ny),
+                   2027, 3, 15, 9)
     }
 
     func testRelativePhrasesOnTheSpringForwardNight() {
@@ -81,8 +83,10 @@ final class RealCalendarTests: XCTestCase {
         assertWall(due, 2027, 3, 14, 3, 0)
         due = typed.recurrence!.nextOccurrence(after: due, calendar: ny)
         assertWall(due, 2027, 3, 15, 2, 30)
-        // Completed late: still 2:30.
-        assertWall(typed.recurrence!.nextDueDate(from: at(2027, 3, 14, 3), now: at(2027, 3, 16, 12), calendar: ny), 2027, 3, 16, 2, 30)
+        // Completed late, at noon on Tuesday: still 2:30, on the first night still ahead (brief 208; 0.9.21 gave Tuesday's
+        // 2:30, already past).
+        assertWall(typed.recurrence!.nextDueDate(from: at(2027, 3, 14, 3), hasTime: true, now: at(2027, 3, 16, 12), calendar: ny),
+                   2027, 3, 17, 2, 30)
     }
 
     // MARK: Fall back, Sunday 2027-11-07: 1:00–2:00 happens twice
@@ -188,7 +192,7 @@ final class RealCalendarTests: XCTestCase {
         let friday = at(2026, 11, 6, 9)
         // Done on Friday, on Saturday, or late on Monday: Monday.
         for now in [at(2026, 11, 6, 10), at(2026, 11, 7, 10), at(2026, 11, 9, 8)] {
-            assertWall(RecurrenceRule.weekdays.nextDueDate(from: friday, now: now, calendar: ny), 2026, 11, 9, 9)
+            assertWall(RecurrenceRule.weekdays.nextDueDate(from: friday, hasTime: true, now: now, calendar: ny), 2026, 11, 9, 9)
         }
         // Typed on Friday after 9, or on Saturday: it starts Monday.
         assertWall(parser(now: at(2026, 11, 6, 14)).parse("Standup every weekday 9am").dueDate, 2026, 11, 9, 9)

@@ -33,13 +33,16 @@ final class RecurrenceRuleTests: XCTestCase {
     }
 
     func testNextDueDateSkipsPast() {
-        // Daily task last due a week ago, completed today → due tomorrow? No: next occurrence not in the past is today.
+        // Daily task last due a week ago, completed today → due tomorrow, the next future date (brief 208, as Todoist;
+        // 0.9.21 said today).
         let due = Fixed.date(2026, 10, 14)
-        assertDate(RecurrenceRule.daily.nextDueDate(from: due, now: Fixed.now, calendar: cal), 2026, 10, 21)
+        assertDate(RecurrenceRule.daily.nextDueDate(from: due, hasTime: false, now: Fixed.now, calendar: cal), 2026, 10, 22)
         // Weekly task due yesterday (Tue) → next Tuesday.
-        assertDate(RecurrenceRule.weekly.nextDueDate(from: Fixed.date(2026, 10, 20), now: Fixed.now, calendar: cal), 2026, 10, 27)
+        assertDate(RecurrenceRule.weekly.nextDueDate(from: Fixed.date(2026, 10, 20), hasTime: false, now: Fixed.now, calendar: cal),
+                   2026, 10, 27)
         // Task due in the future just moves one step.
-        assertDate(RecurrenceRule.weekly.nextDueDate(from: Fixed.date(2026, 10, 30), now: Fixed.now, calendar: cal), 2026, 11, 6)
+        assertDate(RecurrenceRule.weekly.nextDueDate(from: Fixed.date(2026, 10, 30), hasTime: false, now: Fixed.now, calendar: cal),
+                   2026, 11, 6)
     }
 
     // MARK: Anchor day (George, 2026-11-02): monthly and yearly repeats keep their original day
@@ -68,9 +71,10 @@ final class RecurrenceRuleTests: XCTestCase {
     func testCompletingOnFebruary28StillLandsOnMarch31() {
         let rule = RecurrenceRule(frequency: .monthly, anchorDay: 31)
         let now = Fixed.date(2027, 2, 28, 15)
-        assertDate(rule.nextDueDate(from: Fixed.date(2027, 2, 28), now: now, calendar: cal), 2027, 3, 31)
+        assertDate(rule.nextDueDate(from: Fixed.date(2027, 2, 28), hasTime: false, now: now, calendar: cal), 2027, 3, 31)
         // Overdue since Jan 31 and completed on Mar 5: Feb 28 is past, so Mar 31.
-        assertDate(rule.nextDueDate(from: Fixed.date(2027, 1, 31), now: Fixed.date(2027, 3, 5), calendar: cal), 2027, 3, 31)
+        assertDate(rule.nextDueDate(from: Fixed.date(2027, 1, 31), hasTime: false, now: Fixed.date(2027, 3, 5), calendar: cal),
+                   2027, 3, 31)
     }
 
     func testYearlyOnFebruary29() {
@@ -209,7 +213,8 @@ final class RecurrenceRuleTests: XCTestCase {
         assertDate(weekly.nextOccurrence(after: Fixed.date(2026, 10, 21, 18, 30), calendar: cal), 2026, 10, 26, 18, 30)
         let monthly = RecurrenceRule(frequency: .monthly, anchorDay: 31).withTime(hour: 8, minute: 15)
         assertDate(monthly.nextOccurrence(after: Fixed.date(2027, 1, 31, 8, 15), calendar: cal), 2027, 2, 28, 8, 15)
-        assertDate(monthly.nextDueDate(from: Fixed.date(2026, 8, 31, 8, 15), now: Fixed.now, calendar: cal), 2026, 10, 31, 8, 15)
+        assertDate(monthly.nextDueDate(from: Fixed.date(2026, 8, 31, 8, 15), hasTime: true, now: Fixed.now, calendar: cal),
+                   2026, 10, 31, 8, 15)
     }
 
     /// Builds 13 and before decode with exactly this logic: a timed rule must read as the plain rule (with

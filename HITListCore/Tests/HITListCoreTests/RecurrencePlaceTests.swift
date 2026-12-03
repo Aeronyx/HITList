@@ -210,11 +210,12 @@ final class RecurrencePlaceTests: XCTestCase {
                    2027, 1, 1)
     }
 
-    /// Completing a timed "28th" task late (two months behind) lands on the next 28th not in the past, at its time.
+    /// Completing a timed "28th" task late (two months behind) lands on the next 28th still ahead, at its time.
     func testNextDueDateKeepsThePlaceAndTheTime() {
         let rule = RecurrenceRule(frequency: .monthly, place: .day(28)).withTime(hour: 18, minute: 30)
-        assertDate(rule.nextDueDate(from: Fixed.date(2026, 8, 28, 18, 30), now: Fixed.now, calendar: cal), 2026, 10, 28, 18, 30)
-        assertDate(rule.nextDueDate(from: Fixed.date(2026, 10, 28, 18, 30), now: Fixed.date(2026, 10, 28, 19), calendar: cal),
+        assertDate(rule.nextDueDate(from: Fixed.date(2026, 8, 28, 18, 30), hasTime: true, now: Fixed.now, calendar: cal), 2026, 10, 28, 18, 30)
+        assertDate(rule.nextDueDate(from: Fixed.date(2026, 10, 28, 18, 30), hasTime: true, now: Fixed.date(2026, 10, 28, 19),
+                                    calendar: cal),
                    2026, 11, 28, 18, 30)
     }
 

@@ -312,6 +312,17 @@ final class WidgetCompletionTests: XCTestCase {
         XCTAssertTrue(lines.contains { $0.contains("already on its way") }, "\(lines)")
     }
 
+    /// Brief 208: a daily task three days overdue, checked on the widget, lands on its next future date as of the tap
+    /// (tomorrow; 0.9.21 put it on today).
+    func testAnOverdueRepeatCheckedOnTheWidgetLandsOnItsNextFutureDate() throws {
+        let cal = Calendar.current
+        let gym = try task("Gym", due: cal.date(byAdding: .day, value: -3, to: cal.startOfDay(for: clock)), recurrence: .daily)
+        try tap(gym)
+        launch().drain()
+        XCTAssertFalse(gym.isCompleted)
+        XCTAssertEqual(gym.dueDate, cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: clock)))
+    }
+
     func testATaskCompletedElsewhereFirstResolvesQuietly() throws {
         let call = try task("Call Sam")
         try tap(call)

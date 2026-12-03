@@ -292,17 +292,100 @@ public struct RecurrenceRule: Codable, Hashable, Sendable {
         }
     }
 
-    /// The due date to assign when a task due at `due` is completed at `now`:
-    /// the next occurrence after `due` that is not already in the past (by day).
-    public func nextDueDate(from due: Date, now: Date = Date(), calendar: Calendar = .current) -> Date {
+    /// What completing a repeating task makes of its rule and its date: `TaskActions.toggleCompletion`'s roll-over, which
+    /// every road that completes a task takes. A day with no time rolls from its start in `calendar` (brief 92: an
+    /// anchor is 05:00 or 06:00 in New York, and a step keeps a date's time of day); a time rolls from its moment. Before
+    /// the step a monthly or yearly rule takes the day it keeps returning to (`anchored(to:)`) and a timed task's rule
+    /// takes its time when it has none (`timed(to:hasTime:)`); an all-day task's rule has no time. The date is
+    /// `nextDueDate(from:hasTime:now:)`. The caller stores the rule only when its anchor or time changed.
+    public func rolledOver(from stored: Date, hasTime: Bool, now: Date,
+                           calendar: Calendar = .current) -> (rule: RecurrenceRule, due: Date) {
+        let due = hasTime ? stored : calendar.startOfDay(for: stored)
+        var next = anchored(to: due, calendar: calendar)
+        if !hasTime || next.time == nil { next = next.timed(to: due, hasTime: hasTime, calendar: calendar) }
+        return (next, next.nextDueDate(from: due, hasTime: hasTime, now: now, calendar: calendar))
+    }
+
+    /// The due date to assign when a task due at `due` is completed at `now`: the first occurrence after `due` that is
+    /// also in the future (brief 208; George, 2026-12-02: "Todoist's way of putting the repeating task on the next
+    /// future date"). A date with no time (`hasTime` false) must fall on a day after today, the day `now` falls on in
+    /// `calendar`; a date with a time must be after `now`. So "every day" due two days ago and completed today is due
+    /// tomorrow, and "every day at 9am" due yesterday and completed at 10:00 is due tomorrow at 9:00 (completed at 8:00,
+    /// today at 9:00). 0.9.21 stopped at the first occurrence on or after today, so such a task came back due today, or
+    /// at a time already past.
+    ///
+    /// Completed on or before its own day (its own time), a task goes one occurrence on from its own date, never from
+    /// today, exactly as in 0.9.21: that occurrence is already in the future. An overdue one walks its own series, each
+    /// occurrence the next after the last, so a monthly repeat keeps its day (the 31st, the last day, Feb 29) and "every
+    /// 2 weeks" or "every other Monday" stays on its fortnight: the date is a later member of the same series, never
+    /// today plus the interval. `OverdueRepeatTests` holds both.
+    public func nextDueDate(from due: Date, hasTime: Bool, now: Date, calendar: Calendar = .current) -> Date {
         let today = calendar.startOfDay(for: now)
-        var next = nextOccurrence(after: due, calendar: calendar)
-        var guardCount = 0
-        while calendar.startOfDay(for: next) < today && guardCount < 1000 {
+        func isFuture(_ date: Date) -> Bool { hasTime ? date > now : calendar.startOfDay(for: date) > today }
+        var next = nextOccurrence(after: leap(from: due, before: today, calendar: calendar), calendar: calendar)
+        var skipped = 0
+        while !isFuture(next) && skipped < Self.maxSkips {
             next = nextOccurrence(after: next, calendar: calendar)
-            guardCount += 1
+            skipped += 1
         }
         return next
+    }
+
+    /// The most occurrences one completion walks past after its leap: "every weekday" overdue for 38 years, a monthly
+    /// repeat for 800. Every step is strictly later than the last (`nextOccurrence`), so the walk ends; this only bounds
+    /// a nonsense date (0.9.21 stopped at 1,000 steps, under three years of a daily task, under four of a weekday one).
+    ///
+    /// What a walk costs, on the main thread, one step per occurrence (round 39's review, finding 2: CPU time for one
+    /// completion, release build, on a loaded Mac). "Every weekday" one year overdue is 3.6 ms; ten years 23 to 28 ms,
+    /// about 47 ms with a time; due in 1988 (9,915 steps) 262 ms, 428 ms with a time. 0.9.21 took at most 41 ms (80 ms
+    /// with a time) for these because it gave up at 1,000 steps and left the task in the past. Rules that leap ("every n
+    /// days", "every n weeks") take under 0.1 ms at any age. A rule on all seven days ("every sun, mon, tue, wed, thu,
+    /// fri and sat") more than about 27 years behind reaches the cap and stays in the past (due in 1990 and completed in
+    /// 2026, it lands in 2017). Left so on purpose: no real task is that old, and a second way of leaping is a second way
+    /// of being wrong.
+    static let maxSkips = 10_000
+
+    /// Where the walk to the next future occurrence may start instead of `due`: `due` itself, or, for "every n days" and
+    /// "every n weeks" (no weekdays) three or more periods behind, `due` moved on by whole periods (n days, 7n days) to
+    /// between two and three periods before `today`. Each step of such a rule adds its period in days (`step`), so the
+    /// walk from there lands on the cycle counted from `due`: each occurrence on a day a whole number of periods from
+    /// `due`'s, at the rule's time when it has one. Nothing it leaps over can be in the future: it all falls before today.
+    /// So "every day" ten years overdue takes a few steps, not 3,650.
+    ///
+    /// A step-by-step walk keeps that cycle too wherever the clocks skip one hour (New York, Berlin, Santiago at
+    /// midnight), so the two land on the same date. They part only on nights where a time does not exist:
+    /// - A date with no time, in a zone that changes its clocks at midnight: the same day, but the walk carries 01:00 on
+    ///   from the night midnight was skipped, and the leap keeps 00:00.
+    /// - A timed rule whose time falls in a spring gap that is not one hour long (Lord Howe skips 02:00 to 02:29 on the
+    ///   first Sunday of October, Troll 01:00 to 02:59 on the last Sunday of March). Foundation rebuilds such a time on
+    ///   the next day there (Lord Howe's 02:15 on Sun 4 Oct 2026 is Mon 5 Oct 02:15; New York's 02:30 on its change is
+    ///   03:00 the same day). So a walk that meets that night puts the occurrence a day late and counts every later one
+    ///   from there, a day for each such night it meets, while the leap jumps the nights in its stretch and lands on the
+    ///   cycle counted from `due`, unless the two or three periods it still walks hold such a night, where it loses that
+    ///   day as the walk does (Troll, every 5 days at 02:30 from Thu 13 Nov 2025, completed Sun 4 Apr 2027 at noon: the
+    ///   leap stops at Tue 23 Mar, the walk meets Sun 28 Mar, and the task lands Thu 8 Apr where the cycle says Wed 7 Apr;
+    ///   leap and walk agree, so it is 0.9.21's behaviour). The leap's day is kept: it is the cycle the rule names, and
+    ///   the walk's lost day is `nextOccurrence`'s, which brief 208 may not change (round 39's review, finding 1). A
+    ///   completion that does not leap (on time, or under three periods behind) walks, and so keeps 0.9.21's series, its
+    ///   lost days included.
+    ///   `OverdueRepeatTests.testTheLeapKeepsTheCycleWhereASpringGapIsNotAnHour` pins three cases, the walk's dates beside.
+    ///
+    /// Rules on weekdays walk, as monthly and yearly ones do: their weeks are counted from each occurrence's own
+    /// (`step`), and in a zone that changes its clocks at midnight that count can fall a week off where a week begins at
+    /// 01:00 (round 39, brief 208: "every 2 weeks on Sun and Thu" in Santiago). A leap would keep the true fortnight and
+    /// so part from the series every other completion follows; the walk keeps the series.
+    func leap(from due: Date, before today: Date, calendar: Calendar) -> Date {
+        guard place == nil else { return due }
+        let period: Int
+        switch frequency {
+        case .daily: period = interval
+        case .weekly where weekdays == nil: period = 7 * interval
+        case .weekly, .monthly, .yearly: return due
+        }
+        guard let gap = calendar.dateComponents([.day], from: calendar.startOfDay(for: due), to: today).day else { return due }
+        let periods = gap / period - 2
+        guard periods > 0 else { return due }
+        return calendar.date(byAdding: .day, value: periods * period, to: due) ?? due
     }
 
     /// The first day on the rule's place strictly after `date`'s day (or on it, when `inclusive`), at

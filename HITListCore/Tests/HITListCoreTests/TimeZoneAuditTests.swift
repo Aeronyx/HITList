@@ -83,8 +83,8 @@ final class TimeZoneAuditTests: XCTestCase {
             let due = stored(typedThursday(in: written), written: written)
             for read in Self.zones {
                 // Done on Thursday afternoon where the person is now.
-                let next = RecurrenceRule.daily.nextDueDate(from: due, now: Self.local(2026, 11, 12, 15, in: read),
-                                                            calendar: read)
+                let next = RecurrenceRule.daily.nextDueDate(from: due, hasTime: false,
+                                                            now: Self.local(2026, 11, 12, 15, in: read), calendar: read)
                 XCTAssertEqual(Self.day(of: stored(next, written: read), in: read), [2026, 11, 13],
                                "\(written.timeZone.identifier) → \(read.timeZone.identifier)")
             }
@@ -145,11 +145,12 @@ final class TimeZoneAuditTests: XCTestCase {
         let due = Self.local(2026, 11, 12, 9, in: chicago)
         let rule = RecurrenceRule.daily.timed(to: due, hasTime: true, calendar: chicago)
         for read in Self.zones {
-            let next = rule.nextDueDate(from: due, now: Self.local(2026, 11, 13, 12, in: read), calendar: read)
+            let now = Self.local(2026, 11, 13, 12, in: read)
+            let next = rule.nextDueDate(from: due, hasTime: true, now: now, calendar: read)
             XCTAssertEqual(read.dateComponents([.hour, .minute], from: next), DateComponents(hour: 9, minute: 0),
                            read.timeZone.identifier)
-            // The roll-over lands on today at the earliest (`nextDueDate`), never on a day already gone.
-            XCTAssertGreaterThanOrEqual(read.startOfDay(for: next), Self.local(2026, 11, 13, in: read), read.timeZone.identifier)
+            // The roll-over lands after now (`nextDueDate`, brief 208), never on a day or an hour already gone.
+            XCTAssertGreaterThan(next, now, read.timeZone.identifier)
         }
     }
 
