@@ -109,6 +109,7 @@ final class CalendarNoticeWindow {
 
     private func show(_ notice: CalendarAdds.Notice?) {
         guard let notice else { return hide() }
+        PopoutController.dismissMoveToasts() // shown where a move's toast is: one at a time (brief 213's second review, C3)
         AccessibilityNotification.Announcement(notice.message).post()
         let toast = CalendarNoticeToast(notice: notice,
                                         onUndo: { Task { await CalendarAdds.shared.undo() } },
