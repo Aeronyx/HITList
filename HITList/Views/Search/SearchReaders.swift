@@ -97,6 +97,8 @@ struct SearchAllCompletedRow: View {
     let count: Int
     let text: String
     @Environment(\.openList) private var openList
+    /// This row's offer of its words (`CompletedSearchHandoff`), which it alone withdraws.
+    @State private var owner = UUID()
 
     static func words(_ count: Int) -> String { "All \(count) completed matches" }
 
@@ -104,15 +106,18 @@ struct SearchAllCompletedRow: View {
         SwiftUI.Group {
             if let openList {
                 Button {
-                    CompletedSearchHandoff.offer(text)
+                    // The words shown as it is pressed, and the keyboard with them (the sidebar's field had it).
+                    CompletedSearchHandoff.offer(text, by: owner, focus: true)
                     openList(.completed)
                 } label: { label(chevron: true) }
                 .buttonStyle(.plain)
             } else {
-                // The link draws its own chevron.
+                // The link draws its own chevron. It runs nothing of ours when tapped: the row offers the words it shows,
+                // again whenever they change, and takes its offer back when it leaves.
                 NavigationLink(value: SidebarItem.completed) { label(chevron: false) }
-                    .onAppear { CompletedSearchHandoff.offer(text) }
-                    .onDisappear { CompletedSearchHandoff.withdraw(text) }
+                    .onAppear { CompletedSearchHandoff.offer(text, by: owner) }
+                    .onChange(of: text) { _, new in CompletedSearchHandoff.offer(new, by: owner) }
+                    .onDisappear { CompletedSearchHandoff.withdraw(by: owner) }
             }
         }
         .selectionDisabled()

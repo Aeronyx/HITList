@@ -15,8 +15,21 @@ final class SearchToggles {
     struct Record: Equatable {
         enum Change: Equatable {
             case completed(CompletedTask)
-            /// Reopened; when it had been completed.
-            case reopened(Date?)
+            /// Reopened: the task's completion as it was, and that of each checklist line the reopening opened.
+            case reopened(Closed, lines: [Closed])
+        }
+
+        /// A task's or a line's completion, to be put back.
+        struct Closed: Equatable {
+            let id: UUID
+            let isCompleted: Bool
+            let completedAt: Date?
+
+            init(_ task: TaskItem) {
+                id = task.id
+                isCompleted = task.isCompleted
+                completedAt = task.completedAt
+            }
         }
 
         let id: UUID
@@ -52,8 +65,14 @@ final class SearchToggles {
         }
         let record: Record
         if task.isCompleted {
-            record = Record(id: task.id, title: task.title, change: .reopened(task.completedAt))
+            let before = (task.subtasks ?? []).map(Record.Closed.init)
+            let closed = Record.Closed(task)
             TaskActions.toggleCompletion(task, in: context)
+            // The lines the reopening opened (those completed with the task), as they were.
+            let opened = before.filter { line in
+                line.isCompleted && (task.subtasks ?? []).contains { $0.id == line.id && !$0.isCompleted }
+            }
+            record = Record(id: task.id, title: task.title, change: .reopened(closed, lines: opened))
         } else {
             record = Record(id: task.id, title: task.title, change: .completed(Flipboard.completion(for: task)))
             Flipboard.completeRow(task, in: context)
@@ -100,17 +119,22 @@ final class SearchToggles {
                 case .restoreDueDate(let due):
                     TaskActions.reschedule(task, to: due, keepTime: false, in: context)
                 }
-            case .reopened(let at):
+            case .reopened(let closed, let lines):
+                // Put back as it was, the task and the lines its reopening opened: not `toggleCompletion`, which would
+                // roll a repeat over rather than complete it, and give the lines a moment of their own.
                 guard !task.isCompleted else { continue }
-                if task.recurrenceRule == nil {
-                    TaskActions.toggleCompletion(task, in: context, now: at ?? Date())
-                } else {
-                    // Completing a repeat rolls it over; this one had been completed for good, and goes back so.
-                    task.isCompleted = true
-                    task.completedAt = at ?? Date()
-                    task.touch()
-                    try? context.save()
+                task.isCompleted = closed.isCompleted
+                task.completedAt = closed.completedAt
+                task.touch()
+                for line in lines {
+                    guard let stored = (task.subtasks ?? []).first(where: { $0.id == line.id }), !stored.isCompleted else {
+                        continue
+                    }
+                    stored.isCompleted = line.isCompleted
+                    stored.completedAt = line.completedAt
+                    stored.touch()
                 }
+                try? context.save()
             }
         }
         Task { await NotificationScheduler.reschedule(context: context) }

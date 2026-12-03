@@ -131,14 +131,78 @@ final class CompletedSearchTests: XCTestCase {
     }
 
     func testTheRowHandsItsWordsToCompletedOnce() {
+        let row = UUID(), other = UUID()
         XCTAssertNil(CompletedSearchHandoff.take())
-        CompletedSearchHandoff.offer("passport")
-        CompletedSearchHandoff.withdraw("visa")
-        XCTAssertEqual(CompletedSearchHandoff.take(), "passport", "another row's words never take these back")
+        CompletedSearchHandoff.offer("passport", by: row)
+        CompletedSearchHandoff.withdraw(by: other)
+        XCTAssertEqual(CompletedSearchHandoff.take(), "passport", "another row never takes these back")
         XCTAssertNil(CompletedSearchHandoff.take(), "taken once")
-        CompletedSearchHandoff.offer("passport")
-        CompletedSearchHandoff.withdraw("passport")
+        CompletedSearchHandoff.offer("passport", by: row)
+        CompletedSearchHandoff.withdraw(by: row)
         XCTAssertNil(CompletedSearchHandoff.take(), "the row left the screen: Completed opened another way starts empty")
+    }
+
+    /// Review of 212, B1 and B2: the row's words are the ones it shows now, and nothing stays pending once it goes, even
+    /// after its words changed.
+    func testTheRowOffersTheWordsItShowsNow() {
+        let row = UUID()
+        CompletedSearchHandoff.offer("task", by: row)
+        CompletedSearchHandoff.offer("task 1", by: row) // refined while the row stayed
+        XCTAssertEqual(CompletedSearchHandoff.take(), "task 1")
+        CompletedSearchHandoff.offer("task", by: row)
+        CompletedSearchHandoff.offer("task 1", by: row)
+        CompletedSearchHandoff.withdraw(by: row) // the row went, its words changed since it first offered
+        XCTAssertNil(CompletedSearchHandoff.take())
+        CompletedSearchHandoff.offer("task", by: row)
+        CompletedSearchHandoff.offer("  ", by: row) // its words emptied
+        XCTAssertNil(CompletedSearchHandoff.take())
+    }
+
+    /// Review of 212, C4: the Mac's and the iPad's row hands the keyboard over with the words; the iPhone's does not.
+    func testTheSidebarsRowHandsTheKeyboardOver() {
+        CompletedSearchHandoff.offer("task", by: UUID(), focus: true)
+        XCTAssertTrue(CompletedSearchHandoff.focuses)
+        _ = CompletedSearchHandoff.take()
+        XCTAssertFalse(CompletedSearchHandoff.focuses)
+        CompletedSearchHandoff.offer("task", by: UUID())
+        XCTAssertFalse(CompletedSearchHandoff.focuses)
+        _ = CompletedSearchHandoff.take()
+    }
+
+    /// Review of 212, B3: the undo of a reopen puts back every stored field of the task and of the lines the reopen
+    /// opened (all but `updatedAt`, which moves on so the sync sends the undo), a repeat's included.
+    func testUndoOfAReopenPutsBackEveryStoredField() throws {
+        for recurrence in [nil, RecurrenceRule.daily] {
+            container = ModelContainerFactory.preview()
+            let task = TaskItem(title: "Checklist task", notes: "n", priority: 2, recurrence: recurrence)
+            context.insert(task)
+            try context.save()
+            let a = try TaskActions.addSubtask("Line a", to: task, in: context)
+            let b = try TaskActions.addSubtask("Line b", to: task, in: context)
+            let c = try TaskActions.addSubtask("Line c", to: task, in: context)
+            TaskActions.toggleCompletion(c, in: context, now: now.addingTimeInterval(-90_000))
+            TaskActions.toggleCompletion(task, in: context, now: now.addingTimeInterval(-86_400))
+            XCTAssertTrue(task.isCompleted && a.isCompleted && b.isCompleted && c.isCompleted)
+            let before = [task, a, b, c].map(Self.storedFields)
+
+            let toggles = SearchToggles()
+            toggles.toggle(task, in: context)
+            XCTAssertFalse(task.isCompleted || a.isCompleted || b.isCompleted)
+            XCTAssertTrue(c.isCompleted, "a line ticked before the task was done stays ticked")
+            toggles.undo(in: context)
+            XCTAssertEqual([task, a, b, c].map(Self.storedFields), before, "repeat \(recurrence != nil)")
+        }
+    }
+
+    /// Every stored field of a task but `updatedAt`.
+    private static func storedFields(_ t: TaskItem) -> [String] {
+        [t.id.uuidString, t.title, t.notes, "\(t.priority)", "\(String(describing: t.dueDate))", "\(t.hasDueTime)",
+         "\(t.isCompleted)", "\(String(describing: t.completedAt))", "\(t.recurrence ?? "-")", "\(t.sortOrder)",
+         "\(t.createdAt)", t.project?.id.uuidString ?? "-", (t.labels ?? []).map(\.id.uuidString).sorted().joined(),
+         "\(String(describing: t.reminderOffsetMinutes))", "\(String(describing: t.deadline))", t.locationName ?? "-",
+         "\(t.flipTarget)", "\(t.flipCount)", "\(String(describing: t.flipPeriodStart))", t.parent?.id.uuidString ?? "-",
+         "\(String(describing: t.reminderDate))", t.switchboard?.id.uuidString ?? "-", "\(t.overdueBecomesTask)",
+         (t.subtasks ?? []).map(\.id.uuidString).sorted().joined()]
     }
 
     /// Item 6: a filter query is unchanged, and shows no Completed section of this kind.

@@ -99,7 +99,16 @@ final class Review212SearchProbeTests: XCTestCase {
         }
         let report = lines.joined(separator: "\n")
         print("REV212-PROBE\n" + report + "\nREV212-END")
-        let diffs = lines.filter { $0.hasPrefix("DIFF") }
+        // Known, left on purpose (the supervisor's message after the review of brief 212: "the decomposed-Hangul
+        // difference is left"): Hangul typed one way and stored the other, precomposed ("한") against conjoining jamo
+        // ("ᄒ ᅡ ᆫ"), is not found by the store where core's in-memory rule finds it. Both directions are that one case.
+        let knownHangul = ["title=\"\u{D55C}\u{AD6D}\" query=\"\u{1112}\u{1161}\u{11AB}\"",
+                           "title=\"\u{1112}\u{1161}\u{11AB}\u{1100}\u{116E}\u{11A8}\" query=\"\u{D55C}\""]
+        // Compared scalar by scalar: as Strings, the two are equal and equal to their composed forms.
+        let known = knownHangul.map { Array($0.unicodeScalars) }
+        let diffs = lines.filter { line in
+            line.hasPrefix("DIFF") && !known.contains { Array(line.unicodeScalars.suffix($0.count)) == $0 }
+        }
         XCTAssertTrue(diffs.isEmpty, "store and memory disagree:\n" + diffs.joined(separator: "\n"))
     }
 
