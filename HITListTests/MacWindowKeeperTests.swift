@@ -59,13 +59,44 @@ final class MacWindowKeeperTests: XCTestCase {
         XCTAssertEqual(window.alphaValue, 1)
     }
 
-    func testASecondWindowOrAFullScreenOneClosesAsBefore() {
+    func testASecondWindowClosesAsBefore() {
         let keeper = MacWindowKeeper()
         let first = window(), second = window()
         keeper.adopt(first)
         keeper.adopt(second)
         XCTAssertTrue(keeper.shouldClose(first), "another window of the app is on screen")
         XCTAssertEqual(first.alphaValue, 1, "a real close is left to AppKit")
+    }
+
+    /// A window in full screen closes as before (hiding it would leave an empty Space). The window says it is in full
+    /// screen through its style mask, which is all the keeper reads; a test cannot take a window into full screen.
+    func testAFullScreenWindowClosesAsBefore() {
+        let keeper = MacWindowKeeper()
+        let window = FullScreenWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: 300, height: 200),
+                                      styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        windows.append(window)
+        keeper.adopt(window)
+        XCTAssertTrue(window.styleMask.contains(.fullScreen))
+        XCTAssertTrue(keeper.shouldClose(window), "closes, as before")
+        XCTAssertEqual(window.alphaValue, 1)
+    }
+
+    /// Review of brief 193, finding 6: a window with a sheet closes as before, not made transparent.
+    func testAWindowWithASheetClosesAsBefore() async {
+        let keeper = MacWindowKeeper()
+        let window = window()
+        keeper.adopt(window)
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 80), styleMask: [.titled],
+                             backing: .buffered, defer: true)
+        sheet.isReleasedWhenClosed = false
+        window.beginSheet(sheet, completionHandler: nil)
+        XCTAssertNotNil(window.attachedSheet)
+        XCTAssertTrue(keeper.shouldClose(window), "closes, as before")
+        XCTAssertEqual(window.alphaValue, 1)
+        window.endSheet(sheet)
+        sheet.orderOut(nil)
     }
 
     /// Review of brief 193, finding 1: the window server still hit-tests a window whose alpha is 0, so until it is
@@ -106,6 +137,14 @@ final class MacWindowKeeperTests: XCTestCase {
         XCTAssertEqual(child.alphaValue, 0)
         XCTAssertTrue(keeper.reopen())
         XCTAssertEqual(child.alphaValue, 1)
+    }
+}
+
+/// A window that says it is in full screen (`testAFullScreenWindowClosesAsBefore`).
+private final class FullScreenWindow: NSWindow {
+    override var styleMask: NSWindow.StyleMask {
+        get { super.styleMask.union(.fullScreen) }
+        set { super.styleMask = newValue.subtracting(.fullScreen) }
     }
 }
 #endif
