@@ -503,6 +503,26 @@ final class Rev196OpenerAttackTests: XCTestCase {
         XCTAssertTrue(flag.value, "A1: the old settle must not take back the new ask (log: \(flag.log))")
     }
 
+    /// A2. Upcoming shares one flag between rows (`pickingDateFor == id`). Row A's ask is not answered at once (its menu
+    /// closing slowly); row B's calendar is asked for meanwhile and shows. A's next try must not take B's away.
+    func testA2OneRowsRetryTakesAnotherRowsCalendar() async {
+        let clock = Rev196Clock()
+        var pickingDateFor: String?
+        func binding(_ id: String) -> Binding<Bool> {
+            Binding(get: { pickingDateFor == id },
+                    set: { open in if open { pickingDateFor = id } else if pickingDateFor == id { pickingDateFor = nil } })
+        }
+        let a = opener(clock), b = opener(clock)
+        a.open(binding("A"))                        // asks at 150, unanswered
+        await clock.run(to: 200)
+        b.open(binding("B"))                        // asks at 350
+        await clock.run(to: 360)
+        XCTAssertEqual(pickingDateFor, "B")
+        b.cardAppeared()                            // B's calendar shows
+        await clock.run(to: 3000)
+        XCTAssertEqual(pickingDateFor, "B", "A2: B's calendar stays open; A's retries must not steal it")
+    }
+
     /// A4. The settle after a card goes holds its opener only while it sleeps: a row whose opener is gone (the row left
     /// its list while its calendar showed) leaves a list-owned flag (Upcoming's `pickingDateFor`) set for good, and the
     /// swipe's Pick Date on that task is then no change.

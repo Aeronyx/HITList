@@ -180,7 +180,10 @@ final class RowCalendarOpener {
                 if self.rowIsShown { flag.wrappedValue = true }
                 await self.sleep(Self.answerWait)
                 guard !Task.isCancelled, !self.answered else { return }
-                if flag.wrappedValue { flag.wrappedValue = false }
+                // Upcoming's rows share one flag (`pickingDateFor == id`): cleared meanwhile, it may be another row's
+                // calendar that holds it now, and this row's next try would take it away (the review, A2).
+                guard flag.wrappedValue else { return }
+                flag.wrappedValue = false
                 await self.sleep(Self.retakeWait)
             }
         }
