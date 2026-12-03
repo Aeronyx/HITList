@@ -523,6 +523,19 @@ final class Rev196OpenerAttackTests: XCTestCase {
         XCTAssertEqual(pickingDateFor, "B", "A2: B's calendar stays open; A's retries must not steal it")
     }
 
+    /// A3. A row that leaves its list while its ask is still trying (scrolled away within the 2.7 s, or a tab switched)
+    /// and comes back inside that window: the calendar opens on it then, unasked again.
+    func testA3ARowBackInItsListGetsALateCalendar() async {
+        let clock = Rev196Clock(), flag = Flag(), opener = opener(clock)
+        opener.open(flag.binding)                   // first ask at 150 does not show
+        await clock.run(to: 300)
+        opener.rowDisappeared(flag.binding)         // scrolled away / another tab
+        await clock.run(to: 1500)
+        opener.rowAppeared()                        // back
+        await clock.run(to: 1800)
+        XCTAssertFalse(flag.value, "A3: a row that left its list should not get a calendar when it comes back (log: \(flag.log))")
+    }
+
     /// A4. The settle after a card goes holds its opener only while it sleeps: a row whose opener is gone (the row left
     /// its list while its calendar showed) leaves a list-owned flag (Upcoming's `pickingDateFor`) set for good, and the
     /// swipe's Pick Date on that task is then no change.

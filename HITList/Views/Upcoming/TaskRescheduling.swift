@@ -223,6 +223,8 @@ final class RowCalendarOpener {
     /// row.
     func rowDisappeared(_ flag: Binding<Bool>) {
         rowIsShown = false
+        // An ask still trying stops: a calendar never appears when the row comes back seconds later (the review, A3).
+        asking?.cancel()
         if flag.wrappedValue, !isShowing { flag.wrappedValue = false }
     }
 }
