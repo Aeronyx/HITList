@@ -140,11 +140,12 @@ final class DeviceStateTests: XCTestCase {
         await AccountSwitch.handleSignOut(ownsDeviceState: owns, cleanup: cleanup, log: { _, _, _ in })
         XCTAssertEqual(center.pendingRemoved, 2)
 
-        // An account change on HITList's own engine (its record names, hashed into the same folders): Bob's backup
-        // leaves, Alice's four come back.
+        // An account change on HITList's own engine: `SyncEngineHost.setAsideBackups` hashes its record names into the
+        // same keys and calls this (its own gate and line are AccountSwitchTests'; called from here it wrote its line
+        // under the app's name, round 1, review finding 6). Bob's backup leaves, Alice's four come back.
         try Data("{}".utf8).write(to: dir.appending(path: LocalBackup.fileName(for: day(3))))
-        SyncEngineHost.setAsideBackups(previous: "_bob", current: "_alice", ownsBackups: owns, directory: dir, root: root,
-                                       defaults: defaults)
+        LocalBackup.setAside(previousAccount: AccountIdentity.key(recordName: "_bob"), currentAccount: AccountIdentity.key(recordName: "_alice"),
+                             directory: dir, root: root, defaults: defaults)
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 3)
         XCTAssertEqual(TodoistImportBackup.kept(in: dir).count, 1)
         XCTAssertEqual(LocalBackup.backups(in: LocalBackup.setAsideFolder(for: bob, in: root)).count, 1)

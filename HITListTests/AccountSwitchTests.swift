@@ -351,6 +351,21 @@ final class AccountSwitchTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: documents.appending(path: "HITList-2026-10-31.json"), encoding: .utf8), "bob before")
     }
 
+    /// Brief 198, round 1 (review finding 6): every line a set-aside writes in the app's log names a test's folder as
+    /// such, the notice too, so a hosted test never writes what a real account change would; the device's own folder
+    /// keeps 0.9.21's words.
+    func testTheSetAsideLinesNameATestsFolderAsSuch() throws {
+        let dir = try tempDir()
+        XCTAssertEqual(LocalBackup.whose(dir), " (a test's folder)")
+        XCTAssertEqual(LocalBackup.whose(LocalBackup.directory), "")
+        let real = LocalBackup.setAsideSummary(LocalBackup.SetAside(movedAside: 2, restored: 1), whose: LocalBackup.whose(LocalBackup.directory))
+        XCTAssertEqual(real.notice, "Account changed: 2 backup(s) set aside, 1 restored", "0.9.21's words")
+        XCTAssertNil(real.error)
+        let test = LocalBackup.setAsideSummary(LocalBackup.SetAside(movedAside: 2, restored: 1, leftBehind: 1), whose: LocalBackup.whose(dir))
+        XCTAssertEqual(test.notice, "Account changed (a test's folder): 2 backup(s) set aside, 1 restored")
+        XCTAssertTrue(test.error?.hasPrefix("Account changed (a test's folder): 1 of the previous account's") == true)
+    }
+
     /// The switch's line says so, as an error, when a backup stayed where it was; when every one moved, its words and
     /// fields are 0.9.21's (`testASwitchClearsDraftRemindersBackupsAndCachesAndSaysSoWithoutIDs`).
     func testTheSwitchsLineIsAnErrorWhenABackupCouldNotMove() async {

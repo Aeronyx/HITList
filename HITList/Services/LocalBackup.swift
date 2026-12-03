@@ -317,8 +317,7 @@ enum LocalBackup {
         accountChanges += 1
         let fm = FileManager.default
         var result = SetAside()
-        // The error lines below name a test's own folder as such: a test run never writes what a real change would.
-        let whose = directory.standardizedFileURL == Self.directory.standardizedFileURL ? "" : " (a test's folder)"
+        let tag = whose(directory)
         let previousFolder = setAsideFolder(for: previousAccount, in: root)
         // The daily backups, the copy kept before the new sync and the copies kept before Todoist imports (round 38):
         // all of them are the previous account's tasks.
@@ -329,7 +328,7 @@ enum LocalBackup {
                 for file in leaving {
                     let target = previousFolder.appending(path: file.lastPathComponent)
                     guard !fm.fileExists(atPath: target.path) else {
-                        log.error("Setting a backup aside\(whose, privacy: .public): \(file.lastPathComponent, privacy: .public) stays in the backups folder, since one of that name is already set aside for the previous account")
+                        log.error("Setting a backup aside\(tag, privacy: .public): \(file.lastPathComponent, privacy: .public) stays in the backups folder, since one of that name is already set aside for the previous account")
                         continue
                     }
                     do { try fm.moveItem(at: file, to: target); result.movedAside += 1 }
@@ -347,7 +346,7 @@ enum LocalBackup {
         for file in returning {
             let target = directory.appending(path: file.lastPathComponent)
             guard !fm.fileExists(atPath: target.path) else {
-                log.error("Restoring a set-aside backup\(whose, privacy: .public): \(file.lastPathComponent, privacy: .public) stays set aside, since the backups folder already holds one of that name")
+                log.error("Restoring a set-aside backup\(tag, privacy: .public): \(file.lastPathComponent, privacy: .public) stays set aside, since the backups folder already holds one of that name")
                 continue
             }
             do { try fm.moveItem(at: file, to: target); result.restored += 1 }
@@ -355,11 +354,24 @@ enum LocalBackup {
         }
         result.notRestored = returning.count - result.restored
         defaults.removeObject(forKey: lastBackupKey)
-        log.notice("Account changed: \(result.movedAside) backup(s) set aside, \(result.restored) restored")
-        if result.leftBehind > 0 || result.notRestored > 0 {
-            log.error("Account changed\(whose, privacy: .public): \(result.leftBehind) of the previous account's backup(s) still in the backups folder, \(result.notRestored) of this account's still set aside; nothing was renamed, replaced or deleted")
-        }
+        let summary = setAsideSummary(result, whose: tag)
+        log.notice("\(summary.notice, privacy: .public)")
+        if let error = summary.error { log.error("\(error, privacy: .public)") }
         return result
+    }
+
+    /// "" for the device's own backups folder, " (a test's folder)" for any other, so that every line a test's set-aside
+    /// writes in the app's log says so and never reads as a real account change (brief 198, round 1, review finding 6).
+    static func whose(_ directory: URL) -> String {
+        directory.standardizedFileURL == Self.directory.standardizedFileURL ? "" : " (a test's folder)"
+    }
+
+    /// `setAside`'s lines: the notice (0.9.21's words for the device's folder), and an error when anything stayed where
+    /// it was.
+    static func setAsideSummary(_ result: SetAside, whose: String) -> (notice: String, error: String?) {
+        let notice = "Account changed\(whose): \(result.movedAside) backup(s) set aside, \(result.restored) restored"
+        guard result.couldNotMove > 0 else { return (notice, nil) }
+        return (notice, "Account changed\(whose): \(result.leftBehind) of the previous account's backup(s) still in the backups folder, \(result.notRestored) of this account's still set aside; nothing was renamed, replaced or deleted")
     }
 
     enum BackupError: LocalizedError, Equatable {
