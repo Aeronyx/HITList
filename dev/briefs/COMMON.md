@@ -824,6 +824,49 @@ holds (you are an agent; nobody answers a question; your final message is your r
 - **Changes in behaviour a person will notice** are listed in your report, each in one line: George asked to be
   told of every one.
 
+## Round 40 (2026-12-03; briefs 212 to 215, four Opus 5.5 agents at once beside the supervisor; `ROUND-40.md` says why)
+
+0.9.22 was never released: its preflight failed on 2026-12-03, the morning George's Mac went from macOS 26 to
+**macOS 27.2.1** (two Mac tests; mended on master, `ROUND-40.md` says how). This round is **0.9.23**: that mend, his
+answers to the questions 0.9.22 left open, and three readings the parser has wrong. He asked for "small fixes and
+changes": keep to your brief, and where it is silent leave the app as it is. Everything in the Round 39 block and the
+Round 39 record holds (you are an agent; nobody answers a question; your final message is your report; commit each
+item the moment it is whole; a store of its own for every app you launch; nothing reaches his relay, Stream,
+Cloudflare, TestFlight or Todoist; the real app is never started, stopped or opened; a simulator and a derived-data
+folder of your own; a failing test first; a reviewer told to break your work reads it after you; the table at the end
+of your report). What is new:
+
+- **Your worktree may be cut from a commit that lacks your brief.** First: `git merge --ff-only master`. If that
+  fails, stop and say so.
+- **This Mac now runs macOS 27.2.1.** A window that is off every screen is not displayed there: its tracking areas
+  and its toolbar's last placement wait for a display that never comes. A hosted test that reads either asks for it
+  itself (`MacScreenPillTests`, `HighlightFieldTests` show how).
+- **No screen captures of the Mac this round**: not `scripts/window-shot.sh`, not `scripts/window-drive.sh`'s `shot`,
+  not `screencapture`. macOS 27 put a question to George about them and it is his to answer; a session never answers
+  or dismisses a system dialog. The Mac is proved by hosted tests. Pictures come from an iPhone 16 simulator
+  (`xcrun simctl io <id> screenshot`, or a UI test's attachment), which is not the Mac's screen.
+- **Power.** The Mac is on battery. `pmset -g batt` before every build and every suite; below 25% start no build, no
+  suite and no simulator, and wait for power as the Round 39 block says.
+- **Four agents share this Mac**: derived data in `build.noindex/<brief number>` inside your worktree, a simulator
+  named `HITList-<brief number>` made by you and deleted by you, one booted at a time. Build only the platforms your
+  proof names. Run the Mac's unit tests as `scripts/test.sh` runs them (no store suffix), and only the classes your
+  change touches until your last run.
+- **Who owns what** is in each brief's "Yours, and not". The supervisor has `dev/`, `docs/`, `scripts/`,
+  `CHANGELOG.md`, `WhatsNew.swift`, `README.md` and `project.yml` (you may add a file to it and run `xcodegen
+  generate`). Two briefs meet in `Views/TaskListView.swift` (212: the Completed list's query and its field; 213: the
+  swipes, the moves and the toast), in `SettingsPreferences.swift` (213 removes two lines; 214 may add one) and in
+  `Views/Help/QuickAddGuide.swift` (214: the reminder lines; 215: one example): keep to your lines and name them in
+  your report. Nobody has the models, the schema, `Services/Sync*`, `Services/SyncEngine/`, entitlements or signing.
+- **His store is about to hold about five thousand completed tasks.** `-seedGrownStore OPEN,COMPLETED` makes one on a
+  Debug side store. Anything you add that walks every task on the main thread is a finding against your own work.
+- **Work in a folder of your own inside the scratchpad** (`r212/`), and put pictures in `round-40/<brief number>/` in
+  the notes folder (`~/Library/Application Support/Claude/side-session-notes/local_8995b93d-4779-400a-855f-77db7b4e0b1d/`).
+- **Read**: the two sections at the top of this file, the Round 39 record, this block, your brief, then what it
+  names. Not the older blocks, unless your brief names them.
+- **Your report ends with a table**: each numbered item of your brief, done or not, the test that proves it, and
+  what you could not prove. Then: every file you changed outside "Yours", every test whose expectation you changed on
+  purpose, and what a reviewer should try first to break it.
+
 ## Round 39 (2026-12-02; briefs 188 to 194, seven Opus 5.5 agents at once beside the supervisor; `ROUND-39.md` will say how it went)
 
 0.9.21 (build 36) was released on 2026-12-02, and that morning George imported his whole Todoist account into it on
