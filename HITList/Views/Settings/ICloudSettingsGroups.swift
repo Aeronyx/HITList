@@ -251,7 +251,7 @@ struct ResetLocalCacheGroup: View {
     static func notResetWords(_ blocker: LocalCacheReset.Blocker) -> String {
         switch blocker {
         case .paused, .notYetInICloud, .notKnownInICloud: return subtitle(for: blocker)
-        case .nothingInICloud: return "Not while this device isn't syncing with iCloud: its tasks here are the only copy."
+        case .nothingInICloud: return "Not while this device isn't syncing with iCloud: nothing could be downloaded into a fresh copy."
         case .moveWaiting: return "Not while a move to the other sync waits to finish."
         }
     }

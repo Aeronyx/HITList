@@ -297,6 +297,10 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertEqual(run.word, .paused)
         XCTAssertTrue(SyncEngineAutoMove.isStale(age: -1))
         XCTAssertFalse(SyncEngineAutoMove.isStale(age: 0))
+        // What is left, as its comment says (brief 201, round 2b): a clock set back by less than the yes's age makes the
+        // yes look younger, and it can then stand past the half hour by that much.
+        XCTAssertFalse(SyncEngineAutoMove.isStale(age: (SyncEngineAutoMove.askAgainAfter + 600) - 900),
+                       "a yes 40 minutes old, the clock set back 15 minutes: 25 minutes by the clock, not asked again")
         XCTAssertFalse(SyncEngineAutoMove.isStale(age: SyncEngineAutoMove.askAgainAfter - 1))
         XCTAssertTrue(SyncEngineAutoMove.isStale(age: SyncEngineAutoMove.askAgainAfter))
     }
@@ -317,7 +321,8 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         let line = failing.line ?? ""
         XCTAssertTrue(line.hasPrefix("Waiting to join the new sync"), line)
         XCTAssertTrue(line.contains("couldn't save a copy of your tasks"), line)
-        XCTAssertTrue(line.contains("Free some space"), line)
+        XCTAssertFalse(line.contains("Free some space"), "a guess: the copy's own error is not known (brief 201, round 2b)")
+        XCTAssertTrue(line.contains("If this keeps happening, send the sync log."), line)
         XCTAssertTrue(line.hasSuffix("Until then, what you change here doesn't reach your devices on the new sync."), line)
         // The next launch has not tried yet (its mirror behind here): the usual words, which are true of it now.
         let next = runner(look: Look(.success(true)), bolt: false) {}
@@ -846,9 +851,11 @@ final class Review201bAutoMoveTests: XCTestCase {
     func testAFailedTryIsSaidOnTheFirstDeviceAndOnOneWaitingToJoin() async throws {
         for (zone, error, expected) in [
             (false, SyncEngine.KeptCopyNotWritten() as Error, SyncEngineAutoMove.keptCopyFailedLine),
-            (false, CocoaError(.fileWriteOutOfSpace) as Error, SyncEngineAutoMove.backupFailedLine),
+            (false, CocoaError(.fileWriteUnknown) as Error, SyncEngineAutoMove.backupFailedLine),
+            (false, CocoaError(.fileWriteOutOfSpace) as Error, SyncEngineAutoMove.diskFullFailedLine),
             (true, SyncEngine.KeptCopyNotWritten() as Error, SyncEngineAutoMove.keptCopyWaitingLine),
-            (true, CocoaError(.fileWriteOutOfSpace) as Error, SyncEngineAutoMove.backupWaitingLine),
+            (true, CocoaError(.fileWriteUnknown) as Error, SyncEngineAutoMove.backupWaitingLine),
+            (true, CocoaError(.fileWriteOutOfSpace) as Error, SyncEngineAutoMove.diskFullWaitingLine),
         ] {
             let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
                                                mirrorRunning: { true }, signedIn: { true }, caughtUp: { true },
@@ -862,8 +869,27 @@ final class Review201bAutoMoveTests: XCTestCase {
             XCTAssertEqual(run.line, expected, "zone \(zone), \(error)")
         }
         XCTAssertNil(SyncEngineAutoMove.line(zone: .absent, moved: false), "nothing failed: nothing to say on the first device")
+        // "Free some space" only where the error itself says the disk is full (brief 201, round 2b: on this file
+        // system a copy is a clone, and a full disk is the least likely cause of a failed one).
         for words in [SyncEngineAutoMove.keptCopyFailedLine, SyncEngineAutoMove.backupFailedLine,
                       SyncEngineAutoMove.keptCopyWaitingLine, SyncEngineAutoMove.backupWaitingLine] {
+            XCTAssertFalse(words.contains("Free some space"), words)
+            XCTAssertTrue(words.contains("If this keeps happening, send the sync log."), words)
+        }
+        for words in [SyncEngineAutoMove.diskFullFailedLine, SyncEngineAutoMove.diskFullWaitingLine] {
+            XCTAssertTrue(words.contains("Free some space"), words)
+        }
+        XCTAssertTrue(SyncEngineAutoMove.isDiskFull(CocoaError(.fileWriteOutOfSpace)))
+        XCTAssertTrue(SyncEngineAutoMove.isDiskFull(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))))
+        XCTAssertTrue(SyncEngineAutoMove.isDiskFull(NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue,
+                                                            userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain,
+                                                                                                     code: Int(ENOSPC))])),
+                      "said by the error beneath")
+        XCTAssertFalse(SyncEngineAutoMove.isDiskFull(CocoaError(.fileWriteUnknown)))
+        XCTAssertFalse(SyncEngineAutoMove.isDiskFull(SyncEngine.KeptCopyNotWritten()))
+        for words in [SyncEngineAutoMove.keptCopyFailedLine, SyncEngineAutoMove.backupFailedLine,
+                      SyncEngineAutoMove.diskFullFailedLine, SyncEngineAutoMove.keptCopyWaitingLine,
+                      SyncEngineAutoMove.backupWaitingLine, SyncEngineAutoMove.diskFullWaitingLine] {
             XCTAssertTrue(words.localizedCaseInsensitiveContains("tries again the next time it opens"), words)
             for word in ["CloudKit", "engine", "zone", "mirror", "up to date"] {
                 XCTAssertFalse(words.localizedCaseInsensitiveContains(word), "\(words): \(word)")

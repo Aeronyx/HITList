@@ -580,14 +580,17 @@ final class SyncEngineTwoDeviceTests: XCTestCase {
                        "nothing deleted: the store still holds both rows")
         let hold = try XCTUnwrap(status.hold)
         let note = SyncEngineWords.holdNote(hold, unmerged: a.engine.unmerged.count)
-        XCTAssertEqual(note, "HITList couldn't merge two copies of 1 item on this device. Nothing is lost, and nothing syncs "
-                       + "until they're merged; HITList tries again the next time it opens. Send the sync log to get help.")
+        XCTAssertEqual(note, "HITList couldn't merge 1 item that has more than one copy on this device. Nothing is lost, "
+                       + "and nothing syncs until they're merged; HITList tries again the next time it opens. Send the sync "
+                       + "log to get help.")
         XCTAssertFalse(note.contains("starts again by itself"))
         XCTAssertEqual(SyncEngineWords.holdTitle(hold, unmerged: a.engine.unmerged.count), "Couldn't tidy up")
         XCTAssertEqual(SyncEngineWords.holdNote(hold), "Nothing to do: HITList merges them, then sync starts again by itself.",
                        "while the merge is still to come, as before")
         XCTAssertEqual(SyncEngineWords.holdTitle(hold), "Tidying up")
-        XCTAssertTrue(SyncEngineWords.unmergedNote(3).contains("two copies of 3 items"))
+        // Three rows may share an id: "two copies" was untrue then (brief 201, round 2b).
+        XCTAssertTrue(SyncEngineWords.unmergedNote(3).contains("3 items that have more than one copy"))
+        XCTAssertFalse(SyncEngineWords.unmergedNote(3).contains("two copies"))
     }
 
     /// Round 39, brief 201 (the lose-data review's finding 1): the move never merges rows that share an id while the

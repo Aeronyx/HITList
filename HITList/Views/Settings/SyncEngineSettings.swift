@@ -478,9 +478,9 @@ enum SyncEngineWords {
 
     /// A merge of rows that share an id failed again in this launch (brief 201's first review, finding 4).
     static func unmergedNote(_ count: Int) -> String {
-        "HITList couldn't merge two copies of \(count == 1 ? "1 item" : "\(count) items") on this device. Nothing is "
-            + "lost, and nothing syncs until they're merged; HITList tries again the next time it opens. Send the sync log "
-            + "to get help."
+        "HITList couldn't merge \(count == 1 ? "1 item that has" : "\(count) items that have") more than one copy on this "
+            + "device. Nothing is lost, and nothing syncs until they're merged; HITList tries again the next time it opens. "
+            + "Send the sync log to get help."
     }
 
     static let removeSubtitle = "Saves a backup first, then what came from iCloud leaves this device"

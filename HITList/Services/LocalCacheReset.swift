@@ -10,7 +10,8 @@ import AppKit
 enum LocalCacheReset {
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "storage")
 
-    /// Only offered while iCloud has the data: without a signed-in account the local store is the only copy.
+    /// Only offered while iCloud has the data and this device syncs with it: signed out, or with no sync on this store,
+    /// nothing could be downloaded into a fresh copy.
     /// Also offered when the store couldn't be opened at all (`isRunningInMemory`), the only way back from inside the
     /// app there: on the earlier sync always, and on the new sync where iCloud held this store whole when the new sync
     /// last said (`wasWholeInICloud`; brief 201's reviews), since the engine never runs on that fallback to say it.
@@ -69,8 +70,8 @@ enum LocalCacheReset {
     /// Why the row is off. The first two are as before (the row shows its usual words); the others say why
     /// (`ResetLocalCacheGroup.subtitle(for:)`), each only what is known.
     enum Blocker: Equatable {
-        /// No sync runs on this store (iCloud off for HITList, a Debug side store with sync off), or signed out: the
-        /// store here is the only copy.
+        /// No sync runs on this store (iCloud off for HITList, a Debug side store with sync off), or signed out:
+        /// nothing could be downloaded into a fresh copy (the store here may still be in iCloud, unreached).
         case nothingInICloud
         /// A move between the engines waits for the next launch (round 34, brief 172).
         case moveWaiting

@@ -201,9 +201,11 @@ enum SyncEngineAutoMove {
     static let askAgainAfter: TimeInterval = 30 * 60
 
     /// Whether a yes this old is asked again before a move: half an hour or more, and **any age below zero** (brief
-    /// 201's first review, finding 3): a clock set back after the yes would otherwise keep it fresh for as long as it
-    /// was set back, and a pause given meanwhile would not be heard. The wall clock stays the measure (the tests give
-    /// their own, `Live.now`); a clock set back or forward only costs one more question, never a missed pause.
+    /// 201's first review, finding 3): a clock set back further than the yes's age would otherwise keep it fresh for as
+    /// long as it was set back, and a pause given meanwhile would not be heard. The wall clock stays the measure (the
+    /// tests give their own, `Live.now`). What is left (brief 201's second readings): a clock set back by less than
+    /// the yes's age makes the yes look that much younger, so it stands past the half hour by as much, and a pause
+    /// given in that time is missed; a clock set forward only costs one more question.
     static func isStale(age: TimeInterval) -> Bool { age < 0 || age >= askAgainAfter }
 
     /// R1's patience: how long, and over how many launches, a device waits for a mirror that does not catch up.
@@ -235,8 +237,9 @@ enum SyncEngineAutoMove {
     // MARK: - The words (R4)
 
     /// Why this launch's try to move did not happen (`Runner.failedThisLaunch`): the copy kept before the new sync
-    /// couldn't be saved (`SyncEngine.KeptCopyNotWritten`), or the backup before it (anything else the move throws).
-    enum FailedTry: Sendable { case copy, backup }
+    /// couldn't be saved (`SyncEngine.KeptCopyNotWritten`), or the backup before it (anything else the move throws),
+    /// told apart where the backup's own error says the disk is full (`isDiskFull`).
+    enum FailedTry: Sendable { case copy, backup, diskFull }
 
     /// The one line a person sees, or nil: while this device waits to join (another device moved), once the move is
     /// written and waits for the app to start again, and after this launch's try to move failed (brief 201's reviews:
@@ -248,12 +251,14 @@ enum SyncEngineAutoMove {
             switch failed {
             case .copy?: return keptCopyWaitingLine
             case .backup?: return backupWaitingLine
+            case .diskFull?: return diskFullWaitingLine
             case nil: return waitingToJoinLine
             }
         }
         switch failed {
         case .copy?: return keptCopyFailedLine
         case .backup?: return backupFailedLine
+        case .diskFull?: return diskFullFailedLine
         case nil: return nil
         }
     }
@@ -266,21 +271,40 @@ enum SyncEngineAutoMove {
     /// While this device waits to join (another of the account's devices has moved).
     static let waitingToJoinLine = "Waiting to join the new sync: HITList moves this device once it's up to date. " + waitingCost
 
+    /// What to do when a try keeps failing for a reason the line cannot name (brief 201, round 2b: "Free some space"
+    /// was a guess; on this file system a copy is a clone, and a full disk the least likely cause of a failed one).
+    static let keepsHappening = "If this keeps happening, send the sync log."
+
     /// While this device waits to join and its last try stopped because the copy kept before the new sync couldn't be
     /// saved: it is up to date, so "once it's up to date" would be untrue (brief 201's first review, finding 6).
     static let keptCopyWaitingLine = "Waiting to join the new sync: HITList couldn't save a copy of your tasks before "
-        + "moving this device. Free some space on it; HITList tries again the next time it opens. " + waitingCost
+        + "moving this device; it tries again the next time it opens. " + keepsHappening + " " + waitingCost
 
     /// While this device waits to join and its last try stopped because the backup before it couldn't be saved.
     static let backupWaitingLine = "Waiting to join the new sync: HITList couldn't save a backup of your tasks before "
-        + "moving this device; it tries again the next time it opens. " + waitingCost
+        + "moving this device; it tries again the next time it opens. " + keepsHappening + " " + waitingCost
+
+    /// While this device waits to join and the backup's own error said the disk is full (`isDiskFull`).
+    static let diskFullWaitingLine = "Waiting to join the new sync: there isn't enough space on this device to save a "
+        + "backup of your tasks before moving it. Free some space; HITList tries again the next time it opens. " + waitingCost
 
     /// The first device of an account whose try to move failed (brief 201's second review, finding 3: it said nothing).
     /// Nothing of its account has moved yet, so it costs nothing to wait.
     static let keptCopyFailedLine = "HITList couldn't move this device to the new sync: it couldn't save a copy of your "
-        + "tasks first. Free some space on it; HITList tries again the next time it opens."
+        + "tasks first. It tries again the next time it opens. " + keepsHappening
     static let backupFailedLine = "HITList couldn't move this device to the new sync: it couldn't save a backup of your "
-        + "tasks first. It tries again the next time it opens."
+        + "tasks first. It tries again the next time it opens. " + keepsHappening
+    static let diskFullFailedLine = "HITList couldn't move this device to the new sync: there isn't enough space on it to "
+        + "save a backup of your tasks first. Free some space; HITList tries again the next time it opens."
+
+    /// Whether an error says itself that the disk is full (no space, or over a quota), here or in an error beneath it.
+    static func isDiskFull(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain, error.code == CocoaError.fileWriteOutOfSpace.rawValue { return true }
+        if error.domain == NSPOSIXErrorDomain, error.code == Int(ENOSPC) || error.code == Int(EDQUOT) { return true }
+        guard let beneath = error.userInfo[NSUnderlyingErrorKey] as? Error else { return false }
+        return isDiskFull(beneath)
+    }
 
     /// One full stop where an error's own words end, then the rest of a sentence (the sync log's "…couldn't be saved..
     /// HITList tries again", brief 201's second review).
@@ -609,7 +633,8 @@ extension SyncEngineAutoMove {
             } catch {
                 let words = SyncEngineWords.error(error)
                 defaults.set("\(ISO8601DateFormatter().string(from: Date())) \(words)", forKey: SyncEngineAutoMove.failureKey(storeName))
-                failedThisLaunch = error is SyncEngine.KeptCopyNotWritten ? .copy : .backup
+                failedThisLaunch = error is SyncEngine.KeptCopyNotWritten ? .copy
+                    : SyncEngineAutoMove.isDiskFull(error) ? .diskFull : .backup
                 live.log("The move to the new sync didn't happen: \(SyncEngineAutoMove.sentence(words)) HITList tries again at its next launch")
                 // The line follows the earlier sync's state from here on (`failedShown`): the watch stays while it is said.
                 watchMirror()

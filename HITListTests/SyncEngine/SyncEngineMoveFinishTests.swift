@@ -175,6 +175,11 @@ final class SyncEngineMoveFinishTests: XCTestCase {
                        "Not while this device's tasks can't be opened: quit HITList and open it again. If this keeps happening, send the sync log.")
         XCTAssertEqual(ResetLocalCacheGroup.notResetWords(.notKnownInICloud), ResetLocalCacheGroup.notKnownSubtitle)
         XCTAssertEqual(ResetLocalCacheGroup.notResetWords(.paused), ResetLocalCacheGroup.pausedSubtitle)
+        // Signed out, or no sync on this store: only that nothing can be downloaded now is known (brief 201, round 2b: a
+        // device signed out on the new sync still has its tasks in iCloud, so "the only copy" was untrue).
+        XCTAssertEqual(ResetLocalCacheGroup.notResetWords(.nothingInICloud),
+                       "Not while this device isn't syncing with iCloud: nothing could be downloaded into a fresh copy.")
+        XCTAssertFalse(ResetLocalCacheGroup.notResetWords(.nothingInICloud).contains("only copy"))
         for blocker in [LocalCacheReset.Blocker.nothingInICloud, .moveWaiting, .notKnownInICloud, .paused, .notYetInICloud] {
             let words = ResetLocalCacheGroup.notResetWords(blocker)
             XCTAssertFalse(words.isEmpty)
