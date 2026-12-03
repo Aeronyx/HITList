@@ -239,10 +239,6 @@ private struct InboxContent: View {
         #endif
         .environment(\.defaultMinListHeaderHeight, 0)
         .slateList()
-        // Brief 211: Show completed switched builds the list afresh rather than diffing it. Switched off after scrolling
-        // to the foot, the diff had the Mac's table measure every row again (3.7 s at 100 completed rows, 29 s at
-        // 4,400 in 0.9.21); a fresh list costs what opening it costs, and starts at its top.
-        .id(showCompleted)
     }
 
     /// Rows under a header that names their one day ("Today", "Tomorrow", "Friday, Nov 13") show only their time.
