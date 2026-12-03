@@ -14,7 +14,7 @@ struct TaskRow: View {
     /// Pick Date…'s calendar on this row, where the list opens it from elsewhere too (Upcoming's swipe); nil: the row
     /// keeps its own.
     var pickingDate: Binding<Bool>? = nil
-    /// How the list moves a task (Upcoming's animation); nil: `TaskActions.reschedule`. Nil `Date`: no date.
+    /// How the list moves a task (Upcoming's animation); nil: `PopoutController.move`. Nil `Date`: no date.
     var onMove: ((Date?) -> Void)? = nil
     /// What the list does when the menu's Delete goes through, before the task goes (Upcoming clears its selection).
     var onDelete: (() -> Void)? = nil
@@ -128,10 +128,17 @@ struct TaskRow: View {
     /// The row's calendar is open: the list's flag where it opens it from elsewhere too, else the row's own.
     private var pickDateShown: Binding<Bool> { pickingDate ?? $picksDate }
 
-    /// A move from the menu or the calendar: the list's way where it has one, else `TaskActions.reschedule`, whose save
-    /// plans the reminders again (`NotificationScheduler.triggers`).
+    /// A move from the menu or the calendar: the list's way where it has one, else the popouts' (`PopoutController.move`,
+    /// whose toast offers Undo, brief 213), else `TaskActions.reschedule` (a row outside the app shell). The save plans the
+    /// reminders again (`NotificationScheduler.triggers`).
     private func move(to day: Date?) {
-        if let onMove { onMove(day) } else { TaskActions.reschedule(task, to: day, in: context) }
+        if let onMove {
+            onMove(day)
+        } else if let popouts {
+            popouts.move(task, to: day, in: context, now: now)
+        } else {
+            TaskActions.reschedule(task, to: day, in: context)
+        }
     }
 
     /// What the row shows, for VoiceOver (`TaskRowSpeech`): the day or time as the meta line has it.

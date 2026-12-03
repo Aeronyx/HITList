@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Completed ‘Title’ · Undo": the whole pill is the Undo button (George, build 13: "entirely
+/// "Completed ‘Title’ · Undo", and a move's "Moved to Tomorrow · Undo" (brief 213): the whole pill is the Undo button (George, build 13: "entirely
 /// clickable"), 48 pt tall and only as wide as its text. Swiping it down or sideways puts it away without
 /// undoing (`CompletionMotion.toastSwipe`). Callers place it: beside the iPhone's "+" (`PopoutHost`),
 /// at the bottom-trailing corner of a Mac or iPad list (`completionToast`). Insert it with
@@ -14,6 +14,10 @@ struct CompletionToast: View {
     static let panelMaxWidth: CGFloat = 360
 
     let message: String
+    /// The glyph before the words: a completion's check, a move's calendar (brief 213).
+    var symbol = "checkmark.circle.fill"
+    /// What VoiceOver says Undo does.
+    var hint = "Undoes the completion"
     let onUndo: () -> Void
     /// A swipe put the toast away; the owner clears it without undoing.
     var onDismiss: () -> Void = {}
@@ -25,7 +29,7 @@ struct CompletionToast: View {
     var body: some View {
         Button(action: onUndo) {
             HStack(spacing: 8) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+                Image(systemName: symbol).foregroundStyle(Theme.accent)
                 Text(message)
                     .foregroundStyle(HITColor.text)
                     .contentTransition(.numericText())
@@ -57,7 +61,7 @@ struct CompletionToast: View {
         // High priority: a drag takes over from the button once it moves, a tap stays an Undo.
         .highPriorityGesture(swipe)
         .accessibilityLabel("\(message), Undo")
-        .accessibilityHint("Undoes the completion")
+        .accessibilityHint(hint)
         .accessibilityAction(named: "Dismiss", onDismiss)
     }
 

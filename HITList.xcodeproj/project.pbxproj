@@ -267,6 +267,7 @@
 		5C667ED63462EA4106F5054C /* DuoDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = D566EAC440EFF36E4BB83427 /* DuoDebug.swift */; };
 		5CC1AC245B8CA2B32193696E /* BetaFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC000467DCC8519E2A74CB68 /* BetaFeedback.swift */; };
 		5CEA7596FCE12E6310304FF1 /* WeekStripView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC4D93807A35FCE5D6C76B9A /* WeekStripView.swift */; };
+		5CFD9244910F5C857C286CFE /* MoveUndoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 096A9B3BB23E6316AD1D7EF9 /* MoveUndoTests.swift */; };
 		5D712F189C629EFE086A2FDA /* TaskEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 655EDB13C3FC51E969A0BE98 /* TaskEntity.swift */; };
 		5DAA5C7FC987D7BDBE50BDBA /* WeatherDemoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D33301AFC5A1DD9651A8298 /* WeatherDemoTests.swift */; };
 		5DF15A3C12EC8DD5DF109718 /* RepeatPickerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCB8433A7D2C8CEE6F362F61 /* RepeatPickerUITests.swift */; };
@@ -787,6 +788,7 @@
 		0875D669DF9C6B9BB0A90853 /* SubtaskTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtaskTests.swift; sourceTree = "<group>"; };
 		08BB24F8F65457496F557A04 /* Deduplicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Deduplicator.swift; sourceTree = "<group>"; };
 		090C52CC3478D18601777A88 /* GroupReorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupReorder.swift; sourceTree = "<group>"; };
+		096A9B3BB23E6316AD1D7EF9 /* MoveUndoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoveUndoTests.swift; sourceTree = "<group>"; };
 		097EF1A12059B02DAB71F295 /* WidgetSnapshotBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotBuilder.swift; sourceTree = "<group>"; };
 		09F94AFCA62D54C73A64FF93 /* ShareSheetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheetTests.swift; sourceTree = "<group>"; };
 		09FE4817A55070A666AF1377 /* TodoistFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoistFixture.swift; sourceTree = "<group>"; };
@@ -2149,6 +2151,7 @@
 				D602B5549E437715D1FED2E9 /* MacWindowKeeperTests.swift */,
 				5144DA93AF367608CA17BD2E /* MobileChromeTests.swift */,
 				6EF88A334EDC934AD5D23005 /* MotionPolishTests.swift */,
+				096A9B3BB23E6316AD1D7EF9 /* MoveUndoTests.swift */,
 				4D15C3C5BD9ADB239A1C839E /* NotificationActionTests.swift */,
 				0C0ADAE5BCAACCF9A39248AD /* NotificationPlanTests.swift */,
 				44D8E16C3F982F1EF7A8C697 /* OverdueRepeatCompletionTests.swift */,
@@ -3448,6 +3451,7 @@
 				48B5F9A8831978AD2FD46F36 /* MobileChromeTests.swift in Sources */,
 				2F18D2CB7947C9CC9B80F69C /* MotionPolishTests.swift in Sources */,
 				69A27CD0F53ECC4D8DE39D1A /* MoveRedTeamTests.swift in Sources */,
+				5CFD9244910F5C857C286CFE /* MoveUndoTests.swift in Sources */,
 				891C4984160F34CED4C30C48 /* NotificationActionTests.swift in Sources */,
 				5F6D11E0B403F84E16514362 /* NotificationPlanTests.swift in Sources */,
 				B019B82A50165A73B6ED8CE3 /* OverdueRepeatCompletionTests.swift in Sources */,

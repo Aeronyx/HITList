@@ -287,8 +287,15 @@ struct SharedTaskListRow: View {
         }
     }
 
+    /// The list's way where it has one, else the popouts' with its toast and Undo (brief 213).
     private func move(to day: Date?) {
-        if let onMove { onMove(day) } else { _ = try? SharedRows.shared.reschedule(row, to: day) }
+        if let onMove {
+            onMove(day)
+        } else if let popouts {
+            _ = try? popouts.moveShared(row, to: day, now: now)
+        } else {
+            _ = try? SharedRows.shared.reschedule(row, to: day)
+        }
     }
 }
 

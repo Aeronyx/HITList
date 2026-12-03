@@ -148,9 +148,18 @@ struct PopoutHost: ViewModifier {
                         }
                         .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
                     }
+                    // A move's toast (brief 213), alone: showing it put every other toast away.
+                    if let move = popouts.moveToast {
+                        CompletionToast(message: move.message, symbol: "calendar", hint: "Undoes the move") {
+                            popouts.undoMove(in: context)
+                        } onDismiss: {
+                            popouts.dismissMoveToast()
+                        }
+                        .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
+                    }
                 }
                 .frame(maxWidth: style.cornerToasts ? CompletionToast.panelMaxWidth : nil, alignment: .trailing)
-                .padding(style.cornerToasts ? Self.panelToastInsets
+                .padding(style.cornerToasts ? Self.cornerToastInsets(moveShows: popouts.moveToast != nil)
                          : Self.phoneToastInsets(for: islandPlacement, listMargin: popouts.listToast?.margin))
             }
             .overlay {
@@ -867,6 +876,16 @@ extension PopoutHost {
         EdgeInsets(top: 0, leading: HITSpacing.l, bottom: HITSpacing.l + CompletionToast.height + HITSpacing.s,
                    trailing: HITSpacing.l)
     }
+
+    /// Mac and iPad, the corner's toasts. A move's shows alone (brief 213): on the Mac it takes a list's own place in the
+    /// corner (`ListCompletionToast`'s `HITSpacing.l`), the window's corner being the list's; on the iPad it keeps the
+    /// popout's place, clear of the floating "+" the list's own toast sits above.
+    static func cornerToastInsets(moveShows: Bool) -> EdgeInsets {
+        #if os(macOS)
+        if moveShows { return EdgeInsets(top: 0, leading: HITSpacing.l, bottom: HITSpacing.l, trailing: HITSpacing.l) }
+        #endif
+        return panelToastInsets
+    }
 }
 
 extension View {
@@ -922,6 +941,10 @@ private struct ListCompletionToast: ViewModifier {
                 AccessibilityNotification.Announcement(words).post()
             }
             .onChange(of: drawnByHost) { _, _ in handOver() }
+            // One toast at a time (brief 213): a move's toast puts this list's away without undoing, and a new one here
+            // (a completion, the Flipboard's delete) takes a move's down.
+            .onChange(of: popouts.moveGeneration) { _, _ in if message != nil { onDismiss() } }
+            .onChange(of: message) { _, new in if new != nil { popouts.dismissMoveToast() } }
             // iPhone: the host took the toast down while this list still shows it, which only a swipe
             // does (an expiry or an undo clears the message first).
             .onChange(of: popouts.listToast?.owner) { old, new in

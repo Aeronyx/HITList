@@ -161,11 +161,12 @@ final class PopoutController {
     @ObservationIgnored private var accountObserver: NSObjectProtocol?
     @ObservationIgnored private var claudeObserver: NSObjectProtocol?
 
-    /// Closes every popout (the card's stored draft goes with it) and drops the undo toasts without undoing.
+    /// Closes every popout (the card's stored draft goes with it) and drops the undo toasts (a move's too) without undoing.
     func accountDidSwitch() {
         closeAll()
         _ = toast.takeAll()
         listToast = nil
+        moveToast = nil
     }
     /// The task the task popout shows; kept in step with `state.taskID`. Written only when it changes (`setTask`).
     private(set) var task: TaskItem?
@@ -441,6 +442,7 @@ final class PopoutController {
     /// "Completed ‘Title’ · Undo" for a completion that has already been saved (from a popout, or by Claude),
     /// gone after `CompletionToastState.lifetime` unless another completion joins it.
     func showToast(_ record: CompletedTask) {
+        dismissMoveToast() // one toast at a time (brief 213)
         let generation = withAnimation(HITMotion.enter) { toast.add(record) }
         AccessibilityNotification.Announcement(toast.message).post()
         Task {
@@ -452,12 +454,131 @@ final class PopoutController {
     /// ⌘← / ⌘→ and the popout's "A day earlier / later": the task's due day moves by `offset` days,
     /// keeping its time of day. An undated task counts from today. Completed tasks stay put, and so does a Flipboard
     /// switch, which moves only when it is flipped (brief 196, its review's finding 5): nothing happens, as on a
-    /// completed task. Its editor's own date chip still sets its date, by choice.
+    /// completed task. Its editor's own date chip still sets its date, by choice. No toast (brief 213): the card shows the
+    /// date it moved to.
     func shiftDay(_ task: TaskItem, by offset: Int, in context: ModelContext, now: Date = Date()) {
         guard !task.isCompleted, TaskRescheduling.movesDate(of: task) else { return }
         let day = TaskRescheduling.day(offset, from: task.dueDate, now: now)
         TaskActions.reschedule(task, to: day, in: context)
         Task { await NotificationScheduler.reschedule(context: context) }
+    }
+
+    // MARK: Moves (brief 213)
+
+    /// "Moved to Tomorrow · Undo": a move of a task's date made outside its card (a row's swipe, its menu's Reschedule and
+    /// Pick Date…, the row's calendar, a drop on a day in Upcoming, Upcoming's Reschedule all), for the completion toast's
+    /// lifetime. One toast at a time: a move's replaces whatever toast shows (the popout's, a list's, an earlier move's),
+    /// and a completion's replaces a move's; the action it replaced can no longer be undone from a toast. `PopoutHost`
+    /// draws it where the completion toasts are.
+    struct MoveToast {
+        let message: String
+        /// Your tasks' moves, in the order they were made.
+        let moves: [TaskActions.Move]
+        /// Shared tasks' moves (brief 62's rows), put back through the shared store.
+        var shared: [SharedMove] = []
+        let generation: Int
+    }
+
+    /// A shared task's move: its due as the move found it and left it, and whether it was completed.
+    struct SharedMove: Equatable {
+        let id: UUID
+        let wasCompleted: Bool
+        let before: SharedDue?
+        let after: SharedDue?
+    }
+
+    private(set) var moveToast: MoveToast?
+    /// Counts the moves' toasts shown: a list's own toast goes when it changes (`ListCompletionToast`), so one shows.
+    private(set) var moveGeneration = 0
+    /// How long a move's toast stays: the completion toast's five seconds; tests pass their own.
+    @ObservationIgnored var moveLifetime: Duration = CompletionToastState.lifetime
+
+    /// Moves a task's date from outside its card and shows the toast. A Flipboard switch has no move from a row (brief
+    /// 196): nothing moves. A move that changes nothing shows no toast. The save plans the reminders again
+    /// (`NotificationScheduler.triggers`), as every move's did.
+    @discardableResult
+    func move(_ task: TaskItem, to day: Date?, in context: ModelContext, calendar: Calendar = .current,
+              now: Date = Date()) -> TaskActions.Move? {
+        guard TaskRescheduling.movesDate(of: task) else { return nil }
+        let move = TaskActions.move(task, to: day, calendar: calendar, in: context)
+        if let move { showMoves([move], now: now) }
+        return move
+    }
+
+    /// A shared task's move (`SharedRows.reschedule`) with the same toast. Throws the shared store's refusal (a list you
+    /// can only look at), which shows no toast.
+    @discardableResult
+    func moveShared(_ row: SharedRow, to day: Date?, calendar: Calendar = .current, now: Date = Date()) throws -> SharedMove? {
+        let moves = try sharedMoves(of: [row.id]) { try sharedRows.reschedule(row, to: day, calendar: calendar) }
+        showMoves([], shared: moves, now: now)
+        return moves.first
+    }
+
+    /// The shared tasks named by `ids`, read before and after `change` (a drop, a Reschedule all): those whose due changed.
+    func sharedMoves(of ids: [UUID], _ change: () throws -> Void) rethrows -> [SharedMove] {
+        let before = ids.compactMap { id in sharedRows.row(id).map { (id, $0.task.isCompleted, $0.task.due.value) } }
+        try change()
+        return before.compactMap { id, wasCompleted, due in
+            guard let after = sharedRows.row(id), after.task.due.value != due else { return nil }
+            return SharedMove(id: id, wasCompleted: wasCompleted, before: due, after: after.task.due.value)
+        }
+    }
+
+    /// Shows the toast for moves already made (nothing when none moved), in place of any toast that shows.
+    func showMoves(_ moves: [TaskActions.Move], shared: [SharedMove] = [], now: Date = Date(), calendar: Calendar = .current) {
+        let count = moves.count + shared.count
+        guard count > 0 else { return }
+        let day: Date? = if let first = moves.first { first.after.dueDate } else { shared.first?.after?.date }
+        moveGeneration += 1
+        let generation = moveGeneration
+        // One toast at a time: the popout's completions go without undoing; the lists put theirs away (`moveGeneration`).
+        _ = withAnimation(HITMotion.exit) { toast.takeAll() }
+        let message = Self.moveMessage(to: day, count: count, now: now, calendar: calendar)
+        withAnimation(HITMotion.enter) {
+            moveToast = MoveToast(message: message, moves: moves, shared: shared, generation: generation)
+        }
+        var words = AttributedString(message)
+        words.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(words).post()
+        let lifetime = moveLifetime
+        Task { [weak self] in
+            try? await Task.sleep(for: lifetime)
+            guard let self, self.moveToast?.generation == generation else { return }
+            withAnimation(HITMotion.exit) { self.moveToast = nil }
+        }
+    }
+
+    /// The toast's Undo (a tap, ⌘Z on the Mac): each move put back while it still applies (`TaskActions.undo`); one that
+    /// no longer does stays as it is, and nothing is said.
+    func undoMove(in context: ModelContext) {
+        guard let shown = moveToast else { return }
+        withAnimation(HITMotion.exit) { moveToast = nil }
+        withAnimation(HITMotion.standard) {
+            for move in shown.moves.reversed() { TaskActions.undo(move, in: context) }
+            for move in shown.shared.reversed() { undoShared(move) }
+        }
+    }
+
+    /// A shared task's date back where the move found it, unless it is gone, its completion changed or its date changed since.
+    private func undoShared(_ move: SharedMove) {
+        guard let row = sharedRows.row(move.id), row.canWrite, row.task.isCompleted == move.wasCompleted,
+              row.task.due.value == move.after else { return }
+        try? sharedRows.reschedule(row, to: move.before?.date)
+    }
+
+    /// The move's toast goes without undoing: swiped away, or replaced by a completion's.
+    func dismissMoveToast() {
+        guard moveToast != nil else { return }
+        withAnimation(HITMotion.exit) { moveToast = nil }
+    }
+
+    /// "Moved to Tomorrow": the day as a row says it (`DueFormatter`: Today, Tomorrow, a weekday inside the coming week,
+    /// otherwise the date), never its time. "Moved 3 tasks to Friday" for a drop of several; "Removed the date" for the
+    /// calendar's No date.
+    static func moveMessage(to day: Date?, count: Int, now: Date, calendar: Calendar = .current) -> String {
+        guard let day else { return count == 1 ? "Removed the date" : "Removed \(count) dates" }
+        let words = DueFormatter.text(for: day, hasTime: false, now: now, calendar: calendar)
+        return count == 1 ? "Moved to \(words)" : "Moved \(count) tasks to \(words)"
     }
 
     // MARK: List toasts (iPhone)
