@@ -457,6 +457,35 @@ final class SharedStrangersTests: XCTestCase {
         XCTAssertNil(SharedTasksRecords.acceptableAvatar(wide), "and never sent")
     }
 
+    /// Round 1 of the review (mend 4): the side is read from the image a viewer draws, the file's primary image, not
+    /// the first one. A HEIC with a small first image and a huge primary one is refused.
+    func testThePrimaryImageIsTheOneMeasured() throws {
+        func image(_ width: Int, _ height: Int) throws -> CGImage {
+            let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.setFillColor(red: 0.3, green: 0.5, blue: 0.7, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            return try XCTUnwrap(context.makeImage())
+        }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.heic.identifier as CFString, 2, nil) else {
+            throw XCTSkip("this system writes no HEIC")
+        }
+        CGImageDestinationAddImage(destination, try image(64, 64), nil)
+        CGImageDestinationAddImage(destination, try image(SharedTasksRecords.maxAvatarSide * 2, 64),
+                                   [kCGImagePropertyPrimaryImage: true] as CFDictionary)
+        guard CGImageDestinationFinalize(destination),
+              let source = CGImageSourceCreateWithData(data, nil), CGImageSourceGetCount(source) == 2,
+              CGImageSourceGetPrimaryImageIndex(source) == 1 else {
+            throw XCTSkip("this system can't write a HEIC whose primary image isn't its first")
+        }
+        XCTAssertLessThan((data as Data).count, SharedTasksRecords.maxAvatarBytes)
+        XCTAssertNil(SharedTasksRecords.acceptableAvatar(data as Data), "the primary image is over the side limit")
+        let url = try pictureFolder().appending(path: "two.heic")
+        try (data as Data).write(to: url)
+        XCTAssertNil(SharedTasksRecords.avatarData(at: url))
+    }
+
     func testAFileLargerThanTheLimitOrNoPictureIsRefused() throws {
         let folder = try pictureFolder()
         let big = folder.appending(path: "big.jpg")

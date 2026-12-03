@@ -236,9 +236,12 @@ enum SharedTasksRecords {
         return data
     }
 
-    /// Whether the first image's header names sides within `maxAvatarSide`.
+    /// Whether the header of the image a viewer draws, the file's primary one (not always its first: review round 1),
+    /// names sides within `maxAvatarSide`.
     private static func fits(_ source: CGImageSource) -> Bool {
-        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) as? [CFString: Any],
+        guard CGImageSourceGetCount(source) > 0 else { return false }
+        let primary = CGImageSourceGetPrimaryImageIndex(source)
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, primary, [kCGImageSourceShouldCache: false] as CFDictionary) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
               w > 0, h > 0 else { return false }
         return max(w, h) <= maxAvatarSide
