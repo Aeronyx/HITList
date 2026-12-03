@@ -40,6 +40,20 @@ enum Troubleshooting {
     static func reveal(defaults: UserDefaults = AppGroup.defaults) { SyncEngineSwitch.revealSwitch(defaults: defaults) }
 
     static func hide(defaults: UserDefaults = AppGroup.defaults) { defaults.set(false, forKey: SyncEngineSwitch.revealedKey) }
+
+    /// Set once `hideOnce` has run on this device's settings.
+    static let hiddenOnceKey = "troubleshooting.hiddenOnce.0922"
+
+    /// 0.9.22, once per device (George, round 39: "Ensure there aren't a bunch of easily visible dev features or globs
+    /// of text/debug outputs in Settings (you can leave them in for Dev Mode activated by the 7 taps)"). A device that
+    /// held the key from before the gesture existed (his Mac, from round 34: the troubleshooting group, the Sync log's
+    /// viewer and the Stream Ring's relay rows on every visit) starts hidden like everyone's; seven taps on
+    /// Settings → About → Version bring the rows back, and they then stay until About's row hides them.
+    static func hideOnce(defaults: UserDefaults = AppGroup.defaults) {
+        guard !defaults.bool(forKey: hiddenOnceKey) else { return }
+        defaults.set(true, forKey: hiddenOnceKey)
+        if defaults.bool(forKey: SyncEngineSwitch.revealedKey) { hide(defaults: defaults) }
+    }
 }
 
 /// The group itself: which iCloud this build talks to, Details, the Sync log (a page on the iPhone; the Mac shows it

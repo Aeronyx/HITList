@@ -120,6 +120,32 @@ final class SettingsTidyUITests: XCTestCase {
         }
     }
 
+    /// Every page as a friend's device shows it (`-settingsAsFriend YES`: nothing revealed by the seven taps), top to
+    /// bottom. Round 39, George: "Ensure there aren't a bunch of easily visible dev features or globs of text/debug
+    /// outputs in Settings". No row of the troubleshooting group may be there on the way.
+    func testPicturesOfEveryPageAsAFriend() {
+        app.launchArguments += ["-settingsAsFriend", "YES"]
+        app.launch()
+        openFromBrowseGear()
+        shot("friend 01 First screen")
+        open("settings-profile")
+        shotDown("friend 02 Account")
+        back()
+        var number = 3
+        // No Stream Ring page: it is listed once a ring is connected, or with the troubleshooting rows.
+        XCTAssertFalse(element("settings-page-streamRing").exists, "a friend with no ring has no Stream Ring page")
+        for page in ["general", "calendar", "reminders", "extras", "iCloud", "claude", "about"] {
+            open("settings-page-\(page)")
+            shotDown(String(format: "friend %02d %@", number, page))
+            number += 1
+            for hidden in ["settings-troubleshooting", "settings-sync-environment", "settings-engine-switch",
+                           "settings-sync-details", "settings-sync-log-row", "settings-troubleshooting-hide"] {
+                XCTAssertFalse(element(hidden).exists, "\(hidden) on a friend's \(page) page")
+            }
+            back()
+        }
+    }
+
     // MARK: Moving between pages
 
     func testBackAndTheEdgeSwipeReturnToTheFirstScreen() {

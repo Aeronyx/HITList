@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Settings → About on the Mac: the app's name in full (`AppLongName`), the version and build date, the Changelog on GitHub, the privacy policy, Show tips
+/// Settings → About on the Mac: the app's name in full (`AppLongName`), the version (and, where the troubleshooting
+/// rows are revealed, the build date), the Changelog on GitHub, the privacy policy, Show tips
 /// again, then Send Beta Feedback… with Copy diagnostics beside it, and What's New inline (this version's list; the
 /// Changelog row has every version's) instead of a page. No header: the page's title says About.
 struct MacAboutSection: View {
     @Environment(\.openURL) private var openURL
+    @AppStorage(SyncEngineSwitch.revealedKey, store: AppGroup.defaults) private var revealed = false
 
     var body: some View {
         AppLongName()
@@ -14,8 +16,12 @@ struct MacAboutSection: View {
             #endif
             // Seven clicks reveal the troubleshooting rows in iCloud (round 35); a row then hides them again.
             VersionAndTroubleshootingRows()
-            HITMenuRow("Built", systemImage: "hammer", value: AboutInfo.buildDate().map(AboutInfo.buildDateText) ?? "Unknown")
-                .accessibilityIdentifier("settings-build-date")
+            // When this build was made is for whoever is mending something: with the troubleshooting rows (round 39,
+            // George: no "easily visible dev features" in Settings outside the seven taps).
+            if Troubleshooting.isShown(revealed: revealed) {
+                HITMenuRow("Built", systemImage: "hammer", value: AboutInfo.buildDate().map(AboutInfo.buildDateText) ?? "Unknown")
+                    .accessibilityIdentifier("settings-build-date")
+            }
             HITMenuRow("Changelog", subtitle: "Every version's notes, on GitHub", systemImage: "list.bullet.rectangle",
                        accessory: .chevron) {
                 openURL(AboutInfo.changelogURL(version: AppInfo.version))

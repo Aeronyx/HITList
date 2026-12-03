@@ -155,6 +155,16 @@ Small hardening (brief 200):
   on the file's own dates. What you copy for Claude is hidden from clipboard histories and expires on the iPhone;
   the pasted inbox link leaves the clipboard once it has connected.
 
+George's two notes the night before the release:
+
+- **The date card's five quick choices stand on one line.** A star, a sunrise and a sofa are not as tall as each
+  other, so each name sat at a height of its own ("horizontally off-level"); every symbol now has the same room.
+- **Settings shows nothing for developers until you ask** ("you can leave them in for Dev Mode activated by the 7
+  taps"). The Mac's build date, the store's size and Show store in Finder join the rows for troubleshooting, which
+  show only after seven taps on Settings → About → Version. A device that was showing those rows from before the
+  gesture existed (the troubleshooting group, the Mac's Sync log, the Stream Ring's relay rows) starts with them
+  hidden, once; seven taps bring them back and they then stay.
+
 Under the hood:
 
 - A save's changed rows are read whether the system hands them over as a list or a set (two places read a list

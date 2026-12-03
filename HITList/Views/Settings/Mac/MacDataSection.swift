@@ -63,38 +63,48 @@ struct MacDataSection: View {
     }
 }
 
-/// "Library": the counts as tiles, the store's size, and Show store in Finder. Recounted on appear,
-/// after every save in this app (`ModelContext.didSave`) and after each CloudKit import.
+/// "Library": the counts as tiles and, where the troubleshooting rows are revealed (seven taps on Settings → About →
+/// Version), the store's size and Show store in Finder: the file itself is for whoever is mending something (round 39,
+/// George: no "easily visible dev features" in Settings). Recounted on appear, after every save in this app
+/// (`ModelContext.didSave`) and after each CloudKit import.
 struct DataLibraryGroup: View {
     @Environment(\.modelContext) private var context
+    @AppStorage(SyncEngineSwitch.revealedKey, store: AppGroup.defaults) private var revealed = false
     @State private var stats: DataStats?
     @State private var storeBytes: Int64?
 
     private var storeURL: URL? { context.container.configurations.first?.url }
 
     var body: some View {
-        HITGroup("Library", footer: Self.footer) {
+        let showsStore = Troubleshooting.isShown(revealed: revealed)
+        HITGroup("Library", footer: Self.footer(showsStore: showsStore)) {
             DataCountTiles(stats: stats ?? DataStats())
                 .padding(.horizontal, HITSpacing.l)
                 .padding(.vertical, HITSpacing.m)
                 .redacted(reason: stats == nil ? .placeholder : [])
-            HITMenuRow("Store size", systemImage: "internaldrive",
-                       value: storeBytes.map(DataStats.sizeText) ?? "In memory")
-                .accessibilityIdentifier("settings-store-size")
-            #if os(macOS)
-            HITMenuRow("Show store in Finder", systemImage: "folder", accessory: .none) {
-                if let storeURL { NSWorkspace.shared.activateFileViewerSelecting([storeURL]) }
+            if showsStore {
+                HITMenuRow("Store size", systemImage: "internaldrive",
+                           value: storeBytes.map(DataStats.sizeText) ?? "In memory")
+                    .accessibilityIdentifier("settings-store-size")
+                #if os(macOS)
+                HITMenuRow("Show store in Finder", systemImage: "folder", accessory: .none) {
+                    if let storeURL { NSWorkspace.shared.activateFileViewerSelecting([storeURL]) }
+                }
+                .disabled(storeBytes == nil)
+                .accessibilityIdentifier("settings-show-store")
+                #endif
             }
-            .disabled(storeBytes == nil)
-            .accessibilityIdentifier("settings-show-store")
-            #endif
         }
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .cloudKitImportSucceeded)) { _ in refresh() }
     }
 
-    static let footer = "Everything counted here syncs through iCloud; the store is this Mac's copy of it."
+    /// The store is named only where its rows show.
+    nonisolated static func footer(showsStore: Bool) -> String {
+        showsStore ? "Everything counted here syncs through iCloud; the store is this Mac's copy of it."
+                   : "Everything counted here syncs through iCloud."
+    }
 
     private func refresh() {
         stats = try? DataStats.count(in: context)

@@ -46,6 +46,33 @@ final class TroubleshootingTests: XCTestCase {
         XCTAssertTrue(SyncEngineSwitch.isSwitchRevealed(defaults: defaults), "and back")
     }
 
+    /// 0.9.22 (George, round 39): a device that was showing the rows from before the gesture existed starts hidden,
+    /// once; the seven taps after that are kept, launch after launch.
+    func testTheRowsAreHiddenOnceAndThenKeptAsThePersonSetsThem() {
+        Troubleshooting.reveal(defaults: defaults)
+        Troubleshooting.hideOnce(defaults: defaults)
+        XCTAssertFalse(SyncEngineSwitch.isSwitchRevealed(defaults: defaults), "hidden on the first launch of 0.9.22")
+        XCTAssertTrue(defaults.bool(forKey: Troubleshooting.hiddenOnceKey))
+
+        Troubleshooting.reveal(defaults: defaults)
+        Troubleshooting.hideOnce(defaults: defaults)
+        XCTAssertTrue(SyncEngineSwitch.isSwitchRevealed(defaults: defaults), "seven taps since: the next launch keeps them")
+
+        // A device that never showed them: nothing written but the mark.
+        let fresh = UserDefaults(suiteName: suite + "-fresh")!
+        defer { fresh.removePersistentDomain(forName: suite + "-fresh") }
+        Troubleshooting.hideOnce(defaults: fresh)
+        XCTAssertNil(fresh.object(forKey: SyncEngineSwitch.revealedKey))
+        XCTAssertTrue(fresh.bool(forKey: Troubleshooting.hiddenOnceKey))
+    }
+
+    /// Round 39: the Mac's Data section names the store only where its rows (Store size, Show store in Finder) show.
+    func testTheLibraryNamesTheStoreOnlyWhereItsRowsShow() {
+        XCTAssertEqual(DataLibraryGroup.footer(showsStore: false), "Everything counted here syncs through iCloud.")
+        XCTAssertEqual(DataLibraryGroup.footer(showsStore: true),
+                       "Everything counted here syncs through iCloud; the store is this Mac's copy of it.")
+    }
+
     func testTheGroupSaysWhatItIs() {
         XCTAssertEqual(Troubleshooting.title, "For troubleshooting")
         XCTAssertEqual(Troubleshooting.footer, "Shown because this device was set to show them: Settings → About.")

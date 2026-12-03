@@ -42,6 +42,7 @@ struct HITListApp: App {
         #endif
         IntentStore.register(container) // Siri and Shortcuts write through this one container (brief 46).
         HITTips.configure() // first-run tips, once, on this store's own datastore (brief 52).
+        Troubleshooting.hideOnce() // 0.9.22: the developer rows of Settings start hidden on every device, once.
         // Briefs 80, 83, 209: the companions' sky and local time when the app comes forward, and the location question
         // once, a moment after the first task (never on an empty first screen; never in a Debug build without
         // -askLocationAtLaunch YES or dryrun).
