@@ -510,10 +510,14 @@ public struct QuickAddParser: Sendable {
     }
 
     /// The words name a day of their own somewhere: a date the parser reads ("tomorrow", a weekday, "next week", a digit
-    /// date, "in three days", "starting friday") or a moment from now ("in 2 hours"). (Review round 2c: with one, a refused
+    /// date, "in three days", "starting friday"), a moment from now ("in 2 hours"), or a repeat that names its day of the
+    /// month ("every month on the 5th", "on the 15th of every month"; review round 3). (Review round 2c: with one, a refused
     /// spoken day stops nothing.)
     func namesADay(_ lowers: [String]) -> Bool {
-        lowers.indices.contains { matchDateOrStart(lowers, at: $0) != nil || dateParser.matchRelativeTime(in: lowers, at: $0) != nil }
+        lowers.indices.contains {
+            matchDateOrStart(lowers, at: $0) != nil || dateParser.matchRelativeTime(in: lowers, at: $0) != nil
+                || Self.matchRecurrence(lowers, at: $0)?.0.place != nil
+        }
     }
 
     /// Where a winning token is kept: one per kind, but two for reminders: the task's own moment (from now, or a clock

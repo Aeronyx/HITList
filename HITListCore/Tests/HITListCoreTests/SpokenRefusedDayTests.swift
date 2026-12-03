@@ -66,6 +66,29 @@ final class SpokenRefusedDayTests: XCTestCase {
         }
     }
 
+    /// A repeat that names its day of the month is a day of the line's own too (review round 3): beside a refused spoken
+    /// day it reads as 0.9.21 read it, in either order.
+    func testARepeatThatNamesItsDayReadsAs0921() {
+        let p = parser(Fixed.date(2026, 10, 21, 9, 0))
+        let repeats: [(words: String, place: RecurrenceRule.Place, interval: Int)] = [
+            ("every month on the 5th", .day(5), 1), ("monthly on the 3rd", .day(3), 1), ("on the 15th of every month", .day(15), 1),
+            ("every month on the last day", .lastDay, 1), ("every other month on the 5th", .day(5), 2),
+            ("every quarter on the 15th", .day(15), 3),
+        ]
+        for refused in ["Help May third grade homework", "Dentist June fourth"] {
+            for r in repeats {
+                for line in ["\(refused) \(r.words)", "\(r.words.prefix(1).uppercased() + r.words.dropFirst()) \(refused.lowercased())"] {
+                    let reading = p.parse(line)
+                    XCTAssertEqual(reading.recurrence?.place, r.place, line)
+                    XCTAssertEqual(reading.recurrence?.interval, r.interval, line)
+                    XCTAssertNotNil(reading.dueDate, line)
+                }
+            }
+        }
+        // A repeat with no day of its own is still no day: "Call mom June third every week" stays undated.
+        XCTAssertNil(p.parse("Call mom June third every week").recurrence)
+    }
+
     /// The priority, the Group, the labels and a reminder's own words read as before; a reminder that leans on the task's
     /// time ("!30 minutes before") has none to lean on and stays words, as with no time typed; a reminder at a clock time
     /// stays the task's reminder and never its due time.
