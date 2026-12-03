@@ -54,7 +54,7 @@ struct RemindersSettingsSection: View {
 
     var body: some View {
         // No header: the page's title says Reminders.
-        HITGroup(footer: Self.footer(everyTimedTask: offersDefaultReminder)) {
+        HITGroup(footer: Self.footer(remindersOn: notificationsEnabled, everyTimedTask: everyTimedTask)) {
             Toggle(isOn: Binding(get: { notificationsEnabled }, set: switchReminders)) {
                 HITMenuRowLabel(Self.remindersTitle, subtitle: Self.remindersSubtitle, systemImage: "bell")
             }
@@ -120,7 +120,7 @@ struct RemindersSettingsSection: View {
             }
         }
 
-        HITGroup(Self.troubleTitle, footer: Self.troubleFooter(everyTimedTask: offersDefaultReminder)) {
+        HITGroup(Self.troubleTitle, footer: Self.troubleFooter(remindersOn: notificationsEnabled, everyTimedTask: everyTimedTask)) {
             HITMenuRow("Notifications", systemImage: "hand.raised",
                        value: NotificationStatus.authorizationText(authorization))
                 .accessibilityIdentifier("settings-notification-authorization")
@@ -168,17 +168,21 @@ struct RemindersSettingsSection: View {
 
     /// The first group's footer: how a task comes to notify as the switches stand, then the device and the summary. A
     /// Flipboard switch's time is its reminder: said while "Tasks with a time" is off (on, the default applies to it).
-    static func footer(everyTimedTask: Bool) -> String {
-        (everyTimedTask
+    /// While Reminders is off no task notifies (the morning summary is a switch of its own), so it says only that (brief
+    /// 214, review B1).
+    static func footer(remindersOn: Bool, everyTimedTask: Bool) -> String {
+        guard remindersOn else { return "No task notifies you until Reminders is on. The summary skips a day with nothing due." }
+        return (everyTimedTask
             ? "A task's own reminder wins over the default. "
             : "Type ! in quick add to give a task a reminder. A Flipboard switch with a time reminds you at that time. ")
             + "Each device reminds you of the tasks it has synced. The summary skips a day with nothing due."
     }
 
-    /// "If reminders don't arrive"'s footer: with "Tasks with a time" off, the likeliest reason a task stayed quiet.
-    static func troubleFooter(everyTimedTask: Bool) -> String? {
-        everyTimedTask ? nil
-            : "A Flipboard switch aside, a task with a time and no reminder of its own notifies you only while Tasks with a time is on."
+    /// "If reminders don't arrive"'s footer: with Reminders on and "Tasks with a time" off, the likeliest reason a task
+    /// stayed quiet; nothing otherwise.
+    static func troubleFooter(remindersOn: Bool, everyTimedTask: Bool) -> String? {
+        guard remindersOn, !everyTimedTask else { return nil }
+        return "A Flipboard switch aside, a task with a time and no reminder of its own notifies you only while Tasks with a time is on."
     }
 
     /// The first group's rows as they read (title, subtitle), in order: what a hosted test checks on the Mac and the

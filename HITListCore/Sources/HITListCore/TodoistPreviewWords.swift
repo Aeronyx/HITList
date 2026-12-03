@@ -24,7 +24,7 @@ extension TodoistPlan {
             lines.append("\(TodoistMapping.count(report.timedWithoutReminder, "task")) with a time \(report.timedWithoutReminder == 1 ? "has" : "have") no reminder at \(report.timedWithoutReminder == 1 ? "its" : "their") time in Todoist; HITList reminds at a task’s time only while Settings → Reminders → Tasks with a time is on.")
         }
         if let auto = report.autoReminderMinutes, auto > 0 {
-            lines.append("Todoist gives each new timed task a reminder \(TodoistAccountMapping.offsetWords(auto)); HITList’s own default reminder is in Settings → Reminders.")
+            lines.append("Todoist gives each new timed task a reminder \(TodoistAccountMapping.offsetWords(auto)); HITList’s own default reminder comes with Settings → Reminders → Tasks with a time.")
         }
         if let flip = report.flipboardTasks, flip > 0 {
             lines.append("Todoist’s label “flipboard” is HITList’s Flipboard label: \(flip == 1 ? "its 1 task becomes a switch" : "its \(flip) tasks become switches") on the Flipboard.")

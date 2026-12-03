@@ -170,14 +170,20 @@ final class SettingsTests: XCTestCase {
         let subtitles = Page.rows(remindersOn: true, everyTimedTask: true, morningSummary: false).map(\.subtitle)
         XCTAssertEqual(subtitles, ["A task with a ! reminder notifies you", "Every task with a time notifies you too",
                                    "For timed tasks with no reminder of their own", "Today's and overdue tasks, once a day"])
-        XCTAssertEqual(Page.footer(everyTimedTask: false),
+        XCTAssertEqual(Page.footer(remindersOn: true, everyTimedTask: false),
                        "Type ! in quick add to give a task a reminder. A Flipboard switch with a time reminds you at that time. Each device reminds you of the tasks it has synced. The summary skips a day with nothing due.")
-        XCTAssertEqual(Page.footer(everyTimedTask: true),
+        XCTAssertEqual(Page.footer(remindersOn: true, everyTimedTask: true),
                        "A task's own reminder wins over the default. Each device reminds you of the tasks it has synced. The summary skips a day with nothing due.")
+        // Review B1: with Reminders off nothing of a task reminds, so neither footer says a switch or a time does.
+        for timed in [false, true] {
+            XCTAssertEqual(Page.footer(remindersOn: false, everyTimedTask: timed),
+                           "No task notifies you until Reminders is on. The summary skips a day with nothing due.")
+            XCTAssertNil(Page.troubleFooter(remindersOn: false, everyTimedTask: timed))
+        }
         XCTAssertEqual(Page.troubleTitle, "If reminders don't arrive")
-        XCTAssertEqual(Page.troubleFooter(everyTimedTask: false),
+        XCTAssertEqual(Page.troubleFooter(remindersOn: true, everyTimedTask: false),
                        "A Flipboard switch aside, a task with a time and no reminder of its own notifies you only while Tasks with a time is on.")
-        XCTAssertNil(Page.troubleFooter(everyTimedTask: true))
+        XCTAssertNil(Page.troubleFooter(remindersOn: true, everyTimedTask: true))
         XCTAssertFalse(Page.rows(remindersOn: true, everyTimedTask: false, morningSummary: false)
                         .contains { $0.title == "Notify at due time" }, "the old switch's words are gone")
     }

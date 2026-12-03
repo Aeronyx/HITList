@@ -135,7 +135,7 @@ Reminders: 4 before a task’s time, 3 at a moment of their own, 2 as the task�
 A place becomes the task’s location; HITList does not remind by place.
 1 reminder already past is left out.
 4 tasks with a time have no reminder at their time in Todoist; HITList reminds at a task’s time only while Settings → Reminders → Tasks with a time is on.
-Todoist gives each new timed task a reminder 30 minutes before; HITList’s own default reminder is in Settings → Reminders.
+Todoist gives each new timed task a reminder 30 minutes before; HITList’s own default reminder comes with Settings → Reminders → Tasks with a time.
 Todoist’s label “flipboard” is HITList’s Flipboard label: its 2 tasks become switches on the Flipboard.
 1 repeat fixed to another time zone repeats at this device’s clock; the notes say Todoist’s time.
 1 title longer than HITList keeps is shortened.
@@ -315,7 +315,7 @@ Reminders: 4 before a task’s time, 3 at a moment of their own, 2 as the task�
 A place becomes the task’s location; HITList does not remind by place.
 1 reminder already past is left out.
 4 tasks with a time have no reminder at their time in Todoist; HITList reminds at a task’s time only while Settings → Reminders → Tasks with a time is on.
-Todoist gives each new timed task a reminder 30 minutes before; HITList’s own default reminder is in Settings → Reminders.
+Todoist gives each new timed task a reminder 30 minutes before; HITList’s own default reminder comes with Settings → Reminders → Tasks with a time.
 Todoist’s label “flipboard” is HITList’s Flipboard label: its 2 tasks become switches on the Flipboard.
 1 repeat fixed to another time zone repeats at this device’s clock; the notes say Todoist’s time.
 1 title longer than HITList keeps is shortened.
@@ -429,7 +429,7 @@ CHOICES
 A project inside a project becomes a Group of its own name, or “Parent / Child” when that name is taken.
 Comments, durations and assignees go in each task’s notes.
 NOTES
-Todoist gives each new timed task a reminder 30 minutes before; HITList’s own default reminder is in Settings → Reminders.
+Todoist gives each new timed task a reminder 30 minutes before; HITList’s own default reminder comes with Settings → Reminders → Tasks with a time.
 1 task in archived sections stays in Todoist.
 2 favourites stay in Todoist: HITList has none.
 169 completed tasks stay in Todoist.
