@@ -1366,18 +1366,44 @@ final class Review214FixTests: XCTestCase {
         let untimed = try created("Water every day !8am", at: now)
         XCTAssertNil(untimed.reminderOffsetMinutes, "no time to count back from")
 
-        let due = tomorrow(9), moment = tomorrow(8, 45)
-        let own = RepeatClockReminder.stored(offset: 10, moment: moment, isClock: true, due: due, hasDueTime: true, repeats: true)
+        let due = tomorrow(9), moment = tomorrow(8, 45), clock = ReminderClock(hour: 8, minute: 45)
+        let own = RepeatClockReminder.stored(offset: 10, moment: moment, clock: clock, due: due, hasDueTime: true, repeats: true)
         XCTAssertEqual(own.offset, 10, "an offset of its own stays")
         XCTAssertEqual(own.moment, moment, "and the clock stays a moment")
-        let span = RepeatClockReminder.stored(offset: nil, moment: moment, isClock: false, due: due, hasDueTime: true, repeats: true)
+        let span = RepeatClockReminder.stored(offset: nil, moment: moment, clock: nil, due: due, hasDueTime: true, repeats: true)
         XCTAssertNil(span.offset, "a span or a snooze is never converted")
         XCTAssertEqual(span.moment, moment)
+        // Third review: a clock with no day of its own is judged on the due date's day, whatever day the parser moved its
+        // moment to; one typed with a day of its own on another day stays a moment.
+        let moved = RepeatClockReminder.stored(offset: nil, moment: moment.addingTimeInterval(86_400), clock: clock, due: due,
+                                               hasDueTime: true, repeats: true)
+        XCTAssertEqual(moved.offset, 15)
+        XCTAssertNil(moved.moment)
         let yesterday = moment.addingTimeInterval(-86_400)
-        let otherDay = RepeatClockReminder.stored(offset: nil, moment: yesterday, isClock: true, due: due, hasDueTime: true,
-                                                  repeats: true)
-        XCTAssertNil(otherDay.offset, "another day: a moment")
+        let otherDay = RepeatClockReminder.stored(offset: nil, moment: yesterday, clock: ReminderClock(hour: 8, minute: 45, day: 0),
+                                                  due: due, hasDueTime: true, repeats: true)
+        XCTAssertNil(otherDay.offset, "a day of its own, another day: a moment")
         XCTAssertEqual(otherDay.moment, yesterday)
+        let later = RepeatClockReminder.stored(offset: nil, moment: tomorrow(9, 30), clock: ReminderClock(hour: 9, minute: 30),
+                                               due: due, hasDueTime: true, repeats: true)
+        XCTAssertNil(later.offset, "after the time: a moment")
+    }
+
+    /// Third review, the first day: a clock typed after it has passed today, on a repeat whose time is still to come, is
+    /// the offset; today's reminder moment is already gone, so the plan's existing rule for an offset typed inside its
+    /// window rings it at once ("in 4 hr · Pills"), and from tomorrow at the clock.
+    func testAClockPastTodayRingsAtOnceThenEveryDayAtItsTime() throws {
+        let fivePM = cal.date(bySettingHour: 17, minute: 0, second: 0, of: Date())!
+        let pills = try created("Pills every day 9pm !4pm", at: fivePM)
+        XCTAssertEqual(pills.reminderOffsetMinutes, 300)
+        XCTAssertNil(pills.reminderDate)
+        let first = NotificationScheduler.reminderPlan(tasks: [NotificationPlan.Item(pills, now: fivePM)], settings: off,
+                                                       now: fivePM, calendar: cal).requests
+        XCTAssertEqual(first.map(\.kind), [.early])
+        XCTAssertEqual(first.map(\.triggerDate), [fivePM], "at once, as the time it was typed")
+        XCTAssertTrue(first[0].title.hasSuffix("· Pills"), first[0].title)
+        TaskActions.toggleCompletion(pills, in: context, now: fivePM.addingTimeInterval(4 * 3_600 + 300), calendar: cal)
+        XCTAssertEqual(fires(pills, at: fivePM.addingTimeInterval(4 * 3_600 + 300)), [tomorrow(16)])
     }
 
     func testTheEditorsTitleSavesAClockOnARepeatAsTheOffset() throws {

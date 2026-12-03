@@ -31,9 +31,9 @@ struct TitlePhrases: Equatable {
     var reminderOffsetMinutes: Int?
     /// "!15m", "!In 15 minutes": that long from the parser's now; "!4pm": that time on the task's due day (brief 175).
     var reminderDate: Date?
-    /// `reminderDate` is a clock time typed ("!8:45am"), which on a timed repeat is saved as an offset (brief 214:
-    /// `RepeatClockReminder`).
-    var reminderIsClock = false
+    /// The clock time typed ("!8:45am") that `reminderDate` came from, which on a timed repeat is saved as an offset
+    /// (brief 214: `RepeatClockReminder`); nil for any other reminder.
+    var reminderClock: ReminderClock?
 
     /// Nothing but words: Confirm sets no field.
     var isEmpty: Bool {
@@ -87,7 +87,7 @@ struct TitlePhrases: Equatable {
         // A clock time goes off on the task's due day as it will be saved, typed or its own (brief 175).
         if let clock = result.reminderClock {
             reminderDate = clock.date(dueDay: due?.date ?? dueDate, now: now, calendar: calendar)
-            reminderIsClock = true
+            reminderClock = clock
         }
     }
 
@@ -95,8 +95,8 @@ struct TitlePhrases: Equatable {
     /// fields the task will have (`RepeatClockReminder`).
     static func savedReminder(offset: Int?, moment: Date?, phrases: TitlePhrases, due: Date?, hasDueTime: Bool,
                               repeats: Bool) -> (offset: Int?, moment: Date?) {
-        guard phrases.reminderIsClock, phrases.reminderDate != nil else { return (offset, moment) }
-        return RepeatClockReminder.stored(offset: offset, moment: moment, isClock: true, due: due, hasDueTime: hasDueTime,
+        guard let clock = phrases.reminderClock, phrases.reminderDate != nil else { return (offset, moment) }
+        return RepeatClockReminder.stored(offset: offset, moment: moment, clock: clock, due: due, hasDueTime: hasDueTime,
                                           repeats: repeats)
     }
 

@@ -25,7 +25,7 @@ enum TaskActions {
         // "!15m": a reminder at a moment of its own, dated or not (brief 48); a clock on a timed repeat, the offset it is
         // (brief 214: `RepeatClockReminder`).
         let reminder = RepeatClockReminder.stored(offset: parsed.reminderOffsetMinutes.map { max(0, $0) },
-                                                  moment: parsed.reminderDate, isClock: parsed.reminderClock != nil,
+                                                  moment: parsed.reminderDate, clock: parsed.reminderClock,
                                                   due: parsed.dueDate, hasDueTime: parsed.hasDueTime,
                                                   repeats: parsed.recurrence != nil)
         if let offset = reminder.offset { task.reminderOffsetMinutes = offset }
@@ -198,8 +198,11 @@ enum TaskActions {
         // typed on a repeat is stored as an offset when it is saved (`RepeatClockReminder`).
         guard task.reminderOffsetMinutes == nil, task.hasDueTime, let rule = task.recurrenceRule, let due = task.dueDate
         else { return }
+        // Whole seconds too (third review): a typed clock has none; a snooze or an "In 1 hour" carries the seconds it was
+        // made at, and stays a one-off even when it lands on the task's minute.
         let clock = calendar.dateComponents([.hour, .minute], from: due)
         guard calendar.dateComponents([.hour, .minute], from: at) == clock,
+              at.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60) == 0,
               calendar.startOfDay(for: at) < calendar.startOfDay(for: due),
               calendar.isDate(rule.firstOccurrence(onOrAfter: calendar.startOfDay(for: at), calendar: calendar),
                               inSameDayAs: at) else { return }
