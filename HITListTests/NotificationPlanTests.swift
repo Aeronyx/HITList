@@ -1298,13 +1298,150 @@ final class Review214FixTests: XCTestCase {
 
     // MARK: A1
 
-    func testAMomentBeforeTheTimeBecomesTheOffsetItWas() throws {
+    /// Second review: the completion no longer converts a moment before the time (it cannot tell "!8:45am" from "In 1
+    /// hour"); only the occurrence's own minute becomes 0. An 8:45 moment stored by 0.9.22 is cleared, as 0.9.22 did.
+    func testAMomentBeforeTheTimeIsClearedAtTheCompletionAsBefore() throws {
         let task = try standup(moment: tomorrow(8, 45))
         TaskActions.toggleCompletion(task, in: context, now: tomorrow(9, 10), calendar: cal)
         XCTAssertNil(task.reminderDate)
+        XCTAssertNil(task.reminderOffsetMinutes, "no offset the person never set")
+    }
+
+    // MARK: Second review, A2: a clock on a timed repeat is saved as the offset it is
+
+    private func parser(at now: Date) -> QuickAddParser { QuickAddParser(now: now, calendar: cal) }
+    private var todayAt2pm: Date { cal.date(bySettingHour: 14, minute: 0, second: 0, of: Date())! }
+
+    private func created(_ text: String, at now: Date) throws -> TaskItem {
+        let result = QuickAddDraft(context: .plain, text: text).result(parser(at: now))
+        return try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: context)
+    }
+
+    func testATypedClockOnATimedRepeatIsSavedAsTheOffsetAndRemindsEveryDay() throws {
+        let now = todayAt2pm
+        let task = try created("Standup every day 9am !8:45am", at: now)
+        XCTAssertEqual(task.dueDate, tomorrow(9))
         XCTAssertEqual(task.reminderOffsetMinutes, 15)
+        XCTAssertNil(task.reminderDate)
+        XCTAssertEqual(fires(task, at: now), [tomorrow(8, 45)])
+        TaskActions.toggleCompletion(task, in: context, now: tomorrow(9, 10), calendar: cal)
         let next = cal.date(byAdding: .day, value: 1, to: tomorrow(9))!
-        XCTAssertEqual(fires(task, at: tomorrow(9, 10)), [next.addingTimeInterval(-15 * 60)], "8:45 the next day")
+        XCTAssertEqual(fires(task, at: tomorrow(9, 10)), [next.addingTimeInterval(-15 * 60)], "8:45 the next day too")
+        XCTAssertEqual(ReminderChipText.title(time: task.dueDate, offsetMinutes: task.reminderOffsetMinutes),
+                       "\(next.formatted(date: .omitted, time: .shortened)) · 15 min before", "the pill")
+        XCTAssertNil(TaskRow.reminderText(for: task, now: tomorrow(9, 10)), "the row's bell is for a moment only")
+
+        let atTime = try created("Review every day 9am !9am", at: now)
+        XCTAssertEqual(atTime.reminderOffsetMinutes, 0)
+        XCTAssertNil(atTime.reminderDate)
+    }
+
+    func testASpanOnARepeatGoesOffOnceAndLeavesNoOffset() throws {
+        let now = todayAt2pm
+        let task = try created("Pills every day 9pm !1h", at: now)
+        XCTAssertNil(task.reminderOffsetMinutes)
+        XCTAssertEqual(task.reminderDate, now.addingTimeInterval(3_600))
+        XCTAssertEqual(fires(task, at: now).count, 1, "3 PM, once")
+        TaskActions.toggleCompletion(task, in: context, now: now.addingTimeInterval(5_400), calendar: cal)
+        XCTAssertNil(task.reminderDate)
+        XCTAssertNil(task.reminderOffsetMinutes)
+        XCTAssertEqual(fires(task, at: now.addingTimeInterval(5_400)), [])
+    }
+
+    func testEverythingElseIsStoredAsBefore() throws {
+        let now = todayAt2pm
+        let dentist = try created("Dentist tomorrow 5pm !4:30pm", at: now)
+        XCTAssertNil(dentist.reminderOffsetMinutes, "a one-off keeps its moment")
+        XCTAssertEqual(dentist.reminderDate, tomorrow(16, 30))
+        XCTAssertEqual(fires(dentist, at: now), [tomorrow(16, 30)], "and rings once, at 4:30")
+
+        let after = try created("Standup every day 9am !9:30am", at: now)
+        XCTAssertNil(after.reminderOffsetMinutes, "after the time: a moment")
+        XCTAssertEqual(after.reminderDate, tomorrow(9, 30))
+
+        let at = try created("Standup every day 9am !at", at: now)
+        XCTAssertEqual(at.reminderOffsetMinutes, 0, "!at unchanged")
+        XCTAssertNil(at.reminderDate)
+
+        let untimed = try created("Water every day !8am", at: now)
+        XCTAssertNil(untimed.reminderOffsetMinutes, "no time to count back from")
+
+        let due = tomorrow(9), moment = tomorrow(8, 45)
+        let own = RepeatClockReminder.stored(offset: 10, moment: moment, isClock: true, due: due, hasDueTime: true, repeats: true)
+        XCTAssertEqual(own.offset, 10, "an offset of its own stays")
+        XCTAssertEqual(own.moment, moment, "and the clock stays a moment")
+        let span = RepeatClockReminder.stored(offset: nil, moment: moment, isClock: false, due: due, hasDueTime: true, repeats: true)
+        XCTAssertNil(span.offset, "a span or a snooze is never converted")
+        XCTAssertEqual(span.moment, moment)
+        let yesterday = moment.addingTimeInterval(-86_400)
+        let otherDay = RepeatClockReminder.stored(offset: nil, moment: yesterday, isClock: true, due: due, hasDueTime: true,
+                                                  repeats: true)
+        XCTAssertNil(otherDay.offset, "another day: a moment")
+        XCTAssertEqual(otherDay.moment, yesterday)
+    }
+
+    func testTheEditorsTitleSavesAClockOnARepeatAsTheOffset() throws {
+        let now = todayAt2pm
+        let task = TaskItem(title: "Standup", dueDate: tomorrow(9), hasDueTime: true)
+        task.recurrence = RecurrenceRule.daily.encoded
+        context.insert(task)
+        try context.save()
+        let text = "Standup !8:45am"
+        let phrases = TitlePhrases(text: text, result: parser(at: now).parse(text), dueDate: task.dueDate,
+                                   hasDueTime: true, repeats: task.recurrenceRule, calendar: cal, now: now)
+        let shown = EditorFields(task: task).applying(phrases)
+        XCTAssertEqual(shown.reminderOffsetMinutes, 15, "the pill shows the offset before Confirm")
+        XCTAssertNil(shown.reminderDate)
+        try phrases.apply(to: task, in: context)
+        XCTAssertEqual(task.reminderOffsetMinutes, 15)
+        XCTAssertNil(task.reminderDate)
+
+        let once = TaskItem(title: "Dentist", dueDate: tomorrow(17), hasDueTime: true)
+        context.insert(once)
+        try context.save()
+        let dentist = TitlePhrases(text: "Dentist !4:30pm", result: parser(at: now).parse("Dentist !4:30pm"),
+                                   dueDate: once.dueDate, hasDueTime: true, calendar: cal, now: now)
+        try dentist.apply(to: once, in: context)
+        XCTAssertNil(once.reminderOffsetMinutes)
+        XCTAssertEqual(once.reminderDate, tomorrow(16, 30))
+    }
+
+    // MARK: Second review, B: Undo puts back every stored field
+
+    private struct Stored: Equatable {
+        let title: String, dueDate: Date?, hasDueTime: Bool, recurrence: String?, reminderDate: Date?
+        let reminderOffsetMinutes: Int?, isCompleted: Bool, completedAt: Date?, priority: Int, flipCount: Int
+        let flipPeriodStart: Date?, deadline: Date?
+        init(_ t: TaskItem) {
+            title = t.title; dueDate = t.dueDate; hasDueTime = t.hasDueTime; recurrence = t.recurrence
+            reminderDate = t.reminderDate; reminderOffsetMinutes = t.reminderOffsetMinutes; isCompleted = t.isCompleted
+            completedAt = t.completedAt; priority = t.priority; flipCount = t.flipCount; flipPeriodStart = t.flipPeriodStart
+            deadline = t.deadline
+        }
+    }
+
+    func testUndoOfACompletionPutsEveryFieldBack() throws {
+        let task = try standup(moment: tomorrow(9))
+        let before = Stored(task)
+        let rollOver = TaskActions.RollOver(task)
+        TaskActions.toggleCompletion(task, in: context, now: tomorrow(9, 10), calendar: cal)
+        XCTAssertEqual(task.reminderOffsetMinutes, 0, "the occurrence's own minute: at the time of the task")
+        TaskActions.undo(rollOver, on: task, in: context)
+        XCTAssertEqual(Stored(task), before)
+    }
+
+    func testUndoOfASwitchsFlipPutsEveryFieldBack() throws {
+        let meds = try Flipboard.createSwitch(title: "Take meds", rule: .daily, in: context)
+        meds.dueDate = tomorrow(21)
+        meds.hasDueTime = true
+        meds.reminderDate = tomorrow(21)
+        try context.save()
+        let before = Stored(meds)
+        let record = Flipboard.completion(for: meds)
+        Flipboard.completeRow(meds, in: context, now: tomorrow(21, 10))
+        XCTAssertNotEqual(Stored(meds), before, "the flip changed it")
+        XCTAssertTrue(Flipboard.undo(record, on: meds, in: context))
+        XCTAssertEqual(Stored(meds), before)
     }
 
     func testTheCompletionsUndoLeavesTheFirstOccurrenceRingingAtTheSameMoment() throws {

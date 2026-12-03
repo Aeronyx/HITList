@@ -343,11 +343,15 @@ final class QuickAddReminderListTests: XCTestCase {
         TaskActions.undo(rollOver, on: plants, in: context)
         XCTAssertEqual(plants.reminderDate, at(8, day: 1))
 
+        // Brief 214 (second review): a clock on a timed repeat, on its day at or before its time, is saved as the offset
+        // it is, so it reminds for every occurrence (`RepeatClockReminder`); it was a one-off moment until then.
         let pills = try TaskActions.create(from: QuickAddDraft(context: .inbox, text: "Pills every day 9pm !4pm").result(p),
                                            defaultProject: nil, defaultLabel: nil, in: context)
-        XCTAssertEqual(pills.reminderDate, at(16), "today's, before the 9 pm occurrence")
+        XCTAssertNil(pills.reminderDate, "an offset, not a moment")
+        XCTAssertEqual(pills.reminderOffsetMinutes, 5 * 60, "4 pm on a 9 pm task: 5 hours before")
         TaskActions.toggleCompletion(pills, in: context, now: at(14, 10), calendar: calendar)
-        XCTAssertNil(pills.reminderDate, "it belonged to the occurrence done")
+        XCTAssertNil(pills.reminderDate)
+        XCTAssertEqual(pills.reminderOffsetMinutes, 5 * 60, "and it stays for the occurrences to come")
         withExtendedLifetime(container) {}
     }
 
