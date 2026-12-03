@@ -210,9 +210,12 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         XCTAssertEqual(red.dueDate, switchDue, "the switch stays")
         XCTAssertEqual(plain.dueDate, later)
 
-        TaskRescheduling.reschedule([red, plain], to: cal.startOfDay(for: now), in: context)
+        // Another day than the switch's own (it is due today), so a Reschedule all that moved it would show (the review of
+        // brief 196, finding 2: to today, it stayed either way).
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now))!
+        TaskRescheduling.reschedule([red, plain], to: tomorrow, in: context)
         XCTAssertEqual(red.dueDate, switchDue, "the switch stays")
-        XCTAssertEqual(plain.dueDate, cal.startOfDay(for: now))
+        XCTAssertEqual(plain.dueDate, tomorrow)
     }
 
     /// The swipes by side: an ordinary row's Tomorrow (and Upcoming's Pick Date); nothing on the leading side of a
