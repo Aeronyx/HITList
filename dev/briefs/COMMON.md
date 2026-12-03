@@ -903,6 +903,58 @@ failing test first; a reviewer told to break your work; the table at the end of 
 - **Read**: the two sections at the top of this file, the Round 33 block, the Round 38 block and record, this
   block, your brief, then what it names. Not the older blocks, unless your brief names them.
 
+## Round 39 record (2026-12-03; briefs 188 to 201, 208, 209 and 211 merged for 0.9.22): what a session must know now
+
+`ROUND-39.md` says how the round went and where each built thing lives. For a session that comes after it:
+
+- **HITList needs iOS 26 or macOS 26** (`project.yml`). Do not write a path for an older system.
+- **Work in a folder of your own inside the scratchpad**, named for your brief (`r212/`, `rev212/`). Every agent of
+  a session shares that folder, and two reviewers' scripts overwrote each other's.
+- **Run the Mac's unit tests as `scripts/test.sh` runs them, with no store-suffix variable.** Under XCTest the app
+  takes an in-memory container before any store is opened, its settings go to a suite of their own, and three tests
+  assert an unsuffixed host. (A Debug app you launch yourself still names a store of its own, always.)
+- **The order of a day** (brief 194) is one rule, `TaskOrdering.OrderKey`: priority, then the tasks with a time by
+  time, then the ones without (a filter's, a Group's and a label's list lead with the day). Days are counted
+  between local dates (`UpcomingDays.days(from:to:)`, `DayNumber`); never by dividing the gap between two starts of
+  day, which is a day short where the clocks change at midnight.
+- **A repeat completed** rolls with `RecurrenceRule.rolledOver(from:hasTime:now:calendar:)` (brief 208): its next
+  occurrence in the future, on its own series. Nothing else calls `nextDueDate`.
+- **No list fetches every completed task.** Completed pages (`CompletedPaging`); Show completed shows
+  `ShowCompletedWindow.limit` of them and a foot row (brief 211); a filter fetches completed tasks only when its
+  words name them. A store of 5,000 is the size to think in: `-seedGrownStore OPEN,COMPLETED` makes one on a Debug
+  side store, and the probe's `store` plan measures every list on it (and refuses any other store).
+- **The Mac's window** (brief 193) leaves by going transparent, taking no clicks, and being ordered out a turn of
+  the run loop later (`MacWindowKeeper`). Anything new that shows a child window or reads the window's alpha must
+  follow it.
+- **Words said aloud** (briefs 185 and 195) are read right or left as words: a wrong date is worse than a date
+  missed. A spoken day the rules refuse (a month that is a name with no lead word, a rank noun after the ordinal, a
+  year in words) also stops a bare time and a bare repeat in a line that names no other day (`namesADay`). Any
+  change to the parser is proved with a corpus old beside new, every field, at many moments, and by a reviewer
+  with a corpus of its own; every list in the parser has a test naming each member.
+- **A row moves a date only through `TaskRescheduling`**, which refuses a Flipboard switch (`movesDate`); a row's
+  calendar opens through `RowCalendarOpener` and takes the editor's placement (`pickerPopover`); a text cap for a
+  card short of room is the calendars' alone (`PickerKind.sizeCap(room:)`).
+- **Nothing is asked at launch** (brief 209). The location question's moment is `LaunchLocationQuestion`'s; every
+  notification permission request goes through `NotificationScheduler.whileAsking`; a save's reason
+  (`saveReason`) tells the sync's saves and housekeeping from a person's. Empty screens take their words from
+  `EmptyListWords`.
+- **Shared Tasks** (brief 199): every local change goes into the store's unsent list before it reaches the
+  engines, and leaves it only when iCloud confirms that version; a refusal is kept with its reason and sent again
+  on launch, return, Sharing… and Try Again, never on a timer.
+- **Backups** (brief 198): the daily backup is written beside the backups folder and placed on the main actor; an
+  account change discards one in flight; whatever writes or moves a backup takes its folder as an argument.
+- **A key never follows a redirect** (`RefusesRedirects`, one delegate for every client that carries one); task
+  text is data to Claude (`ClaudeTools.taskTextIsData`); a restore compares on the file's own dates and caps only
+  what it stores (brief 200).
+- **The move to the new sync** (brief 201) merges nothing on the earlier sync, asks the word again before it moves
+  on an old yes, and stops when its kept copy cannot be written. `dev/SYNC-ENGINE.md` sections 11 and 14 are the
+  rules; two reviewers before any change to how a store moves, as before.
+- **Todoist** (brief 188): `TodoistImportLedger` is the record of what an import brought and matched; connecting
+  again for completed tasks writes completed tasks only. No session reads a real account, as before.
+- **Siri's phrases** cannot carry free words (the SDK takes only the app's name and values from a fixed list), and
+  an incremental build can drop Siri's phrase data from the app: a build meant for Siri is made from a clean
+  derived-data folder (`release.sh` checks).
+
 ## Round 38 (2026-12-01; briefs 183 to 187, five Opus 5.5 agents at once beside the supervisor; `ROUND-38.md` will say how it went)
 
 0.9.20 (build 35) was released on 2026-11-30. This round is 0.9.21: George's notes on 0.9.20 from his iPhone 16 and
