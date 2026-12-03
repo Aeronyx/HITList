@@ -110,12 +110,18 @@ extension QuickAddParser {
         // A year said in words after it ("March third twenty twenty eight", "June twentieth two thousand twenty eight") is
         // not this brief's to read, and the day is not read without it (review round 1, finding 3).
         let after = end + (phrase.endIndex - at - 1)
-        if after < lowers.count {
-            let next = Self.plain(lowers[after])
-            if next == "twenty" || (next == "two" && after + 1 < lowers.count && Self.plain(lowers[after + 1]) == "thousand") {
-                refused = true
-                return nil
-            }
+        // Every said form (review round 2, finding 6): "twenty twenty eight", "twenty-twenty-eight", "two thousand …",
+        // "two-thousand-…", and any of these after "of" or "in" ("December first of twenty twenty eight").
+        func startsAYear(_ j: Int) -> Bool {
+            guard j < lowers.count else { return false }
+            let word = Self.plain(lowers[j])
+            if word == "twenty" || word.hasPrefix("twenty-") || word.hasPrefix("two-thousand") { return true }
+            return word == "two" && j + 1 < lowers.count && Self.plain(lowers[j + 1]) == "thousand"
+        }
+        if after < lowers.count, startsAYear(after)
+            || (["of", "in"].contains(Self.plain(lowers[after])) && startsAYear(after + 1)) {
+            refused = true
+            return nil
         }
         // The month beside it, as said: before it, after it, or after "of".
         var month: (name: String, said: Int)? = nil
