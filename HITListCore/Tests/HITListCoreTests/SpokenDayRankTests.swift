@@ -14,7 +14,12 @@ final class SpokenDayRankTests: XCTestCase {
             "round", "quarter", "inning", "class", "edition", "aid", "century", "street", "avenue", "person", "prize", "step",
             "chapter", "season", "episode", "period", "semester", "week", "year", "date", "choice", "lady", "base", "string",
             "team", "row", "seat", "gear", "wheel", "cousin", "generation", "degree", "amendment", "lieutenant", "mate",
+            // Review round 2, finding 7, and their kind from the corpora.
+            "opinion", "opinions", "hand", "party", "thoughts", "sense", "note", "notes", "hour", "hole", "reunion",
+            "responder", "responders", "rate", "nature", "language", "act",
         ])
+        XCTAssertNil(parser().parse("Remind me April second opinion").dueDate)
+        XCTAssertEqual(parser().parse("Remind me April second opinion").title, "Remind me April second opinion")
         for rank in QuickAddParser.rankNouns {
             let line = "Finish the December first \(rank)"
             XCTAssertNil(parser().parse(line).dueDate, line)

@@ -287,7 +287,10 @@ extension QuickAddParser {
                             "half", "place", "round", "quarter", "inning", "class", "edition", "aid", "century", "street",
                             "avenue", "person", "prize", "step", "chapter", "season", "episode", "period", "semester", "week",
                             "year", "date", "choice", "lady", "base", "string", "team", "row", "seat", "gear", "wheel", "cousin",
-                            "generation", "degree", "amendment", "lieutenant", "mate"]
+                            "generation", "degree", "amendment", "lieutenant", "mate",
+                            // Review round 2, finding 7 ("Remind me April second opinion"), and their kind from the corpora.
+                            "opinion", "opinions", "hand", "party", "thoughts", "sense", "note", "notes", "hour", "hole",
+                            "reunion", "responder", "responders", "rate", "nature", "language", "act"]
     /// A monthly repeat's words: without one of them or a month's name in its phrase, an ordinal is no day ("every third
     /// day", "every second").
     static let monthWords: Set<String> = ["month", "months", "monthly", "quarter", "quarterly"]
