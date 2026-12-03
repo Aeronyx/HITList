@@ -12,8 +12,8 @@ enum LocalCacheReset {
 
     /// Only offered while iCloud has the data: without a signed-in account the local store is the only copy.
     /// Also offered when the store couldn't be opened at all (`isRunningInMemory`), the only way back from inside the
-    /// app there: on the earlier sync always, and on the new sync where iCloud is known to have held this store whole
-    /// (`wasWholeInICloud`; brief 201's reviews), since the engine never runs on that fallback to say what iCloud holds.
+    /// app there: on the earlier sync always, and on the new sync where iCloud held this store whole when the new sync
+    /// last said (`wasWholeInICloud`; brief 201's reviews), since the engine never runs on that fallback to say it.
     /// On HITList's own engine (brief 143) it is offered as on the mirror: the store moves aside the same way, the new
     /// file has a new identity, so the engine's ledger (bound to the old file, `SyncLedgerStore.bind(toStore:)`) is
     /// forgotten with it and the engine fetches everything again into the empty store.
@@ -93,52 +93,72 @@ enum LocalCacheReset {
         if moveWaiting { return .moveWaiting }
         guard onEngine else { return mirrorPaused && !inMemory ? .paused : nil }
         // The in-memory fallback of a store on the new sync (its file would not open): the engine never runs there, so
-        // nothing says now what iCloud holds. Offered where iCloud is known to have held this store whole once (brief
-        // 201's first review, finding 2): before round 39 the row was the only way back from a store that would not
-        // open, and on a Mac nothing else in the app mends one.
+        // nothing says now what iCloud holds. Offered where iCloud held this store whole when the new sync last said,
+        // on the last launch that opened it (brief 201's reviews): before round 39 the row was the only way back from a
+        // store that would not open, and on a Mac nothing else in the app mends one. What is left: a change made in the
+        // moments before the new sync counts it (the first seconds of a launch, the instant before the process ends).
         if inMemory { return wasWholeInICloud ? nil : .notKnownInICloud }
         guard let engine else { return .notYetInICloud }
         if engine.hold != nil || engine.lastError != nil { return .paused }
         return iCloudHoldsEverything(engine) ? nil : .notYetInICloud
     }
 
-    // MARK: - Known once to be whole in iCloud (for the in-memory fallback)
+    // MARK: - Whole in iCloud when the new sync last said (for the in-memory fallback)
 
-    /// Set the first time the new sync said iCloud holds everything this store has (`noteIfWhole`); forgotten when a
-    /// move to the new sync is written (`SyncEngine.move`), so a store just moved must be whole again first.
+    /// Whether iCloud holds everything this store has, as the new sync said last on a launch that opened the store
+    /// (`watchWhole`): written on each change of `iCloudHoldsEverything`, so a change waiting to go, a refusal, an error
+    /// or a hold (HITList's data removed in iCloud, a lost zone, another account, a full iCloud) clears it, and
+    /// everything sent sets it again (brief 201's second readings: it said "whole once", and weeks later a store with
+    /// changes waiting was offered a reset that left them behind). Forgotten when a move to the new sync is written
+    /// (`SyncEngine.move`), so a store just moved must be whole again first.
     static func wholeKey(_ store: String) -> String { "syncEngine.reset.wasWhole.\(store)" }
 
-    /// Whether iCloud is known to have held this store whole on the new sync: the engine said so at rest once
-    /// (`wholeKey`), or the check after a move found iCloud and the device the same (`SyncEngineMoveCheck.sameKey`).
+    /// Whether iCloud held this store whole when the new sync last said (`wholeKey`). Only the new sync's own word on
+    /// this store's own launches vouches: the check after an earlier move (`SyncEngineMoveCheck.sameKey`) says nothing
+    /// of a later stint, so it is not read (brief 201's second readings).
     @MainActor
     static func wasWholeInICloud(store: String = ModelContainerFactory.storeName,
                                  defaults: UserDefaults = AppGroup.defaults) -> Bool {
-        defaults.bool(forKey: wholeKey(store)) || defaults.bool(forKey: SyncEngineMoveCheck.sameKey(store))
+        defaults.bool(forKey: wholeKey(store))
     }
 
-    /// Writes `wholeKey` when `status` says iCloud holds everything and it was not written yet. Returns whether it wrote.
+    /// Writes `wholeKey` to what `status` says of iCloud now, when that differs from what the key holds. A status that
+    /// says nothing yet of iCloud (none, off, starting) leaves the key as the launch before left it. Returns whether it
+    /// wrote.
     @discardableResult
     static func noteIfWhole(_ status: SyncStatus?, store: String, defaults: UserDefaults) -> Bool {
-        guard let status, iCloudHoldsEverything(status), !defaults.bool(forKey: wholeKey(store)) else { return false }
-        defaults.set(true, forKey: wholeKey(store))
+        guard let status else { return false }
+        switch status.state {
+        case .off, .starting: return false
+        case .idle, .fetching, .sending, .held: break
+        }
+        let whole = iCloudHoldsEverything(status)
+        guard whole != defaults.bool(forKey: wholeKey(store)) else { return false }
+        if whole { defaults.set(true, forKey: wholeKey(store)) } else { defaults.removeObject(forKey: wholeKey(store)) }
         return true
     }
 
     @MainActor private static var wholeObserver: NSObjectProtocol?
 
-    /// On a launch on the new sync (`SyncEngineMoveFinish.install`): each status the board publishes is read until the
-    /// first that says iCloud holds everything, then the observer goes. Nothing when the key is already written.
+    /// On a launch on the new sync that opened its store (`SyncEngineMoveFinish.install`): the board's status now, then
+    /// each it publishes, for the whole launch. Never on the in-memory fallback, where the engine's failed status
+    /// would clear the key just before the person needs it.
     @MainActor
-    static func watchUntilWhole(board: SyncEngineBoard = .shared, center: NotificationCenter = .default,
-                                store: String = ModelContainerFactory.storeName, defaults: UserDefaults = AppGroup.defaults) {
-        guard wholeObserver == nil, !defaults.bool(forKey: wholeKey(store)) else { return }
+    static func watchWhole(board: SyncEngineBoard = .shared, center: NotificationCenter = .default,
+                           store: String = ModelContainerFactory.storeName, defaults: UserDefaults = AppGroup.defaults) {
+        guard wholeObserver == nil else { return }
+        noteIfWhole(board.status, store: store, defaults: defaults)
         wholeObserver = center.addObserver(forName: SyncEngineBoard.statusChanged, object: board, queue: .main) { _ in
-            MainActor.assumeIsolated {
-                guard noteIfWhole(board.status, store: store, defaults: defaults), let observer = wholeObserver else { return }
-                center.removeObserver(observer)
-                wholeObserver = nil
-            }
+            MainActor.assumeIsolated { _ = noteIfWhole(board.status, store: store, defaults: defaults) }
         }
+    }
+
+    /// The tests' way to end the watch (a launch keeps it until the process ends).
+    @MainActor
+    static func stopWatchingWhole(center: NotificationCenter = .default) {
+        guard let observer = wholeObserver else { return }
+        center.removeObserver(observer)
+        wholeObserver = nil
     }
 
     /// The new sync's own account of it: running (not starting, off or held), its first whole fetch done, nothing

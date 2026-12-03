@@ -955,3 +955,46 @@ final class Review201bAutoMoveTests: XCTestCase {
         XCTAssertEqual(moves, 0, "George's pause did not reach a device that had heard go two hours before")
     }
 }
+
+// MARK: - Review 201b, second reading
+
+/// The second reviewer's tests of the mends (round 1b, second reading). Each pinned what the code did then, and is
+/// changed with its mend (brief 201, round 2b).
+@MainActor
+final class Review201bSecondReadingTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suite: String!
+    private let store = "HITList-r201c.store"
+
+    override func setUp() async throws {
+        suite = "Review201bSecondReadingTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
+        defaults = nil
+    }
+
+    /// Finding 3 of the second reading, with its mend: `wholeKey` was forgotten only by a move to the new sync. A purge of
+    /// HITList's data in iCloud, or the check's own `sameKey` from an earlier stint, left the fallback's row offered
+    /// where iCloud may hold nothing. Now the key follows the new sync's status, and the check's key is not read.
+    func testWhatKeepsTheFallbacksRowOffered() async throws {
+        XCTAssertTrue(LocalCacheReset.noteIfWhole(SyncStatus(state: .idle, firstFetchDone: true), store: store, defaults: defaults))
+        // Later the person removes HITList's data in iCloud's settings: the engine holds `zonePurged`.
+        XCTAssertTrue(LocalCacheReset.noteIfWhole(SyncStatus(state: .held(.zonePurged), firstFetchDone: true), store: store,
+                                                  defaults: defaults), "the hold is written: iCloud no longer holds the store")
+        XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults),
+                       "after a purge the key no longer says iCloud holds this store whole")
+        XCTAssertEqual(LocalCacheReset.blocker(syncRuns: false, inMemory: true, signedIn: true, moveWaiting: false, onEngine: true,
+                                               engine: SyncStatus(state: .held(.failed("x"))), mirrorPaused: false,
+                                               wasWholeInICloud: LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults)),
+                       .notKnownInICloud, "the fallback no longer offers a reset that downloads an empty zone")
+        // The check's key from an earlier stint outlives a new move; it no longer vouches.
+        defaults.set(true, forKey: SyncEngineMoveCheck.sameKey(store))
+        try await SyncEngine.move(to: .own, container: ModelContainerFactory.preview(), storeName: store, defaults: defaults,
+                                  current: .mirror, backUp: { _ in nil }, relaunch: false)
+        XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults),
+                       "\"a store just moved must be whole again first\" is true whatever sameKey says")
+    }
+}

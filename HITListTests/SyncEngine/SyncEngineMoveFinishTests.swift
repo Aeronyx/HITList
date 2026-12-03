@@ -146,9 +146,9 @@ final class SyncEngineMoveFinishTests: XCTestCase {
     }
 
     /// Brief 201's first review (finding 2): a store on the new sync that cannot be opened (the in-memory fallback) can
-    /// be reset again where iCloud is known to have held it whole: the engine said so at rest once, or the check after
-    /// the move agreed. A just-moved first device that was never whole sees the row off, with what to do instead. The
-    /// rule is asked again when the question is answered.
+    /// be reset again where iCloud held it whole when the new sync last said, on a launch that opened it (brief 201's
+    /// second readings: not "once", and not the check after an earlier move). A just-moved first device that was never
+    /// whole sees the row off, with what to do instead. The rule is asked again when the question is answered.
     func testResetIsOfferedAgainOnTheFallbackWhereICloudHeldTheStoreWhole() async throws {
         let failed = SyncStatus(state: .held(.failed("HITList couldn't open the data on this device.")))
         func fallback(whole: Bool) -> LocalCacheReset.Blocker? {
@@ -181,44 +181,103 @@ final class SyncEngineMoveFinishTests: XCTestCase {
             for word in ["CloudKit", "engine", "zone", "mirror"] { XCTAssertFalse(words.localizedCaseInsensitiveContains(word), words) }
         }
 
-        // Written down once, the first time the new sync says iCloud holds everything; forgotten when a move is written.
+        // What the new sync says of iCloud now (brief 201's second readings): written on each change of
+        // `iCloudHoldsEverything`, so a change waiting, a refusal, an error or a hold (a purge, a lost zone, an account
+        // switch, a full iCloud) clears it; a status that says nothing yet of iCloud (none, off, starting) leaves it as
+        // the launch before left it; forgotten when a move is written.
+        let whole = SyncStatus(state: .idle, firstFetchDone: true)
         XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults))
         XCTAssertFalse(LocalCacheReset.noteIfWhole(SyncStatus(state: .sending, waiting: 3, firstFetchDone: true), store: store, defaults: defaults))
         XCTAssertFalse(LocalCacheReset.noteIfWhole(SyncStatus(state: .idle), store: store, defaults: defaults), "before its first fetch")
-        XCTAssertTrue(LocalCacheReset.noteIfWhole(SyncStatus(state: .idle, firstFetchDone: true), store: store, defaults: defaults))
-        XCTAssertFalse(LocalCacheReset.noteIfWhole(SyncStatus(state: .idle, firstFetchDone: true), store: store, defaults: defaults), "once")
+        XCTAssertTrue(LocalCacheReset.noteIfWhole(whole, store: store, defaults: defaults))
+        XCTAssertFalse(LocalCacheReset.noteIfWhole(whole, store: store, defaults: defaults), "written only when it changes")
         XCTAssertTrue(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults))
+        for quiet in [nil, SyncStatus(state: .off), SyncStatus(state: .starting, waiting: 2)] as [SyncStatus?] {
+            XCTAssertFalse(LocalCacheReset.noteIfWhole(quiet, store: store, defaults: defaults), "\(String(describing: quiet))")
+        }
+        XCTAssertTrue(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults), "kept through a launch's start and end")
+        let key = SyncSchema.key(SyncSchema.taskItem, id: UUID())
+        for notWhole in [SyncStatus(state: .sending, waiting: 1, firstFetchDone: true),
+                         SyncStatus(state: .idle, firstFetchDone: true, refused: [key]),
+                         SyncStatus(state: .idle, firstFetchDone: true, lastError: "offline"),
+                         SyncStatus(state: .held(.zonePurged), firstFetchDone: true),
+                         SyncStatus(state: .held(.storageFull), firstFetchDone: true),
+                         SyncStatus(state: .fetching)] { // the last: another account, its first fetch not yet done
+            XCTAssertTrue(LocalCacheReset.noteIfWhole(notWhole, store: store, defaults: defaults), "\(notWhole)")
+            XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults), "\(notWhole): not whole now")
+            XCTAssertTrue(LocalCacheReset.noteIfWhole(whole, store: store, defaults: defaults), "and whole again")
+        }
         try await SyncEngine.move(to: .own, container: ModelContainerFactory.preview(), storeName: store, defaults: defaults,
                                   current: .mirror, backUp: { _ in nil }, relaunch: false)
         XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults), "a store just moved must be whole again")
         defaults.set(true, forKey: SyncEngineMoveCheck.sameKey(store))
-        XCTAssertTrue(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults), "the check after the move agreed")
+        XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults),
+                       "the check after an earlier move vouches for nothing now: only the new sync's own word")
         defaults.removeObject(forKey: SyncEngineMoveCheck.sameKey(store))
 
-        // The watch at launch writes it from the board's own statuses, then goes.
+        // The watch on a launch that opened the store follows the board's statuses for the whole launch.
         let watched = SyncEngineBoard()
-        LocalCacheReset.watchUntilWhole(board: watched, center: .default, store: store, defaults: defaults)
+        LocalCacheReset.watchWhole(board: watched, center: .default, store: store, defaults: defaults)
+        defer { LocalCacheReset.stopWatchingWhole(center: .default) }
+        func settles(_ expected: Bool) async throws {
+            for _ in 0..<50 where LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults) != expected {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
         watched.publish(SyncStatus(state: .sending, waiting: 1, firstFetchDone: true))
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults))
-        watched.publish(SyncStatus(state: .idle, firstFetchDone: true))
-        for _ in 0..<50 where !LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults) {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        watched.publish(whole)
+        try await settles(true)
         XCTAssertTrue(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults))
+        watched.publish(SyncStatus(state: .sending, waiting: 2, firstFetchDone: true))
+        try await settles(false)
+        XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults), "two changes made later in the launch")
+        watched.publish(whole)
+        try await settles(true)
+        XCTAssertTrue(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults), "sent: whole again")
 
-        // The launch arms the watch on the new sync (as it arms the account's on the earlier sync), and the reset asks
-        // the rule again when its question is answered. `install` does not run under hosted tests: the sources say it.
+        // A launch on the new sync that opened its store arms the watch (as it arms the account's on the earlier sync):
+        // on the fallback the failed status would clear the key just before the person needs it. The reset asks the
+        // rule again when its question is answered. `install` does not run under hosted tests: the sources say it.
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
         guard let finish = try? String(contentsOf: root.appending(path: "HITList/Services/SyncEngine/SyncEngineMoveFinish.swift"), encoding: .utf8),
               let row = try? String(contentsOf: root.appending(path: "HITList/Views/Settings/ICloudSettingsGroups.swift"), encoding: .utf8)
         else { throw XCTSkip("the sources are out of reach") }
         XCTAssertTrue(finish.contains("if SyncEngineSwitch.current == .mirror { watchAccount() }"))
-        XCTAssertTrue(finish.contains("if SyncEngineSwitch.current == .own { LocalCacheReset.watchUntilWhole() }"))
+        XCTAssertTrue(finish.contains("if SyncEngineSwitch.current == .own, !ModelContainerFactory.isRunningInMemory { LocalCacheReset.watchWhole() }"))
         let asked = try XCTUnwrap(row.range(of: "if let blocker = LocalCacheReset.blocker {"))
         let requested = try XCTUnwrap(row.range(of: "LocalCacheReset.request()"))
         XCTAssertLessThan(asked.lowerBound, requested.lowerBound, "asked again before the reset is requested")
+    }
+
+    // MARK: - Brief 201, round 2 (the first reviewer's second reading): what the key says when iCloud no longer holds
+    // everything
+
+    /// Whole once, then three changes made offline that never reached iCloud, then the file will not open: the
+    /// fallback offered Reset, and the three were in no fresh copy (only the store set aside for 30 days). The
+    /// reviewer's test, taken as written.
+    func testREV201_aStoreWholeOnceThenWaitingIsNotWholeOnItsFallback() {
+        XCTAssertTrue(LocalCacheReset.noteIfWhole(SyncStatus(state: .idle, firstFetchDone: true), store: store, defaults: defaults))
+        LocalCacheReset.noteIfWhole(SyncStatus(state: .idle, waiting: 3, firstFetchDone: true, lastError: "offline"),
+                                    store: store, defaults: defaults)
+        XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults),
+                       "three changes wait to go: iCloud does not hold this store whole now")
+        XCTAssertEqual(LocalCacheReset.blocker(syncRuns: false, inMemory: true, signedIn: true, moveWaiting: false,
+                                               onEngine: true, engine: SyncStatus(state: .held(.failed("x"))), mirrorPaused: false,
+                                               wasWholeInICloud: LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults)),
+                       .notKnownInICloud)
+    }
+
+    /// The check after an earlier move agreed (`SyncEngineMoveCheck.sameKey`); the store went back to the earlier sync
+    /// and was moved again. What the last stint's check found says nothing of now. The reviewer's test, as written.
+    func testREV201_aSecondMoveForgetsTheEarlierChecksAgreementToo() async throws {
+        defaults.set(true, forKey: SyncEngineMoveCheck.sameKey(store))
+        try await SyncEngine.move(to: .own, container: ModelContainerFactory.preview(), storeName: store, defaults: defaults,
+                                  current: .mirror, backUp: { _ in nil }, relaunch: false)
+        XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: defaults),
+                       "a store just moved must be whole again: what the last stint's check found says nothing of now")
     }
 
     /// Brief 201's second review (finding 2): the Reset row's words are true in every state it can be shown in. A pause
