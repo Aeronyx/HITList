@@ -204,17 +204,32 @@ final class StreamInbox {
 
     /// Siri's road: the quick-add parser and `TaskActions.create` on the app's main context, the words read as of `now`
     /// (when they were said).
+    /// A capture that is all date, time or priority ("Task, December twentieth.", "Task, tomorrow at 4pm.") is never
+    /// dropped: with nothing left for a title, the words as said are the title, and what was read from them still applies
+    /// (brief 195, review round 1; before, the capture was counted skipped and acknowledged, and left Stream unsaved).
     static let addThroughQuickAdd: @MainActor (String, Date, ModelContext) throws -> UUID = { text, now, context in
-        try IntentActions.addTask(text, group: nil, in: context, now: now).id
+        do {
+            return try IntentActions.addTask(text, group: nil, in: context, now: now).id
+        } catch IntentFailure.emptyTitle {
+            var result = quickAddParser(now: now, in: context).parse(IntentActions.dictationNormalized(text))
+            result.title = text
+            return try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: context).id
+        }
     }
 
-    /// The title quick add will give these words, for the note written before a save (`StreamInboxSettings.Adding`).
+    /// The title quick add will give these words, for the note written before a save (`StreamInboxSettings.Adding`): the
+    /// words as said where nothing else is left for one (`addThroughQuickAdd`).
     static func expectedTitle(_ text: String, now: Date, in context: ModelContext) -> String {
+        let title = TaskLimits.clampedTitle(quickAddParser(now: now, in: context).parse(IntentActions.dictationNormalized(text)).title)
+        return title.isEmpty ? TaskLimits.clampedTitle(text) : title
+    }
+
+    /// Quick add's parser as `IntentActions.addTask` makes it: this store's Groups and labels, the week's first day.
+    static func quickAddParser(now: Date, in context: ModelContext) -> QuickAddParser {
         let projects = (try? context.fetch(FetchDescriptor<Project>())) ?? []
         let labels = (try? context.fetch(FetchDescriptor<TaskLabel>())) ?? []
-        let parser = QuickAddParser(now: now, knownProjects: projects.map(\.name), knownLabels: labels.map(\.name),
-                                    weekStart: Preferences.weekStartWeekday())
-        return TaskLimits.clampedTitle(parser.parse(IntentActions.dictationNormalized(text)).title)
+        return QuickAddParser(now: now, knownProjects: projects.map(\.name), knownLabels: labels.map(\.name),
+                              weekStart: Preferences.weekStartWeekday())
     }
 
     /// Whether the app is in front: the iPhone's state (a check in the background spends nothing on the status), and
@@ -612,7 +627,8 @@ final class StreamInbox {
             // A spoken title begins with a capital once quick add has taken its words out ("Task, tomorrow call mom" is
             // "Call mom"; brief 195), as of when it was said. A typed title is never recapitalised: this is the ring's road.
             guard let text = SpokenTask.text(from: item.text, onlyStartingWithTask: onlyStartingWithTask && !item.isTest)
-                .map({ QuickAddParser(now: min(item.saidAt ?? clock(), clock())).capitalizingTitle(in: IntentActions.dictationNormalized($0)) }) else {
+                .map({ Self.quickAddParser(now: min(item.saidAt ?? clock(), clock()), in: context)
+                    .capitalizingTitle(in: IntentActions.dictationNormalized($0)) }) else {
                 // Left in Stream by the rule, or nothing to add.
                 handled.append(item.id)
                 result.skipped += 1
