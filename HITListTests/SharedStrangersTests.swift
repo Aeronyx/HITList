@@ -359,9 +359,32 @@ final class SharedStrangersTests: XCTestCase {
         XCTAssertTrue(center.isOn)
         center.receive(SharedTasksCenter.Invitation(sampleTitle: "Shared Tasks", ownerName: "Sam Rivera"))
         for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(center.joinsStarted, 0, "no join was attempted before Join")
         XCTAssertEqual(center.pendingInvitation?.title, "Shared Tasks", "it waits for Join, on as off")
         XCTAssertEqual(center.pendingInvitation?.ownerName, "Sam Rivera")
         XCTAssertNil(center.store, "nothing was joined: no name or picture went anywhere")
+    }
+
+    // MARK: - Round 1 of the review: someone already in the list, and the owner, aren't asked again (mend 1)
+
+    func testOnlySomeoneNotYetInTheListIsAsked() {
+        XCTAssertTrue(SharedTasksCenter.asksBeforeJoining(status: .pending, role: .privateUser))
+        XCTAssertTrue(SharedTasksCenter.asksBeforeJoining(status: .unknown, role: .publicUser))
+        XCTAssertFalse(SharedTasksCenter.asksBeforeJoining(status: .accepted, role: .privateUser),
+                       "opening the link again from Messages goes back to the list")
+        XCTAssertFalse(SharedTasksCenter.asksBeforeJoining(status: .unknown, role: .owner),
+                       "the owner never reads their own name as the inviter")
+    }
+
+    func testOpeningTheLinkAgainGoesToTheListWithoutAsking() async throws {
+        let suite = "SharedStrangersTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = SharedTasksCenter(defaults: defaults, storeName: "HITList-test.store", isTesting: true)
+        center.setOn(true)
+        center.receive(SharedTasksCenter.Invitation(sampleTitle: "Shared Tasks", ownerName: "Sam Rivera", isAlreadyIn: true))
+        for _ in 0..<50 where center.joinsStarted == 0 { await Task.yield() }
+        XCTAssertEqual(center.joinsStarted, 1, "already in it: it opens, as before this build, without the question")
     }
 
     // MARK: - 10. A member's picture is refused above a sane size before it is decoded (security review, item 10)

@@ -36,22 +36,38 @@ final class SharedTasksCenter {
         let metadata: CKShare.Metadata?
         let title: String
         let ownerName: String?
+        /// The person opening it is already in the list, or owns it (`asksBeforeJoining`).
+        let isAlreadyIn: Bool
 
         init(metadata: CKShare.Metadata) {
             self.metadata = metadata
             title = (metadata.share[CKShare.SystemFieldKey.title] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "a shared list"
             ownerName = metadata.ownerIdentity.nameComponents.map { PersonNameComponentsFormatter.localizedString(from: $0, style: .default) }
                 .flatMap { $0.isEmpty ? nil : $0 }
+            isAlreadyIn = !SharedTasksCenter.asksBeforeJoining(status: metadata.participantStatus, role: metadata.participantRole)
         }
 
         #if DEBUG
-        init(sampleTitle: String, ownerName: String?) {
+        init(sampleTitle: String, ownerName: String?, isAlreadyIn: Bool = false) {
             metadata = nil
             title = sampleTitle
             self.ownerName = ownerName
+            self.isAlreadyIn = isAlreadyIn
         }
         #endif
     }
+
+    /// Whether opening an invitation asks first ("Sam invited you to …", Join / Not now): for anyone not in the list
+    /// yet. Someone who already accepted (opening the link again from Messages is a common way back) and the owner go
+    /// straight to the list, as before 0.9.22, so the owner never reads their own name as the inviter (review round 1).
+    nonisolated static func asksBeforeJoining(status: CKShare.ParticipantAcceptanceStatus, role: CKShare.ParticipantRole) -> Bool {
+        !(role == .owner || status == .accepted)
+    }
+
+    /// How many joins have started (tests read it: an invitation that asks starts none before Join).
+    @ObservationIgnored private(set) var joinsStarted = 0
+    /// An invitation for a list this person is already in is being opened without asking (`receive`).
+    @ObservationIgnored private var joiningAtOnce = false
 
     private(set) var isOn: Bool
     private(set) var phase: Phase = .off
@@ -425,21 +441,38 @@ final class SharedTasksCenter {
     /// An invitation always asks before it joins, on or off (brief 199, from the round-39 security review's item 10):
     /// joining copies this person's HITList name and picture into someone else's list, so it waits for their Join on
     /// the invitation ("Sam invited you to “Shared Tasks”."), which off also switches Shared Tasks on. Before 0.9.22
-    /// an invitation opened while on was joined at once.
+    /// an invitation opened while on was joined at once. Someone already in the list, or its owner, isn't asked.
     func receive(_ invitation: Invitation) {
         pendingInvitation = invitation
-        presentPendingInvitation()
+        guard invitation.isAlreadyIn else {
+            presentPendingInvitation()
+            return
+        }
+        // Already in it, or its owner (`asksBeforeJoining`): nothing new is shared, so the link opens the list.
+        joiningAtOnce = true
+        Task {
+            do {
+                let listID = try await joinPendingInvitation()
+                joiningAtOnce = false
+                if listID != nil, !isTesting { SharedTasksPresenter.presentSharing() }
+            } catch {
+                joiningAtOnce = false
+                problem = SharedTasksSync.describe(error)
+                presentPendingInvitation()
+            }
+        }
     }
 
-    /// Shows the waiting invitation, once there is a window to show it in.
+    /// Shows the waiting invitation, once there is a window to show it in (not while one already in is opening).
     func presentPendingInvitation() {
-        guard pendingInvitation != nil, !isTesting else { return }
+        guard pendingInvitation != nil, !joiningAtOnce, !isTesting else { return }
         SharedTasksPresenter.presentInvitation()
     }
 
     /// Joins the waiting invitation (switching the preview on if needed). Returns the list's id.
     @discardableResult
     func joinPendingInvitation() async throws -> UUID? {
+        joinsStarted += 1
         guard let invitation = pendingInvitation else { return nil }
         guard let metadata = invitation.metadata else { pendingInvitation = nil; return nil }
         setOn(true)
