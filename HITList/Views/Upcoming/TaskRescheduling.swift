@@ -198,9 +198,11 @@ final class RowCalendarOpener {
     func cardDisappeared(_ flag: Binding<Bool>) {
         isShowing = false
         settling?.cancel()
-        settling = Task { @MainActor [weak self] in
-            await self?.sleep(Self.settleWait)
-            guard let self, !Task.isCancelled, !self.isShowing, flag.wrappedValue else { return }
+        // Held for its 300 ms, so a row that leaves while its calendar shows (a sync completes it, midnight regroups) still
+        // clears a list's flag (Upcoming's `pickingDateFor`) once its card has gone (the review, A4).
+        settling = Task { @MainActor [self] in
+            await self.sleep(Self.settleWait)
+            guard !Task.isCancelled, !self.isShowing, flag.wrappedValue else { return }
             flag.wrappedValue = false
         }
     }

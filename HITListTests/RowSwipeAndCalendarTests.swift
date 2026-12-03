@@ -503,4 +503,24 @@ final class Rev196OpenerAttackTests: XCTestCase {
         XCTAssertTrue(flag.value, "A1: the old settle must not take back the new ask (log: \(flag.log))")
     }
 
+    /// A4. The settle after a card goes holds its opener only while it sleeps: a row whose opener is gone (the row left
+    /// its list while its calendar showed) leaves a list-owned flag (Upcoming's `pickingDateFor`) set for good, and the
+    /// swipe's Pick Date on that task is then no change.
+    func testA4AGoneRowLeavesAListsFlagSet() async {
+        let clock = Rev196Clock()
+        var pickingDateFor: String? = "A"
+        let binding = Binding(get: { pickingDateFor == "A" },
+                              set: { open in if open { pickingDateFor = "A" } else if pickingDateFor == "A" { pickingDateFor = nil } })
+        weak var gone: RowCalendarOpener?
+        do {
+            let row = opener(clock)
+            gone = row
+            row.cardAppeared()
+            row.rowDisappeared(binding)             // the row leaves while its calendar shows: kept (isShowing)
+            row.cardDisappeared(binding)            // the popover goes with it: settle until 300
+        }
+        await clock.run(to: 1000)
+        _ = gone
+        XCTAssertNil(pickingDateFor, "A4: the list's flag should not stay set after the row and its calendar have gone")
+    }
 }
