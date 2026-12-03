@@ -9,7 +9,8 @@ import XCTest
 ///   phrase, a joining word), or where a day or repeat stands anywhere in the text ("Four o'clock dentist tomorrow"); not
 ///   before "shadow", "flowers", "news" or "somewhere" ("Five o'clock shadow trim");
 /// - a minute after it makes it a time only where the end, a mark, a dash, a day or another phrase comes right after it
-///   ("Five thirty tomorrow pick up the kids", "Ten fifteen, call Sam"): never before a word ("One twenty page report",
+///   ("Five thirty tomorrow pick up the kids"; a mark or the end only with a day elsewhere, "Ten fifteen, call Sam
+///   tomorrow"): never before a word ("One twenty page report",
 ///   "Four fifty cent stamps", "Three fifty for parking");
 /// - a bare "Four" never is.
 /// Each reads as "at" before its digits does: "Four o'clock dentist tomorrow" as "At 4 dentist tomorrow".
@@ -32,7 +33,8 @@ final class SpokenOpeningHourTests: XCTestCase {
         ("Three o'clock call mom tomorrow p1", "At 3 call mom tomorrow p1"), ("One o'clock tomorrow haircut", "At 1 tomorrow haircut"),
         ("Lunch. Two o'clock dentist tomorrow", "Lunch. At 2 dentist tomorrow"), ("Eight o'clock", "At 8"),
         ("Tomorrow four o'clock dentist", "Tomorrow at 4 dentist"), ("Five thirty tomorrow pick up the kids", "At 5:30 tomorrow pick up the kids"),
-        ("Ten fifteen, call Sam", "At 10:15, call Sam"), ("Twelve thirty - lunch with the team", "At 12:30 - lunch with the team"),
+        ("Ten fifteen, call Sam tomorrow", "At 10:15, call Sam tomorrow"),
+        ("Twelve thirty - lunch with the team on Friday", "At 12:30 - lunch with the team on Friday"),
         ("Seven forty five p1 standup", "At 7:45 p1 standup"), ("Four thirty pm call the bank", "4:30 pm call the bank"),
         ("Seven am gym", "7 am gym"), ("Two o'clock with Sam tomorrow", "At 2 with Sam tomorrow"),
         ("Four o'clock dentist, remind me 30 minutes before tomorrow", "At 4 dentist, remind me 30 minutes before tomorrow"),
@@ -72,5 +74,29 @@ final class SpokenOpeningHourTests: XCTestCase {
                 XCTAssertFalse(r.hasDueTime, line)
             }
         }
+    }
+
+    /// Every word the parser reads in place of words as said stands for at least one of them, and together they are all
+    /// of the time's words (review round 1, T3 and T7: without the one-word refusal or the "at" split the parser crashed
+    /// on these sentences). A regression reads them wrong, in words, rather than crash.
+    func testEveryStandInStandsForWordsAsSaid() {
+        let p = parser(Fixed.date(2026, 10, 21, 9, 0))
+        for line in ["Four-thirty tomorrow call the bank", "Five thirty tomorrow pick up the kids", "Four o'clock dentist tomorrow",
+                     "Half past four tomorrow call mom", "Four-thirty pm call the bank", "Seven forty five p1 standup",
+                     "Five o clock tomorrow run", "Quarter to five tomorrow call"] {
+            let said = line.split(separator: " ").map(String.init)
+            for time in p.spokenTimes(in: said) {
+                XCTAssertFalse(time.standIns.isEmpty, line)
+                for standIn in time.standIns { XCTAssertFalse(standIn.covers.isEmpty, line) }
+                XCTAssertEqual(time.standIns.first?.covers.lowerBound, time.range.lowerBound, line)
+                XCTAssertEqual(time.standIns.last?.covers.upperBound, time.range.upperBound, line)
+            }
+        }
+        let oneWord = p.parse("Four-thirty tomorrow call the bank")
+        XCTAssertEqual(oneWord.title, "Four-thirty call the bank")
+        XCTAssertFalse(oneWord.hasDueTime)
+        let split = p.parse("Five thirty tomorrow pick up the kids")
+        XCTAssertEqual(split.tokens.map(\.text), ["Five thirty", "tomorrow"])
+        assertDate(split.dueDate, 2026, 10, 22, 17, 30)
     }
 }

@@ -48,8 +48,9 @@ import Foundation
 //         word: with, for, to, and, about, then, at, before, please. "to" not before a number ("at nine to five", "at two
 //         to three"); "and" not before a number, "a half", "under", "up" or "over"; "at" not before "once" or "a time".
 //      d. (brief 195) A bare hour and its minutes with no "at", am, pm or o'clock, opening the text or a sentence ("Five
-//         thirty tomorrow pick up the kids", "Ten fifteen, call Sam"): the end of the text, a mark, a dash, a day or
-//         another phrase right after them, never a word ("Four thirty call the bank", "One twenty page report", "Three
+//         thirty tomorrow pick up the kids", "Ten fifteen, call Sam tomorrow"): a day or another phrase right after
+//         them, or the end of the text, a mark or a dash where a day or repeat stands elsewhere in the text ("Three fifty,
+//         parking" is a price; review round 1), never a word ("Four thirty call the bank", "One twenty page report", "Three
 //         fifty for parking" stay words). One word ("Four-thirty") has no room for the "at" that stands in: not read.
 //      e. (brief 195) O'clock with no "at", opening the text or a sentence or after a leading day: as in 4c, or as in 4a
 //         where a day or repeat the parser reads stands elsewhere in the text ("Four o'clock dentist tomorrow"); never
@@ -85,8 +86,10 @@ extension QuickAddParser {
         let lowers = said.map { $0.lowercased() }
         // Capitals in a text with no lower-case letter say nothing ("CALL MOM AT FOUR").
         let allCaps = !said.contains { $0.contains(where: \.isLowercase) }
-        let days = spokenDays(said, lowers, allCaps: allCaps)
-        guard !days.isEmpty else { return timesAndCounts(said, lowers, allCaps: allCaps) }
+        let days = spokenDays(said, lowers, allCaps: allCaps).filter { Self.isWhole($0, words: said.count) }
+        guard !days.isEmpty else {
+            return timesAndCounts(said, lowers, allCaps: allCaps).filter { Self.isWhole($0, words: said.count) }
+        }
         // The words with each day's digits in place, and the words as said each one stands for.
         var saidRead: [String] = [], lowersRead: [String] = [], origin: [Range<Int>] = []
         func keep(_ range: Range<Int>) { for j in range { saidRead.append(said[j]); lowersRead.append(lowers[j]); origin.append(j..<(j + 1)) } }
@@ -102,12 +105,25 @@ extension QuickAddParser {
         }
         keep(k..<said.count)
         func saidRange(_ read: Range<Int>) -> Range<Int> { origin[read.lowerBound].lowerBound..<origin[read.upperBound - 1].upperBound }
-        let times = timesAndCounts(saidRead, lowersRead, allCaps: allCaps).map { time in
+        // Whole on the words read, before they are mapped back to the words as said.
+        let times = timesAndCounts(saidRead, lowersRead, allCaps: allCaps).filter { Self.isWhole($0, words: lowersRead.count) }.map { time in
             SpokenTime(range: saidRange(time.range),
                        standIns: time.standIns.map { .init(lower: $0.lower, covers: saidRange($0.covers)) })
         }
         return (days.filter { day in !times.contains { $0.range.overlaps(day.range) } } + times)
             .sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    /// Each word read in place of words as said stands for at least one of them, in order, and together for all of the
+    /// time's words, inside the `words` there are: one that does not is no reading (a rule that let one through crashed
+    /// the parser on a keystroke: review round 1, T3 and T7).
+    static func isWhole(_ time: SpokenTime, words: Int) -> Bool {
+        var at = time.range.lowerBound
+        for standIn in time.standIns {
+            guard standIn.covers.lowerBound == at, !standIn.covers.isEmpty else { return false }
+            at = standIn.covers.upperBound
+        }
+        return !time.standIns.isEmpty && at == time.range.upperBound && at <= words
     }
 
     /// The times and counts said in words in `said`, whose lowercased words are `lowers` (a day said in words already in
@@ -223,7 +239,7 @@ extension QuickAddParser {
         } else if openingMinutes {
             // 4d. A minute and no am, pm or o'clock: only the end, a mark, a dash, a day or a phrase right after them, never
             // a word ("One twenty page report", "Three fifty for parking"; brief 195).
-            if !followsAsAPhrase(said, lowers, at: end) { return nil }
+            if !followsAsAPhrase(said, lowers, at: end, time: i..<end) { return nil }
         } else if (hasAt || body.pastTo) && (opens || leadingDay) {
             if !followsAnything(said, lowers, at: end, allCaps: allCaps, opens: opens) { return nil }
         } else if !hasAt, body.oclock, opens || leadingDay, !follows(said, lowers, at: end) {
@@ -247,6 +263,9 @@ extension QuickAddParser {
             // No "at" was said: one stands in, so the hour is the open hour "at 4" is. It takes the words before the
             // hour's ("half past" four), or the hour's word before "o'clock" or the minutes ("four" thirty).
             let split = body.pastTo ? body.hourIndex : start + 1
+            // Each stands for at least one word as said: where none is left for one, the words are no time (review round 1,
+            // T3 and T7: a rule that let one through crashed the parser).
+            guard start < split, split < body.end else { return nil }
             standIns = [.init(lower: prefix + "at", covers: start..<split), .init(lower: digits + marks, covers: split..<body.end)]
         }
         return SpokenTime(range: start..<body.end, standIns: standIns)
@@ -340,11 +359,12 @@ extension QuickAddParser {
         return Self.spokenPriority(lowers, at: k) != nil
     }
 
-    /// Rule 4d: right after a bare hour and its minutes opening a sentence, the end of the text, a mark ending their last
-    /// word, a dash, a day or date, or another phrase the parser reads; no joining word (brief 195).
-    private func followsAsAPhrase(_ said: [String], _ lowers: [String], at k: Int) -> Bool {
-        guard k < lowers.count else { return true }
-        if ReminderPhrase.endsClause(said[k - 1]) || ["-", "–", "—"].contains(said[k]) { return true }
+    /// Rule 4d: right after a bare hour and its minutes opening a sentence (`time`), a day or date, or another phrase the
+    /// parser reads; no joining word (brief 195). The end of the text, a mark ending their last word or a dash only where a
+    /// day or repeat stands elsewhere in the text (review round 1, finding 6): "Three fifty, parking" is a price.
+    private func followsAsAPhrase(_ said: [String], _ lowers: [String], at k: Int, time: Range<Int>) -> Bool {
+        guard k < lowers.count else { return holdsADay(lowers, besides: time) }
+        if ReminderPhrase.endsClause(said[k - 1]) || ["-", "–", "—"].contains(said[k]) { return holdsADay(lowers, besides: time) }
         if matchDateOrStart(lowers, at: k) != nil { return true }
         if startsPhrase(Self.countsInDigits(Array(lowers[k..<min(lowers.count, k + 8)])), at: 0) { return true }
         return Self.spokenPriority(lowers, at: k) != nil
