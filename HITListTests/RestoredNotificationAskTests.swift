@@ -32,6 +32,7 @@ final class RestoredNotificationAskTests: XCTestCase {
         center = FakeCenter()
         latch = NotificationScheduler.OnceLatch()
         inFront = true
+        switchedOff = 0
     }
 
     override func tearDown() {
@@ -49,7 +50,27 @@ final class RestoredNotificationAskTests: XCTestCase {
     private func ask(_ reason: String, remindersOn: Bool = true) async -> Bool {
         await NotificationScheduler.askOnRestoredDeviceIfNeeded(context: context, reason: reason, center: center,
                                                                 latch: latch, remindersOn: remindersOn,
-                                                                inFront: { [unowned self] in inFront })
+                                                                inFront: { [unowned self] in inFront },
+                                                                refused: { [unowned self] in switchedOff += 1 })
+    }
+
+    /// Times the refusal switched Reminders off.
+    private var switchedOff = 0
+
+    /// Review 5 of brief 209: a no switches Reminders off, as the Settings switch and the first reminder's question do;
+    /// a yes leaves it on.
+    func testANoSwitchesRemindersOffAndAYesLeavesThemOn() async throws {
+        try addTimedTask()
+        center.answer = false
+        var asked = await ask("local change")
+        XCTAssertTrue(asked)
+        XCTAssertEqual(switchedOff, 1, "refused: Reminders off, so Settings no longer says on")
+        latch = NotificationScheduler.OnceLatch()
+        center.status = .notDetermined
+        center.answer = true
+        asked = await ask("local change")
+        XCTAssertTrue(asked)
+        XCTAssertEqual(switchedOff, 1, "allowed: Reminders stay on")
     }
 
     func testARestoredPhoneIsAskedOnceAtTheFirstSaveThatLeavesAReminder() async throws {

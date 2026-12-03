@@ -163,13 +163,15 @@ enum NotificationScheduler {
         return ((try? context.fetchCount(timed)) ?? 0) > 0
     }
 
-    /// Asks once if `shouldAskOnRestoredDevice` says so. A yes lets this reschedule plan the reminders; a no leaves
-    /// the setting as the person had it, and Settings → Reminders says notifications are not allowed. True if it asked.
+    /// Asks once if `shouldAskOnRestoredDevice` says so. A yes lets this reschedule plan the reminders; a no switches
+    /// Reminders off (`refused`), as the Settings switch and the first reminder's question do (review 5 of brief 209).
+    /// True if it asked.
     @MainActor
     @discardableResult
     static func askOnRestoredDeviceIfNeeded(context: ModelContext, reason: String, center: some PermissionAsking,
                                             latch: OnceLatch, remindersOn: Bool,
-                                            inFront: @MainActor () -> Bool) async -> Bool {
+                                            inFront: @MainActor () -> Bool,
+                                            refused: @MainActor () -> Void) async -> Bool {
         // The cheap checks first: most reschedules stop here without a fetch or a call to the centre.
         guard remindersOn, !latch.done, inFront(), isAPersonsSave(reason) else { return false }
         let something = hasOwnReminder(in: context) || hasTimedTask(in: context)
@@ -181,6 +183,7 @@ enum NotificationScheduler {
                                         askedThisRun: latch.done) else { return false }
         latch.done = true
         let granted = await center.requestAuthorization()
+        if !granted { refused() }
         log.notice("Asked for notifications: reminders were on and this device was never asked: \(granted ? "allowed" : "not allowed", privacy: .public)")
         return true
     }
@@ -372,7 +375,8 @@ enum NotificationScheduler {
         guard isMainStore else { return }
         await askAtFirstReminderIfNeeded(context: context)
         await askOnRestoredDeviceIfNeeded(context: context, reason: reason, center: SystemPermissionAsking(),
-                                          latch: restoredAsk, remindersOn: isEnabled, inFront: { isInFront })
+                                          latch: restoredAsk, remindersOn: isEnabled, inFront: { isInFront },
+                                          refused: { isEnabled = false })
         guard !isRescheduling else {
             rerunReasons.insert(reason)
             return
