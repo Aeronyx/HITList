@@ -255,7 +255,7 @@ final class StrangerHardeningTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(try context.fetch(FetchDescriptor<TaskItem>()).first).updatedAt, Self.past)
     }
 
-    // MARK: - 6. What is copied for Claude does not travel (review 11), and the inbox link leaves the pasteboard (review 4)
+    // MARK: - 6. What is copied for Claude is concealed and expires (review 11), and the inbox link leaves the pasteboard (review 4)
 
     #if os(iOS)
     /// Review round 1, finding 7: George copies on the iPhone and pastes into Claude on the Mac, so the copy keeps

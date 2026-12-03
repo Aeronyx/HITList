@@ -169,7 +169,7 @@ extension IntentActions {
                 return "Flipped ‘\(task.title)’." + next
             }
         }
-        TaskActions.toggleCompletion(task, in: context)
+        TaskActions.toggleCompletion(task, in: context, now: now)
         if !task.isCompleted, let next = task.dueDate {
             return "Done. ‘\(task.title)’ is next due \(spokenDue(next, hasTime: task.hasDueTime, now: now))."
         }
