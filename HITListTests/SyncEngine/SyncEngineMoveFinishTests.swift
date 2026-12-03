@@ -280,6 +280,35 @@ final class SyncEngineMoveFinishTests: XCTestCase {
                        "a store just moved must be whole again: what the last stint's check found says nothing of now")
     }
 
+    /// Defaults that note each key written or removed, in order.
+    private final class RecordingDefaults: UserDefaults, @unchecked Sendable {
+        var writes: [String] = []
+        override func set(_ value: Any?, forKey defaultName: String) {
+            writes.append(defaultName)
+            super.set(value, forKey: defaultName)
+        }
+        override func removeObject(forKey defaultName: String) {
+            writes.append("-" + defaultName)
+            super.removeObject(forKey: defaultName)
+        }
+    }
+
+    /// Brief 201, round 2b (the second reviewer's finding 3): a move to the new sync forgets the key before it writes
+    /// the preference. Forgotten after, a process that ended between the two left an earlier stint's key standing for
+    /// a store the next launch opens on the new sync.
+    func testAMoveForgetsTheKeyBeforeItNamesTheNewSync() async throws {
+        let recording = try XCTUnwrap(RecordingDefaults(suiteName: suite))
+        recording.set(true, forKey: LocalCacheReset.wholeKey(store))
+        recording.writes = []
+        try await SyncEngine.move(to: .own, container: ModelContainerFactory.preview(), storeName: store, defaults: recording,
+                                  current: .mirror, backUp: { _ in nil }, relaunch: false)
+        XCTAssertFalse(LocalCacheReset.wasWholeInICloud(store: store, defaults: recording))
+        let forgot = try XCTUnwrap(recording.writes.firstIndex(of: "-" + LocalCacheReset.wholeKey(store)), "\(recording.writes)")
+        let named = try XCTUnwrap(recording.writes.firstIndex(of: SyncEngineSwitch.preferenceKey(storeName: store)),
+                                  "\(recording.writes)")
+        XCTAssertLessThan(forgot, named, "the key goes before the preference names the new sync: \(recording.writes)")
+    }
+
     /// Brief 201's second review (finding 2): the Reset row's words are true in every state it can be shown in. A pause
     /// may have nothing waiting (offline with everything sent) or be a build that needs an update: "your changes here
     /// aren't in iCloud yet" is not known there. The backup before a reset is best effort, and on a store that would

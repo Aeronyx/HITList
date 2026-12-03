@@ -109,6 +109,11 @@ extension SyncEngine {
         //    the mirror off and before its brain reads the store (`SyncEngine.start`): there the row a merge deletes
         //    is no deletion of the item (its id is still here; the start's whole compare forgets that note), and two
         //    devices that kept different rows meet in iCloud as one record (`RecordMerge` M5).
+        // 2b. A store moved to the new sync must be whole there before Reset local cache is offered on its in-memory
+        //     fallback (`LocalCacheReset.wholeKey`, brief 201's reviews): what it was on an earlier stint says nothing of
+        //     now. Forgotten before the preference names the new sync, so a process that ends between the two leaves
+        //     no earlier stint's word standing (the second reviewer's second reading).
+        if engine == .own { defaults.removeObject(forKey: LocalCacheReset.wholeKey(storeName)) }
         // 3. The preference: from here on the next launch opens the store on `engine`. A move back is the person's
         //    word that this store stays on the mirror: the move made by the app itself never moves it again.
         SyncEngineSwitch.setPreference(engine, storeName: storeName, defaults: defaults)
@@ -119,10 +124,6 @@ extension SyncEngine {
         //     .checkAccount`). Only a process that was not left: leaving it finishes the move; a change made while the
         //     app is closed is not seen.
         SyncEngineMoveFinish.rememberAccount(engine == .own ? account() : nil, storeName: storeName, defaults: defaults)
-        // 3c. A store moved to the new sync must be whole there before Reset local cache is offered on its in-memory
-        //     fallback (`LocalCacheReset.wholeKey`, brief 201's first review): what it was on an earlier stint says
-        //     nothing of now.
-        if engine == .own { defaults.removeObject(forKey: LocalCacheReset.wholeKey(storeName)) }
         // 3b. A move that takes a fresh copy (the hand move back, for every device but the first): the store is set
         //     aside at that launch (as Reset local cache does, never deleted), and the mirror downloads its zone into
         //     a new one. The move the app makes by itself never takes one: it always merges (round 34).
