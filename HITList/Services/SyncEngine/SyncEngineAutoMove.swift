@@ -199,6 +199,12 @@ enum SyncEngineAutoMove {
     /// How long before a "not yet" is asked again in one launch (a Mac stays open for weeks): events ask, never a timer.
     static let askAgainAfter: TimeInterval = 30 * 60
 
+    /// Whether a yes this old is asked again before a move: half an hour or more, and **any age below zero** (brief
+    /// 201's first review, finding 3): a clock set back after the yes would otherwise keep it fresh for as long as it
+    /// was set back, and a pause given meanwhile would not be heard. The wall clock stays the measure (the tests give
+    /// their own, `Live.now`); a clock set back or forward only costs one more question, never a missed pause.
+    static func isStale(age: TimeInterval) -> Bool { age < 0 || age >= askAgainAfter }
+
     /// R1's patience: how long, and over how many launches, a device waits for a mirror that does not catch up.
     static let patience: TimeInterval = 7 * 86_400
     static let patientLaunches = 3
@@ -484,7 +490,7 @@ extension SyncEngineAutoMove {
                 readySince: defaults.object(forKey: SyncEngineAutoMove.readySinceKey(storeName)) as? Date,
                 launches: defaults.integer(forKey: SyncEngineAutoMove.readyLaunchesKey(storeName)), now: clock)
             // A yes is as old as the question that brought it (`lastAsked`, set when the ask began: never younger).
-            let stale = word == .go && (lastAsked.map { clock.timeIntervalSince($0) >= SyncEngineAutoMove.askAgainAfter } ?? true)
+            let stale = word == .go && (lastAsked.map { SyncEngineAutoMove.isStale(age: clock.timeIntervalSince($0)) } ?? true)
             return Facts(isOn: true, engine: live.engine(), preferred: preferred, byArgument: live.byArgument(),
                          inMemory: live.inMemory(), mirrorRunning: live.mirrorRunning(), signedIn: live.signedIn(),
                          caughtUp: live.caughtUp(), waitedLongEnough: waited, mirrorTriedThisLaunch: live.mirrorTried(),

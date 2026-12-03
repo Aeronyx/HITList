@@ -270,6 +270,37 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertEqual(SyncEngineAutoMove.decide(ready()), .move, "a fresh yes moves")
     }
 
+    /// Brief 201's first review (finding 3; its own test, kept under its name): a yes's age is read from the wall clock,
+    /// so a clock set back after the yes would keep it fresh for as long as it was set back, and a pause given
+    /// meanwhile would not be heard. An age below zero is stale too.
+    func testREV201_aClockSetBackKeepsAnOldYesFreshAndThePauseIsMissed() async {
+        let clock = Clock()
+        let asker = Asker(.go)
+        var caughtUp = false
+        var moves = 0
+        let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                           mirrorRunning: { true }, signedIn: { true }, caughtUp: { caughtUp },
+                                           mirrorTried: { true }, leftBehind: { 0 }, now: { clock.now }, log: { _ in },
+                                           move: { moves += 1 })
+        let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: Look(.success(false)),
+                                            asker: asker)
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(run.word, .go)
+        // Two hours pass for the person; the device's clock reads an hour earlier than when it heard the yes.
+        clock.now.addTimeInterval(-3600)
+        asker.answer = .paused
+        caughtUp = true
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(moves, 0, "an old yes is asked again whatever the wall clock says, and the pause is heard")
+        XCTAssertEqual(run.word, .paused)
+        XCTAssertTrue(SyncEngineAutoMove.isStale(age: -1))
+        XCTAssertFalse(SyncEngineAutoMove.isStale(age: 0))
+        XCTAssertFalse(SyncEngineAutoMove.isStale(age: SyncEngineAutoMove.askAgainAfter - 1))
+        XCTAssertTrue(SyncEngineAutoMove.isStale(age: SyncEngineAutoMove.askAgainAfter))
+    }
+
     /// Round 39, brief 201 (lose-data 5): the line a waiting device shows says what waiting costs.
     func testR2_theWaitingLineSaysWhatWaitingCosts() {
         let line = SyncEngineAutoMove.line(zone: .found, moved: false) ?? ""
