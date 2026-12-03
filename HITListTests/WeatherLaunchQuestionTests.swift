@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import HITList
 
 /// Briefs 83 and 209: the location question, as one pure decision. Asked once, in a Release build or a Debug build
@@ -116,5 +117,34 @@ final class WeatherLaunchQuestionTests: XCTestCase {
         XCTAssertEqual(reads, 0, "Core Location is not touched unless the question may be shown")
         _ = LaunchLocationQuestion.decide(ready()) { reads += 1; return .notDetermined }
         XCTAssertEqual(reads, 1)
+    }
+}
+
+// MARK: - Reviewer of brief 209 (uncommitted): the engine's author check, which the builder left without a test
+
+@MainActor
+final class Review209EngineAuthorTests: XCTestCase {
+    /// A save by a context labelled the engine's (`SwiftDataSyncStore.author`) is tasks from iCloud; any other save of
+    /// a task is a person's. Read on the posting thread, inside `save()`, as `CompanionWeather.start` does.
+    func testTheEnginesSaveIsNotATaskAddedHere() throws {
+        let container = ModelContainerFactory.preview()
+        var seen: [Bool] = []
+        let token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
+            guard let context = note.object as? ModelContext, context.container === container,
+                  HITTips.insertsTask(note) else { return }
+            seen.append(CompanionWeather.isEnginesSave(note))
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        let engine = SwiftDataSyncStore.makeContext(container)
+        engine.insert(TaskItem(title: "From iCloud"))
+        try engine.save()
+        let person = ModelContext(container)
+        person.insert(TaskItem(title: "Typed here"))
+        try person.save()
+        container.mainContext.insert(TaskItem(title: "Typed in quick add"))
+        try container.mainContext.save()
+
+        XCTAssertEqual(seen, [true, false, false], "only the engine's own save is tasks arriving")
     }
 }

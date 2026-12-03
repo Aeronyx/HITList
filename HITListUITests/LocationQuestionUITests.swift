@@ -113,6 +113,42 @@ final class LocationQuestionUITests: XCTestCase {
         dryRunAlert.buttons["OK"].tap()
     }
 
+    // MARK: Reviewer of brief 209 (uncommitted): what "covering the screen" misses
+
+    /// A task's own card (the editor), opened with no keyboard, covers the screen as much as quick add does: the moment
+    /// must wait for it to close.
+    func testReview209ADryRunNeverComesOverAnOpenTask() {
+        app.launchArguments = ["-disableCloudKit", "YES", "-hideTips", "-askLocationAtLaunch", "dryrun", "-seedSampleData"]
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-inbox"].waitForExistence(timeout: 15))
+        app.buttons["tab-inbox"].tap()
+        let row = app.staticTexts.matching(NSPredicate(format: "label == %@", "Sample task (safe to delete)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editorTitle"].waitForExistence(timeout: 5), "the editor")
+        let keyboardUp = app.keyboards.firstMatch.exists
+        keep(app.screenshot(), "R1 an open task, keyboard \(keyboardUp ? "up" : "down")")
+        let came = dryRunAlert.waitForExistence(timeout: 18)
+        if came { keep(app.screenshot(), "R2 the dry run over an open task") }
+        XCTAssertFalse(came, "the question came over the task's card (keyboard \(keyboardUp ? "up" : "down"))")
+    }
+
+    /// A row's context menu (a long press) is open: the question must not come over it.
+    func testReview209ADryRunNeverComesOverAContextMenu() {
+        app.launchArguments = ["-disableCloudKit", "YES", "-hideTips", "-askLocationAtLaunch", "dryrun", "-seedSampleData"]
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-inbox"].waitForExistence(timeout: 15))
+        app.buttons["tab-inbox"].tap()
+        let row = app.staticTexts.matching(NSPredicate(format: "label == %@", "Sample task (safe to delete)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1.2)
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        keep(app.screenshot(), "R3 a context menu")
+        let came = dryRunAlert.waitForExistence(timeout: 18)
+        if came { keep(app.screenshot(), "R4 the dry run over a context menu") }
+        XCTAssertFalse(came, "the question came over a context menu")
+    }
+
     // MARK: Helpers
 
     private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }

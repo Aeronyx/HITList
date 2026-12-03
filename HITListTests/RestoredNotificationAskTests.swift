@@ -134,3 +134,24 @@ final class RestoredNotificationAskTests: XCTestCase {
                                                                       authorization: .notDetermined, hasOwnReminder: true))
     }
 }
+
+// MARK: - Reviewer of brief 209 (uncommitted): a save made by sync is not a person's save
+
+@MainActor
+final class Review209SyncSaveReasonTests: XCTestCase {
+    /// The restored device's question waits for "a save made here" (`isAPersonsSave`): the reason the triggers give a
+    /// `ModelContext.didSave`. The engine's own saves (tasks from iCloud) post the same notification; they must not read
+    /// as a person's save, or the question comes seconds after launch with nobody having touched anything.
+    func testTheEnginesSaveIsNotAPersonsSave() throws {
+        let center = NotificationCenter()
+        var reasons: [String] = []
+        let tokens = NotificationScheduler.observeTriggers(in: center) { reasons.append($0) }
+        defer { tokens.forEach(center.removeObserver) }
+        let container = ModelContainerFactory.preview()
+        let engine = SwiftDataSyncStore.makeContext(container)
+        center.post(name: ModelContext.didSave, object: engine, userInfo: [:])
+        XCTAssertEqual(reasons.count, 1)
+        XCTAssertFalse(NotificationScheduler.isAPersonsSave(reasons.joined(separator: ", ")),
+                       "the engine's save was read as \(reasons): the restored device would be asked with nobody acting")
+    }
+}

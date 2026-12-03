@@ -110,3 +110,18 @@ final class EmptyListWordsTests: XCTestCase {
     }
     #endif
 }
+
+// MARK: - Reviewer of brief 209 (uncommitted): the engine opens the store without the mirror
+
+final class Review209EngineBringingTests: XCTestCase {
+    /// On HITList's own engine the container opens with `cloudKitDatabase: .none`, so
+    /// `ModelContainerFactory.isCloudKitEnabled` is false on every launch (the mirror's flag); iCloud is in use through
+    /// `isOwnEngineEnabled` (as `AccountState.current` reads it). The signals `FirstImportWait.signals` hands the rule
+    /// on a new device on the engine, before its first fetch, must still say "bringing".
+    func testANewDeviceOnTheEngineSaysBringingAsItsSignalsAreRead() {
+        let onTheEngine = FirstImportWait.Signals(cloudKitEnabled: false, account: .available, onEngine: true,
+                                                  engineStarted: true, engineFirstFetchDone: false)
+        XCTAssertTrue(FirstImportWait.isBringing(onTheEngine),
+                      "the engine's first fetch is under way: the empty lists should say the tasks are on their way")
+    }
+}
