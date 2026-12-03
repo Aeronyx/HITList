@@ -487,9 +487,13 @@ guessing; Check iCloud… stays as the person's own audit.
   data (the Mac's iCloud section), which holds Syncs through, Friends' devices and the move. It shows elsewhere
   only on a Debug side store or while a hand move waits. A device on the new sync where the group was never
   revealed shows no way back. Its words speak of "the new sync" and "the earlier sync".
-- **Moving a device**: a backup; the rows that share an `id` merged; the preference written; the Mac relaunches,
-  the iPhone and iPad ask to be reopened (until then the app goes on with the engine it runs, and a move that is
-  still waiting can be taken back). The same store file then opens without the mirror
+- **Moving a device**: a backup, and a copy of it kept under a name the rotation never removes (a copy that
+  cannot be written stops the move); the Apple Account the move was written under remembered; the preference
+  written; the Mac relaunches, the iPhone and iPad ask to be reopened (until then the app goes on with the engine
+  it runs, and a move that is still waiting can be taken back). **The move merges no rows** (round 39, brief 201:
+  merged on the mirror, two devices of one account could each delete the other's row of a tie and the task was
+  gone everywhere): rows of a task that share an `id` go across as they are, and the engine merges them at its
+  first start, with the mirror off, before it reads anything. The same store file then opens without the mirror
   (`cloudKitDatabase: .none`) and the engine starts with an empty ledger (section 7): the first device sends
   everything, each later one finds its items already there.
 - **Move every device, one right after another, changing nothing on a device between the first move and its own.**
@@ -707,12 +711,18 @@ forward. No timer. Each rule has a test named after it (`SyncEngineAutoMoveTests
 - **R0 George's word.** One record, `HLRollout/everyone`, in the **public** database of the engine's container
   (`SyncEngineRollout`; the schema file holds the type). No record, a paused one (`paused` 1), one for a later
   build (`minBuild`), or no answer from iCloud: no account starts to move. Asked when it is first needed and
-  again, no sooner than half an hour later, when the app comes forward or the mirror's state changes (a Mac stays
-  open for weeks; events ask, never a timer). George makes the record in the CloudKit Console (Production →
-  Public Database → new record, type `HLRollout`, under whatever name the Console gives it); no released code
-  path writes it (`SyncEngineRolloutTests` greps for one). Among several records one that says wait wins over
-  every other, then the one changed last. The hidden group's row "Everyone's move" shows what iCloud holds now,
-  where the group was revealed by hand.
+  again, no sooner than half an hour later, when the app comes forward (on a Mac: when the app is activated,
+  since its scene stays active while the app is left; brief 201) or the mirror's marks change; events ask, never
+  a timer. **A yes older than half an hour is asked again before a device moves on it, and while that question is
+  in flight the old yes moves nothing** (brief 201): a pause reaches every device on 0.9.22 or later that has not
+  written its move, and never a written move. A device on 0.9.16 to 0.9.21 keeps a yes for the rest of its
+  launch, and such a Mac left open never asks again. What is left: a clock set back by less than a yes's age makes
+  it look younger. George makes the record in the CloudKit Console (Production → Public Database → new record,
+  type `HLRollout`, named `everyone`); making it by a name relies on that type's `recordName` index in
+  Production, which `scripts/release.sh` does not check. No released code path writes it
+  (`SyncEngineRolloutTests` greps for one). Among several records one that says wait wins over every other, then
+  the one changed last. The row "Friends' devices" in For troubleshooting shows what iCloud holds now, where the
+  group was revealed by hand.
 - **R1 When.** Only on a launch on the mirror, on the store's own file (never the in-memory fallback, never with
   iCloud off); signed in; no move waiting, no Debug argument, no store reset waiting; never moved by itself
   before and never moved back by hand (a move back writes a "stay" key: it is the person's word); not tried yet
@@ -723,16 +733,18 @@ forward. No timer. Each rule has a test named after it (`SyncEngineAutoMoveTests
   for good**: seven days and three launches after it was first ready, and once the mirror has ended an import in
   the launch at hand (every launch is behind at its start; a launch counts only once the mirror has tried in
   it), it moves with what it holds, and the sync log says how many records stay in the earlier sync's zone
-  (kept there, not deleted). Then, in order: a backup
-  that succeeded (a failed one stops the move), kept as well under a name the rotation never removes; the rows
-  that share an `id` merged; the preference written. At most one try per launch; a failure says so in the sync
-  log and is tried at a later launch.
+  (kept there, not deleted). Then, in order: a backup that succeeded (a failed one stops the move; an empty
+  store moves with none), kept as well under a name the rotation never removes (a copy that cannot be kept stops
+  the move too; brief 201); the account remembered; the preference written. No rows are merged here (section
+  11). At most one try per launch; a failure says so in the sync log and, in that launch only, in the status
+  line (where the earlier sync has no trouble of its own to say), and is tried at a later launch.
 - **R2 A device follows its own account.** A mirror launch looks for the engine's zone, in the engine's container
   only (one call, no record read), before anything else, and again no sooner than half an hour later. Found:
   another device of this account has moved (George's by hand, or one the word reached first), so this one moves
   as soon as R1 allows, **whatever the word says now**: a pause must never leave one person's devices on two
   syncs. Until it has, the status line reads "Waiting to join the new sync: HITList moves this device once it's
-  up to date." Older builds cannot look, so the moved device's group says its other devices need the update.
+  up to date. Until then, what you change here doesn't reach your devices on the new sync." Older builds cannot
+  look, so the moved device's group says its other devices need the update.
   The look gives up after thirty seconds (offline, CloudKit may wait far longer) and is made again; what a look
   found is forgotten when the account signs out or in during the launch.
 - **Always a merge.** The device keeps its store and merges it with what the zone holds (section 7). Round 33's
@@ -757,7 +769,22 @@ forward. No timer. Each rule has a test named after it (`SyncEngineAutoMoveTests
   every moved tester would have had that row one tap away.
 - **Reset local cache is not offered while a move waits** (`LocalCacheReset.isAvailable`): the next launch opens
   on the other engine, and on the first device of an account the reset would set every task aside there with
-  nothing in iCloud yet to download (brief 172).
+  nothing in iCloud yet to download (brief 172). **Nor while iCloud does not hold this device's changes** (brief
+  201): on the new sync only while the engine runs, its first whole fetch is done and nothing is waiting, refused,
+  failed or held; on the earlier sync not while sync is paused. On a store of the new sync that cannot be opened
+  it is offered only where the last launch that opened the store ended with iCloud holding everything
+  (`LocalCacheReset.wholeKey`, which follows the engine's status for the whole of such a launch and is forgotten
+  at a move); otherwise the row says to quit and open the app again, and to send the sync log. The rule is asked
+  again when the question is answered.
+- **A waiting move is taken back when the account changes under it** (brief 201): a move still waiting in a
+  process that was not left (a card, a sheet or a panel held the finish, or the Mac's relaunch failed) is undone
+  when iCloud signs out or another account is identified; it never writes the "stay" key, so the app may move the
+  device again. **Not covered: an account change while the app is closed between the move and its first opening
+  on the new sync**; the device's tasks then go to the other account's iCloud. A wait at the engine's start was
+  proposed and left out (it would run on every friend's first start and could hold sync for all of them); the
+  runbook asks friends not to change accounts that week. A sound version belongs in core.
+- **The Mac finishes a move only when nothing a person types in is open** (`AppUpdateRules.anyCardOpen`, the
+  question Update and Restart asks; brief 201): inline cards count, as do the Todoist cards and a running import.
 - **A Debug build runs none of this unless asked** (`-syncEngineAutoMove YES` on a side store): with the constant
   alone, agents' side stores and a Development build's own store followed the zones rehearsals left in
   Development. **Rehearsal hooks** (Debug, side stores): that argument,

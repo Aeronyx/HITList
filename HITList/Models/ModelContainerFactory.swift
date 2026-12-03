@@ -136,7 +136,10 @@ enum ModelContainerFactory {
             // The file is there but SwiftData can't open it (damaged, unreadable). This used to be a
             // fatalError at every launch. Never move or delete the file here: run on an empty in-memory
             // store and say so (`localOnlyReason`). A fixed build can still open it, and Settings → Reset
-            // local cache moves it to Trash and downloads everything again from iCloud.
+            // local cache moves it to Trash and downloads what iCloud holds, where it is offered: on the
+            // earlier sync as before, and on the new sync only where the last launch that opened this store
+            // ended with iCloud holding everything (`LocalCacheReset.wholeKey`, brief 201); otherwise the
+            // row says to quit and open the app again, and to send the sync log.
             log.fault("Could not open the store at \(url?.path ?? "the default location", privacy: .public): \(error.localizedDescription, privacy: .public); running on an in-memory store, the file is left alone")
             return (preview(), .inMemory, "Couldn't open this device's data: \(error.localizedDescription)")
         }
