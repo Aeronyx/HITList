@@ -864,6 +864,8 @@ failing test first; a reviewer told to break your work; the table at the end of 
     `Services/ResponseProbe.swift`, the seeding function beside `seedSyncLoad` in `TaskActions.swift`, and the
     app-side list code its measurement names (`Views/TaskListView.swift`, `ListCache.swift`,
     `SidebarCountsModel.swift`, `Views/Search/**`, `Views/Inbox/InboxView.swift`, the snapshot and backup writers).
+    **211** (eight hours in, the same builder on the same branch): Show completed's fetch and its foot row in
+    `Views/TaskListView.swift` and `Views/Inbox/InboxView.swift`, `Views/CompletedPaging.swift`.
   - **194**: core's `TaskOrdering.swift`, `GroupedOrdering.swift`, `UpcomingDays.swift`, the sorting in
     `FilterQuery.swift`; the ordering lines of `Services/Intents/TaskEntity.swift` and `TodayTasksIntent.swift`, of
     `Views/Upcoming/UpcomingSchedule.swift`, the widgets' content and the Claude tools. In `TaskListView.swift` and
