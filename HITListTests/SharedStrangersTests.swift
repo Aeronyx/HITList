@@ -337,6 +337,17 @@ final class SharedStrangersTests: XCTestCase {
         XCTAssertEqual(zones, [SharedTasksRecords.zoneID(of: sams)])
     }
 
+    // MARK: - Round 1 of the review: a first opening offline connects again (mend 2)
+
+    func testSharingTryAgainAndComingBackConnectAgainUntilReady() {
+        XCTAssertEqual(SharedTasksCenter.refreshStep(phase: .connecting, running: true), .connect,
+                       "opened offline the first time: not \"Looking…\" until a relaunch")
+        XCTAssertEqual(SharedTasksCenter.refreshStep(phase: .noAccount, running: true), .connect, "signed in since")
+        XCTAssertEqual(SharedTasksCenter.refreshStep(phase: .ready, running: true), .fetch)
+        XCTAssertEqual(SharedTasksCenter.refreshStep(phase: .ready, running: false), .nothing, "off, or the Debug sample")
+        XCTAssertEqual(SharedTasksCenter.refreshStep(phase: .connecting, running: false), .nothing)
+    }
+
     // MARK: - 6 (continued)
 
     func testTheAccountStatusSaysWhatToDo() {

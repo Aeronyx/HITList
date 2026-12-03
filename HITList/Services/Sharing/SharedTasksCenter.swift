@@ -64,6 +64,17 @@ final class SharedTasksCenter {
         !(role == .owner || status == .accepted)
     }
 
+    /// What Sharing… appearing, Try Again and coming back to the app do.
+    enum RefreshStep: Equatable { case connect, fetch, nothing }
+
+    /// `running`: the store and its engines are up (not the Debug sample, not off). Not ready yet (opened offline the
+    /// first time, or signed out since): connect again, so "Looking for your shared tasks…" doesn't stay until the app
+    /// is relaunched (review round 1); ready: fetch. No timer: these three moments only.
+    nonisolated static func refreshStep(phase: Phase, running: Bool) -> RefreshStep {
+        guard running else { return .nothing }
+        return phase == .ready ? .fetch : .connect
+    }
+
     /// How many joins have started (tests read it: an invitation that asks starts none before Join).
     @ObservationIgnored private(set) var joinsStarted = 0
     /// An invitation for a list this person is already in is being opened without asking (`receive`).
@@ -245,9 +256,10 @@ final class SharedTasksCenter {
 
     private func becameActive() {
         guard let store else { return }
-        if phase != .ready {
+        switch Self.refreshStep(phase: phase, running: sync != nil) {
+        case .connect:
             Task { await connect(Self.container, store: store) }
-        } else {
+        case .fetch:
             // What the others changed while this app was away: shared tasks are rows of Today and the Inbox now
             // (brief 62), and a push can go missing, so coming back to the app fetches too (cheap: the engine asks
             // only for what changed since its last fetch). What iCloud refused before is offered again (brief 199).
@@ -255,6 +267,8 @@ final class SharedTasksCenter {
                 await sync?.fetchNow()
                 store.resendUnsent()
             }
+        case .nothing:
+            break
         }
         refreshProfile()
         presentPendingInvitation()
@@ -287,15 +301,31 @@ final class SharedTasksCenter {
     func refresh() async {
         startIfOn()
         refreshProfile()
-        await sync?.fetchNow()
-        if phase == .ready { store?.resendUnsent() }
+        guard let store else { return }
+        switch Self.refreshStep(phase: phase, running: sync != nil) {
+        case .connect:
+            await connect(Self.container, store: store)
+        case .fetch:
+            await sync?.fetchNow()
+            store.resendUnsent()
+        case .nothing:
+            break
+        }
     }
 
-    /// Sharing…'s Try Again on a line about changes iCloud refused (brief 199): they go again now.
+    /// Sharing…'s Try Again on a line about changes iCloud refused (brief 199): they go again now; not connected yet,
+    /// it connects (which sends them too).
     func retryUnsent() async {
-        guard phase == .ready, let store else { return }
-        store.resendUnsent()
-        await sync?.sendNow()
+        guard let store else { return }
+        switch Self.refreshStep(phase: phase, running: sync != nil) {
+        case .connect:
+            await connect(Self.container, store: store)
+        case .fetch:
+            store.resendUnsent()
+            await sync?.sendNow()
+        case .nothing:
+            break
+        }
     }
 
     @discardableResult
