@@ -16,6 +16,26 @@ final class SearchCompletedTests: XCTestCase {
         return TaskOrdering.searchMatches(open + items.map(\.0), text: text) { moments[$0.filterTitle] ?? nil }
     }
 
+    /// Review of 212, C2: each word once, at most `searchWordLimit` (32) of them, in memory as in the store.
+    func testWordsAreEachOnceAndAtMost32() {
+        XCTAssertEqual(TaskOrdering.searchWordLimit, 32)
+        XCTAssertEqual(TaskOrdering.searchWords("a b a B café cafe ｃａｆｅ"), ["a", "b", "café"])
+        let pasted = (0..<1_000).map { "w\($0)" }.joined(separator: " ")
+        XCTAssertEqual(TaskOrdering.searchWords(pasted), (0..<32).map { "w\($0)" })
+        XCTAssertEqual(TaskOrdering.searchWords(String(repeating: "a ", count: 1_000)), ["a"])
+        let task = PlainTask(title: (0..<40).map { "w\($0)" }.joined(separator: " "), isCompleted: true)
+        XCTAssertEqual(TaskOrdering.searchMatches([task], text: pasted).completedCount, 1)
+    }
+
+    /// Review of 212, C1: width is ignored, as the store ignores it ("Room １２３" is found by "123", and the other way).
+    func testWidthIsIgnored() {
+        let wide = PlainTask(title: "Room \u{FF11}\u{FF12}\u{FF13}", isCompleted: true)
+        let narrow = PlainTask(title: "Room 123", isCompleted: true)
+        XCTAssertEqual(TaskOrdering.searchMatches([wide, narrow], text: "123").completedCount, 2)
+        XCTAssertEqual(TaskOrdering.searchMatches([wide, narrow], text: "\u{FF11}\u{FF12}\u{FF13}").completedCount, 2)
+        XCTAssertEqual(TaskOrdering.searchMatches([wide], text: "123").completed.count, 1)
+    }
+
     func testTheCapIsThree() {
         XCTAssertEqual(TaskOrdering.searchCompletedShown, 3)
     }

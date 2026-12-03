@@ -270,14 +270,32 @@ public enum TaskOrdering {
     /// own field.
     public static let searchCompletedShown = 3
 
-    /// What search looks for: the words of `text`, split at spaces. Blank text has none, and matches nothing.
+    /// At most this many different words are looked for (review of brief 212, C2): a pasted paragraph of a thousand words
+    /// made a query too deep for the store, which then counted nothing. The first `searchWordLimit` different words, in
+    /// memory and in the store alike.
+    public static let searchWordLimit = 32
+
+    /// The options every search match is asked with: whatever the case, the accents or the width ("１２３" is "123"; the
+    /// store's own rule ignores width too, review of brief 212, C1).
+    static let searchOptions: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+
+    /// What search looks for: the words of `text`, split at spaces, each once (a word that differs from an earlier one
+    /// only as the match ignores is the same word), at most `searchWordLimit` of them. Blank text has none, and matches
+    /// nothing.
     public static func searchWords(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isWhitespace).map(String.init)
+        var seen = Set<String>()
+        var words: [String] = []
+        for word in text.split(whereSeparator: \.isWhitespace).map(String.init) {
+            guard seen.insert(word.folding(options: searchOptions, locale: nil)).inserted else { continue }
+            words.append(word)
+            if words.count == searchWordLimit { break }
+        }
+        return words
     }
 
-    /// Whether `text` holds `word`, whatever the case or the accents.
+    /// Whether `text` holds `word`, whatever the case, the accents or the width.
     public static func searchFinds(_ word: String, in text: String) -> Bool {
-        text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        text.range(of: word, options: searchOptions) != nil
     }
 
     /// Every word in the title or the notes (each word in either).
