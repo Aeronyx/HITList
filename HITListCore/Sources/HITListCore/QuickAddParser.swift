@@ -155,8 +155,16 @@ public struct QuickAddParser: Sendable {
     /// One reading of the text, word by word (`parse` adds what reads the whole result).
     func scan(_ input: String, mode: Mode) -> QuickAddResult {
         // A time said in words is read as its digits ("at four thirty" as "at 4:30"; brief 185).
-        let words = readingSpokenTimes(Self.words(in: input), in: input)
+        let typed = Self.words(in: input)
+        let words = readingSpokenTimes(typed, in: input)
         let lowers = words.map(\.lower)
+        // A day said in words that this build refuses ("dentist June fourth at nine"): the sentence holds a date it will
+        // not read. Where the line holds no day of its own, a bare time or repeat would land on a default day (today,
+        // tomorrow), so no date, time or repeat in it is read, and the task has none (a miss, never a wrong date; brief
+        // 195, review round 2). Priority, Group, labels and reminders read as before; a reminder's clock stays the
+        // reminder's and never becomes the due time. Where the line names a day of its own ("Call May first thing
+        // tomorrow", "… on Friday", "… 11/5", "… in 3 days"), everything reads as 0.9.21 read it (review round 2c).
+        let undated = refusesADaySaidInWords(typed.map(\.text)) && !namesADay(lowers)
         var consumed = [Bool](repeating: false, count: words.count)
         var result = QuickAddResult()
         var time: (Int, Int)? = nil
@@ -308,11 +316,11 @@ public struct QuickAddParser: Sendable {
             // "Remind me to call Sam tomorrow" does (brief 180): one date token, its lead the phrase's; with nothing else
             // for a title the lead is the title and the day alone the token (`leadIsTitle`).
             let toIsTyped = { (k: Int) in words[k].range.upperBound == input.endIndex && mode == .live }
-            let day = remindMeOnADay(lowers, at: i + lead, atStart: i == 0,
+            let day = undated ? nil : remindMeOnADay(lowers, at: i + lead, atStart: i == 0,
                                      previous: i + lead > 0 ? words[i + lead - 1].text : nil, toIsTyped: toIsTyped)
             // "Remind me friday 5pm to call Sam", "Remind me tomorrow p1 to …", "Remind me every day to stretch": whatever
             // phrases stand between an opening "remind me" and "to", the "to" is the phrase's (brief 180, round 2).
-            if i == 0, !leadIsTitle, day.map({ $0.length != $0.dayLength + 3 }) ?? true,
+            if i == 0, !leadIsTitle, !undated, day.map({ $0.length != $0.dayLength + 3 }) ?? true,
                let to = remindMeThenTo(lowers, at: lead, toIsTyped: toIsTyped, said: words.map(\.text)) {
                 mark(0, lead + 2, .reminder); remindMeTo = true; spokenStart = words[0].range.lowerBound; pendingTo = to
                 i = lead + 2; continue
@@ -331,22 +339,22 @@ public struct QuickAddParser: Sendable {
                 i += kept > 0 ? kept + day.dayLength : n; continue
             }
             // Recurrence
-            if let (rule, n) = Self.matchRecurrence(lowers, at: i) {
+            if !undated, let (rule, n) = Self.matchRecurrence(lowers, at: i) {
                 result.recurrence = rule; win(i, n, .recurrence); i += n; continue
             }
             // "in 10 minutes", "in two hours": a date token that sets the time as well
-            if let (at, n) = dateParser.matchRelativeTime(in: lowers, at: i) {
+            if !undated, let (at, n) = dateParser.matchRelativeTime(in: lowers, at: i) {
                 moment = at; date = dateParser.startOfDay(at); dateIsStart = false; dateIsTonight = false; win(i, n, .date)
                 i += n; continue
             }
             // Time
-            if let t = dateParser.matchTime(in: lowers, at: i, afternoonAfterAt: false) {
+            if !undated, let t = dateParser.matchTime(in: lowers, at: i, afternoonAfterAt: false) {
                 time = (t.hour, t.minute); timeIsOpen = t.openHour
                 timeIsBareTwelve = t.hour == 12 && Self.isBareTwelve(Array(lowers[i..<(i + t.consumed)]))
                 win(i, t.consumed, .time); i += t.consumed; continue
             }
             // Date (a plain day drops the moment of an earlier "in 2 hours"); "starting friday" too
-            if let (pd, n, isStart) = matchDateOrStart(lowers, at: i) {
+            if !undated, let (pd, n, isStart) = matchDateOrStart(lowers, at: i) {
                 let isTonight = DateExpressionParser.normalize(lowers[i + n - 1]) == "tonight"
                 date = pd.date; moment = nil; dateIsStart = isStart; dateIsTonight = isTonight; win(i, n, .date); i += n
                 // A bare hour right after a date word is its time, on a 24-hour clock: "tom 13", "friday 9".
@@ -368,8 +376,8 @@ public struct QuickAddParser: Sendable {
         // same where the text gives the task no other time, a day typed beside it its day ("Pay rent !at 9am tomorrow";
         // brief 180, the supervisor's ruling on the review of round 36): beside a time of the task's own it is the
         // reminder's moment.
-        if case .clock(let clock, let open)? = ownReminder, let index = spokenClock, date == nil || clockIsAtCode, time == nil,
-           moment == nil, !dueDayIsSet, !(clockIsAtCode && dueTimeIsSet) {
+        if !undated, case .clock(let clock, let open)? = ownReminder, let index = spokenClock, date == nil || clockIsAtCode,
+           time == nil, moment == nil, !dueDayIsSet, !(clockIsAtCode && dueTimeIsSet) {
             time = (clock.hour, clock.minute)
             timeIsOpen = open
             timeIsBareTwelve = clockIsBareTwelve
@@ -501,6 +509,17 @@ public struct QuickAddParser: Sendable {
         return result
     }
 
+    /// The words name a day of their own somewhere: a date the parser reads ("tomorrow", a weekday, "next week", a digit
+    /// date, "in three days", "starting friday"), a moment from now ("in 2 hours"), or a repeat that names its day of the
+    /// month ("every month on the 5th", "on the 15th of every month"; review round 3). (Review round 2c: with one, a refused
+    /// spoken day stops nothing.)
+    func namesADay(_ lowers: [String]) -> Bool {
+        lowers.indices.contains {
+            matchDateOrStart(lowers, at: $0) != nil || dateParser.matchRelativeTime(in: lowers, at: $0) != nil
+                || Self.matchRecurrence(lowers, at: $0)?.0.place != nil
+        }
+    }
+
     /// Where a winning token is kept: one per kind, but two for reminders: the task's own moment (from now, or a clock
     /// time) and one before its due time.
     enum Slot: Hashable {
@@ -572,14 +591,25 @@ public struct QuickAddParser: Sendable {
         return Priority(rawValue: n)
     }
 
-    /// "priority 1" to "priority 4", "priority one" to "priority four" (brief 175): as "p1" to "p4" are. The parser reads
-    /// them only where they end the words (`endsTheWords`).
+    /// "priority 1" to "priority 4", "priority one" to "priority four" (brief 175), and "p one" to "p four" said aloud
+    /// (brief 195): as "p1" to "p4" are. The parser reads them only where they end the words (`endsTheWords`), so "p one
+    /// hundred test" and "the P one bug" stay title words. "p 1" in digits is typed, not said: not read, as in 0.9.21; and
+    /// "p one," with a mark is not read, as "p1," is not.
     static func spokenPriority(_ words: [String], at i: Int) -> Priority? {
-        guard i + 1 < words.count, DateExpressionParser.normalize(words[i]) == "priority" else { return nil }
-        let levels = ["1": 1, "2": 2, "3": 3, "4": 4, "one": 1, "two": 2, "three": 3, "four": 4]
+        guard i + 1 < words.count else { return nil }
+        let lead = DateExpressionParser.normalize(words[i])
+        guard priorityLeads.contains(lead) else { return nil }
         let level = words[i + 1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ",.;:!?"))
-        return levels[level].flatMap(Priority.init(rawValue:))
+        // "p one," as "p1," is: not read (a mark after "p1" leaves it a word in 0.9.21).
+        if lead == "p", level != words[i + 1].lowercased() || words[i].lowercased() != "p" { return nil }
+        let digits = lead == "priority" ? ["1": 1, "2": 2, "3": 3, "4": 4] : [:]
+        return (priorityLevelWords[level] ?? digits[level]).flatMap(Priority.init(rawValue:))
     }
+
+    /// The words before a level said aloud: "priority one", "p one".
+    static let priorityLeads = ["priority", "p"]
+    /// A priority's level said in words.
+    static let priorityLevelWords = ["one": 1, "two": 2, "three": 3, "four": 4]
 
     /// Words said to the app end at `words[k]` rather than run on as part of a sentence (the review of brief 175): `k`
     /// is the end of the text, the word before it ends in punctuation, or a dash or another phrase starts there. "Fix

@@ -116,6 +116,56 @@ final class StreamInboxTests: XCTestCase {
         }
     }
 
+    /// A spoken title begins with a capital once quick add has taken its words out (brief 195; brief 189's review found
+    /// it): "Task, tomorrow call mom" is "Call mom", not "call mom". A first word with capitals of its own stays as said,
+    /// and the note written before the save names the title the task gets.
+    func testASpokenTitleBeginsWithACapital() async throws {
+        relay.add("int-1", "Task, tomorrow call mom.")
+        relay.add("int-2", "Task, at 4pm pick up the kids.")
+        relay.add("int-3", "Task: tomorrow iPhone case")
+        relay.add("int-4", "Task, p2 email the landlord")
+        let inbox = try await connected()
+        let result = await inbox.check(.checkNow)
+        XCTAssertEqual(result.added, 4)
+        let calendar = Calendar.current
+        let mom = try task("Call mom")
+        XCTAssertEqual(mom.dueDate, calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())))
+        XCTAssertTrue(try tasks().contains { $0.title == "Pick up the kids" && $0.hasDueTime })
+        XCTAssertNotNil(try? task("iPhone case"))
+        XCTAssertEqual(try task("Email the landlord").priorityValue, .p2)
+        // The capital is read with this store's Groups, as the task is (review round 1): a two-word Group keeps its words.
+        container.mainContext.insert(Project(name: "Home Improvement"))
+        relay.add("int-5", "Task, #home improvement fix sink tomorrow.")
+        _ = await inbox.check(.checkNow)
+        let sink = try task("Fix sink")
+        XCTAssertEqual(sink.project?.name, "Home Improvement")
+        XCTAssertFalse(try tasks().contains { $0.title.first?.isLowercase == true && $0.title != "iPhone case" })
+        // The note's title is the task's: a kill between the save and the ack finds the task by it.
+        let said = QuickAddParser().capitalizingTitle(in: "Tomorrow call mom")
+        XCTAssertEqual(StreamInbox.expectedTitle(said, now: Date(), in: container.mainContext), "Call mom")
+    }
+
+    /// A capture that is all date, time or priority is never dropped (brief 195, review round 1, finding 7): with nothing
+    /// left for a title, the words as said are the title, and what was read from them still applies. Before, the capture
+    /// was counted skipped and acknowledged, so it left Stream with nothing saved.
+    func testACaptureThatIsAllDateKeepsItsWordsAsItsTitle() async throws {
+        relay.add("int-1", "Task, tomorrow at 4pm.")
+        relay.add("int-2", "Task, p2.")
+        let inbox = try await connected()
+        let result = await inbox.check(.checkNow)
+        XCTAssertEqual(result.added, 2)
+        XCTAssertEqual(result.skipped, 0)
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date()))!
+        let dated = try task("Tomorrow at 4pm")
+        XCTAssertEqual(dated.dueDate, calendar.date(bySettingHour: 16, minute: 0, second: 0, of: tomorrow))
+        XCTAssertTrue(dated.hasDueTime)
+        XCTAssertEqual(try task("P2").priorityValue, .p2)
+        XCTAssertEqual(relay.acks, [["int-1", "int-2"]])
+        // The note written before the save names the title the task gets.
+        XCTAssertEqual(StreamInbox.expectedTitle("Tomorrow at 4pm", now: Date(), in: container.mainContext), "Tomorrow at 4pm")
+    }
+
     func testTheAckCarriesExactlyTheHandledIDs() async throws {
         relay.add("a", "Task: call mom")
         relay.add("b", "Remember where I parked")
