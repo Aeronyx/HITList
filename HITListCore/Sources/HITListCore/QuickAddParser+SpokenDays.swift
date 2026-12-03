@@ -75,9 +75,9 @@ extension QuickAddParser {
     /// `refused` is set where the words make a day this build will not read (`refusesADaySaidInWords`).
     func spokenDay(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool, refused: inout Bool) -> SpokenTime? {
         guard let (day, length) = Self.spokenOrdinal(lowers, at: k) else { return nil }
-        // After "twenty" or "thirty" an ordinal is never read alone (review round 1, finding 2): "thirty first September"
-        // cannot be, and is no September 1; "twenty ninth February" with no 29th is no February 9.
-        if k > 0, Self.ordinalTensWords[lowers[k - 1]] != nil { return nil }
+        // After a number word with no mark an ordinal is never read alone (review rounds 1 and 2): "thirty first September"
+        // cannot be, and is no September 1; nor "forty first July", "one hundred first January", "twenty- first October".
+        if k > 0, lowers[k - 1].first?.isLetter == true, Self.isNumber(lowers[k - 1]) { return nil }
         let end = k + length
         // A capital in the middle of a sentence is a name ("December Third Street").
         if !allCaps, (k..<end).contains(where: { Self.isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
