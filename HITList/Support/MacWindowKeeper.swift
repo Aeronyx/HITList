@@ -74,6 +74,9 @@ final class MacWindowKeeper {
         guard window.attachedSheet == nil else { return true }
         hidden = window
         window.alphaValue = 0
+        // Off the screen for the hand too (review of brief 193): the window server still hit-tests a window at alpha 0,
+        // and a click where it was belongs to whatever is behind.
+        window.ignoresMouseEvents = true
         DispatchQueue.main.async { [weak self, weak window] in
             MainActor.assumeIsolated {
                 guard let self, let window, self.hidden === window else { return }
@@ -86,7 +89,13 @@ final class MacWindowKeeper {
     /// The window ordered out, while it shows nothing, and made opaque again for its return.
     private func putAway(_ window: NSWindow) {
         window.orderOut(nil)
+        showsAgain(window)
+    }
+
+    /// Opaque and clickable again, for its return.
+    private func showsAgain(_ window: NSWindow) {
         window.alphaValue = 1
+        window.ignoresMouseEvents = false
     }
 
     /// Shows the hidden window again. False when there is none (SwiftUI then opens a new one).
@@ -95,7 +104,7 @@ final class MacWindowKeeper {
         guard let window = hidden else { return false }
         hidden = nil
         // Back before it was ordered out (`shouldClose`): it is still in its place, only transparent.
-        window.alphaValue = 1
+        showsAgain(window)
         window.makeKeyAndOrderFront(nil)
         return true
     }

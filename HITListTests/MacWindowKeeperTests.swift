@@ -67,5 +67,24 @@ final class MacWindowKeeperTests: XCTestCase {
         XCTAssertTrue(keeper.shouldClose(first), "another window of the app is on screen")
         XCTAssertEqual(first.alphaValue, 1, "a real close is left to AppKit")
     }
+
+    /// Review of brief 193, finding 1: the window server still hit-tests a window whose alpha is 0, so until it is
+    /// ordered out a click meant for what is behind would land in the invisible window.
+    func testTheTransparentWindowTakesNoClicks() async {
+        let keeper = MacWindowKeeper()
+        let window = window()
+        keeper.adopt(window)
+        XCTAssertFalse(keeper.shouldClose(window))
+        XCTAssertTrue(window.ignoresMouseEvents, "a click on the empty place goes to the window behind")
+        await nextTurn()
+        XCTAssertFalse(window.ignoresMouseEvents, "ordered out, and ready to take clicks when it is back")
+        XCTAssertTrue(keeper.reopen())
+        XCTAssertFalse(window.ignoresMouseEvents, "clickable again when it comes back")
+        // A return inside the turn, too.
+        XCTAssertFalse(keeper.shouldClose(window))
+        XCTAssertTrue(keeper.reopen())
+        XCTAssertFalse(window.ignoresMouseEvents)
+    }
+
 }
 #endif
