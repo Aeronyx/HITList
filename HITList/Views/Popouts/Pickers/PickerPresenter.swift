@@ -78,6 +78,20 @@ enum PickerKind: Hashable, CaseIterable {
     func width(room: CGFloat?) -> CGFloat {
         self == .reminder && isShort(room: room) ? PickerKind.date.width : width
     }
+
+    /// The largest text size of a calendar (the date and deadline cards) with less room than its regular layout takes
+    /// (`isShort`): the largest of the standard sizes, where its 28 pt short-layout days still hold two figures (brief
+    /// 196: at the first accessibility size they showed "…" for every two-figure day, the row's calendar mid-list on an
+    /// iPhone 16).
+    static var shortSizeCap: DynamicTypeSize { .xxxLarge }
+
+    /// The card's largest text size with `room` beside its chip (iPhone and iPad): `HITType.controlSizeCap` (brief 173)
+    /// for every card in any room, except a calendar short of room (`shortSizeCap`). Only the calendars: applied to every
+    /// card, quick add's Group rows on an iPhone on its side fell from 31 pt to 26–28 at the third accessibility size
+    /// (the review of brief 196, finding 1).
+    func sizeCap(room: CGFloat?) -> DynamicTypeSize {
+        (self == .date || self == .deadline) && isShort(room: room) ? Self.shortSizeCap : HITType.controlSizeCap
+    }
 }
 
 extension View {
@@ -245,10 +259,6 @@ private struct PickerPopoverCard<Card: View>: View {
 
     private var width: CGFloat { min(kind.width(room: room), widest ?? .infinity) }
 
-    /// The largest text size of a card with less room than its regular layout takes (`PickerKind.isShort`): the largest
-    /// of the standard sizes, where its calendar's 28 pt days still hold two figures.
-    static var shortSizeCap: DynamicTypeSize { .xxxLarge }
-
     var body: some View {
         Group {
             if let room, !kind.selfScrolls {
@@ -264,10 +274,8 @@ private struct PickerPopoverCard<Card: View>: View {
         .environment(\.pickerRoom, room)
         // A card of a fixed width packed with controls (a month's 42 days, a time field and Repeat side by side): past
         // the first accessibility size the month's numbers ran into each other and the time read "1…" (round 34,
-        // brief 173). Every chip's card, here once. A card in its short layout stops lower still (brief 196): its calendar's
-        // 28 pt days held "8" but not "28" at the first accessibility size, and showed "…" for every two-figure day (the
-        // row's calendar at the largest text size, on a row mid-list on an iPhone 16).
-        .dynamicTypeSize(...(kind.isShort(room: room) ? Self.shortSizeCap : HITType.controlSizeCap))
+        // brief 173). Every chip's card, here once (`PickerKind.sizeCap`).
+        .dynamicTypeSize(...kind.sizeCap(room: room))
         .background(Theme.surface)
         .preferredColorScheme(.dark)
         .tint(Theme.accent)

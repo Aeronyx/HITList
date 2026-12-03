@@ -218,6 +218,23 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         XCTAssertEqual(plain.dueDate, tomorrow)
     }
 
+    // MARK: The short-room text cap is the calendars' (the review of brief 196, finding 1)
+
+    /// A card short of room stops at the largest standard size only where it is a calendar (the date and deadline cards,
+    /// whose 28 pt short-layout days held no two figures at the first accessibility size). Every other card keeps
+    /// `HITType.controlSizeCap` in any room, as in 0.9.21: on an iPhone on its side at the third accessibility size the
+    /// shared cap had shrunk quick add's Group rows from 31 pt to 26–28 and Reminder's from 28 to 24.
+    func testOnlyTheCalendarsStopAtTheShortCap() {
+        let short: CGFloat = 120
+        for kind in PickerKind.allCases {
+            XCTAssertEqual(kind.sizeCap(room: nil), HITType.controlSizeCap, "\(kind), no room given")
+            XCTAssertEqual(kind.sizeCap(room: 2000), HITType.controlSizeCap, "\(kind), all the room it needs")
+            let calendar = kind == .date || kind == .deadline
+            XCTAssertEqual(kind.sizeCap(room: short), calendar ? PickerKind.shortSizeCap : HITType.controlSizeCap,
+                           "\(kind), short of room")
+        }
+    }
+
     /// The swipes by side: an ordinary row's Tomorrow (and Upcoming's Pick Date); nothing on the leading side of a
     /// switch's row; Delete on the trailing side of both; nothing where the row may not be written.
     func testTheSwipesOfASwitchsRow() {

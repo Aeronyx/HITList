@@ -836,3 +836,129 @@ final class RowSwipeUITests: XCTestCase {
         add(shot)
     }
 }
+
+// MARK: - The review of brief 196: its attacks on the iPhone (R1 and R2 measure; R3 holds the calendars-only cap)
+
+extension RowSwipeUITests {
+    /// R1. Week layout → Overdue sheet: a day picked from each row's calendar until the list is empty. After the last one
+    /// the sheet has nowhere to stand (its presenter, the Overdue button, goes when nothing is overdue): the app must be
+    /// left usable, with no sheet or card behind.
+    func testRev196R1TheOverdueSheetEmptiedFromTheCalendar() throws {
+        launch(confirmDelete: false, extra: ["-upcomingLayout", "week"])
+        addTask("Pay the plumber yesterday p1")
+        open(.upcoming)
+        let overdue = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Overdue")).firstMatch
+        XCTAssertTrue(overdue.waitForExistence(timeout: 10), "Overdue in the Week layout's header")
+        print("REV196 R1 overdue button: \(overdue.label)")
+        overdue.tap()
+        let list = app.descendants(matching: .any)["weekOverdueList"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "the Overdue list")
+        var moved = 0
+        for pass in 1...8 {
+            let rowsInList = list.descendants(matching: .any).matching(identifier: "taskRow").allElementsBoundByIndex
+                .filter { $0.exists && $0.isHittable }
+            guard let first = rowsInList.first else { break }
+            let title = first.label
+            print("REV196 R1 pass \(pass): \(rowsInList.count) rows, moving \(title)")
+            first.press(forDuration: 1.0)
+            guard app.buttons["Reschedule"].waitForExistence(timeout: 5) else {
+                keep("R1 pass \(pass) no Reschedule for \(title)")
+                print("REV196 R1 pass \(pass): no Reschedule in \(title)'s menu (a switch?)")
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+                break
+            }
+            app.buttons["Reschedule"].firstMatch.tap()
+            XCTAssertTrue(menuItem("Pick Date…").waitForExistence(timeout: 3))
+            menuItem("Pick Date…").tap()
+            let card = app.descendants(matching: .any)["pickDateCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 6), "R1 pass \(pass): the calendar shows")
+            pause(0.8)
+            if pass == 1 { keep("R1 the calendar over the Overdue sheet") }
+            guard let later = dayButton(daysFromNow: 2) else { XCTFail("a day two on"); break }
+            later.tap()
+            moved += 1
+            pause(1.5)
+            if !list.exists { break }
+        }
+        pause(2)
+        keep("R1 after the last overdue task moved")
+        print("REV196 R1 moved \(moved); list exists \(list.exists); overdue button exists \(overdue.exists); card exists \(app.descendants(matching: .any)["pickDateCard"].firstMatch.exists)")
+        XCTAssertFalse(app.descendants(matching: .any)["pickDateCard"].firstMatch.exists, "no calendar left behind")
+        XCTAssertTrue(waitUntil(5) { !list.exists }, "the emptied list has gone")
+        // The app answers: Today's tab takes a tap, and Upcoming's again.
+        let todayTab = app.buttons["tab-today"]
+        XCTAssertTrue(todayTab.waitForExistence(timeout: 5) && todayTab.isHittable, "the tabs take a tap")
+        todayTab.tap()
+        XCTAssertTrue(todayTab.wait(for: \.isSelected, toEqual: true, timeout: 5), "Today opens")
+        open(.upcoming)
+        keep("R1 Upcoming again")
+    }
+
+    /// R2. The shared cap's reach: quick add's Reminder card at the third accessibility size. Prints the height of the
+    /// card's first offset label; compared across builds (with and without the short cap) by the reviewer.
+    func testRev196R2QuickAddsReminderCardAtAX3() throws {
+        launch(confirmDelete: false, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        let island = app.buttons["quickAddButton"].firstMatch, toolbar = app.buttons["toolbarAddTask"].firstMatch
+        XCTAssertTrue(island.waitForExistence(timeout: 10) || toolbar.exists, "the +")
+        (island.exists ? island : toolbar).tap()
+        let title = app.descendants(matching: .any)["quickAddTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        app.typeText("Cap probe")
+        for chipID in ["quickAddReminderChip", "quickAddGroupChip", "quickAddDateChip"] {
+            let chip = app.descendants(matching: .any)[chipID].firstMatch
+            guard chip.waitForExistence(timeout: 5) else { print("REV196 R2 \(chipID) not found"); continue }
+            if !chip.isHittable { print("REV196 R2 \(chipID) not hittable"); continue }
+            chip.tap()
+            let card = app.descendants(matching: .any)["pickerCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5), "\(chipID): its card")
+            pause(1)
+            keep("R2 \(chipID) at AX3")
+            let texts = card.staticTexts.allElementsBoundByIndex.prefix(8).map { "\($0.label)=\(Int($0.frame.height))" }
+            let buttons = card.buttons.allElementsBoundByIndex.prefix(8).map { "\($0.label)=\(Int($0.frame.height))" }
+            print("REV196 R2 \(chipID) card \(card.frame) texts \(texts) buttons \(buttons)")
+            dismissPopover()
+            pause(1)
+        }
+    }
+
+    /// R3. The same cards where the room is short (an iPhone on its side), at the third accessibility size: only a
+    /// calendar stops at the short cap (`PickerKind.shortSizeCap`); quick add's Group and Reminder cards keep 0.9.21's
+    /// text (the review measured 31 pt Group rows and 28 pt Reminder offsets there, 26–28 and 24 with the shared cap).
+    func testRev196R3QuickAddsCardsOnItsSideAtAX3() throws {
+        try XCTSkipIf(isPad, "an iPhone held on its side")
+        let floors = ["quickAddGroupChip": CGFloat(30), "quickAddReminderChip": 27]
+        launch(confirmDelete: false, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        pause(1.5)
+        let island = app.buttons["quickAddButton"].firstMatch, toolbar = app.buttons["toolbarAddTask"].firstMatch
+        XCTAssertTrue(island.waitForExistence(timeout: 10) || toolbar.exists, "the +")
+        (island.exists ? island : toolbar).tap()
+        let title = app.descendants(matching: .any)["quickAddTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        app.typeText("Cap probe")
+        for chipID in ["quickAddGroupChip", "quickAddReminderChip", "quickAddPriorityChip"] {
+            let chip = app.descendants(matching: .any)[chipID].firstMatch
+            guard chip.waitForExistence(timeout: 5), chip.isHittable else {
+                XCTFail("R3: \(chipID) not reachable")
+                continue
+            }
+            chip.tap()
+            let card = app.descendants(matching: .any)["pickerCard"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5), "\(chipID): its card")
+            pause(1)
+            keep("R3 \(chipID) on its side at AX3")
+            let texts = card.staticTexts.allElementsBoundByIndex.prefix(6).map { "\($0.label)=\(Int($0.frame.height))" }
+            let buttons = card.buttons.allElementsBoundByIndex.prefix(6).map { "\($0.label)=\(Int($0.frame.height))" }
+            print("REV196 R3 \(chipID) card \(card.frame) texts \(texts) buttons \(buttons)")
+            if let floor = floors[chipID] {
+                let tallest = card.staticTexts.allElementsBoundByIndex.prefix(12).map(\.frame.height).max() ?? 0
+                XCTAssertGreaterThanOrEqual(tallest, floor, "R3: \(chipID)'s text keeps 0.9.21's size (texts \(texts))")
+            }
+            dismissPopover()
+            pause(1)
+        }
+    }
+}
