@@ -436,6 +436,83 @@ final class RowSwipeUITests: XCTestCase {
         }
     }
 
+    // MARK: Brief 213: the menu's Delete asks; a move shows its toast with Undo
+
+    /// A long press on a row of Today, then Delete: the one question, saying it can't be undone; Cancel keeps the task.
+    func test7TheMenusDeleteAsks() throws {
+        launch()
+        open(.today)
+        let title = Demo.todayMenu
+        let target = row(titled: title)
+        XCTAssertTrue(target.waitForExistence(timeout: 10), title)
+        openMenu(on: target)
+        let delete = menuItem("Delete")
+        XCTAssertTrue(delete.waitForExistence(timeout: 3), "the row's menu: Delete")
+        delete.tap()
+        let question = app.staticTexts[Self.question(title)]
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "the menu's Delete asks")
+        XCTAssertTrue(app.staticTexts["This can’t be undone."].exists, "and says it can't be undone")
+        XCTAssertTrue(target.exists, "nothing goes before the answer")
+        pause()
+        snapshot("213 The delete question from a row's menu")
+        cancelQuestion()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row(titled: title).waitForExistence(timeout: 5), "Cancel keeps the task")
+    }
+
+    /// Today: a swipe to Tomorrow shows "Moved to Tomorrow · Undo" beside the "+"; Undo puts the task back under Today. A
+    /// second move replaces the toast, and its Undo puts back only the second.
+    func test8AMovesToastUndoes() throws {
+        launch()
+        open(.today)
+        let title = Demo.today
+        let target = row(titled: title)
+        XCTAssertTrue(target.waitForExistence(timeout: 10), title)
+        let heading = Self.heading(above: target.frame, in: app)
+        drag(target, .leading, .fast)
+        XCTAssertTrue(target.waitForNonExistence(timeout: 5), "moved out of Today")
+        let toast = app.buttons["Moved to Tomorrow, Undo"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 3), "the move's toast")
+        pause()
+        snapshot("213 The toast after a swipe to Tomorrow")
+        toast.tap()
+        let back = row(titled: title)
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "Undo: back in Today")
+        XCTAssertEqual(Self.heading(above: back.frame, in: app), heading, "under the same heading as before")
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 3), "the toast goes with its Undo")
+
+        // Two moves: one toast, the second's.
+        drag(row(titled: title), .leading, .fast)
+        XCTAssertTrue(toast.waitForExistence(timeout: 3))
+        let second = row(titled: Demo.todayMenu)
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        drag(second, .leading, .fast)
+        XCTAssertTrue(second.waitForNonExistence(timeout: 5), "the second moved out of Today")
+        let toasts = app.buttons.matching(NSPredicate(format: "label ENDSWITH ', Undo'"))
+        XCTAssertTrue(waitUntil { toasts.count == 1 }, "one toast at a time: \(toasts.count)")
+        toasts.firstMatch.tap()
+        XCTAssertTrue(row(titled: Demo.todayMenu).waitForExistence(timeout: 5), "the second move undone")
+        XCTAssertFalse(row(titled: title).exists, "the first stays on tomorrow")
+    }
+
+    /// Settings → General has no "Confirm before deleting" any more.
+    func test9GeneralHasNoConfirmBeforeDeleting() throws {
+        launch()
+        open(.inbox)
+        app.buttons["browseButton"].firstMatch.tap()
+        let gear = app.buttons["settingsButton"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 5))
+        gear.tap()
+        let general = app.descendants(matching: .any)["settings-page-general"].firstMatch
+        XCTAssertTrue(general.waitForExistence(timeout: 5), "Settings opened")
+        general.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings-badge"].firstMatch.waitForExistence(timeout: 5), "General")
+        XCTAssertFalse(app.descendants(matching: .any)["settings-confirm-delete"].firstMatch.exists, "no Confirm before deleting")
+        XCTAssertFalse(app.staticTexts["Confirm before deleting"].exists)
+        pause()
+        snapshot("213 Settings → General")
+    }
+
     // MARK: The swipe's Delete always asks, however it is reached (round 38's ruling)
 
     /// The three ways a finger reaches the swipe's Delete (every Delete asks since brief 213, which took the setting
