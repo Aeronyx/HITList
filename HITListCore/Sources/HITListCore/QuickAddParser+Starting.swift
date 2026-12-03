@@ -9,11 +9,18 @@ extension QuickAddParser {
     /// "on friday"). `isStart` says the words began with "starting": the date is the repeat's first day,
     /// so a rule that does not fall on it starts at its first occurrence on or after it.
     func matchDateOrStart(_ words: [String], at i: Int) -> (date: ParsedDate, consumed: Int, isStart: Bool)? {
-        if let (date, n) = dateParser.matchDate(in: words, at: i) { return (date, n, false) }
+        if let (date, n) = matchDay(words, at: i) { return (date, n, false) }
         guard DateExpressionParser.normalize(words[i]) == "starting" else { return nil }
         var j = i + 1
         if j < words.count, DateExpressionParser.normalize(words[j]) == "from" { j += 1 }
-        guard let (date, n) = dateParser.matchDate(in: words, at: j) else { return nil }
+        guard let (date, n) = matchDay(words, at: j) else { return nil }
         return (date, j - i + n, true)
+    }
+
+    /// A date phrase at `words[i]`: a span from a day ("3 days from friday", brief 215), which holds the shorter "3 days",
+    /// or any date the date parser reads.
+    private func matchDay(_ words: [String], at i: Int) -> (ParsedDate, Int)? {
+        if let (date, n) = matchSpanFromDay(words, at: i) { return (date, n) }
+        return dateParser.matchDate(in: words, at: i)
     }
 }
