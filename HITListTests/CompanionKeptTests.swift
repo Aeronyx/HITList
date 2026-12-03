@@ -4,43 +4,95 @@ import XCTest
 
 /// Drawings George has said to keep (round 23, 2026-11-12, on 0.9.6: "Hush is actually the perfect example of a
 /// good rework … Keep the new Hush"). A change to one of them fails here, so it is a decision and never a side
-/// effect; the digests are of each frame's rows joined by newlines, computed once from the `v0.9.6` tag.
+/// effect; the digests are of each frame's rows joined by newlines, first computed from the `v0.9.6` tag.
+/// Round 24 (brief 125, George: "Hush: done for now") gave the 18 frames it draws whole for the rain their water, and
+/// 5 new ones (the drop's landing, and asleep in the rain a still and its drop); the other 75 stayed 0.9.6's.
+/// Round 39 (brief 192; George, 2026-12-02: "although I love the vibe of Hush, something about his colorway and sprites
+/// feels a bit unfinished") is the next decision: one finish, by script, on all 98 frames, no pose moved. The ears'
+/// lining is frost (`f`) wherever the ear is, where `r` sat on the ear's own value and did not read at real size; the
+/// crown's outline is joined, the body's sides and underside shaded (the rain's shake too); asleep the lone lining
+/// pixel on each cheek is cheek; the right ear's flick mirrors the left's; the ears held out to cool bend a row at a
+/// time; the falling flake stays snow. After its review the toes and the shadow under the rain hood's brim went back to
+/// 0.9.21's (George: "Do not heavily modify the creatures"). The digests are now that drawing's. 0.9.21's, all 98
+/// frames in name order, for the record:
+/// b295762271dcc303ccf99c0eaa024587e38074320cf0ff4bb0a1b27cea160a78.
 final class CompanionKeptTests: XCTestCase {
     private func digest(_ rows: [String]) -> String {
         SHA256.hash(data: Data(rows.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    func testHushIsZeroNineSixsPixelForPixel() {
+    func testHushIsRoundThirtyNinesPixelForPixel() {
         let hush = CompanionCharacter.hush
         let stills: [String: String] = [
-            "rest": "8af9d32c4e3282d1dab2f4125e8174905f8ecd589e1102f43a3a0c13938878dd",
-            // Round 24 (brief 125): the rain's water on it, beads, a drop off the hood's tip and a puddle.
-            "rain": "e6fad7c0288d33cc3cacea3a34685e5cb89a5cc670da5676a4ccb3879ccab4c4",
-            "snow": "023acce6f3b4b4032fd606ad8f357d3287ad34e7c4a264ba64261e607cd6047a",
-            "snow2": "aba47211be20ae991a66131bfb4eb6ffb1cea505e02f84c45bc35b8fd4e27e6b",
-            "snow3": "f6c1adf7f42a2eca0dd2ef0cc0737f06319722d3ea41e9407e09f3fc066e0a42",
-            "hot": "acdfa9b15cf307da37102ddf07e0de452434d8ee227b05a0f66e47d976da158d",
-            "sleep": "0298cf25a8cd494c7324afa43fa80fdd5092b4d4bebc4970edb9c48e53632ca9",
-            "sleepSnow": "a9762812a59ef167034bcb37407d07444feea808981d7e9fc257f07f344bec2c",
-            "sleepRain": "edd32ce935826f46a22bab699de1929da16f82a53ed943e85c1bf6d427662338",
+            "rest": "8ea606e28a1ba4228fb6e728fb56562a528ea4bae05318a811760bad292bbd4a",
+            "rain": "a46a6277cca4932f6e5f1337f35e0f3018c3bc8756d7a4358c7cdf3176be31a3",
+            "snow": "46b4748a69b98b98f304d9f09ea83c2ba75fb145a11144eac52520e9c4dadbc8",
+            "snow2": "ba198c64070cb65cb028aeb044d37695e27c0046e0cb88e7781974549638c6d2",
+            "snow3": "fb2993095e94bb8e10d631d11fad3ec2350dadaef6e332302e2fca75c590bf94",
+            "hot": "2e12e33ae56dd11beba23742141bec602cdab37d271a7e92f7d30da34cb04211",
+            "sleep": "771a41230f90af11beef3eb71c6c26565d36c23957ae7fd1e07a8558411ea121",
+            "sleepSnow": "24ef00f358ed692164bf74f785571a9ce1b5354a68f28d743f57e6d667223a0f",
+            "sleepRain": "0f12729dcf3e4da25aa1a9431df37fbef3c02462bd354de22ca4d4a8caf20a3f",
         ]
         for (name, expected) in stills {
-            XCTAssertEqual(hush.rows(name).map(digest), expected, "Hush's \(name) is 0.9.6's")
+            XCTAssertEqual(hush.rows(name).map(digest), expected, "Hush's \(name) is round 39's")
         }
-        // Every frame of it, in name order: its moves are kept as well as its stills. Round 24 (brief 125, George: "Hush:
-        // done for now") gives only the frames it draws whole for the rain their water (18 of 0.9.6's 93, and 5 new:
-        // the drop's landing, and asleep in the rain a still and its drop); the other 75 are 0.9.6's pixel for pixel.
-        func everyFrame(_ frames: [CompanionCharacter.Frame]) -> String {
-            digest(frames.sorted { $0.name < $1.name }.map { $0.name + "\n" + $0.rows.joined(separator: "\n") })
-        }
-        let wet = Self.hushWet
+        // Every frame of it, in name order: its moves are kept as well as its stills.
         XCTAssertEqual(hush.frames.count, 98)
-        XCTAssertEqual(wet.count, 23)
-        XCTAssertEqual(Set(wet).subtracting(hush.frames.map(\.name)), [], "every rain frame named is one of Hush's")
-        XCTAssertEqual(everyFrame(hush.frames.filter { !wet.contains($0.name) }),
-                       "087c92f38618d1e3d8de8d1419856f3257678c09de8e6044c7ddec9164669293", "75 frames of Hush are 0.9.6's")
-        XCTAssertEqual(everyFrame(hush.frames.filter { wet.contains($0.name) }),
-                       "436fc0b9134b3665e4b88c7dd0ac80447c998a0fd11178bfe2eecd25f601580b", "Hush's rain frames are round 24's")
+        XCTAssertEqual(Self.hushWet.count, 23)
+        XCTAssertEqual(Set(Self.hushWet).subtracting(hush.frames.map(\.name)), [], "every rain frame named is one of Hush's")
+        XCTAssertEqual(digest(hush.frames.sorted { $0.name < $1.name }.map { $0.name + "\n" + $0.rows.joined(separator: "\n") }),
+                       "eee32bbd6b8b351fb97cbd78be6d8531602e11c666315848b0b98f7cd1e0f947", "all 98 frames are round 39's")
+        // Its own colours (pinned here, with the drawing, since round 39; until then in `CompanionSpriteTests`, with the
+        // accent's shade where frost is now).
+        XCTAssertEqual(hush.inks, [.ink, .dark, .mid, .light, .accent, .frost])
+    }
+
+    /// Round 39 (brief 192): the finish changed inks, never a pose. In every frame the pixels that are not clear are
+    /// 0.9.21's, but for the outline it closed: where the right ear's bend now mirrors the left's, and the inner corner
+    /// of each ear held out to cool, a row after the outer one. Nothing that was drawn is clear now.
+    static let hushOutlineClosed: [String: [(x: Int, y: Int)]] = {
+        let bend = [(x: 14, y: 15)]
+        let cool = [(x: 4, y: 14), (x: 15, y: 14)]
+        var out: [String: [(x: Int, y: Int)]] = ["earFlickR": bend, "earsBoth": bend, "sunHalf": bend]
+        for name in ["hot", "hPant", "earFlick@hot", "earFlickR@hot", "hFlop", "earsOut", "sunOut", "hOffFlap", "hOffSlide"] {
+            out[name] = cool
+        }
+        return out
+    }()
+
+    func testHushsShapesAreZeroNineTwentyOnes() {
+        let hush = CompanionCharacter.hush
+        XCTAssertEqual(Self.hushOutlineClosed.count, 12, "twelve frames have an outline closed")
+        XCTAssertEqual(Self.hushOutlineClosed.values.map(\.count).reduce(0, +), 21, "by 21 pixels in all")
+        var masks: [String] = []
+        for frame in hush.frames.sorted(by: { $0.name < $1.name }) {
+            var rows = frame.rows.map { Array($0.map { $0 == CompanionInk.clear ? Character(".") : Character("#") }) }
+            for pixel in Self.hushOutlineClosed[frame.name] ?? [] {
+                XCTAssertEqual(rows[pixel.y][pixel.x], "#", "\(frame.name) (\(pixel.x), \(pixel.y)) is drawn")
+                rows[pixel.y][pixel.x] = "."
+            }
+            masks.append(frame.name + "\n" + rows.map { String($0) }.joined(separator: "\n"))
+        }
+        XCTAssertEqual(digest(masks), "ea8a049bf073b5646bdab456a86317b0d07d33143417162936068ac5e2237056",
+                       "every frame's shape is 0.9.21's but for the outline closed")
+        // The lining is frost wherever the ear is: nothing of Hush is left in the accent's shade.
+        XCTAssertFalse(hush.frames.contains { $0.rows.contains { $0.contains("r") } }, "no r left")
+        // Frost is part of the body, as the accent's shade was (see-through, thinned and faded with it).
+        XCTAssertTrue(hush.fades(.frost))
+    }
+
+    /// Round 39 (brief 192): the eyes, where they sit and what they do, are 0.9.21's. Every pixel in the background's
+    /// own ink `k` (the eyes, the open mouth, the shadow under the rain hood's brim) is where 0.9.21 has it, in every
+    /// frame: the digest of each frame's `k` pixels, in name order, computed from the `v0.9.21` tag.
+    func testHushsEyesAreZeroNineTwentyOnes() {
+        let hush = CompanionCharacter.hush
+        let eyes = hush.frames.sorted { $0.name < $1.name }.map { frame in
+            frame.name + "\n" + frame.rows.map { String($0.map { $0 == "k" ? Character("k") : Character(".") }) }
+                .joined(separator: "\n")
+        }
+        XCTAssertEqual(digest(eyes), "895b0315fda40a12c7d55f6b6fa548ea2012e34423e89fe8851379dd478ab805",
+                       "every k pixel of Hush is 0.9.21's")
     }
 
     /// The frames Hush draws whole for the rain (its stills, the drop off its hood, its drip routine, thunder's

@@ -380,7 +380,14 @@ final class CompanionSpriteTests: XCTestCase {
     func testFewColoursFromTheTheme() {
         XCTAssertEqual(CompanionCharacter.nod.inks, [.ink, .dark, .mid, .light, .warm, .glow])
         XCTAssertEqual(CompanionCharacter.quill.inks, [.ink, .dark, .mid, .light, .accent])
-        XCTAssertEqual(CompanionCharacter.hush.inks, [.ink, .dark, .mid, .light, .accent, .accentDark])
+        // Hush's inks are pinned with its drawing, in `CompanionKeptTests` (round 39, brief 192), so the drawing and its
+        // pin go back together. Frost, the ink its ears are lined in since then, reads on the dark tone where the
+        // accent's shade did not.
+        let nord = CompanionInks(palette: .nord)
+        XCTAssertEqual(nord.hex[.frost], "#6F9AA8", "Nord's frost: the accent a quarter dimmed")
+        XCTAssertGreaterThan(contrast(nord.hex[.frost]!, nord.hex[.dark]!), 1.6, "the lining reads on the ear")
+        XCTAssertLessThan(contrast(nord.hex[.frost]!, nord.hex[.dark]!), contrast(nord.hex[.mid]!, nord.hex[.dark]!),
+                          "and is darker than the body")
         let slate = CompanionInks(palette: .slate)
         XCTAssertEqual(slate.hex[.ink], ThemePalette.slate.hex.background)
         XCTAssertEqual(slate.hex[.mid], ThemePalette.slate.hex.secondaryText)
