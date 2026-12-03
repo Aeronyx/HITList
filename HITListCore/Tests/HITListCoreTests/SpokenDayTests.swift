@@ -150,8 +150,8 @@ final class SpokenDayTests: XCTestCase {
     }
 
     /// A capital on an ordinal in the middle of a sentence is a name ("December Third Street"); "every second" is no day
-    /// of the month, nor "every first". ("every third day" was read by 0.9.21 as the 3rd of every month, as "every 3rd
-    /// day" is: a reading of words that this brief does not move, listed in its report.)
+    /// of the month, nor "every first". ("every third day", which 0.9.21 read as the 3rd of every month, is every 3 days
+    /// since brief 215: `ThreePhrasesTests`.)
     func testACapitalOrAnEveryThatIsNoDay() {
         let p = parser()
         for line in ["Walk December Third Street", "Check every second", "Stretch every first", "Review every twentieth week"] {

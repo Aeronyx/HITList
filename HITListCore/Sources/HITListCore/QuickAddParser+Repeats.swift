@@ -9,7 +9,86 @@ import Foundation
 //   every last day of the month · every month on the last day · end of every month · every first day of the month
 //   every first Monday (of the month) · every last Friday · every 2nd Tuesday · every month on the third Wednesday
 //   every year on Mar 3 · every March 3 · yearly on March 3rd · annually on 3 March · every 2 years on 3 Mar
+//
+// An ordinal before a unit is a count (brief 215): "every third day", "every second week", "every 2nd week", "every fourth
+// month", "every 2nd year" repeat every 3 days, every 2 weeks, every 4 months, every 2 years, as their digits do ("every 3
+// days"), and so with a place or weekdays after them ("every second month on the 15th", "every second week on tue and
+// thu"). The ordinals: "second" to "twelfth" in words (`ordinalCountWords`), and "2nd" or more in digits, but before "day"
+// only in words: "every 3rd day", "every 15th day" are Todoist's absolute dates (its help: the 15th of each month), which
+// George types from habit and the importer reads through this parser, so they read as 0.9.22 read them (the supervisor's
+// ruling on brief 215). "every third day" is the form said aloud. Not "first", "1st" or "last", which name a place ("every
+// first day of the month", "every last day"), nor an ordinal alone ("every 3rd" is the 3rd of every month; "every third"
+// stays words), nor before a weekday ("every third Friday" is the month's third Friday), nor "every third day of the
+// month" (its 3rd).
 extension QuickAddParser {
+    /// "second" to "twelfth": the ordinals said in words that are a count before a unit (`ordinalCount`).
+    static let ordinalCountWords = ["second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+                                    "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12]
+
+    /// The count an ordinal stands for before a unit ("third", "3rd" → 3), from 2 to `RecurrenceRule.maxInterval`; nil for
+    /// anything else, "first", "1st" and "last" among them. `word` is normalised (lowercased, trailing ",.;" dropped).
+    static func ordinalCount(_ word: String) -> Int? {
+        if let n = ordinalCountWords[word] { return n }
+        guard ["st", "nd", "rd", "th"].contains(where: { word.hasSuffix($0) }), let n = Int(word.dropLast(2)),
+              word.first?.isNumber == true, (2...RecurrenceRule.maxInterval).contains(n) else { return nil }
+        return n
+    }
+
+    /// The units an ordinal counts (`ordinalCount`): the words, singular, as said ("every third day"); not "days", "wk" or
+    /// "mo", which no one says after an ordinal.
+    static let ordinalCountUnits: Set<String> = ["day", "week", "month", "year"]
+
+    /// A repeat's count before its unit (both normalised): digits before any unit ("every 3 days", "every 2 wks"), or an
+    /// ordinal before one of `ordinalCountUnits` ("every third day", "every 2nd week"); before "day" an ordinal in words
+    /// only ("every 3rd day" is Todoist's 3rd of the month, `ordinalDayCount`).
+    ///
+    /// `words` are as typed, lowercased, the count at `k` and its unit after it. Digits are read through a trailing mark,
+    /// as before ("every 3, days"); an ordinal with a mark after it is no count ("every third, day" reads as 0.9.22 read
+    /// it; the second review of brief 215).
+    ///
+    /// After an ordinal and its unit, a place, not a count (the reviews of brief 215; `ordinalNamesAPlace`): "of" ("every
+    /// second week of the month", "every twelfth day of Christmas"), "in" before a month's name, "the month", "the year",
+    /// "each" or "every" ("every second year in March"), and "starting in" ("every second month starting in March"):
+    /// refused, the words left as words. "in the morning" is a time of day and reads ("every third day in the morning"
+    /// as "every 3 days in the morning"), and a mark on the unit ends the phrase ("every third day, in March").
+    static func intervalCount(_ words: [String], at k: Int) -> Int? {
+        guard k >= 0, k + 1 < words.count else { return nil }
+        let word = words[k].lowercased(), unit = DateExpressionParser.normalize(words[k + 1])
+        if let n = Int(DateExpressionParser.normalize(word)) { return (1...RecurrenceRule.maxInterval).contains(n) ? n : nil }
+        if ordinalNamesAPlace(words, after: k + 1) { return nil }
+        if unit == "day" { return ordinalDayCount(word) }
+        return ordinalCountUnits.contains(unit) ? ordinalCount(word) : nil
+    }
+
+    /// The words after an ordinal's unit at `words[u]` name a place, not a count (`intervalCount`).
+    static func ordinalNamesAPlace(_ words: [String], after u: Int) -> Bool {
+        // A mark on the unit ends the phrase: nothing after it is the repeat's.
+        guard u < words.count, plain(words[u].lowercased()) == words[u].lowercased() else { return false }
+        func word(_ j: Int) -> String? { j < words.count ? DateExpressionParser.normalize(words[j]) : nil }
+        switch word(u + 1) {
+        case "of": return true
+        case "in": return inNamesAPlace(word(u + 2), word(u + 3))
+        case "starting": return word(u + 2) == "in"
+        default: return false
+        }
+    }
+
+    /// "in" before these names a place ("in March", "in the month", "in each quarter"), not a time of day ("in the
+    /// morning"): a month's name, `ordinalPlaceAfterIn`, or "the" before `ordinalPlaceAfterInThe`.
+    static func inNamesAPlace(_ next: String?, _ after: String?) -> Bool {
+        guard let next else { return false }
+        if DateExpressionParser.monthNames[next] != nil || ordinalPlaceAfterIn.contains(next) { return true }
+        return next == "the" && after.map { ordinalPlaceAfterInThe.contains($0) } == true
+    }
+
+    /// After "in", besides a month's name: "every second week in each month".
+    static let ordinalPlaceAfterIn: Set<String> = ["each", "every"]
+    /// After "in the": "every third day in the month", "every second week in the year".
+    static let ordinalPlaceAfterInThe: Set<String> = ["month", "year"]
+
+    /// The count an ordinal before "day" stands for: in words only ("third" → 3; `ordinalCountWords`).
+    static func ordinalDayCount(_ word: String) -> Int? { ordinalCountWords[word] }
+
     /// The words after which a lone "quarterly" is an adjective, not a repeat.
     private static let determiners: Set<String> = ["the", "a", "an", "my", "our", "your", "his", "her", "their", "this", "that"]
 
@@ -38,6 +117,10 @@ extension QuickAddParser {
             // "every March 3", "every 3 March"
             if let (place, n) = reader.yearPlace(at: i + 1, after: .nothing),
                let rule = RecurrenceRule(.yearly, place: place) { return (rule, 1 + n) }
+            // "every third day": a count (brief 215), for the plain grammar; "every third day of the month" is still its
+            // 3rd, and "every 3rd day" (digits) Todoist's 3rd of the month.
+            if i + 1 < words.count, QuickAddParser.ordinalDayCount(words[i + 1].lowercased()) != nil, reader[i + 2] == "day",
+               reader.ofTheMonth(at: i + 3, every: false) == 0 { return nil }
             // "every 28th", "every first Monday of the month", "every last day of the month"
             if let (place, n) = reader.monthPlace(at: i + 1, after: .nothing, ordinalOnly: true),
                let rule = RecurrenceRule(.monthly, place: place) {
@@ -102,8 +185,9 @@ private struct PhraseReader {
             default: return nil
             }
         default:
-            guard let n = self[i + 1].flatMap({ Int($0) }), (1...RecurrenceRule.maxInterval).contains(n),
-                  let unit = self[i + 2].flatMap({ DateExpressionParser.unitDays($0) }) else { return nil }
+            // "every 3 months", "every third month" (brief 215)
+            guard let unitWord = self[i + 2], let n = QuickAddParser.intervalCount(words, at: i + 1),
+                  let unit = DateExpressionParser.unitDays(unitWord) else { return nil }
             switch unit.component {
             case .month: return Head(frequency: .monthly, interval: n, consumed: 3)
             case .year: return Head(frequency: .yearly, interval: n, consumed: 3)

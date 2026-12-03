@@ -16,7 +16,7 @@ import Foundation
 // twentieth", "on the fifth" and "the twentieth of December" are not read, as "the 20th", "on the 5th" and "the 20th of
 // December" are not. And not where it can be a name:
 //   - a capital on the ordinal in the middle of a sentence ("December Third Street");
-//   - "every third day", "every second": no month in the phrase (their digits read as a day of every month);
+//   - "every third day", "every second": no month in the phrase ("every third day" is a count, brief 215);
 //   - a month's short name beside it ("Call Jan first thing");
 //   - "may" and "march" in lower case are verbs ("we march first", "Sam may second it");
 //   - April, May, June and August are names too: with any ordinal beside one as a date, the month (or the ordinal, when
@@ -31,8 +31,9 @@ import Foundation
 //   - a year said in words after the day ("March third twenty twenty eight"): not read, nor the day.
 //
 // A span said with "from now" ("two weeks from now", "an hour from now") reads as the same span with "in" before it
-// ("in 2 weeks", "in an hour"), which 0.9.21 reads (`spokenSpan`). No new meaning: "a week from Friday" is read as 0.9.21
-// read it, and so is "2 weeks from now" typed in digits.
+// ("in 2 weeks", "in an hour"), which 0.9.21 reads (`spokenSpan`). Since brief 215 a span from tomorrow or a weekday ("a
+// week from Friday", "two weeks from Monday") has its count read as digits for `matchSpanFromDay`, which reads "2 weeks from
+// now" and "21 days from today" typed in digits too (`QuickAddParser+SpanFromDay`).
 extension QuickAddParser {
     /// The days and spans said in words in `said` (their lowercased words `lowers`), left to right: what is read before
     /// the times and counts (`spokenTimes`).
@@ -172,6 +173,10 @@ extension QuickAddParser {
     /// forty-five, sixty, ninety, or "half an" before "hour", read whole: not after another number, a number and "and" or
     /// "or", "half" or a "!" word (`spanJoins`). Not after "in" or "every" (`spanCountOwners`: the count is theirs), not
     /// before "from now on", and no word of it with a capital in the middle of a sentence.
+    ///
+    /// And (brief 215) a span of days, weeks or months from tomorrow or a weekday ("a week from Friday", "two weeks from
+    /// Monday"), under the same guards (the weekday's own capital aside): only its count, read as digits, for
+    /// `matchSpanFromDay` to read the whole phrase.
     static func spokenSpan(_ said: [String], _ lowers: [String], at k: Int, allCaps: Bool) -> SpokenTime? {
         func word(_ j: Int) -> String? { j < lowers.count && plain(lowers[j]) == lowers[j] ? lowers[j] : nil }
         var count: Int
@@ -187,8 +192,16 @@ extension QuickAddParser {
             return nil
         }
         let u = k + length
-        guard let unit = word(u), spanUnits.contains(unit), word(u + 1) == "from", u + 2 < lowers.count,
-              let reach = spanEnds[plain(lowers[u + 2])] else { return nil }
+        guard let unit = word(u), spanUnits.contains(unit), word(u + 1) == "from", u + 2 < lowers.count else { return nil }
+        // A span from tomorrow or a weekday ("a week from Friday", "two weeks from Monday"; brief 215): its count read as
+        // digits, for `matchSpanFromDay`. The day as a date is read: its ",", "." or ";" dropped, any other mark a word's.
+        let end = DateExpressionParser.normalize(lowers[u + 2])
+        // Under the refusals the digits take too (`refusesSpanFromDay`: days from a weekday, "for", "off", a range), so a
+        // refused span keeps its words and "a day from Friday" never reads as "1 day".
+        let fromADay = spanEnds[plain(lowers[u + 2])] == nil && !half && spanFromDayUnits.contains(unit)
+            && (end == "tomorrow" || spanFromDayWeekdays[end] != nil)
+            && !refusesSpanFromDay(lowers, count: k, unit: unit, day: u + 2)
+        guard let reach = fromADay ? SpanReach.days : spanEnds[plain(lowers[u + 2])] else { return nil }
         if half, unit != "hour" { return nil }
         let inDays = DateExpressionParser.unitDays(unit) != nil
         if reach == .days, !inDays { return nil }
@@ -204,14 +217,23 @@ extension QuickAddParser {
             // two weeks from now", "Room 4 an hour from now"), and a mark ends a number ("p one, two weeks from now";
             // review round 2, finding 3).
             func isNumberWord(_ word: String) -> Bool { plain(word) == word && word.first?.isLetter == true && isNumber(word) }
-            if lowers[k - 1].hasPrefix("!") || isNumberWord(lowers[k - 1]) || previous == "half" || spanCountOwners.contains(previous) {
-                return nil
+            if fromADay {
+                // From a day (brief 215, the second review): only two number words make one count ("twenty one days from
+                // Friday"); "a" and "an" never join a number ("Dinner for six a week from Friday"). The rest ("!", "or",
+                // "for", "in", "every", "half" …) is `refusesSpanFromDay`'s, which the digits take too.
+                if spanCountWords[lowers[k]] == nil, isNumberWord(lowers[k - 1]) { return nil }
+            } else {
+                if lowers[k - 1].hasPrefix("!") || isNumberWord(lowers[k - 1]) || previous == "half" || spanCountOwners.contains(previous) {
+                    return nil
+                }
+                if spanJoins.contains(previous), k > 1, isNumberWord(lowers[k - 2]) { return nil }
             }
-            if spanJoins.contains(previous), k > 1, isNumberWord(lowers[k - 2]) { return nil }
         }
-        if !allCaps, (k...(u + 2)).contains(where: { isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
+        // A weekday's name has its capital wherever it stands ("a week from Friday"): only the count, the unit and "from".
+        if !allCaps, (k...(fromADay ? u + 1 : u + 2)).contains(where: { isMidSentence(said, $0) && said[$0].contains(where: \.isUppercase) }) {
             return nil
         }
+        if fromADay { return SpokenTime(range: k..<u, standIns: [.init(lower: "\(count)", covers: k..<u)]) }
         let marks = String(lowers[u + 2].reversed().prefix(while: { Self.marks.contains($0) }).reversed())
         return SpokenTime(range: k..<(u + 3), standIns: [
             .init(lower: "in", covers: k..<u),

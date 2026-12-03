@@ -81,11 +81,13 @@ final class SpokenSpanTests: XCTestCase {
     /// No new meaning, and a name stays a name.
     func testWhatStaysAsItWas() {
         let p = parser()
-        // As 0.9.21: "a week from Friday" is Friday (its words before it stay in the title), "2 weeks from now" two weeks.
+        // Since brief 215 (`SpanFromDayTests`): "a week from Friday" is the Friday after the coming one, and "2 weeks from
+        // now" two weeks, each the whole phrase (0.9.21 read Friday alone, and "2 weeks" with "from now" left in the title).
         let friday = p.parse("Call mom a week from Friday")
-        XCTAssertEqual(friday.title, "Call mom a week from")
-        XCTAssertEqual(Fixed.calendar.component(.weekday, from: friday.dueDate ?? .distantPast), 6)
-        XCTAssertEqual(p.parse("Call mom 2 weeks from now").title, "Call mom from now")
+        XCTAssertEqual(friday.title, "Call mom")
+        assertDate(friday.dueDate, 2026, 10, 30)
+        XCTAssertEqual(p.parse("Call mom 2 weeks from now").title, "Call mom")
+        assertDate(p.parse("Call mom 2 weeks from now").dueDate, 2026, 11, 4)
         for line in ["Two weeks notice letter", "Three days of rain", "Pack for two weeks", "From now on floss",
                      "Two hours from Boston", "an hour from here", "Call mom Two Weeks From Now", "an hour from now on",
                      "the hour from now on"] {
