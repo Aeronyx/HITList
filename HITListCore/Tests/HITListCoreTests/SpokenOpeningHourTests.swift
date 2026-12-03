@@ -8,10 +8,10 @@ import XCTest
 /// - "o'clock" after it makes it a time where what follows may follow a time inside a sentence (the end, a mark, a day, a
 ///   phrase, a joining word), or where a day or repeat stands anywhere in the text ("Four o'clock dentist tomorrow"); not
 ///   before "shadow", "flowers", "news" or "somewhere" ("Five o'clock shadow trim");
-/// - a minute after it makes it a time only where the end, a mark, a dash, a day or another phrase comes right after it
-///   ("Five thirty tomorrow pick up the kids"; a mark or the end only with a day elsewhere, "Ten fifteen, call Sam
-///   tomorrow"): never before a word ("One twenty page report",
-///   "Four fifty cent stamps", "Three fifty for parking");
+/// - a minute after it makes it a time only where a day or another phrase comes right after it ("Five thirty tomorrow
+///   pick up the kids"): never before a word ("One twenty page report", "Four fifty cent stamps", "Three fifty for
+///   parking"), and since review round 2 never before a mark, a dash or the end ("Ten fifteen, call Sam tomorrow" keeps
+///   its day, not its time);
 /// - a bare "Four" never is.
 /// Each reads as "at" before its digits does: "Four o'clock dentist tomorrow" as "At 4 dentist tomorrow".
 final class SpokenOpeningHourTests: XCTestCase {
@@ -33,8 +33,6 @@ final class SpokenOpeningHourTests: XCTestCase {
         ("Three o'clock call mom tomorrow p1", "At 3 call mom tomorrow p1"), ("One o'clock tomorrow haircut", "At 1 tomorrow haircut"),
         ("Lunch. Two o'clock dentist tomorrow", "Lunch. At 2 dentist tomorrow"), ("Eight o'clock", "At 8"),
         ("Tomorrow four o'clock dentist", "Tomorrow at 4 dentist"), ("Five thirty tomorrow pick up the kids", "At 5:30 tomorrow pick up the kids"),
-        ("Ten fifteen, call Sam tomorrow", "At 10:15, call Sam tomorrow"),
-        ("Twelve thirty - lunch with the team on Friday", "At 12:30 - lunch with the team on Friday"),
         ("Seven forty five p1 standup", "At 7:45 p1 standup"), ("Four thirty pm call the bank", "4:30 pm call the bank"),
         ("Seven am gym", "7 am gym"), ("Two o'clock with Sam tomorrow", "At 2 with Sam tomorrow"),
         ("Four o'clock dentist, remind me 30 minutes before tomorrow", "At 4 dentist, remind me 30 minutes before tomorrow"),

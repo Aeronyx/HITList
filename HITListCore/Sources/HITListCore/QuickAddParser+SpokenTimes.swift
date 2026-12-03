@@ -48,10 +48,11 @@ import Foundation
 //         word: with, for, to, and, about, then, at, before, please. "to" not before a number ("at nine to five", "at two
 //         to three"); "and" not before a number, "a half", "under", "up" or "over"; "at" not before "once" or "a time".
 //      d. (brief 195) A bare hour and its minutes with no "at", am, pm or o'clock, opening the text or a sentence ("Five
-//         thirty tomorrow pick up the kids", "Ten fifteen, call Sam tomorrow"): a day or another phrase right after
-//         them, or the end of the text, a mark or a dash where a day or repeat stands elsewhere in the text ("Three fifty,
-//         parking" is a price; review round 1), never a word ("Four thirty call the bank", "One twenty page report", "Three
-//         fifty for parking" stay words). One word ("Four-thirty") has no room for the "at" that stands in: not read.
+//         thirty tomorrow pick up the kids"): a day or another phrase right after them, and nothing else: never a word
+//         ("Four thirty call the bank", "One twenty page report", "Three fifty for parking"), never the end of the text,
+//         a mark or a dash ("Four fifty, stamps tomorrow" is a price, "Ten fifteen, call Sam tomorrow" keeps its day and
+//         not its time; review round 2). One word ("Four-thirty") leaves no word for the digits after the "at" that
+//         stands in: no reading (`isWhole`).
 //      e. (brief 195) O'clock with no "at", opening the text or a sentence or after a leading day: as in 4c, or as in 4a
 //         where a day or repeat the parser reads stands elsewhere in the text ("Four o'clock dentist tomorrow"); never
 //         before shadow, flowers, news or somewhere ("Five o'clock shadow trim tomorrow"). "Nine o'clock standup", with
@@ -239,7 +240,7 @@ extension QuickAddParser {
         } else if openingMinutes {
             // 4d. A minute and no am, pm or o'clock: only the end, a mark, a dash, a day or a phrase right after them, never
             // a word ("One twenty page report", "Three fifty for parking"; brief 195).
-            if !followsAsAPhrase(said, lowers, at: end, time: i..<end) { return nil }
+            if !followsAsAPhrase(said, lowers, at: end) { return nil }
         } else if (hasAt || body.pastTo) && (opens || leadingDay) {
             if !followsAnything(said, lowers, at: end, allCaps: allCaps, opens: opens) { return nil }
         } else if !hasAt, body.oclock, opens || leadingDay, !follows(said, lowers, at: end) {
@@ -359,12 +360,13 @@ extension QuickAddParser {
         return Self.spokenPriority(lowers, at: k) != nil
     }
 
-    /// Rule 4d: right after a bare hour and its minutes opening a sentence (`time`), a day or date, or another phrase the
-    /// parser reads; no joining word (brief 195). The end of the text, a mark ending their last word or a dash only where a
-    /// day or repeat stands elsewhere in the text (review round 1, finding 6): "Three fifty, parking" is a price.
-    private func followsAsAPhrase(_ said: [String], _ lowers: [String], at k: Int, time: Range<Int>) -> Bool {
-        guard k < lowers.count else { return holdsADay(lowers, besides: time) }
-        if ReminderPhrase.endsClause(said[k - 1]) || ["-", "–", "—"].contains(said[k]) { return holdsADay(lowers, besides: time) }
+    /// Rule 4d: right after a bare hour and its minutes opening a sentence, a day or date, or another phrase the parser
+    /// reads; no joining word (brief 195). Never the end of the text, a mark ending their last word or a dash, with a day
+    /// elsewhere or not (review round 2: "Four fifty, stamps tomorrow" is a price, "Seven forty seven, flight tomorrow" a
+    /// flight, "Nine eleven, memorial on Friday" a date said as numbers).
+    private func followsAsAPhrase(_ said: [String], _ lowers: [String], at k: Int) -> Bool {
+        guard k < lowers.count else { return false }
+        if ReminderPhrase.endsClause(said[k - 1]) || ["-", "–", "—"].contains(said[k]) { return false }
         if matchDateOrStart(lowers, at: k) != nil { return true }
         if startsPhrase(Self.countsInDigits(Array(lowers[k..<min(lowers.count, k + 8)])), at: 0) { return true }
         return Self.spokenPriority(lowers, at: k) != nil
