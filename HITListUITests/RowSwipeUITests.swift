@@ -78,10 +78,9 @@ final class RowSwipeUITests: XCTestCase {
         XCTAssertTrue(waitUntil { self.value(of: Demo.undated).hasPrefix("Tomorrow") },
                       "a full swipe right moves it to tomorrow, no press: \(value(of: Demo.undated))")
         XCTAssertFalse(swipeButton("Tomorrow").isHittable, "and leaves no button showing")
-        // The move's toast (brief 213) sits beside the "+", over the list's last row, which is the next one dragged: a
-        // finger would wait for it to go, as it does after a completion.
-        XCTAssertTrue(app.buttons["Moved to Tomorrow, Undo"].waitForNonExistence(timeout: 10), "the move's toast goes by itself")
 
+        // At once, on the list's last row, under the move's toast beside the "+" (brief 213): only the toast's Undo takes
+        // a touch, so the swipe reaches the row.
         let other = row(titled: Demo.alsoUndated)
         drag(other, .leading, .short)
         let tomorrow = swipeButton("Tomorrow")

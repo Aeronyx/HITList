@@ -84,6 +84,7 @@ final class Rev213ToastUITests: XCTestCase {
         let before = value(next)
         swipeToTomorrow(target)
         let moved = waitUntil(3) { self.value(next).hasPrefix("Tomorrow") }
+        shot("rev213-after-the-second-swipe") // the builder's picture: the second row moved, the toast still showing
         print("REV213 second swipe: \(moved ? "moved" : "did not move") (before \(before), now \(value(next))); toast still \(toast.exists)")
         XCTAssertTrue(moved, "a second swipe at once moves the next row: the toast must not take it")
         XCTAssertEqual(value(first).hasPrefix("Tomorrow"), true, "the first stays moved (the swipe did not Undo it)")
