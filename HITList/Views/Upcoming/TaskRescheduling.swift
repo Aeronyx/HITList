@@ -168,6 +168,8 @@ final class RowCalendarOpener {
     func open(_ flag: Binding<Bool>) {
         if !armed { armed = true }
         asking?.cancel()
+        // A close's settle still waiting would take this new ask back if the card is slow to show (the review, A1).
+        settling?.cancel()
         answered = false
         // A flag left set by an ask that never showed would make the next ask no change at all.
         if flag.wrappedValue, !isShowing { flag.wrappedValue = false }

@@ -436,3 +436,71 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         XCTAssertTrue(flag.value, "back in its list, it opens")
     }
 }
+
+// MARK: - The review of brief 196: attacks on RowCalendarOpener with a clock the test drives (finding 3, A1 to A4)
+
+/// A clock for `RowCalendarOpener.sleep`: every sleep waits until the test runs time past its deadline.
+@MainActor
+final class Rev196Clock {
+    private(set) var now = 0
+    private var waiters: [(deadline: Int, seq: Int, go: CheckedContinuation<Void, Never>)] = []
+    private var seq = 0
+
+    func sleep(_ d: Duration) async {
+        let ms = Int(d.components.seconds) * 1000 + Int(d.components.attoseconds / 1_000_000_000_000_000)
+        await withCheckedContinuation { go in
+            seq += 1
+            waiters.append((now + ms, seq, go))
+        }
+    }
+
+    func settle() async { for _ in 0..<50 { await Task.yield() } }
+
+    /// Runs time to `t`, waking each sleeper in deadline order and letting it run until it sleeps again.
+    func run(to t: Int) async {
+        await settle()
+        while let next = waiters.filter({ $0.deadline <= t }).min(by: { ($0.deadline, $0.seq) < ($1.deadline, $1.seq) }) {
+            waiters.removeAll { $0.seq == next.seq }
+            now = next.deadline
+            next.go.resume()
+            await settle()
+        }
+        now = t
+    }
+}
+
+@MainActor
+final class Rev196OpenerAttackTests: XCTestCase {
+    private final class Flag {
+        var value = false
+        var log: [String] = []
+        var binding: Binding<Bool> {
+            Binding(get: { self.value }, set: { self.value = $0; self.log.append($0 ? "on" : "off") })
+        }
+    }
+
+    private func opener(_ clock: Rev196Clock) -> RowCalendarOpener {
+        let opener = RowCalendarOpener()
+        opener.sleep = { await clock.sleep($0) }
+        return opener
+    }
+
+    /// A1. A close (tap outside) leaves a 300 ms settle running; Pick Date… again inside it: the new ask is set at +150
+    /// ms and the old settle clears it at +300 if the card has not appeared yet (presentation slower than 150 ms).
+    func testA1ASettleFromTheLastCloseTakesBackTheNextAsk() async {
+        let clock = Rev196Clock(), flag = Flag(), opener = opener(clock)
+        opener.open(flag.binding)
+        await clock.run(to: 150)
+        opener.cardAppeared()                       // shown
+        await clock.run(to: 1000)
+        flag.value = false                          // SwiftUI: a tap outside
+        opener.cardDisappeared(flag.binding)        // settle until 1300
+        await clock.run(to: 1100)
+        opener.open(flag.binding)                   // Pick Date… again: asks at 1250
+        await clock.run(to: 1260)
+        XCTAssertTrue(flag.value, "asked at 1250")
+        await clock.run(to: 1310)                   // the card has not appeared yet (slow presentation)
+        XCTAssertTrue(flag.value, "A1: the old settle must not take back the new ask (log: \(flag.log))")
+    }
+
+}
