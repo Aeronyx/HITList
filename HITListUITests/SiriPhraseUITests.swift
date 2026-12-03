@@ -50,7 +50,7 @@ final class SiriPhraseUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["HITLIST_STORE_SUFFIX"] = "r189-siri"
         // A menu's Delete without its question, so the cleanup is one tap.
-        app.launchArguments += ["-disableCloudKit", "YES", "-hideTips", "-pref.confirmDelete", "<false/>"]
+        app.launchArguments += ["-disableCloudKit", "YES", "-hideTips"]
         app.launch()
         self.app = app
         XCTAssertTrue(app.buttons["tab-inbox"].waitForExistence(timeout: 30), "the app is up")
@@ -146,6 +146,10 @@ final class SiriPhraseUITests: XCTestCase {
         let delete = app.buttons["Delete"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "the row's menu")
         delete.tap()
+        // The menu's Delete asks (brief 213): the question's own Delete, the last one showing.
+        XCTAssertTrue(app.staticTexts["Delete “\(title)”?"].waitForExistence(timeout: 5), "the delete question")
+        let deletes = app.buttons.matching(NSPredicate(format: "label == 'Delete'")).allElementsBoundByIndex
+        (deletes.last { $0.isHittable } ?? app.buttons["Delete"].firstMatch).tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "‘\(title)’ deleted")
     }
 

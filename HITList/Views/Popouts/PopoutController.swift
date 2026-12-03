@@ -201,13 +201,15 @@ final class PopoutController {
         /// Duo's outer display it sat 15.5 pt in, the rows 20); nil keeps the island's side inset.
         var margin: CGFloat? = nil
     }
-    /// A deletion waiting for the user's yes (Settings → General → Confirm before deleting); `PopoutHost`
-    /// shows the dialog. Nil when nothing is pending.
+    /// A deletion waiting for the user's yes; `PopoutHost` shows the dialog. Nil when nothing is pending. Every Delete of a
+    /// task asks, once (brief 213; George, 2026-12-03: "always ask/confirm before outright deleting a task"): a row's
+    /// swipe and its menu, a shared task's, a Flipboard switch's. The two cards ask with a dialog of their own and then
+    /// delete without coming here (`TaskPopout.deleteAnswered`, `SharedTaskPopout.deleteAnswered`).
     private(set) var pendingDelete: PendingDelete?
 
     struct PendingDelete {
         let title: String
-        /// Under the question: what else goes with the task (its sub-tasks), and that it can't be undone.
+        /// Under the question: what else goes with the task (its sub-tasks), and whether it can be undone.
         var message = PendingDelete.message(subtasks: 0)
         /// The task's id, read while it certainly existed; nil for a shared task (known by its title).
         var taskID: UUID? = nil
@@ -216,60 +218,47 @@ final class PopoutController {
         var isStillThere: () -> Bool = { true }
         let perform: () -> Void
 
-        static func message(subtasks: Int) -> String {
+        /// What is true of the delete: a task's can't be undone; a Flipboard switch's (`undoable`) shows a toast with
+        /// Undo for its lifetime (`CompletionToastState.lifetime`, five seconds).
+        static func message(subtasks: Int, undoable: Bool = false) -> String {
+            let after = undoable ? "You can undo this for a few seconds after." : "This can’t be undone."
             switch subtasks {
-            case 0: "This can’t be undone."
-            case 1: "Its sub-task goes with it. This can’t be undone."
-            default: "Its \(subtasks) sub-tasks go with it. This can’t be undone."
+            case 0: return after
+            case 1: return "Its sub-task goes with it. " + after
+            default: return "Its \(subtasks) sub-tasks go with it. " + after
             }
         }
     }
 
-    /// Settings → General → Confirm before deleting; tests set their own.
-    @ObservationIgnored var asksBeforeDeleting: () -> Bool = {
-        Preferences.value(Preferences.confirmDelete, default: Preferences.confirmDeleteDefault)
-    }
-
     // MARK: Delete
 
-    /// Every delete path comes through here with what deleting means for it (`perform`): it runs at
-    /// once, or after the confirmation dialog when the preference asks for one.
-    func requestDelete(_ task: TaskItem, perform: @escaping () -> Void) {
-        requestDelete(task, asking: asksBeforeDeleting(), perform: perform)
-    }
-
-    /// A task row's swipe to Delete: it always asks, whatever the preference says, however the swipe was made (a tap
-    /// on the button, carried through from the row or the button, a trackpad). A list has no undo for a delete
-    /// (brief 183, round 38's ruling).
-    func requestSwipeDelete(_ task: TaskItem, perform: @escaping () -> Void) {
-        requestDelete(task, asking: true, perform: perform)
-    }
-
-    private func requestDelete(_ task: TaskItem, asking: Bool, perform: @escaping () -> Void) {
-        guard asking else { return perform() }
+    /// Every Delete of a task outside its card comes through here with what deleting means for it (`perform`), which
+    /// runs only on the dialog's Delete. `undoable`: the caller offers Undo afterwards (the Flipboard's toast), and the
+    /// dialog says so.
+    func requestDelete(_ task: TaskItem, undoable: Bool = false, perform: @escaping () -> Void) {
         let id = task.id
         let context = task.modelContext
-        pendingDelete = PendingDelete(title: task.title, message: PendingDelete.message(subtasks: task.subtasks?.count ?? 0),
+        pendingDelete = PendingDelete(title: task.title,
+                                      message: PendingDelete.message(subtasks: task.subtasks?.count ?? 0, undoable: undoable),
                                       taskID: id, isStillThere: { context.map { Self.taskExists(id, in: $0) } ?? false },
                                       perform: perform)
     }
 
+    /// A task row's swipe to Delete, however the swipe was made (a tap on the button, carried through from the row or the
+    /// button, a trackpad): the same question as every Delete. A list has no undo for a delete (brief 183, round 38's
+    /// ruling).
+    func requestSwipeDelete(_ task: TaskItem, perform: @escaping () -> Void) {
+        requestDelete(task, perform: perform)
+    }
+
     /// The same for a task known by its title alone (a shared task, brief 62).
     func requestDelete(title: String, perform: @escaping () -> Void) {
-        requestDelete(title: title, asking: asksBeforeDeleting(), perform: perform)
+        pendingDelete = PendingDelete(title: title, perform: perform)
     }
 
-    /// A shared task's swipe to Delete: it always asks, as a task of yours does (`requestSwipeDelete`).
+    /// A shared task's swipe to Delete: the same question.
     func requestSwipeDelete(title: String, perform: @escaping () -> Void) {
-        requestDelete(title: title, asking: true, perform: perform)
-    }
-
-    private func requestDelete(title: String, asking: Bool, perform: @escaping () -> Void) {
-        if asking {
-            pendingDelete = PendingDelete(title: title, perform: perform)
-        } else {
-            perform()
-        }
+        requestDelete(title: title, perform: perform)
     }
 
     /// Delete in the question: runs the delete, unless its task has gone meanwhile (then nothing is left to do).

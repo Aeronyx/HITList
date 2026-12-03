@@ -113,9 +113,9 @@ struct TaskRow: View {
     /// Whether this row offers a move of its date: not on a Flipboard switch's (`TaskRescheduling.movesDate`).
     private var movesDate: Bool { TaskRescheduling.movesDate(of: task) }
 
-    /// The menu's Delete: it asks as Settings → General → Confirm before deleting says (as in 0.9.20; only the swipe's
-    /// Delete always asks), and on the answer runs the list's tidy-up (`then`, Upcoming's selection) and deletes. A row
-    /// drawn outside the app shell (tests, previews) deletes at once.
+    /// The menu's Delete (the Mac's right-click, the iPhone's long press): it always asks, as the swipe does (brief 213),
+    /// and on the answer runs the list's tidy-up (`then`, Upcoming's selection) and deletes. A row drawn outside the app
+    /// shell (tests, previews) deletes at once.
     static func deleteFromMenu(_ task: TaskItem, popouts: PopoutController?, in context: ModelContext,
                                then: (() -> Void)? = nil) {
         let delete = {

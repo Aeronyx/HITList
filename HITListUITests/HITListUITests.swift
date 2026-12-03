@@ -470,16 +470,19 @@ final class HITListUITests: XCTestCase {
         XCTAssertTrue(text(water).waitForExistence(timeout: 5), "flipped back to red: in Today again")
         XCTAssertFalse(text(recycling).exists)
 
-        // Delete: off the board at once, with Undo; then for good.
+        // Delete: it asks first (brief 213), saying Undo follows; then off the board at once, with Undo; then for good.
         tab("flipboard")
         openMenu(recycling)
         app.buttons["Delete"].tap()
+        XCTAssertTrue(text("You can undo this for a few seconds after.").waitForExistence(timeout: 3), "the question")
+        confirmDeleteQuestion()
         XCTAssertTrue(text("Deleted ‘\(recycling)’").waitForExistence(timeout: 3), "the undo toast")
         XCTAssertTrue(switchTile(recycling).waitForNonExistence(timeout: 3), "the tile goes at once")
         app.buttons["Deleted ‘\(recycling)’, Undo"].tap()
         XCTAssertTrue(switchTile(recycling).waitForExistence(timeout: 3), "Undo brings it back")
         openMenu(recycling)
         app.buttons["Delete"].tap()
+        confirmDeleteQuestion()
         XCTAssertTrue(switchTile(recycling).waitForNonExistence(timeout: 3))
 
         // Remove from Flipboard: the tile goes, and Today with it.
@@ -569,6 +572,13 @@ final class HITListUITests: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: 5), title)
         tile.press(forDuration: 1.0)
         XCTAssertTrue(app.buttons["Remove from Flipboard"].waitForExistence(timeout: 3), "the menu opened on \(title)")
+    }
+
+    /// The delete question's own Delete (brief 213: every Delete asks), the last one showing.
+    private func confirmDeleteQuestion() {
+        let deletes = app.buttons.matching(NSPredicate(format: "label == 'Delete'"))
+        XCTAssertTrue(deletes.firstMatch.waitForExistence(timeout: 3), "the question's Delete")
+        (deletes.allElementsBoundByIndex.last { $0.isHittable } ?? deletes.firstMatch).tap()
     }
 
     /// Brief 61: the Inbox sorts by Priority (flat, the default), Group or Date and Today by Priority or Group,

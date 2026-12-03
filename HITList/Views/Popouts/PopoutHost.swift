@@ -206,8 +206,9 @@ struct PopoutHost: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .cloudKitImportSucceeded)) { _ in
                 popouts.closeTaskIfDeleted(in: context)
             }
-            // Settings → General → Confirm before deleting: every delete path asks through the controller,
-            // and this one dialog answers for all of them.
+            // Every Delete of a task outside its card asks through the controller (brief 213), and this one dialog
+            // answers for all of them. On the Mac, Escape is Cancel (its role) and no button is the default: Return
+            // does nothing, so a delete is never one key away (`DeleteAlwaysAsksTests.testTheMacDialogsKeys`).
             .confirmationDialog(popouts.pendingDelete.map { "Delete “\($0.title)”?" } ?? "Delete?",
                                 isPresented: Binding(get: { popouts.pendingDelete != nil },
                                                      set: { if !$0 { popouts.cancelPendingDelete() } }),

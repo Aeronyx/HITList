@@ -750,7 +750,8 @@ struct FlipboardView: View {
                 if deleteGeneration == generation { withAnimation(HITMotion.exit) { deleted = nil } }
             }
         }
-        if let popouts { popouts.requestDelete(task, perform: perform) } else { perform() }
+        // It asks first, as every Delete does (brief 213), and says Undo follows: the toast below offers it.
+        if let popouts { popouts.requestDelete(task, undoable: true, perform: perform) } else { perform() }
     }
 
     private func undoDelete() {
