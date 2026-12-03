@@ -24,8 +24,8 @@ final class SharedRows {
 
     private var store: SharedTasksStore? { source() }
 
-    /// Every task of every list, open and completed.
-    var rows: [SharedRow] { Self.rows(in: store?.lists ?? [], me: store?.me) }
+    /// Every task of every list, open and completed; a task whose change iCloud refused carries why (brief 199).
+    var rows: [SharedRow] { Self.rows(in: store?.lists ?? [], me: store?.me, problems: store?.taskProblems ?? [:]) }
 
     /// The open ones.
     var open: [SharedRow] { rows.filter { !$0.task.isCompleted } }
@@ -38,7 +38,10 @@ final class SharedRows {
 
     func row(_ id: UUID) -> SharedRow? {
         for list in store?.lists ?? [] {
-            if let task = list.task(id) { return SharedRow(task: task, list: list, me: store?.me) }
+            if let task = list.task(id) {
+                return SharedRow(task: task, list: list, people: SharedPeople.others(in: list, me: store?.me),
+                                 sendProblem: store?.taskProblems[id])
+            }
         }
         return nil
     }
@@ -46,10 +49,10 @@ final class SharedRows {
     func list(_ id: UUID) -> SharedList? { store?.list(id) }
 
     /// Each list's people are worked out once for all its rows.
-    static func rows(in lists: [SharedList], me: SharedMemberID? = nil) -> [SharedRow] {
+    static func rows(in lists: [SharedList], me: SharedMemberID? = nil, problems: [UUID: SharedSendProblem] = [:]) -> [SharedRow] {
         lists.flatMap { list in
             let people = SharedPeople.others(in: list, me: me)
-            return list.tasks.map { SharedRow(task: $0, list: list, people: people) }
+            return list.tasks.map { SharedRow(task: $0, list: list, people: people, sendProblem: problems[$0.id]) }
         }
     }
 
@@ -156,12 +159,19 @@ final class SharedRows {
     // MARK: - Adding (brief 64)
 
     /// Where a task added to Shared Tasks goes: with one set of people (a shared list I may add to), that one; with
-    /// several, the one I added to last, else the first in Sharing…'s order; with none, a new one of mine.
+    /// several, the one I added to last (a list just joined counts), else the first in Sharing…'s order; with none, a
+    /// new one of mine. Brief 199: a set with other people in it (joined, or invited) is always preferred over one only
+    /// I see, so a task added after joining reaches the person who invited me; no list is made before this device has
+    /// fetched its lists once (it would be one nobody else sees, beside the one that exists); signed out says so.
     func listForNewTask() throws -> SharedList {
         guard let store else { throw Refusal.off }
+        guard !store.accountMissing else { throw SharedTasksStore.StoreError.noAccount }
         let writable = store.lists.filter { SharedTasksPermissions.allows(.addTask, in: $0) }
-        if let last = store.lastUsedListID, let list = writable.first(where: { $0.id == last }) { return list }
-        if let first = SharedSets.ordered(writable, me: store.me).first { return first }
+        let withPeople = writable.filter { !SharedPeople.others(in: $0, me: store.me).isEmpty }
+        let pool = withPeople.isEmpty ? writable : withPeople
+        if let last = store.lastUsedListID, let list = pool.first(where: { $0.id == last }) { return list }
+        if let first = SharedSets.ordered(pool, me: store.me).first { return first }
+        guard store.hasFetchedOnce else { throw SharedTasksStore.StoreError.notFetched }
         return try store.createList(title: SharedTasksGroup.name)
     }
 

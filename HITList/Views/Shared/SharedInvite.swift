@@ -79,11 +79,11 @@ struct SharedInvitationCard: View {
             Text(invitation.ownerName.map { "\($0) invited you to “\(invitation.title)”." } ?? "You're invited to “\(invitation.title)”.")
                 .font(HITType.body)
                 .foregroundStyle(HITColor.text)
-            if !center.isOn {
-                Text("Joining switches Shared Tasks on.")
-                    .font(HITType.footnote)
-                    .foregroundStyle(Theme.secondaryText)
-            }
+            // Brief 199: the switch is per device, so a friend's Mac or iPad shows nothing until it is on there too.
+            Text(Self.perDeviceSentence(isOn: center.isOn))
+                .font(HITType.footnote)
+                .foregroundStyle(Theme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(joining ? "Joining…" : "Join") { join() }
                     .buttonStyle(.hitPrimary)
@@ -99,6 +99,12 @@ struct SharedInvitationCard: View {
         .padding(HITSpacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: HITRadius.card, style: .continuous).fill(Theme.elevated))
+    }
+
+    /// Under the invitation: what Join does here, and that each other device switches Shared Tasks on for itself.
+    static func perDeviceSentence(isOn: Bool) -> String {
+        isOn ? "To see these tasks on your other devices, switch Shared Tasks on there too, in the Shared Tasks Group."
+             : "Joining switches Shared Tasks on for this device. On your other devices, switch it on in the Shared Tasks Group too."
     }
 
     private func join() {
@@ -117,8 +123,9 @@ struct SharedInvitationCard: View {
 }
 
 /// Invite people with the system share sheet (Messages, Mail, Copy Link, …): the set's existing CKShare, or one made
-/// when the sheet asks for it. People who join can make changes; the owner chooses between invited people only and
-/// anyone with the link. With no set yet (`list` nil, brief 64) the first one is made as the sheet asks for its share.
+/// when the sheet asks for it. People who join can make changes. Brief 199: only the people named are let in (the sheet
+/// offers no "Anyone with the link"), so a forwarded link lets no stranger in with write access. With no set yet
+/// (`list` nil, brief 64) the first one is made as the sheet asks for its share.
 struct SharedInviteLink<Label: View>: View {
     let list: SharedList?
     @ViewBuilder var label: Label
@@ -140,7 +147,7 @@ struct SharedListInvite: Transferable, @unchecked Sendable {
     let existing: CKShare?
 
     static let options = CKAllowedSharingOptions(allowedParticipantPermissionOptions: .readWrite,
-                                                 allowedParticipantAccessOptions: .any)
+                                                 allowedParticipantAccessOptions: .specifiedRecipientsOnly)
 
     static var transferRepresentation: some TransferRepresentation {
         CKShareTransferRepresentation { invite in

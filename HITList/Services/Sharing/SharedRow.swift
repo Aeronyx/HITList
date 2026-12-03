@@ -14,16 +14,19 @@ struct SharedRow: Identifiable, Equatable {
     let canWrite: Bool
     /// Who it is shared with, never me (brief 64): their pictures stand where a task of yours has its labels.
     let people: [SharedPerson]
+    /// Why its last change isn't in iCloud, when iCloud refused it (brief 199): the row says "Not in iCloud".
+    let sendProblem: SharedSendProblem?
 
     var id: UUID { task.id }
 
-    init(task: SharedTask, list: SharedList, people: [SharedPerson]) {
+    init(task: SharedTask, list: SharedList, people: [SharedPerson], sendProblem: SharedSendProblem? = nil) {
         self.task = task
         listID = list.id
         listTitle = list.title.isEmpty ? SharedRow.untitled : list.title
         listColorHex = list.colorHex
         canWrite = SharedTasksPermissions.allows(.completeTask, in: list)
         self.people = people
+        self.sendProblem = sendProblem
     }
 
     /// The row with its list's people other than `me` (`SharedPeople.others`).

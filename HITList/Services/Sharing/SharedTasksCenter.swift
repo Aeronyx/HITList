@@ -32,13 +32,53 @@ final class SharedTasksCenter {
     /// An invitation opened while the preview was off (or before it was ready), waiting for the person to join.
     struct Invitation: Identifiable {
         let id = UUID()
-        let metadata: CKShare.Metadata
-        var title: String { (metadata.share[CKShare.SystemFieldKey.title] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "a shared list" }
-        var ownerName: String? {
-            metadata.ownerIdentity.nameComponents.map { PersonNameComponentsFormatter.localizedString(from: $0, style: .default) }
+        /// Nil only for the Debug sample's picture (`SharedTasksDebug`), which can't be joined.
+        let metadata: CKShare.Metadata?
+        let title: String
+        let ownerName: String?
+        /// The person opening it is already in the list, or owns it (`asksBeforeJoining`).
+        let isAlreadyIn: Bool
+
+        init(metadata: CKShare.Metadata) {
+            self.metadata = metadata
+            title = (metadata.share[CKShare.SystemFieldKey.title] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "a shared list"
+            ownerName = metadata.ownerIdentity.nameComponents.map { PersonNameComponentsFormatter.localizedString(from: $0, style: .default) }
                 .flatMap { $0.isEmpty ? nil : $0 }
+            isAlreadyIn = !SharedTasksCenter.asksBeforeJoining(status: metadata.participantStatus, role: metadata.participantRole)
         }
+
+        #if DEBUG
+        init(sampleTitle: String, ownerName: String?, isAlreadyIn: Bool = false) {
+            metadata = nil
+            title = sampleTitle
+            self.ownerName = ownerName
+            self.isAlreadyIn = isAlreadyIn
+        }
+        #endif
     }
+
+    /// Whether opening an invitation asks first ("Sam invited you to …", Join / Not now): for anyone not in the list
+    /// yet. Someone who already accepted (opening the link again from Messages is a common way back) and the owner go
+    /// straight to the list, as before 0.9.22, so the owner never reads their own name as the inviter (review round 1).
+    nonisolated static func asksBeforeJoining(status: CKShare.ParticipantAcceptanceStatus, role: CKShare.ParticipantRole) -> Bool {
+        !(role == .owner || status == .accepted)
+    }
+
+    /// What Sharing… appearing, Try Again and coming back to the app do.
+    enum RefreshStep: Equatable { case connect, fetch, nothing }
+
+    /// `running`: the store and its engines are up (not the Debug sample, not off). Not ready yet (opened offline the
+    /// first time, or signed out since): connect again, so "Looking for your shared tasks…" doesn't stay until the app
+    /// is relaunched (review round 1); ready: fetch. No timer: these three moments only.
+    nonisolated static func refreshStep(phase: Phase, running: Bool) -> RefreshStep {
+        guard running else { return .nothing }
+        return phase == .ready ? .fetch : .connect
+    }
+
+    /// How many joins have started (tests read it: an invitation that asks starts none before Join).
+    @ObservationIgnored private(set) var joinsStarted = 0
+    /// An invitation for a list this person is already in is being opened without asking (`receive`).
+    @ObservationIgnored private var joiningAtOnce = false
 
     private(set) var isOn: Bool
     private(set) var phase: Phase = .off
@@ -46,11 +86,15 @@ final class SharedTasksCenter {
     private(set) var isSyncing = false
     /// A line for Sharing…: the last failure, or why the shared lists' file was reset.
     private(set) var problem: String?
+    /// What the account's status means here (brief 199): Sharing…'s line while Shared Tasks can't sync.
+    private(set) var account: SharedTasksAccount?
     var pendingInvitation: Invitation?
 
+    /// Whether this device has fetched its shared lists once (brief 199): until then it offers no Invite, since a second
+    /// device would make a list beside the one that exists.
+    var hasFetchedOnce: Bool { phase == .ready && (store?.hasFetchedOnce ?? false) }
+
     @ObservationIgnored private var sync: SharedTasksSync?
-    /// An invitation opened while on is being joined without asking (`userAccepted`).
-    @ObservationIgnored private var joiningAtOnce = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let storeName: String
@@ -74,11 +118,25 @@ final class SharedTasksCenter {
 
     /// Starts Shared Tasks when the switch is on and it isn't running yet. Cheap to call often.
     func startIfOn() {
+        #if DEBUG
+        if !isTesting, pendingInvitation == nil, SharedTasksDebug.showsSampleInvitation, !SharedTasksDebug.didShowSampleInvitation {
+            // A picture of the invitation (brief 199): it can't be joined.
+            SharedTasksDebug.didShowSampleInvitation = true
+            pendingInvitation = Invitation(sampleTitle: "Shared Tasks", ownerName: "Sam Rivera")
+            Task { try? await Task.sleep(for: .seconds(1)); presentPendingInvitation() }
+        }
+        #endif
         guard isOn, store == nil, !isTesting else { return }
         #if DEBUG
         if SharedTasksDebug.seedsSample {
-            store = SharedTasksDebug.sampleStore()
+            let sample = SharedTasksDebug.sampleStore()
+            store = sample
             phase = .ready
+            if SharedTasksDebug.sampleSignedOut {
+                account = .signedOut
+                phase = .noAccount
+                sample.accountMissing = true
+            }
         } else {
             start()
         }
@@ -143,18 +201,23 @@ final class SharedTasksCenter {
         phase = .off
         isSyncing = false
         problem = nil
+        account = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         Task { await sync?.shutDown() }
     }
 
-    /// Who this account is in the shared container, then the profile into the member records, then a fetch.
+    /// Who this account is in the shared container, then the profile into the member records, what was never sent, then
+    /// a fetch. Brief 199: signed out (or restricted) says so, and adding says "sign in"; an account that is there but
+    /// not ready keeps everything and waits for `CKAccountChanged`.
     private func connect(_ container: CKContainer, store: SharedTasksStore) async {
         do {
-            let status = try await container.accountStatus()
+            let status = SharedTasksAccount(try await container.accountStatus())
             guard self.store === store else { return }
+            account = status
+            store.accountMissing = status.isMissing
             guard status == .available else {
-                phase = .noAccount
+                phase = status.isMissing ? .noAccount : .connecting
                 return
             }
             let me = try await container.userRecordID()
@@ -162,7 +225,9 @@ final class SharedTasksCenter {
             store.setMe(me.recordName)
             phase = .ready
             refreshProfile()
+            // A deletion fetched first wins over a change sent again (brief 199).
             await sync?.fetchNow()
+            store.resendUnsent()
         } catch {
             guard self.store === store else { return }
             // Offline at launch: what is on disk still shows and edits queue up; the engines catch up later.
@@ -191,13 +256,19 @@ final class SharedTasksCenter {
 
     private func becameActive() {
         guard let store else { return }
-        if phase != .ready {
+        switch Self.refreshStep(phase: phase, running: sync != nil) {
+        case .connect:
             Task { await connect(Self.container, store: store) }
-        } else {
+        case .fetch:
             // What the others changed while this app was away: shared tasks are rows of Today and the Inbox now
             // (brief 62), and a push can go missing, so coming back to the app fetches too (cheap: the engine asks
-            // only for what changed since its last fetch).
-            Task { await sync?.fetchNow() }
+            // only for what changed since its last fetch). What iCloud refused before is offered again (brief 199).
+            Task {
+                await sync?.fetchNow()
+                store.resendUnsent()
+            }
+        case .nothing:
+            break
         }
         refreshProfile()
         presentPendingInvitation()
@@ -216,7 +287,8 @@ final class SharedTasksCenter {
         if let kept = store.profile, SharedClock.millis(kept.avatarChangedAt) == SharedClock.millis(avatarAt) {
             avatar = kept.avatar
         } else {
-            avatar = profile.avatarData.map(SharedTasksRecords.smallAvatar)
+            // Never a picture the others would refuse (brief 199): it would come back refused and be sent again.
+            avatar = profile.avatarData.map(SharedTasksRecords.smallAvatar).flatMap(SharedTasksRecords.acceptableAvatar)
         }
         store.setProfile(SharedProfile(name: profile.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
                                        nameChangedAt: profile.nameUpdatedAt ?? profile.createdAt,
@@ -225,11 +297,35 @@ final class SharedTasksCenter {
 
     // MARK: - Actions
 
-    /// Fetch now (Sharing… appearing).
+    /// Fetch now (Sharing… appearing), then offer iCloud what it refused before (brief 199).
     func refresh() async {
         startIfOn()
         refreshProfile()
-        await sync?.fetchNow()
+        guard let store else { return }
+        switch Self.refreshStep(phase: phase, running: sync != nil) {
+        case .connect:
+            await connect(Self.container, store: store)
+        case .fetch:
+            await sync?.fetchNow()
+            store.resendUnsent()
+        case .nothing:
+            break
+        }
+    }
+
+    /// Sharing…'s Try Again on a line about changes iCloud refused (brief 199): they go again now; not connected yet,
+    /// it connects (which sends them too).
+    func retryUnsent() async {
+        guard let store else { return }
+        switch Self.refreshStep(phase: phase, running: sync != nil) {
+        case .connect:
+            await connect(Self.container, store: store)
+        case .fetch:
+            store.resendUnsent()
+            await sync?.sendNow()
+        case .nothing:
+            break
+        }
     }
 
     @discardableResult
@@ -271,20 +367,55 @@ final class SharedTasksCenter {
         SharedTasksRecords.unarchiveShare(store?.list(listID)?.share?.archive)
     }
 
-    /// A participant leaves: the share goes from their shared database first, then the list from this device.
+    /// Whether my list's share lets anyone with its link join (brief 199): a share made before 0.9.22 could, when its
+    /// owner picked "Anyone with the link". Invitations now are for the people named only; such a share stays as it is
+    /// (CloudKit "removes all public participants when you save the share" with no public permission, which would put
+    /// out a friend who joined by the link), and Sharing… says how to close it.
+    func isOpenToAnyoneWithLink(_ listID: UUID) -> Bool {
+        guard let list = store?.list(listID), list.isOwned, let share = existingShare(for: listID) else { return false }
+        return share.publicPermission != .none
+    }
+
+    /// A participant leaves (brief 199: my name and picture go with me). Nothing more of mine is sent into the list;
+    /// my member record is deleted and confirmed first, then the share goes from my shared database, then the list from
+    /// this device. Offline, nothing changes and the error says so.
     func leave(_ listID: UUID) async throws {
         guard let store, let sync, let list = store.list(listID) else { throw SharedTasksStore.StoreError.noSuchList }
         guard SharedTasksPermissions.allows(.leave, in: list) else { throw SharedTasksStore.StoreError.notAllowed }
         let database = sync.container.sharedCloudDatabase
-        let shareID = SharedTasksRecords.shareRecordID(listID: listID, ownerName: list.ownerName)
-        do {
-            try await Self.delete(shareID, in: database)
-        } catch let error as CKError where error.code == .permissionFailure {
-            // Fall back to removing the shared zone from this account's shared database, which also leaves it.
-            _ = try await database.modifyRecordZones(saving: [], deleting: [shareID.zoneID])
-        }
+        let zoneID = SharedTasksRecords.zoneID(of: list)
+        try await Self.leave(list, me: store.me,
+                             send: {
+                                 // What I did just before leaving reaches the others (review round 1); then nothing
+                                 // more of mine goes into the list.
+                                 try await sync.send(.joined)
+                                 sync.forgetPendingChanges(in: zoneID, scope: .joined)
+                             },
+                             delete: { try await Self.delete($0, in: database) },
+                             deleteZone: { _ = try await database.modifyRecordZones(saving: [], deleting: [$0]) })
         try store.leave(listID)
         Self.log.notice("Shared Tasks: left a list")
+    }
+
+    /// Leaving, in order: what is waiting to be sent (`send`: a completion made just before Leave), my member record
+    /// (`member-<me>`, my HITList name and picture in everyone's copy), then the share. `delete` treats a record that
+    /// was never there as deleted; any other failure of the first two steps stops here, as an offline leave does, so
+    /// I'm never out of a list that still shows my face or misses my last change. A share I may not delete is left by
+    /// removing its zone from my shared database instead.
+    static func leave(_ list: SharedList, me: SharedMemberID?,
+                      send: () async throws -> Void,
+                      delete: (CKRecord.ID) async throws -> Void,
+                      deleteZone: (CKRecordZone.ID) async throws -> Void) async throws {
+        try await send()
+        if let me {
+            try await delete(CKRecord.ID(recordName: SharedTasksSchema.memberRecordName(for: me), zoneID: SharedTasksRecords.zoneID(of: list)))
+        }
+        let shareID = SharedTasksRecords.shareRecordID(listID: list.id, ownerName: list.ownerName)
+        do {
+            try await delete(shareID)
+        } catch let error as CKError where error.code == .permissionFailure {
+            try await deleteZone(shareID.zoneID)
+        }
     }
 
     /// The owner stops sharing: the CKShare is deleted (everyone else loses the list); the owner keeps it.
@@ -335,9 +466,7 @@ final class SharedTasksCenter {
 
     // MARK: - Invitations
 
-    /// Someone opened an invitation link and the system handed it to the app. On: join at once and show the list
-    /// (the invitation sheet, with the error, if joining fails). Off: keep it and show the explainer, whose Join
-    /// switches the preview on.
+    /// Someone opened an invitation link and the system handed it to the app (`receive`).
     func userAccepted(_ metadata: CKShare.Metadata) {
         guard !isTesting else { return }
         guard metadata.containerIdentifier == SharedTasksSchema.containerID else {
@@ -345,17 +474,26 @@ final class SharedTasksCenter {
             return
         }
         Self.log.notice("Shared Tasks: an invitation was opened (preview \(self.isOn ? "on" : "off", privacy: .public))")
-        pendingInvitation = Invitation(metadata: metadata)
-        guard isOn else {
+        receive(Invitation(metadata: metadata))
+    }
+
+    /// An invitation always asks before it joins, on or off (brief 199, from the round-39 security review's item 10):
+    /// joining copies this person's HITList name and picture into someone else's list, so it waits for their Join on
+    /// the invitation ("Sam invited you to “Shared Tasks”."), which off also switches Shared Tasks on. Before 0.9.22
+    /// an invitation opened while on was joined at once. Someone already in the list, or its owner, isn't asked.
+    func receive(_ invitation: Invitation) {
+        pendingInvitation = invitation
+        guard invitation.isAlreadyIn else {
             presentPendingInvitation()
             return
         }
+        // Already in it, or its owner (`asksBeforeJoining`): nothing new is shared, so the link opens the list.
         joiningAtOnce = true
         Task {
             do {
                 let listID = try await joinPendingInvitation()
                 joiningAtOnce = false
-                if listID != nil { SharedTasksPresenter.presentSharing() }
+                if listID != nil, !isTesting { SharedTasksPresenter.presentSharing() }
             } catch {
                 joiningAtOnce = false
                 problem = SharedTasksSync.describe(error)
@@ -364,19 +502,20 @@ final class SharedTasksCenter {
         }
     }
 
-    /// Shows the waiting invitation, once there is a window to show it in (not while it is being joined at once).
+    /// Shows the waiting invitation, once there is a window to show it in (not while one already in is opening).
     func presentPendingInvitation() {
-        guard pendingInvitation != nil, !joiningAtOnce else { return }
+        guard pendingInvitation != nil, !joiningAtOnce, !isTesting else { return }
         SharedTasksPresenter.presentInvitation()
     }
 
     /// Joins the waiting invitation (switching the preview on if needed). Returns the list's id.
     @discardableResult
     func joinPendingInvitation() async throws -> UUID? {
+        joinsStarted += 1
         guard let invitation = pendingInvitation else { return nil }
+        guard let metadata = invitation.metadata else { pendingInvitation = nil; return nil }
         setOn(true)
         guard let store, let sync else { throw SharedTasksStore.StoreError.notReady }
-        let metadata = invitation.metadata
         let zoneID = metadata.share.recordID.zoneID
         guard let listID = SharedTasksSchema.listID(fromZoneName: zoneID.zoneName) else { pendingInvitation = nil; return nil }
         if metadata.participantRole != .owner {
@@ -384,6 +523,8 @@ final class SharedTasksCenter {
             store.ensureList(listID, scope: .joined, ownerName: zoneID.ownerName, title: invitation.title)
             if store.me == nil { store.setMe(try await sync.container.userRecordID().recordName) }
             store.applyShare(SharedTasksRecords.shareInfo(from: metadata.share, me: store.me), listID: listID, scope: .joined, ownerName: zoneID.ownerName)
+            // Brief 199: the list just joined is where new shared tasks go, so the person who invited me sees them.
+            store.useList(listID)
             refreshProfile()
             if let profile = store.profile { store.setProfile(profile) }
         }

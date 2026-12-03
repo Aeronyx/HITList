@@ -13,6 +13,13 @@ import UniformTypeIdentifiers
 enum SharedTasksRecords {
     /// Member pictures are copied at this size (long side, pixels): they show at 40 pt at most.
     static let avatarPixels = 256
+    /// Brief 199, from the round-39 security review's item 10: a member's picture larger than this on disk is refused
+    /// before it is read, and one whose header names a longer side than `maxAvatarSide` before it is decoded. What
+    /// HITList writes is a JPEG of `avatarPixels` (a few tens of kilobytes): both limits are eight times that or more,
+    /// and the writer passes its own picture through the same check (`acceptableAvatar`), so a member never writes a
+    /// picture the others would refuse.
+    static let maxAvatarBytes = 1_000_000
+    static let maxAvatarSide = 2_048
 
     // MARK: - Ids
 
@@ -149,7 +156,7 @@ enum SharedTasksRecords {
         typealias F = SharedTasksSchema.MemberField
         guard let id = SharedTasksSchema.memberID(fromRecordName: record.recordID.recordName) else { return nil }
         let avatar: Data? = int(record, F.hasAvatar) == 1
-            ? (record[F.avatar] as? CKAsset)?.fileURL.flatMap { try? Data(contentsOf: $0) } : nil
+            ? (record[F.avatar] as? CKAsset)?.fileURL.flatMap(avatarData(at:)) : nil
         return SharedMember(id: id, name: stamped(record, F.name, F.nameChangedAt, default: ""),
                             avatar: Stamped(avatar, at: date(record, F.avatarChangedAt) ?? SharedClock.unset),
                             joinedAt: date(record, F.joinedAt) ?? record.creationDate ?? SharedClock.unset,
@@ -209,6 +216,36 @@ enum SharedTasksRecords {
     }
 
     // MARK: - Pictures
+
+    /// A member's picture from its asset file, or nil when the file is larger than `maxAvatarBytes` (its size is asked
+    /// of the file system, nothing is read), when its header names a side longer than `maxAvatarSide` (the header is
+    /// read, the pixels are not), or when it is no picture at all.
+    static func avatarData(at url: URL) -> Data? {
+        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= maxAvatarBytes,
+              let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              fits(source),
+              let data = try? Data(contentsOf: url), data.count <= maxAvatarBytes else { return nil }
+        return data
+    }
+
+    /// The picture this person sends, or nil when the others would refuse it (`avatarData(at:)`): then none is sent.
+    static func acceptableAvatar(_ data: Data) -> Data? {
+        guard data.count <= maxAvatarBytes,
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              fits(source) else { return nil }
+        return data
+    }
+
+    /// Whether the header of the image a viewer draws, the file's primary one (not always its first: review round 1),
+    /// names sides within `maxAvatarSide`.
+    private static func fits(_ source: CGImageSource) -> Bool {
+        guard CGImageSourceGetCount(source) > 0 else { return false }
+        let primary = CGImageSourceGetPrimaryImageIndex(source)
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, primary, [kCGImageSourceShouldCache: false] as CFDictionary) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+              w > 0, h > 0 else { return false }
+        return max(w, h) <= maxAvatarSide
+    }
 
     /// A JPEG of at most `avatarPixels` on its long side, or the picture itself when it is already that small or
     /// can't be read.

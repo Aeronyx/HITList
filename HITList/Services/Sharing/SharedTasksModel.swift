@@ -160,6 +160,42 @@ struct SharedProfile: Codable, Equatable, Sendable {
     var avatarChangedAt: Date
 }
 
+/// Why iCloud refused a change, when it refused for a reason the sync engine doesn't retry by itself (brief 199).
+/// Kept with the change until a later send of it succeeds, so the line saying so stays where the person looks.
+enum SharedSendProblem: Codable, Equatable, Hashable, Sendable {
+    /// `CKError.quotaExceeded`: the owner's iCloud storage is full (a participant's changes count against the owner's).
+    case storageFull
+    /// `CKError.permissionFailure`: removed from the list, or allowed to look only.
+    case notAllowed
+    /// Anything else the engine won't send again by itself (a schema missing in Production, a refused request):
+    /// CloudKit's code, for the log.
+    case refused(code: Int)
+}
+
+/// A change made here that iCloud hasn't confirmed yet (brief 199): a ledger beside the engines' own pending lists,
+/// which an engine empties when the account changes and from which it drops a change that failed for a reason it
+/// doesn't retry (Apple: "The engine removes changes from the list as it sends them, but retains any that fail due
+/// to a recoverable error"). The store sends these again when retrying can succeed (`SharedTasksStore.resendUnsent`).
+struct SharedUnsentChange: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable { case save, delete }
+    var listID: UUID
+    var recordName: String
+    var kind: Kind
+    /// Bumped by every local change to the record, so a save confirmed for an older version doesn't clear a newer one.
+    var version: Int = 0
+    /// Why iCloud refused it last; nil while it only waits its turn.
+    var problem: SharedSendProblem?
+}
+
+/// The lists of an account that signed out or was replaced on this device while they held changes iCloud hadn't
+/// confirmed (brief 199): kept aside, never shown to another account, and put back if that account signs in again.
+struct SharedAside: Codable, Equatable, Sendable {
+    var me: SharedMemberID
+    var lists: [SharedList]
+    var unsent: [SharedUnsentChange]
+    var lastUsedListID: UUID?
+}
+
 /// Everything `SharedTasksStore` keeps on disk.
 struct SharedTasksState: Codable, Equatable, Sendable {
     static let currentVersion = 1
@@ -174,4 +210,12 @@ struct SharedTasksState: Codable, Equatable, Sendable {
     /// The set of people this device last added a task to (brief 64): where a task added to Shared Tasks goes when
     /// there are several. Optional, so a file written before it reads as none.
     var lastUsedListID: UUID?
+    /// Changes made here that iCloud hasn't confirmed (brief 199). Optional, as every field added since: a file written
+    /// before it reads as none.
+    var unsent: [SharedUnsentChange]?
+    /// The databases fetched at least once for this account on this device (brief 199): until both have been, this
+    /// device can't know which lists exist, so it makes none for a new task and offers no Invite.
+    var fetchedScopes: [SharedListScope]?
+    /// Earlier accounts' lists that held unsent changes (brief 199), by account.
+    var aside: [SharedAside]?
 }
