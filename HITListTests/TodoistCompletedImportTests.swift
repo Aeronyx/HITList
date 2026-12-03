@@ -1480,6 +1480,29 @@ final class Review188AppTests: XCTestCase {
         XCTAssertEqual(p.tasks.map(\.title), ["Book the venue"], "what Undo took back comes again")
         XCTAssertEqual(p.skipped.map(\.title), ["Mine"], "his own still matches by title")
     }
+
+    // Round 4b, item 2: a kill between a batch's save and the record's write, A saved in that batch and B (same title,
+    // same second) in a later batch never saved. The next run brings B; with both rows here and unrecorded, neither.
+    func testAfterAKillEachUnrecordedRowStandsInForOneCompletion() async throws {
+        let a = account([item("o1", "Open one")])
+        try await run(try plan(a, nil))
+        let at = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 86_400).rounded(.down))
+        let both = listing([done("a", "Water the plants", project: "work", at: at),
+                            done("b", "Water the plants", project: "home", at: at.addingTimeInterval(0.4))])
+        try await run(try plan(a, both))
+        XCTAssertEqual(try fetch(TaskItem.self).filter { $0.title == "Water the plants" }.count, 2)
+        // Both rows here, neither recorded (the record's write was what the kill took): neither comes again.
+        var ledger = TodoistImportLedger.load(at: ledgerURL)
+        ledger.completions = [:]
+        try ledger.save(at: ledgerURL)
+        XCTAssertEqual(try plan(a, both).completed.count, 0)
+        // Only A's row was saved; B's batch never was.
+        for task in try fetch(TaskItem.self) where task.title == "Water the plants" && task.project?.name == "Home" { context.delete(task) }
+        try context.save()
+        let next = try plan(a, both)
+        XCTAssertEqual(next.completedReport?.sameTitleAndMoment, 1)
+        XCTAssertEqual(next.completed.map(\.projectName), ["Home"], "B comes")
+    }
 }
 
 // MARK: - Round 3, item 6: what an import's saves tell the sync engine, on a store on disk

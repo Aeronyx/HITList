@@ -139,7 +139,9 @@ enum TodoistImporter {
             done.propertiesToFetch = [\.id, \.title, \.completedAt]
             for task in try context.fetch(done) where !recorded.contains(task.id) {
                 guard let at = task.completedAt else { continue }
-                existing.completedTasks.insert(.init(title: task.title, completedAt: at))
+                let key = TodoistExisting.CompletedTask(title: task.title, completedAt: at)
+                // Each row stands in for one completion (data review, second reading, item 2).
+                if !existing.completedTasks.insert(key).inserted { existing.completedTaskCounts[key, default: 1] += 1 }
             }
         }
         return existing

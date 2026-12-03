@@ -97,6 +97,9 @@ public struct TodoistExisting: Sendable {
     public var brought: Brought
     /// Brief 188: the completed tasks here, for rule 14 (read only when completed tasks are planned).
     public var completedTasks: Set<CompletedTask> = []
+    /// Brief 188 (data review, second reading, item 2): how many completed tasks here share a title and second, where
+    /// more than one; each stands in for one completion only. Absent: one.
+    public var completedTaskCounts: [CompletedTask: Int] = [:]
     public init(groupNames: [String] = [], labelNames: [String] = [], openTasks: [OpenTask] = [], filters: [Filter] = [],
                 brought: Brought = Brought()) {
         self.groupNames = groupNames

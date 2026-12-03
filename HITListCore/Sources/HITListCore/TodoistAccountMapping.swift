@@ -795,6 +795,9 @@ private struct Planner {
         var labelsNotHereKeys = Set<String>()
         // Oldest completion first, so the list reads as the record it is.
         let ordered = listing.entries.sorted { ($0.completedAt, $0.item.id) < ($1.completedAt, $1.item.id) }
+        // Rule 14's completed tasks here, each for one completion (oldest completion first takes one).
+        var standIns: [TodoistExisting.CompletedTask: Int] = [:]
+        for task in existing.completedTasks { standIns[task] = max(1, existing.completedTaskCounts[task] ?? 1) }
         for entry in ordered {
             let item = entry.item
             // Deleted in Todoist: left there, as the open import leaves a deleted task.
@@ -829,7 +832,14 @@ private struct Planner {
             let named = Self.title(of: item)
             // With no record (rule 14): a completed task here of the same title, completed in the same second.
             let here = TodoistExisting.CompletedTask(title: Self.key(named.title), second: TodoistCompleted.second(of: entry.completedAt))
-            if existing.completedTasks.contains(here) { counts.sameTitleAndMoment += 1; continue }
+            // Each such task stands in for one completion only (data review, second reading, item 2): a kill between a
+            // batch's save and the record's write, with A in it and B (same title, same second) in a later batch never
+            // saved, leaves one row, which takes A; B comes.
+            if let left = standIns[here], left > 0 {
+                standIns[here] = left - 1
+                counts.sameTitleAndMoment += 1
+                continue
+            }
 
             // Its Group (rule 6): the one its project has here, by the open import's naming; none for the Inbox.
             var groupName: String?

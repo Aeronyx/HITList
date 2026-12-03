@@ -93,6 +93,30 @@ final class TodoistAlreadyThereTests: XCTestCase {
         XCTAssertEqual(p.account?.alreadyThereThen, 0)
     }
 
+    /// Item 2: each unrecorded completed task here stands in for one completion only. A kill left A's row (saved, not
+    /// recorded) and never saved B (same title, same second): A is here, B comes. Two rows: both here.
+    func testEachCompletedTaskHereStandsInForOneCompletion() {
+        func done(_ id: String, _ project: String, _ at: String) -> TodoistCompletedEntry {
+            var item = A.Item(id: id, projectID: project, content: "Water the plants")
+            item.checked = true
+            return TodoistCompletedEntry(item: item, completedAtText: at, completedAt: TodoistCompleted.moment(at)!)
+        }
+        let a = done("a", "work", "2026-10-01T10:00:00Z"), b = done("b", "work", "2026-10-01T10:00:00.400Z")
+        var listing = TodoistCompletedListing()
+        listing.add(a)
+        listing.add(b)
+        var existing = TodoistExisting(groupNames: ["Work"], brought: .init(groups: ["work": "Work"]))
+        let row = TodoistExisting.CompletedTask(title: "Water the plants", completedAt: a.completedAt)
+        existing.completedTasks = [row]
+        let one = TodoistAccountMapping.plan(account(), existing: existing, now: Fixed.now, calendar: Fixed.calendar, completed: listing)
+        XCTAssertEqual(one.completedReport?.sameTitleAndMoment, 1)
+        XCTAssertEqual(one.completed.map(\.completionKeys), [b.keys(repeats: false)], "B comes")
+        existing.completedTaskCounts[row] = 2
+        let two = TodoistAccountMapping.plan(account(), existing: existing, now: Fixed.now, calendar: Fixed.calendar, completed: listing)
+        XCTAssertEqual(two.completedReport?.sameTitleAndMoment, 2)
+        XCTAssertEqual(two.completed, [])
+    }
+
     /// What a run brought and Undo took back comes again.
     func testWhatUndoTookBackIsNotHeld() {
         var undone = hisStore
