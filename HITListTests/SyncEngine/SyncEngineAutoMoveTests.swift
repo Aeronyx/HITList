@@ -775,3 +775,100 @@ final class SyncEngineAutoMoveTests: XCTestCase {
         XCTAssertNil(ModelContainerFactory.requestedReset(in: defaults), "nothing is set aside on the engine it never left")
     }
 }
+
+// MARK: - Brief 201's second review
+
+/// The second reviewer's own tests of brief 201 (`round-39/201/rev201b-reviewer-tests.patch`), taken whole: the first
+/// as written, the second changed with its finding's mend (it pinned the untrue line).
+@MainActor
+final class Review201bAutoMoveTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suite: String!
+    private let store = "HITList-r201b.store"
+
+    override func setUp() async throws {
+        suite = "Review201bAutoMoveTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
+        defaults = nil
+    }
+
+    /// A question whose answer can be held back, as a slow network holds it.
+    private final class SlowAsker: SyncEngineWordAsking, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _answer: SyncEngineAutoMove.Word
+        private var _asked = 0
+        private var _holds = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        init(_ answer: SyncEngineAutoMove.Word) { _answer = answer }
+        var answer: SyncEngineAutoMove.Word {
+            get { lock.withLock { _answer } }
+            set { lock.withLock { _answer = newValue } }
+        }
+        var holds: Bool {
+            get { lock.withLock { _holds } }
+            set { lock.withLock { _holds = newValue } }
+        }
+        var asked: Int { lock.withLock { _asked } }
+        var inFlight: Int { lock.withLock { waiting.count } }
+        func ask() async -> SyncEngineAutoMove.Word {
+            let hold = lock.withLock { () -> Bool in _asked += 1; return _holds }
+            if hold { await withCheckedContinuation { c in lock.withLock { waiting.append(c) } } }
+            return answer
+        }
+        func release() {
+            let all = lock.withLock { () -> [CheckedContinuation<Void, Never>] in let w = waiting; waiting = []; return w }
+            all.forEach { $0.resume() }
+        }
+    }
+
+    private struct NoZone: SyncEngineZoneLooking { func zoneExists() async throws -> Bool { false } }
+    private struct Zone: SyncEngineZoneLooking { func zoneExists() async throws -> Bool { true } }
+    private final class Clock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+
+    private func settle(_ run: SyncEngineAutoMove.Runner) async {
+        for _ in 0..<4 {
+            await run.looking?.value
+            await run.asking?.value
+            await run.moving?.value
+        }
+    }
+
+    /// Finding (item 2): while a stale yes is being asked again, `lastAsked` is already the new question's start and
+    /// `word` is still the old `.go`, so any decision made before the answer lands (the mirror's marks changing again,
+    /// the Mac's activation, the scene coming forward) reads the old yes as fresh and moves: George's pause, given
+    /// meanwhile, does not reach this device.
+    func testAYesBeingAskedAgainIsNotAFreshYes() async throws {
+        let clock = Clock()
+        let asker = SlowAsker(.go)
+        var caughtUp = false
+        var moves = 0
+        let live = SyncEngineAutoMove.Live(engine: { .mirror }, byArgument: { false }, inMemory: { false },
+                                           mirrorRunning: { true }, signedIn: { true }, caughtUp: { caughtUp },
+                                           mirrorTried: { true }, leftBehind: { 0 }, now: { clock.now }, log: { _ in },
+                                           move: { moves += 1 })
+        let run = SyncEngineAutoMove.Runner(storeName: store, defaults: defaults, live: live, look: NoZone(), asker: asker)
+        run.evaluate()
+        await settle(run)
+        XCTAssertEqual(run.word, .go)
+        XCTAssertEqual(run.evaluate(), .wait(.mirrorBehind))
+        // Two hours on George pauses; the mirror catches up; the question goes out again and is slow to come back.
+        clock.now.addTimeInterval(2 * 3600)
+        asker.answer = .paused
+        asker.holds = true
+        caughtUp = true
+        XCTAssertEqual(run.evaluate(), .wait(.wordStale))
+        for _ in 0..<200 where asker.inFlight == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(asker.inFlight, 1, "the second question is on its way")
+        // The mirror's marks change once more while it is (or the person brings the app forward).
+        clock.now.addTimeInterval(1)
+        let during = run.evaluate()
+        asker.release()
+        await settle(run)
+        XCTAssertNotEqual(during, .move, "the old yes moved the device while it was being asked again")
+        XCTAssertEqual(moves, 0, "George's pause did not reach a device that had heard go two hours before")
+    }
+}

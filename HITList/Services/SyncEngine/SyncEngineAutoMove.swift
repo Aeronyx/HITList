@@ -109,8 +109,9 @@ enum SyncEngineAutoMove {
         /// differ is known. Patience never runs out before that (a launch is always behind at its start).
         var mirrorTriedThisLaunch = false
         var word: Word = .notAsked
-        /// The word is a yes heard more than `askAgainAfter` ago (round 39, brief 201): asked again before a move made
-        /// on it, so that George's pause reaches a device that heard "go" and then waited for its mirror.
+        /// The word is a yes that is asked again before a move made on it (round 39, brief 201): one heard more than
+        /// `askAgainAfter` ago or with the clock set back since, and one being asked again right now (brief 201's second
+        /// review, finding 1). George's pause then reaches a device that heard "go" and waited for its mirror.
         var wordIsStale = false
         /// Settings → Reset local cache waits for the next launch.
         var resetWaiting = false
@@ -498,8 +499,12 @@ extension SyncEngineAutoMove {
             let waited = SyncEngineAutoMove.waitedLongEnough(
                 readySince: defaults.object(forKey: SyncEngineAutoMove.readySinceKey(storeName)) as? Date,
                 launches: defaults.integer(forKey: SyncEngineAutoMove.readyLaunchesKey(storeName)), now: clock)
-            // A yes is as old as the question that brought it (`lastAsked`, set when the ask began: never younger).
-            let stale = word == .go && (lastAsked.map { SyncEngineAutoMove.isStale(age: clock.timeIntervalSince($0)) } ?? true)
+            // A yes is stale while it is being asked again: `lastAsked` is then the new question's start and `word` still
+            // the old yes, so any decision before the answer lands would read it as fresh and move (brief 201's second
+            // review, finding 1). Otherwise it is as old as the question that brought it (`lastAsked`, set when that ask
+            // began), and stale from half an hour on or when the clock reads earlier (`isStale(age:)`).
+            let stale = word == .go
+                && (isAsking || (lastAsked.map { SyncEngineAutoMove.isStale(age: clock.timeIntervalSince($0)) } ?? true))
             return Facts(isOn: true, engine: live.engine(), preferred: preferred, byArgument: live.byArgument(),
                          inMemory: live.inMemory(), mirrorRunning: live.mirrorRunning(), signedIn: live.signedIn(),
                          caughtUp: live.caughtUp(), waitedLongEnough: waited, mirrorTriedThisLaunch: live.mirrorTried(),
