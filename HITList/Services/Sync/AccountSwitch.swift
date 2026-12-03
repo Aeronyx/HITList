@@ -10,8 +10,10 @@ import OSLog
 /// - The open quick-add card's sticky draft (`QuickAddDraftStore`): cleared.
 /// - Pending and delivered reminders, the morning summary, the app icon badge and the reminder ledger
 ///   (task ids): cleared. The next import reschedules the new account's.
-/// - Daily backups (`LocalBackup`): moved out of the visible folder into a folder of the previous account's
-///   own, keyed by its hashed id; the new account's earlier backups come back if it used this device before.
+/// - Daily backups (`LocalBackup`), the copy kept before the new sync and the copies kept before Todoist imports: moved
+///   out of the visible folder into a folder of the previous account's own, keyed by its hashed id; the new account's
+///   earlier ones come back if it used this device before. One whose name is taken where it would go stays where it is,
+///   counted and logged as an error (brief 198); a daily backup in flight when the account changes is not kept.
 /// - The sync times ("Synced 3 hr ago" was the other account's), and the decoded profile picture.
 /// - The open card and the undo toast on screen: `Notification.Name.accountDidSwitch` is posted for the
 ///   views that hold them.
@@ -63,7 +65,8 @@ enum AccountSwitch {
 
     struct Report: Equatable {
         var draftCleared = false
-        /// False when this launch doesn't own the device's reminders and backups (a Debug build's side store).
+        /// False when this launch doesn't own the device's reminders and backups (a Debug build's side store, a
+        /// process that hosts tests: `ModelContainerFactory.ownsDeviceState`).
         var ownsDeviceState = true
         var backups = LocalBackup.SetAside()
         /// The engine's backup set the backups aside (`setsAsideBackups: false`).
@@ -74,7 +77,8 @@ enum AccountSwitch {
     static let syncLog: Log = { CloudSyncMonitor.shared.write(.account, $0, level: $1, fields: $2) }
 
     /// The account changed from `previous` to `current` (both `AccountIdentity` keys). `ownsDeviceState`:
-    /// this launch opened the real store, so the reminders, badge and backups are its to clear.
+    /// this launch owns the device's state (the real store's own launch, not a test host), so the reminders, badge and
+    /// backups are its to clear. The line is an error when a backup could not be moved (brief 198).
     /// `setsAsideBackups`: false on HITList's own engine, whose backup before the switch sets the previous account's
     /// backups aside in the brain's order (`SyncEngineHost`, brief 160): two owners of those files raced (147 F6).
     @discardableResult
@@ -91,7 +95,7 @@ enum AccountSwitch {
             await cleanup.clearReminders()
             if setsAsideBackups { report.backups = cleanup.setAsideBackups(previous, current) }
         }
-        log(message(for: report), .notice, fields(for: report))
+        log(message(for: report), report.backups.couldNotMove > 0 ? .error : .notice, fields(for: report))
         center.post(name: .accountDidSwitch, object: nil)
         return report
     }
@@ -106,9 +110,10 @@ enum AccountSwitch {
 
     /// "Account changed: local drafts and reminders cleared". Never a name or an id.
     static func message(for report: Report) -> String {
-        report.ownsDeviceState
-            ? "Account changed: local drafts and reminders cleared"
-            : "Account changed: local drafts cleared"
+        guard report.ownsDeviceState else { return "Account changed: local drafts cleared" }
+        let moved = "Account changed: local drafts and reminders cleared"
+        let stuck = report.backups.couldNotMove
+        return stuck > 0 ? "\(moved), but \(stuck) backup(s) could not be moved" : moved
     }
 
     static func fields(for report: Report) -> [String: String] {
@@ -117,11 +122,19 @@ enum AccountSwitch {
             fields["reminders"] = "cleared"
             fields["backups"] = report.backupsByEngine
                 ? "set aside with the backup before the switch"
-                : "\(report.backups.movedAside) set aside, \(report.backups.restored) restored"
+                : backupsText(report.backups)
         } else {
             fields["reminders"] = "left alone: this run uses \(ModelContainerFactory.openedStoreDescription)"
         }
         return fields
+    }
+
+    /// "3 set aside, 1 restored", and what stayed where it was when anything did (brief 198).
+    static func backupsText(_ result: LocalBackup.SetAside) -> String {
+        var text = "\(result.movedAside) set aside, \(result.restored) restored"
+        if result.leftBehind > 0 { text += ", \(result.leftBehind) of the previous account's still in the backups folder" }
+        if result.notRestored > 0 { text += ", \(result.notRestored) of this account's still set aside" }
+        return text
     }
 
     // MARK: Simulation (Debug only)

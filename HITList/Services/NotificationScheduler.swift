@@ -148,10 +148,14 @@ enum NotificationScheduler {
     /// app in the background reach the delegate. Everything here works without a scene: CloudKit pushes
     /// wake the app in the background (`remote-notification` mode) and the import hook fires there.
     ///
-    /// Stands down when this launch didn't open the real store (`ModelContainerFactory.isMainStoreOpen`):
-    /// a Debug build on the Mac (its own HITList-Development.store) shares the pending reminders and the
-    /// badge with the TestFlight app (one bundle ID), and rescheduling from its other tasks removed every
-    /// real reminder until the TestFlight app ran again.
+    /// Stands down when this launch does not own the device's state (`ModelContainerFactory.ownsDeviceState`: the
+    /// real store's own launch, never a process that hosts tests): a Debug build on the Mac (its own
+    /// HITList-Development.store) shares the pending reminders and the badge with the TestFlight app (one bundle ID),
+    /// and rescheduling from its other tasks removed every real reminder until the TestFlight app ran again.
+    ///
+    /// A launch that owns them says so once in the sync log (`ownershipNotice`, brief 198), so a launch without that
+    /// line beside its own `[launch]` line planned no reminders and set no badge. (A 0.9.21 launch, or a log trimmed past
+    /// the line, has none either. The backups read their own defaults; the day's backup says itself it was written.)
     @MainActor
     static func bootstrap(container: ModelContainer, isMainStore: Bool = ModelContainerFactory.ownsDeviceState) {
         guard self.container == nil else { return }
@@ -160,6 +164,7 @@ enum NotificationScheduler {
             log.notice("Reminders stand down: this run uses \(ModelContainerFactory.openedStoreDescription, privacy: .public); the pending reminders and the badge are HITList.store's")
             return
         }
+        CloudSyncMonitor.shared.write(.launch, ownershipNotice, level: .notice)
         self.container = container
         let responder = NotificationResponder(container: container)
         self.responder = responder
@@ -170,6 +175,12 @@ enum NotificationScheduler {
         CalendarChange.shared.start()
         observers = observeTriggers { scheduleReschedule(reason: $0) }
         scheduleReschedule(reason: "launch")
+    }
+
+    /// The sync log's line from a launch whose reminders and badge are its own (brief 198): only what `bootstrap`'s own
+    /// rule proves (round 1, review finding 7). No path, no task.
+    static var ownershipNotice: String {
+        "Reminders and badge: this launch owns \(ModelContainerFactory.mainStoreName)'s"
     }
 
     /// What makes the pending set stale, with the reason each is logged under: another device's change (an
@@ -247,7 +258,7 @@ enum NotificationScheduler {
 
     /// Brings the pending set in line with `NotificationPlan`: the soonest 60 incomplete, timed tasks due in
     /// the next 14 days (plus a summary if more), changing only what differs. Calls that arrive while one is running are folded into a single rerun, so passes never interleave.
-    /// Does nothing when this launch didn't open the real store (see `bootstrap`).
+    /// Does nothing when this launch does not own the device's state (see `bootstrap`).
     @MainActor
     static func reschedule(context: ModelContext, reason: String = "app",
                            isMainStore: Bool = ModelContainerFactory.ownsDeviceState) async {
@@ -416,9 +427,11 @@ enum NotificationScheduler {
     /// summary (they name the previous account's tasks), the delivered ones in Notification Center, the
     /// badge, and the ledger of task ids already announced. The next import's reschedule adds the new
     /// account's reminders. A reschedule waiting in the debounce still runs, against the purged store.
+    /// `notice`: where its line goes (the app's log when nil); a test passes its own and reads it.
     @MainActor
     static func clearForAccountChange(center: Clearing = UNUserNotificationCenter.current(),
-                                      defaults: UserDefaults = AppGroup.defaults) async {
+                                      defaults: UserDefaults = AppGroup.defaults,
+                                      notice: (@MainActor (String) -> Void)? = nil) async {
         center.removeAllPendingNotificationRequests()
         center.removeAllDeliveredNotifications()
         do {
@@ -429,7 +442,19 @@ enum NotificationScheduler {
             log.error("Clearing the badge failed: \(error.localizedDescription, privacy: .public)")
         }
         defaults.removeObject(forKey: ledgerKey)
-        log.notice("Account changed: pending and delivered reminders, the badge and the ledger cleared")
+        let line = accountChangeNotice(isDeviceCentre: isDeviceCentre(center))
+        if let notice { notice(line) } else { log.notice("\(line, privacy: .public)") }
+    }
+
+    /// Whether `center` is the device's own notification centre rather than a test's.
+    static func isDeviceCentre(_ center: Clearing) -> Bool { center is UNUserNotificationCenter }
+
+    /// The log's line after clearing for an account change (brief 198, review 5): the device's centre keeps 0.9.21's
+    /// words; a test's own centre says so, so a test run never writes the line that says the device's reminders went.
+    static func accountChangeNotice(isDeviceCentre: Bool) -> String {
+        isDeviceCentre
+            ? "Account changed: pending and delivered reminders, the badge and the ledger cleared"
+            : "Account changed (a test's centre): its reminders, badge and ledger cleared; the device's were not touched"
     }
 
     /// The last badge number set, so an unchanged count isn't written again on every reschedule.

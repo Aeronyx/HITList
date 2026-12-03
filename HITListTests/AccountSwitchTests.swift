@@ -168,14 +168,38 @@ final class AccountSwitchTests: XCTestCase {
         try Data("{}".utf8).write(to: dir.appending(path: "HITList-2026-11-16.json"))
         defaults.set(Date(), forKey: LocalBackup.lastBackupKey)
         SyncEngineHost.setAsideBackups(previous: "_alice", current: "_bob", ownsBackups: true, directory: dir, root: root,
-                                       defaults: defaults)
+                                       defaults: defaults, syncLog: { _, _, _ in })
         let aside = LocalBackup.backups(in: LocalBackup.setAsideFolder(for: alice, in: root))
         XCTAssertEqual(aside.map(\.lastPathComponent), ["HITList-2026-11-16.json"])
         XCTAssertNil(defaults.object(forKey: LocalBackup.lastBackupKey), "the day's backup is not marked done")
         try Data("{}".utf8).write(to: dir.appending(path: "HITList-2026-11-17.json"))
         SyncEngineHost.setAsideBackups(previous: "_bob", current: "_alice", ownsBackups: false, directory: dir, root: root,
-                                       defaults: defaults)
+                                       defaults: defaults, syncLog: { _, _, _ in })
         XCTAssertEqual(LocalBackup.backups(in: dir).count, 1, "a side store's run leaves the real backups alone")
+    }
+
+    /// Brief 198, round 1 (review finding 5): on the engine the monitor's switch line leaves the backups to the engine,
+    /// so a backup that could not move reaches the person's sync log from the engine's own setting aside, as an error;
+    /// when every one moved, nothing more is written.
+    func testOnTheEngineABackupThatCouldNotMoveReachesTheSyncLog() throws {
+        let dir = try tempDir(), root = try tempDir()
+        let aliceFolder = LocalBackup.setAsideFolder(for: alice, in: root)
+        try fm.createDirectory(at: aliceFolder, withIntermediateDirectories: true)
+        try backup("HITList-2026-11-16.json", in: aliceFolder, "alice earlier")
+        try backup("HITList-2026-11-16.json", in: dir, "alice today")
+        try backup("HITList-2026-11-17.json", in: dir, "alice next day")
+        var lines: [(String, SyncLogEntry.Level, [String: String])] = []
+
+        SyncEngineHost.setAsideBackups(previous: "_alice", current: "_bob", ownsBackups: true, directory: dir, root: root,
+                                       defaults: defaults, syncLog: { lines.append(($0, $1, $2)) })
+        XCTAssertEqual(lines.map(\.0), ["Account changed: 1 backup(s) could not be moved"])
+        XCTAssertEqual(lines.first?.1, .error)
+        XCTAssertEqual(lines.first?.2, ["backups": "1 set aside, 0 restored, 1 of the previous account's still in the backups folder"])
+
+        lines = []
+        SyncEngineHost.setAsideBackups(previous: "_bob", current: "_carol", ownsBackups: true, directory: dir, root: root,
+                                       defaults: defaults, syncLog: { lines.append(($0, $1, $2)) })
+        XCTAssertTrue(lines.isEmpty, "everything moved: the engine's own line in the system log is enough")
     }
 
     func testASideStoreClearsOnlyItsOwnDraft() async {
@@ -229,7 +253,7 @@ final class AccountSwitchTests: XCTestCase {
     func testRemindersBadgeAndLedgerAreCleared() async {
         defaults.set(["\(UUID().uuidString)@800000000"], forKey: NotificationScheduler.ledgerKey)
         let center = FakeCenter()
-        await NotificationScheduler.clearForAccountChange(center: center, defaults: defaults)
+        await NotificationScheduler.clearForAccountChange(center: center, defaults: defaults, notice: { _ in })
         XCTAssertEqual(center.pendingRemoved, 1, "Alice's reminders and morning summary")
         XCTAssertEqual(center.deliveredRemoved, 1, "and the ones already in Notification Center")
         XCTAssertEqual(center.badge, 0)
@@ -297,8 +321,96 @@ final class AccountSwitchTests: XCTestCase {
         try backup("HITList-2026-11-01.json", in: documents, "alice today")
         let result = LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: documents, root: root, defaults: defaults)
         XCTAssertEqual(result.movedAside, 0, "the name is taken: the file stays where it is")
+        XCTAssertEqual(result, LocalBackup.SetAside(movedAside: 0, restored: 0, leftBehind: 1), "and it is counted (brief 198)")
         XCTAssertEqual(try String(contentsOf: aliceFolder.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "alice earlier")
         XCTAssertEqual(try String(contentsOf: documents.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "alice today")
+    }
+
+    /// Brief 198 (review 3): a file that cannot move either way is counted, on each side, and nothing is renamed,
+    /// replaced or deleted. Alice's day cannot leave (her folder holds one of that name), so Bob's of the same name
+    /// cannot come back.
+    func testAFileThatCannotMoveIsCountedOnEachSide() throws {
+        let documents = try tempDir(), root = try tempDir()
+        let aliceFolder = LocalBackup.setAsideFolder(for: alice, in: root)
+        let bobFolder = LocalBackup.setAsideFolder(for: bob, in: root)
+        try fm.createDirectory(at: aliceFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: bobFolder, withIntermediateDirectories: true)
+        try backup("HITList-2026-11-01.json", in: aliceFolder, "alice earlier")
+        try backup("HITList-2026-11-01.json", in: documents, "alice today")
+        try backup("HITList-2026-11-02.json", in: documents, "alice next day")
+        try backup("HITList-2026-11-01.json", in: bobFolder, "bob")
+        try backup("HITList-2026-10-31.json", in: bobFolder, "bob before")
+
+        let result = LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: documents, root: root, defaults: defaults)
+        XCTAssertEqual(result, LocalBackup.SetAside(movedAside: 1, restored: 1, leftBehind: 1, notRestored: 1))
+        XCTAssertEqual(result.couldNotMove, 2)
+        XCTAssertEqual(try String(contentsOf: documents.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "alice today")
+        XCTAssertEqual(try String(contentsOf: bobFolder.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "bob")
+        XCTAssertEqual(try String(contentsOf: aliceFolder.appending(path: "HITList-2026-11-01.json"), encoding: .utf8), "alice earlier")
+        XCTAssertEqual(try String(contentsOf: aliceFolder.appending(path: "HITList-2026-11-02.json"), encoding: .utf8), "alice next day")
+        XCTAssertEqual(try String(contentsOf: documents.appending(path: "HITList-2026-10-31.json"), encoding: .utf8), "bob before")
+    }
+
+    /// Brief 198, round 1 (review finding 6): every line a set-aside writes in the app's log names a test's folder as
+    /// such, the notice too, so a hosted test never writes what a real account change would; the device's own folder
+    /// keeps 0.9.21's words.
+    func testTheSetAsideLinesNameATestsFolderAsSuch() throws {
+        let dir = try tempDir()
+        XCTAssertEqual(LocalBackup.whose(dir), " (a test's folder)")
+        XCTAssertEqual(LocalBackup.whose(LocalBackup.directory), "")
+        let real = LocalBackup.setAsideSummary(LocalBackup.SetAside(movedAside: 2, restored: 1), whose: LocalBackup.whose(LocalBackup.directory))
+        XCTAssertEqual(real.notice, "Account changed: 2 backup(s) set aside, 1 restored", "0.9.21's words")
+        XCTAssertNil(real.error)
+        let test = LocalBackup.setAsideSummary(LocalBackup.SetAside(movedAside: 2, restored: 1, leftBehind: 1), whose: LocalBackup.whose(dir))
+        XCTAssertEqual(test.notice, "Account changed (a test's folder): 2 backup(s) set aside, 1 restored")
+        XCTAssertTrue(test.error?.hasPrefix("Account changed (a test's folder): 1 of the previous account's") == true)
+    }
+
+    /// Brief 198, round 2 (review item 3): the tag is pinned where `setAside` writes its lines, not only in the words:
+    /// with a test's folder, every line it writes says so (both files that stayed, the notice and the summary error).
+    func testEveryLineATestsSetAsideWritesNamesTheTestsFolder() throws {
+        let documents = try tempDir(), root = try tempDir()
+        let aliceFolder = LocalBackup.setAsideFolder(for: alice, in: root)
+        let bobFolder = LocalBackup.setAsideFolder(for: bob, in: root)
+        try fm.createDirectory(at: aliceFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: bobFolder, withIntermediateDirectories: true)
+        try backup("HITList-2026-11-01.json", in: aliceFolder, "alice earlier")
+        try backup("HITList-2026-11-01.json", in: documents, "alice today")
+        try backup("HITList-2026-11-01.json", in: bobFolder, "bob")
+        var lines: [(text: String, isError: Bool)] = []
+
+        LocalBackup.setAside(previousAccount: alice, currentAccount: bob, directory: documents, root: root, defaults: defaults,
+                             lines: { lines.append(($0, $1)) })
+        XCTAssertEqual(lines.count, 4)
+        XCTAssertEqual(lines.filter(\.isError).count, 3)
+        for line in lines { XCTAssertTrue(line.text.contains("(a test's folder)"), line.text) }
+        XCTAssertEqual(lines.first { !$0.isError }?.text, "Account changed (a test's folder): 0 backup(s) set aside, 0 restored")
+    }
+
+    /// Brief 198, round 1 (review finding 3): the error line is true. Nothing is renamed, replaced or deleted by the
+    /// set-aside, but a file left in the backups folder sits among the next account's, whose backups may replace it or
+    /// rotate it out; the line says so instead of promising it is safe there.
+    func testTheErrorLineSaysWhatMayHappenToAFileLeftBehind() {
+        let error = LocalBackup.setAsideSummary(LocalBackup.SetAside(movedAside: 1, restored: 0, leftBehind: 1), whose: "").error
+        XCTAssertEqual(error, "Account changed: 1 of the previous account's backup(s) still in the backups folder, 0 of this account's still set aside; nothing was renamed, replaced or deleted now, but those in the backups folder may be replaced or rotated out by this account's backups")
+    }
+
+    /// The switch's line says so, as an error, when a backup stayed where it was; when every one moved, its words and
+    /// fields are 0.9.21's (`testASwitchClearsDraftRemindersBackupsAndCachesAndSaysSoWithoutIDs`).
+    func testTheSwitchsLineIsAnErrorWhenABackupCouldNotMove() async {
+        let calls = Calls()
+        let stuck = AccountSwitch.Cleanup(
+            clearDraft: { true }, clearReminders: {},
+            setAsideBackups: { _, _ in LocalBackup.SetAside(movedAside: 2, restored: 0, leftBehind: 1) },
+            forgetCaches: {})
+        await AccountSwitch.handleSwitch(from: alice, to: bob, ownsDeviceState: true, cleanup: stuck,
+                                         log: { calls.lines.append(($0, $1, $2)) }, center: NotificationCenter())
+        XCTAssertEqual(calls.lines.count, 1)
+        XCTAssertEqual(calls.lines.first?.0, "Account changed: local drafts and reminders cleared, but 1 backup(s) could not be moved")
+        XCTAssertEqual(calls.lines.first?.1, .error)
+        XCTAssertEqual(calls.lines.first?.2["backups"], "2 set aside, 0 restored, 1 of the previous account's still in the backups folder")
+        XCTAssertEqual(AccountSwitch.backupsText(LocalBackup.SetAside(movedAside: 0, restored: 3, notRestored: 2)),
+                       "0 set aside, 3 restored, 2 of this account's still set aside")
     }
 
     // MARK: Popouts (supervisor follow-up to brief 42)
