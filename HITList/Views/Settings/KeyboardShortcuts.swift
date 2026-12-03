@@ -55,7 +55,7 @@ enum HITShortcuts {
     // Anywhere
     static let newTask = HITShortcut("newTask", "New task", .anywhere, KeyboardShortcut("n", modifiers: .command))
     static let settings = HITShortcut("settings", "Settings", .anywhere, KeyboardShortcut(",", modifiers: .command))
-    static let undoCompletion = HITShortcut("undoCompletion", "Undo a completion while its toast shows", .lists,
+    static let undoCompletion = HITShortcut("undoCompletion", "Undo a completion or a move while its toast shows", .lists,
                                             KeyboardShortcut("z", modifiers: .command))
     // Task lists
     static let showCompleted = HITShortcut("showCompleted", "Show or hide completed tasks", .lists,

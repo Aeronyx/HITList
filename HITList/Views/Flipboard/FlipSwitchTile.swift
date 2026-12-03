@@ -29,7 +29,7 @@ struct FlipSwitchTile: View {
     /// "Edit switch…": the switch card on this tile, filled in (brief 69).
     var onEdit: () -> Void
     var onOpen: () -> Void
-    /// Deletes the switch; the board asks first (if that setting is on) and offers Undo.
+    /// Deletes the switch; the board asks first (every Delete asks, brief 213) and offers Undo.
     var onDelete: () -> Void = {}
     /// "Duplicate" (brief 96): the Add a Switch card with this switch's settings and an empty name.
     var onDuplicate: () -> Void = {}
