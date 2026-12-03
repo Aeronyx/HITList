@@ -80,8 +80,9 @@ private struct WeekdayListReader {
     func weeks(at k: Int) -> (Int, Int)? {
         if self[k] == "week" { return (1, 1) }
         if self[k] == "other", self[k + 1] == "week" { return (2, 2) }
-        guard let n = self[k].flatMap({ Int($0) }), (1...RecurrenceRule.maxInterval).contains(n),
-              self[k + 1].flatMap({ DateExpressionParser.unitDays($0) })?.component == .weekOfYear else { return nil }
+        // "2 weeks", "second week" (brief 215)
+        guard let word = self[k], let unit = self[k + 1], let n = QuickAddParser.intervalCount(word, before: unit),
+              DateExpressionParser.unitDays(unit)?.component == .weekOfYear else { return nil }
         return (n, 2)
     }
 

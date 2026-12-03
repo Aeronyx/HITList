@@ -776,8 +776,8 @@ public struct QuickAddParser: Sendable {
             }
         default: break
         }
-        // every N days/weeks/months/years (an absurd N stays in the title)
-        if let count = Int(n), (1...RecurrenceRule.maxInterval).contains(count), i + 2 < words.count,
+        // every N days/weeks/months/years (an absurd N stays in the title); "every third day", "every 2nd year" (brief 215)
+        if i + 2 < words.count, let count = intervalCount(n, before: DateExpressionParser.normalize(words[i + 2])),
            let unit = DateExpressionParser.unitDays(words[i + 2]) {
             let freq: RecurrenceRule.Frequency
             switch unit.component {

@@ -16,7 +16,7 @@ import Foundation
 // twentieth", "on the fifth" and "the twentieth of December" are not read, as "the 20th", "on the 5th" and "the 20th of
 // December" are not. And not where it can be a name:
 //   - a capital on the ordinal in the middle of a sentence ("December Third Street");
-//   - "every third day", "every second": no month in the phrase (their digits read as a day of every month);
+//   - "every third day", "every second": no month in the phrase ("every third day" is a count, brief 215);
 //   - a month's short name beside it ("Call Jan first thing");
 //   - "may" and "march" in lower case are verbs ("we march first", "Sam may second it");
 //   - April, May, June and August are names too: with any ordinal beside one as a date, the month (or the ordinal, when
