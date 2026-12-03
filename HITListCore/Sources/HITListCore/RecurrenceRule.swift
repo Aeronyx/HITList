@@ -334,6 +334,14 @@ public struct RecurrenceRule: Codable, Hashable, Sendable {
     /// The most occurrences one completion walks past after its leap: "every weekday" overdue for 38 years, a monthly
     /// repeat for 800. Every step is strictly later than the last (`nextOccurrence`), so the walk ends; this only bounds
     /// a nonsense date (0.9.21 stopped at 1,000 steps, under three years of a daily task, under four of a weekday one).
+    ///
+    /// What a walk costs, on the main thread, one step per occurrence (round 39's review, finding 2: CPU time for one
+    /// completion, release build, on a loaded Mac). "Every weekday" one year overdue is 3.6 ms, ten years 28 to 35 ms, due
+    /// in 1988 (9,915 steps) 262 ms, 428 ms with a time. 0.9.21 never walked longer than 41 ms (80 ms with a time) because
+    /// it gave up at 1,000 steps and left the task in the past. Rules that leap ("every n days", "every n weeks") take
+    /// under 0.05 ms at any age. A rule on all seven days ("every sun, mon, tue, wed, thu, fri and sat") more than about
+    /// 27 years behind reaches the cap and stays in the past (due in 1990 and completed in 2026, it lands in 2017).
+    /// Left so on purpose: no real task is that old, and a second way of leaping is a second way of being wrong.
     static let maxSkips = 10_000
 
     /// Where the walk to the next future occurrence may start instead of `due`: `due` itself, or, for "every n days" and
