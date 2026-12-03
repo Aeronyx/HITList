@@ -45,6 +45,11 @@ enum NotificationScheduler {
             self.defaultOffsetMinutes = everyTimedTask ? max(0, defaultOffsetMinutes) : 0
         }
 
+        /// Copy diagnostics' words (brief 214, review C): "reminders on, tasks with a time off".
+        var diagnosticsWords: String {
+            "reminders \(remindersOn ? "on" : "off"), tasks with a time \(everyTimedTask ? "on" : "off")"
+        }
+
         init(defaults: UserDefaults = AppGroup.defaults) {
             self.init(remindersOn: defaults.bool(forKey: NotificationScheduler.enabledKey),
                       everyTimedTask: NotificationScheduler.remindsEveryTimedTask(defaults: defaults),
@@ -76,6 +81,12 @@ enum NotificationScheduler {
             return Preferences.remindEveryTimedTaskDefault
         }
         return defaults.bool(forKey: enabledKey)
+    }
+
+    /// Whether the person switched Reminders off here, by hand or with a no to the first reminder's question (brief 214,
+    /// review B3). Never chosen is not off: the first reminder will ask.
+    static func remindersSwitchedOff(defaults: UserDefaults = AppGroup.defaults) -> Bool {
+        (defaults.object(forKey: enabledKey) as? Bool) == false
     }
 
     static func setRemindsEveryTimedTask(_ on: Bool, defaults: UserDefaults = AppGroup.defaults) {
@@ -180,14 +191,15 @@ enum NotificationScheduler {
     }
 
     /// Whether any open task has a reminder of its own ("!15m", a reminder moment), as against the default offset
-    /// every timed task may take from Settings.
+    /// every timed task may take from Settings. A Flipboard switch's time is its reminder (brief 214, review A4), so a
+    /// timed switch counts: the first reminder's question is put for it too, or a new person's switch never rings.
     @MainActor
     static func hasOwnReminder(in context: ModelContext) -> Bool {
         var own = FetchDescriptor<TaskItem>(predicate: #Predicate { task in
             task.isCompleted == false && (task.reminderOffsetMinutes != nil || task.reminderDate != nil)
         })
         own.fetchLimit = 1
-        return ((try? context.fetchCount(own)) ?? 0) > 0
+        return ((try? context.fetchCount(own)) ?? 0) > 0 || hasTimedSwitch(in: context)
     }
 
     @MainActor
@@ -301,8 +313,7 @@ enum NotificationScheduler {
                                             refused: @MainActor () -> Void) async -> Bool {
         // The cheap checks first: most reschedules stop here without a fetch or a call to the centre.
         guard remindersOn, !latch.done, inFront(), isAPersonsSave(reason) else { return false }
-        let something = hasOwnReminder(in: context)
-            || (everyTimedTask ? hasTimedTask(in: context) : hasTimedSwitch(in: context))
+        let something = hasOwnReminder(in: context) || (everyTimedTask && hasTimedTask(in: context))
         guard something else { return false }
         let status = await center.authorizationStatus()
         // Asked again after the wait above: the app may have been left meanwhile.

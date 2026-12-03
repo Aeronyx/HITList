@@ -18,7 +18,14 @@ struct ReminderPickerCard: View {
     /// own gets, and what the card shows for one.
     var defaultOffsetMinutes = 0
     /// Settings → Reminders → "Tasks with a time" (brief 214): whether a time with no offset of the task's own reminds.
+    /// The task editor passes true for a Flipboard switch, whose time is its reminder.
     var timeAloneReminds = NotificationScheduler.remindsEveryTimedTask()
+    /// The person switched Reminders off (brief 214, review B3): the foot says so and promises nothing.
+    var remindersOff = NotificationScheduler.remindersSwitchedOff()
+
+    /// The default the card reads (brief 214, review A2): none while a time alone does not remind, so no chip shows a
+    /// reminder that is not there, and a tapped chip always sets its minutes.
+    private var effectiveDefault: Int { timeAloneReminds ? defaultOffsetMinutes : 0 }
     var now = Date()
     /// Nil removes the time.
     var onTime: (PickerTime?) -> Void
@@ -92,6 +99,9 @@ struct ReminderPickerCard: View {
                         now: now, calendar: calendar)
     }
 
+    /// The foot's one line while the person has Reminders switched off (brief 214, review B3).
+    static let remindersOffNote = "Reminders are off in Settings → Reminders."
+
     /// The foot's note with no offset of the task's own (brief 214): true under both positions of "Tasks with a time".
     static func timeNote(timeAloneReminds: Bool) -> String {
         timeAloneReminds ? "Tasks with a time remind you (Settings → Reminders)."
@@ -109,6 +119,13 @@ struct ReminderPickerCard: View {
     /// review of brief 175: nil showed At time chosen while a default of 30 minutes before was what fired).
     static func chosenOffset(own: Int?, defaultMinutes: Int) -> Int {
         own ?? max(0, defaultMinutes)
+    }
+
+    /// Whether the chip for `minutes` shows chosen (brief 214, review A2): the task's own offset; with none, Settings'
+    /// default only while a time alone reminds, and no chip while it does not.
+    static func showsChosen(_ minutes: Int, own: Int?, defaultMinutes: Int, timeAloneReminds: Bool) -> Bool {
+        guard own != nil || timeAloneReminds else { return false }
+        return chosenOffset(own: own, defaultMinutes: defaultMinutes) == minutes
     }
 
     /// What a tap on an offset chip sets: its minutes, 0 ("At time") included; nil (nothing to set) for the chip of
@@ -176,12 +193,13 @@ struct ReminderPickerCard: View {
                 }
             }
             // When it will fire: the task's own offset, else Settings' default while a time alone reminds (brief 214).
-            let fire = Self.firesText(day: day, time: time, own: offsetMinutes, defaultMinutes: defaultOffsetMinutes,
-                                      timeAloneReminds: timeAloneReminds, now: now)
+            let fire = remindersOff ? nil
+                : Self.firesText(day: day, time: time, own: offsetMinutes, defaultMinutes: effectiveDefault,
+                                 timeAloneReminds: timeAloneReminds, now: now)
             let clears = time != nil || reminderDate != nil
             // The short layout keeps its room for the choices (brief 114): the general note goes, the hint that an offset
             // needs a time stays; with neither, nor "Fires…" or "No reminder", the foot takes no room at all.
-            let notes = (offsetMinutes ?? 0) > 0 || !short
+            let notes = remindersOff || (offsetMinutes ?? 0) > 0 || !short
             if fire != nil || clears || notes {
                 HStack(alignment: .center, spacing: HITSpacing.s) {
                     if let fire {
@@ -193,8 +211,9 @@ struct ReminderPickerCard: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("reminderFires")
                     } else if notes {
-                        Text((offsetMinutes ?? 0) > 0 ? "Pick a time too: the reminder counts back from it."
-                                                      : Self.timeNote(timeAloneReminds: timeAloneReminds))
+                        Text(remindersOff ? Self.remindersOffNote
+                             : (offsetMinutes ?? 0) > 0 ? "Pick a time too: the reminder counts back from it."
+                             : Self.timeNote(timeAloneReminds: timeAloneReminds))
                             .font(HITType.caption)
                             .foregroundStyle(Theme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -234,13 +253,14 @@ struct ReminderPickerCard: View {
     /// it (the supervisor, after the review of brief 175). A task with no offset of its own shows what will happen
     /// (`chosenOffset`): its Settings default's chip, which a tap leaves as it is (`offsetToSet`).
     private func offsetChip(_ minutes: Int, _ onOffset: @escaping (Int?) -> Void) -> some View {
-        let isDefault = offsetMinutes == nil && defaultOffsetMinutes > 0 && minutes == defaultOffsetMinutes
+        let isDefault = offsetMinutes == nil && effectiveDefault > 0 && minutes == effectiveDefault
         let label = ReminderOffset.label(minutes: minutes) + (isDefault ? ", the default" : "")
         return HITChip(Self.chipTitle(minutes: minutes), systemImage: minutes == 0 ? "bell" : "bell.badge",
                        tint: Theme.accent,
-                       isSelected: Self.chosenOffset(own: offsetMinutes, defaultMinutes: defaultOffsetMinutes) == minutes,
+                       isSelected: Self.showsChosen(minutes, own: offsetMinutes, defaultMinutes: effectiveDefault,
+                                                    timeAloneReminds: timeAloneReminds),
                        action: {
-                           if let value = Self.offsetToSet(tapped: minutes, own: offsetMinutes, defaultMinutes: defaultOffsetMinutes) {
+                           if let value = Self.offsetToSet(tapped: minutes, own: offsetMinutes, defaultMinutes: effectiveDefault) {
                                onOffset(value)
                            }
                        })
@@ -300,7 +320,7 @@ struct ReminderPickerCard: View {
             .accessibilityIdentifier("reminderLaterTodayTime")
         }
         // A span says when it goes off; a picked moment's time is in its field already.
-        if let reminderDate, !picked {
+        if let reminderDate, !picked, !remindersOff {
             HStack(spacing: 4) {
                 Image(systemName: "bell.fill").font(.system(size: 10, weight: .semibold))
                 Text("Goes off " + ReminderChipText.when(reminderDate, now: now))

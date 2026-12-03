@@ -465,7 +465,7 @@ struct QuickAddPopout: View {
             .pickerAnchor(.reminder, isPresented: chipBinding(.reminder)) {
                 ReminderPickerCard(day: chips.dueDate, time: chips.hasDueTime ? chips.dueDate.map { PickerTime($0) } : nil,
                                    offsetMinutes: chips.reminderOffsetMinutes,
-                                   defaultOffsetMinutes: Preferences.defaultReminderOffset, now: parser.dateParser.now,
+                                   defaultOffsetMinutes: NotificationScheduler.Settings().defaultOffsetMinutes, now: parser.dateParser.now,
                                    onTime: { time in
                                        if let time {
                                            draft.setTime(hour: time.hour, minute: time.minute, parser)

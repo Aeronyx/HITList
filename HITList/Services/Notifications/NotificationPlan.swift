@@ -205,20 +205,27 @@ struct NotificationPlan: Equatable {
                 if remindAt > now {
                     return Candidate(item: item, due: due, remindAt: remindAt, kind: .due, fireDate: remindAt)
                 }
+                // The task's own reminder moment, at this moment, already went out as a request of its own (brief 214,
+                // review A3: "Call mom 5pm !5pm" rang at 5 while Tasks with a time was off, which then came on): one
+                // moment, one banner.
+                let ownMomentRang = item.reminderDate.map { at in
+                    (isSameMoment(at, remindAt) || isSameMoment(at, due))
+                        && alreadyScheduled.contains(reminderLedgerKey(taskID: item.id, at: at))
+                } ?? false
                 if due > now {
                     // Inside the offset window: remind now, unless this reminder already went out.
-                    guard !alreadyScheduled.contains(key) else { return nil }
+                    guard !alreadyScheduled.contains(key), !ownMomentRang else { return nil }
                     return Candidate(item: item, due: due, remindAt: remindAt, kind: .early, fireDate: now)
                 }
                 // Late: only if it was set up before it was due (an edit made after the due time means the
                 // user knows) and no reminder for this due time was ever scheduled here.
                 guard due >= earliest, item.updatedAt < due, !alreadyScheduled.contains(key),
-                      !alreadyScheduled.contains(ledgerKey(taskID: item.id, dueDate: due)) else {
+                      !alreadyScheduled.contains(ledgerKey(taskID: item.id, dueDate: due)), !ownMomentRang else {
                     // A capture said before it was due, arriving after: as a task typed when it was said would have
                     // reminded by now (at the due time, or inside the offset), it goes off on arrival.
                     return onArrival(item, moment: due, due: due, remindAt: remindAt, kind: .overdue,
                                      announced: alreadyScheduled.contains(key)
-                                        || alreadyScheduled.contains(ledgerKey(taskID: item.id, dueDate: due)))
+                                        || alreadyScheduled.contains(ledgerKey(taskID: item.id, dueDate: due)) || ownMomentRang)
                 }
                 return Candidate(item: item, due: due, remindAt: remindAt, kind: .overdue, fireDate: now)
             }

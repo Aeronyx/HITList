@@ -1263,3 +1263,121 @@ final class ReminderCardSaysWhatFiresTests: XCTestCase {
         XCTAssertEqual(ReminderPickerCard.timeNote(timeAloneReminds: true), "Tasks with a time remind you (Settings → Reminders).")
     }
 }
+
+/// Brief 214's review, the fixes beside the reviewer's own `Review214Tests`.
+@MainActor
+final class Review214FixTests: XCTestCase {
+    private let cal = Calendar.current
+    private let hour: TimeInterval = 3600
+    private var container: ModelContainer!
+    private var context: ModelContext { container.mainContext }
+    private let off = NotificationScheduler.Settings(remindersOn: true, everyTimedTask: false)
+
+    override func setUp() async throws { container = ModelContainerFactory.preview() }
+    override func tearDown() async throws { container = nil }
+
+    private func tomorrow(_ hour: Int, _ minute: Int = 0) -> Date {
+        let day = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))!
+        return cal.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+    }
+
+    private func standup(moment: Date, repeats: Bool = true, timed: Bool = true) throws -> TaskItem {
+        let task = TaskItem(title: "Standup", dueDate: timed ? tomorrow(9) : cal.startOfDay(for: tomorrow(9)),
+                            hasDueTime: timed)
+        if repeats { task.recurrence = RecurrenceRule.daily.encoded }
+        task.reminderDate = moment
+        context.insert(task)
+        try context.save()
+        return task
+    }
+
+    private func fires(_ task: TaskItem, at now: Date) -> [Date] {
+        NotificationScheduler.reminderPlan(tasks: [NotificationPlan.Item(task, now: now)], settings: off, now: now,
+                                           calendar: cal).requests.map(\.triggerDate)
+    }
+
+    // MARK: A1
+
+    func testAMomentBeforeTheTimeBecomesTheOffsetItWas() throws {
+        let task = try standup(moment: tomorrow(8, 45))
+        TaskActions.toggleCompletion(task, in: context, now: tomorrow(9, 10), calendar: cal)
+        XCTAssertNil(task.reminderDate)
+        XCTAssertEqual(task.reminderOffsetMinutes, 15)
+        let next = cal.date(byAdding: .day, value: 1, to: tomorrow(9))!
+        XCTAssertEqual(fires(task, at: tomorrow(9, 10)), [next.addingTimeInterval(-15 * 60)], "8:45 the next day")
+    }
+
+    func testTheCompletionsUndoLeavesTheFirstOccurrenceRingingAtTheSameMoment() throws {
+        let task = try standup(moment: tomorrow(9))
+        let early = tomorrow(8)
+        XCTAssertEqual(fires(task, at: early), [tomorrow(9)])
+        let rollOver = TaskActions.RollOver(task)
+        TaskActions.toggleCompletion(task, in: context, now: early, calendar: cal)
+        XCTAssertEqual(task.reminderOffsetMinutes, 0, "the 9 am moment on a 9 am task")
+        TaskActions.undo(rollOver, on: task, in: context)
+        XCTAssertEqual(task.dueDate, tomorrow(9))
+        XCTAssertEqual(fires(task, at: early.addingTimeInterval(60)), [tomorrow(9)], "one banner, at 9, as before")
+    }
+
+    func testAMomentAfterTheTimeGoesAsBefore() throws {
+        let task = try standup(moment: tomorrow(9, 30))
+        TaskActions.toggleCompletion(task, in: context, now: tomorrow(9, 40), calendar: cal)
+        XCTAssertNil(task.reminderDate)
+        XCTAssertNil(task.reminderOffsetMinutes)
+    }
+
+    func testAnOffsetOfItsOwnStays() throws {
+        let task = try standup(moment: tomorrow(8, 45))
+        task.reminderOffsetMinutes = 5
+        TaskActions.toggleCompletion(task, in: context, now: tomorrow(9, 10), calendar: cal)
+        XCTAssertEqual(task.reminderOffsetMinutes, 5)
+    }
+
+    func testAnUntimedRepeatAndAOneOffAreUntouched() throws {
+        let untimed = try standup(moment: tomorrow(8), timed: false)
+        TaskActions.toggleCompletion(untimed, in: context, now: tomorrow(10), calendar: cal)
+        XCTAssertNil(untimed.reminderOffsetMinutes, "no time to count back from")
+        XCTAssertNil(untimed.reminderDate)
+
+        let once = try standup(moment: tomorrow(9), repeats: false)
+        TaskActions.toggleCompletion(once, in: context, now: tomorrow(9, 10), calendar: cal)
+        XCTAssertTrue(once.isCompleted)
+        XCTAssertEqual(once.reminderDate, tomorrow(9), "a one-off keeps what it had, as before")
+        XCTAssertNil(once.reminderOffsetMinutes)
+    }
+
+    // MARK: A2
+
+    func testNoChipIsChosenAndATapAlwaysSetsWhileATimeAloneDoesNotRemind() {
+        for minutes in ReminderPickerCard.offsetPresets {
+            XCTAssertFalse(ReminderPickerCard.showsChosen(minutes, own: nil, defaultMinutes: 0, timeAloneReminds: false), "\(minutes)")
+            XCTAssertEqual(ReminderPickerCard.offsetToSet(tapped: minutes, own: nil, defaultMinutes: 0), minutes,
+                           "\(minutes): a tap gives the task a reminder of its own, At time as 0")
+        }
+        XCTAssertTrue(ReminderPickerCard.showsChosen(15, own: nil, defaultMinutes: 15, timeAloneReminds: true),
+                      "Tasks with a time on: the default's chip, as before")
+        XCTAssertTrue(ReminderPickerCard.showsChosen(30, own: 30, defaultMinutes: 0, timeAloneReminds: false))
+        XCTAssertTrue(ReminderPickerCard.showsChosen(0, own: 0, defaultMinutes: 0, timeAloneReminds: false))
+    }
+
+    // MARK: B3, C
+
+    func testRemindersSwitchedOffIsAStoredNoOnly() throws {
+        let name = "Review214FixTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertFalse(NotificationScheduler.remindersSwitchedOff(defaults: defaults), "never chosen: the first reminder asks")
+        defaults.set(false, forKey: NotificationScheduler.enabledKey)
+        XCTAssertTrue(NotificationScheduler.remindersSwitchedOff(defaults: defaults))
+        defaults.set(true, forKey: NotificationScheduler.enabledKey)
+        XCTAssertFalse(NotificationScheduler.remindersSwitchedOff(defaults: defaults))
+        XCTAssertEqual(ReminderPickerCard.remindersOffNote, "Reminders are off in Settings → Reminders.")
+    }
+
+    func testDiagnosticsSayBothSwitches() {
+        XCTAssertEqual(NotificationScheduler.Settings(remindersOn: true, everyTimedTask: false).diagnosticsWords,
+                       "reminders on, tasks with a time off")
+        XCTAssertEqual(NotificationScheduler.Settings(remindersOn: false, everyTimedTask: true).diagnosticsWords,
+                       "reminders off, tasks with a time on")
+    }
+}

@@ -184,7 +184,21 @@ enum TaskActions {
         } else {
             nextDay = task.dueDate.map { calendar.startOfDay(for: $0) } ?? now
         }
-        if at <= now || at < nextDay { task.reminderDate = nil }
+        guard at <= now || at < nextDay else { return }
+        task.reminderDate = nil
+        // Brief 214 (review A1): a time alone no longer reminds, so a repeat's own "!9am" kept only as a moment would
+        // ring once and leave every later occurrence silent. A moment on the occurrence just done, at or before its
+        // time, stays for the occurrences to come as the offset it was ("!9am" on a 9 am task: 0; "!8:45am": 15), unless
+        // the task has an offset of its own, which stays. A moment after the time, or on another day, goes as before.
+        guard task.reminderOffsetMinutes == nil, task.hasDueTime, let rule = task.recurrenceRule, let due = task.dueDate
+        else { return }
+        let clock = calendar.dateComponents([.hour, .minute, .second], from: due)
+        guard let done = calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: clock.second ?? 0,
+                                       of: at),
+              done < due, at <= done,
+              calendar.isDate(rule.firstOccurrence(onOrAfter: calendar.startOfDay(for: at), calendar: calendar),
+                              inSameDayAs: at) else { return }
+        task.reminderOffsetMinutes = Int((done.timeIntervalSince(at) / 60).rounded())
     }
 
     /// What completing a repeating task changes besides its date, so Undo can put it all back (round 32, brief 157; the
