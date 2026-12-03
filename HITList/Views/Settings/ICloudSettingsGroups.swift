@@ -181,11 +181,15 @@ struct ResetLocalCacheGroup: View {
     /// Why a reset answered in the question did not happen (the rule asked again then).
     @State private var notReset: String?
 
-    /// Under the reset row: what it does and what it costs. (Until round 39 it said "unsynced changes are lost",
-    /// while its own question says a backup is saved first.)
-    static let subtitle = "Downloads it all again; unsynced changes are kept only in a backup"
-    /// Under the row while it is off because this device's changes aren't in iCloud (round 39, brief 201).
-    static let pausedSubtitle = "Not while sync is paused: your changes here aren't in iCloud yet."
+    /// Under the reset row: what it does and what it costs, promising nothing a person cannot count on (brief 201's
+    /// second review: the backup before a reset is best effort, and on a store that would not open it holds nothing).
+    static let subtitle = "Downloads it all again; changes that haven't synced yet won't come back"
+    /// Under the row while it is off because sync is paused (round 39, brief 201). Only that is known: a pause may have
+    /// nothing waiting (offline with everything sent) or be a build that needs an update.
+    static let pausedSubtitle = "Not while sync is paused."
+    /// The reset's question: true of a reset offered on either sync, and of a backup that could not be written.
+    static let question = "Your tasks stay in iCloud and are downloaded again into a fresh copy on this device. Changes "
+        + "made here that haven't synced yet won't be in it: HITList tries to save a backup of them first."
     static let notYetSubtitle = "Not until your changes here are in iCloud."
     /// The in-memory fallback of a store on the new sync that iCloud is not known to have held whole (brief 201's
     /// reviews: the row is off there, and says what is known and what to do instead).
@@ -218,7 +222,7 @@ struct ResetLocalCacheGroup: View {
             Button(resetActionTitle, role: .destructive) { resetLocalCache() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your tasks stay in iCloud and are downloaded again into a fresh copy on this device. A backup is saved first; changes made here that haven't synced yet are only in that backup.")
+            Text(Self.question)
         }
         .alert("Quit and reopen HITList to finish", isPresented: $showReopenAlert) {
             Button("OK") {}

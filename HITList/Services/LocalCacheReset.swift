@@ -11,8 +11,9 @@ enum LocalCacheReset {
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "storage")
 
     /// Only offered while iCloud has the data: without a signed-in account the local store is the only copy.
-    /// Also offered when the store couldn't be opened at all (`isRunningInMemory`): moving it to Trash and
-    /// downloading again is then the only way back from inside the app.
+    /// Also offered when the store couldn't be opened at all (`isRunningInMemory`), the only way back from inside the
+    /// app there: on the earlier sync always, and on the new sync where iCloud is known to have held this store whole
+    /// (`wasWholeInICloud`; brief 201's reviews), since the engine never runs on that fallback to say what iCloud holds.
     /// On HITList's own engine (brief 143) it is offered as on the mirror: the store moves aside the same way, the new
     /// file has a new identity, so the engine's ledger (bound to the old file, `SyncLedgerStore.bind(toStore:)`) is
     /// forgotten with it and the engine fetches everything again into the empty store.
@@ -65,16 +66,16 @@ enum LocalCacheReset {
                 engine: engine, mirrorPaused: mirrorPaused, wasWholeInICloud: wasWholeInICloud) == nil
     }
 
-    /// Why the row is off. The first three are as before (their row shows its usual words); the last two are what
-    /// iCloud does not hold yet, and the row says so (`ResetLocalCacheGroup.subtitle(for:)`).
+    /// Why the row is off. The first two are as before (the row shows its usual words); the others say why
+    /// (`ResetLocalCacheGroup.subtitle(for:)`), each only what is known.
     enum Blocker: Equatable {
         /// No sync runs on this store (iCloud off for HITList, a Debug side store with sync off), or signed out: the
         /// store here is the only copy.
         case nothingInICloud
         /// A move between the engines waits for the next launch (round 34, brief 172).
         case moveWaiting
-        /// Sync is paused (the earlier sync's error, the new sync's hold or trouble): this device's changes aren't in
-        /// iCloud yet.
+        /// Sync is paused (the earlier sync's error, the new sync's hold or trouble): what reaches iCloud now is not
+        /// known, so nothing is set aside for it.
         case paused
         /// The new sync has not yet sent all of this device's changes, or not yet fetched once: busy, not paused.
         case notYetInICloud

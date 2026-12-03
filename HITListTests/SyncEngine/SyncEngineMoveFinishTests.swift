@@ -130,13 +130,14 @@ final class SyncEngineMoveFinishTests: XCTestCase {
         XCTAssertEqual(LocalCacheReset.blocker(syncRuns: true, inMemory: false, signedIn: true, moveWaiting: true,
                                                onEngine: false, engine: nil, mirrorPaused: true), .moveWaiting)
         // The words under the row.
-        XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: .paused), "Not while sync is paused: your changes here aren't in iCloud yet.")
+        // Brief 201's second review: only what is known (was "…: your changes here aren't in iCloud yet.").
+        XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: .paused), "Not while sync is paused.")
         XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: .notYetInICloud), "Not until your changes here are in iCloud.")
         for blocker in [LocalCacheReset.Blocker.nothingInICloud, .moveWaiting] {
             XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: blocker), ResetLocalCacheGroup.subtitle)
         }
-        XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: nil), "Downloads it all again; unsynced changes are kept only in a backup",
-                       "what is true: its own question says a backup is saved first")
+        XCTAssertEqual(ResetLocalCacheGroup.subtitle(for: nil), "Downloads it all again; changes that haven't synced yet won't come back",
+                       "what a person can count on (brief 201's second review: the backup is best effort)")
         for words in [ResetLocalCacheGroup.subtitle, ResetLocalCacheGroup.pausedSubtitle, ResetLocalCacheGroup.notYetSubtitle] {
             for word in ["CloudKit", "engine", "zone", "mirror", "lost"] {
                 XCTAssertFalse(words.localizedCaseInsensitiveContains(word), "\(words): \(word)")
@@ -218,6 +219,22 @@ final class SyncEngineMoveFinishTests: XCTestCase {
         let asked = try XCTUnwrap(row.range(of: "if let blocker = LocalCacheReset.blocker {"))
         let requested = try XCTUnwrap(row.range(of: "LocalCacheReset.request()"))
         XCTAssertLessThan(asked.lowerBound, requested.lowerBound, "asked again before the reset is requested")
+    }
+
+    /// Brief 201's second review (finding 2): the Reset row's words are true in every state it can be shown in. A pause
+    /// may have nothing waiting (offline with everything sent) or be a build that needs an update: "your changes here
+    /// aren't in iCloud yet" is not known there. The backup before a reset is best effort, and on a store that would
+    /// not open it holds nothing: the usual words promise no backup.
+    func testTheResetRowsWordsAreTrueInEveryState() {
+        XCTAssertEqual(ResetLocalCacheGroup.pausedSubtitle, "Not while sync is paused.")
+        XCTAssertEqual(ResetLocalCacheGroup.subtitle, "Downloads it all again; changes that haven't synced yet won't come back")
+        for words in [ResetLocalCacheGroup.subtitle, ResetLocalCacheGroup.pausedSubtitle, ResetLocalCacheGroup.notYetSubtitle,
+                      ResetLocalCacheGroup.notKnownSubtitle] {
+            XCTAssertFalse(words.localizedCaseInsensitiveContains("backup"), words)
+            XCTAssertFalse(words.localizedCaseInsensitiveContains("aren't in iCloud yet"), words)
+        }
+        XCTAssertFalse(ResetLocalCacheGroup.question.contains("are only in that backup"), "the backup is best effort")
+        XCTAssertTrue(ResetLocalCacheGroup.question.contains("tries to save a backup"))
     }
 
     /// Brief 201's first review (finding 7): the row's live read, driven as a launch drives it. A store on the new sync
