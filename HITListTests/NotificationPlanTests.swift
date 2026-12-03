@@ -853,3 +853,334 @@ final class SwitchReminderTests: XCTestCase {
         XCTAssertTrue(NotificationPlan.make(tasks: [NotificationPlan.Item(floss)], now: Date(), calendar: cal).requests.isEmpty)
     }
 }
+
+/// Brief 214: only a task's own reminder ("!": `reminderOffsetMinutes`, 0 included, or `reminderDate`) notifies; a task
+/// with a time and nothing more notifies only while Settings → Reminders → "Tasks with a time" is on. Reminders are on
+/// once the person has said yes. The plan and the settings only: never the real notification centre (a fake answers).
+final class OnlyAReminderRemindsTests: XCTestCase {
+    private var calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/New_York")!
+        return c
+    }()
+
+    /// Wednesday 2026-10-28 09:00 in New York.
+    private lazy var now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: 9))!
+    private let hour: TimeInterval = 3600
+
+    private func item(_ title: String, in offset: TimeInterval?, minutesBefore: Int? = nil, reminderAt: Date? = nil,
+                      done: Bool = false) -> NotificationPlan.Item {
+        NotificationPlan.Item(id: UUID(), title: title, projectName: nil, priority: .p4,
+                              dueDate: offset.map { now.addingTimeInterval($0) }, hasDueTime: offset != nil,
+                              isCompleted: done, updatedAt: now.addingTimeInterval(-86_400),
+                              reminderOffsetMinutes: minutesBefore, reminderDate: reminderAt)
+    }
+
+    private typealias Settings = NotificationScheduler.Settings
+
+    private func plan(_ items: [NotificationPlan.Item], _ settings: Settings, at: Date? = nil,
+                      ledger: Set<String> = []) -> NotificationPlan {
+        NotificationScheduler.reminderPlan(tasks: items, settings: settings, now: at ?? now, alreadyScheduled: ledger,
+                                           calendar: calendar)
+    }
+
+    // MARK: The plan
+
+    func testATimedTaskWithNoReminderOfItsOwnGetsNoRequestWithRemindersOn() {
+        let dentist = item("Dentist", in: 2 * hour)
+        XCTAssertEqual(NotificationPlan.make(tasks: [dentist], now: now, calendar: calendar, everyTimedTask: false).requests,
+                       [], "a time alone does not notify")
+        XCTAssertEqual(plan([dentist], Settings(remindersOn: true, everyTimedTask: false)).requests, [])
+        XCTAssertEqual(plan([dentist], Settings(remindersOn: true, everyTimedTask: false, defaultOffsetMinutes: 15)).requests,
+                       [], "nor with a default reminder chosen while Tasks with a time was on")
+    }
+
+    func testTasksWithATimeRemindsAtTheTimeOrTheDefaultBeforeIt() {
+        let dentist = item("Dentist", in: 2 * hour)
+        let atTime = plan([dentist], Settings(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: 0)).requests
+        XCTAssertEqual(atTime.map(\.kind), [.due])
+        XCTAssertEqual(atTime.map(\.triggerDate), [now.addingTimeInterval(2 * hour)])
+        XCTAssertEqual(atTime.map(\.title), ["Dentist"])
+        let before = plan([dentist], Settings(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: 15)).requests
+        XCTAssertEqual(before.map(\.triggerDate), [now.addingTimeInterval(2 * hour - 15 * 60)])
+        XCTAssertEqual(before.map(\.title), ["in 15 min · Dentist"])
+    }
+
+    func testTheDefaultIsReadOnlyWhileTasksWithATimeIsOn() {
+        XCTAssertEqual(Settings(remindersOn: true, everyTimedTask: false, defaultOffsetMinutes: 15).defaultOffsetMinutes, 0)
+        XCTAssertEqual(Settings(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: 15).defaultOffsetMinutes, 15)
+        XCTAssertEqual(Settings(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: -5).defaultOffsetMinutes, 0)
+    }
+
+    func testATasksOwnOffsetRemindsWithTasksWithATimeOff() {
+        let haircut = item("Haircut", in: 3 * hour, minutesBefore: 30)
+        let call = item("Call", in: 4 * hour, minutesBefore: 0)
+        for settings in [Settings(remindersOn: true, everyTimedTask: false),
+                         Settings(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: 15)] {
+            let requests = plan([haircut, call], settings).requests
+            XCTAssertEqual(requests.map(\.taskID), [haircut.id, call.id], "\(settings)")
+            XCTAssertEqual(requests.map(\.triggerDate), [now.addingTimeInterval(2.5 * hour), now.addingTimeInterval(4 * hour)],
+                           "the task's own offset wins over the default, 0 (at the time) included: \(settings)")
+        }
+    }
+
+    func testAReminderMomentRemindsWithTasksWithATimeOff() {
+        let off = Settings(remindersOn: true, everyTimedTask: false)
+        let tea = item("Tea", in: nil, reminderAt: now.addingTimeInterval(600))
+        XCTAssertEqual(plan([tea], off).requests.map(\.kind), [.reminder])
+        XCTAssertEqual(plan([tea], off).requests.map(\.triggerDate), [now.addingTimeInterval(600)])
+
+        let laundry = item("Laundry", in: 5 * hour, reminderAt: now.addingTimeInterval(hour))
+        XCTAssertEqual(plan([laundry], off).requests.map(\.kind), [.reminder], "its moment, and not its time")
+        XCTAssertEqual(plan([laundry], Settings(remindersOn: true, everyTimedTask: true)).requests.map(\.kind),
+                       [.reminder, .due], "with Tasks with a time on, its time too, as before")
+
+        // "Call mom 5pm !5pm": the moment is the task's time. With Tasks with a time off there is no due-time request to
+        // stand for it, so it goes out as its own: one banner either way.
+        let mom = item("Call mom", in: 8 * hour, reminderAt: now.addingTimeInterval(8 * hour))
+        let alone = plan([mom], off).requests
+        XCTAssertEqual(alone.map(\.kind), [.reminder])
+        XCTAssertEqual(alone.map(\.triggerDate), [now.addingTimeInterval(8 * hour)])
+        let together = plan([mom], Settings(remindersOn: true, everyTimedTask: true)).requests
+        XCTAssertEqual(together.map(\.kind), [.due], "the due request stands for the moment, as since round 37")
+        XCTAssertEqual(together.first?.standsFor.count, 1)
+    }
+
+    func testNothingRemindsWithRemindersOff() {
+        let tasks = [item("Dentist", in: 2 * hour), item("Haircut", in: 3 * hour, minutesBefore: 30),
+                     item("Tea", in: nil, reminderAt: now.addingTimeInterval(600))]
+        for timed in [false, true] {
+            XCTAssertEqual(plan(tasks, Settings(remindersOn: false, everyTimedTask: timed, defaultOffsetMinutes: 15)).requests,
+                           [], "Reminders off, Tasks with a time \(timed)")
+        }
+    }
+
+    func testACompletedTaskNeverReminds() {
+        let done = item("Done", in: 2 * hour, minutesBefore: 0, reminderAt: now.addingTimeInterval(600), done: true)
+        XCTAssertEqual(plan([done], Settings(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: 15)).requests, [])
+        XCTAssertEqual(plan([done], Settings(remindersOn: true, everyTimedTask: false)).requests, [])
+    }
+
+    // MARK: Item 5: no stale request after the first pass
+
+    /// The plan is made whole on every pass and `diff` removes each pending identifier it no longer holds: a timed task's
+    /// request from 0.9.22 (or from before the switch went off) is gone after the first pass; a task's own reminder that
+    /// is unchanged is neither removed nor added again.
+    func testAPendingRequestForATimedTaskIsGoneAfterTheFirstPass() {
+        let dentist = item("Dentist", in: 2 * hour)
+        let haircut = item("Haircut", in: 3 * hour, minutesBefore: 30)
+        // What 0.9.22 scheduled: every timed task while reminders were on.
+        let before = NotificationPlan.make(tasks: [dentist, haircut], now: now, calendar: calendar)
+        XCTAssertEqual(before.requests.count, 2)
+        let pending = Dictionary(uniqueKeysWithValues: before.requests.map { ($0.identifier, $0.fingerprint) })
+
+        let diff = plan([dentist, haircut], Settings(remindersOn: true, everyTimedTask: false)).diff(pending: pending)
+        XCTAssertEqual(diff.remove, [dentist.id.uuidString], "the timed task's request goes")
+        XCTAssertEqual(diff.add, [], "the task's own reminder stays as it was")
+
+        let on = plan([dentist, haircut], Settings(remindersOn: true, everyTimedTask: true)).diff(pending: pending)
+        XCTAssertEqual(on, NotificationPlan.Diff(add: [], remove: []), "with Tasks with a time on, nothing changes")
+    }
+
+    /// A moment a due-time request stood in for while Tasks with a time was on (round 37) is known as gone after the
+    /// switch goes off: it is not rung a second time as a late reminder of its own.
+    func testAMomentTheDueRequestRangForIsNotRungAgainAfterTheSwitchGoesOff() {
+        let mom = item("Call mom", in: 2 * hour, reminderAt: now.addingTimeInterval(2 * hour))
+        let earlier = plan([mom], Settings(remindersOn: true, everyTimedTask: true))
+        let ledger = Set(earlier.requests.compactMap(\.ledgerKey) + earlier.requests.flatMap(\.standsFor))
+        let after = now.addingTimeInterval(2 * hour + 300)
+        XCTAssertEqual(plan([mom], Settings(remindersOn: true, everyTimedTask: false), at: after, ledger: ledger).requests, [])
+    }
+
+    // MARK: Item 4: the carry-over, for each earlier state
+
+    private final class FakeCenter: NotificationScheduler.PermissionAsking, @unchecked Sendable {
+        var status: UNAuthorizationStatus
+        var requests = 0
+        init(_ status: UNAuthorizationStatus) { self.status = status }
+        func authorizationStatus() async -> UNAuthorizationStatus { status }
+        func requestAuthorization() async -> Bool { requests += 1; return false }
+    }
+
+    private func freshDefaults() throws -> (UserDefaults, String) {
+        let name = "OnlyAReminderRemindsTests.\(UUID().uuidString)"
+        return (try XCTUnwrap(UserDefaults(suiteName: name)), name)
+    }
+
+    /// The six states a device can be in when 0.9.23 first runs (denied in two ways), each through the launch's
+    /// carry-over and the first reschedule's look at the permission, and what then reminds: a timed task with nothing
+    /// more, and one with "!".
+    @MainActor
+    func testEachEarlierStateAfterTheFirstRun() async throws {
+        struct State {
+            let name: String
+            let enabled: Bool?
+            var askedAtFirstReminder = false
+            let status: UNAuthorizationStatus
+            let remindersOn: Bool
+            let everyTimedTask: Bool
+        }
+        let states = [
+            State(name: "on by the Settings switch", enabled: true, status: .authorized,
+                  remindersOn: true, everyTimedTask: true),
+            State(name: "on by a yes to the first reminder", enabled: true, askedAtFirstReminder: true, status: .authorized,
+                  remindersOn: true, everyTimedTask: true),
+            State(name: "off by hand", enabled: false, status: .authorized, remindersOn: false, everyTimedTask: false),
+            State(name: "never chosen, the system's permission granted", enabled: nil, status: .authorized,
+                  remindersOn: true, everyTimedTask: false),
+            State(name: "never chosen, the system not yet asked", enabled: nil, status: .notDetermined,
+                  remindersOn: false, everyTimedTask: false),
+            State(name: "denied, never chosen here", enabled: nil, status: .denied, remindersOn: false, everyTimedTask: false),
+            State(name: "denied by a no to the first reminder", enabled: false, askedAtFirstReminder: true, status: .denied,
+                  remindersOn: false, everyTimedTask: false),
+        ]
+        let dentist = item("Dentist", in: 2 * hour)
+        let haircut = item("Haircut", in: 3 * hour, minutesBefore: 30)
+        for state in states {
+            let (defaults, name) = try freshDefaults()
+            defer { defaults.removePersistentDomain(forName: name) }
+            if let enabled = state.enabled { defaults.set(enabled, forKey: NotificationScheduler.enabledKey) }
+            if state.askedAtFirstReminder { defaults.set(true, forKey: NotificationScheduler.askedAtFirstReminderKey) }
+            let center = FakeCenter(state.status)
+
+            XCTAssertTrue(NotificationScheduler.carryOverTimedTasks(defaults: defaults), state.name)
+            await NotificationScheduler.adoptGrantedPermission(center: center, defaults: defaults)
+            let settings = NotificationScheduler.Settings(defaults: defaults)
+            XCTAssertEqual(settings.remindersOn, state.remindersOn, "\(state.name): Reminders")
+            XCTAssertEqual(settings.everyTimedTask, state.everyTimedTask, "\(state.name): Tasks with a time")
+            XCTAssertEqual(center.requests, 0, "\(state.name): nothing is asked")
+            if let enabled = state.enabled {
+                XCTAssertEqual(defaults.bool(forKey: NotificationScheduler.enabledKey), enabled, "\(state.name): kept")
+            }
+
+            let ids = plan([dentist, haircut], settings).requests.compactMap(\.taskID)
+            let expected = !state.remindersOn ? [] : state.everyTimedTask ? [dentist.id, haircut.id] : [haircut.id]
+            XCTAssertEqual(ids, expected, "\(state.name): what reminds")
+
+            // Once: a second run changes nothing, and a later yes leaves Tasks with a time as it is.
+            XCTAssertFalse(NotificationScheduler.carryOverTimedTasks(defaults: defaults), "\(state.name): once")
+            defaults.set(true, forKey: NotificationScheduler.enabledKey)
+            XCTAssertEqual(NotificationScheduler.remindsEveryTimedTask(defaults: defaults), state.everyTimedTask,
+                           "\(state.name): the carry-over is not run again by a later yes")
+        }
+    }
+
+    func testTheCarryOverKeepsAChoiceAlreadyStored() throws {
+        let (defaults, name) = try freshDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(true, forKey: NotificationScheduler.enabledKey)
+        NotificationScheduler.setRemindsEveryTimedTask(false, defaults: defaults)
+        NotificationScheduler.carryOverTimedTasks(defaults: defaults)
+        XCTAssertFalse(NotificationScheduler.remindsEveryTimedTask(defaults: defaults))
+    }
+
+    /// Before the carry-over has run (only a process that hosts tests reads it then), the setting reads as the carry-over
+    /// will write it; after, a device new to reminders has it off.
+    func testBeforeTheCarryOverTheSettingReadsAsItWillBe() throws {
+        let (defaults, name) = try freshDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertFalse(NotificationScheduler.remindsEveryTimedTask(defaults: defaults), "new: off")
+        defaults.set(true, forKey: NotificationScheduler.enabledKey)
+        XCTAssertTrue(NotificationScheduler.remindsEveryTimedTask(defaults: defaults), "as the carry-over would say")
+        defaults.removeObject(forKey: NotificationScheduler.enabledKey)
+        NotificationScheduler.carryOverTimedTasks(defaults: defaults)
+        defaults.set(true, forKey: NotificationScheduler.enabledKey)
+        XCTAssertFalse(NotificationScheduler.remindsEveryTimedTask(defaults: defaults), "carried over as off: stays off")
+        XCTAssertEqual(Preferences.remindEveryTimedTaskDefault, false, "off for everyone new")
+    }
+
+    // MARK: Item 2: on once the person said yes
+
+    func testRemindersComeOnByAPermissionOnlyWhenNothingWasChosen() {
+        XCTAssertTrue(NotificationScheduler.turnsOnByPermission(everChosen: false, authorization: .authorized))
+        XCTAssertTrue(NotificationScheduler.turnsOnByPermission(everChosen: false, authorization: .provisional))
+        XCTAssertFalse(NotificationScheduler.turnsOnByPermission(everChosen: false, authorization: .notDetermined),
+                       "not asked yet: the first reminder asks")
+        XCTAssertFalse(NotificationScheduler.turnsOnByPermission(everChosen: false, authorization: .denied))
+        XCTAssertFalse(NotificationScheduler.turnsOnByPermission(everChosen: true, authorization: .authorized),
+                       "a no, or the switch turned off by hand, is kept")
+    }
+
+    @MainActor
+    func testAStoredNoIsKeptWhateverThePermission() async throws {
+        let (defaults, name) = try freshDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(false, forKey: NotificationScheduler.enabledKey)
+        let adopted = await NotificationScheduler.adoptGrantedPermission(center: FakeCenter(.authorized), defaults: defaults)
+        XCTAssertFalse(adopted)
+        XCTAssertFalse(defaults.bool(forKey: NotificationScheduler.enabledKey))
+    }
+
+    /// The restored device's question (brief 209) counts a timed task with nothing more only while it would remind.
+    @MainActor
+    func testTheRestoredDevicesQuestionCountsATimeAloneOnlyWithTasksWithATimeOn() async throws {
+        let container = ModelContainerFactory.preview()
+        let context = container.mainContext
+        let task = TaskItem(title: "Dentist", dueDate: Date().addingTimeInterval(3_600))
+        task.hasDueTime = true
+        context.insert(task)
+        try context.save()
+        let center = FakeCenter(.notDetermined)
+        var asked = await NotificationScheduler.askOnRestoredDeviceIfNeeded(
+            context: context, reason: "local change", center: center, latch: NotificationScheduler.OnceLatch(),
+            remindersOn: true, everyTimedTask: false, inFront: { true }, refused: {})
+        XCTAssertFalse(asked, "nothing to remind: nothing to ask for")
+        asked = await NotificationScheduler.askOnRestoredDeviceIfNeeded(
+            context: context, reason: "local change", center: center, latch: NotificationScheduler.OnceLatch(),
+            remindersOn: true, everyTimedTask: true, inFront: { true }, refused: {})
+        XCTAssertTrue(asked)
+        withExtendedLifetime(container) {}
+    }
+}
+
+/// Brief 214, item 6: a Flipboard switch with a time is a task with a time. Before 0.9.23 it reminded at its time (or
+/// the default reminder before it) whenever reminders were on; now it follows the two switches. A switch's card sets no
+/// reminder of its own, so with "Tasks with a time" off a timed switch is quiet unless it carries one.
+@MainActor
+final class SwitchFollowsTheTwoSwitchesTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext { container.mainContext }
+    private let cal = Calendar.current
+
+    override func setUp() async throws { container = ModelContainerFactory.preview() }
+    override func tearDown() async throws { container = nil }
+
+    private func at(_ hour: Int, _ minute: Int = 0) -> Date {
+        cal.date(bySettingHour: hour, minute: minute, second: 0, of: cal.startOfDay(for: Date()))!
+    }
+
+    private func meds() throws -> TaskItem {
+        let task = try Flipboard.createSwitch(title: "Take meds", rule: .daily, in: context)
+        task.dueDate = at(21)
+        task.hasDueTime = true
+        task.updatedAt = at(21).addingTimeInterval(-3 * 86_400)
+        try context.save()
+        return task
+    }
+
+    private func fires(_ task: TaskItem, _ settings: NotificationScheduler.Settings) -> [Date] {
+        NotificationScheduler.reminderPlan(tasks: [NotificationPlan.Item(task, now: at(9))], settings: settings, now: at(9),
+                                           calendar: cal).requests.map(\.triggerDate)
+    }
+
+    func testATimedSwitchFollowsTheTwoSwitches() throws {
+        let meds = try meds()
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: false, defaultOffsetMinutes: 15)), [])
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: true)), [at(21)])
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: true, defaultOffsetMinutes: 15)), [at(20, 45)])
+        XCTAssertEqual(fires(meds, .init(remindersOn: false, everyTimedTask: true)), [])
+    }
+
+    func testASwitchWithAReminderOfItsOwnRemindsWithTasksWithATimeOff() throws {
+        let meds = try meds()
+        meds.reminderOffsetMinutes = 0
+        XCTAssertEqual(fires(meds, .init(remindersOn: true, everyTimedTask: false)), [at(21)])
+    }
+
+    func testAnUntimedSwitchNeverRemindsWhateverTheSwitches() throws {
+        let floss = try Flipboard.createSwitch(title: "Floss", rule: .daily, in: context)
+        for timed in [false, true] {
+            XCTAssertEqual(fires(floss, .init(remindersOn: true, everyTimedTask: timed, defaultOffsetMinutes: 15)), [])
+        }
+    }
+}
