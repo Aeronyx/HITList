@@ -37,10 +37,10 @@ final class ShowCompletedUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         // At the foot: the row that leads to the rest.
-        let foot = app.buttons["showCompletedFoot"].firstMatch
+        let foot = app.descendants(matching: .any)["showCompletedFoot"].firstMatch
         swipes = 0
-        while !foot.isHittable, swipes < 60 { app.swipeUp(); swipes += 1 }
-        XCTAssertTrue(foot.isHittable, "the foot row at the end of the list")
+        while !(foot.exists && foot.isHittable), swipes < 60 { app.swipeUp(); swipes += 1 }
+        XCTAssertTrue(foot.exists && foot.isHittable, "the foot row at the end of the list")
         XCTAssertEqual(foot.label, "These are the 100 most recently completed tasks. Older ones are in Completed.")
         let footShot = XCTAttachment(screenshot: app.screenshot())
         footShot.name = "The foot row"

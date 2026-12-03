@@ -167,15 +167,17 @@ struct ShowCompletedFoot: View {
     var body: some View {
         SwiftUI.Group {
             if let openList {
-                Button { openList(.completed) } label: { label }
+                Button { openList(.completed) } label: { label(chevron: true) }
                     .buttonStyle(.plain)
             } else {
-                NavigationLink(value: SidebarItem.completed) { label }
+                // The link draws its own chevron.
+                NavigationLink(value: SidebarItem.completed) { label(chevron: false) }
             }
         }
         .listRowInsetsOnMargin(compact: compactRows)
         .listRowSeparator(.hidden, edges: .bottom)
-        .slateRow()
+        // The task rows' own ground, not a band of its own.
+        .completionRowBackground(flashing: false)
         .selectionDisabled()
         .moveDisabled(true)
         .deleteDisabled(true)
@@ -185,16 +187,18 @@ struct ShowCompletedFoot: View {
         .accessibilityIdentifier("showCompletedFoot")
     }
 
-    private var label: some View {
+    private func label(chevron: Bool) -> some View {
         HStack(spacing: HITSpacing.s) {
             Text(Self.words)
                 .font(HITType.body)
                 .foregroundStyle(Theme.secondaryText)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right")
-                .font(HITType.footnote)
-                .foregroundStyle(Theme.secondaryText)
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(HITType.footnote)
+                    .foregroundStyle(Theme.secondaryText)
+            }
         }
         .padding(.vertical, HITSpacing.s)
         .contentShape(Rectangle())
