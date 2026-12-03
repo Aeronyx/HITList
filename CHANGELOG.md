@@ -46,6 +46,21 @@ The order of a day (brief 194):
   untimed (0.9.21 put a day's untimed tasks first, then its timed ones whatever their priority).
 - Days are counted between local dates, so where the clocks change at midnight tomorrow's tasks stay tomorrow's.
 
+The Mac's window, and a store ten times the size (briefs 193 and 211; measured old beside new, and again by the
+reviewer):
+
+- **The red button closes the window at once.** Hiding the window made the whole window redraw before it left the
+  screen (a query for every row), and then the system's fade ran: about half a second. It now leaves at once and the
+  same work happens after; it vanishes where it used to fade.
+- **Completed opens at once however much you have finished** (a third of a second with 4,400 completed tasks, where
+  it took two and a half); older tasks load as you scroll down. Saved filters open faster too.
+- **Show completed shows a list's 100 most recently completed tasks**, where they always were among the open ones,
+  and a list with more ends in a row that leads to Completed. It used to show every completed task the list ever
+  held: after an import of thousands the Inbox opened on rows from years ago, and switching it off could freeze the
+  Mac for half a minute. A list with 100 or fewer looks exactly as it did.
+- Not mended: on the Mac, switching Show completed off after scrolling to the foot of a long Inbox still takes two
+  to three seconds (the Mac's list measuring its rows again).
+
 Repeats (brief 208; 60,000 cases beside 0.9.21 in 28 time zones):
 
 - **A repeating task completed late lands on its next date in the future**, as Todoist does: a daily task that was
@@ -58,6 +73,22 @@ Siri (brief 189):
 - **"Hey Siri, add to HITList"** joins "Add a task in HITList" and "New HITList task"; the app's name alone is a
   phrase too. Each asks "What's the task?" and reads the answer as quick add does, with a capital at its start.
   Siri also knows the app by the name George's ring uses.
+
+What you say (brief 195; a reviewer's own corpus, three readings; no typed line that 0.9.21 reads moved):
+
+- **A date said in words sets the day**: "Call mom December twentieth", "on December twenty-first", "January first
+  at nine", "pay rent every month on the fifth".
+- **"p one" to "p four" set the priority**; **"two weeks from now", "an hour from now" and "a week from today"** read
+  as "in two weeks" does; **a sentence can open with the hour**: "Four o'clock dentist tomorrow", "Five thirty
+  tomorrow pick up the kids".
+- **A task from the ring starts with a capital**, and one that is only a date keeps its words as its title where it
+  used to be dropped.
+- **What stays words, on purpose** (a wrong date is worse than none): a month that is also a name with no "on"
+  before it ("dentist June fourth at nine": say "on June fourth"), a date followed by a word like party, birthday
+  or draft, a date followed by a year in words, a count of two number words ("twenty five minutes from now"),
+  minutes before a comma ("Ten fifteen, call Sam"). Where such a date is left as words and the sentence names no
+  other day, its time and its repeat are left too, so nothing lands on today by mistake (0.9.21 put "dentist June
+  fourth at nine" on tomorrow at 9).
 
 The companions (briefs 191 and 192; nothing moved, every pose and every other pixel held to 0.9.21's by tests):
 
