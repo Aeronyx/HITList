@@ -343,8 +343,35 @@ final class ClaudeToolTests: XCTestCase {
         XCTAssertFalse(logged.description.contains("Call mum"), "never task text in the log")
     }
 
+    /// Brief 216, second round: what was made, or was out of its sight, is told; a number is no Group; and Shared Tasks,
+    /// which others see, is never made a Group of the person's own.
+    func testAddTellsNamesNotSeenBeforeAndMakesNoGroupOfANumberOrSharedTasks() throws {
+        XCTAssertNil(try call(ClaudeTools.addTask, ["text": "Book the train #travel @errand"]).1["not_seen_before"], "seen on other tasks")
+        let (_, json) = try call(ClaudeTools.addTask, ["text": "Pay invoice #1042 #Therapy @bills @private"])
+        XCTAssertEqual(json["added"]?["title"], "Pay invoice #1042")
+        XCTAssertEqual(json["not_seen_before"], ["#Therapy", "@bills"], "a Group with only hidden tasks is told as a new one is")
+        let groups = try context.fetchCount(FetchDescriptor<Project>())
+        let refused = try call(ClaudeTools.addTask, ["text": "Buy wine #Shared Tasks tomorrow"]).0
+        XCTAssertTrue(refused.isError)
+        XCTAssertEqual(refused.text, ClaudeToolHandler.ToolError.sharedTasks.message)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Project>()), groups)
+    }
+
+    /// A date phrase that holds a Group or a priority too had them dropped and never spoken of.
+    func testADueThatHoldsMoreThanADateIsRefused() throws {
+        let id = JSONValue.string(try XCTUnwrap(ids["Buy milk"]).uuidString), due = try fetch("Buy milk").dueDate
+        for phrase in ["friday p1", "friday #Travel", "tomorrow @errand"] {
+            XCTAssertEqual(try call(ClaudeTools.updateTask, ["id": id, "due": .string(phrase)]).0.text, ClaudeToolHandler.ToolError.notOnlyADate.message, phrase)
+        }
+        XCTAssertEqual(try fetch("Buy milk").dueDate, due)
+        XCTAssertFalse(try call(ClaudeTools.updateTask, ["id": id, "due": "friday 5pm !15mb"]).0.isError, "a reminder is the date's")
+    }
+
     func testAddInOnlySharedModeKeepsTheTaskVisible() throws {
         let rule = ClaudeAccessRule(mode: .onlyShared)
+        let hidden = try call(ClaudeTools.addTask, ["text": "Diary @private"], rule: rule).1
+        XCTAssertEqual(hidden["added"]?["labels"], ["private"], "hidden on purpose, so not given @claude")
+        XCTAssertNotNil(hidden["note"])
         let (_, json) = try call(ClaudeTools.addTask, ["text": "Draft the plan @work"], rule: rule)
         XCTAssertEqual(json["added"]?["labels"], ["claude", "work"])
         XCTAssertNil(json["note"])

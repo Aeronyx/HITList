@@ -250,4 +250,30 @@ final class ClaudeGatingTests: XCTestCase {
             XCTAssertNotNil(ImageRenderer(content: view).cgImage, "renders \(on ? "on" : "off")")
         }
     }
+
+    #if os(macOS)
+    /// On demand (`HITLIST_SHOTS_DIR`), as the other pages' pictures are: the Claude page with either choice, at the page's
+    /// full width and a narrow one. (`ImageRenderer` draws a yellow box where the label's text field is.)
+    func testPictures() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HITLIST_SHOTS_DIR"] != nil, "pictures on demand")
+        let container = ModelContainerFactory.preview(), settings = ClaudeSettings(defaults: defaults, storeSuffix: nil)
+        settings.isAllowed = true
+        for mode in ClaudeAccessRule.Mode.allCases {
+            settings.rule = ClaudeAccessRule(mode: mode)
+            for width in [MacSettingsPage.contentMaxWidth, 480] {
+                // As tall as it likes, as it is in the page's scroll view: the renderer alone would squeeze it.
+                let page = ClaudeSettingsSection(settings: settings)
+                    .padding(HITSpacing.xl).frame(width: width, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .background(Theme.background).foregroundStyle(HITColor.text).environment(\.colorScheme, .dark).modelContainer(container)
+                let renderer = ImageRenderer(content: page)
+                renderer.scale = 2
+                let rep = try XCTUnwrap(renderer.nsImage?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+                let attachment = XCTAttachment(data: try XCTUnwrap(rep.representation(using: .png, properties: [:])), uniformTypeIdentifier: "public.png")
+                attachment.name = "claude \(mode.rawValue) \(Int(width))"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+        }
+    }
+    #endif
 }
