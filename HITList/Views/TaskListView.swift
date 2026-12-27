@@ -130,16 +130,18 @@ struct TaskListView: View {
         return #Predicate<TaskItem> { task in (task.dueDate ?? never) < bound }
     }
 
-    /// In no Group (its own predicate: inside a longer one it took the compiler too long).
+    /// In no Group, and dated or repeating: each its own predicate, since inside a longer one they took the compiler too long
+    /// (GitHub's, a year behind this one, gave up on such a one in 0.9.21).
     private static let ungrouped = #Predicate<TaskItem> { task in task.project == nil }
+    private static let datedOrRepeating = #Predicate<TaskItem> { task in task.dueDate != nil || task.recurrence != nil }
 
     /// Dated, or repeating, or in no Group: what is left out is an undated task in a Group that doesn't repeat (a note).
     private static let inboxTasks = #Predicate<TaskItem> { task in
-        task.parent == nil && (task.dueDate != nil || task.recurrence != nil || ungrouped.evaluate(task))
+        task.parent == nil && (datedOrRepeating.evaluate(task) || ungrouped.evaluate(task))
     }
 
     private static let openInboxTasks = #Predicate<TaskItem> { task in
-        !task.isCompleted && task.parent == nil && (task.dueDate != nil || task.recurrence != nil || ungrouped.evaluate(task))
+        !task.isCompleted && task.parent == nil && (datedOrRepeating.evaluate(task) || ungrouped.evaluate(task))
     }
 
     /// The tasks a list can show, fetched rather than filtered from every task (review 154, finding 2(a)), in the order
