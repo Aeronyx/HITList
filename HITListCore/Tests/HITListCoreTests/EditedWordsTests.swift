@@ -21,6 +21,23 @@ final class EditedWordsTests: XCTestCase {
         XCTAssertEqual(same("teh report friday", "the report Friday "), ["report", "Friday"])
     }
 
+    /// The keyboard parts two words, or puts another in place of the last one, and gives the word before it its capital, all in
+    /// one change: more new words than old ones, and yet the old ones are the ones that were there.
+    func testTheLastWordPartedOrPutRight() {
+        XCTAssertEqual(same("Lunch friday withana", "Lunch Friday with Ana "), ["Friday"], "every letter was there")
+        XCTAssertEqual(same("friday withana", "Friday with Ana "), ["Friday"], "with nothing before it either")
+        XCTAssertEqual(same("Lunch friday wihtana", "Lunch Friday with Ana "), ["Friday"], "only the last word is another")
+        XCTAssertEqual(same("Call mom tomorrow aboutthe", "Call Mom Tomorrow about the "), ["Mom", "Tomorrow"])
+    }
+
+    /// Pasted or typed over the old one, a title is new, though a word of the old one is in it, and though both begin alike.
+    func testATitleOverAnotherIsNew() {
+        XCTAssertEqual(same("Call mom tomorrow", "Dentist tomorrow at 5"), [])
+        XCTAssertEqual(same("Party friday", "Buy cake friday p2"), [])
+        XCTAssertEqual(same("Call mom tomorrow", "Call Sam tomorrow at 5"), [], "they share their first word")
+        XCTAssertEqual(same("friday", "Dentist friday at 5"), [], "nothing before the change: the day was typed over")
+    }
+
     func testTypingIsTyping() {
         XCTAssertEqual(same("Call mom", "Call mom today"), [], "a word added")
         XCTAssertEqual(same("today", "today today"), [], "the second one is typed, the first did not change")

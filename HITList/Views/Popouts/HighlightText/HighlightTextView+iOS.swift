@@ -134,10 +134,13 @@ struct HighlightTextField: UIViewRepresentable {
 
         /// The view's text, told to the owner.
         private func tellText(_ view: HighlightUITextView) {
-            guard parent.text != view.text else { return }
+            guard parent.text != view.text else {
+                // One Undo can take back a word typed again and its deletion before: the same text, and not the same words.
+                if TitleUndo.isUnderWay(view.undoManager) { TitleUndo.telling(view.undoManager) { parent.text = view.text } }
+                return
+            }
             agreement.tell(view.text)
-            let undo = view.undoManager
-            TitleUndo.telling(undo?.isUndoing == true || undo?.isRedoing == true) { parent.text = view.text }
+            TitleUndo.telling(view.undoManager) { parent.text = view.text }
         }
 
         /// Tells the owner where the caret is: nil with a selection, while composing, or without the keyboard. Inside

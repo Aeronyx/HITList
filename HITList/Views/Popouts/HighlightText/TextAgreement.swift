@@ -69,15 +69,19 @@ struct TextAgreement: Equatable {
     }
 }
 
-/// Whether the text the owner is being told is Undo's (or Redo's) and not typing: words it brings back are the words that
-/// were there. Set by the text views around the one write to the owner, on the main thread, and read by the owner's text as it
+/// Whether the text the owner is being told is Undo's or Redo's and not typing: words it brings back are the words that were
+/// there. Set by the text views around the one write to the owner, on the main thread, and read by the owner's text as it
 /// changes (`TaskEditorDraft.title`): a binding has no room for a word beside the value.
 enum TitleUndo {
-    nonisolated(unsafe) private(set) static var isRunning = false
+    enum Way { case undo, redo }
 
-    static func telling(_ isUndo: Bool, _ write: () -> Void) {
-        isRunning = isUndo
-        defer { isRunning = false }
+    nonisolated(unsafe) private(set) static var way: Way?
+
+    static func isUnderWay(_ history: UndoManager?) -> Bool { history?.isUndoing == true || history?.isRedoing == true }
+
+    static func telling(_ history: UndoManager?, _ write: () -> Void) {
+        way = history?.isUndoing == true ? .undo : history?.isRedoing == true ? .redo : nil
+        defer { way = nil }
         write()
     }
 }

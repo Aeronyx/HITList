@@ -32,6 +32,9 @@ struct SubtaskChecklist: View {
     /// The new sub-task's field has the keyboard, or is to have it. Not `focus`: SwiftUI's field lets the keyboard go at
     /// Return, and what was typed before it came back was lost ("Charger" left "er"; brief 220). `SubtaskLineField` keeps it.
     @State private var isAdding = false
+    /// The keyboard may be on its way up for that field: the room it takes is the field's to make up for. At any other time the
+    /// room changes for a finger that pulls the sheet or the keyboard, and the editor stays where it was put.
+    @State private var awaitsKeyboard = false
     #endif
 
     enum Field: Hashable {
@@ -67,12 +70,29 @@ struct SubtaskChecklist: View {
         // From the layout itself, once the list has its new height: asked at Return, or as the list is drawn, the scroll at
         // times went by where the field had been.
         .onGeometryChange(for: Room.self) { Room(list: $0.size.height, seen: $0.bounds(of: .scrollView)?.height ?? 0) }
-            action: { old, new in if isAdding, new.list > old.list || new.seen < old.seen { showAddField() } }
+            action: { old, new in
+                if isAdding, new.list > old.list || (awaitsKeyboard && new.seen < old.seen) { showAddField() }
+            }
+        .onChange(of: isAdding) { _, adding in
+            awaitsKeyboard = adding
+            guard adding else { return }
+            // With the keyboard up already nothing takes room: the field may still be below the edge.
+            showAddField()
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                awaitsKeyboard = false
+            }
+        }
         #endif
         .onChange(of: focus) { old, new in
             // Leaving a title being renamed lands it (a close with × has already dropped the rename). That one only: a tap on
             // another title has begun its rename by now, and ending it here dropped the keyboard and left neither open.
             if case .rename(let id) = old, new != old, draft.renaming?.id == id { draft.finishRenaming(in: context) }
+            // Back at once to the title just left, whose field still stands: that one is being renamed again.
+            if case .rename(let id) = new, let back = leaving, back.id == id {
+                leaving = nil
+                draft.renaming = back
+            }
         }
     }
 
@@ -271,7 +291,7 @@ struct SubtaskChecklist: View {
         land()
         if let last = draft.renaming, last.id != subtask.id {
             draft.finishRenaming(in: context)
-            leaving = last
+            leaving = .init(id: last.id, text: last.text, opened: last.text)
         }
         draft.beginRenaming(subtask)
         let left = leaving?.id

@@ -262,7 +262,9 @@ struct InboxProcessView: View {
             }
         } else {
             Button {
-                titleEdit = TaskEditorDraft(task: task)
+                var edit = TaskEditorDraft(task: task)
+                edit.guessesUndo = true
+                titleEdit = edit
                 editingTitle = true
             } label: {
                 Text(task.title)

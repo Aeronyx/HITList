@@ -36,6 +36,22 @@ final class QuickAddParserTests: XCTestCase {
         XCTAssertTrue(r.hasDueTime)
     }
 
+    /// The stop or the comma that ends a clause is no part of a Group's or a label's name; until 1.0 "#Work." made a second Group.
+    func testANameEndsBeforeTheStopAfterIt() {
+        let parser = QuickAddParser(knownProjects: ["Work", "Home Improvement", "Misc."], knownLabels: ["home"])
+        for typed in ["Call Sam #Work.", "Call Sam #work, ", "Call Sam #Work?", "Call Sam #Work;"] {
+            XCTAssertEqual(parser.parse(typed).projectName, "Work", typed)
+            XCTAssertEqual(parser.parse(typed).title, "Call Sam", typed)
+        }
+        XCTAssertEqual(parser.parse("Paint #Home Improvement, then rest").projectName, "Home Improvement")
+        XCTAssertEqual(parser.parse("Sort #Misc.").projectName, "Misc.", "a name of yours that ends so")
+        XCTAssertEqual(parser.parse("Sort #Garden.").projectName, "Garden", "a new one")
+        XCTAssertEqual(parser.parse("Sweep @home, @porch.").labelNames, ["home", "porch"])
+        XCTAssertNil(parser.parse("Wait #...").projectName, "stops alone name nothing")
+        XCTAssertEqual(parser.parse("Wait #...").title, "Wait #...")
+        XCTAssertEqual(parser.parse("Where @?").labelNames, [])
+    }
+
     func testProjectCanonicalCasingAndMultiWord() {
         XCTAssertEqual(parser.parse("Fix sink #finance").projectName, "Finance")
         let r = parser.parse("Fix sink #home repairs tomorrow")

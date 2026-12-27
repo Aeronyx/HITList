@@ -14,20 +14,31 @@ import HITListCore
 /// (brief 127, `parsed(_:for:_:)`). A highlight clicked, tapped or backspaced stays text too
 /// (`switchedOff`). Confirm saves the title without its phrases and the fields with their values (`TitlePhrases`).
 struct TaskEditorDraft: Equatable {
-    /// A sub-task's title being edited in place.
+    /// A sub-task's title being edited in place. `opened`: what it read then. Only a name somebody typed in is saved: the one it
+    /// was given on another device meanwhile stands (as `openedTitle` does for the task's own).
     struct Rename: Equatable {
         let id: UUID
         var text: String
+        var opened: String
+
+        var isTyped: Bool { text != opened }
     }
 
     var title: String {
         didSet {
+            guard title != oldValue || TitleUndo.way != nil else { return }
+            history.leave(.init(title: oldValue, untouched: untouched, switchedOff: switchedOff))
+            // Undo types nothing: it brings back a title that was here, its words as they were then.
+            if let way = TitleUndo.way ?? (guessesUndo && title.count > oldValue.count + 1 ? .undo : nil),
+               let then = history.go(way, to: title) {
+                untouched = then.untouched
+                switchedOff = then.switchedOff
+                return
+            }
             guard title != oldValue else { return }
-            earlier.keep(untouched, for: oldValue)
             untouched = Self.carried(untouched, from: oldValue, to: title)
-            // Undo brings back a title that was here, its words as they were then: it types nothing.
-            if TitleUndo.isRunning, let then = earlier.stretches(of: title) { untouched = then }
             if !switchedOff.isEmpty { switchedOff = QuickAddDisabledPhrase.carried(switchedOff, from: oldValue, to: title) }
+            history.add(.init(title: title, untouched: untouched, switchedOff: switchedOff))
         }
     }
     var notes: String
@@ -39,24 +50,49 @@ struct TaskEditorDraft: Equatable {
     /// phrase that lies inside one is plain text. The whole title when the editor opens; typing splits and moves
     /// them (`carried(_:from:to:)`).
     private(set) var untouched: [Range<Int>]
-    /// `untouched` as it was at each earlier text of the title in this editing session, for Undo. No part of what the
-    /// draft is: two drafts with the same words are equal however they got there.
-    private struct Earlier: Equatable {
-        private var states: [String: [Range<Int>]] = [:]
-        private var first: String?
-
-        mutating func keep(_ stretches: [Range<Int>], for title: String) {
-            if first == nil { first = title }
-            if states.count > 400 { states = states.filter { $0.key == first } }
-            states[title] = stretches
+    /// The title at each step of this editing session with what its words were then, in order, for Undo and Redo: the same text
+    /// can stand in it twice, its day a stored word the first time and a typed one the second. No part of what the draft is: two
+    /// drafts with the same words are equal however they got there.
+    private struct History: Equatable {
+        struct Step {
+            var title: String
+            var untouched: [Range<Int>]
+            var switchedOff: Set<QuickAddDisabledPhrase>
         }
 
-        func stretches(of title: String) -> [Range<Int>]? { states[title] }
+        private var steps: [Step] = []
+        /// Where in it the title is.
+        private var place = 0
 
-        static func == (a: Earlier, b: Earlier) -> Bool { true }
+        /// The title goes on from here, as it stands now (a highlight may have been switched off since it came).
+        mutating func leave(_ now: Step) {
+            if steps.isEmpty { steps = [now] } else { steps[place] = now }
+        }
+
+        /// A new title: whatever had been undone is gone. The first step stays however long the session.
+        mutating func add(_ next: Step) {
+            steps.removeSubrange((place + 1)...)
+            steps.append(next)
+            if steps.count > 500 { steps.remove(at: 1) }
+            place = steps.count - 1
+        }
+
+        /// The nearest step that way with this title, else the nearest the other way; nil for a title that never was.
+        mutating func go(_ way: TitleUndo.Way, to title: String) -> Step? {
+            let back = steps[..<place].lastIndex { $0.title == title }
+            let ahead = steps[(place + 1)...].firstIndex { $0.title == title }
+            guard let found = way == .undo ? back ?? ahead : ahead ?? back else { return nil }
+            place = found
+            return steps[found]
+        }
+
+        static func == (a: History, b: History) -> Bool { true }
     }
 
-    private var earlier = Earlier()
+    private var history = History()
+    /// SwiftUI's own field (Review Inbox's) does not say that it is Undo, as the editor's does (`TitleUndo`): several letters
+    /// coming back at once to a title that was here are taken for it.
+    var guessesUndo = false
     /// Phrases kept as text by a click, a tap or Backspace, where they sit (as in the quick-add card, brief 41).
     private(set) var switchedOff: Set<QuickAddDisabledPhrase> = []
 
@@ -98,7 +134,7 @@ struct TaskEditorDraft: Equatable {
     }
 
     private func renameToSave(for task: TaskItem) -> (subtask: TaskItem, title: String)? {
-        guard let renaming, let subtask = (task.subtasks ?? []).first(where: { $0.id == renaming.id }),
+        guard let renaming, renaming.isTyped, let subtask = (task.subtasks ?? []).first(where: { $0.id == renaming.id }),
               let title = Self.titleToSave(renaming.text, current: subtask.title) else { return nil }
         return (subtask, title)
     }
@@ -169,8 +205,14 @@ struct TaskEditorDraft: Equatable {
             try TaskActions.addSubtask(newSubtask, to: task, in: context)
             changed = true
         }
-        // What is stored now is where a further edit starts, as if the editor had just opened.
-        self = TaskEditorDraft(task: task)
+        // What is stored now is where a further edit starts, as if the editor had just opened; Undo still knows the way back (the
+        // app left and come back to with the editor open).
+        var next = TaskEditorDraft(task: task)
+        next.history = history
+        next.history.leave(.init(title: title, untouched: untouched, switchedOff: switchedOff))
+        let stored = History.Step(title: next.title, untouched: next.untouched, switchedOff: [])
+        if next.title == title { next.history.leave(stored) } else { next.history.add(stored) }
+        self = next
         return changed
     }
 
@@ -312,8 +354,8 @@ struct TaskEditorDraft: Equatable {
         isBeforeDue(token) && token.text.hasPrefix("!")
     }
 
-    /// The phrase is the stored title's: no letter of it was typed in this editing session. A space or a comma typed beside
-    /// or between its words ("Dinner Friday, with Ana", "Flight Jan 5, 2027") does not make it typed, and neither does a
+    /// The phrase is the stored title's: no letter of it was typed in this editing session. A space, a comma or a stop typed beside
+    /// or between its words ("Dinner Friday, with Ana", "Flight Jan. 5, 2027") does not make it typed, and neither does a
     /// letter typed inside it by mistake and taken out again (George, 2026-12-26: editing must not "retrigger Quick Add dates
     /// that were already in the task text"). Deleted and typed again, it is typed.
     private func isStored(_ phrase: QuickAddDisabledPhrase) -> Bool {
@@ -321,9 +363,12 @@ struct TaskEditorDraft: Equatable {
         let bytes = Array(title.utf8)
         guard words.start >= 0, words.length > 0, words.start + words.length <= bytes.count else { return false }
         return (words.start..<(words.start + words.length)).allSatisfy { offset in
-            untouched.contains { $0.contains(offset) } || [0x20, 0x09, 0x2C].contains(bytes[offset])
+            untouched.contains { $0.contains(offset) } || Self.marks.contains(bytes[offset])
         }
     }
+
+    /// Space, tab and the marks that part words without being any: , . ; :
+    private static let marks: Set<UInt8> = [0x20, 0x09, 0x2C, 0x2E, 0x3B, 0x3A]
 
     private func isStored(_ token: QuickAddToken) -> Bool {
         QuickAddDisabledPhrase(token, in: title).map(isStored) ?? false
@@ -417,7 +462,20 @@ struct TaskEditorDraft: Equatable {
     /// it, so the word is no longer untouched). Where the change could sit in more than one place (a letter
     /// typed next to the same letter), the place that splits no word wins, then the one keeping most. A word the change
     /// covers without changing it (the keyboard's capital, a line rewritten) stays untouched (`EditedWords`, brief 220).
+    /// Stretches that meet are one: a slip in the middle of a word, taken back, leaves the word whole.
     static func carried(_ spans: [Range<Int>], from old: String, to new: String) -> [Range<Int>] {
+        var whole: [Range<Int>] = []
+        for stretch in pieces(of: spans, from: old, to: new).sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = whole.last, stretch.lowerBound <= last.upperBound {
+                whole[whole.count - 1] = last.lowerBound..<max(last.upperBound, stretch.upperBound)
+            } else {
+                whole.append(stretch)
+            }
+        }
+        return whole
+    }
+
+    private static func pieces(of spans: [Range<Int>], from old: String, to new: String) -> [Range<Int>] {
         guard !spans.isEmpty, old != new else { return spans }
         let a = Array(old.utf8), b = Array(new.utf8)
         let shortest = min(a.count, b.count)
@@ -513,7 +571,7 @@ struct TaskEditorDraft: Equatable {
     }
 
     mutating func beginRenaming(_ subtask: TaskItem) {
-        renaming = Rename(id: subtask.id, text: subtask.title)
+        renaming = Rename(id: subtask.id, text: subtask.title, opened: subtask.title)
     }
 
     /// Return in a sub-task's title, or leaving it: the new name lands (a blank one keeps the old).
@@ -526,6 +584,7 @@ struct TaskEditorDraft: Equatable {
 
     @MainActor
     static func land(_ rename: Rename, in context: ModelContext) {
+        guard rename.isTyped else { return }
         let id = rename.id
         let descriptor = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
         guard let subtask = try? context.fetch(descriptor).first,
