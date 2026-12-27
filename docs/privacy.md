@@ -38,10 +38,11 @@ pixels at most) before it is saved.
 ## Claude (optional, off unless you turn it on)
 
 HITList can let Claude, Anthropic's assistant, work with your tasks. It is off and hidden until you switch on
-Settings → Claude → Claude integration and, on a Mac, connect Claude Desktop or Claude Code yourself. While it is on and HITList
-is open, the Claude app on your Mac can list, add, complete and edit the tasks your privacy setting allows
+Settings → Claude → Claude integration and, on a Mac, connect Claude Desktop, Claude Code or Claude Duet yourself. While it is
+on, the Claude app on your Mac can list, add, complete and edit the tasks your privacy setting allows
 (everything except tasks labelled `@private`, or only tasks labelled `@claude`); hidden tasks are never shown
-to it. HITList tells Claude that completing and editing change what is there; an edit replaces what it changes and
+to it. Claude Duet does this through a shortcut you make and choose, and asks you before each run. (If you let Duet see or
+control HITList's window, it sees what is on your screen, whatever the setting.) HITList tells Claude that completing and editing change what is there; an edit replaces what it changes and
 HITList cannot undo it, so Claude's reply carries a title or description it replaced, and a description with text in
 it is erased only when Claude asks for that in so many words. What Claude does with what it reads is covered by
 Anthropic's terms and privacy policy, between you and Anthropic: HITList sends nothing to us or to Anthropic on its own. With the integration on, "Copy for Claude" only

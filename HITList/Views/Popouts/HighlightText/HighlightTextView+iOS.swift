@@ -136,7 +136,8 @@ struct HighlightTextField: UIViewRepresentable {
         private func tellText(_ view: HighlightUITextView) {
             guard parent.text != view.text else { return }
             agreement.tell(view.text)
-            parent.text = view.text
+            let undo = view.undoManager
+            TitleUndo.telling(undo?.isUndoing == true || undo?.isRedoing == true) { parent.text = view.text }
         }
 
         /// Tells the owner where the caret is: nil with a selection, while composing, or without the keyboard. Inside
@@ -294,8 +295,6 @@ final class HighlightUITextView: UITextView {
         // Standard autocorrect and sentence capitals (George, 0.4.0): the parser reads tokens in any case.
         autocapitalizationType = .sentences
         autocorrectionType = .default
-        // The keyboard's grey guesses are put into the text itself, where the parser would read a word nobody typed.
-        inlinePredictionType = .no
         adjustsFontForContentSizeCategory = false
         setContentHuggingPriority(.defaultLow, for: .horizontal)
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

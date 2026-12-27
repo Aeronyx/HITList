@@ -25,7 +25,9 @@ struct InboxProcessView: View {
     @State private var started = false
     @State private var now = Date()
     @State private var editingTitle = false
-    @State private var titleDraft = ""
+    /// The title being edited, read as the task editor reads one (`TaskEditorDraft`): it follows each change, so a day the
+    /// title already had stays a word and the same day typed now is a date (the review of brief 220).
+    @State private var titleEdit: TaskEditorDraft?
     @FocusState private var titleFocused: Bool
     @State private var popover: Popover?
     /// Where the open card hangs (brief 107): over the actions, or from the line under the task's title.
@@ -96,8 +98,22 @@ struct InboxProcessView: View {
         .background(Theme.background)
         .overlay(alignment: .bottom) {
             if let pendingDelete {
-                DeletedToast(title: pendingDelete.title, undoShortcut: !editingTitle && editor == nil, onUndo: undoDelete)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                // The completion toast in the hand (brief 219: the whole pill is the Undo and a swipe sends it away, as
+                // everywhere; here only its last word took a tap and nothing took a swipe). Gone, the delete is made.
+                // Each delete's toast is its own (`id`), and undoes or makes that delete only: one still held by the
+                // pointer while the next task is deleted made the next one's too.
+                CompletionToast(message: "Deleted ‘\(pendingDelete.title)’", symbol: "trash", symbolColor: HITColor.danger,
+                                hint: "Brings the task back", answersCommandZ: !editingTitle && editor == nil,
+                                answersCommandZOnIOS: !editingTitle && editor == nil,
+                                onUndo: { undoDelete(pendingDelete.generation) }) {
+                    withAnimation(HITMotion.exit(reduceMotion: reduceMotion)) { commitDelete(pendingDelete.generation) }
+                }
+                .id(pendingDelete.generation)
+                .accessibilityIdentifier("reviewUndo")
+                .frame(maxWidth: 480)
+                .padding(.horizontal, HITSpacing.l)
+                .padding(.bottom, Self.toastInset)
+                .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
             }
         }
         #if os(macOS)
@@ -114,10 +130,13 @@ struct InboxProcessView: View {
         }
         .onReceive(clock) { now = $0 }
         .onReceive(CalendarChange.moments) { now = $0 } // brief 82's follow-up: a new zone or day shows at once, not at the next minute
-        .onDisappear(perform: commitDelete)
+        .onDisappear { commitDelete() }
     }
 
     // MARK: - Layout
+
+    /// The undo toast's distance from the sheet's foot.
+    private static let toastInset = HITSpacing.m
 
     /// "Review Inbox", what it goes through, and a dot per task.
     private var topBar: some View {
@@ -165,9 +184,10 @@ struct InboxProcessView: View {
             .frame(maxHeight: .infinity)
             actions(task)
         }
-        .padding(20)
-        // Room for the undo toast.
-        .padding(.bottom, 40)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        // Room for the undo toast, clear of the tiles above it.
+        .padding(.bottom, Self.toastInset + CompletionToast.height + HITSpacing.s)
         .background(keyOnlyShortcuts(task))
     }
 
@@ -219,7 +239,7 @@ struct InboxProcessView: View {
     private func title(_ task: TaskItem) -> some View {
         if editingTitle {
             VStack(alignment: .leading, spacing: 8) {
-                TextField("Task name", text: $titleDraft, axis: .vertical)
+                TextField("Task name", text: Binding(get: { titleEdit?.title ?? "" }, set: { titleEdit?.title = $0 }), axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(HITType.title1)
                     .focused($titleFocused)
@@ -231,14 +251,14 @@ struct InboxProcessView: View {
                     .submitLabel(.done)
                     .autocorrectionDisabled()
                     #endif
-                tokenChips
+                tokenChips(task)
                 Text("Return saves. Dates, #group, @label and p1–p4 work as in quick add.")
                     .font(HITType.caption)
                     .foregroundStyle(Theme.secondaryText)
             }
         } else {
             Button {
-                titleDraft = task.title
+                titleEdit = TaskEditorDraft(task: task)
                 editingTitle = true
             } label: {
                 Text(task.title)
@@ -259,17 +279,19 @@ struct InboxProcessView: View {
 
     /// What Return will apply, like quick add's chips.
     @ViewBuilder
-    private var tokenChips: some View {
-        let p = parser.parse(titleDraft)
-        HStack(spacing: 6) {
-            if let due = p.dueDate { chip(DueFormatter.text(for: due, hasTime: p.hasDueTime, now: now), "calendar", .blue) }
-            if let r = p.recurrence { chip(r.displayText, "repeat", .teal) }
-            if p.priority != .p4 { chip(p.priority.shortName, "flag.fill", p.priority.color) }
-            if let name = p.projectName {
-                let known = projects.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-                chip(known ? "#\(name)" : "#\(name) (new)", "number", known ? .purple : .orange)
+    private func tokenChips(_ task: TaskItem) -> some View {
+        if let p = titleEdit?.parsed(parser, for: task, .final, waking: false) {
+            HStack(spacing: 6) {
+                if let due = p.dueDate { chip(DueFormatter.text(for: due, hasTime: p.hasDueTime, now: now), "calendar", .blue) }
+                if let r = p.recurrence { chip(r.displayText, "repeat", .teal) }
+                if p.priority != .p4 { chip(p.priority.shortName, "flag.fill", p.priority.color) }
+                if let name = p.projectName {
+                    let known = projects.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+                        || InboxGroup.isNamed(name, groups: projects.map(\.name))
+                    chip(known ? "#\(name)" : "#\(name) (new)", "number", known ? .purple : .orange)
+                }
+                ForEach(p.labelNames, id: \.self) { chip("@\($0)", "tag", .gray) }
             }
-            ForEach(p.labelNames, id: \.self) { chip("@\($0)", "tag", .gray) }
         }
     }
 
@@ -528,16 +550,17 @@ struct InboxProcessView: View {
         }
     }
 
-    private func commitDelete() {
-        guard let pending = pendingDelete else { return }
+    /// `generation`: only that delete, if it is still the one waiting (nil: whichever is).
+    private func commitDelete(_ generation: Int? = nil) {
+        guard let pending = pendingDelete, generation == nil || pending.generation == generation else { return }
         pendingDelete = nil
         guard let task = allTasks.first(where: { $0.id == pending.id }) else { return }
         TaskActions.delete(task, in: context)
         rescheduleNotifications()
     }
 
-    private func undoDelete() {
-        guard let pending = pendingDelete else { return }
+    private func undoDelete(_ generation: Int) {
+        guard let pending = pendingDelete, pending.generation == generation else { return }
         withAnimation(stepAnimation) {
             pendingDelete = nil
             queue.restore(pending.id)
@@ -557,6 +580,7 @@ struct InboxProcessView: View {
         } else {
             editingTitle = false
             titleFocused = false
+            titleEdit = nil
         }
     }
 
@@ -566,9 +590,13 @@ struct InboxProcessView: View {
     private func applyTitleEdit(to task: TaskItem) -> Bool {
         editingTitle = false
         titleFocused = false
-        let text = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text != task.title else { return false }
-        let edit = ReviewTitleEdit.apply(text, parser: parser, to: task, in: context)
+        guard let edited = titleEdit else { return false }
+        titleEdit = nil
+        let text = edited.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The same words can hold a date typed again: the chip said so.
+        guard !text.isEmpty, text != task.title || !edited.parsed(parser, for: task, .final, waking: false).tokens.isEmpty
+        else { return false }
+        let edit = ReviewTitleEdit.apply(edited, parser: parser, to: task, in: context)
         if edit.touchesReminders { rescheduleNotifications() }
         return edit.handled
     }
@@ -789,48 +817,6 @@ final class ReviewFrames {
     var actionsTop: CGFloat = .greatestFiniteMagnitude
 }
 
-/// "Deleted ‘Title’ · Undo", styled like the completion toast.
-private struct DeletedToast: View {
-    let title: String
-    var undoShortcut: Bool
-    let onUndo: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "trash").foregroundStyle(HITColor.danger)
-            // The title cut at its end, the quotes and "Deleted" whole (brief 107: cut in the middle it read
-            // "Read t…rticle Alex sent" on a phone).
-            HStack(spacing: 0) {
-                Text("Deleted ‘").fixedSize()
-                Text(title).lineLimit(1).truncationMode(.tail)
-                Text("’").fixedSize()
-            }
-            .accessibilityElement(children: .combine)
-            Text("·").foregroundStyle(Theme.secondaryText)
-            Button("Undo", action: onUndo)
-                .buttonStyle(.plain)
-                .fontWeight(.semibold)
-                .foregroundStyle(Theme.accent)
-                .keyboardShortcut(undoShortcut ? KeyboardShortcut("z", modifiers: .command) : nil)
-                .accessibilityIdentifier("reviewUndo")
-                #if os(macOS)
-                .help("Undo (⌘Z)")
-                #endif
-        }
-        .font(HITType.subheadline)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Theme.elevated, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.separator))
-        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-        .frame(maxWidth: 480)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
-        // The text and a real Undo button, each reachable (a merged element took taps on its middle).
-        .accessibilityElement(children: .contain)
-    }
-}
-
 /// Review Inbox's title edit: a date, priority, #project, @labels and reminders are taken out and set on the task,
 /// the rest is the title. The reminders were taken out and dropped until brief 127: "Pay the bill 5pm !30mb" lost its
 /// "30 min before" and "Call mom !15m" its reminder, without a word. A task under review has no date, so a reminder
@@ -843,16 +829,23 @@ enum ReviewTitleEdit {
         var touchesReminders: Bool
     }
 
+    /// `text` in place of the task's title, as one change.
     @MainActor
     @discardableResult
     static func apply(_ text: String, parser: QuickAddParser, to task: TaskItem, in context: ModelContext) -> Outcome {
-        // Only what was typed in the review is read, as in the task editor (brief 65): the title's own words stay text
-        // ("Watch Friday Night Lights", its "Friday" kept as a word in quick add, is not dated by adding "p1").
         var draft = TaskEditorDraft(task: task)
         draft.title = text
+        return apply(draft, parser: parser, to: task, in: context)
+    }
+
+    /// `draft`: the title as it was typed in the review. Only what was typed there is read, as in the task editor (brief 65):
+    /// the title's own words stay text ("Watch Friday Night Lights", its "Friday" kept as a word in quick add, is not dated by
+    /// adding "p1").
+    @MainActor
+    @discardableResult
+    static func apply(_ draft: TaskEditorDraft, parser: QuickAddParser, to task: TaskItem, in context: ModelContext) -> Outcome {
         let parsed = draft.parsed(parser, for: task, .final, waking: false)
-        let title = parsed.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !title.isEmpty { task.title = title }
+        if let title = TaskEditorDraft.titleToSave(parsed.title, current: task.title) { task.title = title }
         var handled = false
         if let due = parsed.dueDate {
             task.dueDate = due
@@ -861,7 +854,8 @@ enum ReviewTitleEdit {
             handled = true
         }
         if parsed.priority != .p4 { task.priorityValue = parsed.priority }
-        if let name = parsed.projectName, let project = try? TaskActions.findOrCreateProject(named: name, in: context) {
+        // "#Inbox" is where it is.
+        if let name = parsed.projectName, let project = try? TaskActions.group(typed: name, in: context) {
             task.project = project
             handled = true
         }

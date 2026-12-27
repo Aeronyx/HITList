@@ -8,6 +8,10 @@ import SwiftUI
 /// Focus is the owner's: `isFocused` asks for it, `onFocus` reports the field took it (a tap), `onBlur` that it went to
 /// another field by itself. Only a change of `isFocused` asks (brief 220): asked again at every update, a line took the
 /// keyboard back from the description at the next key typed there.
+///
+/// No key is lost, however fast they come: as in the title, an update drawn from before the last keys is not the owner
+/// changing the text (`TextAgreement`), and Return hands over the whole line and shows what the owner makes of it at once, so
+/// the next line's first letters are its own ("Socks" was added as "Soc", or as "SocksCharger" with the next one).
 struct SubtaskLineField: View {
     let placeholder: String
     @Binding var text: String
@@ -95,7 +99,7 @@ private struct LineFieldRepresentable: UIViewRepresentable {
 
     func updateUIView(_ field: BackspaceTextField, context: Context) {
         context.coordinator.parent = self
-        if field.text != text { field.text = text }
+        context.coordinator.take(text, into: field)
         let font = font(for: context.environment.dynamicTypeSize)
         if field.font != font { field.font = font }
         field.textColor = UIColor(textColor)
@@ -119,9 +123,48 @@ private struct LineFieldRepresentable: UIViewRepresentable {
         var parent: LineFieldRepresentable
         /// The owner's `isFocused` as last seen, so only a change of it moves the keyboard.
         var asked = false
+        private var agreement = TextAgreement()
+        private var isSettling = false
         init(_ parent: LineFieldRepresentable) { self.parent = parent }
 
-        @objc func changed(_ field: UITextField) { parent.text = field.text ?? "" }
+        @objc func changed(_ field: UITextField) { tell(field) }
+
+        /// An update's text: taken if the owner changed it. Never while an input method composes.
+        func take(_ text: String, into field: UITextField) {
+            guard field.markedTextRange == nil else { return }
+            switch agreement.read(text, shown: field.text ?? "") {
+            case .inStep: break
+            case .older: settleNextTurn(field)
+            case .owners: put(text, into: field)
+            }
+        }
+
+        private func put(_ text: String, into field: UITextField) {
+            field.text = text
+            agreement.agree(text)
+        }
+
+        private func tell(_ field: UITextField) {
+            let text = field.text ?? ""
+            guard parent.text != text else { return }
+            agreement.tell(text)
+            parent.text = text
+        }
+
+        private func settleNextTurn(_ field: UITextField) {
+            guard !isSettling else { return }
+            isSettling = true
+            DispatchQueue.main.async { [weak self, weak field] in
+                guard let self else { return }
+                self.isSettling = false
+                guard let field, field.markedTextRange == nil else { return }
+                switch self.agreement.settle(owner: self.parent.text, shown: field.text ?? "") {
+                case .nothing: break
+                case .tellOwner: self.tell(field)
+                case .takeOwners: self.put(self.parent.text, into: field)
+                }
+            }
+        }
 
         func textFieldDidBeginEditing(_ textField: UITextField) {
             (textField as? BackspaceTextField)?.wantsFocus = true
@@ -138,7 +181,12 @@ private struct LineFieldRepresentable: UIViewRepresentable {
         }
 
         func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            tell(textField)
+            // What the owner makes of the text now is its own, shown at once and not at the next draw: letters already on
+            // their way landed behind the line just added.
+            agreement.agree(textField.text ?? "")
             parent.onReturn()
+            if textField.text != parent.text { put(parent.text, into: textField) }
             return false
         }
     }
@@ -181,7 +229,7 @@ private struct LineFieldRepresentable: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
-        if field.stringValue != text { field.stringValue = text }
+        context.coordinator.take(text, into: field)
         field.textColor = NSColor(textColor)
         field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
             .foregroundColor: NSColor(placeholderColor),
@@ -190,13 +238,10 @@ private struct LineFieldRepresentable: NSViewRepresentable {
         (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(tint)
         guard context.coordinator.asked != isFocused else { return }
         context.coordinator.asked = isFocused
+        (field as? FocusReportingTextField)?.wantsFocus = isFocused
         if isFocused, field.currentEditor() == nil {
-            DispatchQueue.main.async { [weak coordinator = context.coordinator] in
-                guard coordinator?.asked == true, let window = field.window, field.currentEditor() == nil else { return }
-                window.makeFirstResponder(field)
-                (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(tint)
-                field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
-            }
+            // After this update: a field just made is not in a window yet (`viewDidMoveToWindow` then takes it).
+            DispatchQueue.main.async { (field as? FocusReportingTextField)?.takeWantedFocus(tint: NSColor(tint)) }
         }
     }
 
@@ -204,7 +249,50 @@ private struct LineFieldRepresentable: NSViewRepresentable {
         var parent: LineFieldRepresentable
         /// The owner's `isFocused` as last seen, so only a change of it moves the keyboard.
         var asked = false
+        private var agreement = TextAgreement()
+        private var isSettling = false
         init(_ parent: LineFieldRepresentable) { self.parent = parent }
+
+        private func editor(_ field: NSTextField) -> NSTextView? { field.currentEditor() as? NSTextView }
+        private func shown(_ field: NSTextField) -> String { editor(field)?.string ?? field.stringValue }
+
+        /// An update's text: taken if the owner changed it. Never while an input method composes.
+        func take(_ text: String, into field: NSTextField) {
+            guard editor(field)?.hasMarkedText() != true else { return }
+            switch agreement.read(text, shown: shown(field)) {
+            case .inStep: break
+            case .older: settleNextTurn(field)
+            case .owners: put(text, into: field)
+            }
+        }
+
+        private func put(_ text: String, into field: NSTextField) {
+            field.stringValue = text
+            editor(field)?.selectedRange = NSRange(location: text.utf16.count, length: 0)
+            agreement.agree(text)
+        }
+
+        private func tell(_ field: NSTextField) {
+            let text = shown(field)
+            guard parent.text != text else { return }
+            agreement.tell(text)
+            parent.text = text
+        }
+
+        private func settleNextTurn(_ field: NSTextField) {
+            guard !isSettling else { return }
+            isSettling = true
+            DispatchQueue.main.async { [weak self, weak field] in
+                guard let self else { return }
+                self.isSettling = false
+                guard let field, self.editor(field)?.hasMarkedText() != true else { return }
+                switch self.agreement.settle(owner: self.parent.text, shown: self.shown(field)) {
+                case .nothing: break
+                case .tellOwner: self.tell(field)
+                case .takeOwners: self.put(self.parent.text, into: field)
+                }
+            }
+        }
 
         func controlTextDidEndEditing(_ obj: Notification) {
             let field = obj.object as? NSTextField
@@ -216,13 +304,17 @@ private struct LineFieldRepresentable: NSViewRepresentable {
 
         func controlTextDidChange(_ obj: Notification) {
             guard let field = obj.object as? NSTextField else { return }
-            parent.text = field.stringValue
+            tell(field)
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {
             case #selector(NSResponder.insertNewline(_:)):
+                guard let field = control as? NSTextField else { return false }
+                tell(field)
+                agreement.agree(shown(field))
                 parent.onReturn()
+                if shown(field) != parent.text { put(parent.text, into: field) }
                 return true
             case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty:
                 parent.onDeleteEmpty()
@@ -237,6 +329,21 @@ private struct LineFieldRepresentable: NSViewRepresentable {
 /// Reports when a click (or Tab) puts the cursor in it.
 private final class FocusReportingTextField: NSTextField {
     var onFocus: () -> Void = {}
+    /// The owner asked for the cursor and has not changed its mind; honoured once the field is in a window.
+    var wantsFocus = false
+
+    func takeWantedFocus(tint: NSColor? = nil) {
+        guard wantsFocus, let window, currentEditor() == nil else { return }
+        window.makeFirstResponder(self)
+        if let tint { (currentEditor() as? NSTextView)?.insertionPointColor = tint }
+        currentEditor()?.selectedRange = NSRange(location: stringValue.utf16.count, length: 0)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // A turn later: SwiftUI is still placing it.
+        if wantsFocus, window != nil { DispatchQueue.main.async { [weak self] in self?.takeWantedFocus() } }
+    }
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()

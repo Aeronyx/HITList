@@ -149,7 +149,10 @@ final class TaskPopoutTitleTests: XCTestCase {
         var edited = TaskEditorDraft(task: other)
         edited.title = "Pay rent fridxay"
         edited.title = "Pay rent friday"
-        XCTAssertEqual(lit(edited, other), ["friday"], "a letter typed inside it and taken out again")
+        XCTAssertEqual(lit(edited, other), [], "a letter typed inside it by mistake and taken out again: the stored word still")
+        edited.title = "Pay rent fri"
+        for title in ["Pay rent frid", "Pay rent frida", "Pay rent friday"] { edited.title = title }
+        XCTAssertEqual(lit(edited, other), ["friday"], "its end typed again")
     }
 
     /// George, 2026-12-26: "Make sure that editing a task doesn't retrigger Quick Add dates that were already in the task

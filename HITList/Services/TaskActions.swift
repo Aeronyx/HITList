@@ -12,7 +12,7 @@ enum TaskActions {
         guard !title.isEmpty else { throw ActionError.emptyTitle }
 
         var project = defaultProject
-        if let name = parsed.projectName { project = try findOrCreateProject(named: name, in: context) }
+        if let name = parsed.projectName { project = try group(typed: name, in: context) }
 
         var labels: [TaskLabel] = []
         for name in parsed.labelNames { labels.append(try findOrCreateLabel(named: name, in: context)) }
@@ -94,6 +94,12 @@ enum TaskActions {
         let list = losses.count == 1 ? last : losses.dropLast().joined(separator: ", ") + " and " + last
         let one = losses.count == 1 && !last.hasSuffix("s")
         return "Shared tasks can’t keep its \(list). \(one ? "It’ll" : "They’ll") be dropped."
+    }
+
+    /// Where a typed `#name` files a task: your Group by that name, no Group for the Inbox's (`InboxGroup`), else a new Group.
+    static func group(typed name: String, in context: ModelContext) throws -> Project? {
+        let groups = try context.fetch(FetchDescriptor<Project>()).map(\.name)
+        return InboxGroup.isNamed(name, groups: groups) ? nil : try findOrCreateProject(named: name, in: context)
     }
 
     static func findOrCreateProject(named name: String, in context: ModelContext) throws -> Project {

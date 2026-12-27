@@ -222,7 +222,7 @@ popouts.open(task)
   Location fields, then one slim horizontally scrolling bar of `HITChip(size: .compact)` chips (30 pt capsules; an untitled chip is a 30 pt icon
   circle): **"+"**, **Date** ("Today" in green from Today, "Date" elsewhere), **Priority**, **Reminder**
   ("11:00 AM · 15 min before"), **Group** (its name, or "Inbox"), then **Labels**, **Deadline**,
-  **Repeat** once set or picked from "+". Last, the "Added ‘…’" note, × and the send button.
+  **Repeat** once set or picked from "+". Last, × and the send button; the toast says where the task went ("Added to Inbox · Open").
 - **"+"** is a menu: Description, Labels, Location, Deadline, Repeat. Picking one reveals it in the card
   (`QuickAddDraft.reveal`): Description and Location are fields that take the cursor; Labels, Deadline and
   Repeat add their chip to the bar and open its popover. Deadline and Location have no text token; they

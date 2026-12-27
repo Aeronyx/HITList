@@ -242,7 +242,10 @@ struct QuickAddDraft: Equatable, Codable {
             result.recurrence = picked.anchored(to: due, calendar: calendar)
                 .timed(to: due, hasTime: result.hasDueTime, calendar: calendar)
         }
-        if result.projectName == nil, !inboxChosen { result.projectName = context.defaultProjectName }
+        // "#Inbox" typed: no Group, not the list's own either.
+        let namesInbox = InboxGroup.isNamed(result.projectName, groups: parser.knownProjects)
+        if namesInbox { result.projectName = nil }
+        if result.projectName == nil, !inboxChosen, !namesInbox { result.projectName = context.defaultProjectName }
         if let label = context.defaultLabelName, !defaultLabelRemoved,
            !result.labelNames.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) {
             result.labelNames.append(label)

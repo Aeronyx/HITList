@@ -173,6 +173,10 @@ struct SharedTaskPopout: View {
             Text("“\(row.filterTitle)” will be deleted for everyone it is shared with.")
         }
         #if os(macOS)
+        // ⌘Q with the editor open: what was typed lands, as in your own task's editor (the review of brief 220).
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            if !isClosing { commit(row) }
+        }
         .onExitCommand { requestClose(row) }
         #endif
         // A container, so its controls keep their own identifiers (`editorConfirm`, `popoutCheckbox`, …).
