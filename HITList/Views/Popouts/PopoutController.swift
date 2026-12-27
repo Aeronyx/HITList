@@ -354,6 +354,11 @@ final class PopoutController {
             QuickAddDraftStore.clear(card: before, from: draftDefaults)
         }
         if let after { Self.liveCards.insert(after) }
+        // The card that was asked about has gone: what waited for that opens, if nothing else has.
+        if let waiting = afterDiscard, waiting.card == before {
+            afterDiscard = nil
+            if state.showsAddButton { waiting.open() }
+        }
     }
 
     // MARK: Task
@@ -644,7 +649,41 @@ final class PopoutController {
         withAnimation(HITMotion.exit) { addedToast = nil }
     }
 
-    /// The toast's Open. A task that has gone meanwhile (deleted on another device) opens nothing.
+    /// Counts the times the toast's Open met a card with something typed in it: the card on show (the panel, a list's
+    /// inline card, the board's) asks its "Discard" when this changes.
+    private(set) var discardAsks = 0
+    /// What opens once that card is discarded; forgotten when the person keeps editing.
+    @ObservationIgnored private var afterDiscard: (card: UUID, open: () -> Void)?
+
+    /// The toast's Open. A card with something typed in it is never closed by one tap: with the next task already begun,
+    /// on the Mac, where the card stays open, that card asks Discard first.
+    func openFromToast(_ added: AddedToast.Added, in context: ModelContext) {
+        if let card = state.quickAdd, !card.isClosing,
+           QuickAddDraftStore.draft(for: card.id, from: draftDefaults)?.hasContent == true {
+            afterDiscard = (card.id, { [weak self] in self?.open(added, in: context) })
+            isAsked = false
+            discardAsks += 1
+            // A card that is open but not on screen (the board's, kept while another list shows) can ask nothing.
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, !self.isAsked, let waiting = self.afterDiscard, waiting.card == card.id else { return }
+                self.afterDiscard = nil
+                waiting.open()
+            }
+        } else {
+            open(added, in: context)
+        }
+    }
+
+    @ObservationIgnored private var isAsked = false
+
+    /// The card on show has put its question up.
+    func discardIsAsked() { isAsked = true }
+
+    /// The card's question was answered with "keep editing" (or went away): nothing waits for it any more.
+    func forgetAfterDiscard() { afterDiscard = nil }
+
+    /// A task that has gone meanwhile (deleted on another device) opens nothing.
     func open(_ added: AddedToast.Added, in context: ModelContext) {
         if addedToast?.added == added { dismissAddedToast() }
         switch added {

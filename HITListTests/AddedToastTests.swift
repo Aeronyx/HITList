@@ -141,6 +141,60 @@ final class AddedToastTests: XCTestCase {
         XCTAssertEqual(popouts.task?.id, b.id)
     }
 
+    // MARK: Open with the next task already begun (the Mac's card stays open)
+
+    /// A card holding something typed is never closed by one tap: Open asks it to ask, and opens once it is discarded.
+    func testOpenAsksACardWithTypingFirst() async throws {
+        for placement in [PopoutState.Placement.floating, .inline("list"), .inline("board-1")] {
+            let popouts = controller()
+            let a = task("A")
+            popouts.openQuickAdd(.inbox, placement: placement)
+            let card = try XCTUnwrap(popouts.state.quickAdd?.id)
+            QuickAddDraftStore.save(QuickAddDraft(context: .inbox, text: "Half a thought"), card: card, to: defaults)
+            popouts.openFromToast(.task(a.id), in: context)
+            popouts.discardIsAsked()
+            XCTAssertEqual(popouts.discardAsks, 1, "\(placement): the card asks")
+            XCTAssertNil(popouts.task, "nothing opened yet")
+            XCTAssertEqual(popouts.state.quickAdd?.id, card, "and the card is still there")
+
+            popouts.forgetAfterDiscard() // keep editing
+            popouts.discardQuickAddDraft()
+            popouts.closeQuickAdd()
+            XCTAssertNil(popouts.task, "a card closed later, for another reason, opens nothing")
+
+            popouts.openQuickAdd(.inbox, placement: placement)
+            let next = try XCTUnwrap(popouts.state.quickAdd?.id)
+            QuickAddDraftStore.save(QuickAddDraft(context: .inbox, text: "Another"), card: next, to: defaults)
+            popouts.openFromToast(.task(a.id), in: context)
+            popouts.discardIsAsked()
+            popouts.discardQuickAddDraft()
+            popouts.closeQuickAdd()
+            XCTAssertEqual(popouts.task?.id, a.id, "\(placement): discarded: the task opens")
+            popouts.closeAll()
+        }
+    }
+
+    func testOpenWithAnEmptyCardJustOpens() async throws {
+        let popouts = controller()
+        let a = task("A")
+        popouts.openQuickAdd(.inbox)
+        popouts.openFromToast(.task(a.id), in: context)
+        XCTAssertEqual(popouts.task?.id, a.id)
+        XCTAssertNil(popouts.state.quickAdd, "the empty card gives way")
+    }
+
+    /// The board keeps its card while another list shows: it cannot ask, so Open opens.
+    func testACardThatIsNotOnScreenCannotHoldOpenBack() async throws {
+        let popouts = controller()
+        let a = task("A")
+        popouts.openQuickAdd(.inbox, placement: .inline("board-1"))
+        let card = try XCTUnwrap(popouts.state.quickAdd?.id)
+        QuickAddDraftStore.save(QuickAddDraft(context: .inbox, text: "Left there"), card: card, to: defaults)
+        popouts.openFromToast(.task(a.id), in: context)
+        await wait { popouts.task != nil }
+        XCTAssertEqual(popouts.task?.id, a.id)
+    }
+
     func testATaskGoneMeanwhileOpensNothing() async throws {
         let popouts = controller()
         let a = task("A"), id = a.id

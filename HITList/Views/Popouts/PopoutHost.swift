@@ -45,8 +45,6 @@ struct PopoutHost: ViewModifier {
     /// When "Discard?" was offered: on the Mac one Esc reaches both the ×'s shortcut and the exit command,
     /// and must not ask and discard in the same press.
     @State private var discardOfferedAt = Date.distantPast
-    /// The new task whose toast was tapped while the panel held the next one: opened if that one is discarded.
-    @State private var opensAfterDiscard: PopoutController.AddedToast.Added?
     /// The editor panel's say on a click on its backdrop (`panelDismissGuard`).
     @State private var editorGuard = PanelDismissGuard()
     /// The same for a shared task's editor panel (brief 64).
@@ -175,7 +173,7 @@ struct PopoutHost: ViewModifier {
                 if let shown = popouts.addedToast {
                     CompletionToast(message: shown.message, symbol: "plus.circle.fill", action: "Open",
                                     hint: "Opens the new task", answersCommandZ: false) {
-                        openAdded(shown.added)
+                        popouts.openFromToast(shown.added, in: context)
                     } onDismiss: {
                         popouts.dismissSoloToast()
                     }
@@ -211,8 +209,16 @@ struct PopoutHost: ViewModifier {
             }
             .animation(HITMotion.enter(reduceMotion: reduceMotion), value: style.editor == .panel && popouts.state.isSharedTaskOpen)
             .animation(HITMotion.enter(reduceMotion: reduceMotion), value: popouts.state.isFloatingQuickAddOpen)
+            // The new task's Open with the next one begun in the panel: Discard first, as × asks.
+            .onChange(of: popouts.discardAsks) { _, _ in
+                guard popouts.state.isFloatingQuickAddOpen, !popouts.state.isQuickAddClosing else { return }
+                popouts.discardIsAsked()
+                discardOfferedAt = .now
+                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
+            }
+            .onChange(of: confirmingDiscard) { _, asking in if !asking { popouts.forgetAfterDiscard() } }
             .onChange(of: popouts.state.isFloatingQuickAddOpen) { _, open in
-                if !open { confirmingDiscard = false; quickAddHasContent = false; opensAfterDiscard = nil }
+                if !open { confirmingDiscard = false; quickAddHasContent = false }
             }
             // Sticky drafts (brief 28): a card killed with something in it opens again at launch, and in a
             // new Mac window if its own window was closed.
@@ -394,29 +400,12 @@ struct PopoutHost: ViewModifier {
     }
 
     private func resumeDraft() {
-        opensAfterDiscard = nil
         withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = false }
     }
 
     private func discardDraft() {
         popouts.discardQuickAddDraft()
         if usesPanel { popouts.closeQuickAdd() } else { retireQuickAdd() }
-        if let next = opensAfterDiscard {
-            opensAfterDiscard = nil
-            popouts.open(next, in: context)
-        }
-    }
-
-    /// The new task's Open. With the next one already begun in the panel, that card asks Discard first, as it does for ×:
-    /// a card with something in it is never closed by one tap.
-    private func openAdded(_ added: PopoutController.AddedToast.Added) {
-        guard popouts.state.isFloatingQuickAddOpen, !popouts.state.isQuickAddClosing, quickAddHasContent else {
-            popouts.open(added, in: context)
-            return
-        }
-        opensAfterDiscard = added
-        discardOfferedAt = .now
-        withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
     }
 
     /// Where the toasts stand (`cornerToastInsets`, `phoneToastInsets`). `alone`: a move's or a new task's.
