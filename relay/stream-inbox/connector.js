@@ -1106,6 +1106,7 @@ export class HITListConnector extends DurableObject {
     } finally {
       this.withdraw(call);
       this.calls.delete(call.id);
+      this.stir.fire(); // whoever waits on its behalf (`wakeDevices`) needn't any more, and this object may rest
     }
     return call.outcome;
   }
@@ -1173,7 +1174,8 @@ export class HITListConnector extends DurableObject {
     if (!this.waiting()) return;
     this.drain();
     await this.until(() => call.outcome || !this.draining, end);
-    if (this.waiting()) for (const socket of this.ready()) call.passed.set(socket.id, this.now());
+    // A ping may bear a moment later than this object's clock: only what is heard after it counts.
+    if (this.waiting()) for (const socket of this.ready()) call.passed.set(socket.id, Math.max(this.now(), this.heardAt(socket)));
   }
 
   /// Hands over what waits, oldest first and one at a time, as long as a device takes it. Runs when a device comes, when
@@ -1241,14 +1243,16 @@ export class HITListConnector extends DurableObject {
   /// after an iPhone had answered and left found nobody, woke nobody and failed 35 s later.)
   wakeDevices(call) {
     const inbox = this.env.INBOX.get(this.env.INBOX.idFromName("inbox"));
-    const isWaiting = () => this.calls.has(call.id) && !call.outcome && !call.given.size;
+    // A question may have been given to a device already, that then fell silent: what counts is whether another has it since.
+    const given = call.given.size;
+    const isWaiting = () => this.calls.has(call.id) && !call.outcome && call.given.size === given;
     this.ctx.waitUntil((async () => {
-      while (isWaiting()) {
+      do {
         const { againMs } = await inbox.wakeForClaude(this.seenMsAgo());
         if (typeof againMs !== "number") return;
         // A little later than the inbox says: its clock isn't this one's.
         await this.until(() => !isWaiting(), Date.now() + againMs + 100);
-      }
+      } while (isWaiting());
     })().catch((error) => note("waking", error)));
   }
 

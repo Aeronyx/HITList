@@ -958,8 +958,9 @@ export class StreamInbox extends DurableObject {
     const devices = this.sql.exec(
       `SELECT token, device, environment, proven_environment, platform, last_claude_push_at FROM devices
        WHERE refused_at IS NULL`).toArray();
+    // Never longer than the gap, should the clock have been set back.
     const waitMs = ({ device, last_claude_push_at: at }) => (
-      at === null || seenMsAgo.get(device) < now - at ? 0 : Math.max(0, at + CLAUDE_GAP_MS - now));
+      at === null || seenMsAgo.get(device) < now - at ? 0 : Math.min(Math.max(0, at + CLAUDE_GAP_MS - now), CLAUDE_GAP_MS));
     const due = devices.filter((device) => waitMs(device) === 0);
     for (const device of due) this.sql.exec("UPDATE devices SET last_claude_push_at = ? WHERE token = ?", now, device.token);
     await Promise.all(due.map((device) => this.sendPushes([device], APNS_CLAUDE_BODY)));

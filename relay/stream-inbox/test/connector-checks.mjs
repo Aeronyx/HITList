@@ -1072,9 +1072,19 @@ inMain("an iPhone that was woken, answered and sleeps again", async () => {
   same("each when its own are, and once for both calls", [await answersAndLeaves(asked), await wakeUps()], ["iphone-1", [4, 2]]);
   await other;
 
+  // A Mac takes a question and is gone: with nobody else there, the others are woken for it.
+  const lost = await mac({ manual: true }).connect();
+  asked = one.call("find_tasks", {});
+  const offer = await lost.next("offer");
+  lost.take(offer.id);
+  await lost.next("go", offer.id);
+  lost.cut();
+  await woken(5, 2, "the iPhone's fifth wake-up");
+  same("a question whose device went as it did it: the iPhone is woken, and answers", await answersAndLeaves(asked), "iphone-1");
+
   await times({ come: 200 });
   await one.call("find_tasks", {});
-  await woken(5, 2, "the iPhone's fifth wake-up");
+  await woken(6, 2, "the iPhone's sixth wake-up");
   await sinceWaking(tokens.iphone, 18_000);
   await one.call("find_tasks", {});
   const before = await wakeUps();

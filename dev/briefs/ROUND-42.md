@@ -86,7 +86,8 @@ Relay → device:
 - **Claude sees its own changes.** The device that did the last change is asked first for ten minutes; then a Mac; then the one
   heard last. (Two devices agree only once iCloud has carried the change.)
 - **Nobody connected**: every device with a push token is woken at once (the ring's register and key; the body gains `"claude":1`
-  beside `"inbox":1`, so an older HITList takes it for the ring's), and the call waits up to 35 s for one.
+  beside `"inbox":1`, so an older HITList takes it for the ring's), and the call waits up to 35 s for one; a question that the copy can
+  answer, 12 s. A device that has been there since it was last woken is woken again at once; one that hasn't, after 20 s (review 224).
 - **Still nobody**: a change is kept three days and Claude is told that it waits; a question is answered from the copy, with its
   moment, or with a plain sentence that HITList cannot be reached.
 - What waited is offered first and in order when a device comes. How it ended is told to Claude with the next answer.
