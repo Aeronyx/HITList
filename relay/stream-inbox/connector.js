@@ -1266,7 +1266,8 @@ export class HITListConnector extends DurableObject {
 
   /// The one request that isn't a method call: a device's WebSocket, its key and its query checked by the Worker.
   async fetch(request) {
-    if (this.ctx.getWebSockets().length >= MAX_SOCKETS) return json({ error: "Too many connections." }, 503);
+    // Open ones: one that was closed here stays on the runtime's list until its other end says so too, or is given up.
+    if (this.sockets().length >= MAX_SOCKETS) return json({ error: "Too many connections." }, 503);
     const { searchParams } = new URL(request.url);
     const { 0: theirs, 1: ours } = new WebSocketPair();
     this.ctx.acceptWebSocket(ours);
