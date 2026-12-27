@@ -162,17 +162,26 @@ final class Review220SecondUITests: XCTestCase {
             pause(0.4)
         }
         pause(1)
-        try finger([(0, CGPoint(x: 200, y: 150))] + (1...36).map { (Double($0) / 60, CGPoint(x: 200, y: 150 + 250 * Double($0) / 36)) }
-            + [(1, CGPoint(x: 200, y: 400))])
+        try finger(pull(from: 150, by: 250, steps: 36, heldUntil: 1))
         pause(1.2)
         XCTAssertTrue(isTitleInSight, "the first pull brings the title into sight: \(titleField.frame)")
         // Slowly, and held before it is let go: a quick one closes the sheet, as it should.
-        try finger([(0, CGPoint(x: 200, y: 200))] + (1...24).map { (Double($0) / 60, CGPoint(x: 200, y: 200 + 60 * Double($0) / 24)) }
-            + [(0.7, CGPoint(x: 200, y: 260))])
+        try finger(pull(from: 200, by: 60, steps: 24, heldUntil: 0.7))
         pause(1.5)
         shot("r220b pulled a little further at the top while adding")
         XCTAssertTrue(app.buttons["editorConfirm"].firstMatch.exists, "the editor is still open")
         XCTAssertTrue(isTitleInSight, "and its title still in sight: \(titleField.frame)")
+    }
+
+    /// A finger down the middle of the screen, a step every sixtieth of a second, held at the end.
+    private func pull(from top: Double, by way: Double, steps: Int, heldUntil end: Double) -> [(Double, CGPoint)] {
+        var path: [(Double, CGPoint)] = [(0, CGPoint(x: 200, y: top))]
+        for step in 1...steps {
+            let share = Double(step) / Double(steps)
+            path.append((Double(step) / 60, CGPoint(x: 200, y: top + way * share)))
+        }
+        path.append((end, CGPoint(x: 200, y: top + way)))
+        return path
     }
 
     /// Off the screen the title's frame is infinite, or empty.
