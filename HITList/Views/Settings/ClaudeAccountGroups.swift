@@ -115,9 +115,17 @@ struct ClaudeAccountGroups: View {
                     copy(address.absoluteString, as: "address")
                 }
             })
-            HITMenuRow(steps[1].title, subtitle: steps[1].detail, systemImage: "2.circle", trailing: {
-                button(ClaudeAccountWords.openConnectors, id: "claude-account-open") { openURL(ClaudeAccountWords.connectorsPage) }
-            })
+            #if os(macOS)
+            HITMenuRow(steps[1].title, subtitle: steps[1].detail, systemImage: "2.circle", trailing: { openButton })
+            #else
+            // Beside a button this long the words had a third of an iPhone's width.
+            VStack(alignment: .leading, spacing: HITSpacing.s) {
+                HITMenuRowLabel(steps[1].title, subtitle: steps[1].detail, systemImage: "2.circle").foregroundStyle(HITColor.text)
+                openButton.padding(.leading, HITRowMetrics.iconColumn + HITSpacing.m)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hitRowPadding()
+            #endif
             HITMenuRow(steps[2].title, subtitle: steps[2].detail, systemImage: "3.circle", trailing: {
                 button(connector.code == nil ? ClaudeAccountWords.showCode : ClaudeAccountWords.newCode, id: "claude-account-code") {
                     work { await connector.makeCode() }
@@ -126,6 +134,10 @@ struct ClaudeAccountGroups: View {
             })
             if let code = connector.code { codeRow(code) }
         }
+    }
+
+    private var openButton: some View {
+        button(ClaudeAccountWords.openConnectors, id: "claude-account-open") { openURL(ClaudeAccountWords.connectorsPage) }
     }
 
     private func codeRow(_ code: ConnectorCode) -> some View {

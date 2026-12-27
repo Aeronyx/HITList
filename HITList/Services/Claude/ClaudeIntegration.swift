@@ -72,7 +72,7 @@ enum ClaudeIntegration {
         }
         // Round 42: with the account's connector any of the devices may answer, each by its own choice.
         if relay {
-            return "\(label) A hidden task's subtasks are hidden with it. Everything of Claude's follows this, and nothing gets anything while Claude integration is off. Each of your devices has its own choice: make it the same on all."
+            return "\(label) A hidden task's subtasks are hidden with it. Every Claude app follows this choice, and none reaches HITList while Claude integration is off. Each of your devices has its own choice: make it the same on all."
         }
         return mac
             ? "\(label) A hidden task's subtasks are hidden with it. With Claude integration off, Claude Desktop, Claude Code and Ask HITList get nothing."
