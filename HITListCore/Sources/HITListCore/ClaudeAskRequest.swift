@@ -5,25 +5,28 @@ import Foundation
 /// Claude Duet reaches HITList on a Mac only by running a shortcut the person chose. It knows the shortcut's name and
 /// that it takes text, nothing of a grammar, and the person reads the request on a card before each run. So a request is
 /// a few words anyone can read ("today", "find dentist", "add Buy milk tomorrow 5pm", "done 2"), the ways a model or a
-/// person words the same thing are taken too, and two rules keep it safe: only a clear verb changes anything, and a
-/// change names its task by its whole title or by its number in the last list, never by a likeness
-/// (`ClaudeAskMatch`). Everything else is a list or a search, which change nothing.
+/// person words the same thing are taken too, and three rules keep it safe. Only a clear verb changes anything. A change
+/// names its task by its very title or by its number in the last list, never by a likeness (`ClaudeAskMeaning`), and words
+/// that can be read in more than one way change nothing. And a call is one request: what stands on a second line is never
+/// put into a title or a description unless it says that it is one.
 ///
 /// Pure: `ClaudeAsk` (the app) runs it through the connector's own handler, under Settings → Claude's rule.
 public enum ClaudeAskRequest: Equatable, Sendable {
     /// Nothing, or "help": what can be asked, and today's list.
     case help
-    case list(ClaudeAskList)
+    /// `orWords`: a list asked for with "find", "search" or "show" ("find overdue tasks"). With nothing in it, those
+    /// words are looked for as well before anything is said to be missing.
+    case list(ClaudeAskList, orWords: String? = nil)
     /// The last list, from where it stopped.
     case more
     case find(String)
-    /// Quick-add words, and what stood on the lines under them.
+    /// Quick-add words, and the description given under them.
     case add(text: String, description: String?)
-    /// "add" with a list of tasks under it, "done 1, 2 and 3": one at a time.
-    case severalAtOnce(ClaudeAskVerb)
+    /// More than one request at once: on several lines, or "done 1, 2 and 3". Nil when the first is no verb.
+    case severalAtOnce(ClaudeAskVerb?)
     case done(ClaudeAskTarget)
     case show(ClaudeAskTarget)
-    /// "move A to B" in every way its "to"s split it, the longest title first.
+    /// "move A to B" in every way its "to"s split it, the longest title first; one way when quotes say which.
     case move([ClaudeAskChange])
     case rename([ClaudeAskChange])
     /// A verb with nothing to work on ("done", "move Buy milk").
@@ -37,12 +40,28 @@ public enum ClaudeAskRequest: Equatable, Sendable {
         self = ClaudeAskReader(now: now, calendar: calendar).read(text ?? "")
     }
 
-    /// `text` without the words that are only around what is looked for ("tasks about the dentist" → "dentist"); all of it
-    /// when nothing else is left.
+    /// `text` without the words that are only around what is looked for ("tasks about the dentist?" → "dentist"), and
+    /// without the masks Claude may hand back; all of it when nothing else is left.
     public static func lookedFor(in text: String) -> String {
-        let words = ClaudeAskReader.unquoted(text).split(whereSeparator: \.isWhitespace).map(String.init)
-        let kept = words.filter { !ClaudeAskReader.aroundASearch.contains($0.lowercased()) }
+        let plain = ClaudeAskReader.withoutEndMarks(ClaudeAskReader.unquoted(ClaudeAskReader.withoutEndMarks(ClaudeAskMask.withoutMasks(text))))
+        let words = plain.split(whereSeparator: \.isWhitespace).map(String.init)
+        let kept = words.filter { !ClaudeAskReader.aroundASearch.contains(ClaudeAskReader.plainWord($0)) }
         return (kept.isEmpty ? words : kept).joined(separator: " ")
+    }
+
+    /// What it would do, for "one at a time" to say.
+    var verb: ClaudeAskVerb? {
+        switch self {
+        case .find: .find
+        case .add: .add
+        case .done: .done
+        case .show: .show
+        case .move: .move
+        case .rename: .rename
+        case .severalAtOnce(let verb): verb
+        case .incomplete(let verb): verb
+        case .help, .list, .more, .refused, .words: nil
+        }
     }
 }
 
@@ -58,40 +77,37 @@ public enum ClaudeAskList: Equatable, Sendable {
 
 /// The task a request means: by its title, or by its number in the last list.
 public struct ClaudeAskTarget: Equatable, Sendable {
-    /// The title as asked for, then without the words around it ("the dentist task" → "dentist").
-    public let titles: [String]
-    /// "2", "#2", "number 2", "task 2"; nil when no list is that long.
+    /// The title as it was said, without the quotes around it.
+    public let title: String
+    /// "2", "#2", "number 2", "task 2"; nil when no list is that long, and in quotes, which say that it is a title.
     public let number: Int?
     /// Nothing but the number: "task 2" may be a title.
     public let isOnlyANumber: Bool
 
     public init(_ text: String) {
-        let whole = ClaudeAskReader.unquoted(text)
-        let lower = whole.lowercased()
-        if let match = lower.wholeMatch(of: #/(?<words>(?:the\s+)?(?:task|item|number|no\.?|nr\.?)\s*)?#?\s*(?<number>\d{1,3})[.)]?/#),
-           let number = Int(match.number), (1...ClaudeTools.maxLimit).contains(number) {
-            self.titles = [whole]
-            self.number = number
-            self.isOnlyANumber = match.words == nil
+        let whole = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let quoted = Self.titleInQuotes(whole) {
+            title = quoted
+            number = nil
+            isOnlyANumber = false
             return
         }
-        var titles = [whole]
-        if let inner = Self.withoutWordsAround(whole), inner != whole { titles.append(inner) }
-        self.titles = titles
-        self.number = nil
-        self.isOnlyANumber = false
+        title = whole
+        let match = whole.lowercased().wholeMatch(of: #/(?<words>(?:the\s+)?(?:task|item|number|no\.?|nr\.?)\s*)?#?\s*(?<number>\d{1,3})[.)]?/#)
+        let said = match.flatMap { Int($0.number) }.flatMap { (1...ClaudeTools.maxLimit).contains($0) ? $0 : nil }
+        number = said
+        isOnlyANumber = said != nil && match?.words == nil
     }
 
-    private static func withoutWordsAround(_ text: String) -> String? {
-        var rest = text[...]
-        if let lead = rest.prefixMatch(of: #/(?i)(?:(?:the|my)\s+)?(?:task|item|to-?do)(?:\s+(?:called|named|titled))?\s*[:,]?\s+/#) {
-            rest = rest[lead.range.upperBound...]
-        } else if let lead = rest.prefixMatch(of: #/(?i)(?:the|my)\s+/#) {
-            rest = rest[lead.range.upperBound...]
-        }
-        if let tail = rest.firstMatch(of: #/(?i)\s+(?:task|item|to-?do)$/#) { rest = rest[..<tail.range.lowerBound] }
-        let inner = ClaudeAskReader.unquoted(String(rest))
-        return inner.isEmpty ? nil : inner
+    /// The title where all of it, or all but the word "task" before or after it, stands in quotes: “Buy milk”, the task
+    /// "Buy milk".
+    private static func titleInQuotes(_ text: String) -> String? {
+        let bare = ClaudeAskReader.withoutEndMarks(text)
+        let inner = ClaudeAskReader.unquoted(bare)
+        if inner != bare { return inner }
+        guard let match = bare.wholeMatch(of: #/(?i)(?:(?:(?:the|my)\s+)?(?:task|item|to-?do)(?:\s+(?:called|named|titled))?\s*[:,]?\s*)?(["“„‘'«].+["”“’'»])(?:\s+(?:task|item))?/#) else { return nil }
+        let quoted = String(match.1), title = ClaudeAskReader.unquoted(quoted)
+        return title == quoted ? nil : title
     }
 }
 
@@ -114,14 +130,37 @@ struct ClaudeAskReader {
 
     func read(_ raw: String) -> ClaudeAskRequest {
         let said = Self.addressed(Self.cleaned(raw)), text = Self.unquoted(said)
-        guard !text.isEmpty else { return .help }
-        let line = Self.oneLine(text)
-        let bare = Self.bare(line)
+        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let first = lines.first else { return .help }
+        return lines.count == 1 ? readLine(first, isQuoted: text != said) : readLines(lines)
+    }
+
+    /// One request to a call. Under "add <title>" may stand its description, when it says that it is one: a line that
+    /// begins "note:" or "description:", or all the lines under one that says only that.
+    private func readLines(_ lines: [String]) -> ClaudeAskRequest {
+        let first = readLine(lines[0], isQuoted: false)
+        guard case .add(let text, _) = first, let mark = lines[1].prefixMatch(of: #/(?i)(?:notes?|description)\s*:\s*/#) else {
+            return .severalAtOnce(first.verb)
+        }
+        let beside = String(lines[1][mark.range.upperBound...]), under = lines.dropFirst(2)
+        guard beside.isEmpty || under.isEmpty else { return .severalAtOnce(.add) }
+        let description = beside.isEmpty ? under.joined(separator: "\n") : beside
+        return .add(text: text, description: description.isEmpty ? nil : description)
+    }
+
+    private func readLine(_ text: String, isQuoted: Bool) -> ClaudeAskRequest {
+        let line = Self.oneLine(text), bare = Self.bare(line)
         if Self.asksForHelp.contains(bare) { return .help }
         if Self.asksForMore.contains(bare) { return .more }
-        if let list = plainList(line) { return list }
-        if let verb = verb(text) { return verb }
-        if let list = listInWords(line) { return list }
+        // "2", "#2": looking at the task of that number does no harm.
+        if !isQuoted, ClaudeAskTarget(line).isOnlyANumber { return .show(ClaudeAskTarget(line)) }
+        if let list = plainList(line) { return .list(list) }
+        if let verb = verb(line) { return verb }
+        if let asked = listInWords(line) { return asked }
+        // "Is Buy milk done?": open or done, it is found.
+        if let asked = line.wholeMatch(of: #/(?i)(?:is|are|was|were)\s+(.+?)\s+(?:done|finished|completed?|due|open)(?:\s+(?:yet|already|now))?\s*\?*/#) {
+            return .find(ClaudeAskRequest.lookedFor(in: String(asked.1)))
+        }
         // A sentence about a title in quotes ("is “Buy milk” done?").
         if let title = line.firstMatch(of: #/["“]([^"“”]+)["”]/#), !line.contains(where: { "#@&|<>=".contains($0) }) {
             return .find(ClaudeAskRequest.lookedFor(in: String(title.1)))
@@ -129,21 +168,32 @@ struct ClaudeAskReader {
         // Marks of the filter language that don't parse: a filter with a mistake in it, which the reply says.
         if case .text(_, .some) = SearchIntent(line, calendar: calendar, now: now) { return .list(.filter(line)) }
         // Words in quotes are the filter language's search.
-        return text == said ? .words(line) : .find(ClaudeAskRequest.lookedFor(in: line))
+        return isQuoted ? .find(ClaudeAskRequest.lookedFor(in: line)) : .words(line)
     }
 
     // MARK: Lists
 
-    /// A list's own word, or a filter as it stands.
-    private func plainList(_ line: String) -> ClaudeAskRequest? {
-        if let named = Self.named[Self.bare(line)] { return .list(named) }
-        return SearchIntent(line, calendar: calendar, now: now).query.map { .list(.filter($0)) }
+    /// A list's own word, or a filter as it stands, a question mark after it or not.
+    private func plainList(_ line: String) -> ClaudeAskList? {
+        if let named = Self.named[Self.bare(line)] { return named }
+        return [Self.withoutEndMarks(line), line].lazy.compactMap { SearchIntent($0, calendar: calendar, now: now).query }.first
+            .map { .filter($0) }
+    }
+
+    /// What `text` is as a list, by its own word, as a filter or in a sentence; nil in quotes, which are words to look for.
+    private func listed(_ text: String) -> ClaudeAskRequest? {
+        guard ClaudeAskTarget(text).title == text else { return nil }
+        return plainList(text).map { .list($0) } ?? listInWords(text)
     }
 
     /// A list asked for in a sentence: "what's due this week?", "show my p1 tasks". The words around it go; what is left
     /// must be a list's word or read as a filter, so a sentence about anything else is not a list.
     private func listInWords(_ line: String) -> ClaudeAskRequest? {
-        let words = line.split(whereSeparator: \.isWhitespace).map { Self.withoutEndMarks(String($0)) }
+        // Nobody asks for a list in more words than this, and each is tried with the ones after it.
+        guard line.split(whereSeparator: \.isWhitespace).count <= 40 else { return nil }
+        var said = line
+        for (words, term) in Self.termsInWords { said = said.replacing(words, with: term) }
+        let words = spans(in: said.split(whereSeparator: \.isWhitespace).map { Self.withoutEndMarks(String($0)) })
         let plain = words.map(Self.plainWord)
         if zip(plain, plain.dropFirst()).contains(where: { $0 == "coming" && $1 == "up" }) { return .list(.upcoming) }
         var kept: [String] = []
@@ -161,61 +211,100 @@ struct ClaudeAskReader {
         }
         guard kept != words else { return nil }
         let rest = kept.joined(separator: " ")
-        if let list = plainList(rest) { return list }
-        return terms(kept).map { .list(.filter($0)) }
+        return (plainList(rest) ?? terms(kept).map { .filter($0) }).map { .list($0) }
     }
 
+    /// "from friday to sunday", "monday through friday", "between today and jan 3" as the language's "friday..sunday".
+    private func spans(in words: [String]) -> [String] {
+        let plain = words.map(Self.plainWord)
+        for middle in plain.indices where ["to", "through", "thru", "until", "till", "and"].contains(plain[middle]) {
+            for start in max(0, middle - 3)..<middle {
+                let lead = start > 0 && ["from", "between"].contains(plain[start - 1]) ? start - 1 : start
+                guard plain[middle] != "and" || (lead < start && plain[lead] == "between") else { continue }
+                for end in (middle + 1..<min(middle + 4, words.count)).reversed() {
+                    let first = words[start..<middle].joined(separator: " "), last = words[middle + 1...end].joined(separator: " ")
+                    guard isADay(first), isADay(last), parses(first + ".." + last) else { continue }
+                    return Array(words[..<lead]) + [first + ".." + last] + Array(words[(end + 1)...])
+                }
+            }
+        }
+        return words
+    }
+
+    /// A day by its whole name or by its date, never by a short form that is more often a name ("tom").
+    private func isADay(_ text: String) -> Bool {
+        (SearchIntent(text, calendar: calendar, now: now).query != nil || text.contains(where: \.isNumber)) && parses("due: " + text)
+    }
+
+    private func parses(_ filter: String) -> Bool { (try? FilterQuery(filter, calendar: calendar, now: now)) != nil }
+
     /// Words that are terms of the filter language one after the other, as a filter: "p1 this week" is "p1 & this week",
-    /// "today and tomorrow" "today | tomorrow". Nil when a word is none.
+    /// "today and tomorrow" "today | tomorrow", "before friday" "due before: friday", "not #Work" "!#Work". Nil when a word is
+    /// none.
     private func terms(_ words: [String]) -> String? {
-        var filter = "", index = 0, joint = ""
+        var filter = "", index = 0, joint = "", isNot = false
         while index < words.count {
-            if ["and", "or"].contains(words[index].lowercased()), !filter.isEmpty, joint != " | " {
+            let word = Self.plainWord(words[index])
+            if ["and", "or"].contains(word), !filter.isEmpty, joint != " | ", !isNot {
                 joint = " | "
                 index += 1
                 continue
             }
+            if ["not", "except", "without", "excluding", "but", "aren't", "isn't"].contains(word), !isNot {
+                isNot = true
+                index += 1
+                continue
+            }
+            let field = ["before": "due before: ", "after": "due after: "][word] ?? ""
+            if !field.isEmpty { index += 1 }
             // The longest run that reads as one: "next 7 days"; none is longer than eight words. A word alone must be the
             // language's own, since the short ones ("tom") are more often a name.
-            guard let end = (index + 1...min(index + 8, words.count)).reversed().first(where: { end in
+            guard index < words.count, let end = (index + 1...min(index + 8, words.count)).reversed().first(where: { end in
                 let term = words[index..<end].joined(separator: " ")
-                guard end - index > 1 else { return SearchIntent(term, calendar: calendar, now: now).query != nil }
-                return (try? FilterQuery(term, calendar: calendar, now: now)) != nil
+                return end - index > 1 || term.contains("..") ? parses(term) : SearchIntent(term, calendar: calendar, now: now).query != nil
             }) else { return nil }
-            filter += (filter.isEmpty ? "" : joint.isEmpty ? " & " : joint) + words[index..<end].joined(separator: " ")
-            joint = ""
-            index = end
+            let term = field + words[index..<end].joined(separator: " ")
+            guard field.isEmpty || parses(term) else { return nil }
+            // "all tasks except p1" and "p1 but not #Work": what is left out is left out of all of it.
+            filter += (filter.isEmpty ? "" : joint.isEmpty || isNot ? " & " : joint) + (isNot ? "!(" + term + ")" : term)
+            (joint, isNot, index) = ("", false, end)
         }
-        return joint.isEmpty ? filter : nil
+        return joint.isEmpty && !isNot && parses(filter) ? filter : nil
     }
 
     // MARK: Verbs
 
-    /// What the text asks for by its first words, nil when they are no verb.
-    private func verb(_ text: String) -> ClaudeAskRequest? {
-        if let rest = Self.after(["add"], in: text) { return Self.add(rest) }
-        if let lead = text.prefixMatch(of: #/(?i)(?:create|new|make)\s+(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)(?:\s+(?:called|named|titled|to|for)\b|\s*[:,–—])\s*/#) {
-            return Self.add(String(text[lead.range.upperBound...]))
+    /// What the line asks for by its first words, nil when they are no verb.
+    private func verb(_ line: String) -> ClaudeAskRequest? {
+        if let rest = Self.after(["add"], in: line) { return add(rest) }
+        if let lead = line.prefixMatch(of: #/(?i)(?:create|new|make)\s+(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)(?:\s+(?:called|named|titled|to|for)\b|\s*[:,–—])\s*/#) {
+            return add(String(line[lead.range.upperBound...]))
         }
-        // Quick add reads "remind me" itself.
-        if Self.after(["remind me"], in: text) != nil { return Self.add(text) }
+        if let rest = Self.after(["remind me"], in: line) { return reminder(line, rest) }
 
-        let line = Self.oneLine(text)
         if let rest = Self.after(["done with", "done", "complete", "finish", "check off", "tick off", "cross off"], in: line) ?? Self.markedDone(line) {
-            if Self.areSeveralNumbers(rest) { return .severalAtOnce(.done) }
+            if Self.areSeveral(rest) { return .severalAtOnce(.done) }
             return rest.isEmpty ? .incomplete(.done) : .done(ClaudeAskTarget(rest))
         }
         if let rest = Self.after(["find", "search for", "search", "look for", "look up"], in: line) {
             let words = ClaudeAskRequest.lookedFor(in: rest)
-            return words.isEmpty ? .incomplete(.find) : .find(words)
+            guard !words.isEmpty else { return .incomplete(.find) }
+            return listed(rest)?.orWords(words) ?? .find(words)
         }
         if let rest = Self.after(["show me", "show", "open", "details of", "details for", "tell me about"], in: line) {
             guard !rest.isEmpty else { return .incomplete(.show) }
-            if Self.areSeveralNumbers(rest) { return .severalAtOnce(.show) }
-            return plainList(rest) ?? listInWords(line) ?? .show(ClaudeAskTarget(rest))
+            if Self.areSeveral(rest) { return .severalAtOnce(.show) }
+            // The same numbers "done" takes: "#1" is the first of the list, no Group.
+            let target = ClaudeAskTarget(rest)
+            guard !target.isOnlyANumber, target.title == rest else { return .show(target) }
+            // All of the line: in "open tasks" the verb is a word of the list.
+            let list = plainList(rest).map { .list($0) } ?? listInWords(line)
+            return list?.orWords(ClaudeAskRequest.lookedFor(in: rest)) ?? .show(target)
         }
         if let rest = Self.after(["list"], in: line) {
-            return plainList(rest) ?? listInWords(line) ?? (rest.isEmpty ? .help : .find(ClaudeAskRequest.lookedFor(in: rest)))
+            guard !rest.isEmpty else { return .help }
+            let words = ClaudeAskRequest.lookedFor(in: rest)
+            return listed(rest)?.orWords(words) ?? .find(words)
         }
         if let rest = Self.after(["move", "reschedule"], in: line) {
             let changes = Self.changes(rest)
@@ -231,41 +320,110 @@ struct ClaudeAskReader {
         return nil
     }
 
-    /// "1, 2 and 3".
-    private static func areSeveralNumbers(_ text: String) -> Bool {
+    /// "Remind me to call mom at 5" is a task, and quick add reads the whole of it. "Remind me what's due today" is a
+    /// question, and a question is never added: it is a list, or words to look for.
+    private func reminder(_ line: String, _ rest: String) -> ClaudeAskRequest {
+        let about = rest.replacing(#/^(?i)(?:of|about)\s+/#, with: "")
+        let first = Self.plainWord(about.split(separator: " ").first.map(String.init) ?? "")
+        let isAQuestion = Self.questionWords.contains(first) || (rest.hasSuffix("?") && first != "to")
+        if isAQuestion { return listed(about) ?? .words(about) }
+        // "Remind me of my tasks for today".
+        if about != rest, about.lowercased().split(whereSeparator: { !($0.isLetter || $0 == "-") }).contains(where: { Self.tasks.contains(String($0)) }),
+           let list = listed(about) { return list }
+        return add(line, isWhole: true)
+    }
+
+    /// "1, 2 and 3", “"Buy milk" and "Buy eggs"”.
+    private static func areSeveral(_ text: String) -> Bool {
         text.wholeMatch(of: #/(?i)#?\d{1,3}(?:\s*(?:,\s*and|,|&|\+|and)\s*#?\d{1,3})+\.?/#) != nil
+            || text.wholeMatch(of: #/(?i)["“„«][^"“”„«»]+["”“»](?:\s*(?:,\s*and|,|&|\+|and)\s*["“„«][^"“”„«»]+["”“»])+\.?/#) != nil
     }
 
-    private static func add(_ said: String) -> ClaudeAskRequest {
+    /// `isWhole`: quick add reads the words before the title itself ("Remind me to …").
+    private func add(_ said: String, isWhole: Bool = false) -> ClaudeAskRequest {
         var text = said
-        // "a task to HITList: …", "to my list: …"; "a task: …", "a new task called …", "task “…”".
-        for lead in [#/(?i)(?:(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do|item)\s+)?(?:to|on|in)\s+(?:(?:my|the)\s+)?(?:hitlist|inbox|tasks|(?:to-?do\s+)?list)\s*[:,–—]\s*/#,
-                     #/(?i)(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)(?:\s+(?:called|named|titled|to|for)\b|\s*[:,–—]|(?=\s+["“‘']))\s*/#] {
-            if let match = text.prefixMatch(of: lead) { text = String(text[match.range.upperBound...]) }
+        if !isWhole {
+            // "a task to HITList: …", "to my list: …"; "a task: …", "a new task called …", "task “…”".
+            for lead in [#/(?i)(?:(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do|item)\s+)?(?:to|on|in)\s+(?:(?:my|the)\s+)?(?:hitlist|inbox|tasks|(?:to-?do\s+)?list)\s*[:,–—]\s*/#,
+                         #/(?i)(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)(?:\s+(?:called|named|titled|to|for)\b|\s*[:,–—]|(?=\s+["“‘']))\s*/#] {
+                if let match = text.prefixMatch(of: lead) { text = String(text[match.range.upperBound...]) }
+            }
+            if text.wholeMatch(of: #/(?i)(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)/#) != nil { text = "" }
+            if Self.areSeveral(text) { return .severalAtOnce(.add) }
+            text = Self.unquoted(text)
         }
-        if text.wholeMatch(of: #/(?i)(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)/#) != nil { text = "" }
-        // “Buy milk” to my list
-        if let title = text.wholeMatch(of: #/(?i)(["“‘'].+["”’'])\s+to\s+(?:my|the)\s+(?:hitlist|inbox|tasks|(?:to-?do\s+)?list)/#) {
-            text = String(title.1)
+        // "please" at the end is said to HITList, but where the title says it.
+        if let please = text.firstMatch(of: #/(?i)(\S+?),?\s+please[.!]?$/#), !["say", "saying", "said", "says"].contains(please.1.lowercased()) {
+            text = String(text[..<please.1.endIndex])
         }
-        text = unquoted(text)
-        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        guard let first = lines.first else { return .incomplete(.add) }
-        let isAnItem = { (line: String) in line.prefixMatch(of: #/(?:[-*•–]|\d{1,2}[.)]|\[[ xX]?\])\s+\S/#) != nil }
-        if lines.count > 1, lines.allSatisfy(isAnItem) { return .severalAtOnce(.add) }
-        let description = lines.dropFirst().joined(separator: "\n")
-        return .add(text: withoutDue(unquoted(first)), description: description.isEmpty ? nil : description)
+        text = asQuickAddIsTyped(text)
+        return text.isEmpty ? .incomplete(.add) : .add(text: text, description: nil)
     }
 
-    /// "Buy milk due tomorrow" as quick add is typed, "Buy milk tomorrow": the word before a date is not the title's.
-    private static func withoutDue(_ text: String) -> String {
-        text.replacing(#/(?i),?\s+due(?:\s+(?:on|by|at))?\s+(?=(?:today|tonight|tomorrow|every)\b|(?:(?:next|this)\s+)?(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|next\s+(?:week|month|year)\b|in\s+\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d|\d{1,2}(?::\d{2}|\s?[ap]\.?m\b|\/\d))/#,
-                       with: " ")
+    /// `text` as a person types it on the card: a title in any quotes in straight ones, which quick add takes as it stands
+    /// and without them; and no words that only say where the task goes or that a date follows, which would be left in
+    /// the title ("Buy milk to #Home" → "Buy milk #Home").
+    private func asQuickAddIsTyped(_ text: String) -> String {
+        guard let quoted = text.prefixMatch(of: #/(?:"([^"]+)"|[“„]([^“”„"]+)[”“]|«([^«»"]+)»|‘([^‘"]+?)’|'([^'"]+)')(?=$|[\s,.;:])/#),
+              let title = [quoted.1, quoted.2, quoted.3, quoted.4, quoted.5].compactMap({ $0 }).first else {
+            return withoutWordsAround(text)
+        }
+        // The words after it are read with something before them, as they stood.
+        return "\"" + title.trimmingCharacters(in: .whitespaces) + "\"" + withoutWordsAround("x" + text[quoted.range.upperBound...]).dropFirst()
+    }
+
+    private func withoutWordsAround(_ said: String) -> String {
+        var text = said
+        // "to my list", "to HITList", when nothing but a date, a label and the like comes after it.
+        let places = text.matches(of: #/(?i)\s+to\s+(?:(?:my|the)\s+(?:hitlist|inbox|tasks|to-?dos|(?:to-?do\s+|task\s+)?list)|hitlist)(?=$|[\s,.;:!])/#)
+        if let place = places.last?.range, let rest = onlySyntax(in: text[place.upperBound...]) { text = text[..<place.lowerBound] + rest }
+        // "to #Home", "in the #Home group", "with the label @errand"; "to #1042" is no Group.
+        text = text.replacing(#/(?i)\s+(?:to|in|into|under|for|on)\s+(?:(?:my|the)\s+)?(?=#(?!\d+(?:$|[\s,.;:!?)]))\S)/#, with: " ")
+        text = text.replacing(#/(?i)\s+(?:with|and|under)\s+(?:(?:the|a)\s+)?(?:label|tag)\s+(?=@\S)/#, with: " ")
+        // "Fix the #Home project plan" is about a plan.
+        if let name = text.matches(of: #/(?i)#(?:"[^"]+"|[^\s"]+)(\s+(?:group|project|list))(?=$|[\s,.;:])/#).last?.1,
+           let rest = onlySyntax(in: text[name.endIndex...]) { text = text[..<name.startIndex] + rest }
+        // A mark after a name is the sentence's.
+        text = text.replacing(#/((?:^|\s)[#@][^\s"]*[^\s",.;:!?])[,.;:!?]+(?=$|\s)/#) { String($0.1) }
+        return withoutWordsBeforeADate(text)
+    }
+
+    /// "Buy milk due tomorrow", "Finish the report by friday": the word before a date is not the title's, but where it
+    /// belongs to the verb ("Drop by tomorrow").
+    private func withoutWordsBeforeADate(_ said: String) -> String {
+        var text = said
+        let dates = quickAdd(text).tokens.filter { !$0.isSuperseded && [.date, .time, .recurrence].contains($0.kind) }
+        // From the last date to the first, so that what comes before one still stands where it did.
+        for start in dates.map(\.range.lowerBound).sorted(by: >) where start > said.startIndex {
+            let before = said[..<start]
+            guard let lead = before.firstMatch(of: #/(?i),?\s+(due(?:\s+(?:on|by|at|for))?|by|for)\s+$/#) else { continue }
+            let word = lead.1.lowercased()
+            if !word.hasPrefix("due") {
+                let verb = before[..<lead.range.lowerBound].split(whereSeparator: \.isWhitespace).last?.lowercased() ?? ""
+                let hasItsOwn = said[start...].prefixMatch(of: #/(?i)(?:at|on|in|from|starting)\b/#) != nil
+                guard !hasItsOwn, !Self.verbsWithBy.contains(verb) else { continue }
+                // "Search for monday lunch spots": what follows is what is looked for.
+                guard word == "by" || quickAdd("x " + said[start...]).title == "x" else { continue }
+            }
+            let place = text.index(text.startIndex, offsetBy: said.distance(from: said.startIndex, to: start))
+            text = String(said[..<lead.range.lowerBound]) + " " + text[place...]
+        }
+        return text
+    }
+
+    private func quickAdd(_ text: String) -> QuickAddResult { QuickAddParser(now: now, calendar: calendar).parse(text) }
+
+    /// `text` after a title when quick add takes all of it for a date, a label and the like, a space before it; nil when
+    /// words of the title are among it.
+    private func onlySyntax(in text: Substring) -> String? {
+        let rest = text.drop { " ,.;:!".contains($0) }
+        guard !rest.isEmpty else { return "" }
+        return quickAdd("x " + rest).title == "x" ? " " + rest : nil
     }
 
     /// "mark X as done", "mark X done", "mark as done X"; nil for any other "mark".
     private static func markedDone(_ line: String) -> String? {
-        guard let rest = after(["mark"], in: line) else { return nil }
+        guard let rest = after(["mark"], in: line).map(withoutEndMarks) else { return nil }
         if let lead = rest.prefixMatch(of: #/(?i)(?:as\s+)?(?:done|complete|completed|finished)(?:\s+|$)/#) {
             return String(rest[lead.range.upperBound...])
         }
@@ -273,9 +431,13 @@ struct ClaudeAskReader {
         return String(rest[..<tail.range.lowerBound])
     }
 
-    /// Every way "A to B" splits, the longest title first; only the one after a title in quotes.
+    /// Every way "A to B" splits, the longest title first; only the one the quotes around either of them say.
     static func changes(_ text: String) -> [ClaudeAskChange] {
-        if let quoted = text.wholeMatch(of: #/(?i)["“‘'](.+?)["”’']\s+to\s+(.+)/#) {
+        let said = text.replacing(#/(["”»’'])[.!]$/#) { String($0.1) }
+        if let quoted = said.wholeMatch(of: #/(?i)(["“„«‘'].+?["”“»’'])\s+to\s+(.+)/#), unquoted(String(quoted.1)) != quoted.1 {
+            return [ClaudeAskChange(target: ClaudeAskTarget(String(quoted.1)), value: unquoted(String(quoted.2)))]
+        }
+        if let quoted = said.wholeMatch(of: #/(?i)([^"“”„«»]+)\s+to\s+(["“„«].+["”“»])/#), unquoted(String(quoted.2)) != quoted.2 {
             return [ClaudeAskChange(target: ClaudeAskTarget(String(quoted.1)), value: unquoted(String(quoted.2)))]
         }
         var changes: [ClaudeAskChange] = []
@@ -288,6 +450,15 @@ struct ClaudeAskReader {
     }
 
     // MARK: The words themselves
+
+    /// How a person says some of the filter language's terms.
+    private static var termsInWords: [(Regex<Substring>, String)] { [
+        (#/(?i)\b(?:without|with\s+no|with\s+out|no)\s+(?:a\s+|any\s+)?(?:due\s+)?dates?\b|\bundated\b/#, "no date"),
+        (#/(?i)\bwith\s+(?:a\s+)?(?:due\s+)?date\b/#, "has date"),
+        (#/(?i)\b(?:without|with\s+no|no)\s+(?:a\s+|any\s+)?labels?\b/#, "no labels"),
+        (#/(?i)\b(?:repeating|recurrent)\b/#, "recurring"),
+        (#/(?i)\b(?:finished|done)(?=\s+(?:tasks?|to-?dos?|items?)\b)/#, "completed"),
+    ] }
 
     static let named: [String: ClaudeAskList] = [
         "today": .today, "overdue": .overdue, "inbox": .inbox, "upcoming": .upcoming, "all": .filter("all"),
@@ -308,9 +479,18 @@ struct ClaudeAskReader {
         "please", "left", "still", "now", "need",
     ])
     /// Said around what is looked for.
-    static let aroundASearch: Set<String> = [
+    static let aroundASearch: Set<String> = questionWords.union([
         "the", "a", "an", "my", "any", "all", "task", "tasks", "to-do", "todo", "item", "items", "about", "with", "for", "called",
-        "named", "titled",
+        "named", "titled", "containing", "contains", "mentioning", "mentions", "matching", "including", "that", "which", "word",
+        "words", "says", "saying", "is", "are", "was", "were", "do", "does", "did", "i", "have", "has", "there", "anything",
+        "everything", "something",
+    ])
+    /// "Drop by", "stop by": the "by" is theirs.
+    static let verbsWithBy: Set<String> = ["drop", "stop", "come", "swing", "pass", "stand", "get", "run", "pop", "fly", "go", "call", "walk", "drive", "abide"]
+    /// What a question opens with.
+    static let questionWords: Set<String> = [
+        "what", "what's", "whats", "which", "when", "when's", "where", "where's", "who", "who's", "whose", "why", "how", "how's",
+        "if", "whether",
     ]
 
     /// Spaces that are spaces, no character that draws nothing, no space at the ends.
@@ -364,7 +544,7 @@ struct ClaudeAskReader {
         return text
     }
 
-    private static func plainWord(_ word: String) -> String { word.lowercased().replacingOccurrences(of: "’", with: "'") }
+    static func plainWord(_ word: String) -> String { word.lowercased().replacingOccurrences(of: "’", with: "'") }
 
     /// What follows the first of `leads` that opens `text` as whole words, without the ":" or "," after it; nil when none
     /// does.
@@ -384,75 +564,10 @@ struct ClaudeAskReader {
     }
 }
 
-// MARK: - Which task
-
-/// Which of `all` a title asked for means. A title is a task's only when it is all of it, whatever its case, accents and
-/// quotes, or, when none is, whatever its punctuation; one title on two tasks is never settled here. A likeness is only
-/// ever offered (`near`): a task is changed by its title or its number, never by a guess.
-public enum ClaudeAskMatch: Equatable, Sendable {
-    case one(Int)
-    case several([Int])
-    case near([Int])
-    case none
-
-    /// At most this many likely ones are offered.
-    public static let nearLimit = 5
-
-    /// A whole title, on one task or several.
-    public var isExact: Bool {
-        switch self {
-        case .one, .several: true
-        case .near, .none: false
-        }
+private extension ClaudeAskRequest {
+    /// A list with the words it was asked for in, which are looked for when nothing is in it.
+    func orWords(_ words: String) -> ClaudeAskRequest {
+        guard case .list(let list, _) = self else { return self }
+        return .list(list, orWords: words)
     }
-
-    /// `wanted`: the readings of what was asked (`ClaudeAskTarget.titles`), the first the likeliest.
-    public static func of(_ wanted: [String], among all: [String]) -> ClaudeAskMatch {
-        let keys = all.map(key)
-        for reading in wanted {
-            let asked = key(reading)
-            if !asked.isEmpty, let match = exact(keys.indices.filter { keys[$0] == asked }) { return match }
-        }
-        let words = keys.map(words(in:))
-        for reading in wanted {
-            let asked = self.words(in: key(reading))
-            if !asked.isEmpty, let match = exact(words.indices.filter { words[$0] == asked }) { return match }
-        }
-        let asked = Set(self.words(in: key(wanted.last ?? ""))).subtracting(smallWords)
-        guard !asked.isEmpty else { return .none }
-        let near = words.indices.filter { index in
-            let title = Set(words[index]).subtracting(smallWords)
-            return !title.isEmpty && (asked.isSubset(of: title) || title.isSubset(of: asked))
-        }
-        return near.isEmpty ? .none : .near(Array(near.prefix(nearLimit)))
-    }
-
-    private static func exact(_ found: [Int]) -> ClaudeAskMatch? {
-        switch found.count {
-        case 0: nil
-        case 1: .one(found[0])
-        default: .several(found)
-        }
-    }
-
-    static func key(_ text: String) -> String {
-        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        let plain = folded.map { character -> Character in
-            switch character {
-            case "‘", "’", "ʼ", "`": "'"
-            case "“", "”", "„", "«", "»": "\""
-            case "–", "—", "‑": "-"
-            default: character
-            }
-        }
-        return ClaudeAskReader.oneLine(String(plain))
-    }
-
-    static func words(in key: String) -> [String] {
-        key.filter { $0 != "'" }.split { !($0.isLetter || $0.isNumber) }.map(String.init)
-    }
-
-    private static let smallWords: Set<String> = [
-        "the", "a", "an", "to", "my", "of", "for", "and", "in", "on", "at", "with", "is", "it", "task", "item",
-    ]
 }

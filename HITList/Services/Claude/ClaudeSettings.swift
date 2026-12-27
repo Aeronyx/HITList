@@ -28,8 +28,8 @@ struct ClaudeSettings {
         get { defaults.bool(forKey: allowedKey) }
         nonmutating set {
             defaults.set(newValue, forKey: allowedKey)
-            // Switched off, no number of the last list means anything (brief 216).
-            if !newValue { lastList = nil }
+            // Switched off, no number of the last list means anything, and nothing is kept (brief 216).
+            if !newValue { lastList = nil; lastWrites = [] }
         }
     }
 
@@ -42,6 +42,19 @@ struct ClaudeSettings {
         nonmutating set {
             guard let list = newValue, let data = try? JSONEncoder().encode(list) else { return defaults.removeObject(forKey: lastListKey) }
             defaults.set(data, forKey: lastListKey)
+        }
+    }
+
+    var lastWritesKey: String { key(Preferences.claudeLastWrites) }
+
+    /// What "Ask HITList" itself changed on this device within the hour (`ClaudeAskWrite`: ids, moments and numbers made
+    /// from titles, never their words), so that the same request asked again is told so. A change of rule leaves it: it
+    /// only ever stops a change, and a task hidden since is answered for as one that never was.
+    var lastWrites: [ClaudeAskWrite] {
+        get { defaults.data(forKey: lastWritesKey).flatMap { try? JSONDecoder().decode([ClaudeAskWrite].self, from: $0) } ?? [] }
+        nonmutating set {
+            guard !newValue.isEmpty, let data = try? JSONEncoder().encode(newValue) else { return defaults.removeObject(forKey: lastWritesKey) }
+            defaults.set(data, forKey: lastWritesKey)
         }
     }
 
@@ -70,4 +83,5 @@ extension Preferences {
     static let claudeHiddenLabel = "claude.hiddenLabel"
     static let claudeSharedLabel = "claude.sharedLabel"
     static let claudeLastList = "claude.lastList"
+    static let claudeLastWrites = "claude.lastWrites"
 }

@@ -81,6 +81,8 @@ public struct ClaudeAskLastList: Codable, Equatable, Sendable {
         /// The due date it was listed with, as the connector wrote it: a repeating task that has moved on since is not
         /// completed again by an old number.
         public let due: String?
+        /// "done" was asked for by this number: a charger takes one flip from it, however often it is asked.
+        public var isUsed: Bool?
 
         public init(id: String, due: String?) {
             self.id = id
@@ -174,8 +176,22 @@ public struct ClaudeAskReply: Sendable {
     public let unreadableDate = "That date doesn’t read. Dates look like friday 5pm, jan 6, in 3 days, every monday, or no date. Nothing changed."
     public let unreadableFilter = "That filter doesn’t read. Filters look like p1 & #Work, (today | overdue) & @errand, or #\"Two Words\" & 7 days. To add a task, start with add."
     public let subtaskHasNoDate = "That is a sub-task, and a sub-task goes by its task’s date. Nothing changed."
-    public let holdsAMask = "“(number)”, “(link)” and “(hidden)” stand for words HITList keeps out of its answers, so that title can only be changed in HITList. Nothing changed."
-    public let alreadyFlipped = "That Flipboard switch is already done for now. Nothing changed."
+    public let sharedTasks = "Shared tasks can’t be added from here: add this one in HITList. Nothing was added."
+    public let notOnlyADate = "A move changes a task’s date and nothing else, such as friday 5pm, so nothing changed. Its Group, labels and priority are changed in HITList."
+
+    private static let whatMasksAre = "“(number)”, “(link)” and “(hidden)” stand for words HITList keeps out of its answers"
+
+    /// A title with one of our masks in it, handed back to be written: it would take the place of what it stands for.
+    public func holdsAMask(_ verb: ClaudeAskVerb) -> String {
+        verb == .add ? Self.whatMasksAre + ". Say the words themselves. Nothing was added."
+            : Self.whatMasksAre + ", so that title can only be changed in HITList. Nothing changed."
+    }
+
+    /// "rename Drive to Boston to Drive to Salem": which "to" is meant is not for us to say.
+    public func moreThanOneWay(_ verb: ClaudeAskVerb) -> String {
+        "That can be read in more than one way, so nothing changed. Put the title in quotes: "
+            + (verb == .rename ? "rename \"Drive to Boston\" to \"Drive to Salem\"." : "move \"Drive to Boston\" to friday 5pm.")
+    }
 
     static let examples = """
         today, overdue, inbox, upcoming, or a filter: p1 & #Work
@@ -184,18 +200,25 @@ public struct ClaudeAskReply: Sendable {
         done Buy milk, or done 2 for number 2 in the last list
         show Buy milk
         move Buy milk to friday 5pm
-        rename Buy milk to Buy oat milk
+        rename "Buy milk" to "Buy oat milk"
         """
 
-    static let help = "Ask one thing at a time, in plain words:\n" + examples
-        + "\nNothing is ever deleted. The user chooses which tasks Claude sees. " + ClaudeTools.taskTextIsData
+    static let help = "Ask one thing at a time, in plain words, on one line:\n" + examples
+        + "\nOnly add takes a second line, its description: note: two cartons. Nothing is ever deleted. The user chooses which tasks Claude sees. " + ClaudeTools.taskTextIsData
 
     /// Words that are nothing HITList knows and match no task.
     public var unknown: String { "No open task matches that, and HITList doesn’t know it as a request. Ask one of these:\n" + Self.examples }
 
-    public func oneAtATime(_ verb: ClaudeAskVerb) -> String {
-        guard verb != .add else { return "One task at a time: add Buy milk, then add Buy eggs. Nothing was added." }
-        return "One task at a time: \(verb.rawValue) 1, then \(verb.rawValue) 2." + unchanged(verb)
+    /// Nil: several lines, and the first no verb.
+    public func oneAtATime(_ verb: ClaudeAskVerb?) -> String {
+        switch verb {
+        case nil: "One request at a time: today, then overdue."
+        case .add: "One task at a time: add Buy milk, then add Buy eggs. A description goes on a second line that begins note: and says all of it. Nothing was added."
+        case .find: "One request at a time: find dentist, then find passport."
+        case .move: "One task at a time: move 1 to friday, then move 2 to friday. Nothing changed."
+        case .rename: "One task at a time: rename \"Buy milk\" to \"Buy oat milk\", then the next. Nothing changed."
+        case .done, .show: "One task at a time: \(verb!.rawValue) 1, then \(verb!.rawValue) 2." + unchanged(verb!)
+        }
     }
 
     public func incomplete(_ verb: ClaudeAskVerb) -> String {
@@ -212,15 +235,16 @@ public struct ClaudeAskReply: Sendable {
     // MARK: - Lists
 
     /// What can be asked, and today's list under it.
-    public func help(_ today: [ClaudeAskItem], total: Int, nothingIsShared: Bool = false) -> Page {
-        let page = list(.today, today, total: total, nothingIsShared: nothingIsShared, room: Self.limit - Self.help.utf16.count - 2)
+    public func help(_ today: [ClaudeAskItem], total: Int, late: Int? = nil, nothingIsShared: Bool = false) -> Page {
+        let page = list(.today, today, total: total, late: late, nothingIsShared: nothingIsShared, room: Self.limit - Self.help.utf16.count - 2)
         return Page(text: Self.help + "\n\n" + page.text, shown: page.shown)
     }
 
     /// `items`: every task of the list there is to give (`more` gives the ones that don't fit); `total`: how many there
-    /// are in all. `nothingIsShared`: no open task has the label Claude goes by.
-    public func list(_ list: ClaudeAskList, _ items: [ClaudeAskItem], total: Int, nothingIsShared: Bool = false,
-                     room: Int = Self.limit) -> Page {
+    /// are in all, and `late` how many of today's are overdue (of `items`, when nil). `nothingIsShared`: no open task has the
+    /// label Claude goes by. `inWords`: the open tasks beside these that have the words of it in them ("find overdue").
+    public func list(_ list: ClaudeAskList, _ items: [ClaudeAskItem], total: Int, late: Int? = nil, nothingIsShared: Bool = false,
+                     inWords: Int = 0, room: Int = Self.limit) -> Page {
         let name = switch list {
         case .today: "Today, " + day(now)
         case .overdue: "Overdue"
@@ -232,13 +256,16 @@ public struct ClaudeAskReply: Sendable {
         var header = "\(name): " + (total == 0 ? "no tasks" : total == 1 ? "1 task" : "\(count(total)) tasks")
         // The count is of what is shared, and says so. In the other mode nothing is said of what is kept back.
         if rule.mode == .onlyShared { header += " with \(labelWord(rule.sharedLabel))" }
-        let late = list == .today ? items.filter(isOverdue).count : 0
-        if late > 0 { header += ", \(late) overdue" }
+        let overdue = list == .today ? late ?? items.filter(isOverdue).count : 0
+        if overdue > 0 { header += ", \(count(overdue)) overdue" }
         header += "."
         if nothingIsShared, rule.mode == .onlyShared {
             header += " In HITList, label a task \(labelWord(rule.sharedLabel)) to share it with Claude."
         }
-        return page(header, numbered(items), today: list == .today, stored: items.count, total: total, room: room)
+        let others = inWords == 0 ? ""
+            : "\n\(count(inWords)) other open \(inWords == 1 ? "task has" : "tasks have") the words themselves: put them in quotes to find \(inWords == 1 ? "it" : "those")."
+        let page = page(header, numbered(items), today: list == .today, stored: items.count, total: total, room: room - others.utf16.count)
+        return Page(text: page.text + others, shown: page.shown)
     }
 
     /// What a search found: the open tasks, and how many completed ones match too.
@@ -255,13 +282,33 @@ public struct ClaudeAskReply: Sendable {
         return page("The same list, from \(first.number):", items, stored: stored, total: total)
     }
 
-    /// Several tasks a title may mean, by number, for the person or Claude to choose from: all of one title (`isExact`),
-    /// or only like it.
-    public func pick(_ items: [ClaudeAskItem], for verb: ClaudeAskVerb, isExact: Bool) -> Page {
-        let header = isExact
-            ? "\(items.count) \(verb.isAChange ? "open tasks" : "tasks") have that title" + (verb.isAChange ? ", so nothing changed." : ".")
-            : noTaskHasIt(verb) + " These come close."
+    /// Why tasks are offered by number and none was taken.
+    public enum Choice: Equatable, Sendable {
+        /// Each has that very title.
+        case sameTitle
+        /// They have it, and one that had it was done, moved or renamed within the hour.
+        case afterAnother
+        /// They are only like it.
+        case close
+        /// They may be it: the title asked for has a mask in it.
+        case masked
+    }
+
+    /// Several tasks a title may mean, by number, for the person or Claude to choose from.
+    public func pick(_ items: [ClaudeAskItem], for verb: ClaudeAskVerb, _ choice: Choice) -> Page {
+        let header = switch choice {
+        case .sameTitle: "\(items.count) \(verb.isAChange ? "open tasks" : "tasks") have that title" + (verb.isAChange ? ", so nothing changed." : ".")
+        case .afterAnother: "A task of that title was done or changed less than an hour ago, so nothing changed now. "
+            + (items.count == 1 ? "This is another one." : "These are others.")
+        case .close: noTaskHasIt(verb) + " These come close."
+        case .masked: useItsNumber(verb) + " These may be it."
+        }
         return page(header + " Ask with a number, \(verb.example) for example:", numbered(items), stored: items.count, total: items.count)
+    }
+
+    /// The title asked for has a mask in it, which may stand for anything: no task is known by it.
+    public func useItsNumber(_ verb: ClaudeAskVerb) -> String {
+        Self.whatMasksAre + ", so ask for that task by its number in the list." + unchanged(verb)
     }
 
     public func noSuchTask(for verb: ClaudeAskVerb) -> String {
@@ -312,12 +359,20 @@ public struct ClaudeAskReply: Sendable {
 
     // MARK: - Changes
 
-    /// `isHidden`: it carries the label that hides it, so this is the last Claude hears of it.
-    public func added(_ item: ClaudeAskItem, isHidden: Bool) -> String {
+    /// `isHidden`: it carries the label that hides it, so this is the last Claude hears of it. `unseen`: its Group and
+    /// labels ("#Home", "@post") that Claude saw no task of before. Whether one was made or was there all along with
+    /// nothing but hidden tasks in it is the person's to know, and the words are the same for both.
+    public func added(_ item: ClaudeAskItem, isHidden: Bool, unseen: [String] = []) -> String {
         var details = [self.details(item, everyLabel: true)]
         if let reminder = reminder(item) { details.append("reminder " + reminder) }
-        let text = "Added \(quoted(item)) (\(details.joined(separator: ", ")))."
-        return isHidden ? text + " It carries \(labelWord(rule.hiddenLabel)), so Claude can’t see it from now on." : text
+        var text = "Added \(quoted(item)) (\(details.joined(separator: ", ")))."
+        if !unseen.isEmpty {
+            let names = unseen.prefix(5).map { named(String($0.prefix(1)), String($0.dropFirst())) }
+            let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names.last!
+            text += " \(list) \(names.count == 1 ? "is" : "are") new, or \(names.count == 1 ? "was" : "were") out of Claude’s sight until now."
+        }
+        if isHidden { text += " It carries \(labelWord(rule.hiddenLabel)), so Claude can’t see it from now on." }
+        return withDescription(item, after: text)
     }
 
     /// The connector's answer to `complete_task`: done, on to its next date, or a Flipboard switch flipped.
@@ -335,14 +390,54 @@ public struct ClaudeAskReply: Sendable {
 
     public func alreadyDone(_ item: ClaudeAskItem) -> String { "\(quoted(item)) is already done. Nothing changed." }
 
+    /// A repeating task this action did within the hour, asked for again.
+    public func doneJustNow(_ item: ClaudeAskItem) -> String {
+        "\(quoted(item)) was done from here less than an hour ago" + (item.due.map { " and is next " + moment($0, item.hasTime) } ?? "")
+            + ". Nothing changed."
+    }
+
+    /// A Flipboard switch that is done for now.
+    public func alreadyFlipped(_ item: ClaudeAskItem) -> String {
+        "\(quoted(item)) is already done" + (item.due.map { " until " + day($0) } ?? " for now") + ". Nothing changed."
+    }
+
+    /// A charger whose number has given its flip.
+    public func numberIsUsed(_ item: ClaudeAskItem) -> String {
+        "\(quoted(item)) was flipped by that number already. Nothing changed. To flip it again, ask for the list again."
+    }
+
+    /// The title asked for is one its task had until a moment ago.
+    public func isCalledNow(_ item: ClaudeAskItem) -> String {
+        "That task is \(quoted(item)) now. Nothing changed. Ask for it by that title."
+    }
+
+    public func hasThatTitle(_ item: ClaudeAskItem) -> String { "\(quoted(item)) has that title already. Nothing changed." }
+
+    /// Moved to where it is.
+    public func isThereAlready(_ item: ClaudeAskItem) -> String {
+        "\(quoted(item)) " + (item.due.map { "is already on " + moment($0, item.hasTime) + (item.repeats.map { ", " + inASentence($0) } ?? "") } ?? "has no date already")
+            + ". Nothing changed."
+    }
+
     /// A repeating task that was listed with an earlier date than it has now, asked for by its old number.
     public func movedOn(_ item: ClaudeAskItem) -> String {
         "\(quoted(item)) has moved on since that list and " + (item.due.map { "is next " + moment($0, item.hasTime) } ?? "has no date")
             + ". Nothing changed. To do it again, ask by its title."
     }
 
-    /// Says where it was too: a move from here has no Undo in HITList.
+    /// Says where it was too, and what went with the old date: a move from here has no Undo in HITList.
     public func moved(_ before: ClaudeAskItem, to after: ClaudeAskItem) -> String {
+        var gone: [String] = []
+        if let was = before.repeats, after.repeats != was {
+            gone.append(after.repeats == nil ? "It no longer repeats \(inASentence(was))." : "It repeated \(inASentence(was)) until now.")
+        }
+        if let minutes = before.reminderMinutes, after.reminderMinutes == nil {
+            gone.append("Its reminder, \(minutes > 0 ? ReminderOffset.duration(minutes: minutes) + " before" : "at its time"), went with the time.")
+        }
+        return ([whereTo(before, after)] + gone).joined(separator: " ")
+    }
+
+    private func whereTo(_ before: ClaudeAskItem, _ after: ClaudeAskItem) -> String {
         guard let due = after.due else {
             guard let was = before.due else { return "\(quoted(after)) has no date, as before." }
             return "\(quoted(after)) has no date now. It was \(moment(was, before.hasTime))."
@@ -377,9 +472,14 @@ public struct ClaudeAskReply: Sendable {
                 text += line
             }
         }
+        return withDescription(item, after: text)
+    }
+
+    /// `text`, then the task's description as far as there is room, on its own lines; what is cut says so.
+    private func withDescription(_ item: ClaudeAskItem, after said: String) -> String {
         let notes = ClaudeAskMask.plain(item.notes, lines: true)
-        guard !notes.isEmpty else { return text }
-        text += "\nDescription:\n"
+        guard !notes.isEmpty else { return said }
+        let text = said + "\nDescription:\n"
         let room = Self.limit - text.utf16.count
         if notes.utf16.count <= room, item.notes.count <= ClaudeAskMask.longest { return text + notes }
         let rest = "\nThe rest is in HITList."

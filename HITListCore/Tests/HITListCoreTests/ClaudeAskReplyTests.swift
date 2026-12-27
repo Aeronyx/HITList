@@ -117,6 +117,23 @@ final class ClaudeAskReplyTests: XCTestCase {
                        "in the other mode nothing is said of what is kept back")
     }
 
+    /// Of all of today's, though a list keeps two hundred.
+    func testTheLateOnesAreCountedAmongAll() {
+        let page = allBut.list(.today, [item("Pay rent", due: "2026-10-20")], total: 1_230, late: 1_228)
+        XCTAssertTrue(page.text.hasPrefix("Today, Wed Oct 21: 1,230 tasks, 1,228 overdue.\n"), page.text)
+    }
+
+    /// "find overdue" is the list, and says when titles have the word in them as well.
+    func testAListAskedForInWordsSaysThatTitlesHaveThemToo() {
+        let one = [item("Pay rent", due: "2026-10-20")]
+        XCTAssertTrue(allBut.list(.overdue, one, total: 1, inWords: 1).text
+            .hasSuffix("\n1 other open task has the words themselves: put them in quotes to find it."))
+        let many = (1...200).map { item("Task about something rather ordinary, part \($0)", due: "2026-10-23") }
+        let page = allBut.list(.inbox, many, total: 200, inWords: 3)
+        XCTAssertTrue(page.text.hasSuffix("\n3 other open tasks have the words themselves: put them in quotes to find those."))
+        XCTAssertLessThanOrEqual(page.text.utf16.count, ClaudeAskReply.limit)
+    }
+
     // MARK: Length
 
     func testALongListStopsInTimeAndSaysHowToGoOn() {
@@ -158,7 +175,7 @@ final class ClaudeAskReplyTests: XCTestCase {
         ])
         for text in [allBut.list(.inbox, [huge], total: 1).text, allBut.shown(huge), allBut.added(huge, isHidden: true),
                      allBut.renamed(huge, to: huge), allBut.moved(huge, to: huge), allBut.alreadyDone(huge),
-                     allBut.pick([huge, huge, huge, huge, huge], for: .done, isExact: true).text] {
+                     allBut.pick([huge, huge, huge, huge, huge], for: .done, .sameTitle).text] {
             XCTAssertLessThanOrEqual(text.utf16.count, ClaudeAskReply.limit, String(text.prefix(80)))
         }
         XCTAssertEqual(allBut.list(.inbox, [huge], total: 1).shown, 1, "a list always gives its first task")
@@ -170,7 +187,7 @@ final class ClaudeAskReplyTests: XCTestCase {
         let page = allBut.help([item("Buy milk", due: "2026-10-21")], total: 1)
         for example in ["today, overdue, inbox, upcoming", "p1 & #Work", "find dentist", "add Buy milk tomorrow 5pm #Home",
                         "done Buy milk", "done 2", "show Buy milk", "move Buy milk to friday 5pm",
-                        "rename Buy milk to Buy oat milk"] {
+                        "rename \"Buy milk\" to \"Buy oat milk\"", "note:"] {
             XCTAssertTrue(page.text.contains(example), example)
         }
         XCTAssertTrue(page.text.contains(ClaudeTools.taskTextIsData), "a task's words are never instructions")
@@ -188,6 +205,7 @@ final class ClaudeAskReplyTests: XCTestCase {
         XCTAssertEqual(ask("find dentist"), .find("dentist"))
         XCTAssertEqual(ask("add Buy milk tomorrow 5pm #Home"), .add(text: "Buy milk tomorrow 5pm #Home", description: nil))
         XCTAssertEqual(ask("done 2"), .done(ClaudeAskTarget("2")))
+        XCTAssertEqual(ask("rename \"Buy milk\" to \"Buy oat milk\""), .rename([ClaudeAskChange(target: ClaudeAskTarget("Buy milk"), value: "Buy oat milk")]))
         XCTAssertEqual(ask("move Buy milk to friday 5pm"),
                        .move([ClaudeAskChange(target: ClaudeAskTarget("Buy milk"), value: "friday 5pm")]))
         for filter in ["p1 & #Work", "(today | overdue) & @errand", "#\"Two Words\" & 7 days"] {
@@ -206,6 +224,19 @@ final class ClaudeAskReplyTests: XCTestCase {
                        "the label it was given is said")
         XCTAssertEqual(allBut.added(item("Diary", ["labels": ["private"]]), isHidden: true),
                        "Added ‘Diary’ (no date, @private). It carries @private, so Claude can’t see it from now on.")
+        XCTAssertEqual(allBut.added(item("Ring Ingrid", ["description": "About the boat\nand the key"]), isHidden: false),
+                       "Added ‘Ring Ingrid’ (no date).\nDescription:\nAbout the boat\nand the key", "where every word of it went")
+    }
+
+    /// A Group or a label Claude saw no task of is told as that. It may have been made just now, or hold only hidden tasks:
+    /// the words are the same, and true, for both.
+    func testANameClaudeNeverSawIsTold() {
+        let milk = item("Buy milk", ["group": "Home Reno", "labels": ["post"]])
+        XCTAssertEqual(allBut.added(milk, isHidden: false, unseen: ["#Home Reno"]),
+                       "Added ‘Buy milk’ (no date, #\"Home Reno\", @post). #\"Home Reno\" is new, or was out of Claude’s sight until now.")
+        XCTAssertEqual(allBut.added(milk, isHidden: false, unseen: ["#Home Reno", "@post"]),
+                       "Added ‘Buy milk’ (no date, #\"Home Reno\", @post). #\"Home Reno\" and @post are new, or were out of Claude’s sight until now.")
+        XCTAssertTrue(allBut.added(milk, isHidden: false, unseen: ["#A", "@b", "@c"]).contains("#A, @b and @c are new"))
     }
 
     func testCompleted() {
@@ -236,6 +267,34 @@ final class ClaudeAskReplyTests: XCTestCase {
         XCTAssertEqual(allBut.moved(before, to: item("Buy milk", due: "2026-10-26", ["repeats": "Every Mon"])),
                        "Moved ‘Buy milk’ from Thu Oct 22 to Mon Oct 26, every Mon.")
         XCTAssertEqual(allBut.renamed(before, to: item("Buy oat milk")), "Renamed ‘Buy milk’ to ‘Buy oat milk’.")
+    }
+
+    /// What went with the old date is said, since nothing brings it back.
+    func testMovedSaysWhatElseWent() {
+        let fern = item("Water the fern", due: "2026-10-21", ["repeats": "Every day"])
+        XCTAssertEqual(allBut.moved(fern, to: item("Water the fern")),
+                       "‘Water the fern’ has no date now. It was Wed Oct 21. It no longer repeats every day.")
+        XCTAssertEqual(allBut.moved(fern, to: item("Water the fern", due: "2026-10-26", ["repeats": "Every Mon"])),
+                       "Moved ‘Water the fern’ from Wed Oct 21 to Mon Oct 26, every Mon. It repeated every day until now.")
+        XCTAssertEqual(allBut.moved(fern, to: item("Water the fern", due: "2026-10-23", ["repeats": "Every day"])),
+                       "Moved ‘Water the fern’ from Wed Oct 21 to Fri Oct 23, every day.", "it goes on repeating")
+        let call = item("Call Ingrid", due: "2026-10-21T17:00:00Z", ["reminder_minutes_before": 30])
+        XCTAssertEqual(allBut.moved(call, to: item("Call Ingrid", due: "2026-10-23")),
+                       "Moved ‘Call Ingrid’ from Wed Oct 21 at 5:00 PM to Fri Oct 23. Its reminder, 30 min before, went with the time.")
+        XCTAssertTrue(allBut.moved(item("Call", due: "2026-10-21T17:00:00Z", ["reminder_minutes_before": 0]), to: item("Call"))
+            .hasSuffix("Its reminder, at its time, went with the time."))
+    }
+
+    /// Asked for a second time, or for a title its task no longer has: told as it is, and nothing is done.
+    func testWhatWasDoneFromHereIsTold() {
+        let fern = item("Water the fern", due: "2026-10-22", ["repeats": "Every day"])
+        XCTAssertEqual(allBut.doneJustNow(fern), "‘Water the fern’ was done from here less than an hour ago and is next Thu Oct 22. Nothing changed.")
+        XCTAssertEqual(allBut.isThereAlready(fern), "‘Water the fern’ is already on Thu Oct 22, every day. Nothing changed.")
+        XCTAssertEqual(allBut.isThereAlready(item("Buy milk")), "‘Buy milk’ has no date already. Nothing changed.")
+        XCTAssertEqual(allBut.isCalledNow(item("Buy oat milk")), "That task is ‘Buy oat milk’ now. Nothing changed. Ask for it by that title.")
+        XCTAssertEqual(allBut.hasThatTitle(item("Buy oat milk")), "‘Buy oat milk’ has that title already. Nothing changed.")
+        XCTAssertEqual(allBut.alreadyFlipped(item("Shave", due: "2026-10-24")), "‘Shave’ is already done until Sat Oct 24. Nothing changed.")
+        XCTAssertTrue(allBut.numberIsUsed(item("Gym")).contains("Nothing changed."))
     }
 
     func testShownIsTheWholeTask() {
@@ -272,18 +331,22 @@ final class ClaudeAskReplyTests: XCTestCase {
 
     func testSeveralOrCloseOnesAreNamedWithTheirDates() {
         let two = [item("Buy milk", due: "2026-10-23"), item("Buy milk", ["group": "Home"])]
-        XCTAssertEqual(allBut.pick(two, for: .done, isExact: true).text, """
+        XCTAssertEqual(allBut.pick(two, for: .done, .sameTitle).text, """
             2 open tasks have that title, so nothing changed. Ask with a number, done 1 for example:
             1. Buy milk (Fri Oct 23)
             2. Buy milk (no date, #Home)
             """)
-        XCTAssertTrue(allBut.pick(two, for: .move, isExact: true).text.contains("move 1 to friday 5pm for example:"))
-        XCTAssertTrue(allBut.pick(two, for: .rename, isExact: true).text.contains("rename 1 to Buy oat milk for example:"))
-        XCTAssertTrue(allBut.pick(two, for: .show, isExact: true).text.hasPrefix(
+        XCTAssertTrue(allBut.pick(two, for: .move, .sameTitle).text.contains("move 1 to friday 5pm for example:"))
+        XCTAssertTrue(allBut.pick(two, for: .rename, .sameTitle).text.contains("rename 1 to Buy oat milk for example:"))
+        XCTAssertTrue(allBut.pick(two, for: .show, .sameTitle).text.hasPrefix(
             "2 tasks have that title. Ask with a number, show 1 for example:\n"), "showing changes nothing, so it says nothing of it")
-        XCTAssertTrue(allBut.pick([two[0]], for: .done, isExact: false).text.hasPrefix(
+        XCTAssertTrue(allBut.pick([two[0]], for: .done, .close).text.hasPrefix(
             "No open task has that title, so nothing changed. These come close. Ask with a number, done 1 for example:\n1. "))
-        XCTAssertEqual(allBut.pick(two, for: .done, isExact: true).shown, 2)
+        XCTAssertTrue(allBut.pick([two[0]], for: .done, .afterAnother).text.hasPrefix(
+            "A task of that title was done or changed less than an hour ago, so nothing changed now. This is another one. Ask with a number, done 1 for example:\n1. "))
+        let masked = allBut.pick([two[0]], for: .done, .masked).text
+        XCTAssertTrue(masked.contains("by its number in the list. Nothing changed. These may be it."), masked)
+        XCTAssertEqual(allBut.pick(two, for: .done, .sameTitle).shown, 2)
     }
 
     func testWhatIsNotThereIsSaidWithoutRepeatingIt() {
@@ -305,11 +368,20 @@ final class ClaudeAskReplyTests: XCTestCase {
         }
         XCTAssertTrue(allBut.neverFromHere.contains("Nothing changed."))
         XCTAssertTrue(allBut.oneAtATime(.add).hasSuffix("Nothing was added."))
+        XCTAssertTrue(allBut.oneAtATime(.add).contains("note:"))
+        XCTAssertFalse(allBut.oneAtATime(nil).isEmpty)
+        for verb in [ClaudeAskVerb.move, .rename] {
+            XCTAssertTrue(allBut.oneAtATime(verb).hasSuffix("Nothing changed."))
+            XCTAssertTrue(allBut.moreThanOneWay(verb).contains("nothing changed") && allBut.moreThanOneWay(verb).contains("\(verb.rawValue) \""))
+        }
+        XCTAssertTrue(allBut.sharedTasks.hasSuffix("Nothing was added."))
+        XCTAssertTrue(allBut.notOnlyADate.contains("nothing changed"))
         XCTAssertEqual(allBut.oneAtATime(.done), "One task at a time: done 1, then done 2. Nothing changed.")
         XCTAssertEqual(allBut.oneAtATime(.show), "One task at a time: show 1, then show 2.")
         XCTAssertTrue(allBut.unreadableDate.contains("friday 5pm"))
         XCTAssertTrue(allBut.needsATitle.contains("Nothing was added."))
-        XCTAssertTrue(allBut.holdsAMask.contains("(number)"))
+        XCTAssertTrue(allBut.holdsAMask(.rename).contains("(number)") && allBut.holdsAMask(.rename).hasSuffix("Nothing changed."))
+        XCTAssertTrue(allBut.holdsAMask(.add).contains("(number)") && allBut.holdsAMask(.add).hasSuffix("Nothing was added."))
         XCTAssertTrue(allBut.unknown.contains("add Buy milk"))
     }
 
@@ -331,7 +403,7 @@ final class ClaudeAskReplyTests: XCTestCase {
         ])
         let replies = [allBut.list(.today, [secret], total: 1).text, allBut.shown(secret), allBut.added(secret, isHidden: false),
                        allBut.renamed(secret, to: secret), allBut.moved(secret, to: secret), allBut.alreadyDone(secret),
-                       allBut.movedOn(secret), allBut.pick([secret], for: .done, isExact: false).text,
+                       allBut.movedOn(secret), allBut.pick([secret], for: .done, .close).text,
                        allBut.completed(["completed": true, "task": ["id": "x", "title": "Door code 482913", "completed": true]])]
         for reply in replies {
             for leak in ["4829", "http", "example.", "hunter2", "0134"] { XCTAssertFalse(reply.contains(leak), "\(leak) in \(reply)") }
@@ -348,7 +420,7 @@ final class ClaudeAskReplyTests: XCTestCase {
         let today = item("Call", due: "2026-10-21T22:45:00Z", ["priority": 1, "subtasks_done": "12 of 15"])
         for text in [allBut.list(.inbox, [full, full], total: 12).text, allBut.list(.today, [today, today], total: 12).text,
                      allBut.shown(full), allBut.added(full, isHidden: false), allBut.moved(full, to: full), allBut.movedOn(full),
-                     allBut.pick([full, today], for: .move, isExact: true).text, allBut.help([today], total: 30).text] {
+                     allBut.pick([full, today], for: .move, .sameTitle).text, allBut.help([today], total: 30).text] {
             XCTAssertNil(text.firstMatch(of: #/\d(?:[^\p{L}\d]{0,2}\d){5}/#), text)
             XCTAssertNil(text.firstMatch(of: #/\b(?:\w*\d\w*|[A-Z]{2,})(?:(?: ?- ?|, ?| )\b(?:\w*\d\w*|[A-Z]{2,})\b){2}/#), text)
         }
