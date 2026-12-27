@@ -18,12 +18,16 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 SIMULATOR="${SIMULATOR:-iPhone 17}"
 
 signing=(-allowProvisioningUpdates)
+# On GitHub's runner a build goes on past its first error, so one run names them all: its compiler is older than the one the
+# app is written with, and a run takes half an hour.
+building=()
 suites=()
 for arg in "$@"; do
   case "$arg" in
     # xcodebuild forwards TEST_RUNNER_* from its own environment (not from build settings) to the test
     # process as HITLIST_UNSIGNED=1; tests that need an entitlement skip on it.
-    --unsigned) signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO); export TEST_RUNNER_HITLIST_UNSIGNED=1 ;;
+    --unsigned) signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO); export TEST_RUNNER_HITLIST_UNSIGNED=1
+                building=(-IDEBuildingContinueBuildingAfterErrors=YES) ;;
     core|macos|ios|ui) suites+=("$arg") ;;
     *) print -u2 "unknown argument: $arg (expected core, macos, ios, ui, --unsigned)"; exit 2 ;;
   esac
@@ -58,7 +62,7 @@ run_suite() {
     failed=1
     # Surface the cause right away; the full log stays on disk.
     print -- "--- $name: errors ---"
-    grep -E "(^|: )(error|fatal error): |xcodebuild: error|Testing failed|\*\* (BUILD|TEST) FAILED" "$log" | sort -u | head -40
+    grep -E "(^|: )(error|fatal error): |xcodebuild: error|Testing failed|\*\* (BUILD|TEST) FAILED" "$log" | sort -u | head -120
     print -- "--- $name: last 15 lines ---"
     tail -15 "$log"
   fi
@@ -68,7 +72,7 @@ for suite in "${suites[@]}"; do
   case "$suite" in
     core)  run_suite core swift test --package-path HITListCore ;;
     macos) run_suite macos xcodebuild test -project HITList.xcodeproj -scheme HITList \
-             -destination 'platform=macOS' "${signing[@]}" ;;
+             -destination 'platform=macOS' "${building[@]}" "${signing[@]}" ;;
     ios)   run_suite ios xcodebuild test -project HITList.xcodeproj -scheme HITList \
              -destination "platform=iOS Simulator,name=$SIMULATOR" "${signing[@]}" ;;
     ui)    run_suite ui xcodebuild test -project HITList.xcodeproj -scheme HITListUITests \

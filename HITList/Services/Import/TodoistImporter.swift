@@ -145,7 +145,7 @@ enum TodoistImporter {
         var ledger = TodoistImportLedger.load(at: ledgerURL)
         let receipts = receiptURL.map(loadReceipts(at:)) ?? []
         // Brief 218: with every import undone, what the record still names is read as before a first import.
-        let everyRunUndone = receiptURL.map { everyRunUndone(at: $0, ledger: ledger) } ?? false
+        let everyRunUndone = receiptURL.map { Self.everyRunUndone(at: $0, ledger: ledger) } ?? false
         if everyRunUndone { ledger = try ledger.begunAgain(in: context) }
         var brought = try ledger.brought(in: context, receipts: receipts)
         brought.everyRunUndone = everyRunUndone
