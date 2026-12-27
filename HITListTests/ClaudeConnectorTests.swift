@@ -301,6 +301,25 @@ final class ClaudeToolTests: XCTestCase {
         XCTAssertEqual(try call(ClaudeTools.getTask, ["id": "not-a-uuid"]).0.isError, true)
     }
 
+    /// Brief 216: a sub-task that is @private itself is hidden by the rule (brief 157), and its task's own answers named
+    /// and counted it all the same.
+    func testAPrivateSubtaskIsNotInItsTasksAnswer() throws {
+        let trip = try fetch("Plan trip")
+        let ring = try TaskActions.addSubtask("Hide the ring", to: trip, in: context)
+        ring.labels = [try TaskActions.findOrCreateLabel(named: "private", in: context)]
+        try context.save()
+        let id = JSONValue.string(trip.id.uuidString)
+        let (shown, json) = try call(ClaudeTools.getTask, ["id": id])
+        XCTAssertEqual(json["subtasks"]?.arrayValue?.compactMap { $0["title"]?.stringValue }, ["Book flights"])
+        XCTAssertFalse(shown.text.contains("Hide the ring"), shown.text)
+        XCTAssertEqual(try call(ClaudeTools.listTasks, ["filter": "#Travel"]).1["tasks"]?.arrayValue?.first?["subtasks_done"], "0 of 1")
+        XCTAssertFalse(try call(ClaudeTools.updateTask, ["id": id, "priority": 1]).0.text.contains("Hide the ring"))
+        XCTAssertFalse(try call(ClaudeTools.completeTask, ["id": id]).0.text.contains("Hide the ring"))
+        // Its only sub-tasks hidden, a task has none.
+        try fetch("Book flights").labels = ring.labels
+        XCTAssertNil(try call(ClaudeTools.getTask, ["id": id]).1["subtasks"])
+    }
+
     // MARK: add_task
 
     func testAddParsesQuickAddTextLikeTheApp() throws {
@@ -366,6 +385,40 @@ final class ClaudeToolTests: XCTestCase {
         XCTAssertEqual(json["next_due"], "2026-11-05")
         XCTAssertFalse(try fetch("Water plants").isCompleted)
         XCTAssertEqual(completed.first?.revert, .restoreDueDate(Self.today))
+    }
+
+    /// Brief 216: a Flipboard switch flips, as a tap on its row does. Rolled over like any other repeat, one never flipped
+    /// (no date yet) was marked completed and left the Flipboard, and a charger was done at its first flip.
+    func testCompletingASwitchFlipsIt() throws {
+        func addSwitch(_ title: String, due: Date?, flips: Int = 1) throws -> (TaskItem, JSONValue) {
+            let task = TaskItem(title: title, dueDate: due, labels: [try TaskActions.findOrCreateLabel(named: "flipboard", in: context)],
+                                recurrence: .weekly)
+            task.flipTarget = flips
+            context.insert(task)
+            try context.save()
+            return (task, .string(task.id.uuidString))
+        }
+        let (fresh, freshID) = try addSwitch("Descale the kettle", due: nil)
+        let (result, json) = try call(ClaudeTools.completeTask, ["id": freshID])
+        XCTAssertFalse(result.isError, result.text)
+        XCTAssertEqual(json["flipped"], true)
+        XCTAssertEqual(json["completed"], false)
+        XCTAssertEqual(json["task"]?["flipboard_switch"], "green")
+        XCTAssertNil(json["flips"])
+        XCTAssertFalse(fresh.isCompleted)
+        XCTAssertTrue(Flipboard.isMember(fresh), "still a switch")
+        XCTAssertNotNil(completed.first?.flip, "Undo puts the switch back as it was")
+        XCTAssertEqual(logged.first?.1["tool"], "complete_task")
+
+        let (gym, gymID) = try addSwitch("Go to the gym", due: Self.today, flips: 2)
+        let once = try call(ClaudeTools.completeTask, ["id": gymID]).1
+        XCTAssertEqual(once["flips"], "1 of 2")
+        XCTAssertEqual(once["task"]?["flipboard_switch"], "red", "still due")
+        XCTAssertNil(try call(ClaudeTools.completeTask, ["id": gymID]).1["flips"], "charged")
+        let due = gym.dueDate
+        XCTAssertTrue(try call(ClaudeTools.completeTask, ["id": gymID]).0.isError, "done for now")
+        XCTAssertEqual(gym.dueDate, due)
+        XCTAssertEqual(completed.count, 3)
     }
 
     // MARK: update_task

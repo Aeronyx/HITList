@@ -24,6 +24,8 @@ struct ClaudeToolHandler {
         let message: String
         init(_ message: String) { self.message = message }
         static let noTask = ToolError("No task with that id. List tasks to get current ids.")
+        static let onlySyntax = ToolError("That text is all syntax: give the task a title too.")
+        static let alreadyFlipped = ToolError("That Flipboard switch is already done for now.")
     }
 
     /// Said in a reply's `description_cut` when a description was longer than a task keeps (brief 200, review round 1,
@@ -57,9 +59,11 @@ struct ClaudeToolHandler {
         rule.isVisible(task, labelNames: Self.labelNames, parent: { $0.parent })
     }
 
-    /// Every task Claude may see, subtasks included.
-    func visibleTasks() throws -> [TaskItem] {
-        rule.visible(try context.fetch(FetchDescriptor<TaskItem>()), labelNames: Self.labelNames, parent: { $0.parent })
+    /// Every task Claude may see, subtasks included; `openOnly` leaves the completed ones in the store, most of it after
+    /// an import, unread.
+    func visibleTasks(openOnly: Bool = false) throws -> [TaskItem] {
+        let wanted = openOnly ? FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }) : FetchDescriptor<TaskItem>()
+        return rule.visible(try context.fetch(wanted), labelNames: Self.labelNames, parent: { $0.parent })
     }
 
     /// The visible task with this id; a hidden one is "no task", exactly like a missing one.
@@ -139,7 +143,7 @@ struct ClaudeToolHandler {
                                     knownLabels: labels.map(\.name), weekStart: weekStart)
         // The quick-add card's own path (no list defaults: the plain card).
         var parsed = QuickAddDraft(context: .plain, text: text).result(parser)
-        guard !parsed.title.isEmpty else { throw ToolError("That text is all syntax: give the task a title too.") }
+        guard !parsed.title.isEmpty else { throw ToolError.onlySyntax }
         parsed.labelNames = rule.labelsKeepingAccess(parsed.labelNames)
         let task = try TaskActions.create(from: parsed, defaultProject: nil, defaultLabel: nil, in: context)
         var cut = false
@@ -163,6 +167,7 @@ struct ClaudeToolHandler {
     private func completeTask(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
         let task = try self.task(arguments["id"])
         guard !task.isCompleted else { throw ToolError("That task is already completed.") }
+        if Flipboard.isMember(task) { return try flip(task) }
         let revert: CompletedTask.Revert = if task.recurrenceRule != nil, let due = task.dueDate { .restoreDueDate(due) } else { .uncomplete }
         // Taken before the roll-over: Undo puts the reminder and the ticked sub-tasks back too (round 32, brief 157).
         let rollOver: TaskActions.RollOver? = if case .restoreDueDate = revert { TaskActions.RollOver(task) } else { nil }
@@ -177,6 +182,28 @@ struct ClaudeToolHandler {
                           "note": "A repeating task moves to its next date instead of being marked done.", "task": json(task, full: false)])
         }
         return .json(["completed": true, "task": json(task, full: false)])
+    }
+
+    /// A Flipboard switch flips, as a tap on its row, a widget or Siri flips it (brief 216): its interval restarts from
+    /// today, a charger counts one flip, and one that is done for now stays as it is. Rolled over like any other repeat, a
+    /// charger was done at the first flip, and a switch never flipped was marked completed and gone from the Flipboard.
+    private func flip(_ task: TaskItem) throws -> MCPToolResult {
+        let record = Flipboard.completion(for: task)
+        let outcome = Flipboard.flip(task, in: context, now: now)
+        guard outcome != .ignored else { throw ToolError.alreadyFlipped }
+        log("Claude completed a task", ["tool": ClaudeTools.completeTask, "task": task.id.uuidString])
+        didWrite()
+        didComplete(record)
+        var reply: [String: JSONValue] = [
+            "completed": false, "flipped": true, "repeats": true, "next_due": dueJSON(task) ?? .null,
+            "note": "A Flipboard switch is flipped to done for now instead of being marked done.",
+        ]
+        if case .counted(let flips) = outcome {
+            reply["flips"] = .string("\(flips) of \(Flipboard.clampedTarget(task.flipTarget))")
+            reply["note"] = "This Flipboard switch takes several flips: one more is counted, and it is still due."
+        }
+        reply["task"] = json(task, full: false)
+        return .json(.object(reply))
     }
 
     private func updateTask(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
@@ -331,14 +358,16 @@ struct ClaudeToolHandler {
             out.removeValue(forKey: "labels")
             out.removeValue(forKey: "priority")
         }
-        let subtasks = task.orderedSubtasks
+        // A sub-task that is @private itself is hidden under a task Claude sees (brief 157): not named here and not
+        // counted (brief 216; until then its title was in its task's list).
+        let subtasks = task.orderedSubtasks.filter(isVisible)
         if !subtasks.isEmpty {
             if full {
                 out["subtasks"] = .array(subtasks.map {
                     ["id": .string($0.id.uuidString), "title": .string($0.title), "completed": .bool($0.isCompleted)]
                 })
-            } else if let progress = task.subtaskProgress {
-                out["subtasks_done"] = .string(progress.text)
+            } else {
+                out["subtasks_done"] = .string(SubtaskProgress(done: subtasks.filter(\.isCompleted).count, total: subtasks.count).text)
             }
         }
         return .object(out)
