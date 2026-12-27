@@ -941,7 +941,7 @@ final class ClaudeAskTests: XCTestCase {
                 container = ModelContainerFactory.preview()
                 settings.rule = ClaudeAccessRule(mode: mode, hiddenLabel: typed)
                 XCTAssertFalse(settings.rule.allows(labelNames: ["Not for Claude", "claude"]), "\(typed), as it is kept")
-                try insert("Plan the party", ["claude"], due: day(0))
+                let party = try insert("Plan the party", ["claude"], due: day(0))
                 let ring = try insert("Buy the ring", ["Not for Claude", "claude"], due: day(0), group: "Surprises")
                 let connector = handler(settings.rule, in: context)
                 for text in [ask("today"), ask("find ring"), ask("done Buy the ring"), ask("#Surprises"), connector.call(ClaudeTools.listTasks, [:]).text,
@@ -950,6 +950,9 @@ final class ClaudeAskTests: XCTestCase {
                     for word in ["Buy the ring", "Surprises", "Not for Claude"] { XCTAssertFalse(text.contains(word), "\(typed), \(mode): \(word) in \(text.prefix(300))") }
                 }
                 XCTAssertFalse(ring.isCompleted)
+                XCTAssertTrue(TaskActions.makeSubtask(ring, of: party, in: context, hiddenLabel: settings.rule.hiddenLabel))
+                XCTAssertEqual(ring.labelList.map(\.name), ["Not for Claude"], "nested, it keeps the label that hides it, and only that")
+                XCTAssertFalse(ask("show Plan the party").contains("Buy the ring"))
             }
         }
     }
