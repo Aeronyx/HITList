@@ -167,7 +167,7 @@ struct ClaudeToolHandler {
             throw ToolError.sharedTasks
         }
         let unseen = unseenNames(of: parsed, projects: projects, labels: labels)
-        parsed.labelNames = rule.labelsKeepingAccess(parsed.labelNames)
+        parsed.labelNames = asTheyAreSpelled(rule.labelsKeepingAccess(parsed.labelNames), labels)
         let task = try TaskActions.create(from: parsed, defaultProject: nil, defaultLabel: nil, in: context)
         var cut = false
         if let notes = arguments["description"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
@@ -198,6 +198,21 @@ struct ClaudeToolHandler {
         rule.showsContainer(holding: tasks ?? [], labelNames: Self.labelNames, parent: { $0.parent })
     }
 
+    /// Label names as the person's own labels spell them, where there is one ("NotforClaude" → "Not for Claude"), so that no
+    /// second label is made of the same words. Of a label Claude sees no task of, nothing more is told than before.
+    private func asTheyAreSpelled(_ names: [String], _ labels: [TaskLabel]) -> [String] {
+        var kept = Set<String>()
+        return names.map { name in
+            labels.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.name
+                ?? labels.first { ClaudeAccessRule.isSameLabel($0.name, name) && (isTheRules(name) || isSeen($0.tasks)) }?.name ?? name
+        }.filter { kept.insert($0.lowercased()).inserted }
+    }
+
+    /// The label that hides, or the one that shares.
+    private func isTheRules(_ name: String) -> Bool {
+        [rule.hiddenLabel, rule.sharedLabel].contains { ClaudeAccessRule.isSameLabel(name, $0) }
+    }
+
     /// The Group and labels of a new task that Claude could not know of ("#Home", "@post"): made now, or there with
     /// nothing but hidden tasks in them. Which of the two is not told apart. The labels the rule itself goes by are left
     /// out. As they are spelled where they exist.
@@ -208,7 +223,7 @@ struct ClaudeToolHandler {
             let own = projects.first { isSame($0.name, name) }
             if own.map({ !isSeen($0.tasks) }) ?? true { names.append("#" + (own?.name ?? name)) }
         }
-        for name in parsed.labelNames where !isSame(name, rule.hiddenLabel) && !isSame(name, rule.sharedLabel) {
+        for name in parsed.labelNames where !isTheRules(name) {
             let own = labels.first { isSame($0.name, name) }
             if own.map({ !isSeen($0.tasks) }) ?? true { names.append("@" + (own?.name ?? name)) }
         }
@@ -298,7 +313,7 @@ struct ClaudeToolHandler {
         let labelNames = try arguments["labels"].map { value -> [String] in
             guard let items = value.arrayValue else { throw ToolError("labels is a list of names, e.g. [\"home\", \"errand\"].") }
             let names = items.compactMap(\.stringValue).map { ClaudeAccessRule.normalized($0, fallback: "") }.filter { !$0.isEmpty }
-            return rule.labelsKeepingAccess(names)
+            return asTheyAreSpelled(rule.labelsKeepingAccess(names), try context.fetch(FetchDescriptor<TaskLabel>()))
         }
         let groupName = try arguments["group"].map { value -> String? in
             guard let name = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw ToolError("group is a Group's name.") }

@@ -45,20 +45,36 @@ public struct ClaudeAccessRule: Equatable, Sendable {
     /// The label this mode turns on: "private" (hides) or "claude" (shows).
     public var ruleLabel: String { mode == .allExceptHidden ? hiddenLabel : sharedLabel }
 
-    /// Label names compare like quick add's: case-insensitively.
-    static func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+    /// Whether two names are one label, however each was typed: "Not for Claude" on the label card or from Todoist is the
+    /// "NotforClaude" that Settings keeps. Capitals, accents, spaces, an "@" in front and characters that draw nothing are
+    /// left out on both sides. (Until brief 216's third round only capitals were, and a hiding label of several words hid
+    /// nothing.)
+    public static func isSameLabel(_ a: String, _ b: String) -> Bool { a == b || key(a) == key(b) }
+
+    private static func key(_ name: String) -> String {
+        let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        var key = String.UnicodeScalarView()
+        for scalar in folded.unicodeScalars where !scalar.properties.isWhitespace {
+            switch scalar.properties.generalCategory {
+            case .format, .control: continue
+            default: if scalar != "@" || !key.isEmpty { key.append(scalar) }
+            }
+        }
+        return String(key)
+    }
 
     /// Whether these labels hide a task, in either mode. With one name given to both, in "Only tasks with @claude" it
     /// shares, as the page says it does; it would otherwise show nothing at all.
     private func hides(_ labelNames: [String]) -> Bool {
-        if mode == .onlyShared, Self.same(hiddenLabel, sharedLabel) { return false }
-        return labelNames.contains { Self.same($0, hiddenLabel) }
+        guard !labelNames.isEmpty else { return false }
+        if mode == .onlyShared, Self.isSameLabel(hiddenLabel, sharedLabel) { return false }
+        return labelNames.contains { Self.isSameLabel($0, hiddenLabel) }
     }
 
     /// Whether a task in its own right with these labels is visible.
     public func allows(labelNames: [String]) -> Bool {
         guard !hides(labelNames) else { return false }
-        return mode == .allExceptHidden || labelNames.contains { Self.same($0, sharedLabel) }
+        return mode == .allExceptHidden || labelNames.contains { Self.isSameLabel($0, sharedLabel) }
     }
 
     /// No task sits this deep. Sub-tasks go one level, but two devices can nest them further until the next tidying
@@ -93,7 +109,7 @@ public struct ClaudeAccessRule: Equatable, Sendable {
     /// task Claude made or changed never drops out of its own sight by accident. Returns `labelNames`
     /// with it added when missing. A task given @private is left as it is: it was hidden on purpose.
     public func labelsKeepingAccess(_ labelNames: [String]) -> [String] {
-        guard mode == .onlyShared, !hides(labelNames), !labelNames.contains(where: { Self.same($0, sharedLabel) }) else { return labelNames }
+        guard mode == .onlyShared, !hides(labelNames), !labelNames.contains(where: { Self.isSameLabel($0, sharedLabel) }) else { return labelNames }
         return labelNames + [sharedLabel]
     }
 }

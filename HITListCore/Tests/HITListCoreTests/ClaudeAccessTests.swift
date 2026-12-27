@@ -83,6 +83,22 @@ final class ClaudeAccessTests: XCTestCase {
         one.above = nil
     }
 
+    /// Settings keeps a label's name without its spaces; the label card and Todoist's import keep them. However it is typed,
+    /// it is one label, for hiding and for sharing (brief 216, third round: one of several words hid nothing).
+    func testALabelIsOneHoweverItIsTyped() {
+        for name in ["Not for Claude", "not for claude", "NotforClaude", " NOT  FOR\u{00A0}CLAUDE ", "Nót för Claude", "@Not for Claude", "Not for\u{200B} Claude"] {
+            for typed in ["Not for Claude", "@notforclaude"] {
+                XCTAssertFalse(ClaudeAccessRule(mode: .allExceptHidden, hiddenLabel: typed).allows(labelNames: ["home", name]), "\(typed), \(name)")
+                XCTAssertFalse(ClaudeAccessRule(mode: .onlyShared, hiddenLabel: typed).allows(labelNames: [name, "claude"]), "\(typed), \(name)")
+                XCTAssertTrue(ClaudeAccessRule(mode: .onlyShared, sharedLabel: typed).allows(labelNames: [name]), "\(typed), \(name)")
+            }
+        }
+        for name in ["Not for Claudia", "for Claude", "Not-for-Claude", ""] {
+            XCTAssertTrue(ClaudeAccessRule(mode: .allExceptHidden, hiddenLabel: "Not for Claude").allows(labelNames: [name]), name)
+        }
+        XCTAssertEqual(ClaudeAccessRule(mode: .onlyShared, sharedLabel: "For Claude").labelsKeepingAccess(["For claude"]), ["For claude"], "there already")
+    }
+
     /// One name for both labels: the mode on the page says what it does.
     func testOneNameForBothLabels() {
         let node = Node("note", ["mine"])
