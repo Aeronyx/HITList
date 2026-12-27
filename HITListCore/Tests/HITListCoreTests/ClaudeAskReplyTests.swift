@@ -29,11 +29,11 @@ final class ClaudeAskReplyTests: XCTestCase {
         ], total: 5)
         XCTAssertEqual(page.text, """
             Today, Wed Oct 21: 5 tasks, 2 overdue.
-            1. Pay rent (overdue since Tue Oct 20, p1, #Finance)
+            1. Pay rent (p1, overdue since Tue Oct 20, #Finance)
             2. Stand-up (overdue since 9:00 AM)
-            3. Buy milk (5:00 PM, #"Home Reno", @errand @shop)
+            3. Buy milk (at 5:00 PM, #"Home Reno", @errand @shop)
             4. Water plants (no time, every day)
-            5. Pack (no time, 1 of 3 sub-tasks done)
+            5. Pack (no time, sub-tasks 1 of 3 done)
             """)
         XCTAssertEqual(page.shown, 5)
     }
@@ -46,16 +46,18 @@ final class ClaudeAskReplyTests: XCTestCase {
             item("Noon", due: "2026-10-24T12:00:00Z"),
             item("Midnight", due: "2026-10-25T00:00:00Z"),
             item("Next year", due: "2027-01-02"),
+            item("A year on", due: "2027-10-12T17:00:00Z"),
             item("Some day"),
-        ], total: 7)
+        ], total: 8)
         XCTAssertEqual(rows(page), [
-            "1. Late (overdue since Wed Oct 21, 9:00 AM)",
+            "1. Late (overdue since Wed Oct 21 at 9:00 AM)",
             "2. Today (Wed Oct 21)",
-            "3. Friday (Fri Oct 23, 5:05 PM)",
-            "4. Noon (Sat Oct 24, 12:00 PM)",
-            "5. Midnight (Sun Oct 25, 12:00 AM)",
-            "6. Next year (Sat Jan 2, 2027)",
-            "7. Some day (no date)",
+            "3. Friday (Fri Oct 23 at 5:05 PM)",
+            "4. Noon (Sat Oct 24 at 12:00 PM)",
+            "5. Midnight (Sun Oct 25 at 12:00 AM)",
+            "6. Next year (Sat Jan 2)",
+            "7. A year on (Tue 12 Oct 2027 at 5:00 PM)",
+            "8. Some day (no date)",
         ])
     }
 
@@ -66,7 +68,7 @@ final class ClaudeAskReplyTests: XCTestCase {
         let json: JSONValue = ["id": "x", "title": "Call", "due": "2026-10-23T17:00:00-04:00", "completed": false]
         let page = ClaudeAskReply(rule: ClaudeAccessRule(mode: .allExceptHidden), now: Fixed.now, calendar: calendar)
             .list(.upcoming, [ClaudeAskItem(json, calendar: calendar)!], total: 1)
-        XCTAssertEqual(rows(page), ["1. Call (Fri Oct 23, 5:00 PM)"])
+        XCTAssertEqual(rows(page), ["1. Call (Fri Oct 23 at 5:00 PM)"])
     }
 
     func testSwitchesAndCompletedTasksSayWhatTheyAre() {
@@ -81,6 +83,7 @@ final class ClaudeAskReplyTests: XCTestCase {
             "3. Old thing (done Tue Oct 20)",
         ])
         XCTAssertTrue(page.text.hasPrefix("That filter: 3 tasks.\n"), "a switch or a done task is never overdue")
+        XCTAssertEqual(allBut.list(.filter("all"), [], total: 0).text, "Every open task: no tasks.")
     }
 
     func testASubtaskSaysWhoseItIs() {
@@ -195,7 +198,7 @@ final class ClaudeAskReplyTests: XCTestCase {
     func testAdded() {
         XCTAssertEqual(allBut.added(item("Buy milk", due: "2026-10-22T17:00:00Z", ["group": "Home", "reminder_minutes_before": 60]),
                                     isHidden: false),
-                       "Added ‘Buy milk’ (Thu Oct 22, 5:00 PM, #Home, reminder 1 hour before).")
+                       "Added ‘Buy milk’ (Thu Oct 22 at 5:00 PM, #Home, reminder 1 hour before).")
         XCTAssertEqual(onlyShared.added(item("Draft", ["labels": ["claude"]]), isHidden: false), "Added ‘Draft’ (no date, @claude).",
                        "the label it was given is said")
         XCTAssertEqual(allBut.added(item("Diary", ["labels": ["private"]]), isHidden: true),
@@ -223,8 +226,8 @@ final class ClaudeAskReplyTests: XCTestCase {
 
     func testMovedSaysWhereItWas() {
         let before = item("Buy milk", due: "2026-10-22"), after = item("Buy milk", due: "2026-10-23T17:00:00Z")
-        XCTAssertEqual(allBut.moved(before, to: after), "Moved ‘Buy milk’ from Thu Oct 22 to Fri Oct 23, 5:00 PM.")
-        XCTAssertEqual(allBut.moved(item("Buy milk"), to: after), "Moved ‘Buy milk’ to Fri Oct 23, 5:00 PM. It had no date.")
+        XCTAssertEqual(allBut.moved(before, to: after), "Moved ‘Buy milk’ from Thu Oct 22 to Fri Oct 23 at 5:00 PM.")
+        XCTAssertEqual(allBut.moved(item("Buy milk"), to: after), "Moved ‘Buy milk’ to Fri Oct 23 at 5:00 PM. It had no date.")
         XCTAssertEqual(allBut.moved(before, to: item("Buy milk")), "‘Buy milk’ has no date now. It was Thu Oct 22.")
         XCTAssertEqual(allBut.moved(item("Buy milk"), to: item("Buy milk")), "‘Buy milk’ has no date, as before.")
         XCTAssertEqual(allBut.moved(before, to: item("Buy milk", due: "2026-10-26", ["repeats": "Every Mon"])),
@@ -239,9 +242,9 @@ final class ClaudeAskReplyTests: XCTestCase {
             "subtasks": [["title": "Passport", "completed": true], ["title": "Socks", "completed": false]],
         ]))
         XCTAssertEqual(text, """
-            ‘Pack for Oslo’ (Fri Oct 23, p2, #Travel, @trip, every year on Oct 23)
+            ‘Pack for Oslo’ (p2, Fri Oct 23, #Travel, @trip, every year on Oct 23)
             Deadline: Fri Oct 30
-            Reminder: Thu Oct 22, 8:00 AM
+            Reminder: Thu Oct 22 at 8:00 AM
             Place: Attic
             Sub-tasks, 1 of 2 done:
             - Passport (done)
@@ -267,16 +270,16 @@ final class ClaudeAskReplyTests: XCTestCase {
     func testSeveralOrCloseOnesAreNamedWithTheirDates() {
         let two = [item("Buy milk", due: "2026-10-23"), item("Buy milk", ["group": "Home"])]
         XCTAssertEqual(allBut.pick(two, for: .done, isExact: true).text, """
-            2 open tasks have that title, so nothing changed. Ask with a number, such as done 1:
+            2 open tasks have that title, so nothing changed. Ask with a number, done 1 for example:
             1. Buy milk (Fri Oct 23)
             2. Buy milk (no date, #Home)
             """)
-        XCTAssertTrue(allBut.pick(two, for: .move, isExact: true).text.contains("such as move 1 to friday 5pm:"))
-        XCTAssertTrue(allBut.pick(two, for: .rename, isExact: true).text.contains("such as rename 1 to Buy oat milk:"))
+        XCTAssertTrue(allBut.pick(two, for: .move, isExact: true).text.contains("move 1 to friday 5pm for example:"))
+        XCTAssertTrue(allBut.pick(two, for: .rename, isExact: true).text.contains("rename 1 to Buy oat milk for example:"))
         XCTAssertTrue(allBut.pick(two, for: .show, isExact: true).text.hasPrefix(
-            "2 tasks have that title. Ask with a number, such as show 1:\n"), "showing changes nothing, so it says nothing of it")
+            "2 tasks have that title. Ask with a number, show 1 for example:\n"), "showing changes nothing, so it says nothing of it")
         XCTAssertTrue(allBut.pick([two[0]], for: .done, isExact: false).text.hasPrefix(
-            "No open task has that title, so nothing changed. These come close. Ask with a number, such as done 1:\n1. "))
+            "No open task has that title, so nothing changed. These come close. Ask with a number, done 1 for example:\n1. "))
         XCTAssertEqual(allBut.pick(two, for: .done, isExact: true).shown, 2)
     }
 
@@ -288,6 +291,8 @@ final class ClaudeAskReplyTests: XCTestCase {
                        "There is no list from the last hour, so a number means nothing now. Nothing changed. Ask for a list first, such as today.")
         XCTAssertEqual(allBut.beyondTheList(5, for: .done), "The last list ended at 5. Nothing changed.")
         XCTAssertEqual(allBut.beyondTheList(5, for: .show), "The last list ended at 5.")
+        XCTAssertEqual(allBut.beyondTheList(0, for: .done), "The last list was empty. Nothing changed.")
+        XCTAssertTrue(allBut.noListToGoOnWith.contains("such as today"))
         XCTAssertEqual(allBut.numberIsGone(for: .done), "The task with that number is no longer there. Nothing changed. Ask for the list again.")
     }
 
@@ -324,7 +329,23 @@ final class ClaudeAskReplyTests: XCTestCase {
                        allBut.movedOn(secret), allBut.pick([secret], for: .done, isExact: false).text,
                        allBut.completed(["completed": true, "task": ["id": "x", "title": "Door code 482913", "completed": true]])]
         for reply in replies {
-            for leak in ["4829", "http", "example", "hunter2", "0134"] { XCTAssertFalse(reply.contains(leak), "\(leak) in \(reply)") }
+            for leak in ["4829", "http", "example.", "hunter2", "0134"] { XCTAssertFalse(reply.contains(leak), "\(leak) in \(reply)") }
+        }
+    }
+
+    /// Duet takes numbers with only a mark between them, and three short groups in a row, for a code: no row, whatever is
+    /// in it, sets them side by side.
+    func testNoRowPutsItsOwnNumbersSideBySide() {
+        let full = item("Call", due: "2027-12-12T22:45:00Z", [
+            "priority": 1, "group": "Q4", "labels": ["b12"], "repeats": "Every 12 weeks on Mon", "subtasks_done": "12 of 15",
+            "reminder_minutes_before": 45, "deadline": "2027-12-24",
+        ])
+        let today = item("Call", due: "2026-10-21T22:45:00Z", ["priority": 1, "subtasks_done": "12 of 15"])
+        for text in [allBut.list(.inbox, [full, full], total: 12).text, allBut.list(.today, [today, today], total: 12).text,
+                     allBut.shown(full), allBut.added(full, isHidden: false), allBut.moved(full, to: full), allBut.movedOn(full),
+                     allBut.pick([full, today], for: .move, isExact: true).text, allBut.help([today], total: 30).text] {
+            XCTAssertNil(text.firstMatch(of: #/\d(?:[^\p{L}\d]{0,2}\d){5}/#), text)
+            XCTAssertNil(text.firstMatch(of: #/\b(?:\w*\d\w*|[A-Z]{2,})(?:(?: ?- ?|, ?| )\b(?:\w*\d\w*|[A-Z]{2,})\b){2}/#), text)
         }
     }
 

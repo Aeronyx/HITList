@@ -18,12 +18,40 @@ final class ClaudeAskMaskTests: XCTestCase {
     func testOrdinaryTitlesStayAsTheyAre() {
         assertKeeps([
             "Buy milk", "Call Sam at 5", "Buy 12 eggs", "Read chapters 3, 4 and 5", "Q4 report", "Taxes 2026", "Read 1984",
-            "Plan 2026-2027 budget", "Meeting 10:30-11:45", "Standup at 9:05 AM", "Watch 24", "Run 5k", "10k steps",
+            "Meeting 10:30-11:45", "Standup at 9:05 AM", "Watch 24", "Run 5k", "10k steps",
             "Room 101", "Bus 42", "Pages 10-25", "24/7 support", "50% off sale", "3rd birthday", "Buy an iPhone 16 case",
             "WWDC26 talks", "B12 vitamins", "mp3 player", "COVID-19 booster", "Ship 0.9.24", "Update to iOS 26.2.1",
-            "Pay $1,250.50 rent", "Pay €900", "Walk 10,000 steps", "Due 12/26", "Party on 12/26/2026", "Trip 2026-12-26",
-            "Dentist June 12 2026", "Exam 3 Jan 2027", "Buy a 65 inch TV", "Flight BA 287", "Order 3 pizzas",
+            "Pay $1,250.50 rent", "Pay €900", "Walk 10,000 steps", "Due 12/26", "Exam 3 Jan 2027", "Buy a 65 inch TV",
+            "Flight BA 287", "Order 3 pizzas", "Call MOM", "Fix USB HUB", "21st birthday",
             "Déjeuner avec Zoé", "買牛奶", "Cake 🎂 for Sam", "Family 👨‍👩‍👧 dinner",
+        ])
+    }
+
+    /// What has a code's shape as it is typed is written another way, not masked.
+    func testDatesPricesAndUnitsAreWrittenAnotherWay() {
+        assertMasks([
+            ("Trip 2026-12-26", "Trip 26 Dec 2026"),
+            ("Party on 12/26/2026", "Party on 26 Dec 2026"),
+            ("Party on 26/12/2026", "Party on 26 Dec 2026"),
+            ("Party on 26.12.26", "Party on 26 Dec 2026"),
+            ("Dentist June 12, 2026", "Dentist 12 June 2026"),
+            ("Plan 2026-2027 budget", "Plan 2026 to 2027 budget"),
+            ("Season 2026-27", "Season 2026 to 27"),
+            ("Plan for 2026/27", "Plan for 2026 to 27"),
+            ("Report 2026-11", "Report Nov 2026"),
+            ("Pay $1250 rent", "Pay $1,250 rent"),
+            ("Pay 12500 € deposit", "Pay 12,500 € deposit"),
+            ("Walk 5000 steps", "Walk 5,000 steps"),
+            ("Buy a 5000mAh battery", "Buy a 5,000 mAh battery"),
+            ("Buy 250g coffee", "Buy 250 g coffee"),
+            ("Standup 10am, 11am and 2pm", "Standup 10 am, 11 am and 2pm"),
+            ("Move it to 1Password", "Move it to 1 Password"),
+            ("CALL MOM NOW", "Call Mom Now"),
+            ("Try the AWS SDK API", "Try the Aws Sdk Api"),
+            ("COVID-19 PCR TEST", "Covid-19 Pcr Test"),
+            ("Meet 10 AM-12 PM", "Meet 10 am-12 pm"),
+            ("Buy B12 D3 K2 vitamins", "Buy (number) vitamins"),
+            ("Read chapters 10, 11, 12", "Read chapters (number)"),
         ])
     }
 
@@ -67,6 +95,7 @@ final class ClaudeAskMaskTests: XCTestCase {
             ("CVV 123", "CVV (hidden)"),
             ("door code four eight two nine", "door code (number)"),
             ("Try 4 8 2 9 1 3", "Try (number)"),
+            ("Goals 2026 2027", "Goals (number)"),
         ])
     }
 
@@ -120,6 +149,7 @@ final class ClaudeAskMaskTests: XCTestCase {
         XCTAssertEqual(masked("Call 555\u{200D}0134"), "Call (number)", "a character that draws nothing hides no number")
         XCTAssertEqual(ClaudeAskMask.plain("2 cartons\n\n\noat, wifi password\nis hunter2\nlast line", lines: true),
                        "2 cartons\noat, wifi password (hidden)\nlast line", "a description keeps its lines")
+        XCTAssertEqual(ClaudeAskMask.plain("Boxes\n482\n913", lines: true), "Boxes\n(number)", "a number over two lines")
     }
 
     /// What is cut is cut after the masking, so half a number never shows.

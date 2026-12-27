@@ -6,13 +6,17 @@ import Foundation
 ///
 /// 1. **A link or an address** is "(link)": anything with "://" or "mailto:", an e-mail address, an IP address, and a
 ///    bare name with a domain's ending ("example.com/a", "notes.md" too).
-/// 2. **A number with four digits or more** is "(number)", its groups counted together ("555-0134", "978-0-14-…"), and so
+/// 2. **A number of four digits or more** is "(number)", its groups counted together ("555-0134", "978-0-14-…"), and so
 ///    is a word that mixes letters and digits the way an order, a booking or a flight does ("UA1182", "X7K9QT"). What a
-///    person reads as something else stays: a year, a time, a date, a price, "10,000", "5000 steps", "0.9.24",
-///    "iPhone 16", "WWDC26". Five digits in groups are a number too; four in small groups are not ("pages 10-25").
+///    person reads as something else stays: a year, a time, "10,000", "0.9.24", "iPhone 16", "WWDC26". Five digits in
+///    groups are a number too; four in small groups are not ("pages 10-25").
 /// 3. **What is said to be a secret** is "(hidden)": all that follows "password is", "PIN:", "login =" on its line, the
 ///    word after "password", "PIN", "code", "token" and the like when it has a digit or is all capitals, and anything in
 ///    the shape of a key. "Change the bank password" says none and stays.
+///
+/// And some words are only written another way, because as they stand they have the shape of a code: "2026-12-26" is
+/// "26 Dec 2026", "$1250" is "$1,250", "250g" is "250 g", and "CALL MOM NOW", three groups of capitals, is "Call Mom Now".
+/// So a title may come back from Claude a little changed, and `ClaudeAsk` looks for it in this form too.
 ///
 /// Masked before it is cut to length, so half a number never shows. Not a guard of the @private rule: a hidden task
 /// never gets this far (`ClaudeToolHandler`).
@@ -30,9 +34,11 @@ public enum ClaudeAskMask {
         out = links(in: out)
         out = keys(in: out)
         out = secrets(in: out)
+        out = reworded(out)
         out = numbers(in: out)
         out = references(in: out)
         out = Pattern.spelledDigits.replace(in: out, with: number)
+        out = groups(in: out)
         return limit.map { cut(out, to: $0) } ?? out
     }
 
@@ -84,13 +90,13 @@ public enum ClaudeAskMask {
 
     static func links(in text: String) -> String {
         var out = Pattern.markdownLink.replace(in: text, with: "$1 " + link)
-        out = Pattern.schemeLink.replace(in: out) { match in link + endMarks(of: match) }
+        out = Pattern.schemeLink.replace(in: out) { link + endMarks(of: $0[0]) }
         out = Pattern.mailAddress.replace(in: out, with: link)
         out = Pattern.ipAddress.replace(in: out, with: link)
         return Pattern.bareDomain.replace(in: out) { match in
-            let name = match.prefix { !"/:?#".contains($0) }
-            guard let ending = name.split(separator: ".").last, domainEndings.contains(ending.lowercased()) else { return match }
-            return link + endMarks(of: match)
+            let name = match[0].prefix { !"/:?#".contains($0) }
+            guard let ending = name.split(separator: ".").last, domainEndings.contains(ending.lowercased()) else { return match[0] }
+            return link + endMarks(of: match[0])
         }
     }
 
@@ -128,6 +134,64 @@ public enum ClaudeAskMask {
         return Pattern.referenceThenValue.replace(in: out, with: "$1 " + number)
     }
 
+    // MARK: - Numbers that are something else
+
+    /// Dates in words, thousands with their comma, a unit apart from its number.
+    static func reworded(_ text: String) -> String {
+        var out = Pattern.isoDate.replace(in: text) { date($0[1], $0[2], $0[3]) ?? $0[0] }
+        // "12/26/2026" is the month first, as quick add reads it, and "26.12.2026" the day first; the other way round when
+        // only that is a date.
+        out = Pattern.numericDate.replace(in: out) { match in
+            let year = match[4].count == 2 ? "20" + match[4] : match[4]
+            let (first, second) = match[2] == "/" ? (match[1], match[3]) : (match[3], match[1])
+            return date(year, first, second) ?? date(year, second, first) ?? match[0]
+        }
+        out = Pattern.spokenDate.replace(in: out, with: "$2 $1 $3")
+        out = Pattern.yearSpan.replace(in: out) { match in
+            // "2026-12" is a month, "2026-27" the year after.
+            if match[2].count == 2, Int(match[2]) != ((Int(match[1]) ?? 0) + 1) % 100 { return month(match[2]).map { $0 + " " + match[1] } ?? match[0] }
+            return match[1] + " to " + match[2]
+        }
+        out = Pattern.amount.replace(in: out) { $0[1] + thousands($0[2]) + $0[3].replacingOccurrences(of: ",", with: ".") }
+        out = Pattern.amountBeforeSign.replace(in: out) { thousands($0[1]) + $0[2].replacingOccurrences(of: ",", with: ".") }
+        out = Pattern.count.replace(in: out) { thousands($0[1]) + " " + $0[2] }
+        return Pattern.unitAtNumber.replace(in: out, with: "$1 $2")
+    }
+
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    private static func month(_ digits: String) -> String? {
+        Int(digits).flatMap { months.indices.contains($0 - 1) ? months[$0 - 1] : nil }
+    }
+
+    private static func date(_ year: String, _ month: String, _ day: String) -> String? {
+        guard let name = self.month(month), let day = Int(day), (1...31).contains(day) else { return nil }
+        return "\(day) \(name) \(year)"
+    }
+
+    /// "12500" → "12,500".
+    private static func thousands(_ digits: String) -> String {
+        var out = ""
+        for (index, digit) in digits.enumerated() {
+            if index > 0, (digits.count - index) % 3 == 0 { out.append(",") }
+            out.append(digit)
+        }
+        return out
+    }
+
+    /// Three short groups in a row, each with a digit or all in capitals, are what a recovery code looks like. Capitals
+    /// become words ("Call Mom Now"); what is still three groups of digits is a number.
+    static func groups(in text: String) -> String {
+        Pattern.shortGroups.replace(in: text) { match in
+            var withDigits = 0
+            let words = Pattern.shortGroup.replace(in: match[0]) { group in
+                guard !group[0].contains(where: \.isNumber) else { withDigits += 1; return group[0] }
+                return ["AM", "PM"].contains(group[0]) ? group[0].lowercased() : group[0].prefix(1) + group[0].dropFirst().lowercased()
+            }
+            return withDigits >= 3 ? number : words
+        }
+    }
+
     // MARK: - Numbers
 
     /// One run of letters and digits.
@@ -160,7 +224,9 @@ public enum ClaudeAskMask {
             while end + 1 < atoms.count, atoms[end + 1].isDigits, let gap = gap(atoms[end], atoms[end + 1], characters),
                   digitGaps.contains(gap) { end += 1 }
             let group = Array(atoms[index...end])
-            if isANumber(group, characters) {
+            let isAYearAlone = group.count == 1 && isAYear(String(characters[group[0].range]))
+            // Four digits in one piece, or five in all.
+            if !isAYearAlone, group.contains(where: { $0.digits >= 4 }) || group.reduce(0, { $0 + $1.digits }) >= 5 {
                 var start = group.first!.range.lowerBound, stop = group.last!.range.upperBound
                 while start > 0, "+(#".contains(characters[start - 1]) { start -= 1 }
                 if characters[start..<stop].filter({ $0 == "(" }).count > characters[start..<stop].filter({ $0 == ")" }).count,
@@ -175,7 +241,7 @@ public enum ClaudeAskMask {
     }
 
     private static let digitGaps: Set<String> = [
-        " ", "-", "–", "—", ".", "/", "·", "|", "_", ")", ") ", ")-", " (", "(", "-(", " - ", " – ", " · ", " / ", " | ",
+        " ", "\n", "-", "–", "—", ".", "/", "·", "|", "_", ")", ") ", ")-", " (", "(", "-(", " - ", " – ", " · ", " / ", " | ",
     ]
 
     private static func atoms(of characters: [Character]) -> [Atom] {
@@ -203,14 +269,6 @@ public enum ClaudeAskMask {
     private static func gap(_ a: Atom, _ b: Atom, _ characters: [Character]) -> String? {
         let between = a.range.upperBound..<b.range.lowerBound
         return between.count <= 3 ? String(characters[between]) : nil
-    }
-
-    /// Four digits in one piece, or five in all; a year alone, or beside one small number ("week 52 2026"), is neither.
-    private static func isANumber(_ group: [Atom], _ characters: [Character]) -> Bool {
-        let years = group.filter { isAYear(String(characters[$0.range])) }.count
-        if years == group.count { return false }
-        if group.count == 2, years == 1, group.contains(where: { $0.digits <= 2 }), characters[group[0].range.upperBound] == " " { return false }
-        return group.contains { $0.digits >= 4 } || group.reduce(0) { $0 + $1.digits } >= 5
     }
 
     private static func isAYear(_ text: String) -> Bool {
@@ -250,11 +308,14 @@ private struct Pattern {
         regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
     }
 
-    func replace(in text: String, _ replacement: (String) -> String) -> String {
+    /// `replacement` gets the match and its groups ("" for one that took no part).
+    func replace(in text: String, _ replacement: ([String]) -> String) -> String {
         var out = text
         for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
-            guard let range = Range(match.range, in: text), let place = Range(match.range, in: out) else { continue }
-            out.replaceSubrange(place, with: replacement(String(text[range])))
+            guard let place = Range(match.range, in: out) else { continue }
+            out.replaceSubrange(place, with: replacement((0..<match.numberOfRanges).map { group in
+                Range(match.range(at: group), in: text).map { String(text[$0]) } ?? ""
+            }))
         }
         return out
     }
@@ -301,23 +362,31 @@ private struct Pattern {
     /// Never a year, a time, a price or thousands after one ("tickets 2026", "ticket 10:30", "invoice $1,250").
     static let referenceThenValue = Pattern(#"\b((?:order|invoice|booking|reservation|confirmation|reference|ref|tracking|account|acct|routing|member(?:ship)?|customer|policy|passport|licen[cs]e|serial|case|ticket|claim|card|pnr|locator|isbn|imei|vin)\.?(?:\s?(?:number|no\.?|id))?)"# + separated + #"(?!(?:19|20)\d{2}\b|\d{1,2}:\d{2}|\p{Sc}|\d{1,3},\d{3})"# + threeDigits)
 
-    /// Numbers a person reads as something else: a time, a date, a span of years, a price, thousands, a count of
-    /// something, a size, a version.
+    // Numbers written another way (`reworded`).
+    private static let year = #"(?:19|20)\d{2}"#
+    static let isoDate = Pattern(#"(?<![\d\-])("# + year + #")-(\d{1,2})-(\d{1,2})(?![\d\-])"#)
+    static let numericDate = Pattern(#"(?<![\d/.])(\d{1,2})([/.])(\d{1,2})\2("# + year + #"|\d{2})(?!\d|[/.]\d)"#)
+    static let spokenDate = Pattern(#"\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\.?\s(\d{1,2})(?:st|nd|rd|th)?,?\s("# + year + #")(?!\d)"#)
+    static let yearSpan = Pattern(#"(?<![\d\-])("# + year + #")\s?[\-–/]\s?("# + year + #"|\d{2})(?![\d\-/])"#)
+    static let amount = Pattern(#"(\p{Sc}\s?)(\d{4,9})([.,]\d{1,2})?(?![\d,])"#)
+    static let amountBeforeSign = Pattern(#"(?<![\p{L}\d.,/\-])(\d{4,9})([.,]\d{1,2})?(?=\s?(?:\p{Sc}|(?:dollars?|euros?|pounds?|usd|eur|gbp)\b))"#)
+    static let count = Pattern(#"(?<![\p{L}\d.,/\-])(\d{4,6})\s?(mah|ml|kg|mg|g|km|m|mi|ft|lbs?|kwh|kw|w|steps?|words?|pages?|calories|kcal|people|guests?|miles?|met(?:er|re)s?|minutes?|mins?|hours?)\b"#)
+    static let unitAtNumber = Pattern(#"(?<![\p{L}\d])(?=[\p{L}\d]{4})(\d{1,3})(?!(?:st|nd|rd|th)\b)(\p{L}+)(?![\p{L}\d])"#)
+
+    /// Numbers a person reads as something else: a time, a price, thousands, a size, a version.
     static let readsAsSomethingElse = Pattern([
         #"(?<![\d:.])\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\b)?(?![\d:])"#,
         #"(?<![\p{L}\d.\-])\d{1,2}\s?[ap]\.?m\b"#,
-        #"(?<![\d\-])(?:19|20)\d{2}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])(?![\d\-])"#,
-        #"(?<![\d/.])(?:0?[1-9]|[12]\d|3[01])([/.])(?:0?[1-9]|[12]\d|3[01])\1(?:(?:19|20)\d{2}|\d{2})(?![\d]|[/.]\d)"#,
-        #"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s\d{1,2}(?:st|nd|rd|th)?,?\s(?:19|20)\d{2}(?!\d)"#,
-        #"(?<![\d\-])(?:19|20)\d{2}\s?[\-–/]\s?(?:(?:19|20)\d{2}|\d{2})(?![\d\-/])"#,
-        #"\p{Sc}\s?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?(?!\d)"#,
-        #"\p{Sc}\s?\d{1,6}(?:[.,]\d{1,2})?(?![\d,])"#,
-        #"(?<![\p{L}\d.,/\-])\d{1,6}(?:[.,]\d{1,2})?\s?(?:\p{Sc}|(?:dollars?|euros?|pounds?|usd|eur|gbp)\b)"#,
-        #"(?<![\d,.])\d{1,3}(?:,\d{3})+(?!\d)"#,
-        #"(?<![\p{L}\d.,/\-])\d{1,4}\s?(?:mah|ml|cl|kg|mg|g|km|cm|mm|mi|ft|lbs?|oz|[kmgt]b|kwh|kw|wh|w|v|hz|fps|p|k|px|pts?|steps?|words?|pages?|calories|kcal|hours?|hrs?|minutes?|mins?|days?|weeks?|miles?|met(?:er|re)s?|people|guests?|percent)\b"#,
+        #"\p{Sc}\s?\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?(?![\d,])"#,
+        #"(?<![\d,.])\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?(?!\d)"#,
         #"(?<![\p{L}\d])\d{1,3}x\d{1,3}(?:x\d{1,3})?(?![\p{L}\d])"#,
         #"(?<![\p{L}\d.])(?=[\d.]*(?<!\d)\d(?!\d))\d{1,2}\.\d{1,2}\.\d{1,2}(?![\d]|\.\d)"#,
     ].map { "(?:" + $0 + ")" }.joined(separator: "|"))
+
+    /// A group of two to six letters and digits, with a digit in it or all in capitals.
+    private static let group = #"(?<![A-Za-z0-9])(?:(?=[A-Za-z]*\d)[A-Za-z0-9]{2,6}|[A-Z]{2,6})(?![A-Za-z0-9])"#
+    static let shortGroup = Pattern(group, [])
+    static let shortGroups = Pattern(group + #"(?:(?: ?[-–—·|] ?|, ?| )"# + group + "){2,}", [])
 
     /// "four eight two nine": three digits or more said in words.
     static let spelledDigits = Pattern(#"\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)(?:[\s,\-]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b){2,}"#)

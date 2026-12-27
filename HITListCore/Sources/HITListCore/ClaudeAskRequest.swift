@@ -113,7 +113,7 @@ struct ClaudeAskReader {
     let calendar: Calendar
 
     func read(_ raw: String) -> ClaudeAskRequest {
-        let text = Self.unquoted(Self.addressed(Self.cleaned(raw)))
+        let said = Self.addressed(Self.cleaned(raw)), text = Self.unquoted(said)
         guard !text.isEmpty else { return .help }
         let line = Self.oneLine(text)
         let bare = Self.bare(line)
@@ -124,7 +124,8 @@ struct ClaudeAskReader {
         if let list = listInWords(line) { return list }
         // Marks of the filter language that don't parse: a filter with a mistake in it, which the reply says.
         if case .text(_, .some) = SearchIntent(line, calendar: calendar, now: now) { return .list(.filter(line)) }
-        return .words(line)
+        // Words in quotes are the filter language's search.
+        return text == said ? .words(line) : .find(ClaudeAskRequest.lookedFor(in: line))
     }
 
     // MARK: Lists
@@ -234,7 +235,7 @@ struct ClaudeAskReader {
             return [ClaudeAskChange(target: ClaudeAskTarget(String(quoted.1)), value: unquoted(String(quoted.2)))]
         }
         var changes: [ClaudeAskChange] = []
-        for to in text.matches(of: #/(?i)\s+to\s+/#).reversed() {
+        for to in text.matches(of: #/(?i)\s+to\s+/#).suffix(8).reversed() {
             let title = text[..<to.range.lowerBound], value = unquoted(String(text[to.range.upperBound...]))
             guard !title.isEmpty, !value.isEmpty else { continue }
             changes.append(ClaudeAskChange(target: ClaudeAskTarget(String(title)), value: value))
@@ -352,6 +353,14 @@ public enum ClaudeAskMatch: Equatable, Sendable {
 
     /// At most this many likely ones are offered.
     public static let nearLimit = 5
+
+    /// A whole title, on one task or several.
+    public var isExact: Bool {
+        switch self {
+        case .one, .several: true
+        case .near, .none: false
+        }
+    }
 
     /// `wanted`: the readings of what was asked (`ClaudeAskTarget.titles`), the first the likeliest.
     public static func of(_ wanted: [String], among all: [String]) -> ClaudeAskMatch {

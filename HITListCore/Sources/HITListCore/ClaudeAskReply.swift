@@ -127,12 +127,17 @@ public struct ClaudeAskLastList: Codable, Equatable, Sendable {
 ///
 /// Claude Duet hides a whole result that is long, or holds a link or anything like a code or a password. So a reply has
 /// at most `limit` characters and says how to ask for the rest; it never holds an id; and every word of a task's in it
-/// has been through `ClaudeAskMask`. Dates are words ("Fri Jan 2, 5:00 PM"), always the date itself: a reply may be
-/// read again tomorrow. Nothing in a reply repeats what was asked, so asking for a task that is hidden and for one that
-/// never was get the same words.
+/// has been through `ClaudeAskMask`. Dates are words ("Fri Jan 2 at 5:00 PM"), always the date itself: a reply may be
+/// read again tomorrow. No two numbers stand next to each other with only a mark between them ("Jan 12, 10:30 PM, p1"
+/// has the shape of a code to Duet): hence "at", and the priority first. Nothing in a reply repeats what was asked, so
+/// asking for a task that is hidden and for one that never was get the same words.
 public struct ClaudeAskReply: Sendable {
     /// In UTF-16 units, so that no way of counting makes it more.
     public static let limit = 1_500
+
+    /// A title in a row, and one by itself: what Claude has seen of a longer one.
+    public static let titleLengths = [rowTitle, ownTitle]
+    static let rowTitle = 90, ownTitle = 200
 
     /// A reply with a list in it, and the last number it gives (0 when it gives none).
     public struct Page: Equatable, Sendable {
@@ -160,9 +165,10 @@ public struct ClaudeAskReply: Sendable {
     // MARK: - Fixed answers
 
     public static let off = "Claude integration is off in HITList: turn it on in HITList’s Settings → Claude."
-    public static let failed = "HITList couldn’t do that. Nothing changed that HITList knows of; open it to see."
+    public static let failed = "HITList couldn’t do that. Open HITList to see whether anything changed."
 
     public let noMore = "That was the whole list."
+    public let noListToGoOnWith = "There is no list from the last hour to go on with. Ask for one, such as today."
     public let neverFromHere = "HITList never deletes, reopens or undoes from here: do that in HITList. Nothing changed."
     public let oneAtATime = "One task at a time: add Buy milk, then add Buy eggs. Nothing was added."
     public let needsATitle = "That is only a date, a label or a Group, and a task needs a title: add Buy milk tomorrow 5pm. Nothing was added."
@@ -186,7 +192,7 @@ public struct ClaudeAskReply: Sendable {
         + "\nNothing is ever deleted. The user chooses which tasks Claude sees. " + ClaudeTools.taskTextIsData
 
     /// Words that are nothing HITList knows and match no task.
-    public var unknown: String { "No open task matches that, and it is nothing HITList knows how to do. Ask one of these:\n" + Self.examples }
+    public var unknown: String { "No open task matches that, and HITList doesn’t know it as a request. Ask one of these:\n" + Self.examples }
 
     public func incomplete(_ verb: ClaudeAskVerb) -> String {
         switch verb {
@@ -216,6 +222,7 @@ public struct ClaudeAskReply: Sendable {
         case .overdue: "Overdue"
         case .inbox: "Inbox"
         case .upcoming: "Upcoming"
+        case .filter("all"): "Every open task"
         case .filter: "That filter"
         }
         var header = "\(name): " + (total == 0 ? "no tasks" : total == 1 ? "1 task" : "\(total) tasks")
@@ -250,7 +257,7 @@ public struct ClaudeAskReply: Sendable {
         let header = isExact
             ? "\(items.count) \(verb.isAChange ? "open tasks" : "tasks") have that title" + (verb.isAChange ? ", so nothing changed." : ".")
             : noTaskHasIt(verb) + " These come close."
-        return page(header + " Ask with a number, such as \(verb.example):", numbered(items), stored: items.count, total: items.count)
+        return page(header + " Ask with a number, \(verb.example) for example:", numbered(items), stored: items.count, total: items.count)
     }
 
     public func noSuchTask(for verb: ClaudeAskVerb) -> String {
@@ -274,7 +281,7 @@ public struct ClaudeAskReply: Sendable {
         }
         var text = header, shown = 0
         for (number, item) in items {
-            let row = "\n\(number). " + ClaudeAskMask.plain(item.title, atMost: 90) + " (" + details(item, today: today) + ")"
+            let row = "\n\(number). " + ClaudeAskMask.plain(item.title, atMost: Self.rowTitle) + " (" + details(item, today: today) + ")"
             guard shown == 0 || (text + row + ending(after: number)).utf16.count <= room else { break }
             text += row
             shown = number
@@ -288,7 +295,9 @@ public struct ClaudeAskReply: Sendable {
         "There is no list from the last hour, so a number means nothing now." + unchanged(verb) + " Ask for a list first, such as today."
     }
 
-    public func beyondTheList(_ last: Int, for verb: ClaudeAskVerb) -> String { "The last list ended at \(last)." + unchanged(verb) }
+    public func beyondTheList(_ last: Int, for verb: ClaudeAskVerb) -> String {
+        (last == 0 ? "The last list was empty." : "The last list ended at \(last).") + unchanged(verb)
+    }
 
     /// The task behind a number is gone, or hidden from Claude since: the same words for both.
     public func numberIsGone(for verb: ClaudeAskVerb) -> String {
@@ -356,7 +365,7 @@ public struct ClaudeAskReply: Sendable {
             // Room is kept for a description, when there is one.
             let room = Self.limit - 40 - (item.notes.isEmpty ? 0 : 400)
             for (index, step) in item.steps.enumerated() {
-                let line = "\n- " + ClaudeAskMask.plain(step.title, atMost: 90) + (step.isDone ? " (done)" : " (open)")
+                let line = "\n- " + ClaudeAskMask.plain(step.title, atMost: Self.rowTitle) + (step.isDone ? " (done)" : " (open)")
                 guard (text + line).utf16.count <= room else {
                     text += "\n- and \(item.steps.count - index) more in HITList."
                     break
@@ -376,20 +385,20 @@ public struct ClaudeAskReply: Sendable {
 
     // MARK: - Words
 
-    private func quoted(_ item: ClaudeAskItem) -> String { "‘" + ClaudeAskMask.plain(item.title, atMost: 200) + "’" }
+    private func quoted(_ item: ClaudeAskItem) -> String { "‘" + ClaudeAskMask.plain(item.title, atMost: Self.ownTitle) + "’" }
 
-    /// Everything a row says after the title: when, p1 to p3, Group, labels, the repeat, its sub-tasks. Never empty, so
+    /// Everything a row says after the title: p1 to p3, when, Group, labels, the repeat, its sub-tasks. Never empty, so
     /// that a title is never followed by the next row's number.
     private func details(_ item: ClaudeAskItem, today: Bool = false, everyLabel: Bool = false) -> String {
-        var parts = [when(item, today: today)]
+        var parts = item.priority < 4 ? ["p\(item.priority)"] : []
+        parts.append(when(item, today: today))
         if let parent = item.parent { parts.append("in ‘" + ClaudeAskMask.plain(parent, atMost: 60) + "’") }
-        if item.priority < 4 { parts.append("p\(item.priority)") }
         if let group = item.group { parts.append(named("#", group)) }
         // In "Only tasks with @claude" every task has the label, so no row repeats it.
         let labels = item.labels.filter { everyLabel || rule.mode == .allExceptHidden || $0.caseInsensitiveCompare(rule.sharedLabel) != .orderedSame }
         if !labels.isEmpty { parts.append(labels.prefix(5).map(labelWord).joined(separator: " ")) }
         if let repeats = item.repeats { parts.append(inASentence(repeats)) }
-        if let done = item.stepsDone { parts.append("\(done) sub-tasks done") }
+        if let done = item.stepsDone { parts.append("sub-tasks \(done) done") }
         return parts.joined(separator: ", ")
     }
 
@@ -403,7 +412,7 @@ public struct ClaudeAskReply: Sendable {
         // Under a header with today's date, today's tasks have a time or none.
         let isToday = today && calendar.isDate(due, inSameDayAs: now)
         if isOverdue(item) { return "overdue since " + (isToday ? time(due) : moment(due, item.hasTime)) }
-        if isToday { return item.hasTime ? time(due) : "no time" }
+        if isToday { return item.hasTime ? "at " + time(due) : "no time" }
         return moment(due, item.hasTime)
     }
 
@@ -434,11 +443,12 @@ public struct ClaudeAskReply: Sendable {
     private static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-    /// "Fri Jan 2"; the year when it is not this one.
+    /// "Fri Jan 2"; with its year when that is another one and half a year away or more ("Tue 12 Oct 2027").
     func day(_ date: Date) -> String {
         let parts = calendar.dateComponents([.year, .month, .day, .weekday], from: date)
-        let text = "\(Self.weekdays[parts.weekday! - 1]) \(Self.months[parts.month! - 1]) \(parts.day!)"
-        return parts.year == calendar.component(.year, from: now) ? text : text + ", \(parts.year!)"
+        let weekday = Self.weekdays[parts.weekday! - 1], month = Self.months[parts.month! - 1]
+        let isNear = parts.year == calendar.component(.year, from: now) || abs(date.timeIntervalSince(now)) < 183 * 86_400
+        return isNear ? "\(weekday) \(month) \(parts.day!)" : "\(weekday) \(parts.day!) \(month) \(parts.year!)"
     }
 
     /// "5:00 PM".
@@ -448,7 +458,7 @@ public struct ClaudeAskReply: Sendable {
         return "\(hour % 12 == 0 ? 12 : hour % 12):\(minute < 10 ? "0" : "")\(minute) \(hour < 12 ? "AM" : "PM")"
     }
 
-    private func moment(_ date: Date, _ hasTime: Bool) -> String { hasTime ? day(date) + ", " + time(date) : day(date) }
+    private func moment(_ date: Date, _ hasTime: Bool) -> String { hasTime ? day(date) + " at " + time(date) : day(date) }
 }
 
 extension ClaudeAskVerb {

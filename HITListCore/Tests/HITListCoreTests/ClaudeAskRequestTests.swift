@@ -70,6 +70,8 @@ final class ClaudeAskRequestTests: XCTestCase {
             XCTAssertEqual(ask(text), .find("dentist"), text)
         }
         XCTAssertEqual(ask("find buy oat milk"), .find("buy oat milk"))
+        XCTAssertEqual(ask("\"dentist\""), .find("dentist"), "words in quotes are looked for")
+        XCTAssertEqual(ask("“today”"), .list(.today), "and a request in quotes is the request")
         XCTAssertEqual(ask("find the"), .find("the"), "never emptied by the words it leaves out")
         XCTAssertEqual(ask("find"), .incomplete(.find))
     }
