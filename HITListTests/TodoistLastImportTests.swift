@@ -1,0 +1,984 @@
+import XCTest
+import SwiftData
+import HITListCore
+@testable import HITList
+
+/// Brief 218: George's last import, rehearsed. A made-up Todoist account on two days, 24 days apart, each read through
+/// the real client from a stubbed `URLProtocol` (nothing here reaches todoist.com), one row for each kind of thing that
+/// changes while a person goes on living in Todoist after importing. The first import is written as 0.9.21 wrote it on
+/// 2 December (its record of ids has no mark and no title match), then the store is lived in, then one of two roads is
+/// taken through the card's own model: import again, or Undo and then import.
+///
+/// The measure is `truth`: what the account of the second day becomes in an empty store. After his last import HITList's
+/// open tasks should be those, once each, and nothing of his own should be gone. These tests hold what each road gives
+/// today; what is wrong on the road "Undo, then import" is held by `XCTExpectFailure`, which says so the day it is
+/// mended. With `HITLIST_MEASURE=1` (`TEST_RUNNER_HITLIST_MEASURE=1` through xcodebuild) the whole table is printed.
+@MainActor
+final class TodoistLastImportTests: XCTestCase {
+    private let now = Date()
+    /// The day of the first import.
+    private lazy var day0 = now.addingTimeInterval(-24 * 86_400)
+    private lazy var first = MadeUpTodoist.dayZero(now: now, day0: day0)
+    private lazy var last = MadeUpTodoist.later(now: now, day0: day0)
+    private var folder: URL!
+
+    override func setUp() async throws {
+        StubTodoist.reset()
+        folder = FileManager.default.temporaryDirectory.appending(path: "todoist-218-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        StubTodoist.reset()
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    // MARK: Import again
+
+    /// The importer brings only ids it has not brought before: what came on the first day stays as it was, whatever became
+    /// of it in Todoist. Of the 44 tasks open there, 5 are here as Todoist has them, and 41 are open here that are not so
+    /// there (completed, deleted, or as they were three weeks ago).
+    func testImportingAgainLeavesWhatCameBeforeAsItWas() async throws {
+        let truth = try await truth()
+        let road = try await lived("again", ownThingsBefore: true, touched: true)
+        let before = try road.rows()
+        try await road.connectAndImport(last)
+        let after = try road.rows()
+        for (id, row) in before { XCTAssertEqual(after[id], row, "a row that was here changed") }
+        XCTAssertEqual(try road.asTodoistHasThem(truth), ["Unchanged", "New, in a project that came", "New, in a new project", "New, with sub-tasks",
+                                                          "His own task of the same title and Group"],
+                       "everything else is not as Todoist has it")
+        // (His own two tasks, "Mine: …", left out.)
+        let right = Set(try truth.open()), here = Set(try road.open().filter { !$0.hasPrefix("“Mine: ") })
+        XCTAssertEqual([right.count, right.intersection(here).count, here.subtracting(right).count], [44, 5, 41])
+        // The preview says which tasks it holds back, and nothing of the rest: 40 are "already in HITList (skipped)".
+        XCTAssertTrue(road.said.contains { $0.contains("4 open tasks were already in Todoist when you last imported") }, "\(road.said)")
+        XCTAssertEqual(road.model.message, "Imported 6 tasks, 3 Groups, 2 labels, 1 filter from Todoist. 40 tasks already here were skipped.")
+        if Self.measures { printTable("IMPORT AGAIN", road, truth: truth) }
+    }
+
+    /// The switch does not help: what was completed in Todoist since is "already here", and stays open here.
+    func testImportingAgainWithCompletedTasksLeavesThemOpenHere() async throws {
+        let road = try await lived("again-completed", ownThingsBefore: false, touched: false)
+        try await road.connectAndImport(first, completed: true)
+        try await road.connectAndImport(last, completed: true)
+        for title in ["Return the drill", "Clean the garage", "Haircut", "Send the parcel"] {
+            XCTAssertFalse(try road.task(title).isCompleted, title)
+        }
+        XCTAssertTrue(road.said.contains("completed: 10 are already here."), "\(road.said)")
+    }
+
+    // MARK: Undo, then import
+
+    /// Undo is a row for as long as the device keeps the receipt: weeks, launches and updates later. (The receipt is a
+    /// file of the app's own on the device that imported: another device offers no Undo.)
+    func testUndoIsOfferedWeeksLaterForAReceiptOf0921() async throws {
+        let road = try await lived("offered", ownThingsBefore: false, touched: true)
+        // As 0.9.21 (36) wrote it: no `completedTaskIDs`; the record has no mark.
+        let receipt = String(decoding: try Data(contentsOf: road.receiptURL), as: UTF8.self)
+        XCTAssertFalse(receipt.contains("completedTaskIDs"))
+        let record = String(decoding: try Data(contentsOf: road.ledgerURL), as: UTF8.self)
+        XCTAssertFalse(record.contains("recordsMatches") || record.contains("matchesUnrecordedBefore"))
+        road.model.reloadReceipts()
+        XCTAssertEqual(road.model.receipt?.date, day0)
+        XCTAssertTrue(road.model.undoSubtitle.hasSuffix(": 44 tasks, 5 Groups, 3 labels, 2 filters"), road.model.undoSubtitle)
+        XCTAssertTrue(road.model.undoQuestion(context: road.context).hasSuffix("Since then 3 tasks have been completed and 9 tasks changed here; they go too."),
+                      road.model.undoQuestion(context: road.context))
+        XCTAssertEqual(road.model.undoButtonTitle(context: road.context), "Remove 42 tasks", "one deleted here, one holding a line of his")
+    }
+
+    /// Where nothing of his is in what came, the record empties with the Undo and the next import is a first one: every
+    /// open task as Todoist has it, once, its Groups, labels and filters too.
+    func testUndoThenImportIsWhatTodoistHas() async throws {
+        let truth = try await truth()
+        let road = try await lived("undone", ownThingsBefore: false, touched: false)
+        try await road.undo()
+        XCTAssertEqual(try road.fetch(TaskItem.self).count, 0, "Undo takes everything the import made")
+        XCTAssertEqual(try road.names(), [[], [], []], "its Groups, labels and filters too")
+        XCTAssertEqual(TodoistImportLedger.load(at: road.ledgerURL), TodoistImportLedger())
+        try await road.connectAndImport(last)
+        XCTAssertEqual(try road.open(), try truth.open())
+        XCTAssertEqual(try road.names(), try truth.names())
+        // Completed tasks brought in between are a run of their own, undone first; one import then brings both.
+        let both = try await lived("undone-both", ownThingsBefore: false, touched: false)
+        try await both.connectAndImport(first, completed: true)
+        try await both.undo()
+        try await both.undo()
+        XCTAssertNil(both.model.receipt)
+        try await both.connectAndImport(last, completed: true)
+        XCTAssertEqual(try both.open(), try truth.open())
+        XCTAssertEqual(try both.top().filter(\.isCompleted).count, 11, "every completion, once")
+    }
+
+    /// What Undo takes and keeps after three weeks here, and what the import then brings.
+    func testWhatUndoKeepsAndTakesOfHisThreeWeeksHere() async throws {
+        let truth = try await truth()
+        let road = try await lived("kept", ownThingsBefore: true, touched: true)
+        try await road.undo()
+        XCTAssertEqual(Set(try road.top().map(\.title)), ["Build the desk", "Buy stamps", "Call the bank", "Mine: ring Grandma", "Mine: sharpen the knives"],
+                       "his own tasks, and the one holding a checklist line of his; what he completed, renamed, moved, dated, labelled, noted or made a switch goes")
+        XCTAssertEqual(Set(try road.fetch(Project.self).map(\.name)), ["Work", "Mine: Music", "Home"], "Home holds a task of his")
+        XCTAssertEqual(Set(try road.fetch(TaskLabel.self).map(\.name)), ["Focus", "Mine: label", "flipboard"])
+        XCTAssertEqual(try road.fetch(SavedFilter.self).map(\.name), ["Mine: urgent"])
+        try await road.connectAndImport(last)
+        let wrong = Set(MadeUpTodoist.cases.map(\.what)).subtracting(try road.asTodoistHasThem(truth))
+        XCTAssertEqual(wrong, ["Checklist line added here", "His own of the same title, completed here", "Completed on the first day, reopened since",
+                               "In a project archived then, unarchived since", "In a project shared with him since",
+                               "His own task in a Group that came", "His own task in the Inbox"])
+        XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Mine: ") }.count, 2, "his own tasks stay")
+        if Self.measures { printTable("UNDO, IMPORT (his own things in what came)", road, truth: truth) }
+    }
+
+    /// Fault 1. Before the first import he had a Group (or label) of a name Todoist has too, or since then a Group that came
+    /// holds something of his: Undo leaves the record holding that Group and nothing that says when the import was, so
+    /// every task he added in Todoist since is taken for one that was there on the first day, and is not brought
+    /// (`unrecordedMatchesBefore` answers `distantFuture`). The preview says so under a reason that is not true.
+    func testUndoneOverAGroupOfHisWhatHeAddedSinceIsLeftInTodoist() async throws {
+        let truth = try await truth()
+        let road = try await lived("matched", ownThingsBefore: true, touched: false)
+        try await road.undo()
+        XCTAssertEqual(try TodoistImportLedger.load(at: road.ledgerURL).unrecordedMatchesBefore(in: road.context, receipts: []), .distantFuture)
+        try await road.connectAndImport(last)
+        XCTAssertTrue(road.said.contains { $0.contains("7 open tasks were already in Todoist when you last imported") }, "\(road.said)")
+        XCTExpectFailure("brief 218, fault 1: what he added in Todoist since the first import is held back") {
+            XCTAssertEqual(Set(try! truth.open()).subtracting(try! road.open()), [])
+        }
+    }
+
+    /// Fault 2. He imports again first, sees it is not what he wanted, and undoes both. A task completed in Todoist and made
+    /// again there under the same title was matched to the old one still open here; Undo removes the old one, and the new
+    /// one is then "deleted here since": it never comes, and no list names it.
+    func testImportedAgainThenUndoneATaskMadeAgainIsLost() async throws {
+        let road = try await lived("again-undone", ownThingsBefore: false, touched: false)
+        try await road.connectAndImport(last)
+        try await road.undo()
+        try await road.undo()
+        XCTAssertEqual(try road.fetch(TaskItem.self).count, 0)
+        try await road.connectAndImport(last)
+        XCTAssertTrue(road.said.last { $0.hasPrefix("already ") }?.contains("deleted here 1") == true, "\(road.said)")
+        XCTExpectFailure("brief 218, fault 2: a title match to a task Undo removed counts as deleted by him") {
+            XCTAssertEqual(try! road.top().filter { $0.title == "Haircut" }.count, 1)
+        }
+    }
+
+    /// Fault 3. After Undo, with a Group or label of his left in the record, the switch on brings completed tasks only, before
+    /// the Groups are here again: every one comes without its Group ("Was in: Home"), and stays so.
+    func testAfterUndoTheSwitchBringsCompletedTasksWithoutTheirGroups() async throws {
+        let road = try await lived("completed-first", ownThingsBefore: true, touched: false)
+        try await road.undo()
+        try await road.connectAndImport(last, completed: true)
+        XCTAssertTrue(road.said.contains("button: Import 11 completed"), "\(road.said)")
+        let done = try road.top().filter(\.isCompleted)
+        XCTAssertEqual(done.count, 11)
+        XCTExpectFailure("brief 218, fault 3: completed tasks come before their Groups") {
+            XCTAssertEqual(done.filter { $0.project == nil }.count, 0)
+        }
+    }
+
+    /// With the app as it is, the order that works after Undo: the open tasks first (the switch off), then connect again
+    /// with the switch on.
+    func testAfterUndoOpenTasksFirstThenCompleted() async throws {
+        let road = try await lived("open-first", ownThingsBefore: true, touched: false)
+        try await road.undo()
+        try await road.connectAndImport(last)
+        try await road.connectAndImport(last, completed: true)
+        let done = try road.top().filter(\.isCompleted)
+        XCTAssertEqual(done.count, 11)
+        XCTAssertEqual(done.filter { $0.project == nil }.count, 0, "in their Groups")
+    }
+
+    /// For a friend on the earlier sync (the mirror merges Groups of one name, the oldest staying): a second device that
+    /// hears of the new Group before it hears that the old one was deleted files the tasks in the old one, and they
+    /// lose their Group when its deletion comes.
+    func testOnTheEarlierSyncAGroupMadeAgainCanLoseItsTasks() throws {
+        let container = ModelContainerFactory.preview(), context = container.mainContext
+        let old = Project(name: "Home"), new = Project(name: "Home")
+        old.createdAt = day0
+        old.updatedAt = day0
+        context.insert(old)
+        context.insert(new)
+        let task = TaskItem(title: "Book the vet", project: new)
+        context.insert(task)
+        try context.save()
+        try Deduplicator.run(in: context, profileLog: { _, _, _ in }, byName: true)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Project>()).map(\.id), [old.id], "the older Group stays")
+        context.delete(old)
+        try context.save()
+        XCTAssertNil(task.project, "and its deletion leaves the task in the Inbox")
+    }
+
+    // MARK: Building the roads
+
+    private static let measures = ProcessInfo.processInfo.environment["HITLIST_MEASURE"] == "1"
+
+    /// The account of the last day in an empty store.
+    private func truth() async throws -> Road {
+        let road = Road("truth", folder: folder, now: now)
+        try await road.connectAndImport(last)
+        return road
+    }
+
+    // MARK: A store and the card over it
+
+    @MainActor
+    final class Road {
+        let name: String
+        let container: ModelContainer
+        var context: ModelContext { container.mainContext }
+        let receiptURL: URL, ledgerURL: URL
+        let now: Date
+        var said: [String] = []
+        lazy var model = TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL,
+                                            reader: TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]), log: { _ in }),
+                                            backup: { _ in }, reschedule: { _ in }, isInMemory: { false }, clock: { [now] in now })
+
+        init(_ name: String, folder: URL, now: Date, container: ModelContainer = ModelContainerFactory.preview()) {
+            self.name = name
+            self.now = now
+            self.container = container
+            receiptURL = folder.appending(path: "\(name)-receipts.json")
+            ledgerURL = folder.appending(path: "\(name)-ids.json")
+        }
+
+        func fetch<M: PersistentModel>(_ type: M.Type) throws -> [M] { try context.fetch(FetchDescriptor<M>()) }
+        func task(_ title: String, file: StaticString = #filePath, line: UInt = #line) throws -> TaskItem {
+            try XCTUnwrap(try fetch(TaskItem.self).first { $0.title == title }, "no task \(title)", file: file, line: line)
+        }
+
+        /// The first import, on its day, written as 0.9.21 wrote it.
+        func firstImport(_ account: MadeUpTodoist, on day: Date) async throws {
+            account.serve()
+            let read = try await TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]), log: { _ in })
+                .readAccount(token: "made-up")
+            let plan = TodoistAccountMapping.plan(read, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, receiptURL: receiptURL),
+                                                  now: day)
+            _ = try await TodoistImporter.run(plan, in: context, now: day, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL)
+            // 0.9.21 wrote no mark and no title match (`git show v0.9.21:HITList/Services/Import/TodoistImportLedger.swift`).
+            var record = TodoistImportLedger.load(at: ledgerURL)
+            record.recordsMatches = false
+            record.matchesUnrecordedBefore = nil
+            for id in plan.titleMatches.keys { record.tasks.removeValue(forKey: id) }
+            try record.save(at: ledgerURL)
+        }
+
+        /// As he does it: the token, the read, the preview, Import (once, with what the preview shows).
+        func connect(_ account: MadeUpTodoist, completed: Bool = false) async throws {
+            account.serve()
+            model.openToken()
+            model.token = "made-up"
+            await model.connect(context: context)
+            XCTAssertNil(model.tokenError)
+            if completed {
+                model.setBringCompleted(true, context: context)
+                for _ in 0..<2_000 where model.completedReading != nil { try await Task.sleep(for: .milliseconds(5)) }
+                XCTAssertNil(model.completedReading)
+            }
+        }
+
+        func connectAndImport(_ account: MadeUpTodoist, completed: Bool = false) async throws {
+            try await connect(account, completed: completed)
+            let plan = try XCTUnwrap(model.plan)
+            said.append("button: \(TodoistImportCard.confirmTitle(plan))")
+            said += plan.accountNotes.map { "note: \($0)" } + plan.completedNotes.map { "completed: \($0)" }
+            said.append("already \(plan.alreadyHereCount), deleted here \(plan.deletedHereCount), same title \(plan.skipped.map(\.title)), held \(plan.account?.alreadyThereThenTitles ?? [])")
+            guard plan.hasWork else { said.append("nothing to import"); return }
+            await model.run(context: context)
+            said.append("said: \(model.message ?? "-")")
+        }
+
+        /// Undo last import, as he presses it.
+        func undo() async throws {
+            model.reloadReceipts()
+            XCTAssertNotNil(model.receipt, "Undo last import is offered")
+            said.append("undo row: \(model.undoSubtitle)")
+            said.append("undo asks: \(model.undoQuestion(context: context))")
+            said.append("undo button: \(model.undoButtonTitle(context: context))")
+            await model.undoShowingWork(context: context)
+            said.append("undo said: \(model.message ?? "-")")
+        }
+
+        // MARK: What is here, in words
+
+        func words(_ t: TaskItem) -> String {
+            let cal = Calendar.current
+            func days(_ date: Date, timed: Bool) -> String {
+                let day = timed ? DayAnchor.localDay(of: date, calendar: cal) : DayAnchor.day(of: date, calendar: cal)
+                let n = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: DayAnchor.start(of: day, calendar: cal)).day ?? 0
+                return n == 0 ? "today" : String(format: "%+d d", n)
+            }
+            func clock(_ date: Date) -> String {
+                let p = cal.dateComponents([.hour, .minute], from: date)
+                return String(format: "%02d:%02d", p.hour ?? 0, p.minute ?? 0)
+            }
+            var parts = ["“\(t.title)”", t.isCompleted ? "DONE" : "open", t.project?.name ?? "Inbox"]
+            if let due = t.dueDate { parts.append("due " + days(due, timed: t.hasDueTime) + (t.hasDueTime ? " " + clock(due) : "")) }
+            if let rule = t.recurrenceRule { parts.append(rule.displayText) }
+            if t.priority < 4 { parts.append("p\(t.priority)") }
+            if let deadline = t.deadline { parts.append("deadline " + days(deadline, timed: false)) }
+            if let offset = t.reminderOffsetMinutes { parts.append("reminds \(offset) min before") }
+            if let moment = t.reminderDate { parts.append("reminds " + days(moment, timed: true) + " " + clock(moment)) }
+            let labels = t.labelList.map(\.name)
+            if !labels.isEmpty { parts.append(labels.map { "@\($0)" }.joined(separator: " ")) }
+            let lines = t.orderedSubtasks
+            if !lines.isEmpty { parts.append(lines.map { ($0.isCompleted ? "[x] " : "[ ] ") + $0.title }.joined(separator: ", ")) }
+            if !t.notes.isEmpty { parts.append("notes “\(t.notes.replacingOccurrences(of: "\n", with: " / "))”") }
+            return parts.joined(separator: " · ")
+        }
+
+        func top() throws -> [TaskItem] { try fetch(TaskItem.self).filter { $0.parent == nil }.sorted { ($0.title, $0.createdAt) < ($1.title, $1.createdAt) } }
+        /// The open tasks, each in words.
+        func open() throws -> [String] { try top().filter { !$0.isCompleted }.map(words) }
+        func byTitle() throws -> [String: [String]] { Dictionary(grouping: try top(), by: \.title).mapValues { $0.map(words) } }
+        /// Groups in order, labels and filters.
+        func names() throws -> [[String]] {
+            [try fetch(Project.self).sorted { $0.sortOrder < $1.sortOrder }.map(\.name), try fetch(TaskLabel.self).map(\.name).sorted(),
+             try fetch(SavedFilter.self).map { "\($0.name): \($0.query)" }.sorted()]
+        }
+        /// Every task, by id, in words.
+        func rows() throws -> [UUID: String] { Dictionary(uniqueKeysWithValues: try fetch(TaskItem.self).map { ($0.id, words($0)) }) }
+        /// The lines of the table that are here as Todoist has them.
+        func asTodoistHasThem(_ truth: Road) throws -> Set<String> {
+            let here = try byTitle(), right = try truth.byTitle()
+            return Set(MadeUpTodoist.cases.filter { entry in
+                entry.titles.flatMap { here[$0] ?? [] } == entry.titles.flatMap { right[$0] ?? [] }
+            }.map(\.what))
+        }
+    }
+
+    /// A store as his is: the first import 24 days ago, and what he did here while he tried it.
+    private func lived(_ name: String, ownThingsBefore: Bool, touched: Bool) async throws -> Road {
+        let road = Road(name, folder: folder, now: now)
+        let context = road.context
+        if ownThingsBefore {
+            // Before the import: a Group and a label of the same names as Todoist's, two tasks of the same titles.
+            let work = Project(name: "Work")
+            context.insert(work)
+            context.insert(TaskLabel(name: "Focus"))
+            context.insert(TaskItem(title: "Call the bank", project: work))
+            context.insert(TaskItem(title: "Buy stamps"))
+            try context.save()
+        }
+        try await road.firstImport(first, on: day0)
+        if touched { try live(in: road) }
+        return road
+    }
+
+    /// Three weeks here, lightly: he ticked, changed, moved and deleted a few of what came, and made things of his own.
+    private func live(in road: Road) throws {
+        let context = road.context
+        let since = day0.addingTimeInterval(86_400)
+        TaskActions.toggleCompletion(try road.task("Email Sam"), in: context, now: since)
+        TaskActions.toggleCompletion(try road.task("Send the parcel"), in: context, now: since)
+        TaskActions.toggleCompletion(try road.task("Buy stamps"), in: context, now: since)
+        let lamp = try road.task("Buy a lamp")
+        lamp.title = "Buy a reading lamp"
+        lamp.touch()
+        TaskActions.reschedule(try road.task("Wash the car"), to: now.addingTimeInterval(9 * 86_400), in: context)
+        TaskActions.reschedule(try road.task("Call the plumber"), to: now.addingTimeInterval(9 * 86_400), in: context)
+        let music = Project(name: "Mine: Music")
+        context.insert(music)
+        TaskActions.setProject(music, of: try road.task("Learn chords"), in: context)
+        TaskActions.delete(try road.task("Cancel the gym"), in: context)
+        try TaskActions.addSubtask("Mine: find the screws", to: try road.task("Build the desk"), in: context)
+        let stretch = try road.task("Stretch")
+        try Flipboard.add(stretch, in: context, now: since)
+        _ = Flipboard.flip(stretch, in: context, now: since)
+        TaskActions.toggleCompletion(try road.task("Back up the laptop"), in: context, now: since)
+        let lease = try road.task("Read the lease")
+        let label = TaskLabel(name: "Mine: label")
+        context.insert(label)
+        lease.labels = (lease.labels ?? []) + [label]
+        lease.touch()
+        let school = try road.task("Choose a school")
+        school.notes = "Mine: the one by the river"
+        school.touch()
+        let home = try XCTUnwrap(try road.fetch(Project.self).first { $0.name == "Home" })
+        context.insert(TaskItem(title: "Mine: sharpen the knives", project: home))
+        context.insert(TaskItem(title: "Mine: ring Grandma"))
+        context.insert(SavedFilter(name: "Mine: urgent", query: "p1"))
+        try context.save()
+    }
+
+    private func printTable(_ title: String, _ road: Road, truth: Road) {
+        print("218-ROAD \(title)")
+        for line in road.said { print("218-SAID \(line)") }
+        let here = (try? road.byTitle()) ?? [:], right = (try? truth.byTitle()) ?? [:]
+        func joined(_ map: [String: [String]], _ titles: [String]) -> String {
+            let found = titles.flatMap { map[$0] ?? [] }
+            return found.isEmpty ? "nothing" : found.joined(separator: "  AND  ")
+        }
+        for entry in MadeUpTodoist.cases {
+            let a = joined(here, entry.titles), b = joined(right, entry.titles)
+            let mark = a == b ? "=" : "X"
+            print("218-ROW \(mark) | \(entry.what) | here: \(a) | Todoist: \(b)")
+        }
+        print("218-NAMES here \((try? road.names()) ?? []) | Todoist \((try? truth.names()) ?? [])")
+    }
+}
+
+/// The same roads with iCloud under them: a Mac and a phone, each the app's own engine, on one pretend iCloud.
+@MainActor
+final class TodoistLastImportEngineTests: XCTestCase {
+    typealias Device = SyncEngineTwoDeviceTests.Device
+    private var cloud: FakeCloud!
+    private var devices: [Device] = []
+    private var folder: URL!
+    private let now = Date()
+
+    override func setUp() async throws {
+        StubTodoist.reset()
+        cloud = FakeCloud()
+        folder = FileManager.default.temporaryDirectory.appending(path: "todoist-218-engine-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        for device in devices { await device.engine.stop() }
+        devices = []
+        cloud = nil
+        StubTodoist.reset()
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func device(_ name: String) async -> Device {
+        let device = Device(name, cloud: cloud)
+        devices.append(device)
+        await device.start()
+        return device
+    }
+
+    /// Undo and the import on the Mac, "sync now" racing the import: the phone ends with what the Mac has, Todoist's open
+    /// tasks once each and his own. A change made on a phone before Undo goes with the task; one made after it, on a phone
+    /// that has not heard yet, brings the old task back beside the new one (the engine's rule for a change after a deletion).
+    func testUndoThenImportOnTheMacReachesThePhone() async throws {
+        let day0 = now.addingTimeInterval(-24 * 86_400)
+        let mac = await device("Mac"), phone = await device("Phone")
+        let truth = TodoistLastImportTests.Road("truth", folder: folder, now: now)
+        try await truth.connectAndImport(MadeUpTodoist.later(now: now, day0: day0))
+        let road = TodoistLastImportTests.Road("mac", folder: folder, now: now, container: mac.container)
+        let onPhone = TodoistLastImportTests.Road("phone", folder: folder, now: now, container: phone.container)
+        try await road.firstImport(MadeUpTodoist.dayZero(now: now, day0: day0), on: day0)
+        try await mac.sync()
+        try await phone.sync()
+        XCTAssertEqual(try onPhone.open(), try road.open(), "setup: the phone holds the first import")
+        XCTAssertNil(onPhone.model.receipt, "the phone offers no Undo: the receipt is the Mac's")
+
+        TaskActions.toggleCompletion(try onPhone.task("Email Sam"), in: phone.context, now: now)
+        phone.context.insert(TaskItem(title: "Mine: made on the phone"))
+        try phone.save()
+        try await phone.sync()
+        try await mac.sync()
+        // The phone goes offline: one change before the Mac's Undo, one after it.
+        func rename(_ title: String, _ to: String) throws {
+            let task = try onPhone.task(title)
+            task.title = to
+            task.touch()
+            try phone.save()
+        }
+        try rename("Buy a lamp", "Buy a lamp (offline, before)")
+        try await Task.sleep(for: .milliseconds(30))
+        try await road.undo()
+        XCTAssertEqual(try road.top().map(\.title), ["Mine: made on the phone"])
+        try await Task.sleep(for: .milliseconds(30))
+        try rename("Wash the car", "Wash the car (offline, after)")
+
+        let racing = Task { @MainActor in
+            for _ in 0..<8 { try? await mac.engine.core.syncNow(); await Task.yield() }
+        }
+        try await road.connectAndImport(MadeUpTodoist.later(now: now, day0: day0))
+        await racing.value
+        for _ in 0..<2 {
+            try await mac.sync()
+            try await phone.sync()
+        }
+        try await mac.sync()
+
+        XCTAssertEqual(try onPhone.rows(), try road.rows(), "both devices hold the same")
+        XCTAssertEqual(Set(try road.open()).symmetricDifference(try truth.open()).count, 2)
+        XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Wash the car") }.map(\.title), ["Wash the car", "Wash the car (offline, after)"])
+        XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Buy a lamp") }.map(\.title), ["Buy a lamp"])
+        XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Mine: ") }.count, 1)
+
+        let records = await cloud.records()
+        let live = records.filter { !$0.record.isDeleted }
+        XCTAssertEqual(live.filter { $0.record.key.type == "TaskItem" }.count, try road.fetch(TaskItem.self).count)
+        let names = Set(live.map(\.record.key.name))
+        var dangling: [String] = []
+        for record in live {
+            for (field, value) in record.record.fields {
+                var targets: [String] = []
+                switch value {
+                case .reference(let name): targets = [name]
+                case .referenceList(let list): targets = list
+                default: break
+                }
+                if targets.contains(where: { !names.contains($0) }) { dangling.append(field) }
+            }
+        }
+        XCTAssertEqual(dangling, ["project"], "only the old task that came back points at its deleted Group")
+        let statuses = [await mac.status, await phone.status]
+        XCTAssertTrue(statuses.allSatisfy(\.isSynced), "\(statuses)")
+    }
+}
+
+/// How long each step takes with 400 open tasks and 5,000 completed ones, on a store on disk, a Mac and a phone on a
+/// pretend iCloud (so without the network). On demand only (`HITLIST_MEASURE=1`, through xcodebuild as
+/// `TEST_RUNNER_HITLIST_MEASURE=1`): about four minutes in a Debug build, most of them the engine's whole compares, one for
+/// each save that inserts rows. Prints "218-MEASURE …" and judges nothing but the counts.
+@MainActor
+final class TodoistLastImportScaleTests: XCTestCase {
+    typealias Device = SyncEngineTwoDeviceTests.Device
+
+    override func setUpWithError() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HITLIST_MEASURE"] == "1", "on demand: HITLIST_MEASURE=1")
+    }
+
+    func testFourHundredOpenAndFiveThousandCompleted() async throws {
+        StubTodoist.reset()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "todoist-218-scale-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { StubTodoist.reset(); try? FileManager.default.removeItem(at: folder) }
+        let now = Date(), day0 = now.addingTimeInterval(-24 * 86_400)
+        let cloud = FakeCloud()
+        func disk(_ name: String) -> ModelContainer {
+            ModelContainerFactory.open(schema: HITListSchema.schema, url: folder.appending(path: "HITList-r218-\(name).store"), useCloudKit: false).container
+        }
+        let mac = Device("Mac", cloud: cloud, container: disk("mac")), phone = Device("Phone", cloud: cloud, container: disk("phone"))
+        mac.engine.echo = nil
+        phone.engine.echo = nil
+        await mac.start()
+        await phone.start()
+        let road = TodoistLastImportTests.Road("mac", folder: folder, now: now, container: mac.container)
+
+        var clock = ContinuousClock.now
+        @discardableResult func lap(_ what: String) -> Double {
+            let end = ContinuousClock.now
+            let d = (end - clock).components
+            let seconds = Double(d.seconds) + Double(d.attoseconds) / 1e18
+            print(String(format: "218-MEASURE %@: %.2f s", what, seconds))
+            clock = ContinuousClock.now
+            return seconds
+        }
+        final class Saves: @unchecked Sendable { var at: [Date] = [] }
+        let saves = Saves()
+        let token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: mac.context, queue: nil) { _ in saves.at.append(Date()) }
+        defer { NotificationCenter.default.removeObserver(token) }
+        func gaps(_ what: String) {
+            let g = zip(saves.at.dropFirst(), saves.at).map { $0.timeIntervalSince($1) }
+            print(String(format: "218-MEASURE   %@: %d saves, longest between two %.2f s", what, saves.at.count, g.max() ?? 0))
+            saves.at = []
+        }
+
+        let first = MadeUpTodoist.big(open: 400, completed: 5_000, now: now, day0: day0, later: false)
+        let last = MadeUpTodoist.big(open: 400, completed: 5_000, now: now, day0: day0, later: true)
+        clock = ContinuousClock.now
+        try await road.firstImport(first, on: day0)
+        lap("the first import, 400 open (read, plan, write)"); gaps("first import")
+        try await road.connect(first, completed: true)
+        lap("connect, read 5,000 completed from the stub, plan")
+        XCTAssertEqual(road.model.plan?.completed.count, 5_000)
+        await road.model.run(context: road.context)
+        lap("import 5,000 completed"); gaps("completed import")
+        try await mac.sync()
+        lap("the Mac's sync after it (no network)")
+        try await phone.sync()
+        lap("the phone's sync after it (no network)")
+
+        try await road.undo()
+        lap("Undo of 5,000 completed (the main thread held)"); gaps("Undo of 5,000")
+        try await mac.sync(); lap("the Mac's sync after it"); try await phone.sync(); lap("the phone's sync after it")
+        try await road.undo()
+        lap("Undo of 400 open (the main thread held)"); gaps("Undo of 400")
+        try await mac.sync(); lap("the Mac's sync after it"); try await phone.sync(); lap("the phone's sync after it")
+        XCTAssertEqual(try road.fetch(TaskItem.self).count, 0)
+
+        try await road.connect(last, completed: true)
+        lap("connect again, read 5,000 completed, plan")
+        let plan = try XCTUnwrap(road.model.plan)
+        print("218-MEASURE   the button says \(TodoistImportCard.confirmTitle(plan))")
+        await road.model.run(context: road.context)
+        lap("import of both"); gaps("import of both")
+        try await mac.sync(); lap("the Mac's sync after it"); try await phone.sync(); lap("the phone's sync after it")
+        XCTAssertEqual(try phone.context.fetchCount(FetchDescriptor<TaskItem>()), try mac.context.fetchCount(FetchDescriptor<TaskItem>()))
+        // And once more, nothing new.
+        try await road.connect(last, completed: false)
+        lap("connect once more, plan (nothing new)")
+        for line in road.said { print("218-MEASURE said \(line)") }
+        let bytes = [road.receiptURL, road.ledgerURL].map { (try? Data(contentsOf: $0).count) ?? 0 }
+        print("218-MEASURE   receipts \(bytes[0]) bytes, record \(bytes[1]) bytes; iCloud \(await cloud.records().filter { !$0.record.isDeleted }.count) live, \(await cloud.records().filter(\.record.isDeleted).count) markers")
+        await mac.engine.stop()
+        await phone.engine.stop()
+    }
+}
+
+extension MadeUpTodoist {
+    /// A plain account of some size: `open` tasks (a tenth repeating, a third dated, a tenth with two sub-tasks) over 25
+    /// projects and 20 labels, and `completed` completed ones over three years. `later`: three weeks on, a quarter of the
+    /// open ones completed and as many new, half of the rest re-dated.
+    static func big(open: Int, completed: Int, now: Date, day0: Date, later: Bool) -> MadeUpTodoist {
+        var a = MadeUpTodoist()
+        a.projects = [project("inbox", "Inbox", "charcoal", 0)]
+        for n in 1...25 { a.projects.append(project("p\(n)", "Project \(n)", "blue", n)) }
+        for n in 1...20 { a.labels.append(label("l\(n)", "label-\(n)", "teal", n)) }
+        let old = day0.addingTimeInterval(-40 * 86_400)
+        for n in 0..<open {
+            let gone = later && n % 4 == 0
+            let id = gone ? "new-\(n)" : "t\(n)"
+            a.add(id, gone ? "New task \(n)" : "Task \(n)", in: n % 5 == 0 ? "inbox" : "p\(1 + n % 25)", added: gone ? now.addingTimeInterval(-86_400) : old) { row in
+                row["priority"] = 1 + n % 4
+                if n % 3 == 0 { row["labels"] = ["label-\(1 + n % 20)"] }
+                if n % 5 == 0 { row["description"] = "A note of ordinary length, as a real task has." }
+                if n % 10 == 0 { row["due"] = due(day(1 + n % 9, from: later ? now : day0), "every 9 days", every: true) }
+                else if n % 3 == 0 { row["due"] = due(day(n % 30, from: later && n % 2 == 0 ? now : day0)) }
+            }
+            if n % 10 == 1 {
+                for k in 0..<2 { a.add("\(id)-\(k)", "Step \(k)", in: n % 5 == 0 ? "inbox" : "p\(1 + n % 25)", added: old) { $0["parent_id"] = id } }
+            }
+        }
+        for n in 0..<completed {
+            let at = day0.addingTimeInterval(-Double(n + 1) * 5.2 * 3600)
+            var row = Row()
+            row["id"] = "done-\(n)"
+            row["project_id"] = n % 5 == 0 ? "inbox" : "p\(1 + n % 25)"
+            row["content"] = "Finished thing \(n)"
+            row["priority"] = 1 + n % 4
+            row["checked"] = true
+            row["labels"] = n % 7 == 0 ? ["label-\(1 + n % 20)"] : [String]()
+            row["completed_at"] = moment(at)
+            row["added_at"] = moment(at.addingTimeInterval(-86_400 * 3))
+            row["description"] = n % 5 == 0 ? "Notes for thing \(n)" : ""
+            if let json = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]) { a.completed.append(.init(moment: at, workspace: nil, json: json)) }
+        }
+        return a
+    }
+}
+
+/// A made-up Todoist account (no real person's tasks) in the shapes the sync endpoint and the completed listing are
+/// documented to answer, on the day of a first import (`dayZero`) and 24 days later (`later`).
+struct MadeUpTodoist: @unchecked Sendable {
+    typealias Row = [String: Any]
+    var projects: [Row] = []
+    var sections: [Row] = []
+    var items: [Row] = []
+    var labels: [Row] = []
+    var filters: [Row] = []
+    var reminders: [Row] = []
+    var notes: [Row] = []
+    var archived: [Row] = []
+    var completed: [TodoistCompletedFixture.Entry] = []
+
+    struct Case {
+        var what: String
+        /// Every title the thing has had, in Todoist or here.
+        var titles: [String]
+        init(_ what: String, _ titles: String...) { self.what = what; self.titles = titles }
+    }
+
+    /// One line of the table each.
+    static let cases: [Case] = [
+        Case("Unchanged", "Pay the water bill"),
+        Case("Completed in Todoist", "Return the drill"),
+        Case("Deleted in Todoist", "Look at bikes"),
+        Case("Renamed in Todoist", "Fix the shelf", "Fix the shelf in the hall"),
+        Case("Given another date", "Renew the insurance"),
+        Case("Date taken off", "Sort the photos"),
+        Case("Given a time and a reminder", "Dentist"),
+        Case("Moved to another project", "Order ink"),
+        Case("Moved to a new project", "Plant the bulbs"),
+        Case("Moved into a new section", "Draft the deck"),
+        Case("Priority and label changed", "Write the review"),
+        Case("Description changed", "Book the hall"),
+        Case("Comment added", "Ask the landlord"),
+        Case("Deadline changed", "File the claim"),
+        Case("Repeat rolled on", "Water the plants"),
+        Case("Timed repeat rolled on", "Standup"),
+        Case("Repeat's words changed", "Change the sheets"),
+        Case("Repeat ended for good", "Take the antibiotics"),
+        Case("Sub-tasks: one done, one renamed, one deleted, one added", "Pack for the trip", "Sunscreen", "USB-C charger"),
+        Case("Sub-task given a date of its own", "Plan the party", "Invitations"),
+        Case("Parent completed with its sub-tasks", "Clean the garage", "Sweep", "Boxes"),
+        Case("Plain task given sub-tasks", "Groceries", "Milk", "Eggs"),
+        Case("Sub-task made a task of its own", "Paint the fence", "Buy brushes"),
+        Case("Task put under another", "Buy paint rollers"),
+        Case("Its project archived", "Pack the tent"),
+        Case("Its project deleted", "Call the contractor"),
+        Case("Its project renamed", "Pay the club fees"),
+        Case("Its label renamed", "Reply from the council"),
+        Case("Its label deleted", "Read the manual"),
+        Case("New, in a project that came", "New: book the vet"),
+        Case("New, in a new project", "New: prune the roses"),
+        Case("New, with sub-tasks", "New: kitchen quote"),
+        Case("Completed, and made again with the same title", "Haircut"),
+        Case("Completed on the first day, reopened since", "Reopened: fix the tap"),
+        Case("In a project archived then, unarchived since", "Shelved: write the memoir"),
+        Case("In a project shared with him since", "Flat: descale the kettle"),
+        Case("Completed here, open in Todoist", "Email Sam"),
+        Case("Renamed here", "Buy a lamp", "Buy a reading lamp"),
+        Case("Given another date here", "Wash the car"),
+        Case("Moved here to a Group of his", "Learn chords"),
+        Case("Deleted here, open in Todoist", "Cancel the gym"),
+        Case("Checklist line added here", "Build the desk"),
+        Case("Made a Flipboard switch here", "Stretch"),
+        Case("Repeat completed here, not there", "Back up the laptop"),
+        Case("His label put on it here", "Read the lease"),
+        Case("Notes written here", "Choose a school"),
+        Case("Completed here and in Todoist", "Send the parcel"),
+        Case("Given another date in both", "Call the plumber"),
+        Case("His own task of the same title and Group", "Call the bank"),
+        Case("His own of the same title, completed here", "Buy stamps"),
+        Case("His own task in a Group that came", "Mine: sharpen the knives"),
+        Case("His own task in the Inbox", "Mine: ring Grandma"),
+    ]
+
+    // MARK: Dates as Todoist writes them
+
+    static func day(_ n: Int, from base: Date) -> String {
+        let cal = Calendar.current
+        let p = cal.dateComponents([.year, .month, .day], from: cal.date(byAdding: .day, value: n, to: base) ?? base)
+        return String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
+    }
+    static func moment(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+    static func due(_ date: String, _ words: String = "", every: Bool = false) -> Row {
+        ["date": date, "string": words.isEmpty ? date : words, "lang": "en", "is_recurring": every]
+    }
+
+    // Small typed builders: a long literal of mixed values is what the runner's older compiler gives up on.
+    static func project(_ id: String, _ name: String, _ color: String, _ order: Int) -> Row {
+        var row = Row()
+        row["id"] = id; row["name"] = name; row["color"] = color; row["child_order"] = order; row["inbox_project"] = id == "inbox"
+        return row
+    }
+    static func archived(_ id: String, _ name: String) -> Row {
+        var row = Row()
+        row["id"] = id; row["name"] = name; row["is_archived"] = true
+        return row
+    }
+    static func section(_ id: String, _ name: String, in project: String, _ order: Int) -> Row {
+        var row = Row()
+        row["id"] = id; row["name"] = name; row["project_id"] = project; row["section_order"] = order
+        return row
+    }
+    static func label(_ id: String, _ name: String, _ color: String, _ order: Int) -> Row {
+        var row = Row()
+        row["id"] = id; row["name"] = name; row["color"] = color; row["item_order"] = order
+        return row
+    }
+    static func filter(_ id: String, _ name: String, _ query: String, _ color: String, _ order: Int) -> Row {
+        var row = label(id, name, color, order)
+        row["query"] = query
+        return row
+    }
+
+    // MARK: Editing
+
+    subscript(_ id: String) -> Row {
+        get { items.first { $0["id"] as? String == id } ?? [:] }
+        set { if let i = items.firstIndex(where: { $0["id"] as? String == id }) { items[i] = newValue } }
+    }
+
+    mutating func add(_ id: String, _ content: String, in project: String, added: Date, _ edit: (inout Row) -> Void = { _ in }) {
+        var row = Row()
+        row["id"] = id
+        row["project_id"] = project
+        row["content"] = content
+        row["priority"] = 1
+        row["labels"] = [String]()
+        row["child_order"] = items.count + 1
+        row["added_at"] = Self.moment(added)
+        row["checked"] = false
+        edit(&row)
+        items.append(row)
+    }
+
+    /// Completed in Todoist: it leaves the sync's answer and is in the completed listing.
+    mutating func complete(_ id: String, at moment: Date) {
+        var row = self[id]
+        items.removeAll { $0["id"] as? String == id }
+        row["checked"] = true
+        row["completed_at"] = Self.moment(moment)
+        guard let json = try? JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]) else { return }
+        completed.append(.init(moment: moment, workspace: nil, json: json))
+    }
+
+    mutating func delete(_ id: String) { items.removeAll { $0["id"] as? String == id } }
+
+    // MARK: Serving
+
+    /// The sync endpoint's full answer, the read to catch up (nothing changed), the archived listing and the completed one.
+    func serve() {
+        var user = Row()
+        user["id"] = "me"
+        user["inbox_project_id"] = "inbox"
+        user["lang"] = "en"
+        user["joined_at"] = Self.moment(Date().addingTimeInterval(-1_200 * 86_400))
+        var counted = Row()
+        counted["project_id"] = "home"
+        counted["completed_items"] = completed.count
+        var full = Row()
+        full["sync_token"] = "made-up-1"
+        full["full_sync"] = true
+        full["user"] = user
+        full["completed_info"] = [counted]
+        let lists: [String: [Row]] = ["projects": projects, "sections": sections, "items": items, "labels": labels, "filters": filters,
+                                      "reminders": reminders, "notes": notes]
+        for (name, list) in lists { full[name] = list }
+        let sync = (try? JSONSerialization.data(withJSONObject: full)) ?? Data()
+        let archivedPage = (try? JSONSerialization.data(withJSONObject: ["results": archived, "next_cursor": NSNull()] as Row)) ?? Data()
+        let entries = completed.sorted { $0.moment > $1.moment }
+        StubTodoist.answer = { request in
+            switch request.url?.path {
+            case "/api/v1/projects/archived": return (200, archivedPage)
+            case "/api/v1/tasks/completed/by_completion_date": return (200, TodoistCompletedFixture.page(for: request.url!, from: entries, pageSize: 200))
+            default:
+                return StubTodoist.body(of: request).contains("sync_token=%2A") ? (200, sync)
+                    : (200, Data(#"{"sync_token":"made-up-2","full_sync":false,"items":[],"projects":[]}"#.utf8))
+            }
+        }
+    }
+
+    // MARK: The day of the first import
+
+    static func dayZero(now: Date, day0: Date) -> MadeUpTodoist {
+        var a = MadeUpTodoist()
+        let old = day0.addingTimeInterval(-40 * 86_400)
+        a.projects = [project("inbox", "Inbox", "charcoal", 0), project("home", "Home", "green", 1), project("work", "Work", "blue", 2),
+                      project("trip", "Trip", "teal", 3), project("gone", "Kitchen refit", "red", 4), project("club", "Club", "orange", 5)]
+        a.archived = [archived("shelved", "Shelved")]
+        a.sections = [section("s-week", "This week", in: "work", 1)]
+        a.labels = [label("l1", "Focus", "teal", 1), label("l2", "Waiting", "grey", 2), label("l3", "Extra", "red", 3)]
+        a.filters = [filter("f1", "Hot", "p1", "red", 1), filter("f2", "Week", "7 days", "blue", 2), filter("f3", "Old one", "p4", "grey", 3)]
+
+        a.add("same", "Pay the water bill", in: "home", added: old) { $0["due"] = due(day(30, from: day0)) }
+        a.add("done", "Return the drill", in: "home", added: old) { $0["due"] = due(day(3, from: day0)) }
+        a.add("deleted", "Look at bikes", in: "home", added: old)
+        a.add("renamed", "Fix the shelf", in: "home", added: old)
+        a.add("redated", "Renew the insurance", in: "home", added: old) { $0["due"] = due(day(5, from: day0)) }
+        a.add("undated", "Sort the photos", in: "home", added: old) { $0["due"] = due(day(2, from: day0)) }
+        a.add("timed", "Dentist", in: "home", added: old) { $0["due"] = due(day(26, from: day0)) }
+        a.add("moved", "Order ink", in: "home", added: old)
+        a.add("moved-new", "Plant the bulbs", in: "home", added: old)
+        a.add("sectioned", "Draft the deck", in: "work", added: old)
+        a.add("priority", "Write the review", in: "work", added: old)
+        a.add("described", "Book the hall", in: "home", added: old) { $0["description"] = "Ask for Friday" }
+        a.add("commented", "Ask the landlord", in: "home", added: old)
+        a.add("deadline", "File the claim", in: "work", added: old) { $0["deadline"] = ["date": day(10, from: day0), "lang": "en"] as Row }
+        a.add("rolled", "Water the plants", in: "home", added: old) { $0["due"] = due(day(1, from: day0), "every 3 days", every: true) }
+        a.add("standup", "Standup", in: "work", added: old) { $0["due"] = due(day(1, from: day0) + "T09:30:00", "every day at 09:30", every: true) }
+        a.add("rewords", "Change the sheets", in: "home", added: old) { $0["due"] = due(day(4, from: day0), "every 7 days", every: true) }
+        a.add("ended", "Take the antibiotics", in: "home", added: old) { $0["due"] = due(day(0, from: day0), "every day", every: true) }
+        a.add("pack", "Pack for the trip", in: "home", added: old)
+        for (n, line) in ["Passport", "Charger", "Socks", "Adapter"].enumerated() {
+            a.add("pack-\(n)", line, in: "home", added: old) { $0["parent_id"] = "pack" }
+        }
+        a.add("party", "Plan the party", in: "home", added: old)
+        a.add("party-0", "Invitations", in: "home", added: old) { $0["parent_id"] = "party" }
+        a.add("party-1", "Cake", in: "home", added: old) { $0["parent_id"] = "party" }
+        a.add("garage", "Clean the garage", in: "home", added: old)
+        a.add("garage-0", "Sweep", in: "home", added: old) { $0["parent_id"] = "garage" }
+        a.add("garage-1", "Boxes", in: "home", added: old) { $0["parent_id"] = "garage" }
+        a.add("groceries", "Groceries", in: "home", added: old)
+        a.add("fence", "Paint the fence", in: "home", added: old)
+        a.add("fence-0", "Buy brushes", in: "home", added: old) { $0["parent_id"] = "fence" }
+        a.add("rollers", "Buy paint rollers", in: "home", added: old)
+        a.add("tent", "Pack the tent", in: "trip", added: old)
+        a.add("contractor", "Call the contractor", in: "gone", added: old)
+        a.add("fees", "Pay the club fees", in: "club", added: old)
+        a.add("council", "Reply from the council", in: "home", added: old) { $0["labels"] = ["Waiting"] }
+        a.add("manual", "Read the manual", in: "home", added: old) { $0["labels"] = ["Extra"] }
+        a.add("haircut", "Haircut", in: "home", added: old) { $0["due"] = due(day(1, from: day0)) }
+        // Things only he will touch.
+        a.add("sam", "Email Sam", in: "work", added: old)
+        a.add("lamp", "Buy a lamp", in: "home", added: old)
+        a.add("car", "Wash the car", in: "home", added: old) { $0["due"] = due(day(28, from: day0)) }
+        a.add("chords", "Learn chords", in: "home", added: old)
+        a.add("gym", "Cancel the gym", in: "home", added: old)
+        a.add("desk", "Build the desk", in: "home", added: old)
+        a.add("stretch", "Stretch", in: "home", added: old) { $0["due"] = due(day(0, from: day0), "every day", every: true) }
+        a.add("backup", "Back up the laptop", in: "work", added: old) { $0["due"] = due(day(1, from: day0), "every 7 days", every: true) }
+        a.add("lease", "Read the lease", in: "home", added: old)
+        a.add("school", "Choose a school", in: "home", added: old)
+        a.add("parcel", "Send the parcel", in: "home", added: old)
+        a.add("plumber", "Call the plumber", in: "home", added: old) { $0["due"] = due(day(2, from: day0)) }
+        a.add("bank", "Call the bank", in: "work", added: old)
+        a.add("stamps", "Buy stamps", in: "inbox", added: old)
+        // Completed long before the first import, as the completed listing has them.
+        for n in 0..<3 {
+            a.add("ancient-\(n)", "Done before \(n)", in: "home", added: old)
+            a.complete("ancient-\(n)", at: day0.addingTimeInterval(Double(-20 - n) * 86_400))
+        }
+        return a
+    }
+
+    // MARK: 24 days later
+
+    static func later(now: Date, day0: Date) -> MadeUpTodoist {
+        var a = dayZero(now: now, day0: day0)
+        let old = day0.addingTimeInterval(-40 * 86_400), since = day0.addingTimeInterval(5 * 86_400)
+        // Projects, sections, labels, filters.
+        a.projects.removeAll { ["trip", "gone"].contains($0["id"] as? String) }
+        a.archived = [archived("trip", "Trip")]
+        a.projects = a.projects.map { row in
+            var row = row
+            if row["id"] as? String == "club" { row["name"] = "Rugby Club" }
+            return row
+        }
+        a.projects += [project("shelved", "Shelved", "grey", 6), project("garden", "Garden", "lime_green", 7), project("flat", "Flat", "violet", 8)]
+        a.sections.append(section("s-next", "Next", in: "work", 2))
+        a.labels = [label("l1", "Focus", "teal", 1), label("l2", "On hold", "grey", 2), label("l4", "Errand run", "blue", 4)]
+        a.filters = [filter("f1", "Hot", "p1 | p2", "red", 1), filter("f2", "Week", "7 days", "blue", 2), filter("f4", "New one", "p3", "green", 4)]
+        a.items.removeAll { ["trip", "gone"].contains($0["project_id"] as? String) }
+
+        // What changed.
+        a.complete("done", at: day0.addingTimeInterval(4 * 86_400))
+        a.delete("deleted")
+        a["renamed"]["content"] = "Fix the shelf in the hall"
+        a["redated"]["due"] = due(day(6, from: now))
+        a["undated"]["due"] = nil
+        a["timed"]["due"] = due(day(5, from: now) + "T14:15:00")
+        a.reminders = [["id": "r1", "item_id": "timed", "type": "relative", "minute_offset": 30]]
+        a["moved"]["project_id"] = "work"
+        a["moved-new"]["project_id"] = "garden"
+        a["sectioned"]["section_id"] = "s-next"
+        a["priority"]["priority"] = 4
+        a["priority"]["labels"] = ["Focus"]
+        a["described"]["description"] = "They only have Saturday"
+        a.notes = [["id": "n1", "item_id": "commented", "content": "She says yes", "posted_at": moment(since)]]
+        a["deadline"]["deadline"] = ["date": day(12, from: now), "lang": "en"] as Row
+        a["rolled"]["due"] = due(day(2, from: now), "every 3 days", every: true)
+        a["standup"]["due"] = due(day(1, from: now) + "T09:30:00", "every day at 09:30", every: true)
+        a["rewords"]["due"] = due(day(4, from: now), "every 14 days", every: true)
+        a.complete("ended", at: day0.addingTimeInterval(7 * 86_400))
+        a.complete("pack-0", at: day0.addingTimeInterval(3 * 86_400))
+        a["pack-1"]["content"] = "USB-C charger"
+        a.delete("pack-2")
+        a.add("pack-9", "Sunscreen", in: "home", added: since) { $0["parent_id"] = "pack" }
+        a["party-0"]["due"] = due(day(3, from: now))
+        for id in ["garage", "garage-0", "garage-1"] { a.complete(id, at: day0.addingTimeInterval(9 * 86_400)) }
+        a.add("groceries-0", "Milk", in: "home", added: since) { $0["parent_id"] = "groceries" }
+        a.add("groceries-1", "Eggs", in: "home", added: since) { $0["parent_id"] = "groceries" }
+        a["fence-0"]["parent_id"] = nil
+        a["rollers"]["parent_id"] = "fence"
+        a["council"]["labels"] = ["On hold"]
+        a["manual"]["labels"] = [String]()
+        a.complete("haircut", at: day0.addingTimeInterval(86_400))
+        a.complete("parcel", at: day0.addingTimeInterval(2 * 86_400))
+        a["stretch"]["due"] = due(day(0, from: now), "every day", every: true)
+        a["backup"]["due"] = due(day(1, from: now), "every 7 days", every: true)
+        a["plumber"]["due"] = due(day(4, from: now))
+
+        // What is new to HITList.
+        a.add("vet", "New: book the vet", in: "home", added: since) { $0["due"] = due(day(2, from: now)) }
+        a.add("roses", "New: prune the roses", in: "garden", added: since)
+        a.add("quote", "New: kitchen quote", in: "home", added: since)
+        a.add("quote-0", "Measure", in: "home", added: since) { $0["parent_id"] = "quote" }
+        a.add("haircut-2", "Haircut", in: "home", added: since) { $0["due"] = due(day(20, from: now)) }
+        a.add("tap", "Reopened: fix the tap", in: "home", added: old)
+        a.add("memoir", "Shelved: write the memoir", in: "shelved", added: old)
+        a.add("kettle", "Flat: descale the kettle", in: "flat", added: old)
+        return a
+    }
+}
