@@ -206,6 +206,11 @@ the archives on the first. The Mac's whole suite runs on it in `release.sh` itse
    import …"); the first of that day is everything as it was before he began. "Undo without checking iCloud?" means Cancel, wait
    for the filled bolt and press Undo again. A backup must not be put back beside a new import, and a shortcut that names a
    Group the import made must be given that Group again.
+   **As George does it (2026-12-27, afternoon): everything old goes first**, for a whole import. The order is Undo last import until its row is
+   gone, then what is left deleted by hand (`(all)` in the sidebar's search lists it; `all` alone is a word), then the import. Rehearsed on the made-up account of
+   `TodoistLastImportTests`: that way HITList holds what an empty store would, open and completed. Deleted by hand with no Undo, the import
+   brought none of 44 open tasks: each was "deleted here since". Undo afterwards puts that right. Deleting HITList's data in iCloud's
+   settings does not help: the importer's record is a file of the Mac's own.
 3. **Claude Duet**, on the Mac: `docs/connect-claude.md`, section 3c. In Shortcuts a new shortcut with the one action Ask
    HITList, its Request set to Shortcut Input, named Ask HITList; then in Duet Settings → This Mac → Shortcuts → Set Up… →
    Install → Choose….

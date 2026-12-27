@@ -1528,11 +1528,11 @@ editor's keyboard goes for a chip's card and stays away until the text is tapped
 the new task's toast goes as the next task is begun, and has no ×; one tap on a misspelled word places the caret, two offer
 its spelling; @private wins over @claude in both modes; "#Inbox" is the Inbox; brief 217 waits for after 1.0.
 
-## 8. Where things stand (2026-12-27, morning: 1.0.0 on master, proven, not released)
+## 8. Where things stand (2026-12-27, afternoon: 1.0.0 released; George's last import is next)
 
-**0.9.23 (build 37) is what everyone runs; 1.0.0 is on master** (round 41, `dev/briefs/ROUND-41.md`): briefs 216, 218, 219
+**1.0.0 (build 38) was released and pushed on 2026-12-27** and is on George's Mac and iPhone (round 41, `dev/briefs/ROUND-41.md`): briefs 216, 218, 219
 and 220, each read by a reviewer told to break it, two or three times over. Brief 217 is finished and parked on
-`after-1.0/217-sync-told-inserts`. It is pushed, without a tag, and GitHub's run is green. **No model and no record changed since 0.9.21**: nothing to
+`after-1.0/217-sync-told-inserts`. GitHub's run on `b68f2570` is green. **No model and no record changed since 0.9.21**: nothing to
 migrate, no schema to deploy.
 
 **Proven on the final tree** (`ROUND-41.md`, "Proof on the merged tree", has the numbers). Not proven: his iPhone (he was asleep:
