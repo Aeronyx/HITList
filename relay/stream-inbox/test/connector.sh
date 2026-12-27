@@ -5,7 +5,7 @@
 # a pretend Apple (test/fake-stream.mjs) takes the wake-ups. test/connector-checks.mjs has the checks. The relay's clock is
 # moved and its waits are shortened by a door that only opens under RELAY_TEST_MODE; nothing here sleeps for minutes.
 #
-#   relay/stream-inbox/test/connector.sh                       # ports 8820 to 8825
+#   relay/stream-inbox/test/connector.sh                       # ports 8820 to 8824
 #   CONNECTOR_TEST_PORT=8920 relay/stream-inbox/test/connector.sh
 #   ONLY="tokens|the copy" relay/stream-inbox/test/connector.sh   # the sections whose names match
 #

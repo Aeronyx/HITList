@@ -1,6 +1,7 @@
 #!/bin/bash
 # Sets up the Stream ring's inbox for HITList on your own Cloudflare account (the free plan covers it), from a Mac.
-# Run it once; run it again any time to redeploy: it keeps the keys unless you ask for new ones.
+# Run it once; run it again any time to redeploy: it keeps the keys unless you ask for new ones. The same relay is
+# HITList's connector for your Claude account (README.md); that needs nothing more here.
 #
 #   relay/stream-inbox/setup.sh
 #
@@ -67,7 +68,8 @@ keep_in_keychain() { # the key into this Mac's login keychain, through security'
   printf 'add-generic-password -U -s "%s" -a "%s" -w "%s"\n' "$KEYCHAIN_SERVICE" "$url" "$1" | security -i >/dev/null
 }
 
-# 3. HITList's inbox key: kept unless you ask for a new one (every device then connects again with the new link).
+# 3. HITList's inbox key: kept unless you ask for a new one (every device then connects again with the new link, and Claude,
+# if it was connected, signs in again: whoever had the old key could have let an app of theirs in).
 key="$(security find-generic-password -s "$KEYCHAIN_SERVICE" -a "$url" -w 2>/dev/null || true)"
 if [ -n "$key" ] && has_secret INBOX_KEY; then
   case "$(ask "Keep the inbox key your devices already use? [Y/n]")" in
@@ -77,7 +79,7 @@ elif [ -z "$key" ] && has_secret INBOX_KEY; then
   say ""
   say "Your relay has an inbox key, but this Mac's keychain doesn't (it was made on another Mac, or removed), and"
   say "Cloudflare never gives a key back."
-  case "$(ask "Make a new key? Every device then connects again with the new link. [y/N]")" in
+  case "$(ask "Make a new key? Every device then connects again with the new link, and Claude signs in again. [y/N]")" in
     [yY]*) ;;
     *) say "Nothing changed. Run this on the Mac that made the key to copy its link again, or answer y next time."; exit 0 ;;
   esac
@@ -227,3 +229,5 @@ say "On the Mac: HITList → Settings → Stream Ring → Paste → Connect."
 say "On the iPhone: the same; Universal Clipboard pastes the link this Mac copied."
 say "Stream Ring isn't in Settings on a device that isn't connected yet? Settings → About, then tap Version seven times"
 say "quickly: Stream Ring appears after Claude, and stays listed once that device is connected."
+say ""
+say "This relay is HITList's connector for Claude now, too: HITList → Settings → Claude → Claude Account shows how to connect."
