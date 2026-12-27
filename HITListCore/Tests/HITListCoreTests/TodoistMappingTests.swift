@@ -144,7 +144,10 @@ final class TodoistMappingTests: XCTestCase {
     func testTheChoicesCountOnlyWhatWillBeMadeInPlainWords() throws {
         XCTAssertTrue(try plan().choices.contains("1 heading comes in as a task, the star removed."))
         let titles = ["Pay rent", "Big picture", "Groceries", "Pick up dry cleaning", "Return library books"]
-        let again = try plan(existing: TodoistExisting(openTasks: titles.map { .init(title: $0, groupName: "Home") }))
+        // As they are here after the import: each with its checklist.
+        let made = try plan().tasks
+        XCTAssertEqual(made.map(\.title), titles)
+        let again = try plan(existing: TodoistExisting(openTasks: made.map { .init(title: $0.title, groupName: "Home", lines: $0.checklist) }))
         XCTAssertEqual(again.taskCount, 0)
         XCTAssertEqual(again.headingCount, 0)
         XCTAssertEqual(again.choices, ["5 tasks already in HITList are skipped."])
@@ -172,16 +175,19 @@ final class TodoistMappingTests: XCTestCase {
     }
 
     /// Round 32 (review 151 A3): two tasks of one title in one project are two tasks; only what is already in
-    /// HITList is skipped.
+    /// HITList is skipped, one here for one there (brief 218).
     func testTwoTasksOfOneTitleInOneProjectBothComeIn() throws {
         let twice = try TodoistReader.read(csv: "TYPE,CONTENT,PRIORITY\ntask,Water plants,4\ntask,Water plants,4\n", fileName: "Home [1].csv")
         let both = try plan(projects: [twice])
         XCTAssertEqual(both.tasks.map(\.title), ["Water plants", "Water plants"])
         XCTAssertEqual(both.skipped, [])
 
-        let again = try plan(existing: TodoistExisting(openTasks: [.init(title: "Water plants", groupName: "Home")]), projects: [twice])
+        let here = TodoistExisting.OpenTask(title: "Water plants", groupName: "Home")
+        let again = try plan(existing: TodoistExisting(openTasks: [here, here]), projects: [twice])
         XCTAssertEqual(again.taskCount, 0, "what is already in HITList is skipped, each copy")
         XCTAssertEqual(again.skipped.count, 2)
+        let one = try plan(existing: TodoistExisting(openTasks: [here]), projects: [twice])
+        XCTAssertEqual([one.taskCount, one.skipped.count], [1, 1], "one here stands in for one of the two")
     }
 
     /// Round 32 (review 151 A4): a description is cut to `TaskLimits.notesCharacters`.

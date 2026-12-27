@@ -567,7 +567,7 @@ final class TodoistRound2ImportTests: XCTestCase {
         XCTAssertEqual(later.receipts.count, 2)
         XCTAssertTrue(later.undoSubtitle.hasSuffix(": 1 task. Then the import before it"), later.undoSubtitle)
         XCTAssertTrue(later.undoQuestion.contains("Its tasks go, even ones completed or changed since. A task holding a checklist line you added stays, and so does a Group or label that holds something of yours."), later.undoQuestion)
-        XCTAssertTrue(later.undoQuestion.hasSuffix("Earlier imports stay; Undo takes them back one at a time."))
+        XCTAssertTrue(later.undoQuestion.hasSuffix("Earlier imports stay; Undo takes them back one at a time." + TodoistImportModel.undoWaitSentence + TodoistImportModel.undoBackupSentence))
         later.undo(context: context)
         XCTAssertEqual(later.receipt, first, "after it, the run before is the last")
         later.undo(context: context)
@@ -624,7 +624,7 @@ final class TodoistRound2ImportTests: XCTestCase {
         try context.save()
         let onPhone = try plan(account(), ledger: folder.appending(path: "other-device-ids.json"))
         let line = try XCTUnwrap(onPhone.secondDeviceWarning)
-        XCTAssertTrue(line.hasPrefix("This device has not imported from Todoist before, yet 51 of the 52 tasks it would bring are already here."), line)
+        XCTAssertTrue(line.hasPrefix("No import from Todoist is on this device, yet 51 of the 52 tasks it would bring are already here."), line)
         XCTAssertTrue(line.contains("importing here adds again whatever was renamed, moved or completed there since: import on one device."))
         XCTAssertNil(try plan(account()).secondDeviceWarning, "the device that imported has its record")
     }

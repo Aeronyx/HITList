@@ -10,6 +10,10 @@ extension TodoistPlan {
         if report.caughtUp == false {
             lines.append("Todoist did not answer a second read to catch up: what changed there in the last minutes may be missing. Read again before importing.")
         }
+        // Brief 218: what stays in Todoist though its task is here.
+        if let left = linesLeftLine {
+            lines.append(left + " “Copy what can’t come across” lists \(linesLeftCount == 1 ? "it" : "them").")
+        }
         var parts: [String] = []
         if report.remindersAsOffset > 0 { parts.append("\(report.remindersAsOffset) before a task’s time") }
         if report.remindersAsMoment > 0 { parts.append("\(report.remindersAsMoment) at a moment of \(report.remindersAsMoment == 1 ? "its" : "their") own") }
@@ -97,7 +101,7 @@ extension TodoistPlan {
         // Data review, second reading (with completed tasks only, `completedNotes` says it instead).
         if report.alreadyThereThen > 0, completedReport?.completedOnly != true {
             let n = report.alreadyThereThen
-            lines.append("\(TodoistMapping.count(n, "open task")) \(n == 1 ? "was" : "were") already in Todoist when you last imported with an earlier version of HITList and \(n == 1 ? "is" : "are") not brought now: that version took \(n == 1 ? "it" : "them") for tasks of yours of the same title. “Copy what can’t come across” lists \(n == 1 ? "it" : "them"), to add by hand.")
+            lines.append("\(TodoistMapping.count(n, "open task")) \(n == 1 ? "was" : "were") already in Todoist when you last imported with an earlier version of HITList and \(n == 1 ? "is" : "are") not brought now: that version may have taken \(n == 1 ? "it" : "them") for tasks of yours of the same title. “Copy what can’t come across” lists \(n == 1 ? "it" : "them"), to add by hand.")
         }
         lines += report.unreadLines.map { $0 + "." }
         return lines
@@ -121,6 +125,13 @@ extension TodoistPlan {
         }
         return lines
     }
+
+    /// Brief 218: "12 sub-tasks of 1 task already here stay in Todoist."
+    public var linesLeftLine: String? {
+        guard !linesLeft.isEmpty else { return nil }
+        return "\(TodoistMapping.count(linesLeftCount, "sub-task")) of \(TodoistMapping.count(linesLeft.count, "task")) already here \(linesLeftCount == 1 ? "stays" : "stay") in Todoist."
+    }
+    public var linesLeftCount: Int { linesLeft.reduce(0) { $0 + $1.lines.count } }
 
     /// Tasks and checklist lines already here: brought by an earlier connection and still here, or an open task of the
     /// same title in the same Group. Ones deleted here since are counted apart (`deletedHereCount`).
@@ -156,9 +167,9 @@ extension TodoistPlan {
         let here = skipped.count + completedHere, all = here + taskCount + completed.count
         guard here >= Self.secondDeviceAtLeast || (here >= Self.secondDeviceSmallAtLeast && here * 2 >= all) else { return nil }
         if completedHere > 0 {
-            return "This device has not imported from Todoist before, yet \(TodoistCompleted.number(here)) of the \(TodoistCompleted.number(all)) tasks it would bring, completed ones among them, are already here. If another of your devices imported, importing here adds again whatever was renamed, moved, completed or reopened there since: import on one device."
+            return "No import from Todoist is on this device, yet \(TodoistCompleted.number(here)) of the \(TodoistCompleted.number(all)) tasks it would bring, completed ones among them, are already here. If another of your devices imported, importing here adds again whatever was renamed, moved, completed or reopened there since: import on one device."
         }
-        return "This device has not imported from Todoist before, yet \(here) of the \(all) tasks it would bring are already here. If another of your devices imported, importing here adds again whatever was renamed, moved or completed there since: import on one device."
+        return "No import from Todoist is on this device, yet \(here) of the \(all) tasks it would bring are already here. If another of your devices imported, importing here adds again whatever was renamed, moved or completed there since: import on one device."
     }
 
     /// What HITList could not carry, as plain text to copy: the repeats' and dates' words, the filters' names, queries
@@ -188,6 +199,17 @@ extension TodoistPlan {
             lines.append("")
             lines.append("Dates HITList could not read (they come in without a date):")
             lines += dates.map { "- \($0.title): “\($0.unreadDate ?? "")”" }
+        }
+        // Brief 218: what is here already and is not made as Todoist has it.
+        if let report = account, !report.keptTitles.isEmpty {
+            lines.append("")
+            lines.append("Tasks that stay as they are here (Todoist may have changed them since):")
+            lines += report.keptTitles.map { "- \($0)" }
+        }
+        if !linesLeft.isEmpty {
+            lines.append("")
+            lines.append("Sub-tasks left in Todoist (their task is already here):")
+            lines += linesLeft.map { "- \($0.title): \($0.lines.joined(separator: "; "))" }
         }
         if let report = account, !report.alreadyThereThenTitles.isEmpty {
             lines.append("")
@@ -236,5 +258,103 @@ extension TodoistPlan {
         }
         if lines.count == 1 { lines.append("Nothing: everything read comes across.") }
         return lines.joined(separator: "\n")
+    }
+}
+
+/// Brief 218: what earlier imports leave as it is, for the first line of a preview. An import brings only ids it has not
+/// brought before, so what came before stays as it is here whatever became of it in Todoist, and what was ticked or
+/// deleted here since stays away though it is open there; the line says how many of each, and the way to have everything
+/// as Todoist has it. With every import undone, it says how many tasks stayed. Not part of the plan: a task ticked on
+/// another device while the preview is open changes this line, never the plan.
+public struct TodoistEarlierImport: Equatable, Sendable {
+    /// Tasks made by the imports here that are open here now (checklist lines not counted).
+    public var open: Int
+    /// Of those, the ones no longer open in Todoist (completed, deleted or archived there). Zero also when that cannot be
+    /// said: nothing is claimed then.
+    public var goneThere: Int
+    /// Of `open`, the ones no record ties to a task of Todoist's (they came from its files, or the record is lost): Import
+    /// knows them by their title and Group only.
+    public var byTitleOnly: Int
+    /// Open in Todoist and not open here, and an import here keeps them from coming: ticked or deleted here since, taken by
+    /// an Undo that was cut short, or taken by 0.9.21 for tasks of his.
+    public var heldBack: Int
+    /// The day of the import, in words ("Dec 2"); nil when there was more than one.
+    public var day: String?
+    /// How many times Undo last import is pressed until no import from Todoist is left. Zero: none is.
+    public var undos: Int
+    /// Completed tasks are asked for while an import is here: Import adds only those (brief 188, data review 1).
+    public var completedOnly = false
+    /// With no import left: tasks that stay as they are, the ones of an import the person had added to and `keptOwn` of his
+    /// own that one had matched.
+    public var kept = 0
+    public var keptOwn = 0
+
+    public init(open: Int, goneThere: Int = 0, byTitleOnly: Int = 0, heldBack: Int = 0, day: String? = nil, undos: Int = 1) {
+        self.open = open
+        self.goneThere = goneThere
+        self.byTitleOnly = byTitleOnly
+        self.heldBack = heldBack
+        self.day = day
+        self.undos = undos
+    }
+
+    /// The line after Undo: `kept` tasks stay, `own` of them his own.
+    public init(kept: Int, own: Int = 0) {
+        self.init(open: 0, undos: 0)
+        self.kept = kept
+        self.keptOwn = own
+    }
+
+    /// "386 open tasks from your import on Dec 2 stay as they are here, though 43 are no longer open in Todoist. Import skips
+    /// 25 more that are open there but not here. To take over every change made there, first press “Undo last import” above,
+    /// twice." Nil when there is nothing to say.
+    public var line: String? {
+        let number = TodoistCompleted.number
+        if undos == 0 { return keptLine }
+        guard open > 0 || heldBack > 0 else { return nil }
+        let whence = day.map { "your import on \($0)" } ?? (undos == 1 ? "your earlier import" : "your earlier imports")
+        let press = "first press “Undo last import” above" + times + "."
+        guard open > 0 else {
+            let one = heldBack == 1
+            return "\(number(heldBack)) \(one ? "task" : "tasks") open in Todoist \(one ? "is" : "are") not open here, and Import skips \(one ? "it" : "them") because of \(whence). To bring \(one ? "it" : "them"), \(press)"
+        }
+        let one = open == 1
+        var says = "\(number(open)) open \(one ? "task" : "tasks") from \(whence) \(one ? "stays as it is" : "stay as they are") here"
+        var namedTodoist = false
+        if goneThere > 0 {
+            says += one ? ", though it is" : ", though \(number(goneThere)) \(goneThere == 1 ? "is" : "are")"
+            says += " no longer open in Todoist"
+            namedTodoist = true
+        }
+        says += "."
+        func there() -> String { defer { namedTodoist = true }; return namedTodoist ? "there" : "in Todoist" }
+        if completedOnly {
+            says += " With completed tasks on, Import adds only those."
+            if heldBack > 0 { says += " \(number(heldBack)) more \(heldBack == 1 ? "is" : "are") open \(there()) but not here." }
+        } else {
+            if heldBack > 0 { says += " Import skips \(number(heldBack)) more that \(heldBack == 1 ? "is" : "are") open \(there()) but not here." }
+            if byTitleOnly == open {
+                says += one ? " Renamed or moved since, it comes again." : " Any renamed or moved since comes again."
+            } else if byTitleOnly == 0, heldBack == 0 {
+                says += namedTodoist ? " Import only adds what’s new." : " Import only adds what’s new \(there())."
+            }
+        }
+        return says + " To take over every change made \(there()), \(press)"
+    }
+
+    private var keptLine: String? {
+        guard kept > 0 else { return nil }
+        let one = kept == 1, it = one ? "it" : "them"
+        let why = keptOwn == 0 ? " because you had added to \(it)" : keptOwn == kept ? "" : ", your own or ones you had added to"
+        return "\(TodoistCompleted.number(kept)) \(one ? "task" : "tasks")\(keptOwn == kept ? " of your own" : "") \(one ? "stays as it is" : "stay as they are") here\(why), whatever Todoist has now. “Copy what can’t come across” lists \(it)."
+    }
+
+    /// How often it is pressed: nothing for once, ", twice", ", 3 times".
+    private var times: String {
+        switch undos {
+        case ...1: ""
+        case 2: ", twice"
+        default: ", \(undos) times"
+        }
     }
 }

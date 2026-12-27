@@ -215,7 +215,7 @@ final class TodoistAccountUITests: XCTestCase {
         readWithAGoodToken()
         let line = element("todoist-preview-second-device")
         scroll(to: line)
-        XCTAssertTrue(line.label.contains("This device has not imported from Todoist before"), line.label)
+        XCTAssertTrue(line.label.contains("No import from Todoist is on this device"), line.label)
         XCTAssertTrue(line.label.contains("import on one device"), line.label)
         shot("26-second-device-line")
         scroll(to: notes)
@@ -254,6 +254,87 @@ final class TodoistAccountUITests: XCTestCase {
         XCTAssertTrue(list.label.contains("Call the dentist"), list.label)
         scroll(to: list)
         shot("30-same-title-titles")
+    }
+
+    /// Brief 218: the account read again after an import, three of its tasks completed in Todoist since: the orange line at the
+    /// top of the preview says what stays and what to press. Undo, pressed with the preview open, says it saves a backup
+    /// first; the line goes and the preview is made again as a first import.
+    func testAnEarlierImportSaysWhatStaysAndUndoStartsOver() {
+        app.launchArguments += ["-todoistAPIFixtureGrows", "-todoistAPIFixtureMovesOn"]
+        app.launch()
+        openICloudAndData()
+        readWithAGoodToken()
+        let line = element("todoist-preview-earlier-import")
+        XCTAssertFalse(line.exists, "nothing came before the first import")
+        let confirm = element("todoist-import-confirm")
+        scroll(to: confirm)
+        XCTAssertTrue(confirm.label.contains("Import 47 tasks"), confirm.label)
+        confirm.tap()
+        let undoRow = element("todoist-undo-row")
+        XCTAssertTrue(undoRow.waitForExistence(timeout: 30))
+
+        readWithAGoodToken()
+        scroll(to: line)
+        XCTAssertTrue(line.label.contains("47 open tasks from your import on"), line.label)
+        XCTAssertTrue(line.label.contains("stay as they are here, though 3 are no longer open in Todoist."), line.label)
+        XCTAssertTrue(line.label.contains("first press “Undo last import” above."), line.label)
+        shot("31-earlier-import-line")
+
+        scroll(to: undoRow)
+        shot("32-undo-row-above-the-line")
+        undoRow.tap()
+        let remove = app.buttons["Remove 47 tasks"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        let question = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Importing again brings its tasks back as Todoist has them; the backup saved first is only for something lost.")).firstMatch
+        XCTAssertTrue(question.exists, "the question says so")
+        XCTAssertTrue(question.label.contains("Wait for the filled bolt on your other devices first"), "no engine runs here: \(question.label)")
+        shot("33-undo-question-with-the-backup")
+        remove.tap()
+        XCTAssertTrue(waitForLabel(element("todoist-message"), containing: "Removed 47 tasks"), element("todoist-message").label)
+        XCTAssertTrue(line.waitForNonExistence(timeout: 5), "nothing of an earlier import is left")
+        shot("34-undone-with-the-preview-open")
+        scroll(to: confirm)
+        XCTAssertTrue(confirm.label.contains("Import 49 tasks"), confirm.label)
+        confirm.tap()
+        XCTAssertTrue(waitForLabel(element("todoist-message"), containing: "Imported 49 tasks"), element("todoist-message").label)
+    }
+
+    /// Brief 218, second round: where iCloud is checked before Undo and cannot be reached, the row says it is checking, nothing
+    /// is removed, and one sentence asks once more: Cancel leaves everything, Undo Anyway goes on.
+    func testUndoAsksOnceMoreWhereICloudCannotBeChecked() {
+        app.launchArguments += ["-todoistAPIFixtureUnheard"]
+        app.launch()
+        openICloudAndData()
+        readWithAGoodToken()
+        let confirm = element("todoist-import-confirm")
+        scroll(to: confirm)
+        confirm.tap()
+        let undoRow = element("todoist-undo-row")
+        XCTAssertTrue(undoRow.waitForExistence(timeout: 30))
+        for goesOn in [false, true] {
+            scroll(to: undoRow)
+            undoRow.tap()
+            let remove = app.buttons["Remove 52 tasks"].firstMatch
+            XCTAssertTrue(remove.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Wait for the filled bolt")).firstMatch.exists,
+                           "it is checked, so the question does not say to wait")
+            remove.tap()
+            XCTAssertTrue(element("todoist-undo-hearing").waitForExistence(timeout: 2), "Checking iCloud first…")
+            if !goesOn { shot("35-checking-icloud-first") }
+            let anyway = app.buttons["Undo Anyway"].firstMatch
+            XCTAssertTrue(anyway.waitForExistence(timeout: 10), "asked once more")
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "HITList couldn’t check iCloud: what you added on another device under these tasks")).firstMatch.exists)
+            if goesOn {
+                shot("36-asked-once-more")
+                anyway.tap()
+            } else {
+                // Cancel, as the popover takes it: a tap beside it.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)).tap()
+                XCTAssertTrue(anyway.waitForNonExistence(timeout: 5))
+                XCTAssertTrue(undoRow.exists, "nothing was undone")
+            }
+        }
+        XCTAssertTrue(waitForLabel(element("todoist-message"), containing: "Removed 52 tasks"), element("todoist-message").label)
     }
 
     // MARK: Steps

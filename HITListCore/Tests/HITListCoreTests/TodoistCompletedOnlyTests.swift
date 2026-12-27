@@ -130,7 +130,7 @@ final class TodoistSecondDeviceCompletedTests: XCTestCase {
         }
         let p = TodoistAccountMapping.plan(account, existing: existing, now: Fixed.now, calendar: Fixed.calendar, completed: listing)
         XCTAssertEqual(p.completed.count, 2)
-        XCTAssertEqual(p.secondDeviceWarning, "This device has not imported from Todoist before, yet 10 of the 12 tasks it would bring, completed ones among them, are already here. If another of your devices imported, importing here adds again whatever was renamed, moved, completed or reopened there since: import on one device.")
+        XCTAssertEqual(p.secondDeviceWarning, "No import from Todoist is on this device, yet 10 of the 12 tasks it would bring, completed ones among them, are already here. If another of your devices imported, importing here adds again whatever was renamed, moved, completed or reopened there since: import on one device.")
         // The switch off: nothing here by title, nothing said, as in 0.9.21.
         XCTAssertNil(TodoistAccountMapping.plan(account, existing: existing, now: Fixed.now, calendar: Fixed.calendar).secondDeviceWarning)
         // With a record on this device, no line is said.
