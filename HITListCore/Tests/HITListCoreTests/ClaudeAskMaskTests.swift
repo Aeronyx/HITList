@@ -70,6 +70,11 @@ final class ClaudeAskMaskTests: XCTestCase {
             ("Raise $1,250,000", "Raise $1,250 thousand"),
             ("Count 1,250,040 votes", "Count 1,250 thousand and 40 votes"),
             ("Call at 10:30, 11:45", "Call at 10:30 & 11:45"),
+            ("Dentist 12/26 10:30", "Dentist 12/26 · 10:30"),
+            ("Pick 7/18, 9/10", "Pick 7/18 & 9/10"),
+            ("Flight 6:30 2027", "Flight 6:30 · 2027"),
+            ("Tip 10%-15%-20%", "Tip 10% - 15% - 20%"),
+            ("Close #12 #13 #14", "Close #12 · #13 · #14"),
             ("Buy 12 1000ml bottles", "Buy 12 × 1,000 ml bottles"),
             ("Take 2 1000mg pills", "Take 2 × 1,000 mg pills"),
             ("Take Omega 3 1000mg", "Take Omega 3 – 1,000 mg"),
@@ -258,6 +263,24 @@ final class ClaudeAskMaskTests: XCTestCase {
         XCTAssertEqual(ClaudeAskMask.plain(agenda, lines: true), agenda)
         for text in ["12/26/2026\n12/27/2026\n1/3/2027", "10:30\n11:45\n12:15", "Call at 10:30, 11:45 or 12:15", "$1,250.50, $2,300.75"] {
             XCTAssertFalse(ClaudeAskMask.hasLooseDigits(ClaudeAskMask.plain(text, lines: true)), ClaudeAskMask.plain(text, lines: true))
+        }
+    }
+
+    /// Whatever stands between them, no six digits are left that follow each other with two marks or fewer between any two:
+    /// one such title would hide the whole day it is in.
+    func testNoSixDigitsRunOnWhateverStandsBetweenThem() {
+        var chance = Chance(state: 77)
+        let marks = [" ", ", ", ".", ":", "/", " / ", "-", " - ", "–", "+", " & ", "; ", " | ", "(", ") ", "#", " #", "$", " $", "%", "% ", "'", "\"",
+                     "x", " x ", "\n", ".\n", "\n#", ". ", "=", " = ", "°", "~", "*", "…", "·", "_", "%-"]
+        for _ in 0..<6_000 {
+            var text = Bool.random(using: &chance) ? "Do it " : ""
+            for number in 0..<Int.random(in: 2...6, using: &chance) {
+                if number > 0 { text += marks.randomElement(using: &chance)! }
+                text += String((0..<Int.random(in: 1...4, using: &chance)).map { _ in "0123456789".randomElement(using: &chance)! })
+            }
+            let shown = ClaudeAskMask.plain(text, lines: true)
+            XCTAssertFalse(ClaudeAskMask.hasLooseDigits(shown), "“\(text)” is shown as “\(shown)”")
+            XCTAssertEqual(ClaudeAskMask.spaced(shown), shown, "and once is enough")
         }
     }
 

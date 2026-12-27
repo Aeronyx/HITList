@@ -194,12 +194,34 @@ final class ClaudeAskRequestTests: XCTestCase {
             }
         }
         XCTAssertEqual(ask("Can you add Buy milk?\nnote: oat?"), .add(text: "Buy milk", description: "oat"))
+        // What is said around the mark to be polite is no part of the title or the date.
+        for polite in ["Can you add Buy milk tomorrow? Thanks!", "Can you add Buy milk tomorrow, please? Thank you so much.", "Could you add Buy milk tomorrow? please"] {
+            XCTAssertEqual(ask(polite), .add(text: "Buy milk tomorrow", description: nil), polite)
+        }
+        XCTAssertEqual(ask("Can you move Buy milk to friday, please? Thanks"), ask("move Buy milk to friday"))
+        XCTAssertEqual(ask("Can you mark Buy milk done, please?"), ask("done Buy milk"))
+        for title in ["Say thanks", "Teach Sam to say please", "Ask Sam: are you in? Thanks a bunch"] {
+            XCTAssertEqual(ask("Can you add \(title)"), .add(text: title, description: nil), "with no mark at its end, it is the title's")
+        }
         XCTAssertEqual(added("add What's for dinner?"), "What's for dinner?", "asked for as it is, the mark is the title's")
         XCTAssertEqual(ask("Can you add \"What's for dinner?\"?"), .add(text: "What's for dinner?", description: nil), "and in quotes")
         XCTAssertEqual(ask("move Buy milk to friday?"), ask("move Buy milk to friday"), "no date ends in one")
         XCTAssertEqual(ask("move Buy milk to 5 p.m."), .move([ClaudeAskChange(target: target("Buy milk"), value: "5 p.m.")]))
+        // Whether one may is a question, and changes nothing.
+        for text in ["Can I move Buy milk to friday?", "Could we rename Buy milk to Buy oat milk?", "May I add Buy milk?", "Can I mark Buy milk as done?", "Can we do Buy milk?"] {
+            guard case .words = ask(text) else { XCTFail("\(text) → \(ask(text))"); continue }
+        }
+        for text in ["Can I see today's tasks?", "Can we have today's tasks?", "Could I see today?"] { XCTAssertEqual(ask(text), ask("today"), text) }
         for text in ["Can you remind me, did I call Sam?", "remind me did I call Sam", "Could you remind me what's due today?"] {
             if case .add = ask(text) { XCTFail("\(text) was read as a task") }
+        }
+        for text in ["remind me do the laundry", "remind me have a look at the gutters", "remind me can tomatoes"] {
+            guard case .add = ask(text) else { XCTFail("\(text) → \(ask(text))"); continue }
+        }
+        // However many marks.
+        let clock = ContinuousClock(), marks = String(repeating: "? ", count: 20_000)
+        for text in ["Can you add Buy \(marks)milk", "Can you add Buy milk\(marks)", "Can you \(marks)", "Can you add Buy milk \(marks)thanks \(marks)"] {
+            XCTAssertLessThan(clock.measure { _ = ClaudeAskReader.addressed(text) }, .seconds(2), String(text.prefix(24)))
         }
     }
 

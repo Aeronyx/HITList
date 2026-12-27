@@ -310,7 +310,7 @@ struct ClaudeAskReader {
         }
         if let rest = Self.after(["move", "reschedule"], in: line) {
             // No date ends in one of these.
-            let changes = Self.changes(rest.replacing(#/[\s?!]+$/#, with: ""))
+            let changes = Self.changes(String(Self.before(" ?!", atTheEndOf: rest[...])))
             return changes.isEmpty ? .incomplete(.move) : .move(changes)
         }
         if let rest = Self.after(["rename"], in: line) {
@@ -329,8 +329,11 @@ struct ClaudeAskReader {
         // "Remind me tomorrow": of what?
         guard !["", "to", "remind me", "remind me to"].contains(quickAdd(line).title.lowercased()) else { return .incomplete(.add) }
         let about = rest.replacing(#/^(?i)(?:of|about)\s+/#, with: "")
-        let first = Self.plainWord(about.split(separator: " ").first.map(String.init) ?? "")
-        let isAQuestion = Self.questionWords.contains(first) || Self.questionVerbs.contains(first) || (rest.hasSuffix("?") && first != "to")
+        let words = about.split(separator: " ").prefix(2).map { Self.plainWord(String($0)) }, first = words.first ?? ""
+        // "Do I need milk" is asked, "do the laundry" is to be done.
+        let isAsked = Self.questionVerbs.contains(first)
+            || (["do", "have", "can"].contains(first) && words.count == 2 && ["i", "we", "you", "they", "he", "she", "it"].contains(words[1]))
+        let isAQuestion = Self.questionWords.contains(first) || isAsked || (rest.hasSuffix("?") && first != "to")
         if isAQuestion { return listed(about) ?? .words(about) }
         // "Remind me of my tasks for today".
         if about != rest, about.lowercased().split(whereSeparator: { !($0.isLetter || $0 == "-") }).contains(where: { Self.tasks.contains(String($0)) }),
@@ -509,7 +512,7 @@ struct ClaudeAskReader {
     /// "Is due", "falls due": the title's own words.
     static let verbsWithDue: Set<String> = ["is", "are", "was", "were", "be", "been", "being", "isn't", "aren't", "not", "comes", "come", "falls", "fall", "still", "now", "what", "when", "all", "one"]
     /// "Remind me, did I call Sam": what a question opens with that has no such word.
-    static let questionVerbs: Set<String> = ["did", "do", "does", "is", "are", "was", "were", "have", "has", "am", "should", "can", "could"]
+    static let questionVerbs: Set<String> = ["did", "does", "is", "are", "was", "were", "has", "am", "should", "could"]
     /// What a question opens with.
     static let questionWords: Set<String> = [
         "what", "what's", "whats", "which", "when", "when's", "where", "where's", "who", "who's", "whose", "why", "how", "how's",
@@ -535,15 +538,37 @@ struct ClaudeAskReader {
 
     /// Without "HITList:", "Ask HITList to", "please" and the like in front. A polite question is the request it holds: "Can
     /// you add Buy milk tomorrow?" is "add Buy milk tomorrow", so its question mark goes with its first words, here and once
-    /// for every verb. The mark of anything else is its own ("add What's for dinner?").
+    /// for every verb. The mark of anything else is its own ("add What's for dinner?"). "Can I move it to friday?" asks
+    /// whether one may, and is no request to: only to see something.
     static func addressed(_ text: String) -> String {
-        guard let lead = text.prefixMatch(of: #/(?i)(?:(?:please|hey|hi|hello|okay|ok|(?:can|could|would|will) you|(?:can|could|may) (?:i|we)|ask hitlist(?: to)?|hitlist)(?:[\s,:!.]+|$))+/#)
+        guard let lead = text.prefixMatch(of: #/(?i)(?:(?:please|hey|hi|hello|okay|ok|(?:can|could|would|will) you|(?:can|could|may) (?:i|we)(?=\s+(?:see|have)\b)|ask hitlist(?: to)?|hitlist)(?:[\s,:!.]+|$))+/#)
         else { return text }
         let rest = String(text[lead.range.upperBound...])
         guard text[lead.range].firstMatch(of: #/(?i)\b(?:can|could|would|will|may) (?:you|i|we)\b/#) != nil else { return rest }
         // At the end of its first line, and of all of it.
-        return rest.replacing(#/^([^\n]*?)[\s?]*\?[\s?!.]*(?=\n|$)/#, maxReplacements: 1) { String($0.1) }
-            .replacing(#/[\s?]*\?[\s?!.]*$/#, with: "")
+        var lines = rest.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        for index in Set([0, lines.count - 1]) { lines[index] = withoutAsking(lines[index]) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// `text` without the marks at its end, however many (a pattern would take its time over a line of them).
+    private static func before(_ marks: String, atTheEndOf text: Substring) -> Substring {
+        text.lastIndex { !marks.contains($0) }.map { text[...$0] } ?? text.prefix(0)
+    }
+
+    /// `line` without a question's mark at its end, and what is said around the mark to be polite: "…, please? Thanks!".
+    private static func withoutAsking(_ line: String) -> String {
+        func parted(_ text: Substring) -> (words: Substring, isAsked: Bool) {
+            let words = before(" ?!.", atTheEndOf: text)
+            return (words, text[words.endIndex...].contains("?"))
+        }
+        var asked = parted(line[...])
+        if !asked.isAsked, let thanks = asked.words.firstMatch(of: #/(?i)\b(?:thanks|thank you|thx|please)(?: (?:so much|very much|a lot|again|claude|hitlist))?$/#) {
+            asked = parted(asked.words[..<thanks.range.lowerBound])
+        }
+        guard asked.isAsked else { return line }
+        let please = ", please"
+        return String(asked.words.lowercased().hasSuffix(please) ? asked.words.dropLast(please.count) : asked.words)
     }
 
     static func oneLine(_ text: String) -> String {

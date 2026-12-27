@@ -52,8 +52,7 @@ public enum ClaudeAskMask {
         out = Pattern.millions.replace(in: out) { $0[1] + " thousand" + ($0[2] == "000" ? "" : " and " + String(Int($0[2]) ?? 0)) }
         // "LR44 batteries" has the shape of an account's number: two letters, two digits, letters by the four.
         out = Pattern.accountShape.replace(in: out, with: "$1/$2")
-        out = groups(in: out)
-        out = Pattern.looseDigits.replace(in: out) { loosened($0[0]) }
+        out = spaced(groups(in: out))
         return limit.map { cut(out, to: $0) } ?? out
     }
 
@@ -61,10 +60,28 @@ public enum ClaudeAskMask {
     /// written out: "4 8 2-9 1 3", and "(Sat Jan 12)" with "10. 24 eggs" under it.
     static func hasLooseDigits(_ text: String) -> Bool { Pattern.looseDigits.isIn(text) }
 
-    /// Several numbers side by side ("10:30, 11:45") further apart, and one a line below another with a dash before it.
-    private static func loosened(_ digits: String) -> String {
-        let apart = Pattern.betweenNumbers.replace(in: digits) { $0[1] == "," ? " & " : " " + $0[1] + " " }
-        return Pattern.betweenLines.replace(in: apart, with: "$1\n– ")
+    /// `text` with no such digits in it. Numbers side by side are put further apart, first where there is a space or a line's
+    /// end between them ("12/26 10:30" → "12/26 · 10:30"), then at any mark but a time's or an amount's own. What is still
+    /// one after that is a number.
+    static func spaced(_ text: String) -> String {
+        Pattern.looseDigits.replace(in: text) { match in
+            var out = match[0]
+            for gap in [Pattern.spaceBetweenNumbers, Pattern.markBetweenNumbers] where hasLooseDigits(out) {
+                out = gap.replace(in: out) { widened($0[0]) }
+            }
+            return hasLooseDigits(out) ? number : out
+        }
+    }
+
+    /// One mark or two, between two numbers, as three or more.
+    private static func widened(_ gap: String) -> String {
+        if gap.contains("\n") { return gap.replacingOccurrences(of: "\n", with: "\n– ") }
+        if gap == ", " || gap == "; " { return " & " }
+        guard gap.contains(where: \.isWhitespace) else {
+            return gap.count == 1 ? " \(gap) " : "\(gap.prefix(1)) \(gap.dropFirst()) "
+        }
+        let mark = gap.trimmingCharacters(in: .whitespaces)
+        return gap.first?.isWhitespace == true ? " · \(mark)" : "\(mark) · "
     }
 
     // MARK: - What must not meet
@@ -640,8 +657,9 @@ private struct Pattern {
     static let count = Pattern(#"(?<![\p{L}\d.,/\-])(\d{4,6})\s?(mah|ml|kg|mg|g|km|m|mi|ft|lbs?|kwh|kw|w|steps?|words?|pages?|calories|kcal|people|guests?|miles?|met(?:er|re)s?|minutes?|mins?|hours?)\b"#)
     static let accountShape = Pattern(#"(?<![\p{L}\p{N}])([a-z]{2})(\d{2})(?=(?: ?[a-z\d]{4}){2})"#)
     static let looseDigits = Pattern(#"\d(?:[^\p{L}\p{N}]{0,2}\d){5,}"#)
-    static let betweenLines = Pattern(#"(?<=\d)([.,;:)]?)\n(?=\d)"#)
-    static let betweenNumbers = Pattern(#"(?<=\d)\s?(,(?=\s)|[;/|·+&])\s?(?=\d)"#)
+    /// What stands between two numbers with a space or a line's end in it; and without, "10:30", "2.5" and "1,250" aside.
+    static let spaceBetweenNumbers = Pattern(#"(?<=\d)(?:\s[^\p{L}\p{N}]?|[^\p{L}\p{N}\s]\s)(?=\d)"#)
+    static let markBetweenNumbers = Pattern(#"(?<=\d)(?![:.,]\d)[^\p{L}\p{N}\s]{1,2}(?=\d)"#)
     static let cents = Pattern(#"((?<![\d,.])\d{1,3}(?:,\d{3})+)\.(\d{2})(?![\d.,]\d|\d)"#)
     static let millions = Pattern(#"(?<![\d,.])(\d{1,3}(?:,\d{3})+),(\d{3})(?![\d,]\d|\d)"#)
     static let timeSpan = Pattern(#"(?<![\d:.])(\d{1,2}:\d{2}(?:\s?[ap]\.?m\b)?)\s?[\-–—]\s?(\d{1,2}:\d{2})(?![\d:])"#)

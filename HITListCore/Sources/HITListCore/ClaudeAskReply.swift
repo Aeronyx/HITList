@@ -164,11 +164,11 @@ public struct ClaudeAskReply: Sendable {
         return days
     }
 
-    /// An answer as it is given: with nothing in it that would hide all of it where two harmless words meet
-    /// (`ClaudeAskMask.parted`), and no longer than an answer may be. Lists are written so from the start.
+    /// An answer as it is given: with nothing in it that would hide all of it where two harmless words or numbers meet
+    /// (`ClaudeAskMask.parted`, `spaced`), and no longer than an answer may be. Lists are written so from the start.
     public static func given(_ answer: String) -> String {
-        let parted = ClaudeAskMask.parted(answer)
-        return parted.utf16.count <= max(limit, answer.utf16.count) ? parted : ClaudeAskMask.cut(parted, to: limit)
+        let given = ClaudeAskMask.spaced(ClaudeAskMask.parted(answer))
+        return given.utf16.count <= max(limit, answer.utf16.count) ? given : ClaudeAskMask.cut(given, to: limit)
     }
 
     // MARK: - Fixed answers

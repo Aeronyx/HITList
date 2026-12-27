@@ -685,6 +685,10 @@ final class ClaudeAskTests: XCTestCase {
         XCTAssertEqual(ask("Would you mark Buy oat milk as done?"), "Done: ‘Buy oat milk’.")
         XCTAssertTrue(ask("Can you show me Call Sam?").hasPrefix("‘Call Sam’ ("))
         XCTAssertEqual(writes, 5)
+        // Whether one may is a question, and nothing changes.
+        for text in ["Can I move Call Sam to friday?", "May I rename Call Sam to Call Samuel?", "Can we mark Call Sam as done?", "Could I add Buy eggs?"] { _ = ask(text) }
+        XCTAssertEqual(writes, 5)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<TaskItem>()).map(\.title).sorted(), ["Buy oat milk", "Call Sam"])
     }
 
     // MARK: Finding
