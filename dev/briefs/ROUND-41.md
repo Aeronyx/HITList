@@ -127,7 +127,9 @@ for real: two first-run tips, one on the other, at anyone's second launch on an 
 
 macOS 27.2.1, Xcode 27.2, 2026-12-27. The first column of results is `c79d0691` (all four briefs merged, from 06:21), the second
 the code with the last readings taken in, from 06:56. Two small commits came after it (`3369f12e`, what Ask HITList hides; `05b3d450`, titles
-compared byte for byte): core whole, every class of Claude's and of the drafts on both platforms, and the archives were run again on them:
+compared byte for byte): on the last of them core whole, the iPhone's
+whole suite as a release compiles it (below) and every class of the drafts on the Mac; every class of Claude's on both platforms and
+the archives on the first. The Mac's whole suite runs on it in `release.sh` itself:
 
 | What | `c79d0691` | As it ships |
 |---|---|---|
