@@ -74,8 +74,8 @@ async function week() {
   const whole = await one("get_tasks", { ids: [offsite.id] });
   check("the whole of one, its sub-tasks with their ids", whole.subtasks?.length === 2 && whole.subtasks[0].id && whole.description === "Twelve people, two nights.", whole);
 
-  // "Move it to Personal, next Monday, same time." Then: "No, put it back."
-  const moved = await one("update_tasks", { tasks: [{ id: offsite.id, group: "Personal", due: "next monday" }] });
+  // "Move it to Personal, nine days from now, same time." Then: "No, put it back."
+  const moved = await one("update_tasks", { tasks: [{ id: offsite.id, group: "Personal", due: "in 9 days" }] });
   check("it is moved to another Group and day, its time kept", moved.group === "Personal" && /T15:00/.test(moved.due) && moved.due !== offsite.due && moved.previous?.group === "Work", moved);
   const back = await one("update_tasks", { tasks: [{ id: offsite.id, ...moved.previous }] });
   check("and put back with what `previous` said", back.group === "Work" && back.due === offsite.due, back);

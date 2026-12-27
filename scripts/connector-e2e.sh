@@ -30,7 +30,7 @@ for port in "$PORT" $((PORT + 1)); do
 done
 
 cleanup() {
-  [ -n "$app" ] && kill "$app" 2>/dev/null
+  [ -n "$app" ] && stop_app
   [ -f "$WORK/relay.pid" ] && kill "$(cat "$WORK/relay.pid")" 2>/dev/null
   # What listens there was started here: the ports were free.
   for port in "$PORT" $((PORT + 1)); do lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null; done
@@ -77,7 +77,10 @@ start_app() { # until it shows a code
     exit 1
   fi
 }
-stop_app() { # the test host goes with the test run that started it
+stop_app() { # the app first, by the number it gave itself: it would outlive the test run that started it
+  local host
+  host="$(sed -n 's/^E2E PID //p' "$WORK/app.log" | head -1)"
+  [ -n "$host" ] && kill -9 "$host" 2>/dev/null
   kill "$app" 2>/dev/null
   wait "$app" 2>/dev/null
   app=""

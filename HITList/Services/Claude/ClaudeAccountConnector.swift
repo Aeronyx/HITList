@@ -138,13 +138,13 @@ final class ClaudeAccountConnector {
             },
             perform: { call in
                 guard !ModelContainerFactory.isRunningInMemory else { return .error(ClaudeAccountWords.noStore) }
-                var handler = ClaudeToolHandler.live(context: context, rule: settings.rule, door: .account)
+                var handler = ClaudeToolHandler.live(context: context, rule: settings.rule, door: .account, mayOrganize: settings.mayOrganize)
                 handler.now = call.moment(now: Date())
                 return handler.call(call.tool, call.arguments)
             },
             copyText: {
                 guard !ModelContainerFactory.isRunningInMemory else { return nil }
-                return ClaudeAccountCopy.text(ClaudeToolHandler(context: context, rule: settings.rule))
+                return try? ClaudeExport.copy(from: ClaudeToolHandler(context: context, rule: settings.rule, mayOrganize: settings.mayOrganize))
             },
             reachICloud: { await Self.letItReachICloud() }, standsInTheBackground: stands)
         shared = connector

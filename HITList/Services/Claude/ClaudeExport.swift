@@ -55,4 +55,35 @@ enum ClaudeExport {
     static func text(from context: ModelContext, rule: ClaudeAccessRule) throws -> String {
         try text(for: snapshot(from: context, rule: rule))
     }
+
+    // MARK: The copy for the connector
+
+    /// What Claude is told of the tasks while no device can be asked (ROUND-42's `copy`, which the relay keeps only if the person
+    /// wants one kept): the overview and every open task the rule allows, with the ids that a change waiting for a device names
+    /// them by. As get_overview and find_tasks tell them, the first due first, the switches among them; `as_of` in place of `now`.
+    ///
+    /// Never longer than an answer, as no more of it is ever given: the descriptions go first, then the last tasks, and it says so.
+    static func copy(from handler: ClaudeToolHandler) throws -> String {
+        let open = try handler.visibleTasks(openOnly: true)
+        let tasks = FilterQuery.defaultSort(open.filter { !$0.isSubtask }, now: handler.now, calendar: handler.calendar, flipboardRule: false)
+        var copy: ClaudeAnswer.Fields = [:]
+        for field in ClaudeToolHandler.fitted(overview: try handler.overview(of: open)).all { copy[field.name == "now" ? "as_of" : field.name] = field.value }
+        var room = max(0, ClaudeToolHandler.room - ClaudeAnswer.length(ClaudeAnswer.object(copy).text))
+        var rows = tasks.map(handler.row)
+        if ClaudeToolHandler.size(rows) > room {
+            copy["descriptions"] = "left out: too long together"
+            rows = rows.map { row in
+                var row = row
+                row["description"] = nil
+                return row
+            }
+        }
+        let kept = rows.prefix { row in
+            room -= ClaudeAnswer.length(ClaudeAnswer.object(row).text) + 1
+            return room > 0
+        }
+        if kept.count < rows.count { copy["tasks_left_out"] = .int(rows.count - kept.count) }
+        copy["tasks"] = .array(kept.map(ClaudeAnswer.object))
+        return ClaudeAnswer.object(copy).text
+    }
 }

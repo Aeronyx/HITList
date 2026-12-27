@@ -33,10 +33,14 @@ struct ClaudeSettings {
         }
     }
 
-    /// STAND-IN for brief 222's key: goes with the merge.
+    var mayOrganizeKey: String { key(Preferences.claudeMayOrganize) }
+
+    /// "Let Claude delete and organize" (brief 222): delete_tasks, restore_tasks, save_lists and delete_lists. False until it is
+    /// switched on, on each device: up to 1.0.0 the page promised that Claude never deletes a task, and an update alone changes
+    /// that for nobody.
     var mayOrganize: Bool {
-        get { defaults.bool(forKey: key("claude.mayOrganize")) }
-        nonmutating set { defaults.set(newValue, forKey: key("claude.mayOrganize")) }
+        get { defaults.bool(forKey: mayOrganizeKey) }
+        nonmutating set { defaults.set(newValue, forKey: mayOrganizeKey) }
     }
 
     var lastListKey: String { key(Preferences.claudeLastList) }
@@ -88,6 +92,7 @@ extension Preferences {
     static let claudeMode = "claude.mode"
     static let claudeHiddenLabel = "claude.hiddenLabel"
     static let claudeSharedLabel = "claude.sharedLabel"
+    static let claudeMayOrganize = "claude.mayOrganize"
     static let claudeLastList = "claude.lastList"
     static let claudeLastWrites = "claude.lastWrites"
 }

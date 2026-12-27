@@ -57,13 +57,14 @@ public struct MCPLineBuffer: Sendable {
     }
 }
 
-/// A minimal MCP server (JSON-RPC 2.0 over stdio, protocol 2025-06-18 and its two predecessors) that
+/// A minimal MCP server (JSON-RPC 2.0 over stdio, protocol 2025-11-25 and its three predecessors) that
 /// offers tools only: `initialize`, `ping`, `tools/list`, `tools/call`. No third-party code. The transport
 /// (stdin/stdout) is the caller's: hand it each line, write back what it returns.
 public final class MCPServer {
     public typealias ToolCall = (_ name: String, _ arguments: [String: JSONValue]) -> MCPToolResult
 
-    public static let protocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
+    /// The newest first: what a client that asks for an unknown one is offered.
+    public static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     public enum ErrorCode {
         public static let parse = -32700
@@ -77,14 +78,16 @@ public final class MCPServer {
     public let version: String
     public let instructions: String?
     public let tools: [MCPTool]
+    /// Tools that still answer when called and are not listed: a conversation that began before an update has them.
+    public let unlisted: [String]
     private let call: ToolCall
     /// The version agreed in `initialize`.
     public private(set) var negotiatedVersion: String?
 
     public init(name: String, title: String, version: String, instructions: String? = nil, tools: [MCPTool],
-                call: @escaping ToolCall) {
+                unlisted: [String] = [], call: @escaping ToolCall) {
         self.name = name; self.title = title; self.version = version; self.instructions = instructions
-        self.tools = tools; self.call = call
+        self.tools = tools; self.unlisted = unlisted; self.call = call
     }
 
     /// Handles one incoming line; returns the reply line (without its newline), or nil when the message
@@ -117,7 +120,7 @@ public final class MCPServer {
             guard let name = params["name"]?.stringValue else {
                 return reply(id, error: (ErrorCode.invalidParams, "tools/call needs a tool name"))
             }
-            guard tools.contains(where: { $0.name == name }) else {
+            guard tools.contains(where: { $0.name == name }) || unlisted.contains(name) else {
                 return reply(id, error: (ErrorCode.invalidParams, "Unknown tool: \(name)"))
             }
             let arguments = params["arguments"]?.objectValue ?? [:]

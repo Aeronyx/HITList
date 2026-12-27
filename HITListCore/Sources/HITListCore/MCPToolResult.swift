@@ -15,7 +15,12 @@ public struct MCPToolResult: Codable, Equatable, Sendable {
         MCPToolResult(text: text, isError: true, code: code)
     }
 
-    /// A JSON payload as indented text, which models read well.
+    /// A tool's answer in the order it was put in, on one line (brief 222).
+    public static func answer(_ answer: ClaudeAnswer, isError: Bool = false) -> MCPToolResult {
+        MCPToolResult(text: answer.text, isError: isError)
+    }
+
+    /// A JSON payload as indented text, which models read well. The seven tools of 0.6.0 to 1.0.0 answer with it.
     public static func json(_ value: JSONValue) -> MCPToolResult { MCPToolResult(text: value.prettyString()) }
 
     var json: JSONValue {

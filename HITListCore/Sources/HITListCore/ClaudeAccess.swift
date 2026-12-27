@@ -63,6 +63,15 @@ public struct ClaudeAccessRule: Equatable, Sendable {
         return String(key)
     }
 
+    /// Whether a label of this name is one the rule goes by. Which tasks Claude sees hangs on their names, so no tool of
+    /// Claude's renames them, makes another label one of them, or deletes them (brief 222).
+    public func goesBy(label name: String) -> Bool {
+        [hiddenLabel, sharedLabel].contains { Self.isSameLabel(name, $0) }
+    }
+
+    /// Whether a label of this name hides the tasks that have it, and what is under them.
+    public func hides(label name: String) -> Bool { hides([name]) }
+
     /// Whether these labels hide a task, in either mode. With one name given to both, in "Only tasks with @claude" it
     /// shares, as the page says it does; it would otherwise show nothing at all.
     private func hides(_ labelNames: [String]) -> Bool {

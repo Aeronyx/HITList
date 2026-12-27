@@ -1,0 +1,189 @@
+import XCTest
+import SwiftUI
+import SwiftData
+import HITListCore
+@testable import HITList
+
+/// save_lists and delete_lists (brief 222).
+@MainActor
+final class ClaudeOrganizingTests: XCTestCase {
+    @discardableResult
+    private func save(_ w: ClaudeToolsWorld, _ items: JSONValue...) -> ClaudeToolsWorld.Answer { w.call(ClaudeTools.saveLists, ["items": .array(items)]) }
+    private func delete(_ w: ClaudeToolsWorld, _ items: JSONValue...) -> ClaudeToolsWorld.Answer { w.call(ClaudeTools.deleteLists, ["items": .array(items)]) }
+    private func group(_ w: ClaudeToolsWorld, _ name: String) throws -> Project { try XCTUnwrap(w.handler.groups().first { $0.name == name }, name) }
+    private func label(_ w: ClaudeToolsWorld, _ name: String) throws -> TaskLabel { try XCTUnwrap(w.handler.labels().first { $0.name == name }, name) }
+    private func filters(_ w: ClaudeToolsWorld) throws -> [SavedFilter] { try w.context.fetch(FetchDescriptor<SavedFilter>(sortBy: [SortDescriptor(\.sortOrder)])) }
+    private func id(_ id: UUID) -> JSONValue { .string(id.uuidString) }
+
+    // MARK: Making
+
+    func testEachKindIsMadeAsItsEditorMakesIt() throws {
+        let w = ClaudeToolsWorld()
+        let answer = save(w, ["kind": "group", "name": " Garden "], ["kind": "group", "name": "Trip", "color": "purple", "position": 1], ["kind": "label", "name": "@for later", "color": "#0000FF"],
+                          ["kind": "filter", "name": "Late", "query": " overdue & !@waiting "], ["kind": "switchboard", "name": "Deep Clean", "cadence": "weekly", "reset_time": "6pm", "reset_day": "saturday"],
+                          ["kind": "switchboard", "name": "Before Bed"])
+        XCTAssertEqual(answer["saved"], 6, answer.text)
+        XCTAssertEqual(try w.groups(), ["Trip", "Garden"])
+        XCTAssertEqual(try group(w, "Garden").colorHex, HITColorDots.defaultPalette[0].hex, "the colour the editor would give the first")
+        XCTAssertEqual(try group(w, "Trip").colorHex, "#B07CF5")
+        XCTAssertEqual(try label(w, "for-later").colorHex, "#5E81F4", "the nearest of the palette")
+        XCTAssertEqual(try filters(w).map(\.query), ["overdue & !@waiting"])
+        XCTAssertEqual(try filters(w).first?.colorHex, SavedFilter(name: "", query: "").colorHex)
+        let boards = try Flipboard.switchboards(in: w.context)
+        XCTAssertEqual(boards.map(\.name), ["Deep Clean", "Before Bed"])
+        XCTAssertEqual(boards[0].cadenceValue, .weekly)
+        XCTAssertEqual(boards[0].resetMinutes, 18 * 60)
+        XCTAssertEqual(boards[0].resetWeekday, 7)
+        XCTAssertEqual(boards[1].resetMinutes, SwitchboardSchedule.defaultResetMinutes)
+        XCTAssertEqual(answer.rows[1], ["result": "made", "kind": "group", "name": "Trip", "id": id(try group(w, "Trip").id)])
+        XCTAssertEqual(answer.rows[2]["name"], "for-later", "as it is called now")
+        XCTAssertEqual(w.logged.map(\.message), ["Claude saved 6 lists"])
+        XCTAssertFalse("\(w.logged)".contains("Garden"))
+        XCTAssertEqual(w.writes, 1)
+        // What was made is there for the other tools.
+        XCTAssertNil(w.add(["title": "Rake", "group": "garden", "labels": ["for later"]])["not_seen_before"])
+        XCTAssertEqual(try w.task("Rake").labelList.map(\.name), ["for-later"])
+    }
+
+    func testWhatIsRefusedStopsNoOther() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Report", ["errand"], group: "Work")
+        w.context.insert(SavedFilter(name: "Focus", query: "p1"))
+        try Flipboard.createSwitchboard(name: "Before Bed", in: w.context)
+        try Flipboard.createSwitch(title: "Meds", rule: .daily, in: w.context, now: w.now)
+        let bad: [(JSONValue, String)] = [
+            (["kind": "group", "name": "work"], "Another Group is already called “work”."), (["kind": "label", "name": "Errand"], "Another label is already called “Errand”."),
+            (["kind": "filter", "name": "focus", "query": "today"], "Another filter is already called “focus”."), (["kind": "switchboard", "name": "before bed"], "Another Switchboard is already called"),
+            (["kind": "filter", "name": "Broken", "query": "today &"], "Expected a term after '&'"), (["kind": "group", "name": "Shared Tasks"], "Shared Tasks is HITList's own place"),
+            (["kind": "group", "name": "inbox"], "The Inbox is not a Group"), (["kind": "group", "name": "Blue", "color": "navy"], "color is red, orange"),
+            (["kind": "label", "name": "Flipboard"], "the Flipboard's own"), (["kind": "label", "name": "private"], "HITList goes by the label @private"),
+            (["kind": "label", "name": "Cláude"], "HITList goes by the label @Cláude"), (["kind": "switchboard", "name": "X", "reset_day": "monday"], "with the cadence weekly"),
+            (["kind": "switchboard", "name": "X", "reset_time": "later"], "reset_time is a time"), (["kind": "group", "id": id(UUID()), "name": "X"], "No Group with that id."),
+            (["kind": "label", "id": id(try group(w, "Work").id), "name": "X"], "No label with that id."), (["kind": "label", "name": "@"], "A label needs a name."),
+            (["name": "X"], "kind is one of"),
+        ]
+        let answer = w.call(ClaudeTools.saveLists, ["items": .array(bad.map(\.0) + [["kind": "group", "name": "Garden"]])])
+        XCTAssertFalse(answer.isError)
+        XCTAssertEqual(answer["saved"], 1)
+        XCTAssertEqual(answer["failed"], .int(bad.count))
+        for (index, (item, words)) in bad.enumerated() { XCTAssertTrue(answer.error(index).contains(words), "\(item): \(answer.error(index))") }
+        XCTAssertEqual(try w.groups(), ["Work", "Garden"])
+        XCTAssertEqual(try w.labels(), ["errand", "flipboard"])
+        XCTAssertEqual(try filters(w).count, 1)
+        XCTAssertTrue(w.call(ClaudeTools.saveLists, ["items": []]).isError)
+        XCTAssertTrue(w.call(ClaudeTools.saveLists, ["lists": []]).text.contains("it takes items"))
+    }
+
+    // MARK: Changing
+
+    func testOnlyTheFieldsGivenChangeAndPreviousPutsThemBack() throws {
+        let w = ClaudeToolsWorld()
+        for name in ["Work", "Home", "Garden"] { try w.insert(name, group: name) }
+        try w.insert("Milk", ["errand"])
+        for (index, name) in ["Focus", "Late", "Waiting"].enumerated() { w.context.insert(SavedFilter(name: name, query: "p\(index + 1)", sortOrder: index)) }
+        let board = try Flipboard.createSwitchboard(name: "Before Bed", in: w.context), other = try Flipboard.createSwitchboard(name: "Deep Clean", cadence: .weekly, resetWeekday: 7, in: w.context)
+        board.overdueBecomesTask = true
+        try w.context.save()
+        let home = try group(w, "Home"), errand = try label(w, "errand"), focus = try XCTUnwrap(filters(w).first)
+        for (kind, item, fields) in [("group", home.id, ["name": "House"]), ("group", home.id, ["color": "red"]), ("group", home.id, ["position": 1]), ("group", home.id, ["name": "House", "color": "pink", "position": 3]),
+                                     ("label", errand.id, ["name": "errands", "color": "teal"]), ("filter", focus.id, ["query": "p1 & today"]), ("filter", focus.id, ["position": 2, "name": "First"]),
+                                     ("switchboard", board.id, ["name": "Evening", "cadence": "weekly", "reset_time": "22:30", "reset_day": "friday"]), ("switchboard", board.id, ["position": 2]),
+                                     ("switchboard", other.id, ["cadence": "daily"])] as [(String, UUID, [String: JSONValue])] {
+            func snapshot() throws -> Snapshot { try SnapshotBuilder.build(from: w.context, deviceName: "") }
+            func state() throws -> [String] {
+                let now = try snapshot()
+                return now.projects.sorted { $0.sortOrder < $1.sortOrder }.map { "\($0.name) \($0.colorHex)" } + now.labels.map { "\($0.name) \($0.colorHex)" }.sorted()
+                    + now.filters.sorted { $0.sortOrder < $1.sortOrder }.map { "\($0.name) \($0.query) \($0.colorHex)" }
+                    + (now.switchboards ?? []).sorted { $0.sortOrder < $1.sortOrder }.map { "\($0.name) \($0.cadence) \($0.resetMinutes) \($0.cadence == "weekly" ? $0.resetWeekday : 0) \($0.overdueBecomesTask)" }
+            }
+            let before = try state()
+            let answer = save(w, .object(fields.merging(["kind": .string(kind), "id": id(item)]) { $1 }))
+            XCTAssertEqual(answer.rows.first?["result"], "changed", "\(fields): \(answer.text)")
+            XCTAssertNotEqual(try state(), before, "\(fields)")
+            let previous = try XCTUnwrap(answer.rows.first?["previous"]?.objectValue, "\(fields)")
+            XCTAssertEqual(Set(previous.keys).subtracting(["reset_day"]), Set(fields.keys).subtracting(["reset_day"]), "\(fields): what was replaced, and no more")
+            save(w, .object(previous.merging(["kind": .string(kind), "id": id(item)]) { $1 }))
+            XCTAssertEqual(try state(), before, "\(fields), back with \(previous)")
+            // Again as it is: nothing to change.
+            let writes = w.writes, same = save(w, .object(previous.merging(["kind": .string(kind), "id": id(item)]) { $1 }))
+            XCTAssertEqual(same.rows.first?["result"], "unchanged", "\(previous)")
+            XCTAssertEqual(w.writes, writes)
+        }
+        XCTAssertEqual(try group(w, "Home").tasks?.count, 1, "its tasks are in it all the while")
+        XCTAssertTrue(save(w, ["kind": "group", "id": id(home.id), "name": "Garden"]).error().contains("Another Group is already called “Garden”."))
+        XCTAssertFalse(save(w, ["kind": "group", "id": id(home.id), "name": "HOME"]).isError, "its own name in capitals")
+    }
+
+    func testAPlaceIsAmongThoseThereAre() throws {
+        let w = ClaudeToolsWorld()
+        for name in ["A", "B", "C", "D"] { try w.insert(name, group: name) }
+        for (name, position, order) in [("D", 1, "DABC"), ("D", 99, "ABCD"), ("A", 3, "BCAD"), ("A", 3, "BCAD"), ("B", 4, "CADB"), ("B", 2, "CBAD")] {
+            _ = save(w, ["kind": "group", "id": id(try group(w, name).id), "position": .int(position)])
+            XCTAssertEqual(try w.groups().joined(), order, "\(name) to \(position)")
+            XCTAssertEqual(try w.handler.groups().map(\.sortOrder), [0, 1, 2, 3])
+        }
+    }
+
+    func testTheFlipboardsLabelAndTheRulesAreNotTouched() throws {
+        for mode in ClaudeAccessRule.Mode.allCases {
+            let w = ClaudeToolsWorld(mode)
+            try w.insert("Seen", ["claude", "home"])
+            try w.insert("Meds", ["flipboard", "claude"], due: w.day(0), repeats: .daily)
+            let shared = try label(w, "claude"), flipboard = try label(w, "flipboard"), home = try label(w, "home")
+            for item in [shared, flipboard] {
+                for answer in [save(w, ["kind": "label", "id": id(item.id), "name": "other"]), save(w, ["kind": "label", "id": id(item.id), "color": "red"]), delete(w, ["kind": "label", "id": id(item.id)])] {
+                    XCTAssertTrue(answer.isError, answer.text)
+                }
+            }
+            // No other label becomes one of them: hidden tasks that have it would be Claude's to see.
+            for name in ["claude", "Claude ", "cláude", "@CLAUDE", "private", "flipboard"] {
+                XCTAssertTrue(save(w, ["kind": "label", "id": id(home.id), "name": .string(name)]).isError, name)
+            }
+            XCTAssertEqual(try w.labels(), ["claude", "flipboard", "home"])
+        }
+    }
+
+    func testColours() throws {
+        XCTAssertEqual(ClaudeTools.colors, Color.palette.map { $0.name.lowercased() }, "the app's palette, as the tool tells it")
+        for (given, name) in [("Red", "red"), ("grey", "gray"), ("#5e81f4", "blue"), ("F00", "red"), ("#00FF00", "green"), ("#808080", "gray"), ("  #FFFF00", "yellow")] {
+            XCTAssertEqual(ClaudeToolHandler.colorName(try ClaudeToolHandler.colorHex(given)), name, given)
+        }
+        for given in ["navy", "#12345", "#GGGGGG", ""] { XCTAssertThrowsError(try ClaudeToolHandler.colorHex(given), given) }
+        XCTAssertEqual(ClaudeToolHandler.colorName("#123456"), "#123456")
+    }
+
+    // MARK: Deleting
+
+    func testADeletedGroupsTasksGoToTheInbox() throws {
+        let w = ClaudeToolsWorld()
+        let report = try w.insert("Report", ["errand"], group: "Work"), sub = try w.insert("Draft", under: report), old = try w.insert("Old", group: "Work", doneAt: w.day(-2))
+        let work = try group(w, "Work"), errand = try label(w, "errand")
+        w.context.insert(SavedFilter(name: "Focus", query: "p1"))
+        let board = try Flipboard.createSwitchboard(name: "Before Bed", in: w.context), meds = try Flipboard.createSwitch(title: "Meds", rule: .daily, board: board, in: w.context, now: w.now)
+        let focus = try XCTUnwrap(filters(w).first)
+        let answer = delete(w, ["kind": "group", "id": id(work.id)], ["kind": "label", "id": id(errand.id)], ["kind": "filter", "id": id(focus.id)], ["kind": "switchboard", "id": id(board.id)],
+                            ["kind": "group", "id": id(work.id)], ["kind": "group", "id": "Work"])
+        XCTAssertEqual(answer["deleted"], 4, answer.text)
+        XCTAssertEqual(answer["failed"], 2)
+        XCTAssertEqual(answer.rows[0], ["result": "deleted", "kind": "group", "name": "Work", "color": .string(ClaudeToolHandler.colorName(HITColorDots.defaultPalette[0].hex)),
+                                        "tasks_now_in_the_inbox": ["open": 1, "completed": 1], "open_task_ids": [id(report.id)], "id": answer.rows[0]["id"] ?? .null], answer.text)
+        XCTAssertEqual(answer.rows[1]["tasks_it_came_off"], ["open": 1])
+        XCTAssertEqual(answer.rows[2]["query"], "p1")
+        XCTAssertEqual(answer.rows[3]["switches_still_on_the_flipboard"], ["open": 1])
+        XCTAssertEqual(answer.rows[3]["reset_time"], "04:00")
+        XCTAssertEqual(answer.error(4), "No Group with that id. get_overview gives those there are.")
+        XCTAssertEqual(try w.titles(), ["Draft", "Meds", "Old", "Report"], "no task is deleted")
+        for task in [report, sub, old] { XCTAssertNil(task.project) }
+        XCTAssertEqual(report.labelList, [])
+        XCTAssertTrue(Flipboard.isMember(meds))
+        XCTAssertNil(meds.switchboard)
+        XCTAssertEqual(try w.groups(), [])
+        XCTAssertEqual(w.logged.last?.message, "Claude deleted 4 lists")
+        // Made again with what the answer says.
+        let again = save(w, ["kind": "group", "name": answer.rows[0]["name"] ?? .null, "color": answer.rows[0]["color"] ?? .null])
+        XCTAssertEqual(again["saved"], 1)
+        w.call(ClaudeTools.updateTasks, ["tasks": .array((answer.rows[0]["open_task_ids"]?.arrayValue ?? []).map { ["id": $0, "group": "Work"] })])
+        XCTAssertEqual(report.project?.name, "Work")
+        XCTAssertEqual(sub.project?.name, "Work")
+    }
+}

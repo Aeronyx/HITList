@@ -8,7 +8,8 @@ import HITListCore
 ///
 ///     TEST_RUNNER_HITLIST_RELAY_LINK='http://127.0.0.1:8830/#<key>' TEST_RUNNER_HITLIST_RELAY_SECONDS=60 xcodebuild test …
 ///
-/// It says `E2E …` lines the script reads: the address, the code to sign in with, and how it ended.
+/// It says `E2E …` lines the script reads: its process (which the script ends), the address, the code to sign in with, and how
+/// it ended.
 @MainActor
 final class ConnectorEndToEndTests: XCTestCase {
     func testAnswersARealRelay() async throws {
@@ -42,14 +43,16 @@ final class ConnectorEndToEndTests: XCTestCase {
         let connector = ClaudeAccountConnector(
             settings: settings, relay: { .init(link: link, device: device) },
             perform: { call in
-                var handler = ClaudeToolHandler.live(context: context, rule: settings.rule, door: .account)
+                var handler = ClaudeToolHandler.live(context: context, rule: settings.rule, door: .account, mayOrganize: settings.mayOrganize)
                 handler.now = call.moment(now: Date())
                 let result = handler.call(call.tool, call.arguments)
                 print("E2E DID \(call.tool) \(result.isError ? "with an error" : "well"), \(result.text.count) characters")
                 return result
             },
-            copyText: { ClaudeAccountCopy.text(ClaudeToolHandler(context: context, rule: settings.rule)) }, standsInTheBackground: true,
+            copyText: { try? ClaudeExport.copy(from: ClaudeToolHandler(context: context, rule: settings.rule, mayOrganize: settings.mayOrganize)) },
+            standsInTheBackground: true,
             log: { line, _ in print("E2E LOG \(line)") })
+        print("E2E PID \(ProcessInfo.processInfo.processIdentifier)")
         connector.refresh()
         for _ in 0..<150 where connector.state != .ready { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(connector.state, .ready)

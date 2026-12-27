@@ -153,6 +153,7 @@ struct ClaudeSettingsSection: View {
             Toggle(isOn: Binding(get: { mayOrganize }, set: { may in
                 mayOrganize = may
                 settings.mayOrganize = may
+                connector?.ruleChanged()
             })) {
                 HITMenuRowLabel(ClaudeAccountWords.organizeTitle, subtitle: ClaudeAccountWords.organizeSubtitle, systemImage: "folder.badge.gearshape")
             }
