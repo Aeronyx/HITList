@@ -367,8 +367,8 @@ struct TaskEditorDraft: Equatable {
         }
     }
 
-    /// Space, tab and the marks that part words without being any: , . ; :
-    private static let marks: Set<UInt8> = [0x20, 0x09, 0x2C, 0x2E, 0x3B, 0x3A]
+    /// Space, tab and the marks that part words without being any: , . ; (not the colon, which makes "5 30" the time 5:30).
+    private static let marks: Set<UInt8> = [0x20, 0x09, 0x2C, 0x2E, 0x3B]
 
     private func isStored(_ token: QuickAddToken) -> Bool {
         QuickAddDisabledPhrase(token, in: title).map(isStored) ?? false

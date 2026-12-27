@@ -271,6 +271,8 @@ struct SubtaskChecklist: View {
         if !isExpanded { isExpanded = true }
         draft.startAddingSubtask()
         #if os(iOS)
+        // Open already, and perhaps scrolled away: the "+" is for the field.
+        if isAdding { showAddField() }
         isAdding = true
         #else
         Task { @MainActor in focus = .new }
