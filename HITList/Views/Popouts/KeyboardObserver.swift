@@ -3,6 +3,14 @@ import SwiftUI
 import UIKit
 import Observation
 
+extension UIApplication {
+    /// Takes the keyboard from whichever field has it.
+    @MainActor
+    static func letKeyboardGo() {
+        shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
 /// The on-screen keyboard's height, from `keyboardWillChangeFrame`, for views that place themselves
 /// above the keyboard by hand instead of through the keyboard safe area. `PopoutHost` uses it for the
 /// iPhone quick-add card and `FloatingSwitchCard` for the Flipboard's: the card follows the keyboard up and

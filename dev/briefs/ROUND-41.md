@@ -52,3 +52,26 @@
 - **A tap puts the caret at the nearest word's edge** (UIKit's own rule), a second tap there opens Select / Select All.
 - **Duet** (Claude Duet for Mac, Anthropic's): takes connectors only from the Claude account, not the local server
   HITList has for Claude Desktop and Claude Code. On a Mac it can run Shortcuts the person chose.
+
+## What Duet's own app says (read from its English text and its script on this Mac, 2026-12-27; December's version)
+
+- It lists and runs shortcuts through macOS's Shortcuts Events with a script of its own that the person installs (its
+  Settings → This Mac → Shortcuts → Install), which needs "Use this Mac from your other devices" on and a chat limited
+  to trusted devices. It asks before each run.
+- It knows a shortcut's id, name, number of actions and whether it accepts input. **Any change to one of those after it
+  was chosen and it must be chosen again** ("The shortcut has changed since the person chose it").
+- It sends text only to a shortcut that accepts input, refuses an input that is long or looks like a key, waits 45 s, and
+  takes text, numbers and true/false back. "Its text is hidden, as it may hold a code, a secret or a link, or is too long
+  to check." So HITList's answers are short, plain and masked.
+- `claude_desktop_config.json` is named in it only in a list of files that hold secrets, never as a place to find
+  servers: HITList's local connector is not for Duet.
+
+## Decided by the supervisor, his to reverse
+
+- **The keyboard does not come back after a pick in the editor** (it does in quick add, whose title is still being typed).
+- **The editor stands at full height from the first keystroke** until it is closed.
+- **A tap puts the caret under the finger in every text of the iPhone app**, not only a task's title.
+- **"Added to Inbox · Open" has no ×**: it is the app's own pill, the whole of it the button, sent away by a swipe or by
+  five seconds. On the Mac it replaces the card's own "Added ‘…’" note, so one thing is said once.
+- **A swipe up sends a toast away too.** On the Mac a two-finger swipe that sets out up or down still scrolls the list.
+- **Review Inbox's Undo is the whole pill now**, as every other toast's.

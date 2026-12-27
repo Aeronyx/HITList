@@ -26,7 +26,7 @@ struct AddToCalendarButton: View {
     static func add(_ task: TaskItem) {
         guard let due = task.dueDate else { return }
         CalendarNoticeWindow.shared.install()
-        PopoutController.dismissMoveToasts() // its notice shows where a move's toast does: one at a time (brief 213)
+        PopoutController.dismissSoloToasts() // its notice shows where a move's toast does: one at a time (brief 213)
         let id = task.id, title = task.title, notes = task.notes, hasTime = task.hasDueTime
         Task { await CalendarAdds.shared.add(taskID: id, title: title, notes: notes, due: due, hasTime: hasTime) }
     }
@@ -68,11 +68,18 @@ struct CalendarNoticeToast: View {
         }
         .buttonStyle(.plain)
         .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+        .toastSwipe(shows: notice.message, follows: Self.followsASwipe, onDismiss: onDismiss)
         .accessibilityLabel(notice.canUndo ? "\(notice.message), Undo" : notice.message)
         .accessibilityHint(notice.canUndo ? "Removes the event from your calendar" : "")
-        .accessibilityAction(named: "Dismiss", onDismiss)
         .accessibilityIdentifier("calendarNotice")
     }
+
+    /// The Mac's is drawn in a panel of its own size, which would cut a pill that moved: there it only fades.
+    #if os(macOS)
+    static let followsASwipe = false
+    #else
+    static let followsASwipe = true
+    #endif
 
     static func symbol(for kind: CalendarAdds.Notice.Kind) -> String {
         switch kind {
@@ -109,7 +116,7 @@ final class CalendarNoticeWindow {
 
     private func show(_ notice: CalendarAdds.Notice?) {
         guard let notice else { return hide() }
-        PopoutController.dismissMoveToasts() // shown where a move's toast is: one at a time (brief 213's second review, C3)
+        PopoutController.dismissSoloToasts() // shown where a move's toast is: one at a time (brief 213's second review, C3)
         AccessibilityNotification.Announcement(notice.message).post()
         let toast = CalendarNoticeToast(notice: notice,
                                         onUndo: { Task { await CalendarAdds.shared.undo() } },
@@ -122,6 +129,9 @@ final class CalendarNoticeWindow {
               let main = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first else { return }
         let host = UIHostingController(rootView: AnyView(toast))
         host.view.backgroundColor = .clear
+        // The window is the toast's own size: the screen's safe area, which it inherits, would push the pill down in it by
+        // half the status bar's height (30 pt, over the tab bar; the review of brief 219).
+        host.safeAreaRegions = []
         let bounds = main.bounds, safe = main.safeAreaInsets
         let compact = main.traitCollection.horizontalSizeClass == .compact
         let room = Self.shadowRoom

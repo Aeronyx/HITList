@@ -92,6 +92,15 @@ struct UpcomingBoard: View {
             inlineHasContent = false
             confirmingDiscard = false
         }
+        // The new task's Open with the next one begun on the board: Discard first, as a click elsewhere on it asks (brief 219).
+        .onChange(of: popouts.discardAsks) { _, _ in
+            guard openInlineKey != nil else { return }
+            popouts.discardIsAsked()
+            withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
+        }
+        .onChange(of: confirmingDiscard) { _, asking in
+            if !asking, openInlineKey != nil { popouts.forgetAfterDiscard() }
+        }
         // Leaving Upcoming with an empty card open puts it away; one with typing stays (stored, as every
         // open card is) and is there again when the board comes back.
         .onDisappear {
@@ -225,8 +234,12 @@ struct UpcomingBoard: View {
         case .askDiscard:
             withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
         case .discard:
-            popouts.discardQuickAddDraft()
-            popouts.closeInline(key)
+            if popouts.isAskedByOpen {
+                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = false }
+            } else {
+                popouts.discardQuickAddDraft()
+                popouts.closeInline(key)
+            }
         }
     }
 

@@ -72,6 +72,9 @@ struct HITListApp: App {
             }
         }
         NotificationScheduler.bootstrap(container: container)
+        #if os(iOS)
+        CaretTaps.shared.start() // brief 220: a tap in any text puts the caret under the finger
+        #endif
         ClaudeConnector.start(container: container)  // brief 43: the Mac's Claude connector, if allowed
         WidgetSnapshotWriter.start(container: container) // brief 74: the widgets' snapshot, after every change
         WidgetCompletionCenter.start(container: container) // brief 81: completes what the widgets ask, once iCloud can have it

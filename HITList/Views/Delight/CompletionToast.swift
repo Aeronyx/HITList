@@ -3,10 +3,10 @@ import SwiftUI
 import AppKit
 #endif
 
-/// "Completed ‘Title’ · Undo", and a move's "Moved to Tomorrow · Undo" (brief 213): the whole pill is the Undo button
-/// (George, build 13: "entirely clickable"; a move's too, the supervisor's ruling after the second review), 48 pt tall and only as wide as its text. Swiping it down or sideways puts it away without
-/// undoing (`CompletionMotion.toastSwipe`). Callers place it: beside the iPhone's "+" (`PopoutHost`),
-/// at the bottom-trailing corner of a Mac or iPad list (`completionToast`). Insert it with
+/// "Completed ‘Title’ · Undo", a move's "Moved to Tomorrow · Undo" (brief 213) and a new task's "Added to Inbox · Open"
+/// (brief 219): the whole pill is the button (George, build 13: "entirely clickable"), 48 pt tall and only as wide as its
+/// text. A swipe sends it away without undoing or opening (`toastSwipe`). Callers place it: beside the iPhone's "+"
+/// (`PopoutHost`), at the bottom-trailing corner of a Mac or iPad list (`completionToast`). Insert it with
 /// `.transition(CompletionMotion.toastTransition(reduceMotion:))` so it enters with `HITMotion.enter` and
 /// leaves with `exit`.
 struct CompletionToast: View {
@@ -17,25 +17,32 @@ struct CompletionToast: View {
     static let panelMaxWidth: CGFloat = 360
 
     let message: String
-    /// The glyph before the words: a completion's check, a move's calendar (brief 213).
+    /// The glyph before the words: a completion's check, a move's calendar (brief 213), a new task's plus.
     var symbol = "checkmark.circle.fill"
-    /// What VoiceOver says Undo does.
+    var symbolColor = Theme.accent
+    /// What a tap does, in a word.
+    var action = "Undo"
+    /// What VoiceOver says it does.
     var hint = "Undoes the completion"
+    /// ⌘Z on the Mac does it too: every toast that undoes, unless its owner has another use for the keys just now.
+    var answersCommandZ = true
+    /// ⌘Z on an iPad's or iPhone's keyboard does it too (Review Inbox, which is made for keys).
+    var answersCommandZOnIOS = false
     /// At the accessibility text sizes (brief 213's second review, C2) the toast leaves out its glyph, its words may take
     /// two lines, and its type stops at `HITType.controlSizeCap`, so the words are never cut to a letter ("M · Undo",
     /// the move's) or to "…" alone (the completion's, which had the same fault at the largest size).
     var wrapsAtLargeSizes = true
     let onUndo: () -> Void
-    /// A swipe put the toast away; the owner clears it without undoing.
+    /// A swipe sent the toast away; the owner clears it without undoing.
     var onDismiss: () -> Void = {}
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// Where the finger has dragged the pill.
-    @State private var drag: CGSize = .zero
 
     /// Two lines and no glyph (`wrapsAtLargeSizes`).
     private var wraps: Bool { wrapsAtLargeSizes && typeSize.isAccessibilitySize }
+    /// At the largest ordinary size the glyph gives its room to the words: "Added to Inbox · Open" was 9 pt too wide for the
+    /// place beside the iPhone 16's "+".
+    private var showsGlyph: Bool { !wraps && typeSize < .xxxLarge }
 
     /// A capsule at 48 pt (a rounded rectangle whose radius is half that height is exactly `Capsule`'s shape); with two
     /// lines, the same 24 pt ends on a taller pill.
@@ -44,18 +51,17 @@ struct CompletionToast: View {
     var body: some View {
         Button(action: onUndo) { pill }
             .buttonStyle(ToastPressStyle())
-            .commandZ(onUndo)
+            #if os(iOS)
+            .keyboardShortcut(answersCommandZOnIOS ? KeyboardShortcut("z", modifiers: .command) : nil)
+            #endif
+            .commandZ(isEnabled: answersCommandZ, onUndo)
             .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-            .offset(drag)
-            .opacity(1 - min(1, hypot(drag.width, drag.height) / 160) * 0.6)
-            // High priority: a drag takes over from the button once it moves, a tap stays an Undo.
-            .highPriorityGesture(swipe)
-            .accessibilityLabel("\(message), Undo")
+            .toastSwipe(shows: message, onDismiss: onDismiss)
+            .accessibilityLabel("\(message), \(action)")
             .accessibilityHint(hint)
-            .accessibilityAction(named: "Dismiss", onDismiss)
     }
 
-    /// The glyph, the words, the dot and "Undo" on the elevated capsule.
+    /// The glyph, the words, the dot and the action on the elevated capsule.
     private var pill: some View {
         words
             .font(HITType.subheadline)
@@ -70,8 +76,8 @@ struct CompletionToast: View {
 
     private var words: some View {
         HStack(spacing: 8) {
-            if !wraps {
-                Image(systemName: symbol).foregroundStyle(Theme.accent)
+            if showsGlyph {
+                Image(systemName: symbol).foregroundStyle(symbolColor)
             }
             Text(message)
                 .foregroundStyle(HITColor.text)
@@ -82,31 +88,11 @@ struct CompletionToast: View {
                 .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: wraps)
             Text("·").foregroundStyle(Theme.secondaryText)
-            Text("Undo")
+            Text(action)
                 .fontWeight(.semibold)
                 .foregroundStyle(Theme.accent)
                 .layoutPriority(1)
         }
-    }
-
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { value in
-                // Down and sideways follow the finger; up only gives a little.
-                let t = value.translation
-                drag = CGSize(width: t.width, height: t.height > 0 ? t.height : t.height / 4)
-            }
-            .onEnded { value in
-                switch CompletionMotion.toastSwipe(translation: value.translation, predicted: value.predictedEndTranslation) {
-                case .stay:
-                    withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { drag = .zero }
-                case .away(let fling):
-                    withAnimation(HITMotion.exit(reduceMotion: reduceMotion)) {
-                        drag = fling
-                        onDismiss()
-                    }
-                }
-            }
     }
 }
 
@@ -125,10 +111,14 @@ extension View {
     /// with one focused, ⌘Z is its own undo (Edit → Undo) and the toast stays (brief 213's review, B1). SwiftUI's
     /// `keyboardShortcut` took the key before the field. Nothing on iOS.
     @ViewBuilder
-    func commandZ(_ action: @escaping () -> Void) -> some View {
+    func commandZ(isEnabled: Bool = true, _ action: @escaping () -> Void) -> some View {
         #if os(macOS)
-        self.background(CommandZCatcher(action: action).frame(width: 0, height: 0))
-            .help("Undo (⌘Z)")
+        if isEnabled {
+            self.background(CommandZCatcher(action: action).frame(width: 0, height: 0))
+                .help("Undo (⌘Z)")
+        } else {
+            self
+        }
         #else
         self
         #endif

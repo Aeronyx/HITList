@@ -47,20 +47,25 @@ enum CompletionMotion {
         case away(fling: CGSize)
     }
 
-    /// Down past `swipeDistance`, or sideways past twice that, puts the toast away; so does a short
-    /// flick whose predicted end gets there. Up never does (the toast has nowhere to go but the list).
+    /// Down past `swipeDistance`, or sideways or up past twice that, sends the toast away; so does a short
+    /// flick whose predicted end gets there. (Up gave a little and came back until brief 219; there is nothing else a
+    /// flick up on a toast can mean.)
     static let swipeDistance: CGFloat = 28
     static let flingDistance: CGFloat = 120
 
     static func toastSwipe(translation t: CGSize, predicted p: CGSize) -> ToastSwipe {
         let side = max(abs(t.width), abs(p.width))
         let down = max(t.height, p.height)
-        if side >= swipeDistance * 2, side >= down {
+        let up = max(-t.height, -p.height)
+        if side >= swipeDistance * 2, side >= down, side >= up {
             let sign: CGFloat = (abs(p.width) >= abs(t.width) ? p.width : t.width) < 0 ? -1 : 1
-            return .away(fling: CGSize(width: sign * max(flingDistance * 2, side), height: max(0, t.height)))
+            return .away(fling: CGSize(width: sign * max(flingDistance * 2, side), height: t.height))
         }
-        if down >= swipeDistance {
+        if down >= swipeDistance, down >= up {
             return .away(fling: CGSize(width: t.width, height: max(flingDistance, down)))
+        }
+        if up >= swipeDistance * 2 {
+            return .away(fling: CGSize(width: t.width, height: -max(flingDistance, up)))
         }
         return .stay
     }

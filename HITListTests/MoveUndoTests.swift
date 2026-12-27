@@ -167,7 +167,7 @@ final class MoveUndoTests: XCTestCase {
         let moved = task("Moved", due: today)
         let done = task("Done", due: today)
         popouts.move(moved, to: day(1), in: context, now: now)
-        let generation = popouts.moveGeneration
+        let generation = popouts.soloGeneration
         popouts.complete(done, in: context)
         XCTAssertNil(popouts.moveToast, "the completion's toast replaced the move's")
         XCTAssertTrue(popouts.toast.isVisible)
@@ -175,10 +175,10 @@ final class MoveUndoTests: XCTestCase {
         popouts.move(moved, to: day(2), in: context, now: now)
         XCTAssertFalse(popouts.toast.isVisible, "the move's toast replaced the completion's")
         XCTAssertTrue(done.isCompleted, "without undoing the completion")
-        XCTAssertGreaterThan(popouts.moveGeneration, generation, "the lists hear of it and put their own toast away")
+        XCTAssertGreaterThan(popouts.soloGeneration, generation, "the lists hear of it and put their own toast away")
 
         // A list's completion takes the move's toast down (`ListCompletionToast` calls this).
-        popouts.dismissMoveToast()
+        popouts.dismissSoloToast()
         XCTAssertNil(popouts.moveToast)
         XCTAssertEqual(moved.dueDate, day(2), "a toast put away undoes nothing")
     }
@@ -361,7 +361,7 @@ final class MoveUndoTests: XCTestCase {
         let a = task("Moved here", due: today), b = task("Moved in another window", due: today)
         one.move(a, to: day(1), in: context, now: now)
         two.move(b, to: day(1), in: context, now: now)
-        PopoutController.dismissMoveToasts()
+        PopoutController.dismissSoloToasts()
         XCTAssertNil(one.moveToast)
         XCTAssertNil(two.moveToast)
         XCTAssertEqual(a.dueDate, day(1), "nothing undone")
@@ -370,7 +370,7 @@ final class MoveUndoTests: XCTestCase {
     /// The toast goes by itself after the completion toast's lifetime, unless a newer move replaced it.
     func testTheToastGoesByItself() async throws {
         let popouts = controller()
-        popouts.moveLifetime = .milliseconds(100)
+        popouts.soloLifetime = .milliseconds(100)
         let moved = task("Moved", due: today)
         popouts.move(moved, to: day(1), in: context, now: now)
         try await Task.sleep(for: .milliseconds(60))

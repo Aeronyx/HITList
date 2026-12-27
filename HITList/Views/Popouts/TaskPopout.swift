@@ -67,9 +67,6 @@ struct TaskPopout: View {
     @State private var listHighlight = 0
     @State private var listClosedAt: Int?
     #if os(iOS)
-    /// Where the keyboard was when a card opened, to give it back when the card closes.
-    @State private var keyboardBeforeCard: KeyboardPlace?
-    enum KeyboardPlace { case title, notes }
     /// The editor's frame on the screen, for the room its reminder list has above the keyboard.
     @State private var screenFrame: CGRect = .zero
     #endif
@@ -156,9 +153,11 @@ struct TaskPopout: View {
         }
         .onChange(of: showsNotes) { _, _ in keepTyping() }
         #if os(iOS)
-        // iPhone and iPad: the keyboard steps aside while a card is open, as in the quick-add card; with it up, the
-        // date card was squeezed between its row and the keyboard, its presets and time cut off (brief 65).
-        .onChange(of: openChip) { _, chip in keyboardMoves(forCard: chip != nil) }
+        // iPhone and iPad: the keyboard goes when a card opens; with it up, the date card was squeezed between its row
+        // and the keyboard, its presets and time cut off (brief 65). It stays away after the pick, which has landed: until
+        // brief 220 it came back each time, and picking a date and a priority sent it down, up, down and up again (George,
+        // 2026-12-26). The next tap in the text brings it. (The quick-add card's does come back: its title is being typed.)
+        .onChange(of: openChip) { _, chip in if chip != nil { letKeyboardGo() } }
         #endif
         // The chips' picker cards (inside the window on the Mac), and the title's reminder list there.
         .pickerOverlay()
@@ -204,6 +203,11 @@ struct TaskPopout: View {
             if phase == .background, !isClosing { commitOnLeaving() }
         }
         #if os(macOS)
+        // ⌘Q with the editor open: what was typed lands, as it does when the iPhone's app goes to the background. Until
+        // 1.0 it was dropped without a word (round 39's list).
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            if !isClosing { commitOnLeaving() }
+        }
         .onExitCommand(perform: requestClose)
         // Tab from the list behind the panel comes into the title (brief 94).
         .background(PanelTabKey { titleFocused = true })
@@ -211,20 +215,11 @@ struct TaskPopout: View {
     }
 
     #if os(iOS)
-    /// A card opening takes the keyboard from the title or the description; closing gives it back there.
-    private func keyboardMoves(forCard isOpen: Bool) {
-        if isOpen {
-            if keyboardBeforeCard == nil { keyboardBeforeCard = titleFocused ? .title : notesFocused ? .notes : nil }
-            titleFocused = false
-            notesFocused = false
-        } else if let place = keyboardBeforeCard {
-            keyboardBeforeCard = nil
-            guard !isClosing else { return }
-            switch place {
-            case .title: titleFocused = true
-            case .notes: notesFocused = true
-            }
-        }
+    /// Takes the keyboard from whichever field of the editor has it (a sub-task's too).
+    private func letKeyboardGo() {
+        titleFocused = false
+        notesFocused = false
+        UIApplication.letKeyboardGo()
     }
     #endif
 

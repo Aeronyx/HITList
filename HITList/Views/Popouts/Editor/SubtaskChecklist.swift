@@ -21,6 +21,11 @@ struct SubtaskChecklist: View {
     /// Mac: the row under the pointer shows its ×.
     @State private var hoveredRow: UUID?
     @FocusState private var focus: Field?
+    #if os(iOS)
+    /// The new sub-task's field has the keyboard, or is to have it. Not `focus`: SwiftUI's field lets the keyboard go at
+    /// Return, and what was typed before it came back was lost ("Charger" left "er"; brief 220). `SubtaskLineField` keeps it.
+    @State private var isAdding = false
+    #endif
 
     enum Field: Hashable {
         case new
@@ -165,6 +170,13 @@ struct SubtaskChecklist: View {
                     .font(.system(size: EditorMetrics.subtaskCheckSize))
                     .foregroundStyle(Theme.secondaryText.opacity(0.5))
                     .frame(width: EditorMetrics.iconColumn)
+                #if os(iOS)
+                SubtaskLineField(placeholder: "Sub-task name", text: $draft.newSubtask, isFocused: isAdding,
+                                 onFocus: { isAdding = true }, onBlur: { isAdding = false },
+                                 onReturn: submitNew, onDeleteEmpty: {}, size: 17, scales: true, height: nil)
+                    .accessibilityLabel("Sub-task name")
+                    .accessibilityIdentifier("subtaskField")
+                #else
                 TextField("Sub-task name", text: $draft.newSubtask)
                     .textFieldStyle(.plain)
                     .font(HITType.body)
@@ -173,6 +185,7 @@ struct SubtaskChecklist: View {
                     .onSubmit(submitNew)
                     .submitLabel(.next)
                     .accessibilityIdentifier("subtaskField")
+                #endif
             }
             .padding(.horizontal, EditorMetrics.inset)
             .frame(minHeight: EditorMetrics.rowHeight)
@@ -215,13 +228,21 @@ struct SubtaskChecklist: View {
     private func startAdding() {
         if !isExpanded { isExpanded = true }
         draft.startAddingSubtask()
+        #if os(iOS)
+        isAdding = true
+        #else
         Task { @MainActor in focus = .new }
+        #endif
     }
 
     private func submitNew() {
         let added = (try? draft.submitNewSubtask(to: task, in: context)) ?? false
-        // iOS drops the keyboard on Return; the field stays open for the next one.
+        #if os(iOS)
+        // The field stays open for the next one, the keyboard with it; an empty Return closes it.
+        if !added { isAdding = false }
+        #else
         if added { Task { @MainActor in focus = .new } }
+        #endif
     }
 
     private func beginRenaming(_ subtask: TaskItem) {
