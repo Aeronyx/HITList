@@ -349,43 +349,31 @@ inMain("the code HITList shows", async () => {
   check("a wrong one: the page again, with a word", wrong.status === 400 && /role="alert">That code isn't right, or it has run out. Try again/.test(wrong.text.replace(/&#39;/g, "'")) && /<form/.test(wrong.text), wrong.status);
   for (let i = 0; i < 6; i += 1) await tryCode("K7MP-2QX");
   check("seven letters are no try", goesOn(await tryCode(code)));
-  code = await showCode();
-  for (const guess of wrongs(4)) await tryCode(guess);
-  check("after four wrong ones the right one still is", goesOn(await tryCode(code)));
-  code = await showCode();
-  for (const guess of wrongs(5)) await tryCode(guess);
-  check("after five it is not", !goesOn(await tryCode(code)));
   same("another site's form is refused", (await (async () => { one.authorizeURL(); return one.typeCode(await showCode(), { headers: { "Sec-Fetch-Site": "cross-site" } }); })()).status, 403);
-
-  // So far 1 (the code that had been replaced) + 1 + 4 + 5 wrong ones this hour; what was tried while no code was there
-  // counts as nothing.
-  await showCode();
-  for (const guess of wrongs(5)) await tryCode(guess);
-  code = await showCode();
-  for (const guess of wrongs(3)) await tryCode(guess);
-  check("nineteen wrong ones in the hour: open still", !/this page is closed/.test((await one.openPage()).text));
-  const last = await tryCode("ZZZZ-ZZZZ");
-  check("the twentieth closes the page", last.status === 429 && /this page is closed/.test(last.text), last.status);
-  const shut = await tryCode(code);
-  check("closed for the right code too", shut.status === 429 && !goesOn(shut));
-  const minutes = Number(/closed for\s+(\d+) minutes/.exec((await one.openPage()).text)?.[1]);
-  check("it says for how long", minutes > 50 && minutes <= 60, minutes);
-  const long = 61 * MINUTE;
-  await clock(long);
-  code = await showCode();
-  check("after the hour it is open again", goesOn(await tryCode(code)));
-  for (let i = 0; i < 25; i += 1) await tryCode("ZZZZ-ZZZZ");
-  code = await showCode();
-  check("twenty-five tries while no code was there close nothing (a stranger can't keep it shut)", goesOn(await tryCode(code)));
 
   code = await showCode();
   one.authorizeURL();
   const both = await Promise.all(Array.from({ length: 8 }, () => one.typeCode(code)));
   same("eight at once with one right code: one goes on", both.filter(goesOn).length, 1);
-  await clock(2 * long);
+
+  // A stranger who knows the address tries codes all the while. They guess none (there are 282 billion), and the page and the
+  // code HITList shows aren't theirs to end.
+  const stranger = async (n) => {
+    one.authorizeURL();
+    for (let left = n; left > 0; left -= 50) await Promise.all(wrongs(Math.min(50, left)).map((guess) => one.typeCode(guess)));
+  };
+  const names = async () => (await kept()).meta.map((row) => row.key).sort();
   code = await showCode();
-  const guesses = await Promise.all([...wrongs(8).map((guess) => one.typeCode(guess))]);
-  check("eight wrong ones at once are all counted: the code has ended", guesses.every((answer) => !goesOn(answer)) && !goesOn(await tryCode(code)));
+  const before = await names();
+  await stranger(300);
+  same("three hundred wrong codes of a stranger's write nothing down", await names(), before);
+  const page = await one.openPage();
+  check("close nothing", page.status === 200 && /<form/.test(page.text), page.status);
+  check("and the code HITList shows is still good", goesOn(await tryCode(code)));
+  code = await showCode();
+  await stranger(1_000);
+  check("a thousand end a code, so nobody guesses at one for ever", !goesOn(await tryCode(code)));
+  check("the next is good at once", goesOn(await tryCode(await showCode())));
 });
 
 inMain("tokens", async () => {
