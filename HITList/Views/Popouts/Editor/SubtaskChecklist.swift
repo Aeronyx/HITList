@@ -25,6 +25,9 @@ struct SubtaskChecklist: View {
     /// Mac: the row under the pointer shows its ×.
     @State private var hoveredRow: UUID?
     @FocusState private var focus: Field?
+    /// A title whose rename has just given way to another's: still a field, holding the keyboard, until the other has taken
+    /// it. Gone at once, it took the keyboard along, which came back a moment later (brief 220).
+    @State private var leaving: TaskEditorDraft.Rename?
     #if os(iOS)
     /// The new sub-task's field has the keyboard, or is to have it. Not `focus`: SwiftUI's field lets the keyboard go at
     /// Return, and what was typed before it came back was lost ("Charger" left "er"; brief 220). `SubtaskLineField` keeps it.
@@ -67,8 +70,9 @@ struct SubtaskChecklist: View {
             action: { old, new in if isAdding, new.list > old.list || new.seen < old.seen { showAddField() } }
         #endif
         .onChange(of: focus) { old, new in
-            // Leaving a title being renamed lands it (a close with × has already dropped the rename).
-            if case .rename = old, new != old { draft.finishRenaming(in: context) }
+            // Leaving a title being renamed lands it (a close with × has already dropped the rename). That one only: a tap on
+            // another title has begun its rename by now, and ending it here dropped the keyboard and left neither open.
+            if case .rename(let id) = old, new != old, draft.renaming?.id == id { draft.finishRenaming(in: context) }
         }
     }
 
@@ -104,7 +108,7 @@ struct SubtaskChecklist: View {
     // MARK: Rows
 
     private func row(_ subtask: TaskItem, index: Int, count: Int) -> some View {
-        let isRenaming = draft.renaming?.id == subtask.id
+        let rename = draft.renaming?.id == subtask.id ? renameText : leaving?.id == subtask.id ? leavingText : nil
         return HStack(alignment: .top, spacing: EditorMetrics.gap) {
             Button { toggle(subtask) } label: {
                 Image(systemName: subtask.isCompleted ? "checkmark.circle.fill" : "circle")
@@ -118,8 +122,8 @@ struct SubtaskChecklist: View {
             .buttonStyle(.plain)
             .accessibilityLabel(subtask.isCompleted ? "Mark \(subtask.title) not done" : "Tick \(subtask.title)")
 
-            if isRenaming {
-                TextField("Sub-task", text: renameText, axis: .vertical)
+            if let rename {
+                TextField("Sub-task", text: rename, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(HITType.body)
                     .foregroundStyle(HITColor.text)
@@ -264,9 +268,30 @@ struct SubtaskChecklist: View {
     }
 
     private func beginRenaming(_ subtask: TaskItem) {
-        if draft.renaming != nil { draft.finishRenaming(in: context) }
+        land()
+        if let last = draft.renaming, last.id != subtask.id {
+            draft.finishRenaming(in: context)
+            leaving = last
+        }
         draft.beginRenaming(subtask)
-        Task { @MainActor in focus = .rename(subtask.id) }
+        let left = leaving?.id
+        Task { @MainActor in
+            focus = .rename(subtask.id)
+            try? await Task.sleep(for: .milliseconds(250))
+            if leaving?.id == left { land() }
+        }
+    }
+
+    /// The title left behind, once the other has the keyboard: what its field told since (the last key, a correction the
+    /// keyboard makes as it goes) lands too.
+    private func land() {
+        guard let rename = leaving else { return }
+        leaving = nil
+        TaskEditorDraft.land(rename, in: context)
+    }
+
+    private var leavingText: Binding<String> {
+        Binding(get: { leaving?.text ?? "" }, set: { if leaving != nil { leaving?.text = TaskLimits.singleLine($0) } })
     }
 
     private func toggle(_ subtask: TaskItem) {

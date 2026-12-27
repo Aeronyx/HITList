@@ -59,6 +59,18 @@ final class AddedToastTests: XCTestCase {
         XCTAssertNil(popouts.addedToast, "and the toast is done")
     }
 
+    /// A window closed with a card open and the toast up: its controller goes with it, or Update and Restart would wait for a
+    /// card nobody can see (`PopoutController.isAnyCardOpen`).
+    func testAWindowClosedUnderItsToastIsLetGo() async throws {
+        var popouts: PopoutController? = controller()
+        popouts?.showAdded(.task(task("Buy milk").id), to: "Inbox")
+        await wait { popouts?.addedToast != nil }
+        let left: () -> PopoutController? = { [weak popouts] in popouts }
+        popouts = nil
+        await wait { left() == nil }
+        XCTAssertNil(left())
+    }
+
     func testItGoesByItselfAndByASwipe() async throws {
         let popouts = controller(lifetime: .milliseconds(120))
         popouts.showAdded(.task(task("A").id), to: "Inbox")

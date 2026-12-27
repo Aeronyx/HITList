@@ -635,17 +635,22 @@ final class PopoutController {
         let generation = clearForSoloToast()
         awaitedToast = generation
         let lifetime = soloLifetime
+        // Weak while it sleeps: a window closed under its toast lets its controller go at once, and with it the card that
+        // Update and Restart would wait for (`isAnyCardOpen`).
         Task { [weak self] in
             if delay > .zero { try? await Task.sleep(for: delay) }
-            // Another toast came meanwhile, or another card or an editor was opened.
-            guard let self, self.soloGeneration == generation, self.awaitedToast == generation else { return }
-            withAnimation(HITMotion.enter) {
-                self.addedToast = AddedToast(message: "Added to \(group)", added: added, generation: generation)
-            }
+            guard self?.putUp(AddedToast(message: "Added to \(group)", added: added, generation: generation)) == true else { return }
             try? await Task.sleep(for: lifetime)
-            guard self.addedToast?.generation == generation else { return }
+            guard let self, self.addedToast?.generation == generation else { return }
             withAnimation(HITMotion.exit) { self.addedToast = nil }
         }
+    }
+
+    /// Not if another toast came meanwhile, or another card or an editor was opened.
+    private func putUp(_ toast: AddedToast) -> Bool {
+        guard soloGeneration == toast.generation, awaitedToast == toast.generation else { return false }
+        withAnimation(HITMotion.enter) { addedToast = toast }
+        return true
     }
 
     /// It goes as soon as something else is popped out: the next card, or an editor, its own task's or another's.
