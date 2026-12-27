@@ -438,10 +438,19 @@ enum TodoistImporter {
         }.count
     }
 
+    /// Undo that could not write (brief 218). `removed` false: the store did not take the removal; it waits in the context and
+    /// goes with whatever is saved next. True: the tasks are gone, and what is left (the emptied Groups, the record, the
+    /// receipt) was not written; the receipt is still here, so Undo pressed again finishes it.
+    struct UndoStopped: Error {
+        var removed: Bool
+        var underlying: Error
+    }
+
     /// Removes exactly what the receipt names: its tasks (their checklists with them), except one that holds a checklist
     /// line the person added (it stays, with its lines); the saved filters it made that were not edited since; then the
     /// Groups and labels it made that hold nothing else now; and the Todoist ids that run remembered and Undo removed.
-    /// The receipt goes from the list, and the run before it becomes the last. Ids it does not find are passed over.
+    /// The receipt goes from the list, and the run before it becomes the last. Ids it does not find are passed over. A write
+    /// that fails is an `UndoStopped`.
     @discardableResult
     static func undo(_ receipt: Receipt, in context: ModelContext, receiptURL: URL, ledgerURL: URL) throws -> Undone {
         guard !isRunning else { throw Busy() }
@@ -451,7 +460,10 @@ enum TodoistImporter {
         // Brief 188: the completed tasks the run made go as its open ones do.
         let completedIDs = Set(receipt.madeCompletedIDs)
         let taskIDs = madeIDs.union(lineIDs).union(completedIDs)
+        // Everything read before anything is deleted, so an error before the save means nothing was touched (brief 218).
         let tasks = try context.fetch(FetchDescriptor<TaskItem>()).filter { taskIDs.contains($0.id) }
+        let filterIDs = Set(receipt.madeFilterIDs)
+        let filters = filterIDs.isEmpty ? [] : try context.fetch(FetchDescriptor<SavedFilter>()).filter { filterIDs.contains($0.id) }
         var stillHere = Set<UUID>()
         // Top tasks first: their checklists go with them (cascade); a line moved elsewhere goes on its own. Row by row,
         // so the sync engine sees every deletion at `willSave` (round 2, C6).
@@ -470,21 +482,27 @@ enum TodoistImporter {
             if completedIDs.contains(task.id) { undone.completed += 1 }
             context.delete(task)
         }
-        let filterIDs = Set(receipt.madeFilterIDs)
-        if !filterIDs.isEmpty {
-            for filter in try context.fetch(FetchDescriptor<SavedFilter>()) where filterIDs.contains(filter.id) {
-                // The editors and the sidebar's reorder touch a filter; one touched since the import is the person's now.
-                if filter.updatedAt.timeIntervalSince(filter.createdAt) > 1 {
-                    undone.filtersKept += 1
-                    stillHere.insert(filter.id)
-                } else {
-                    context.delete(filter)
-                    undone.filters += 1
-                }
+        for filter in filters {
+            // The editors and the sidebar's reorder touch a filter; one touched since the import is the person's now.
+            if filter.updatedAt.timeIntervalSince(filter.createdAt) > 1 {
+                undone.filtersKept += 1
+                stillHere.insert(filter.id)
+            } else {
+                context.delete(filter)
+                undone.filters += 1
             }
         }
-        try context.save()
+        do { try context.save() } catch { throw UndoStopped(removed: false, underlying: error) }
+        do { try finishUndo(receipt, &undone, stillHere: &stillHere, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL) } catch {
+            throw UndoStopped(removed: true, underlying: error)
+        }
+        log.notice("Todoist import undone: \(undone.tasks) tasks, \(undone.completed) completed (\(undone.tasksKept) kept), \(undone.groups) Groups, \(undone.labels) labels, \(undone.filters) filters")
+        return undone
+    }
 
+    /// The rest of Undo, once the tasks and filters are gone: the Groups and labels left empty, the record, the receipt.
+    private static func finishUndo(_ receipt: Receipt, _ undone: inout Undone, stillHere: inout Set<UUID>, in context: ModelContext,
+                                   receiptURL: URL, ledgerURL: URL) throws {
         let groupIDs = Set(receipt.groupIDs)
         for group in try context.fetch(FetchDescriptor<Project>()) where groupIDs.contains(group.id) {
             if (group.tasks ?? []).isEmpty { context.delete(group); undone.groups += 1 } else { undone.kept += 1; stillHere.insert(group.id) }
@@ -507,7 +525,5 @@ enum TodoistImporter {
         var receipts = loadReceipts(at: receiptURL)
         if let index = receipts.lastIndex(of: receipt) { receipts.remove(at: index) }
         try saveReceipts(receipts, at: receiptURL)
-        log.notice("Todoist import undone: \(undone.tasks) tasks, \(undone.completed) completed (\(undone.tasksKept) kept), \(undone.groups) Groups, \(undone.labels) labels, \(undone.filters) filters")
-        return undone
     }
 }

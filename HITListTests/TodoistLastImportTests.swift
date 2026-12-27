@@ -86,8 +86,12 @@ final class TodoistLastImportTests: XCTestCase {
         road.model.reloadReceipts()
         XCTAssertEqual(road.model.receipt?.date, day0)
         XCTAssertTrue(road.model.undoSubtitle.hasSuffix(": 44 tasks, 5 Groups, 3 labels, 2 filters"), road.model.undoSubtitle)
-        XCTAssertTrue(road.model.undoQuestion(context: road.context).hasSuffix("Since then 3 tasks have been completed and 9 tasks changed here; they go too. HITList saves a backup first."),
+        let end = " Importing again brings its tasks back as Todoist has them; the backup saved first is only for something lost."
+        XCTAssertTrue(road.model.undoQuestion(context: road.context).hasSuffix("Since then 3 tasks have been completed and 9 tasks changed here; they go too. Wait for the filled bolt on your other devices first: what you added there under these tasks, and this device hasn’t heard of, goes with them." + end),
                       road.model.undoQuestion(context: road.context))
+        // On the app's own engine that is fetched first (`testUndoAsksICloudFirst`), and the question does not say to wait.
+        road.hearFirst = { true }
+        XCTAssertTrue(road.makeModel().undoQuestion(context: road.context).hasSuffix("changed here; they go too." + end))
         XCTAssertEqual(road.model.undoButtonTitle(context: road.context), "Remove 42 tasks", "one deleted here, one holding a line of his")
     }
 
@@ -409,6 +413,46 @@ final class TodoistLastImportTests: XCTestCase {
         XCTAssertEqual(try road.names().map(Set.init), names.map(Set.init))
     }
 
+    /// On the app's own engine what the other devices have sent is fetched before anything else, the row saying so and taking
+    /// no press. Where it cannot be, nothing is touched and he is asked once more; going on then does not ask iCloud again.
+    /// SwiftData's mirror has no such call (its question says to wait for the bolt).
+    func testUndoAsksICloudFirst() async throws {
+        let road = try await lived("hearing", ownThingsBefore: false, touched: true)
+        let before = try road.rows()
+        var calls: [String] = []
+        var answers = [false, true]
+        road.hearFirst = { [weak road] in
+            calls.append("iCloud, hearing \(road?.model.isHearing == true), busy \(road?.model.isBusy == true)")
+            return answers.removeFirst()
+        }
+        road.model = road.makeModel(backup: { _ in calls.append("backup") })
+        try await road.undo()
+        XCTAssertEqual(calls, ["iCloud, hearing true, busy true"])
+        XCTAssertTrue(road.model.askUnheard)
+        XCTAssertFalse(road.model.isBusy)
+        XCTAssertEqual(try road.rows(), before, "nothing was touched")
+        XCTAssertNil(road.model.message)
+        road.model.askUnheard = false
+        await road.model.undoShowingWork(context: road.context, unheard: true)
+        XCTAssertEqual(calls.last, "backup", "he goes on: iCloud is not asked again")
+        XCTAssertNil(road.model.receipt)
+
+        let heard = try await lived("heard", ownThingsBefore: false, touched: false)
+        heard.hearFirst = { calls.append("iCloud"); return answers.removeFirst() }
+        heard.model = heard.makeModel(backup: { _ in calls.append("backup") })
+        try await heard.undo()
+        XCTAssertEqual(calls.suffix(2), ["iCloud", "backup"])
+        XCTAssertFalse(heard.model.askUnheard)
+        XCTAssertNil(heard.model.receipt)
+
+        let board = SyncEngineBoard()
+        XCTAssertNil(TodoistImportModel.hearing(on: board), "the mirror")
+        board.show(nil, engine: .own)
+        let ask = try XCTUnwrap(TodoistImportModel.hearing(on: board))
+        let answered = await ask()
+        XCTAssertFalse(answered, "no engine runs here")
+    }
+
     /// Import's own rule: a backup that cannot be written stops it before anything is touched, and the message says why. The
     /// row stays, so Undo can be pressed again.
     func testABackupThatCannotBeWrittenStopsUndoWithNothingRemoved() async throws {
@@ -618,6 +662,8 @@ final class TodoistLastImportTests: XCTestCase {
         var said: [String] = []
         /// The orange line of the last preview imported from.
         var earlierLine: String?
+        /// On the app's own engine: what fetches the other devices' changes before Undo. Nil: SwiftData's mirror.
+        var hearFirst: (() async -> Bool)?
         lazy var model = makeModel()
 
         /// The card's model over this store, with harmless closures unless a test brings its own.
@@ -625,7 +671,7 @@ final class TodoistLastImportTests: XCTestCase {
                        backup: @escaping (ModelContext) throws -> Void = { _ in }) -> TodoistImportModel {
             TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL,
                                reader: TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]), log: { _ in }),
-                               backup: backup, reschedule: reschedule, isInMemory: { false }, clock: { [now] in now })
+                               backup: backup, reschedule: reschedule, isInMemory: { false }, hearFirst: hearFirst, clock: { [now] in now })
         }
 
         init(_ name: String, folder: URL, now: Date, container: ModelContainer = ModelContainerFactory.preview()) {

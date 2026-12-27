@@ -4,8 +4,8 @@ import HITListCore
 @testable import HITList
 
 /// Review 218: Undo last import on the Mac while the phone holds something the Mac has not fetched yet. Each device is the
-/// app's own engine on one pretend iCloud (brief 143's rig). **All three fail on 1eac9a27.** What the phone has not sent yet
-/// survives (in the Inbox); what it has sent and the Mac has not fetched does not.
+/// app's own engine on one pretend iCloud (brief 143's rig). **All three failed on 1eac9a27.** What the phone has not sent yet
+/// survives (in the Inbox); what it has sent and the Mac had not fetched did not: Undo fetches it first now.
 @MainActor
 final class Review218SyncTests: XCTestCase {
     private typealias Device = SyncEngineTwoDeviceTests.Device
@@ -34,6 +34,8 @@ final class Review218SyncTests: XCTestCase {
         devices += [mac, phone]
         for device in devices { device.engine.echo = nil; await device.start() }
         let road = Road("mac", folder: folder, now: now, container: mac.container), onPhone = Road("phone", folder: folder, now: now, container: phone.container)
+        // The app's own call (`TodoistImportModel.hearing`): what the phone has sent is fetched before Undo.
+        road.hearFirst = { await mac.engine.syncWithin(.seconds(15), reason: "Undo last import") }
         try await road.firstImport(MadeUpTodoist.dayZero(now: now, day0: day0), on: day0)
         try await mac.sync()
         try await phone.sync()

@@ -129,10 +129,10 @@ final class Review218Tests: XCTestCase {
         XCTAssertEqual(missing.count, 0, "missing after “\(road.model.message ?? "-")”")
     }
 
-    /// The store cannot be saved (a full disk; here the process may not write past 4 KB, set once the backup is made). Undo
-    /// says it failed and leaves its deletions waiting in the app's own context: they go with whatever he saves next. (An
-    /// import that cannot be saved takes its rows back.)
-    func testUndoThatSaysItFailedTakesNothing() async throws {
+    /// The store cannot be saved (a full disk; here the process may not write past 4 KB, set once the backup is made). Undo's
+    /// deletions wait in the app's own context and go with whatever he saves next (an import that cannot be saved takes its
+    /// rows back). The coordinator's ruling 6: Undo says exactly that, and that a backup was saved first.
+    func testUndoThatCannotSaveSaysItsTasksGoWithTheNextSave() async throws {
         let store = folder.appending(path: "HITList-r218.store")
         let container = ModelContainerFactory.open(schema: HITListSchema.schema, url: store, useCloudKit: false).container
         let road = Road("full-disk", folder: folder, now: now, container: container)
@@ -148,11 +148,18 @@ final class Review218Tests: XCTestCase {
         })
         try await road.undo()
         setrlimit(RLIMIT_FSIZE, &usual)
-        XCTAssertTrue(road.model.message?.hasPrefix("Undo failed: ") == true, road.model.message ?? "-")
+        let said = road.model.message ?? "-"
+        XCTAssertTrue(said.hasPrefix("Undo could not save: ") && said.hasSuffix(" The tasks go with the next change HITList saves. A backup was saved first."), said)
+        XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.parent == nil })), 44, "not yet")
+        XCTAssertNotNil(road.model.receipt, "Undo is still offered")
         road.context.insert(TaskItem(title: "Mine: typed afterwards"))
         try road.context.save()
         let onDisk = try ModelContext(container).fetch(FetchDescriptor<TaskItem>()).filter { $0.parent == nil }
-        XCTAssertEqual(onDisk.count, 45, "his 44 and the one typed since; “\(road.model.message ?? "-")”")
+        XCTAssertEqual(onDisk.map(\.title), ["Mine: typed afterwards"], "they went with it, as it said: “\(said)”")
+        // Pressed again, with room on the disk, Undo finishes: the row goes.
+        road.model = road.makeModel()
+        try await road.undo()
+        XCTAssertNil(road.model.receipt)
     }
 
     /// The store is saved and the record is not (the same full disk a moment later): "Undo failed", and every task is gone.
@@ -167,6 +174,12 @@ final class Review218Tests: XCTestCase {
         try await road.undo()
         let here = try road.top().count, said = road.model.message ?? "-"
         XCTAssertFalse(said.hasPrefix("Undo failed") && here == 0, "“\(said)”, with \(here) of 44 tasks left")
+        // Ruling 6: it says the tasks are gone and to press Undo again, and that finishes it.
+        XCTAssertTrue(said.hasPrefix("The import’s tasks are gone, but HITList could not note it: ") && said.hasSuffix(" Press Undo last import again."), said)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        road.model = road.makeModel()
+        try await road.undo()
+        XCTAssertNil(road.model.receipt)
     }
 
     /// The same silence for a friend who tidied up by hand: everything the import brought deleted here, Undo never pressed.
@@ -247,6 +260,7 @@ final class Review218Tests: XCTestCase {
     /// Undo promises a backup; put back (Import JSON), every task is here again, and the app no longer knows any of them came
     /// from Todoist: Undo is not offered, and the next import adds a second copy of all that changed on either side.
     func testABackupPutBackAfterUndoLeavesAWayBack() async throws {
+        XCTExpectFailure("Open, by the coordinator's ruling 2: a restored backup's tasks are nobody's import. Undo's question says that importing again brings the tasks back and the backup is only for something lost.")
         let truth = try await truth()
         let road = road("restored")
         try await road.firstImport(first, on: day0, recordsMatches: true)
@@ -256,7 +270,7 @@ final class Review218Tests: XCTestCase {
         XCTAssertEqual(try road.top().count, 44)
         try await road.connect(last)
         XCTAssertNotNil(road.model.receipt, "the import's tasks are here again and nothing can take them back")
-        XCTAssertFalse(preview(road).contains("has not imported from Todoist before"), "it is this device's own import")
+        XCTAssertFalse(preview(road).contains("No import from Todoist is on this device"), "it is this device's own import")
         await road.model.run(context: road.context)
         XCTAssertEqual(try road.open().count, try truth.open().count, "open here against open in Todoist")
         let twice = Dictionary(grouping: try road.top().filter { !$0.isCompleted }, by: \.title).filter { $0.value.count > 1 }.keys.sorted()

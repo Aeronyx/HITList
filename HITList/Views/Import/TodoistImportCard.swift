@@ -92,6 +92,14 @@ final class TodoistImportModel {
     let backup: (ModelContext) throws -> Void
     let reschedule: (ModelContext) async -> Void
     let isInMemory: () -> Bool
+    /// Brief 218: fetches what his other devices have sent, before Undo removes anything, so a line he added to one of these
+    /// tasks on the phone keeps it; true once it is here. Nil on SwiftData's mirror, which has no such call: Undo's question
+    /// says to wait for the bolt instead.
+    let hearFirst: (() async -> Bool)?
+    /// That fetch runs: the row says so.
+    var isHearing = false
+    /// It did not end in time: Undo asks once more before going on.
+    var askUnheard = false
     /// The clock (tests move it). Round 3 (ruling 9): the plan is read as of `previewMoment`, the moment the preview was
     /// first made, also at the press of Import, so the two differ only when the store did.
     let clock: () -> Date
@@ -105,13 +113,14 @@ final class TodoistImportModel {
     init(receiptURL: URL, ledgerURL: URL, reader: TodoistAccountReading,
          backup: @escaping (ModelContext) throws -> Void,
          reschedule: @escaping (ModelContext) async -> Void,
-         isInMemory: @escaping () -> Bool, clock: @escaping () -> Date = { Date() }) {
+         isInMemory: @escaping () -> Bool, hearFirst: (() async -> Bool)? = nil, clock: @escaping () -> Date = { Date() }) {
         self.receiptURL = receiptURL
         self.ledgerURL = ledgerURL
         self.reader = reader
         self.backup = backup
         self.reschedule = reschedule
         self.isInMemory = isInMemory
+        self.hearFirst = hearFirst
         self.clock = clock
         self.receipts = TodoistImporter.loadReceipts(at: receiptURL)
     }
@@ -134,13 +143,21 @@ final class TodoistImportModel {
                            backup: { try TodoistImportBackup.take(context: $0, directory: LocalBackup.directory,
                                                                   owns: ModelContainerFactory.ownsDeviceState) },
                            reschedule: { await NotificationScheduler.reschedule(context: $0) },
-                           isInMemory: { ModelContainerFactory.isRunningInMemory })
+                           isInMemory: { ModelContainerFactory.isRunningInMemory }, hearFirst: hearing(on: .shared))
+    }
+
+    /// What `hearFirst` is on this launch: the engine's own bounded fetch and send, at most 15 s, false where it cannot run
+    /// (signed out, offline, held). SwiftData's mirror has no such call.
+    static func hearing(on board: SyncEngineBoard) -> (() async -> Bool)? {
+        if TodoistAccountFixture.unheard { return { try? await Task.sleep(for: .seconds(4)); return false } }
+        guard board.engine == .own else { return nil }
+        return { await SyncEngine.shared?.syncWithin(.seconds(15), reason: "Undo last import") ?? false }
     }
 
     /// Reading, or importing: the ways in and Undo take no press (round 2, C4). Reading the completed listing too
     /// (brief 188).
     var isBusy: Bool {
-        if completedReading != nil || undoing != nil { return true }
+        if completedReading != nil || undoing != nil || isHearing { return true }
         switch phase {
         case .connecting, .importing: return true
         case .idle, .preview: return false
@@ -470,8 +487,19 @@ final class TodoistImportModel {
     /// sync engine is told each key). The row says it is working first, drawn before the work begins.
     var undoing: Int?
 
-    func undoShowingWork(context: ModelContext) async {
-        guard !isBusy, let receipt else { return }
+    /// `unheard`: he was asked again, and goes on without what his other devices have sent (brief 218).
+    func undoShowingWork(context: ModelContext, unheard: Bool = false) async {
+        guard !isBusy, receipt != nil, !refusedInMemory() else { return }
+        if let hearFirst, !unheard {
+            isHearing = true
+            let heard = await hearFirst()
+            isHearing = false
+            guard heard else {
+                askUnheard = true
+                return
+            }
+        }
+        guard let receipt else { return }
         undoing = (try? TodoistImporter.tasksUndoWouldRemove(receipt, in: context)) ?? 0
         // A few frames, so the row is on screen before the main thread is held; no other press is taken meanwhile.
         try? await Task.sleep(for: .milliseconds(80))
@@ -506,10 +534,26 @@ final class TodoistImportModel {
             message = Self.undoneMessage(undone)
             // A preview still open was planned against the tasks just removed.
             if plan != nil { try? replan(context: context) }
+        } catch let stopped as TodoistImporter.UndoStopped {
+            message = Self.undoStoppedMessage(stopped)
+            let reschedule = self.reschedule
+            Task { await reschedule(context) }
+            if plan != nil { try? replan(context: context) }
         } catch {
-            message = "Undo failed: \(error.localizedDescription)"
+            message = "Undo stopped before anything was removed: \(error.localizedDescription)"
         }
     }
+
+    /// Brief 218: what an Undo that could not write says: what became of the tasks, and what to press.
+    static func undoStoppedMessage(_ stopped: TodoistImporter.UndoStopped) -> String {
+        let why = stopped.underlying.localizedDescription
+        return stopped.removed ? "The import’s tasks are gone, but HITList could not note it: \(why) Press Undo last import again."
+            : "Undo could not save: \(why) The tasks go with the next change HITList saves. A backup was saved first."
+    }
+
+    /// Brief 218: asked once more when iCloud could not be checked in time.
+    static let unheardTitle = "Undo without checking iCloud?"
+    static let unheardQuestion = "HITList couldn’t check iCloud: what you added on another device under these tasks, and this device hasn’t heard of, goes with them."
 
     static func undoneMessage(_ undone: TodoistImporter.Undone) -> String {
         var parts: [String] = []
@@ -541,11 +585,15 @@ final class TodoistImportModel {
         return text
     }
 
-    /// Brief 218: the last sentence of Undo's question (`performUndo` takes it first).
-    static let undoBackupSentence = " HITList saves a backup first."
+    /// Brief 218: the end of Undo's question. The way to have the tasks again is another import, never the backup beside one:
+    /// put back, its tasks are nobody's import any more, and the next one adds to them.
+    static let undoBackupSentence = " Importing again brings its tasks back as Todoist has them; the backup saved first is only for something lost."
+    /// On the mirror, which cannot be asked for what the other devices have sent.
+    static let undoWaitSentence = " Wait for the filled bolt on your other devices first: what you added there under these tasks, and this device hasn’t heard of, goes with them."
+    private var undoEnd: String { (hearFirst == nil ? Self.undoWaitSentence : "") + Self.undoBackupSentence }
 
     /// The question before undo (round 2, A2): what goes and what stays, in plain words.
-    var undoQuestion: String { receipt == nil ? "" : undoWhatGoes + Self.undoBackupSentence }
+    var undoQuestion: String { receipt == nil ? "" : undoWhatGoes + undoEnd }
 
     private var undoWhatGoes: String {
         guard let receipt else { return "" }
@@ -566,7 +614,7 @@ final class TodoistImportModel {
         if since.completed > 0 { parts.append("\(TodoistMapping.count(since.completed, "task")) \(since.completed == 1 ? "has" : "have") been completed") }
         if since.changed > 0 { parts.append("\(TodoistMapping.count(since.changed, "task")) changed") }
         if !parts.isEmpty { text += " Since then " + parts.joined(separator: " and ") + " here; they go too." }
-        return text + Self.undoBackupSentence
+        return text + undoEnd
     }
 
     /// Round 3 (ruling 10): what Undo's button says: the tasks that will go, or "Undo this import" when none will.

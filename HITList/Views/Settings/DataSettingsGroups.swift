@@ -64,7 +64,9 @@ struct ExportImportGroup: View {
                         .disabled(todoist.isBusy)
                         .accessibilityIdentifier("todoist-undo-row")
                 }
-                if let going = todoist.undoing {
+                if todoist.isHearing {
+                    SettingsMessage(text: "Checking iCloud first…").accessibilityIdentifier("todoist-undo-hearing")
+                } else if let going = todoist.undoing {
                     // Brief 188 (data review 4): Undo of thousands takes seconds; this is drawn before it begins.
                     SettingsMessage(text: going == 0 ? "Undoing the last import…"
                                     : "Removing \(TodoistCompleted.number(going)) \(going == 1 ? "task" : "tasks") from the last import…")
@@ -128,6 +130,14 @@ struct ExportImportGroup: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(todoistUndoQuestion.isEmpty ? todoist.undoQuestion : todoistUndoQuestion)
+        }
+        .confirmationDialog(TodoistImportModel.unheardTitle, isPresented: $todoist.askUnheard, titleVisibility: .visible) {
+            Button("Undo Anyway", role: .destructive) {
+                Task { await todoist.undoShowingWork(context: context, unheard: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(TodoistImportModel.unheardQuestion)
         }
         .onAppear {
             // The receipts as they are on disk now (round 3, data review N1).

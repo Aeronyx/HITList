@@ -46,6 +46,10 @@ enum TodoistAccountFixture {
     static let completedSince: Set<String> = ["w-02", "h-07", "e-03"]
     static let unreadableItem = "i-10"
 
+    /// `-todoistAPIFixtureUnheard` beside it (brief 218, Undo's second question on screen): iCloud is checked before Undo as
+    /// on the app's own engine, for four seconds, and cannot be reached.
+    static var unheard: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureUnheard") }
+
     /// `-todoistAPIFixtureOtherDevice` beside it (round 2, the second device's line on screen): this launch keeps its
     /// record of Todoist ids in a temporary file of its own, empty, as a device that never imported has none.
     static var isOtherDevice: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureOtherDevice") }
