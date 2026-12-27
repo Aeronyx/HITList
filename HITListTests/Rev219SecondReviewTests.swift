@@ -502,8 +502,11 @@ final class Rev219WholeAppTests: XCTestCase {
     }
 
     /// Two fingers up the list with the pointer over the toast: the list's, also when the first report slipped a point or three
-    /// sideways, as fingers do before they have a direction. The list does what it does with no toast there (macOS itself holds
-    /// it still for a gesture whose first report was sideways), and the toast stays.
+    /// sideways, as fingers do before they have a direction. The list does what it does with no toast there: it goes as far as the
+    /// fingers, and macOS itself holds it still for a gesture whose first report was sideways. And the toast stays.
+    ///
+    /// Measured against the fingers' own way. A list with no toast over it is the yardstick on macOS 27 alone: on GitHub's macOS 26
+    /// it went 2,467, 610 and -6 points for the first three of these, where the toast's went 161, 161 and 0 as here (2026-12-27).
     func testAScrollWhoseFirstReportSlipsSidewaysIsStillTheLists() throws {
         try open(tasks: 60)
         let scrolling = try list()
@@ -514,11 +517,20 @@ final class Rev219WholeAppTests: XCTestCase {
             fingers(at: point, first: first, then: up)
             return scrolling.contentView.bounds.origin.y - start
         }
+        let travel: [CGFloat] = [161, 161, 0, 0]
+        let top = scrolling.contentView.bounds.origin
         let plain = firsts.map { moved(at: NSPoint(x: 600, y: 200), $0) }
+        let again = firsts.map { moved(at: NSPoint(x: 600, y: 200), $0) }
+        print("a list with no toast over it: \(plain), then \(again), of \(scrolling.documentView?.frame.height ?? 0) points")
         XCTAssertGreaterThan(plain[0], 100, "the harness scrolls the list")
-        for (first, usual) in zip(firsts, plain) {
+        if #available(macOS 27, *) { XCTAssertEqual(plain, travel, "with no toast there") }
+        // Back up, with room to go down again wherever that left it.
+        scrolling.contentView.scroll(to: top)
+        scrolling.reflectScrolledClipView(scrolling.contentView)
+        pump(0.4)
+        for (first, way) in zip(firsts, travel) {
             try showToast()
-            XCTAssertEqual(moved(at: try toastCentre(), first), usual, accuracy: 1, "first report \(first): as with no toast there")
+            XCTAssertEqual(moved(at: try toastCentre(), first), way, accuracy: 1, "first report \(first): as with no toast there")
             XCTAssertNotNil(popouts.addedToast, "first report \(first): and the toast stays")
         }
     }
