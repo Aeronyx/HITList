@@ -110,6 +110,25 @@ final class TodoistLastImportTests: XCTestCase {
         XCTAssertEqual(try both.top().filter(\.isCompleted).count, 11, "every completion, once")
     }
 
+    /// The account read first, Undo pressed with its preview open: the preview is planned again as a first import, and the
+    /// token pasted once also reads the completed tasks.
+    func testUndoWithThePreviewOpenPlansItAgain() async throws {
+        let truth = try await truth()
+        let road = try await lived("preview-open", ownThingsBefore: false, touched: false)
+        try await road.connectAndImport(first, completed: true)
+        try await road.connect(last)
+        XCTAssertEqual(road.model.plan.map(TodoistImportCard.confirmTitle), "Import 6 tasks")
+        try await road.undo()
+        try await road.undo()
+        XCTAssertEqual(road.model.plan.map(TodoistImportCard.confirmTitle), "Import 44 tasks")
+        road.model.setBringCompleted(true, context: road.context)
+        for _ in 0..<2_000 where road.model.completedReading != nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(road.model.plan.map(TodoistImportCard.confirmTitle), "Import 55 tasks")
+        await road.model.run(context: road.context)
+        XCTAssertEqual(try road.open(), try truth.open())
+        XCTAssertEqual(try road.top().filter(\.isCompleted).count, 11)
+    }
+
     /// What Undo takes and keeps after three weeks here, and what the import then brings.
     func testWhatUndoKeepsAndTakesOfHisThreeWeeksHere() async throws {
         let truth = try await truth()
