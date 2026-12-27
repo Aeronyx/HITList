@@ -23,7 +23,8 @@ The memory folder loads into every session in this folder and holds the same rul
 
 - **1.0.0 is on `master`, proven and not released as this is written** (round 41, the night of 2026-12-26 to 27; `git tag` and
   `docs/version.json` say whether he has). 0.9.23 (build 37) is what
-  everyone runs. The round is pushed, without a tag.
+  everyone runs. The round is pushed, without a tag. The first try (13:09) stopped at a test that waited by the clock on a busy Mac:
+  nothing was uploaded, the test is mended, the app is the same (`ROUND-41.md`, "The release's first try").
 - He wants 1.0 on 2026-12-27, and then brings his tasks over from Todoist "for the final time" (the steps were given in
   chat; `ROUND-41.md` has them).
 - George's Mac runs macOS 27.2.1 with Xcode 27.2; his phone is an iPhone 16. Both run TestFlight builds, and so do a

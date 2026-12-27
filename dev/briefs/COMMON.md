@@ -123,6 +123,8 @@ worktrees (first command `git merge --ff-only master`). George is asleep and nob
 - **Todoist** (brief 218): with every import undone the record begins again (`begunAgain`), so an import after Undo brings
   everything that is open. Undo asks iCloud first (`SyncEngine.hearsWithin`: a fetch that ended well after the press) and takes
   the receipt it asked about.
+- **A test never waits by the clock alone**: on the Mac a window's test waits with `EventLoop.wait` and hands events over with
+  `EventLoop.turn`. One that watched the clock failed the release of 1.0.0 on a busy Mac.
 - **Hosted in the whole app** (`Rev219WholeAppTests`, `MacPicturesTests`): the Mac's `ContentView` in a window of a test, clicked
   and scrolled by events, is how a fault between two features shows without a capture.
 

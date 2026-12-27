@@ -161,6 +161,30 @@ the archives on the first. The Mac's whole suite runs on it in `release.sh` itse
 - **Watched in films and pictures**: the editor at every step, a card that brings the first keyboard, an editor closed over a
   search, the toasts on both sides, the Mac's whole window by made-up events (`MacPicturesTests`), the import's card in each state.
 
+## The release's first try (2026-12-27, 13:09)
+
+`release.sh --version 1.0.0 --quick` stopped at its own tests: one of 3,381 on the Mac, `Rev219StandsClearTests.testASwipeInTheWholeApp`
+("at once": the toast was still up). Nothing was built or uploaded, and the script put the version and the build back.
+
+- **The test was wrong, not the app.** It plays two fingers' reports by timers and stopped 0.4 s after the last of them was due,
+  whatever had reached the app. The Mac had other work (another project's simulators; a load of 30), and the tests that draw the
+  whole window took one to two and a half seconds longer than usual at that minute. Held on purpose for 0.7 s, the app failed the
+  same test the same way ("14 of 14 reports never handled"); with a loop that goes on until the queue is empty the toast goes whenever
+  the app is held, before the swipe or at any place in it (`testASwipeWhileTheAppIsBusySendsTheToastAway`). The rest of what the
+  release printed, a hundred lines of Core Data, came from five tests that break a store on purpose, and passed.
+- **What else would have failed on a busy Mac**: the whole Mac suite and core with their process at macOS's background speed (three to
+  five times slower; how is in the handbook, section 2). Core passes. On the Mac ten tests of the night's window classes, one older one
+  (`CompletedFieldHostedTests`) and one of a toast's timer (`AddedToastTests`) failed; two more with margins of 0.03 and 0.4 s were
+  found by reading (`MoveUndoTests`, `StreamInboxTests`). Mended: `EventLoop.wait` and `EventLoop.turn` count the app's own time and not the
+  clock's, a second toast's own life is longer than its test, and where a delete's five seconds can run out the test says so and
+  skips. The three whose times were loosened still fail on an app broken on purpose. One is left as it is:
+  `testAnswersAreQuickOverAGrownStore` allows ten times what it needs.
+- `scripts/test.sh` leaves what the app and Core Data log out of its list of errors: that release would have named its one test.
+- A failed try leaves nothing that stops the next: the iPhone app archived over a build folder in that state has Siri's phrases.
+- **As mended** (no line of the app changed): `scripts/test.sh core macos`, as the release runs it, with an iPhone archive and three slowed
+  runs beside it: core 1,664 tests and the Mac 3,382, no failure. Then all 3,382 again in parts, with the waits as they are now, and the
+  two classes mended last once more after that: no failure. Slowed, all but the one named above. The iPhone's tests build.
+
 ## What George does (also given in chat)
 
 1. **The release**: `scripts/release.sh --version 1.0.0 --quick`. When App Store Connect shows the macOS build as Ready to
@@ -203,6 +227,8 @@ the archives on the first. The Mac's whole suite runs on it in `release.sh` itse
 - **Duet**: never run from Shortcuts or from Duet itself (both raise windows of his). Its filter is modelled from the app's own
   files. `add` asked twice makes two tasks; two Duet chats share one "last list", and the answer names the task it changed;
   a made-up key in small letters after a plain word came through in about one of a hundred.
+- **The Mac's tests in parts**, for after 1.0: six parts, three side by side, each with settings of its own, took six and a half minutes
+  and not nineteen (five tests want the plain settings and run apart). `test.sh` runs them all in one app today.
 - **Old, seen on the way**: ⌘N, a row's click or another list drops what is typed in an open Mac card; ⌘N while the panel asks
   Discard; typing in a shared task's editor is lost if iOS ends the app in the background (your own tasks' lands); Review
   Inbox's toast is half off the screen at the largest accessibility size; the accessibility audit, run on demand
@@ -222,5 +248,7 @@ the archives on the first. The Mac's whole suite runs on it in `release.sh` itse
   seven ways for that to go wrong. The toast that leaves at the first letter needs no question.
 - **SwiftUI can run an `onChange` inside your own assignment.** Look again after the write (`putUp`).
 - **Ask macOS what it does before asking more of yourself**: a scroll whose first report is sideways moves no list at all.
+- **A test that waits by the clock is a release that fails on a busy day.** It passed a dozen times in the night and once on GitHub, and
+  failed in George's hands. A new window test waits with `EventLoop`, and a night's new tests are run once slowed down.
 - **A static sweep of the whole suite beside the reviews pays**: the toast that held its window's controller was found by two tests
   of the update dot, twelve classes away.

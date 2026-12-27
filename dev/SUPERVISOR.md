@@ -47,6 +47,14 @@ How George works with you:
 - The Xcode project is generated from `project.yml` with XcodeGen: edit `project.yml`, run
   `DEVELOPER_DIR=… xcodegen generate`; never hand-edit the xcodeproj. The `sources` lists are whitelists:
   a new file outside them does not compile. Run `xcodegen generate` after every merge that adds files.
+- **A test never waits by the clock alone** (round 41: it failed the release of 1.0.0 in George's hands). One that hosts a window on
+  the Mac waits with `EventLoop.wait` and hands events over with `EventLoop.turn` (`HITListTests/EventLoop.swift`): they count the
+  app's own time. One about a timer gives whatever must outlast it a life longer than the test. To find the others, run them
+  slowed: `xcodebuild build-for-testing`, then `test-without-building`, and as soon as its app is up `taskpolicy -b -p <pid of that
+  HITList>` (macOS's background speed, three to five times slower, no load for the rest of the Mac); core whole with `taskpolicy
+  -b swift test --skip-build --package-path HITListCore`. Several such runs go side by side when each has
+  `TEST_RUNNER_HITLIST_STORE_SUFFIX=<a name>`; five tests want the plain name and fail then (`AppGroupTests` three, `SeedingTests`
+  one, `SyncRecoveryTests` one): run those classes without it.
 - Tests: `scripts/test.sh` (all three suites, about three minutes), or `scripts/test.sh core`,
   `scripts/test.sh macos`, `scripts/test.sh ios`. Counts at 0.9.21: core 1,323 (the sync engine's brain, rules and simulation are most of it), Mac 2,691, iOS 2,575, and 230 UI tests (about 80 of them on demand or for the Duo simulator only)
   (`scripts/test.sh ui`, 75 minutes, fifteen of them one Flipboard test whose long presses never report idle; run it on the merged tree, not only per branch; the Duo's own, `DuoColumnUITests`, `CompanionIslandUITests`, `DuoCardsUITests` and `ScreenInsetsUITests`' Browse check, run on an `iPhone Duo` simulator; `CardInsetsUITests` measures every card over a list on whatever it runs on). CI
@@ -1534,7 +1542,8 @@ themselves, a real trackpad, real iCloud under Undo's new check.
 **What he does**: `scripts/release.sh --version 1.0.0 --quick`; when the macOS build shows Ready to Test, `git push origin
 master --tags`; TestFlight on both devices; then the import's steps and the Duet steps he was given in chat (both are in
 `ROUND-41.md`). The release needs a clean build folder for Siri's phrases: the supervisor removed this checkout's folder under
-Xcode's derived data after the last run.
+Xcode's derived data after the last run. **The first try stopped at its own tests** (13:09, one test that waited by the clock on a
+busy Mac): mended, nothing uploaded, and the folder it left does no harm (tried: an iPhone archive over one has the phrases).
 
 **Open with him**: the word for his friends (the rehearsal first); the choices in section 7's last paragraph; his phone for ten
 minutes. The next brief number is 221.
