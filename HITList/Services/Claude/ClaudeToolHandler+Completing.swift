@@ -211,19 +211,20 @@ extension ClaudeToolHandler {
         let ids = try ClaudeArguments.items(given["ids"], of: ClaudeTools.restoreTasks, "ids", "ids")
         // Asked again of the rule as it is today: what the person has hidden since does not come back through Claude.
         let kept = try deleted.entries(now: now).filter(isSeen)
-        guard !ids.isEmpty else { return .answer(.object(restorable(kept))) }
+        guard !ids.isEmpty else { return .answer(.object(restorable(kept.filter { $0.id.map { TaskActions.task(withID: $0, in: context) == nil } ?? false }))) }
+        // All of them at once, as the road back reads the whole store.
+        let asked = Set(ids.compactMap { try? ClaudeArguments.id($0) })
+        let coming = kept.filter { entry in entry.id.map { asked.contains($0) && TaskActions.task(withID: $0, in: context) == nil } ?? false }
+        do { try bringBack(coming) } catch { throw ToolError("HITList couldn't bring them back: \(error.localizedDescription)") }
         var back = Set<UUID>()
         let answer = batch(ClaudeTools.restoreTasks, ids, done: "restored") { value in
             let id = try ClaudeArguments.id(value)
-            if !back.contains(id), let task = try? visibleTask(id) { return Outcome(row: result("not deleted", task), written: []) }
-            guard let entry = kept.first(where: { $0.id == id }) else {
-                if let whole = kept.first(where: { entry in entry.tasks.contains { $0.id == id } && !(entry.labels[id] ?? []).contains(where: rule.hides(label:)) }) {
-                    throw ToolError("It was deleted with its task, and comes back with it: that task's id is \(whole.id?.uuidString ?? "").")
-                }
-                throw ToolError("Nothing with that id was deleted by Claude on this device in the last \(ClaudeTools.keptDays) days. An empty list of ids says what can be restored here.")
+            if let entry = coming.first(where: { $0.id == id }), back.insert(id).inserted { return Outcome(row: try told(entry), written: [id]) }
+            if let task = try? visibleTask(id) { return Outcome(row: result(back.contains(id) ? "restored" : "not deleted", task), written: []) }
+            if let whole = kept.first(where: { entry in entry.tasks.contains { $0.id == id } && !(entry.labels[id] ?? []).contains(where: rule.hides(label:)) }) {
+                throw ToolError("It was deleted with its task, and comes back with it: that task's id is \(whole.id?.uuidString ?? "").")
             }
-            guard back.insert(id).inserted else { return Outcome(row: result("restored", try visibleTask(id)), written: []) }
-            return Outcome(row: try bringBack(entry), written: [id])
+            throw ToolError("Nothing with that id was deleted by Claude on this device in the last \(ClaudeTools.keptDays) days. An empty list of ids says what can be restored here.")
         }
         try? deleted.remove(back, now: now)
         return answer
@@ -248,18 +249,21 @@ extension ClaudeToolHandler {
         return rule.allows(labelNames: entry.labelsAbove ?? [])
     }
 
-    /// The task again under its own id, by the road a backup comes back (`SnapshotBuilder.restore`). An edit made now, so that
-    /// it beats the deletion it undoes on the other devices, as the Flipboard's Undo does (brief 143).
-    private func bringBack(_ entry: ClaudeDeletedTasks.Entry) throws -> ClaudeAnswer.Fields {
-        guard let record = entry.tasks.first else { throw ToolError.noTaskThere }
-        let back = Date(), records = entry.tasks.filter { TaskActions.task(withID: $0.id, in: context) == nil }.map { record in
+    /// The tasks again under their own ids, by the road a backup comes back (`SnapshotBuilder.restore`). An edit made now, so
+    /// that it beats the deletion it undoes on the other devices, as the Flipboard's Undo does (brief 143).
+    private func bringBack(_ entries: [ClaudeDeletedTasks.Entry]) throws {
+        guard !entries.isEmpty else { return }
+        let back = Date(), records = entries.flatMap(\.tasks).filter { TaskActions.task(withID: $0.id, in: context) == nil }.map { record in
             var record = record
             record.updatedAt = back
             return record
         }
         try SnapshotBuilder.restore(Snapshot(deviceName: "", projects: [], labels: [], tasks: records, filters: []), into: context, now: back)
-        guard let task = TaskActions.task(withID: record.id, in: context) else { throw ToolError("HITList couldn't bring it back.") }
+    }
 
+    /// One that is back, and what it was in or had that is there no more.
+    private func told(_ entry: ClaudeDeletedTasks.Entry) throws -> ClaudeAnswer.Fields {
+        guard let record = entry.tasks.first, let task = TaskActions.task(withID: record.id, in: context) else { throw ToolError("HITList couldn't bring it back.") }
         var notes: [String] = []
         if record.parentID != nil, task.parent == nil { notes.append("The task it was under is gone, so it is a task of its own.") }
         if record.projectID != nil, task.project == nil { notes.append("Its Group\(entry.group.map { " “\($0)”" } ?? "") is gone, so it is in the Inbox.") }

@@ -113,6 +113,22 @@ public struct ClaudeTaskFields: Equatable, Sendable {
     /// The names of the fields given but the id, in order: for the sync log, and to tell a sub-task what it can't have.
     public private(set) var names: [String] = []
 
+    /// The fields given that a sub-task has no place for: it has a title, a description and the task it is under. One that says
+    /// nothing (priority 4, an empty list) is passed over: nothing of it is lost.
+    public var beyondASubtask: [String] {
+        names.filter { name in
+            switch name {
+            case "title", "text", "description", "parent_id": false
+            case "priority": priority != 4
+            case "labels": labels?.isEmpty != true
+            case "add_labels": !addLabels.isEmpty
+            case "remove_labels": !removeLabels.isEmpty
+            case "subtasks": !subtasks.isEmpty
+            default: true
+            }
+        }
+    }
+
     /// `switchboard` for a switch that is on no Switchboard.
     public static let onFlipboard = "Flipboard"
     public static let maxSubtasks = 50

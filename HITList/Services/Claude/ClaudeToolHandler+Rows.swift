@@ -106,7 +106,7 @@ extension ClaudeToolHandler {
 
     static func size(_ text: String) -> Int { ClaudeAnswer.length(ClaudeAnswer.string(text).text) }
 
-    private static func size(_ rows: [ClaudeAnswer.Fields]) -> Int {
+    static func size(_ rows: [ClaudeAnswer.Fields]) -> Int {
         rows.reduce(0) { $0 + ClaudeAnswer.length(ClaudeAnswer.object($1).text) + 1 }
     }
 

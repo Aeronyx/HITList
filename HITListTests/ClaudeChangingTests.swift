@@ -133,6 +133,7 @@ final class ClaudeChangingTests: XCTestCase {
         XCTAssertEqual(trip.orderedSubtasks.first?.notes, "Window seat")
         XCTAssertEqual(trip.orderedSubtasks.first?.project?.name, "Travel")
         XCTAssertEqual(answer.rows.first?["parent"]?["title"], "Plan the trip")
+        XCTAssertEqual(w.add(["title": "Tickets", "parent_id": .string(trip.id.uuidString), "priority": 4, "labels": [], "subtasks": []])["added"], 1, "what says nothing is in nobody's way")
         TaskActions.toggleCompletion(trip, in: w.context, now: w.now)
         XCTAssertTrue(w.add(["title": "Late", "parent_id": .string(trip.id.uuidString)]).error().contains("reopen_tasks opens that again first"))
     }
@@ -307,6 +308,33 @@ final class ClaudeChangingTests: XCTestCase {
         }
     }
 
+    /// What a repeat goes back to is not lost on the way: the 31st of a task that February has at the 28th.
+    func testPreviousKeepsTheDayARepeatGoesBackTo() throws {
+        let w = ClaudeToolsWorld()
+        w.now = try XCTUnwrap(w.calendar.date(from: DateComponents(year: 2027, month: 2, day: 20, hour: 10)))
+        let last = w.day(8)
+        XCTAssertEqual(ClaudeDates.day(last, calendar: w.calendar), "2027-02-28")
+        for (rule, words) in [(RecurrenceRule(frequency: .monthly, anchorDay: 31), "every month on the 31st"), (RecurrenceRule(frequency: .yearly, anchorDay: 29), "every year on feb 29"),
+                              (RecurrenceRule(frequency: .monthly, anchorDay: 28), "every month")] {
+            let task = try w.insert("Pay", due: last, repeats: rule)
+            // Moved, it is the same repeat, and only the date is told.
+            let moved = w.update(task, ["due": "2027-03-05"])
+            XCTAssertEqual(moved.rows.first?["previous"], ["due": "2027-02-28"])
+            w.update(task, try XCTUnwrap(moved.rows.first?["previous"]?.objectValue))
+            XCTAssertEqual(task.recurrence, rule.encoded)
+            let cleared = w.update(task, ["due": "none"])
+            XCTAssertEqual(cleared.rows.first?["previous"], ["due": .string("2027-02-28 " + words)])
+            w.update(task, try XCTUnwrap(cleared.rows.first?["previous"]?.objectValue))
+            TaskActions.toggleCompletion(task, in: w.context, now: w.now, calendar: w.calendar)
+            let next = rule.rolledOver(from: last, hasTime: false, now: w.now, calendar: w.calendar).due
+            XCTAssertEqual(task.dueDate.map(w.calendar.startOfDay), w.calendar.startOfDay(for: next), words)
+        }
+        // The one repeat quick add has no words for is told apart, and the date comes back.
+        let odd = RecurrenceRule(frequency: .weekly, interval: 2, weekdays: [3, 5]), task = try w.insert("Odd", due: last, repeats: odd)
+        let previous = w.update(task, ["due": "none"]).rows.first?["previous"]
+        XCTAssertEqual(previous, ["due": "2027-02-28", "repeats": .string(odd.displayText)])
+    }
+
     /// A call that changes nothing leaves the task's moment of change alone: newer, it would win over what another device wrote.
     func testNothingChangedIsNothingWritten() throws {
         let w = ClaudeToolsWorld()
@@ -396,6 +424,101 @@ final class ClaudeChangingTests: XCTestCase {
         XCTAssertLessThanOrEqual(ClaudeAnswer.length(answer.text), ClaudeAnswer.limit)
         XCTAssertEqual(answer.rows.map { $0["previous"]?["title"]?.stringValue }, Array(repeating: long, count: 50))
         XCTAssertNotNil(answer.rows.first?["id"])
+    }
+
+    /// Six hundred made-up changes to made-up tasks: what is not named is as it was, one that fails changes nothing, and what
+    /// `previous` says puts back everything that was.
+    func testRandomChangesTouchOnlyWhatIsNamed() throws {
+        let w = ClaudeToolsWorld()
+        var random = TaskActions.SeedRandom(seed: 2_220)
+        func one<T>(_ choices: [T]) -> T { choices[random.next(choices.count)] }
+        let board = try Flipboard.createSwitchboard(name: "Before Bed", in: w.context)
+        let parent = try w.insert("Parent", group: "Travel")
+        let dues: [JSONValue] = ["tomorrow", "2026-11-20", "2026-11-20T09:30", "5pm", "none", "no time", "no repeat", "every monday", "every 2 weeks", "every month on the last day", "every day 7am",
+                                 "friday no repeat", "saturday 8am no time", "every weekday starting 2026-11-16", "in 3 hours", "fri 6pm !30mb", "whenever", "tomorrow p1", "yesterday", ""]
+        let values: [String: [JSONValue]] = [
+            "title": ["Renamed", "Buy milk tomorrow p1", " "], "description": ["none", "Words", "Two\nlines", ""], "due": dues, "deadline": ["friday", "2026-12-01", "none", "friday 5pm"],
+            "priority": [1, 2, 3, 4, 5], "labels": [[], ["a"], ["a", "b", "c d"], ["flipboard", "a"]], "add_labels": [["x"], ["a"], ["flipboard"]], "remove_labels": [["a"], ["b", "nothing"], ["flipboard"]],
+            "group": ["Work", "Inbox", "none", "New one", "Shared"], "subtasks": [["One"], ["One", "Two"]], "reminder_minutes_before": [0, 15, "none"], "reminder_at": ["tomorrow 8am", "none", "yesterday 8am"],
+            "location": ["Lisbon", "none"], "switchboard": ["Before Bed", "Flipboard", "none", "Nowhere"], "flips": [1, 4], "parent_id": ["none", .string(parent.id.uuidString)],
+        ]
+        var failed = 0, unchanged = 0, putBack = 0
+        for round in 0..<600 {
+            let timed = random.next(2) == 0, dated = timed || random.next(2) == 0
+            let due = dated ? w.day(random.next(20) - 5, hour: timed ? 6 + random.next(12) : nil) : nil
+            let rule: RecurrenceRule? = dated && random.next(2) == 0 ? one([.daily, .weekly, .weekdays, RecurrenceRule(frequency: .monthly, place: .lastDay), RecurrenceRule(frequency: .daily, interval: 3)]) : nil
+            let task = try w.insert("Task \(round)", one([[], ["a"], ["a", "b"]]), due: due, timed: timed, group: one([nil, "Work", "Travel"]), priority: 1 + random.next(4), repeats: rule?.timed(to: due, hasTime: timed),
+                                    notes: one(["", "Words", "“Quoted”\nand more"]))
+            if timed, random.next(2) == 0 { task.reminderOffsetMinutes = one([0, 10]) }
+            if random.next(3) == 0 { task.reminderDate = w.day(1, hour: 7) }
+            if random.next(3) == 0 { task.deadline = w.day(6) }
+            if random.next(3) == 0 { task.locationName = "Porto" }
+            if random.next(4) == 0 { try w.insert("Line", under: task) }
+            if random.next(4) == 0 {
+                try Flipboard.add(task, in: w.context, now: w.now)
+                if random.next(2) == 0 { Flipboard.move(task, to: board, in: w.context, now: w.now) }
+            }
+            try w.context.save()
+            var fields: [String: JSONValue] = [:]
+            for _ in 0...random.next(4) {
+                let name = one(values.keys.sorted())
+                fields[name] = one(values[name]!)
+            }
+            let before = Held(task), stamp = task.updatedAt, lines = task.orderedSubtasks.map(\.title)
+            let answer = w.update(task, fields), after = Held(task)
+            let what = "round \(round), \(before), \(JSONValue.object(fields).prettyString()): \(answer.text)"
+            guard !answer.isError else {
+                failed += 1
+                XCTAssertEqual(after, before, what)
+                XCTAssertEqual(task.updatedAt, stamp, what)
+                XCTAssertFalse(w.context.hasChanges, what)
+                continue
+            }
+            let becomesASubtask = after.parent != nil, isPutOnOrOff = before.isSwitch != after.isSwitch
+            func same<T: Equatable>(_ value: KeyPath<Held, T>, unless names: String...) {
+                guard names.allSatisfy({ fields[$0] == nil }), !becomesASubtask else { return }
+                XCTAssertEqual(after[keyPath: value], before[keyPath: value], "\(names): \(what)")
+            }
+            same(\.title, unless: "title")
+            same(\.notes, unless: "description")
+            if !isPutOnOrOff, before.board == after.board {
+                same(\.due, unless: "due", "flips")
+                same(\.hasTime, unless: "due")
+                same(\.repeats, unless: "due")
+            }
+            same(\.deadline, unless: "deadline")
+            same(\.priority, unless: "priority")
+            same(\.labels, unless: "labels", "add_labels", "remove_labels", "switchboard")
+            same(\.group, unless: "group")
+            same(\.minutes, unless: "reminder_minutes_before", "due")
+            same(\.moment, unless: "reminder_at", "due")
+            same(\.place, unless: "location")
+            same(\.isSwitch, unless: "switchboard", "labels", "add_labels", "remove_labels")
+            same(\.board, unless: "switchboard", "labels", "remove_labels")
+            same(\.flips, unless: "flips")
+            same(\.subtasks, unless: "subtasks")
+            XCTAssertEqual(Array(task.orderedSubtasks.map(\.title).prefix(lines.count)), lines, what)
+            if before == after {
+                unchanged += 1
+                XCTAssertEqual(task.updatedAt, stamp, what)
+                XCTAssertEqual(answer.rows.first?["unchanged"], true, what)
+                continue
+            }
+            // A task put under another stays there, and lines that were added are its own to delete.
+            guard !becomesASubtask, var previous = answer.rows.first?["previous"]?.objectValue else { continue }
+            previous["id"] = nil
+            let back = w.update(task, previous)
+            XCTAssertFalse(back.isError, "\(what), back with \(previous): \(back.text)")
+            var restored = Held(task)
+            restored.subtasks = before.subtasks
+            // A switch's day is not given back: the app's own rule for a new interval has moved it, and moves it again.
+            if before.isSwitch, after.isSwitch { restored.due = before.due }
+            XCTAssertEqual(restored, before, "\(what), back with \(JSONValue.object(previous).prettyString()): \(back.text)")
+            putBack += 1
+        }
+        XCTAssertGreaterThan(failed, 60)
+        XCTAssertGreaterThan(unchanged, 10)
+        XCTAssertGreaterThan(putBack, 250)
     }
 
     // MARK: Labels and Groups
@@ -539,6 +662,11 @@ final class ClaudeChangingTests: XCTestCase {
         XCTAssertFalse(Flipboard.isMember(floss))
         w.update(floss, ["add_labels": ["flipboard"]])
         XCTAssertTrue(Flipboard.isMember(floss))
+        for fields in [["remove_labels": ["flipboard"], "switchboard": "Flipboard", "flips": 4], ["labels": ["flipboard"], "switchboard": "none"]] as [[String: JSONValue]] {
+            XCTAssertTrue(w.update(floss, fields).error().contains("say opposite things"), "\(fields)")
+        }
+        XCTAssertTrue(w.add(["title": "X", "labels": ["flipboard"], "switchboard": "none"]).error().contains("say opposite things"))
+        XCTAssertEqual(floss.flipTarget, 1)
         XCTAssertTrue(w.update(floss, ["parent_id": .string(water.id.uuidString)]).error().contains("switchboard \"none\" takes it off"))
         let done = try w.insert("Done", doneAt: w.now)
         XCTAssertTrue(w.update(done, ["switchboard": "Flipboard"]).error().contains("reopen_tasks opens it again first"))

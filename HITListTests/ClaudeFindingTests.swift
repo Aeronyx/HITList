@@ -167,6 +167,7 @@ final class ClaudeFindingTests: XCTestCase {
         try w.context.save()
         // "What did I finish last week?", asked on a Wednesday: Monday Oct 26 to Sunday Nov 1.
         let week = find(w, ["completed_from": "2026-10-26", "completed_to": "2026-11-01"])
+        XCTAssertEqual([week["completed_from"], week["completed_to"]], ["2026-10-26", "2026-11-01"])
         XCTAssertEqual(week.titles, ["Sunday's", "Monday's"], "both days whole, the last completed first")
         XCTAssertEqual(week.rows.first?["completed_at"], .string(ClaudeDates.moment(w.day(-3, hour: 23, minute: 59), calendar: w.calendar)))
         XCTAssertEqual(find(w, ["completed_from": "yesterday"]).titles, ["This morning's"])
@@ -179,7 +180,11 @@ final class ClaudeFindingTests: XCTestCase {
         XCTAssertEqual(find(w, ["completed": "any"])["total"], 7)
         XCTAssertEqual(find(w, ["filter": "completed"])["total"], 6, "said in the filter's own word")
         XCTAssertEqual(find(w, ["filter": "completed & 7 days", "completed_from": "today"]).titles, ["This morning's"])
-        for (arguments, words) in [(["completed_from": "2026-11-05"], "completed_from is still to come"), (["completed_from": "friday"], "is 2026-11-06 here"),
+        // The days as they were read, for words that a reader may count otherwise.
+        XCTAssertEqual(find(w, ["completed_from": "last monday"])["completed_from"], "2026-11-02")
+        XCTAssertEqual(find(w, ["completed_from": "2026-11-04T08:00"])["completed_from"], .string(ClaudeDates.moment(w.day(0, hour: 8), calendar: w.calendar)))
+        XCTAssertEqual(find(w, ["completed_from": "2026-11-01", "completed_to": "2026-11-30"])["completed_to"], "2026-11-30", "all of the month, though it is not over")
+        for (arguments, words) in [(["completed_to": "nov 1"], "\"nov 1\" is 2027-11-01 here"), (["completed_from": "2026-11-05"], "completed_from is still to come"), (["completed_from": "friday"], "is 2026-11-06 here"),
                                    (["completed_from": "2026-11-02", "completed_to": "2026-11-01"], "completed_from is after completed_to."),
                                    (["completed_from": "last week"], "can't be read: \"last week\""), (["completed_from": "2026-02-30"], "can't be read"),
                                    (["completed": "open", "completed_from": "yesterday"], "are about completed tasks"), (["completed": "done"], "completed is \"open\", \"completed\" or \"any\".")] as [([String: JSONValue], String)] {
@@ -351,5 +356,47 @@ final class ClaudeFindingTests: XCTestCase {
         let answer = w.call(ClaudeTools.getTasks, on: parent)
         XCTAssertLessThanOrEqual(ClaudeAnswer.length(answer.text), ClaudeAnswer.limit)
         XCTAssertTrue(answer.rows.first?["subtasks"]?.stringValue?.hasPrefix("400, too many") ?? false)
+    }
+
+    // MARK: The copy for the connector
+
+    /// What the relay answers from while no device can be asked: every open task, with the ids the other tools take.
+    func testTheCopyIsTheOverviewAndEveryOpenTask() throws {
+        let w = ClaudeToolsWorld()
+        let trip = try w.insert("Plan the trip", ["home"], due: w.day(2), group: "Travel", priority: 2, notes: String(repeating: "Lisbon ", count: 100))
+        try w.insert("Book flights", under: trip)
+        try w.insert("Undated")
+        try w.insert("Late", due: w.day(-1))
+        try w.insert("Done", doneAt: w.day(-1))
+        try w.insert("Secret", ["private"], due: w.day(0), group: "Hidden")
+        try Flipboard.createSwitch(title: "Meds", rule: .daily, in: w.context, now: w.now)
+        let text = try ClaudeExport.copy(from: w.handler), copy = try JSONValue.decode(Data(text.utf8))
+        XCTAssertTrue(text.hasPrefix("{\"as_of\":\"\(ClaudeDates.moment(w.now, calendar: w.calendar))\",\"weekday\":\"Wednesday\""), text)
+        let rows = try XCTUnwrap(copy["tasks"]?.arrayValue)
+        XCTAssertEqual(rows.compactMap { $0["title"]?.stringValue }, ["Late", "Meds", "Plan the trip", "Undated"])
+        XCTAssertEqual(rows[2]["id"], .string(trip.id.uuidString))
+        XCTAssertEqual(rows[2]["subtasks"], "0 of 1 done")
+        XCTAssertEqual(rows[2]["description"]?.stringValue?.count, ClaudeToolHandler.previewCharacters + 1)
+        XCTAssertEqual(copy["open_tasks"]?["total"], 3)
+        XCTAssertNil(copy["now"])
+        for word in ["Secret", "Hidden", "private", "Done"] { XCTAssertFalse(text.contains(word), word) }
+        // As the tools tell each of them.
+        let listed = w.call(ClaudeTools.findTasks).rows
+        XCTAssertEqual(rows.filter { $0["title"] != "Meds" }, listed)
+    }
+
+    func testTheCopyKeepsToAnAnswersLength() throws {
+        let w = ClaudeToolsWorld()
+        for index in 0..<1_500 {
+            w.context.insert(TaskItem(title: "Task \(index) " + String(repeating: "é", count: 60), notes: String(repeating: "\"", count: 300), dueDate: index < 1_000 ? w.day(index) : nil))
+        }
+        try w.context.save()
+        let text = try ClaudeExport.copy(from: w.handler), copy = try JSONValue.decode(Data(text.utf8)), rows = try XCTUnwrap(copy["tasks"]?.arrayValue)
+        XCTAssertLessThanOrEqual(ClaudeAnswer.length(text), ClaudeAnswer.limit)
+        XCTAssertGreaterThan(rows.count, 500)
+        XCTAssertEqual(copy["tasks_left_out"], .int(1_500 - rows.count))
+        XCTAssertNotNil(copy["descriptions"])
+        XCTAssertTrue(rows[0]["title"]?.stringValue?.hasPrefix("Task 0 ") == true, "the first due are the ones kept")
+        XCTAssertNil(rows[0]["description"])
     }
 }

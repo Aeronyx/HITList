@@ -133,8 +133,8 @@ public enum ClaudeTools {
             fields.append(("subtasks", names("Titles of sub-tasks to add after those it has. A sub-task is changed, completed or deleted by its own id.")))
         }
         let none = adding ? "" : " \"none\" removes it."
-        fields.append(("reminder_minutes_before", ["type": ["integer", "string"], "description": .string("Notifies the user this many minutes "
-            + "before the due time, 0 at the time itself. The task needs a due time." + none)]))
+        fields.append(("reminder_minutes_before", ["type": adding ? "integer" : ["integer", "string"], "description": .string("Notifies the user this many "
+            + "minutes before the due time, 0 at the time itself. The task needs a due time." + none)]))
         fields.append(("reminder_at", text("Notifies the user once at this moment, whatever the due date: ISO 8601 or words, with a time." + none)))
         fields.append(("location", text("Where it happens, in words." + none)))
         fields.append(("switchboard", text("Makes it a Flipboard switch, on the Switchboard of this name, or \"Flipboard\" for on none. A switch repeats: "

@@ -99,7 +99,7 @@ public enum ClaudeDates {
     }
 
     /// "15:00".
-    static func clock(_ date: Date, calendar: Calendar) -> String {
+    public static func clock(_ date: Date, calendar: Calendar) -> String {
         let parts = parts(date, calendar: calendar)
         return padded(parts.hour, 2) + ":" + padded(parts.minute, 2)
     }

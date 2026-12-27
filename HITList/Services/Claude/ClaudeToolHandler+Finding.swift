@@ -12,7 +12,11 @@ extension ClaudeToolHandler {
 
     func getOverview(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
         _ = try ClaudeArguments.given(arguments, to: ClaudeTools.getOverview)
-        let open = try visibleTasks(openOnly: true)
+        return .answer(.object(Self.fitted(overview: try overview(of: try visibleTasks(openOnly: true)))))
+    }
+
+    /// `open`: every open task Claude may see, sub-tasks among them.
+    func overview(of open: [TaskItem]) throws -> ClaudeAnswer.Fields {
         let tasks = open.filter { !$0.isSubtask }
         var answer: ClaudeAnswer.Fields = [
             "now": .string(ClaudeDates.moment(now, calendar: calendar)),
@@ -30,15 +34,16 @@ extension ClaudeToolHandler {
             let due = switches.filter { Flipboard.side(of: $0, now: now, calendar: calendar) == .red }.count
             answer["flipboard"] = ["due": .int(due), "done_for_now": .int(switches.count - due)]
         }
-        answer["groups"] = .array(try groupRows(tasks, open: open))
-        let labels = try labelRows(tasks, open: open)
+        let known = try known(open: open)
+        answer["groups"] = .array(try groupRows(tasks, known))
+        let labels = try labelRows(tasks, known)
         if !labels.isEmpty { answer["labels"] = .array(labels) }
-        let filters = try filterRows()
+        let filters = try visibleFilters(known).map { ["name": .string($0.name), "query": .string($0.query), "id": .string($0.id.uuidString)] as ClaudeAnswer }
         if !filters.isEmpty { answer["filters"] = .array(filters) }
         let boards = try boardRows()
         if !boards.isEmpty { answer["switchboards"] = .array(boards) }
         answer["may_delete_and_organize"] = .bool(mayOrganize)
-        return .answer(.object(Self.fitted(overview: answer)))
+        return answer
     }
 
     /// As find_tasks would count them by the filter each is named for.
@@ -56,33 +61,27 @@ extension ClaudeToolHandler {
     }
 
     /// The Inbox, then the Groups Claude may know of, in the app's order.
-    private func groupRows(_ tasks: [TaskItem], open: [TaskItem]) throws -> [ClaudeAnswer] {
+    private func groupRows(_ tasks: [TaskItem], _ known: Known) throws -> [ClaudeAnswer] {
         var counts: [UUID: Int] = [:], inbox = 0
         for task in tasks where isListed(task) {
             if let id = task.project?.id { counts[id, default: 0] += 1 } else { inbox += 1 }
         }
-        let holding = Set(open.compactMap { $0.project?.id })
-        let rows = try groups().filter { holding.contains($0.id) || isSeen($0.tasks) }.map { group -> ClaudeAnswer in
+        let rows = try groups().filter { known.groups.contains($0.id) }.map { group -> ClaudeAnswer in
             ["name": .string(group.name), "open": .int(counts[group.id] ?? 0), "id": .string(group.id.uuidString)]
         }
         return [["name": .string(InboxGroup.name), "open": .int(inbox)]] + rows
     }
 
-    private func labelRows(_ tasks: [TaskItem], open: [TaskItem]) throws -> [ClaudeAnswer] {
+    private func labelRows(_ tasks: [TaskItem], _ known: Known) throws -> [ClaudeAnswer] {
         var counts: [UUID: Int] = [:]
         for task in tasks {
             let listed = isListed(task)
             // The Flipboard's own label counts every switch, as its list in the app shows them all.
             for label in task.labels ?? [] where listed || FlipboardSwitch.hasLabel([label.name]) { counts[label.id, default: 0] += 1 }
         }
-        let holding = Set(open.flatMap { ($0.labels ?? []).map(\.id) })
-        return try labels().filter { holding.contains($0.id) || isSeen($0.tasks) }.map { label in
+        return try labels().filter { known.labels.contains($0.id) }.map { label in
             ["name": .string(label.name), "open": .int(counts[label.id] ?? 0), "id": .string(label.id.uuidString)]
         }
-    }
-
-    private func filterRows() throws -> [ClaudeAnswer] {
-        try visibleFilters().map { ["name": .string($0.name), "query": .string($0.query), "id": .string($0.id.uuidString)] }
     }
 
     private func boardRows() throws -> [ClaudeAnswer] {
@@ -97,7 +96,7 @@ extension ClaudeToolHandler {
     }
 
     /// An overview stays under the limit too: nobody has so many labels, and should they, the last are left out and counted.
-    private static func fitted(overview: ClaudeAnswer.Fields) -> ClaudeAnswer.Fields {
+    static func fitted(overview: ClaudeAnswer.Fields) -> ClaudeAnswer.Fields {
         var overview = overview
         for name in ["labels", "filters", "groups", "switchboards"] {
             var left = 0
@@ -124,11 +123,26 @@ extension ClaudeToolHandler {
 
     func visibleBoards() throws -> [Switchboard] { try Flipboard.switchboards(in: context).filter { isSeen($0.switches) } }
 
+    /// The Groups and labels Claude may know of (`isSeen`), by their ids. Most have an open task it sees; only of the others are
+    /// the tasks looked at.
+    struct Known {
+        var groups: Set<UUID>
+        var labels: Set<UUID>
+    }
+
+    func known(open given: [TaskItem]? = nil) throws -> Known {
+        let open = try given ?? visibleTasks(openOnly: true)
+        var known = Known(groups: Set(open.compactMap { $0.project?.id }), labels: Set(open.flatMap { ($0.labels ?? []).map(\.id) }))
+        for group in try groups() where !known.groups.contains(group.id) && isSeen(group.tasks) { known.groups.insert(group.id) }
+        for label in try labels() where !known.labels.contains(label.id) && isSeen(label.tasks) { known.labels.insert(label.id) }
+        return known
+    }
+
     /// The saved filters that speak of nothing Claude can't see: neither the query nor the name has a Group or a label in it
     /// that holds only hidden tasks.
-    func visibleFilters() throws -> [SavedFilter] {
-        let hiddenGroups = try groups().filter { !isSeen($0.tasks) }.map(\.name)
-        let hiddenLabels = try labels().filter { !isSeen($0.tasks) }.map(\.name) + [rule.hiddenLabel]
+    func visibleFilters(_ known: Known) throws -> [SavedFilter] {
+        let hiddenGroups = try groups().filter { !known.groups.contains($0.id) }.map(\.name)
+        let hiddenLabels = try labels().filter { !known.labels.contains($0.id) }.map(\.name) + [rule.hiddenLabel]
         let filters = try context.fetch(FetchDescriptor<SavedFilter>()).sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
         return filters.filter { filter in
             if let names = try? FilterQuery(filter.query, calendar: calendar, now: now).namesInIt {
@@ -191,9 +205,10 @@ extension ClaudeToolHandler {
         var scope = Scope.open
         /// Nobody said which: with a search, what is completed is then pointed at.
         var isScopeGiven = false
-        /// When a completed task was completed.
+        /// When a completed task was completed, and those two as they were read.
         var from: Date?
         var before: Date?
+        var period: ClaudeAnswer.Fields = [:]
         var limit = ClaudeTools.defaultLimit
         var offset = 0
     }
@@ -206,8 +221,10 @@ extension ClaudeToolHandler {
         let total = open.count + completed.count
 
         var answer: ClaudeAnswer.Fields = [
-            "today": .string(ClaudeDates.weekday(now, calendar: calendar) + " " + ClaudeDates.day(now, calendar: calendar)), "total": .int(total),
+            "today": .string(ClaudeDates.weekday(now, calendar: calendar) + " " + ClaudeDates.day(now, calendar: calendar)),
         ]
+        answer.add(question.period)
+        answer["total"] = .int(total)
         let last = min(total, question.offset + question.limit)
         var page = Array(open.dropFirst(question.offset).prefix(question.limit))
         if last > open.count { page += try completed.tasks(max(0, question.offset - open.count)..<(last - open.count), in: context).filter(isVisible) }
@@ -246,8 +263,12 @@ extension ClaudeToolHandler {
             question.scope = scope
             question.isScopeGiven = true
         }
-        if let value = given["completed_from"] { question.from = try day(value, "completed_from").start }
-        if let value = given["completed_to"] { question.before = try day(value, "completed_to").end }
+        for name in ["completed_from", "completed_to"] {
+            guard let value = given[name] else { continue }
+            let day = try day(value, name)
+            if name == "completed_from" { question.from = day.start } else { question.before = day.end }
+            question.period[name] = .string(dateText(day.start, hasTime: day.hasTime))
+        }
         if question.from != nil || question.before != nil {
             guard !question.isScopeGiven || question.scope != .open else {
                 throw ToolError("completed_from and completed_to are about completed tasks: leave out completed, or give \"completed\" or \"any\".")
@@ -284,18 +305,20 @@ extension ClaudeToolHandler {
     }
 
     /// The day or the moment a completion is asked for by: from its start, and up to its end.
-    private func day(_ value: JSONValue, _ name: String) throws -> (start: Date, end: Date) {
+    private func day(_ value: JSONValue, _ name: String) throws -> (start: Date, end: Date, hasTime: Bool) {
         let words = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let parser = DateExpressionParser(calendar: calendar, now: now, weekStart: weekStart)
         guard let phrase = ClaudeDates.quickAddWords(words, calendar: calendar), let read = parser.parse(phrase.lowercased()) else {
             throw ToolError("\(name) can't be read: \"\(ClaudeArguments.shown(words))\". Give a day such as \"2026-12-21\", \"yesterday\" or \"last monday\".")
         }
         let start = read.hasTime ? read.date : calendar.startOfDay(for: read.date)
-        guard start <= now || name == "completed_to" else {
-            throw ToolError("\(name) is still to come: \"\(ClaudeArguments.shown(words))\" is \(dateText(read.date, hasTime: read.hasTime)) here. Give a day that has been, such as \"last monday\".")
+        // Words mean the next one, as they do of a date to come: "monday", "dec 21" once it is past. Only a year said with it
+        // makes a day still to come the end of a time that was meant: "2026-12-31", for all of December.
+        guard start <= now || (name == "completed_to" && words.contains(#/\d{4}/#)) else {
+            throw ToolError("\(name) is still to come: \"\(ClaudeArguments.shown(words))\" is \(dateText(read.date, hasTime: read.hasTime)) here. Give a day that has been, such as \"2026-12-21\" or \"last monday\".")
         }
         let end = read.hasTime ? read.date.addingTimeInterval(60) : calendar.date(byAdding: .day, value: 1, to: start) ?? start
-        return (start, end)
+        return (start, end, read.hasTime)
     }
 
     /// The open tasks that match, in the filters' order.
@@ -375,14 +398,10 @@ extension ClaudeToolHandler {
     private func notes(on question: Question) throws -> [String] {
         var notes: [String] = []
         if let names = question.query?.namesInIt {
-            if !names.groups.isEmpty {
-                let groups = try groups().filter { isSeen($0.tasks) }.map(\.name)
-                notes += names.groups.filter { pattern in !groups.contains { FilterQuery.isNamed($0, by: pattern) } }.map { "No Group is called “\($0)”." }
-            }
-            if !names.labels.isEmpty {
-                let labels = try labels().filter { isSeen($0.tasks) }.map(\.name)
-                notes += names.labels.filter { pattern in !labels.contains { FilterQuery.isNamed($0, by: pattern) } }.map { "No label is called “\($0)”." }
-            }
+            // The name first: only of one that has it are the tasks looked at.
+            let groups = names.groups.isEmpty ? [] : try groups(), labels = names.labels.isEmpty ? [] : try labels()
+            notes += names.groups.filter { pattern in !groups.contains { FilterQuery.isNamed($0.name, by: pattern) && isSeen($0.tasks) } }.map { "No Group is called “\($0)”." }
+            notes += names.labels.filter { pattern in !labels.contains { FilterQuery.isNamed($0.name, by: pattern) && isSeen($0.tasks) } }.map { "No label is called “\($0)”." }
             if !notes.isEmpty { notes.append("get_overview lists those there are.") }
         }
         if !question.words.isEmpty, !question.isScopeGiven {

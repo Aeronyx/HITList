@@ -14,6 +14,8 @@ import HITListCore
 struct ClaudeToolHandler {
     let context: ModelContext
     let rule: ClaudeAccessRule
+    /// The moment Claude asked: "tomorrow" is the day after it, and what is done is done as of then. For a call that waited to
+    /// be answered (ROUND-42's `askedAt`) whoever runs it sets that moment.
     var now: Date = Date()
     var calendar: Calendar = .current
     var weekStart: Int = Preferences.weekStartWeekday()
@@ -43,6 +45,7 @@ struct ClaudeToolHandler {
         static let reminderWithoutATime = ToolError("reminder_minutes_before counts from a due time, and the task has none: give due a time, such as \"tomorrow 3pm\", or use reminder_at.")
         static let staysASubtask = ToolError("HITList can't turn a sub-task into a task of its own: add_tasks can add one with its title, and the sub-task be completed or deleted.")
         static let flipsWithoutASwitch = ToolError("flips is for a Flipboard switch: give switchboard too, a Switchboard's name or \"Flipboard\".")
+        static let switchBothWays = ToolError("switchboard and the label @flipboard say opposite things here: one puts it on the Flipboard, the other takes it off. Give one of them.")
         static let switchHasNoDay = ToolError("A Flipboard switch is due by its repeat, and moves on when it is flipped (complete_tasks), so due takes no day for it: only a repeat and a time, such as \"every 3 days\" or \"every day 9pm\".")
         static let switchNeedsItsRepeat = ToolError("A Flipboard switch keeps its repeat: switchboard \"none\" takes it off the Flipboard, and then its date and repeat can go.")
         static let notAllowed = ToolError("The user has not allowed Claude to delete and organize on this device. They can allow it in HITList: Settings, Claude, \"Let Claude delete and organize\". Nothing was changed.")
@@ -142,7 +145,7 @@ struct ClaudeToolHandler {
         }
         // `apply` leaves out subtasks (they come inside their task) and completed tasks unless asked.
         // Claude sees every Flipboard switch, green ones too, as the task it is (brief 59).
-        let matched = query.apply(to: try visibleTasks(), now: now, calendar: calendar, flipboardRule: false)
+        let matched = query.apply(to: try visibleTasks(openOnly: !query.mentionsCompleted), now: now, calendar: calendar, flipboardRule: false)
         let limit = min(max(arguments["limit"]?.intValue ?? ClaudeTools.defaultLimit, 1), ClaudeTools.maxLimit)
         let shown = matched.prefix(limit)
         return .json([
@@ -189,15 +192,12 @@ struct ClaudeToolHandler {
     private func addTask(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
         let text = TaskLimits.singleLine(arguments["text"]?.stringValue ?? "")
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { throw ToolError("add_task needs text: the task's title and any quick-add syntax.") }
-        let projects = try context.fetch(FetchDescriptor<Project>())
-        let labels = try context.fetch(FetchDescriptor<TaskLabel>())
-        var parsed = try quickAdd(text, groups: projects, labels: labels)
+        let lists = try lists()
+        var parsed = try quickAdd(text, lists)
         // On the card "#Shared" is Shared Tasks, which the people in it see. A task from here is the person's alone.
-        guard SharedTasksGroup.resolve(parsed.projectName, groups: projects.filter { isSeen($0.tasks) }.map(\.name)) != .sharedTasks else {
-            throw ToolError.sharedTasks
-        }
-        let unseen = unseenNames(of: parsed, projects: projects, labels: labels)
-        parsed.labelNames = asTheyAreSpelled(rule.labelsKeepingAccess(parsed.labelNames), labels)
+        guard !isSharedTasks(parsed.projectName, lists) else { throw ToolError.sharedTasks }
+        let unseen = unseenNames(of: parsed, lists)
+        parsed.labelNames = asTheyAreSpelled(rule.labelsKeepingAccess(parsed.labelNames), lists)
         let task = try TaskActions.create(from: parsed, defaultProject: nil, defaultLabel: nil, in: context)
         var cut = false
         if let notes = arguments["description"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
@@ -228,32 +228,72 @@ struct ClaudeToolHandler {
         rule.showsContainer(holding: tasks ?? [], labelNames: Self.labelNames, parent: { $0.parent })
     }
 
+    /// The Groups and labels there are as a call finds them, and which of them Claude may know of: read once, however many
+    /// tasks the call has, and only of those that are asked about. What the call makes is added to them (`learn`).
+    @MainActor
+    final class Lists {
+        private(set) var groups: [Project]
+        private(set) var labels: [TaskLabel]
+        private var seen: [UUID: Bool] = [:]
+        private let isSeen: ([TaskItem]?) -> Bool
+
+        init(groups: [Project], labels: [TaskLabel], isSeen: @escaping ([TaskItem]?) -> Bool) {
+            self.groups = groups
+            self.labels = labels
+            self.isSeen = isSeen
+        }
+
+        func isSeen(_ group: Project) -> Bool { known(group.id) { group.tasks } }
+        func isSeen(_ label: TaskLabel) -> Bool { known(label.id) { label.tasks } }
+
+        private func known(_ id: UUID, _ tasks: () -> [TaskItem]?) -> Bool {
+            if let known = seen[id] { return known }
+            let known = isSeen(tasks())
+            seen[id] = known
+            return known
+        }
+
+        /// `task` was written to: its Group and labels may be new, and with a task Claude sees they are ones it may know of.
+        func learn(_ task: TaskItem, isVisible: Bool) {
+            if let group = task.project {
+                if !groups.contains(where: { $0.id == group.id }) { groups.append(group) }
+                if isVisible { seen[group.id] = true }
+            }
+            for label in task.labels ?? [] {
+                if !labels.contains(where: { $0.id == label.id }) { labels.append(label) }
+                if isVisible { seen[label.id] = true }
+            }
+        }
+    }
+
+    func lists() throws -> Lists {
+        Lists(groups: try context.fetch(FetchDescriptor<Project>()), labels: try context.fetch(FetchDescriptor<TaskLabel>()), isSeen: isSeen)
+    }
+
     /// Label names as the person's own labels spell them, where there is one ("NotforClaude" → "Not for Claude"), so that no
     /// second label is made of the same words. Of a label Claude sees no task of, nothing more is told than before.
-    func asTheyAreSpelled(_ names: [String], _ labels: [TaskLabel]) -> [String] {
+    func asTheyAreSpelled(_ names: [String], _ lists: Lists) -> [String] {
         var kept = Set<String>()
         return names.map { name in
-            labels.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.name
-                ?? labels.first { ClaudeAccessRule.isSameLabel($0.name, name) && (isTheRules(name) || isSeen($0.tasks)) }?.name ?? name
+            lists.labels.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.name
+                ?? lists.labels.first { ClaudeAccessRule.isSameLabel($0.name, name) && (rule.goesBy(label: name) || lists.isSeen($0)) }?.name ?? name
         }.filter { kept.insert($0.lowercased()).inserted }
     }
 
-    /// The label that hides, or the one that shares.
-    private func isTheRules(_ name: String) -> Bool { rule.goesBy(label: name) }
+    static func isSame(_ a: String, _ b: String?) -> Bool { b.map { a.caseInsensitiveCompare($0) == .orderedSame } ?? false }
 
     /// The Group and labels of a new task that Claude could not know of ("#Home", "@post"): made now, or there with
     /// nothing but hidden tasks in them. Which of the two is not told apart. The labels the rule itself goes by are left
     /// out. As they are spelled where they exist.
-    func unseenNames(of parsed: QuickAddResult, projects: [Project], labels: [TaskLabel]) -> [String] {
-        func isSame(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+    func unseenNames(of parsed: QuickAddResult, _ lists: Lists) -> [String] {
         var names: [String] = []
-        if let name = parsed.projectName, !InboxGroup.isNamed(name, groups: projects.map(\.name)) {
-            let own = projects.first { isSame($0.name, name) }
-            if own.map({ !isSeen($0.tasks) }) ?? true { names.append("#" + (own?.name ?? name)) }
+        if let name = parsed.projectName, !InboxGroup.isNamed(name, groups: lists.groups.map(\.name)) {
+            let own = lists.groups.first { Self.isSame($0.name, name) }
+            if own.map({ !lists.isSeen($0) }) ?? true { names.append("#" + (own?.name ?? name)) }
         }
-        for name in parsed.labelNames where !isTheRules(name) {
-            let own = labels.first { isSame($0.name, name) }
-            if own.map({ !isSeen($0.tasks) }) ?? true { names.append("@" + (own?.name ?? name)) }
+        for name in parsed.labelNames where !rule.goesBy(label: name) {
+            let own = lists.labels.first { Self.isSame($0.name, name) }
+            if own.map({ !lists.isSeen($0) }) ?? true { names.append("@" + (own?.name ?? name)) }
         }
         return names
     }
@@ -321,7 +361,7 @@ struct ClaudeToolHandler {
         let labelNames = try arguments["labels"].map { value -> [String] in
             guard let items = value.arrayValue else { throw ToolError("labels is a list of names, e.g. [\"home\", \"errand\"].") }
             let names = items.compactMap(\.stringValue).map { ClaudeAccessRule.normalized($0, fallback: "") }.filter { !$0.isEmpty }
-            return asTheyAreSpelled(rule.labelsKeepingAccess(names), try context.fetch(FetchDescriptor<TaskLabel>()))
+            return asTheyAreSpelled(rule.labelsKeepingAccess(names), try lists())
         }
         let groupName = try arguments["group"].map { value -> String? in
             guard let name = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw ToolError("group is a Group's name.") }
