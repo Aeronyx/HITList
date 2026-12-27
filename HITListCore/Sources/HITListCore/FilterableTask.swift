@@ -15,6 +15,8 @@ public protocol FilterableTask {
     var filterIsRecurring: Bool { get }
     /// When the task was created, for `created:` terms. `nil` (the default) never matches them.
     var filterCreatedDate: Date? { get }
+    /// The day it must be done by, apart from when it is due, for `deadline:` terms. `nil` (the default): it has none.
+    var filterDeadline: Date? { get }
     /// A subtask lives inside its parent and is never a row of its own (`TaskOrdering.topLevel`). Default false.
     var filterIsSubtask: Bool { get }
     /// "Overdue becomes task" (brief 72): a Flipboard switch that is listed as today's task once it is due, by its
@@ -28,6 +30,7 @@ public protocol FilterableTask {
 
 extension FilterableTask {
     public var filterCreatedDate: Date? { nil }
+    public var filterDeadline: Date? { nil }
     public var filterIsSubtask: Bool { false }
     public var filterSwitchOptedIn: Bool { false }
     public var filterSwitchboard: SwitchboardSchedule? { nil }
@@ -45,6 +48,7 @@ public struct PlainTask: FilterableTask, Equatable, Sendable {
     public var filterLabelNames: [String]
     public var filterIsRecurring: Bool
     public var filterCreatedDate: Date?
+    public var filterDeadline: Date?
     public var filterIsSubtask: Bool
     public var filterSwitchOptedIn: Bool
     public var filterSwitchboard: SwitchboardSchedule?
@@ -60,6 +64,7 @@ public struct PlainTask: FilterableTask, Equatable, Sendable {
         labelNames: [String] = [],
         isRecurring: Bool = false,
         createdDate: Date? = nil,
+        deadline: Date? = nil,
         isSubtask: Bool = false,
         switchOptedIn: Bool = false,
         switchboard: SwitchboardSchedule? = nil
@@ -74,6 +79,7 @@ public struct PlainTask: FilterableTask, Equatable, Sendable {
         filterLabelNames = labelNames
         filterIsRecurring = isRecurring
         filterCreatedDate = createdDate
+        filterDeadline = deadline
         filterIsSubtask = isSubtask
         filterSwitchOptedIn = switchOptedIn
         filterSwitchboard = switchboard

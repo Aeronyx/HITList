@@ -79,7 +79,7 @@ public enum SearchIntent: Equatable, Sendable {
     /// The filter language's whole words (`FilterSyntax`), without its short forms and without "all" (which,
     /// alone, would list every open task while someone types "allergy").
     static let keywords: Set<String> = [
-        "today", "tomorrow", "yesterday", "overdue", "no", "has", "date", "due", "time", "recurring",
+        "today", "tomorrow", "yesterday", "overdue", "no", "has", "date", "due", "deadline", "time", "recurring",
         "completed", "priority", "project", "labels", "this", "next", "week", "weeks", "month", "months",
         "weekend", "day", "days", "before", "after", "p1", "p2", "p3", "p4",
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",

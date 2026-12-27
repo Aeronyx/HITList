@@ -54,6 +54,12 @@ public enum FilterSyntax {
         .init(keyword: "created before:", summary: "Created before a date", example: "created before: -30 days", category: .dates, completions: ["created before: "]),
         .init(keyword: "created after:", summary: "Created after a date", example: "created after: -7 days", category: .dates, completions: ["created after: "]),
 
+        .init(keyword: "deadline:", summary: "Has its deadline on a date (due: asks for the due date)", example: "deadline: today", category: .dates, completions: ["deadline: "]),
+        .init(keyword: "deadline before:", summary: "Has its deadline before a date", example: "deadline before: +7 days", category: .dates, completions: ["deadline before: "]),
+        .init(keyword: "deadline after:", summary: "Has its deadline after a date", example: "deadline after: next week & no date", category: .dates, completions: ["deadline after: "]),
+        .init(keyword: "no deadline", summary: "Has no deadline", example: "p1 & no deadline", category: .dates, completions: ["no deadline"]),
+        .init(keyword: "has deadline", summary: "Has a deadline", example: "has deadline & no date", category: .dates, completions: ["has deadline"]),
+
         // Priority
         .init(keyword: "p1 … p4", summary: "Priority 1 (most urgent) to 4 (none)", example: "(p1 | p2) & 14 days", category: .priority, completions: ["p1", "p2", "p3", "p4"]),
         .init(keyword: "priority", summary: "Compare with = != < <= > >=; lower numbers are more urgent", example: "priority <= 2", category: .priority, completions: ["priority <= ", "priority >= "]),
@@ -98,7 +104,7 @@ public enum FilterSyntax {
     /// Single words the parser understands, in the order "did you mean" prefers them on a tie.
     static let vocabulary: [String] = [
         "today", "tomorrow", "yesterday", "overdue", "all", "completed", "recurring", "weekend",
-        "priority", "search", "created", "due", "date", "next", "this", "view", "before", "after",
+        "priority", "search", "created", "due", "date", "deadline", "next", "this", "view", "before", "after",
         "time", "project", "labels", "week", "month", "days", "weeks",
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "june", "july", "august", "september", "october",

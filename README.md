@@ -25,8 +25,8 @@ HITList is in beta on TestFlight.
   `every first Monday`, `every year on Mar 3`. Typing `!` opens a list of reminders to pick from, and
   reminders and times read as people say them, aloud too: `remind me 30 minutes before`, `Remind me to call mom at 5`,
   `tomorrow at four`, `every two weeks`.
-- **Filters.** `(p1 | p2) & next 7 days & !@waiting`, `#Work & no date`, `due before: next mon`. A saved
-  filter is a list like any other.
+- **Filters.** `(p1 | p2) & next 7 days & !@waiting`, `#Work & no date`, `due before: next mon`,
+  `deadline: this week`. A saved filter is a list like any other.
 - **Views.** Inbox, Today, Upcoming (a list on iPhone, a seven-day board on Mac and iPad), Browse, and
   Flipboard: a wall of switches for recurring chores that turn red again when they come due, grouped into
   Switchboards that scroll sideways with a light for every switch and fold away to their lights.
