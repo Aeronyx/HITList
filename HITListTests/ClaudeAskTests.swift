@@ -452,6 +452,9 @@ final class ClaudeAskTests: XCTestCase {
         XCTAssertEqual(ask("done 7"), "The last list ended at 1. Nothing changed.")
         _ = ask("overdue")
         XCTAssertEqual(ask("done 1"), "The last list was empty. Nothing changed.", "the last list, not the one before it")
+        _ = ask("today")
+        XCTAssertEqual(ask("find zebra"), "No open task matches.")
+        XCTAssertEqual(ask("done 1"), "The last list was empty. Nothing changed.", "a search that found nothing is the last list too")
         XCTAssertFalse(task.isCompleted)
     }
 
@@ -774,6 +777,18 @@ final class ClaudeAskTests: XCTestCase {
         }
         XCTAssertGreaterThan(changes, 60, "it does change things")
         XCTAssertGreaterThan(refusals, 60)
+    }
+
+    /// Duet waits 45 seconds. Over a store grown to five thousand tasks the slowest answer, for a title that nobody has,
+    /// takes about a second in a Debug build.
+    func testAnswersAreQuickOverAGrownStore() throws {
+        try TaskActions.seedGrownStore(.init(open: 600, completed: 4_400), in: context)
+        let clock = ContinuousClock()
+        for request in ["help", "find overdue tasks", "done Nothing like this at all", "done Pay invoice (number)", "move Nothing to friday", "show Nothing like it", "done 1"] {
+            let took = clock.measure { _ = ask(request) }
+            XCTAssertLessThan(took, .seconds(10), request)
+            print("ANSWERED \(request): \(took)")
+        }
     }
 
     // MARK: Hidden tasks

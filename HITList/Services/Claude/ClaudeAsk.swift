@@ -68,7 +68,8 @@ private struct Conversation {
             return give(reply.help(today.items, total: today.total, late: today.late, nothingIsShared: try nothingIsShared(today.total)), today)
         case .list(let list, let words): return try listed(list, orWords: words)
         case .more: return more()
-        case .find(let words): return try found(words) ?? reply.found([], total: 0, completed: 0).text
+        // An empty search is a list too: a number then means nothing, not a task of the list before.
+        case .find(let words): return try found(words) ?? give(reply.found([], total: 0, completed: 0), Listed(items: [], total: 0))
         case .words(let words): return try found(words) ?? reply.unknown
         case .add(let text, let description): return add(text, description)
         case .severalAtOnce(let verb): return reply.oneAtATime(verb)
@@ -115,7 +116,7 @@ private struct Conversation {
             if listed.total == 0, let found = try found(words) { return found }
             let ids = Set(listed.items.map(\.id))
             // Past the longest list there is, which of them are in it is not known.
-            if listed.total == listed.items.count { inWords = try matching(words, in: openTasks()).filter { !ids.contains($0.id.uuidString) }.count }
+            if listed.total == listed.items.count { inWords = try openTasks().filter { !ids.contains($0.id.uuidString) && hasWords(words, $0) }.count }
         }
         return give(reply.list(list, listed.items, total: listed.total, late: listed.late,
                                nothingIsShared: try nothingIsShared(listed.total), inWords: inWords), listed)
@@ -185,6 +186,10 @@ private struct Conversation {
         guard !open.isEmpty || completed > 0 else { return nil }
         let listed = Listed(items: items(Array(open.prefix(ClaudeTools.maxLimit))), total: open.count)
         return give(reply.found(listed.items, total: listed.total, completed: completed), listed)
+    }
+
+    private func hasWords(_ text: String, _ task: TaskItem) -> Bool {
+        TaskOrdering.matchesSearch(task, words: TaskOrdering.searchWords(text))
     }
 
     private func matching(_ text: String, in tasks: [TaskItem]) -> [TaskItem] {
