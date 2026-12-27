@@ -1,7 +1,7 @@
 # HITList: facts every delegated session must read first
 
 HITList ("Human-in-the-List") is George's personal Todoist-style task app: SwiftUI multiplatform
-(iOS 18+, macOS 15+), SwiftData with CloudKit private database `iCloud.com.trammells.hitlist`,
+(iOS 26+, macOS 26+ since 0.9.22), SwiftData with CloudKit private database `iCloud.com.trammells.hitlist`,
 pure-Swift package `HITListCore` (filter query language, quick-add parser, autocomplete, recurrence,
 snapshot JSON, the sync engine's rules; about 1,300 XCTest tests) and app test bundle `HITListTests`
 (in-memory container, hosted in the app, runs on iOS simulator and macOS; about 2,600 tests). George uses
@@ -24,7 +24,7 @@ settings; `ModelContainerFactory.groupStoreURL`). `HITList/Support/Debouncer.swi
 ## Environment (each of these cost hours to learn)
 
 - Every xcodebuild / swift / xcrun command needs `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`
-  (xcode-select points at CommandLineTools). Xcode 27.2, macOS 26.7.1.
+  (xcode-select points at CommandLineTools). Xcode 27.2, macOS 27.2.1.
 - The Xcode project is generated: edit `project.yml`, run `xcodegen generate`; never hand-edit the
   xcodeproj. `HITList/HITList.entitlements` is generated from `project.yml`;
   `HITList/HITList-macOS.entitlements` is hand-maintained. Do not add entitlements unless your brief
@@ -67,6 +67,31 @@ session's build installed over the others'. Make your own at the start and delet
 Simulator tool using that UDID, and run iOS tests as `SIMULATOR=HITList-NN scripts/test.sh ios`. When done:
 `xcrun simctl shutdown <UDID>` then `xcrun simctl delete <UDID>`, and say so in the report. Never touch another
 session's simulator, never quit George's `/Applications/HITList.app`, and quit any Debug Mac app you started.
+
+## Round 41 (2026-12-26, night, to 1.0; `ROUND-41.md` says why)
+0.9.23 (build 37) is released and is what everyone runs. This round is **1.0**: George starts living in HITList on it
+tomorrow, and his friends get it too. The supervisor is an Opus 5.6 chat; builders and reviewers are Opus 5.6 agents in
+worktrees (first command `git merge --ff-only master`). George is asleep and nobody waits for him.
+- **Commits** end `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` (this replaces the older line above).
+- **Power and usage are George's to manage.** Never read or ration either; every older line below about 25% or "his
+  week" is void. Only under 5% battery stop at a safe point.
+- **Ownership**: 216 `Services/Claude`, `Services/Intents`, the Claude settings page, core's Claude files. 217
+  `SyncSaveHints.swift` and its tests. 218 `Services/Import`, `Views/Import`, core's `Todoist*`. The supervisor has the
+  popouts, the toasts, the text fields, quick add, `CHANGELOG.md`, `WhatsNew.swift` and `dev/`.
+- **No system dialog may be raised**: no window capture, no new permission, no location, calendar or notification
+  question. macOS 27: a window that is off every screen is never displayed (see SUPERVISOR.md section 2).
+- **Never**: open or quit `/Applications/HITList.app`, open Claude Duet or the Shortcuts app, read
+  `~/Library/Group Containers`, talk to iCloud or todoist.com, push, merge, run `scripts/release.sh`, use `sudo` or
+  `rm -rf`.
+- **The machine**: give every `xcodebuild` its own `-derivedDataPath build.noindex/dd` inside your worktree; make your own
+  simulator (`HITList-<brief>`, iPhone 16, iOS 27.2) only when you need one and delete it after. Run one class with
+  `-only-testing:` while you work; run the three suites once at the end, the Mac's and the iPhone's side by side.
+- **The runner's compiler is older** (Xcode 26.6, Swift 6.3): a `#Predicate` with more than two or three terms, long
+  literals and mixed arithmetic fail only there. Split them into typed steps, and guard 27-only symbols with
+  `#if compiler(>=6.4)`.
+- **Your scratch files** go in a folder named after your brief inside the session's scratchpad, never in the repository.
+- **Report** as your final message: what changed per commit, tests before and after, how you proved it, every choice you
+  made that George might reverse, what is left, the branch name.
 
 ## Round 28 (2026-11-15, from 03:00 Eastern; wave 1: briefs 138–142 in parallel, all five at once; `ROUND-28.md` says why)
 0.9.11 is released. George: "If we need to make our own engine for proper cloud sync, let's get started. I want it

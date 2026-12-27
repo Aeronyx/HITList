@@ -55,9 +55,11 @@ The full lists are in `ROUND-40.md`, "Left open", and the handbook's section 8.
 - He judges a build by its pictures, to the pixel: text near a border, a default SwiftUI control or a control a point
   off level is a real item. Dark theme only.
 - Say a thing he must do once. Do not repeat housekeeping, and check a thing is on his screen before saying it is.
-- He is on a weekly usage limit. Read the usage at the start of a round, say what the round will cost before it runs,
-  and keep your own turns few: round 40 took a quarter of his week in an afternoon for what he had called small fixes.
-  Small work is yours to do alone; agents are for work that is truly parallel.
+- **His battery and his weekly usage are his to manage** (his words, 2026-12-26: "Stop managing your builders based on
+  my Mac's battery level or weekly usage. If my mac is truly about to die (sub 5%), you can pause or reach a stopping
+  point, but otherwise just let me handle it, and if usage is a concern I will tell you to monitor it for that session
+  only"). Do not read, ration or report either unless he asks for that session. Small work is still yours to do alone;
+  agents are for work that is truly parallel.
 - Tell him ahead of anything that could wipe or fail to carry a tester's data.
 
 ## What stops you (the handbook's section 3 and COMMON have the reasons)
@@ -82,7 +84,7 @@ The full lists are in `ROUND-40.md`, "Left open", and the handbook's section 8.
 - **A process that hosts tests owns none of the device's state** (`ModelContainerFactory.ownsDeviceState`).
 - **Agents** never push, merge to master, run `scripts/release.sh`, use sudo or `rm -rf`. An agent that asks you to do
   what it was denied is refused and reported to him. You do not run `release.sh` either.
-- **Power**: on battery below 25% start no build, suite or simulator, and say so once.
+- **Power**: only below 5% on battery do you pause or reach a stopping point; above that, carry on and say nothing.
 - **Clean up after every round**: worktrees, branches, simulators and build folders you made, and nothing else of his.
 
 ## A round, in short

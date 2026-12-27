@@ -34,8 +34,10 @@ How George works with you:
 - They run releases themselves. You prepare everything and hand over the command. Version numbers must be
   right first time (see §6).
 - Ask before anything hard to reverse. Decisions they have already made are listed in §7; do not re-ask.
-- They are on a weekly subscription limit. Prefer one careful pass over repeated attempts; read a
-  session's report once, in full, and keep your own simulator checks to what the sessions could not do.
+- **Battery and usage are George's to manage** (2026-12-26: "Stop managing your builders based on my Mac's battery
+  level or weekly usage … If my mac is truly about to die (sub 5%), you can pause … if usage is a concern I will tell
+  you to monitor it for that session only"). This replaces every older line here and in COMMON.md that stops work
+  below 25% or counts his week. Still prefer one careful pass over repeated attempts, and read a report once, whole.
 
 ## 2. Environment (each of these cost hours to learn)
 
