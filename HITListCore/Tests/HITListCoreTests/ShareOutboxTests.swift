@@ -258,6 +258,7 @@ final class ShareOutboxTests: XCTestCase {
     func testTheDestinationFollowsTheInboxRule() {
         XCTAssertEqual(request(title: "Read").plan(parser).destination, .inbox)
         XCTAssertEqual(request(title: "Read #Work").plan(parser).destination, .group("Work"), "undated in a Group: only there")
+        XCTAssertEqual(request(title: "Read #Inbox").plan(parser).destination, .inbox, "no Group called Inbox is made (1.0)")
         XCTAssertEqual(request(title: "Read tomorrow #Work").plan(parser).destination, .inbox, "dated: in the Inbox too")
         XCTAssertEqual(ShareText.savedLine(.inbox), "Saved. It will be in your Inbox when HITList next opens.")
         XCTAssertEqual(ShareText.savedLine(.group("Work")), "Saved. It will be in Work when HITList next opens.")

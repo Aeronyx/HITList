@@ -283,6 +283,11 @@ final class ListRowTests: XCTestCase {
                        "your own Group called Shared keeps #Shared")
         XCTAssertEqual(SharedTasksGroup.resolve("work", groups: ["Work"]), .group("Work"))
         XCTAssertEqual(SharedTasksGroup.resolve("Garden", groups: ["Work"]), .group("Garden"), "a new Group of yours")
+        // 1.0: "#Inbox" is the Inbox, no Group, unless you have one by that name.
+        XCTAssertNil(SharedTasksGroup.resolve("inbox", groups: ["Work"]))
+        XCTAssertEqual(SharedTasksGroup.resolve("inbox", groups: ["Work", "Inbox"]), .group("Inbox"))
+        XCTAssertFalse(InboxGroup.isNamed("Inboxes", groups: []))
+        XCTAssertFalse(InboxGroup.isNamed(nil, groups: []))
         XCTAssertNil(SharedTasksGroup.resolve(nil, groups: ["Work"]), "the Inbox")
     }
 

@@ -147,6 +147,7 @@ public struct ShareRequest: Codable, Equatable, Sendable, Identifiable {
     /// and the notes. The sheet shows it; the app hands `result` to `TaskActions.create` and sets `notes`.
     public func plan(_ parser: QuickAddParser) -> SharePlan {
         var result = parser.parse(title, switchedOff: switchedOff, mode: .final)
+        if InboxGroup.isNamed(result.projectName, groups: parser.knownProjects) { result.projectName = nil }
         var fellBack = false
         if TaskLimits.clampedTitle(result.title).isEmpty {
             // Nothing but phrases, or nothing at all: the shared thing's own title, never read for phrases. A share is
