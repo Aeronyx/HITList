@@ -36,7 +36,8 @@ struct ClaudeDeletedTasks {
         let store = ModelContainerFactory.storeName.replacingOccurrences(of: ".store", with: "")
         let name = ModelContainerFactory.isRunningInMemory ? "\(store), in memory" : store
         let folder = ModelContainerFactory.hostsTests ? FileManager.default.temporaryDirectory : URL.applicationSupportDirectory
-        return ClaudeDeletedTasks(url: folder.appending(path: "Deleted by Claude (\(name)).json"), account: AccountWatch(defaults: AppGroup.defaults).lastAccount)
+        return ClaudeDeletedTasks(url: folder.appending(path: "Deleted by Claude (\(name)).json"),
+                                  account: AccountWatch(defaults: AppGroup.defaults).lastAccount)
     }
 
     /// Everything the file has that is not too old, whoever deleted it. One that can't be read (a later build's) is set aside
@@ -45,7 +46,8 @@ struct ClaudeDeletedTasks {
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
         let data = try Data(contentsOf: url)
         guard let entries = try? JSONDecoder().decode([Entry].self, from: data) else {
-            try FileManager.default.moveItem(at: url, to: url.deletingPathExtension().appendingPathExtension("unreadable \(Int(now.timeIntervalSince1970)).json"))
+            let aside = url.deletingPathExtension().appendingPathExtension("unreadable \(Int(now.timeIntervalSince1970)).json")
+            try FileManager.default.moveItem(at: url, to: aside)
             return []
         }
         return entries.filter { now.timeIntervalSince($0.deletedAt) < Self.keeps }

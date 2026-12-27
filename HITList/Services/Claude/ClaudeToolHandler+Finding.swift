@@ -38,7 +38,9 @@ extension ClaudeToolHandler {
         answer["groups"] = .array(try groupRows(tasks, known))
         let labels = try labelRows(tasks, known)
         if !labels.isEmpty { answer["labels"] = .array(labels) }
-        let filters = try visibleFilters(known).map { ["name": .string($0.name), "query": .string($0.query), "id": .string($0.id.uuidString)] as ClaudeAnswer }
+        let filters = try visibleFilters(known).map { filter -> ClaudeAnswer in
+            ["name": .string(filter.name), "query": .string(filter.query), "id": .string(filter.id.uuidString)]
+        }
         if !filters.isEmpty { answer["filters"] = .array(filters) }
         let boards = try boardRows()
         if !boards.isEmpty { answer["switchboards"] = .array(boards) }
@@ -98,9 +100,10 @@ extension ClaudeToolHandler {
     /// An overview stays under the limit too: nobody has so many labels, and should they, the last are left out and counted.
     static func fitted(overview: ClaudeAnswer.Fields) -> ClaudeAnswer.Fields {
         var overview = overview
+        func isTooLong() -> Bool { ClaudeAnswer.length(ClaudeAnswer.object(overview).text) > ClaudeAnswer.limit }
         for name in ["labels", "filters", "groups", "switchboards"] {
             var left = 0
-            while ClaudeAnswer.length(ClaudeAnswer.object(overview).text) > ClaudeAnswer.limit, case .array(let rows)? = overview[name], !rows.isEmpty {
+            while isTooLong(), case .array(let rows)? = overview[name], !rows.isEmpty {
                 let kept = rows.count / 2
                 left += rows.count - kept
                 overview[name] = .array(Array(rows.prefix(kept)))
@@ -148,11 +151,12 @@ extension ClaudeToolHandler {
     func visibleFilters(_ known: Known) throws -> [SavedFilter] {
         let hiddenGroups = try groups().filter { !known.groups.contains($0.id) }.map(\.name)
         let hiddenLabels = try labels().filter { !known.labels.contains($0.id) }.map(\.name) + [rule.hiddenLabel]
+        func isNamed(_ hidden: [String], in patterns: [String]) -> Bool {
+            patterns.contains { pattern in hidden.contains { FilterQuery.isNamed($0, by: pattern) } }
+        }
         return try filters().filter { filter in
-            if let names = try? FilterQuery(filter.query, calendar: calendar, now: now).namesInIt {
-                if names.groups.contains(where: { pattern in hiddenGroups.contains { FilterQuery.isNamed($0, by: pattern) } }) { return false }
-                if names.labels.contains(where: { pattern in hiddenLabels.contains { FilterQuery.isNamed($0, by: pattern) } }) { return false }
-            }
+            if let names = try? FilterQuery(filter.query, calendar: calendar, now: now).namesInIt,
+               isNamed(hiddenGroups, in: names.groups) || isNamed(hiddenLabels, in: names.labels) { return false }
             return !(hiddenGroups + hiddenLabels).contains { Self.speaks(of: $0, filter.name) || Self.speaks(of: $0, filter.query) }
         }
     }
@@ -233,7 +237,10 @@ extension ClaudeToolHandler {
         answer["total"] = .int(total)
         let last = min(total, question.offset + question.limit)
         var page = Array(open.dropFirst(question.offset).prefix(question.limit))
-        if last > open.count { page += try completed.tasks(max(0, question.offset - open.count)..<(last - open.count), in: context).filter(isVisible) }
+        if last > open.count {
+            let range = max(0, question.offset - open.count)..<(last - open.count)
+            page += try completed.tasks(range, in: context).filter(isVisible)
+        }
         var rows: [ClaudeAnswer] = [], room = Self.room, shown = 0
         for task in page {
             let row = ClaudeAnswer.object(row(task))
@@ -244,7 +251,9 @@ extension ClaudeToolHandler {
         }
         // One hidden since its id was told off is passed over, never shown and never waited for.
         let next = shown < page.count ? question.offset + shown : last
-        if question.offset > 0 || next < total { answer["shown"] = .string(rows.isEmpty ? "none" : "\(question.offset + 1) to \(question.offset + rows.count)") }
+        if question.offset > 0 || next < total {
+            answer["shown"] = .string(rows.isEmpty ? "none" : "\(question.offset + 1) to \(question.offset + rows.count)")
+        }
         if next < total { answer["next_offset"] = .int(next) }
         var notes = try notes(on: question)
         if unlisted > 0, question.offset == 0 { notes.append(Self.note(onUnlisted: unlisted, filter: question.filter)) }
@@ -256,7 +265,9 @@ extension ClaudeToolHandler {
     private func question(_ given: [String: JSONValue]) throws -> Question {
         var question = Question()
         if let value = given["filter"] {
-            guard let filter = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw ToolError("filter is text, such as \"today | overdue\".") }
+            guard let filter = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                throw ToolError("filter is text, such as \"today | overdue\".")
+            }
             question.query = filter.isEmpty ? nil : try query(filter)
             question.filter = filter
         }
@@ -266,8 +277,10 @@ extension ClaudeToolHandler {
         }
         if let value = given["completed"] {
             // "completed": true, as another list's tool has it.
-            let word = value.boolValue.map { $0 ? "completed" : "open" } ?? value.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
-            guard let scope = Question.Scope(rawValue: word) else { throw ToolError("completed is \"open\", \"completed\" or \"any\".") }
+            let word = value.boolValue.map { $0 ? "completed" : "open" } ?? value.stringValue ?? ""
+            guard let scope = Question.Scope(rawValue: word.trimmingCharacters(in: .whitespaces).lowercased()) else {
+                throw ToolError("completed is \"open\", \"completed\" or \"any\".")
+            }
             question.scope = scope
             question.isScopeGiven = true
         }
@@ -279,11 +292,14 @@ extension ClaudeToolHandler {
         }
         if question.from != nil || question.before != nil {
             guard !question.isScopeGiven || question.scope != .open else {
-                throw ToolError("completed_from and completed_to are about completed tasks: leave out completed, or give \"completed\" or \"any\".")
+                throw ToolError("completed_from and completed_to are about completed tasks: leave out completed, or give \"completed\" "
+                    + "or \"any\".")
             }
             if !question.isScopeGiven { question.scope = .completed }
             question.isScopeGiven = true
-            if let from = question.from, let before = question.before, from >= before { throw ToolError("completed_from is after completed_to.") }
+            if let from = question.from, let before = question.before, from >= before {
+                throw ToolError("completed_from is after completed_to.")
+            }
         } else if !question.isScopeGiven, question.query?.mentionsCompleted == true {
             // "completed & #Work" says it in the filter.
             question.scope = .any
@@ -306,24 +322,29 @@ extension ClaudeToolHandler {
             return try FilterQuery(filter, calendar: calendar, now: now)
         } catch let error as FilterQueryError {
             // Two of the parser's reasons are older than what they speak of.
-            if error.message.hasPrefix("HITList has no deadlines") { throw ToolError("A filter can't ask for deadlines. Each row has the task's deadline, and \"due before:\" asks for due dates.") }
-            if error.message.hasPrefix("HITList has no sub-tasks") { throw ToolError("A filter can't ask for sub-tasks. A search finds them, and get_tasks gives a task's own.") }
+            if error.message.hasPrefix("HITList has no deadlines") {
+                throw ToolError("A filter can't ask for deadlines. Each row has the task's deadline, and \"due before:\" asks for due dates.")
+            }
+            if error.message.hasPrefix("HITList has no sub-tasks") {
+                throw ToolError("A filter can't ask for sub-tasks. A search finds them, and get_tasks gives a task's own.")
+            }
             throw ToolError("The filter can't be read: \(error.message). It looks like \"(today | overdue) & p1\" or \"#Work & 7 days\".")
         }
     }
 
     /// The day or the moment a completion is asked for by: from its start, and up to its end.
     private func day(_ value: JSONValue, _ name: String) throws -> (start: Date, end: Date, hasTime: Bool) {
-        let words = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let words = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", given = "\"\(ClaudeArguments.shown(words))\""
         let parser = DateExpressionParser(calendar: calendar, now: now, weekStart: weekStart)
         guard let phrase = ClaudeDates.quickAddWords(words, calendar: calendar), let read = parser.parse(phrase.lowercased()) else {
-            throw ToolError("\(name) can't be read: \"\(ClaudeArguments.shown(words))\". Give a day such as \"2026-12-21\", \"yesterday\" or \"last monday\".")
+            throw ToolError("\(name) can't be read: \(given). Give a day such as \"2026-12-21\", \"yesterday\" or \"last monday\".")
         }
         let start = read.hasTime ? read.date : calendar.startOfDay(for: read.date)
         // Words mean the next one, as they do of a date to come: "monday", "dec 21" once it is past. Only a year said with it
         // makes a day still to come the end of a time that was meant: "2026-12-31", for all of December.
         guard start <= now || (name == "completed_to" && words.contains(#/\d{4}/#)) else {
-            throw ToolError("\(name) is still to come: \"\(ClaudeArguments.shown(words))\" is \(dateText(read.date, hasTime: read.hasTime)) here. Give a day that has been, such as \"2026-12-21\" or \"last monday\".")
+            throw ToolError("\(name) is still to come: \(given) is \(dateText(read.date, hasTime: read.hasTime)) here. Give a day that has "
+                + "been, such as \"2026-12-21\" or \"last monday\".")
         }
         let end = read.hasTime ? read.date.addingTimeInterval(60) : calendar.date(byAdding: .day, value: 1, to: start) ?? start
         return (start, end, read.hasTime)
@@ -335,7 +356,8 @@ extension ClaudeToolHandler {
         let tasks = open.filter { !$0.isSubtask }
         guard !question.words.isEmpty else {
             // The app's own rule for a list: a Flipboard switch is in it only where the filter names the Flipboard.
-            let listed = question.query.map { $0.apply(to: tasks, now: now, calendar: calendar) } ?? FilterQuery.defaultSort(tasks.filter(isListed), now: now, calendar: calendar)
+            let listed = question.query.map { $0.apply(to: tasks, now: now, calendar: calendar) }
+                ?? FilterQuery.defaultSort(tasks.filter(isListed), now: now, calendar: calendar)
             let switches = tasks.filter(Flipboard.isMember)
             let matching = question.query.map { $0.apply(to: switches, now: now, calendar: calendar, flipboardRule: false) } ?? switches
             let ids = Set(listed.map(\.persistentModelID))
@@ -351,8 +373,9 @@ extension ClaudeToolHandler {
 
     /// "Today" has its routines too, on the Flipboard: a list that leaves them out says so, and how to have them.
     private static func note(onUnlisted count: Int, filter: String) -> String {
-        let filter = filter.isEmpty ? "@\(Flipboard.labelName)" : "(\(filter)) & @\(Flipboard.labelName)"
-        return (count == 1 ? "A Flipboard switch matches too and is not in this list" : "\(count) Flipboard switches match too and are not in this list") + ": the filter \(filter) has \(count == 1 ? "it" : "them")."
+        let theirs = filter.isEmpty ? "@\(Flipboard.labelName)" : "(\(filter)) & @\(Flipboard.labelName)"
+        guard count > 1 else { return "A Flipboard switch matches too and is not in this list: the filter \(theirs) has it." }
+        return "\(count) Flipboard switches match too and are not in this list: the filter \(theirs) has them."
     }
 
     /// The completed tasks that match, the last completed first: known by their ids, read a page at a time.
@@ -371,8 +394,8 @@ extension ClaudeToolHandler {
     }
 
     private func completedMatches(_ question: Question) throws -> Completed {
-        var wanted = FetchDescriptor<TaskItem>(predicate: Self.completed(question.words, from: question.from, before: question.before),
-                                               sortBy: [SortDescriptor(\.completedAt, order: .reverse), SortDescriptor(\.createdAt, order: .reverse)])
+        let lastFirst = [SortDescriptor(\TaskItem.completedAt, order: .reverse), SortDescriptor(\TaskItem.createdAt, order: .reverse)]
+        var wanted = FetchDescriptor<TaskItem>(predicate: Self.completed(question.words, from: question.from, before: question.before), sortBy: lastFirst)
         // Ids in an order are the store's to give, not those of rows still to be saved; the app saves each as it is made.
         wanted.includePendingChanges = false
         let seen = try seen()
@@ -382,7 +405,8 @@ extension ClaudeToolHandler {
         // A filter is judged in memory, as the app judges it. These have to be read.
         wanted.relationshipKeyPathsForPrefetching = [\.labels, \.parent, \.project]
         let tasks = try context.fetch(wanted).filter { seen.contains($0.persistentModelID) }
-        return Completed(ids: tasks.filter { query.matches($0.parent ?? $0, now: now, calendar: calendar, flipboardRule: false) }.map(\.persistentModelID))
+        let matching = tasks.filter { query.matches($0.parent ?? $0, now: now, calendar: calendar, flipboardRule: false) }
+        return Completed(ids: matching.map(\.persistentModelID))
     }
 
     /// Completed, in its own right unless words are looked for, holding every word, and completed in this time. In small steps:
@@ -417,15 +441,20 @@ extension ClaudeToolHandler {
         if let names = question.query?.namesInIt {
             // The name first: only of one that has it are the tasks looked at.
             let groups = names.groups.isEmpty ? [] : try groups(), labels = names.labels.isEmpty ? [] : try labels()
-            notes += names.groups.filter { pattern in !groups.contains { FilterQuery.isNamed($0.name, by: pattern) && isSeen($0.tasks) } }.map { "No Group is called “\($0)”." }
-            notes += names.labels.filter { pattern in !labels.contains { FilterQuery.isNamed($0.name, by: pattern) && isSeen($0.tasks) } }.map { "No label is called “\($0)”." }
+            for pattern in names.groups where !groups.contains(where: { FilterQuery.isNamed($0.name, by: pattern) && isSeen($0.tasks) }) {
+                notes.append("No Group is called “\(pattern)”.")
+            }
+            for pattern in names.labels where !labels.contains(where: { FilterQuery.isNamed($0.name, by: pattern) && isSeen($0.tasks) }) {
+                notes.append("No label is called “\(pattern)”.")
+            }
             if !notes.isEmpty { notes.append("get_overview lists those there are.") }
         }
         if !question.words.isEmpty, !question.isScopeGiven {
             var asked = question
             asked.scope = .completed
             let count = try completedMatches(asked).count
-            if count > 0 { notes.append("\(count) completed \(count == 1 ? "task matches" : "tasks match") too: completed \"any\" lists \(count == 1 ? "it" : "them").") }
+            if count == 1 { notes.append("A completed task matches too: completed \"any\" lists it.") }
+            if count > 1 { notes.append("\(count) completed tasks match too: completed \"any\" lists them.") }
         }
         return notes
     }

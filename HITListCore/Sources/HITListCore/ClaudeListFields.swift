@@ -40,20 +40,23 @@ public struct ClaudeListFields: Equatable, Sendable {
 
     /// `deleting`: an item of delete_lists, which has a kind and an id and nothing else.
     public init(_ item: JSONValue, deleting: Bool) throws {
-        guard let object = item.objectValue else { throw ClaudeInputError("Each item is an object with a kind and \(deleting ? "an id" : "its fields").") }
+        guard let object = item.objectValue else {
+            throw ClaudeInputError("Each item is an object with a kind and \(deleting ? "an id" : "its fields").")
+        }
         let given = object.filter { !$0.value.isNull }
-        guard let word = given["kind"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), let kind = Self.kind(word) else {
+        guard let word = given["kind"]?.stringValue, let kind = Self.kind(word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) else {
             throw ClaudeInputError("kind is one of \(ClaudeTools.kinds.joined(separator: ", ")).")
         }
         self.kind = kind
         let known = deleting ? ["kind", "id"] : ClaudeTools.listFieldNames()
         for name in given.keys.sorted() where !known.contains(name) {
-            throw ClaudeInputError(name == "filter" ? "There is no field \"filter\": here it is query." : name == "colour" ? "There is no field \"colour\": here it is color."
-                : "There is no field \"\(name)\". The fields are \(known.joined(separator: ", ")).")
+            let here = ["filter": "query", "colour": "color"][name].map { ": here it is \($0)." }
+            throw ClaudeInputError("There is no field \"\(name)\"" + (here ?? ". The fields are \(known.joined(separator: ", "))."))
         }
         names = given.keys.filter { $0 != "id" && $0 != "kind" }.sorted()
         if let stranger = names.first(where: { Self.only[$0].map { !$0.contains(kind) } ?? false }) {
-            throw ClaudeInputError(stranger == "position" ? "Labels have no position: they are in alphabetical order." : "A \(kind.word) has no \(stranger).")
+            guard stranger != "position" else { throw ClaudeInputError("Labels have no position: they are in alphabetical order.") }
+            throw ClaudeInputError("A \(kind.word) has no \(stranger).")
         }
         if deleting || given["id"] != nil { id = try ClaudeArguments.id(given["id"], of: kind.word, from: ClaudeTools.getOverview) }
         if deleting { return }
@@ -77,11 +80,15 @@ public struct ClaudeListFields: Equatable, Sendable {
         }
         resetTime = try given["reset_time"].map { try Self.words($0, "reset_time", "a time such as \"04:00\"") }
         resetDay = try given["reset_day"].map { value in
-            guard let day = DateExpressionParser.weekday(named: value.stringValue ?? "") else { throw ClaudeInputError("reset_day is a day of the week, such as \"monday\".") }
+            guard let day = DateExpressionParser.weekday(named: value.stringValue ?? "") else {
+                throw ClaudeInputError("reset_day is a day of the week, such as \"monday\".")
+            }
             return day
         }
         guard id != nil else {
-            guard name != nil else { throw ClaudeInputError("A new \(kind.word) needs a name. To change one, give its id from \(ClaudeTools.getOverview).") }
+            guard name != nil else {
+                throw ClaudeInputError("A new \(kind.word) needs a name. To change one, give its id from \(ClaudeTools.getOverview).")
+            }
             guard kind != .filter || query != nil else { throw ClaudeInputError("A new filter needs a query, such as \"today & p1\".") }
             return
         }
@@ -116,7 +123,8 @@ extension FilterQuery {
         var groups: [String] = [], labels: [String] = []
         func walk(_ node: FilterNode) {
             switch node {
-            case .project(let name?): if name.caseInsensitiveCompare(InboxGroup.name) != .orderedSame, !groups.contains(name) { groups.append(name) }
+            case .project(let name?):
+                if name.caseInsensitiveCompare(InboxGroup.name) != .orderedSame, !groups.contains(name) { groups.append(name) }
             case .label(let name?): if !labels.contains(name) { labels.append(name) }
             case .and(let a, let b), .or(let a, let b): walk(a); walk(b)
             case .not(let a): walk(a)

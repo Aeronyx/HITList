@@ -60,7 +60,7 @@ final class ClaudeOrganizingTests: XCTestCase {
             (["kind": "group", "name": "work"], "Another Group is already called “work”."), (["kind": "label", "name": "Errand"], "Another label is already called “Errand”."),
             (["kind": "filter", "name": "focus", "query": "today"], "Another filter is already called “focus”."), (["kind": "switchboard", "name": "before bed"], "Another Switchboard is already called"),
             (["kind": "filter", "name": "Broken", "query": "today &"], "Expected a term after '&'"), (["kind": "group", "name": "Shared Tasks"], "Shared Tasks is HITList's own place"),
-            (["kind": "group", "name": "inbox"], "The Inbox is not a Group"), (["kind": "group", "name": "Blue", "color": "navy"], "color is red, orange"),
+            (["kind": "group", "name": "inbox"], "The Inbox is not a Group"), (["kind": "group", "name": "Blue", "color": "navy"], "color is one of red, orange"),
             (["kind": "label", "name": "Flipboard"], "the Flipboard's own"), (["kind": "label", "name": "private"], "HITList goes by the label @private"),
             (["kind": "label", "name": "Cláude"], "HITList goes by the label @Cláude"), (["kind": "switchboard", "name": "X", "reset_day": "monday"], "with the cadence weekly"),
             (["kind": "switchboard", "name": "X", "reset_time": "later"], "reset_time is a time"), (["kind": "group", "id": id(UUID()), "name": "X"], "No Group with that id."),

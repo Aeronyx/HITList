@@ -42,15 +42,25 @@ struct ClaudeToolHandler {
         // The eleven tools' (brief 222).
         static let noTaskThere = ToolError("No task with that id. find_tasks gives the ids there are.")
         static let dateAndMore = ToolError("due is a date and nothing else: priority, labels and group are fields of their own.")
-        static let reminderWithoutATime = ToolError("reminder_minutes_before counts from a due time, and the task has none: give due a time, such as \"tomorrow 3pm\", or use reminder_at.")
-        static let staysASubtask = ToolError("HITList can't turn a sub-task into a task of its own: add_tasks can add one with its title, and the sub-task be completed or deleted.")
-        static let flipsWithoutASwitch = ToolError("flips is for a Flipboard switch: give switchboard too, a Switchboard's name or \"Flipboard\".")
-        static let switchBothWays = ToolError("switchboard and the label @flipboard say opposite things here: one puts it on the Flipboard, the other takes it off. Give one of them.")
-        static let switchHasNoDay = ToolError("A Flipboard switch is due by its repeat, and moves on when it is flipped (complete_tasks), so due takes no day for it: only a repeat and a time, such as \"every 3 days\" or \"every day 9pm\".")
-        static let switchNeedsItsRepeat = ToolError("A Flipboard switch keeps its repeat: switchboard \"none\" takes it off the Flipboard, and then its date and repeat can go.")
-        static let notAllowed = ToolError("The user has not allowed Claude to delete and organize on this device. They can allow it in HITList: Settings, Claude, \"Let Claude delete and organize\". Nothing was changed.")
+        static let reminderWithoutATime = ToolError("reminder_minutes_before counts from a due time, and the task has none: give due a "
+            + "time, such as \"tomorrow 3pm\", or use reminder_at.")
+        static let parentIsCompleted = ToolError("The task it would go under is completed: reopen_tasks opens that again first.")
+        static let staysASubtask = ToolError("HITList can't turn a sub-task into a task of its own: add_tasks can add one with its "
+            + "title, and the sub-task be completed or deleted.")
+        static let flipsWithoutASwitch = ToolError("flips is for a Flipboard switch: give switchboard too, a Switchboard's name or "
+            + "\"Flipboard\".")
+        static let switchBothWays = ToolError("switchboard and the label @flipboard say opposite things here: one puts it on the "
+            + "Flipboard, the other takes it off. Give one of them.")
+        static let switchHasNoDay = ToolError("A Flipboard switch is due by its repeat, and moves on when it is flipped (complete_tasks), "
+            + "so due takes no day for it: only a repeat and a time, such as \"every 3 days\" or \"every day 9pm\".")
+        static let switchNeedsItsRepeat = ToolError("A Flipboard switch keeps its repeat: switchboard \"none\" takes it off the "
+            + "Flipboard, and then its date and repeat can go.")
+        static let notAllowed = ToolError("The user has not allowed Claude to delete and organize on this device. They can allow it in "
+            + "HITList: Settings, Claude, \"Let Claude delete and organize\". Nothing was changed.")
 
-        static func noList(_ kind: ClaudeListFields.Kind) -> ToolError { ToolError("No \(kind.word) with that id. get_overview gives those there are.") }
+        static func noList(_ kind: ClaudeListFields.Kind) -> ToolError {
+            ToolError("No \(kind.word) with that id. get_overview gives those there are.")
+        }
     }
 
     /// Said in a reply's `description_cut` when a description was longer than a task keeps (brief 200, review round 1,
@@ -267,7 +277,8 @@ struct ClaudeToolHandler {
     }
 
     func lists() throws -> Lists {
-        Lists(groups: try context.fetch(FetchDescriptor<Project>()), labels: try context.fetch(FetchDescriptor<TaskLabel>()), isSeen: isSeen)
+        Lists(groups: try context.fetch(FetchDescriptor<Project>()), labels: try context.fetch(FetchDescriptor<TaskLabel>()),
+              isSeen: isSeen)
     }
 
     /// Label names as the person's own labels spell them, where there is one ("NotforClaude" → "Not for Claude"), so that no
@@ -275,8 +286,9 @@ struct ClaudeToolHandler {
     func asTheyAreSpelled(_ names: [String], _ lists: Lists) -> [String] {
         var kept = Set<String>()
         return names.map { name in
-            lists.labels.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.name
-                ?? lists.labels.first { ClaudeAccessRule.isSameLabel($0.name, name) && (rule.goesBy(label: name) || lists.isSeen($0)) }?.name ?? name
+            if let own = lists.labels.first(where: { Self.isSame($0.name, name) }) { return own.name }
+            let isTold = rule.goesBy(label: name)
+            return lists.labels.first { ClaudeAccessRule.isSameLabel($0.name, name) && (isTold || lists.isSeen($0)) }?.name ?? name
         }.filter { kept.insert($0.lowercased()).inserted }
     }
 

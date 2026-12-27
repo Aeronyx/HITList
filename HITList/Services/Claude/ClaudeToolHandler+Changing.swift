@@ -50,7 +50,10 @@ extension ClaudeToolHandler {
 
     /// What tells a failed item from the others: the id it had, or its words.
     private static func given(_ item: JSONValue) -> (String, String)? {
-        if let words = item.stringValue { return UUID(uuidString: words.trimmingCharacters(in: .whitespaces)) == nil ? ("given", words) : ("id", words) }
+        if let words = item.stringValue {
+            let isAnID = UUID(uuidString: words.trimmingCharacters(in: .whitespaces)) != nil
+            return (isAnID ? "id" : "given", words)
+        }
         for name in ["id", "title", "text", "name"] {
             if let words = item[name]?.stringValue { return (name, words) }
         }
@@ -87,8 +90,13 @@ extension ClaudeToolHandler {
     /// What was cut, and that the task is out of Claude's sight from now on.
     private func notes(on task: TaskItem, _ fields: ClaudeTaskFields) -> ClaudeAnswer.Fields {
         var notes: ClaudeAnswer.Fields = [:]
-        if fields.isTitleCut { notes["title_cut"] = .string("The title was longer than HITList keeps, so only its first \(TaskLimits.titleCharacters) characters were saved.") }
-        if let words = fields.description?.value, words.count > TaskLimits.notesCharacters { notes["description_cut"] = .string(Self.descriptionCut) }
+        if fields.isTitleCut {
+            let kept = TaskLimits.titleCharacters
+            notes["title_cut"] = .string("The title was longer than HITList keeps, so only its first \(kept) characters were saved.")
+        }
+        if let words = fields.description?.value, words.count > TaskLimits.notesCharacters {
+            notes["description_cut"] = .string(Self.descriptionCut)
+        }
         if !isVisible(task) { notes["note"] = .string("It has the label @\(rule.hiddenLabel), so you do not see it from now on.") }
         return notes
     }
@@ -97,10 +105,11 @@ extension ClaudeToolHandler {
     private func addSubtask(_ fields: ClaudeTaskFields, under id: UUID) throws -> TaskItem {
         let more = fields.beyondASubtask
         guard more.isEmpty else {
-            throw ToolError("A sub-task has only a title and a description: leave out \(more.joined(separator: ", ")), or leave out parent_id to add a task of its own.")
+            throw ToolError("A sub-task has only a title and a description: leave out \(more.joined(separator: ", ")), or leave out "
+                + "parent_id to add a task of its own.")
         }
         let parent = try parentTask(id)
-        guard !parent.isCompleted else { throw ToolError("The task it would go under is completed: reopen_tasks opens that again first.") }
+        guard !parent.isCompleted else { throw ToolError.parentIsCompleted }
         let title = fields.title ?? TaskLimits.clampedTitle(TaskLimits.singleLine(fields.text ?? ""))
         guard !title.isEmpty else { throw ToolError("A sub-task needs a title.") }
         let subtask = try TaskActions.addSubtask(title, to: parent, in: context)
@@ -139,7 +148,9 @@ extension ClaudeToolHandler {
         if let deadline = fields.deadline?.value { new.deadline = try day(deadline, "deadline") }
         if let place = fields.location { new.locationName = place.value }
         try takeReminders(fields, into: &new)
-        for name in try labelNames((fields.labels ?? []) + fields.addLabels, lists) where !Self.holds(new.labelNames, name) { new.labelNames.append(name) }
+        for name in try labelNames((fields.labels ?? []) + fields.addLabels, lists) where !Self.holds(new.labelNames, name) {
+            new.labelNames.append(name)
+        }
         let names = unseenNames(of: new, lists).filter { !FlipboardSwitch.hasLabel([String($0.dropFirst())]) }
 
         // A Flipboard switch: by its field, or by the Flipboard's own label.
@@ -218,7 +229,8 @@ extension ClaudeToolHandler {
         let cadence = board.map { Flipboard.cadenceRule($0.cadenceValue) }
         let repeats = new.recurrence?.withoutTime ?? cadence ?? Flipboard.defaultRule
         let time = new.hasDueTime ? new.dueDate.map { PickerTime($0, calendar: calendar) } : nil
-        let task = try Flipboard.createSwitch(title: new.title, rule: repeats, flipTarget: flips ?? 1, time: time, board: board, in: context, now: now)
+        let task = try Flipboard.createSwitch(title: new.title, rule: repeats, flipTarget: flips ?? 1, time: time, board: board,
+                                              in: context, now: now)
         // What the switch card has no place for and the switch's own editor has.
         task.priority = new.priority.rawValue
         task.deadline = new.deadline.map { calendar.startOfDay(for: $0) }
@@ -243,11 +255,13 @@ extension ClaudeToolHandler {
         // HITList has no undo for words that are replaced: they come back in the answer, whole, and this is what it has room for.
         var room = Self.room - items.count * Self.bones, unseen: [String] = [], names = Set<String>()
         let lists = try lists()
-        return batch(ClaudeTools.updateTasks, items, done: "updated", extra: { Self.notSeen(unseen) }, logged: { ["fields": names.sorted().joined(separator: ",")] }) { item in
+        return batch(ClaudeTools.updateTasks, items, done: "updated", extra: { Self.notSeen(unseen) },
+                     logged: { ["fields": names.sorted().joined(separator: ",")] }) { item in
             let fields = try ClaudeTaskFields(item, adding: false)
             guard let id = fields.id else { throw ToolError.noTaskThere }
             let task = try visibleTask(id), before = Held(task)
-            let kept = try task.isSubtask ? changeSubtask(task, fields, room: &room) : changeTask(task, fields, lists, room: &room, unseen: &unseen)
+            let kept = try task.isSubtask ? changeSubtask(task, fields, room: &room)
+                : changeTask(task, fields, lists, room: &room, unseen: &unseen)
             lists.learn(task, isVisible: isVisible(task))
             names.formUnion(fields.names)
             let after = Held(task), previous = before.fields(replacedBy: after, now: now, calendar: calendar)
@@ -262,7 +276,8 @@ extension ClaudeToolHandler {
     private func changeSubtask(_ task: TaskItem, _ fields: ClaudeTaskFields, room: inout Int) throws -> ClaudeAnswer.Fields {
         let more = fields.beyondASubtask
         guard more.isEmpty else {
-            throw ToolError("This is a sub-task, which has only a title and a description: \(more.joined(separator: ", ")) \(more.count == 1 ? "is" : "are") its task's.")
+            throw ToolError("This is a sub-task, which has only a title and a description: \(more.joined(separator: ", ")) "
+                + (more.count == 1 ? "is" : "are") + " its task's.")
         }
         var parent: TaskItem?
         switch fields.parent {
@@ -282,9 +297,10 @@ extension ClaudeToolHandler {
     private func nesting(_ task: TaskItem, under parent: TaskItem) throws -> TaskItem {
         // Said the same whatever is in the way, as one of them may be a sub-task Claude doesn't see.
         guard TaskActions.canNest(task, under: parent) else {
-            throw ToolError("HITList can't put it under that task: only a task without sub-tasks goes under another, and not under itself. Nothing changed.")
+            throw ToolError("HITList can't put it under that task: only a task without sub-tasks goes under another, and not under "
+                + "itself. Nothing changed.")
         }
-        guard !parent.isCompleted || task.isCompleted else { throw ToolError("The task it would go under is completed: reopen_tasks opens that again first.") }
+        guard !parent.isCompleted || task.isCompleted else { throw ToolError.parentIsCompleted }
         return parent
     }
 
@@ -301,27 +317,35 @@ extension ClaudeToolHandler {
     private func newNotes(_ fields: ClaudeTaskFields, of task: TaskItem, room: inout Int) throws -> String? {
         if fields.isDescriptionEmpty {
             // Some models fill in a field they mean to leave alone.
-            guard task.notes.isEmpty else { throw ToolError("description is empty: \"none\" erases the one it has, and leaving description out keeps it. Nothing changed.") }
+            guard task.notes.isEmpty else {
+                throw ToolError("description is empty: \"none\" erases the one it has, and leaving description out keeps it. Nothing changed.")
+            }
             return nil
         }
         // The other words it may replace are short.
         if fields.title != nil { room -= Self.size(task.title) }
         if fields.location != nil { room -= Self.size(task.locationName ?? "") }
-        if fields.labels != nil || !fields.addLabels.isEmpty || !fields.removeLabels.isEmpty { room -= Self.labelNames(task).reduce(0) { $0 + Self.size($1) + 1 } }
+        if fields.labels != nil || !fields.addLabels.isEmpty || !fields.removeLabels.isEmpty {
+            room -= Self.labelNames(task).reduce(0) { $0 + Self.size($1) + 1 }
+        }
         guard let change = fields.description else { return nil }
         let notes = change.value.map(TaskLimits.clampedNotes) ?? ""
         guard notes != task.notes else { return nil }
         let size = Self.size(task.notes)
         guard size <= room else {
-            throw ToolError(size > Self.room - Self.bones * 2
-                ? "Its description is too long to be given back once it is replaced (\(task.notes.count) characters), and HITList has no undo for it. The user can change it in HITList. Nothing changed."
-                : "The descriptions replaced in this call are too long to be given back in one answer: change this one in a call of its own. Nothing changed.")
+            guard size > Self.room - Self.bones * 2 else {
+                throw ToolError("The descriptions replaced in this call are too long to be given back in one answer: change this one in a "
+                    + "call of its own. Nothing changed.")
+            }
+            throw ToolError("Its description is too long to be given back once it is replaced (\(task.notes.count) characters), and HITList "
+                + "has no undo for it. The user can change it in HITList. Nothing changed.")
         }
         room -= size
         return notes
     }
 
-    private func changeTask(_ task: TaskItem, _ fields: ClaudeTaskFields, _ lists: Lists, room: inout Int, unseen: inout [String]) throws -> ClaudeAnswer.Fields {
+    private func changeTask(_ task: TaskItem, _ fields: ClaudeTaskFields, _ lists: Lists, room: inout Int,
+                            unseen: inout [String]) throws -> ClaudeAnswer.Fields {
         if fields.parent != nil, let parent = try newParent(of: task, fields) {
             try write(to: task, title: fields.title, notes: try newNotes(fields, of: task, room: &room))
             TaskActions.makeSubtask(task, of: parent, in: context, hiddenLabel: rule.hiddenLabel)
@@ -332,14 +356,18 @@ extension ClaudeToolHandler {
         let place = try switchPlace(fields.switchboard)
         guard place.isSwitch == nil || labelling.asks == nil || place.isSwitch == labelling.asks else { throw ToolError.switchBothWays }
         let isSwitch = place.isSwitch ?? labelling.asks ?? wasSwitch
-        if isSwitch, !wasSwitch, task.isCompleted { throw ToolError("It is completed, and a Flipboard switch is a task still to be done: reopen_tasks opens it again first.") }
+        guard !isSwitch || wasSwitch || !task.isCompleted else {
+            throw ToolError("It is completed, and a Flipboard switch is a task still to be done: reopen_tasks opens it again first.")
+        }
         guard fields.flips == nil || isSwitch else { throw ToolError.flipsWithoutASwitch }
         let date = try newDate(fields.due, of: task, isSwitch: wasSwitch && isSwitch)
         let deadline = try fields.deadline?.value.map { try day($0, "deadline") }
         let reminderAt = try fields.reminderAt?.value.map(moment)
         if case .set? = fields.reminderMinutes, !(date?.hasTime ?? task.hasDueTime) { throw ToolError.reminderWithoutATime }
         let group = try fields.group?.value.flatMap { try groupName($0, lists) }
-        guard task.isCompleted == false || fields.subtasks.isEmpty else { throw ToolError("It is completed: reopen_tasks opens it again first, and then it takes sub-tasks.") }
+        guard !task.isCompleted || fields.subtasks.isEmpty else {
+            throw ToolError("It is completed: reopen_tasks opens it again first, and then it takes sub-tasks.")
+        }
         let notes = try newNotes(fields, of: task, room: &room)
         // Everything is found and read: from here on it is done.
         let new = QuickAddResult(projectName: group, labelNames: labelling.added)
@@ -361,13 +389,17 @@ extension ClaudeToolHandler {
         guard case .set(let id)? = fields.parent else { return nil }
         let more = fields.beyondASubtask
         guard more.isEmpty else {
-            throw ToolError("A sub-task has only a title and a description: give parent_id without \(more.joined(separator: ", ")). Nothing changed.")
+            throw ToolError("A sub-task has only a title and a description: give parent_id without \(more.joined(separator: ", ")). "
+                + "Nothing changed.")
         }
-        guard !Flipboard.isMember(task) else { throw ToolError("It is a Flipboard switch, which can't be a sub-task: switchboard \"none\" takes it off the Flipboard first.") }
+        guard !Flipboard.isMember(task) else {
+            throw ToolError("It is a Flipboard switch, which can't be a sub-task: switchboard \"none\" takes it off the Flipboard first.")
+        }
         return try nesting(task, under: try parentTask(id))
     }
 
-    private func writeFields(to task: TaskItem, _ fields: ClaudeTaskFields, date: NewDate?, deadline: Date?, reminderAt: Date?, labels: [String]) throws {
+    private func writeFields(to task: TaskItem, _ fields: ClaudeTaskFields, date: NewDate?, deadline: Date?, reminderAt: Date?,
+                             labels: [String]) throws {
         var changed = false
         func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<TaskItem, Value>, _ value: Value) {
             guard task[keyPath: path] != value else { return }
@@ -385,13 +417,18 @@ extension ClaudeToolHandler {
         if let at = date?.moment { set(\.reminderDate, at) }
         if let change = fields.reminderMinutes { set(\.reminderOffsetMinutes, change.value) }
         if fields.reminderAt != nil { set(\.reminderDate, reminderAt) }
-        if fields.deadline != nil, deadline.map({ day in task.deadline.map { !calendar.isDate($0, inSameDayAs: day) } ?? true }) ?? (task.deadline != nil) {
-            set(\.deadline, deadline)
+        if fields.deadline != nil {
+            // The day it has already is left as it is stored.
+            let isTheSame = if let deadline, let old = task.deadline { calendar.isDate(old, inSameDayAs: deadline) } else { false }
+            if !isTheSame { set(\.deadline, deadline) }
         }
         if let priority = fields.priority { set(\.priority, priority) }
         if let place = fields.location { set(\.locationName, place.value) }
         if Set(labels) != Set(Self.labelNames(task)) {
-            task.labels = try labels.map { name in try task.labels?.first { $0.name == name } ?? TaskActions.findOrCreateLabel(named: name, in: context) }
+            let had = task.labels ?? []
+            task.labels = try labels.map { name in
+                try had.first { $0.name == name } ?? TaskActions.findOrCreateLabel(named: name, in: context)
+            }
             changed = true
         }
         guard changed else { return }
@@ -428,8 +465,8 @@ extension ClaudeToolHandler {
 
         var date = NewDate(due: task.dueDate, hasTime: task.hasDueTime && task.dueDate != nil, repeats: task.recurrenceRule)
         if let read {
-            let phrases = TitlePhrases(text: read.text, result: read.result, dueDate: task.dueDate, hasDueTime: task.hasDueTime, repeats: task.recurrenceRule,
-                                       calendar: calendar, now: now)
+            let phrases = TitlePhrases(text: read.text, result: read.result, dueDate: task.dueDate, hasDueTime: task.hasDueTime,
+                                       repeats: task.recurrenceRule, calendar: calendar, now: now)
             if let due = phrases.due { (date.due, date.hasTime) = (due.date, due.hasTime) }
             if let rule = phrases.recurrence {
                 date.repeats = rule
@@ -438,8 +475,8 @@ extension ClaudeToolHandler {
                 let namesADay = read.result.tokens.contains { !$0.isSuperseded && $0.kind == .date }
                 if !namesADay, let due = date.due { date.due = first(of: rule, onOrAfter: due, hasTime: date.hasTime) }
             }
-            let reminder = TitlePhrases.savedReminder(offset: phrases.reminderOffsetMinutes, moment: phrases.reminderDate, phrases: phrases, due: date.due,
-                                                      hasDueTime: date.hasTime, repeats: date.repeats != nil)
+            let reminder = TitlePhrases.savedReminder(offset: phrases.reminderOffsetMinutes, moment: phrases.reminderDate, phrases: phrases,
+                                                      due: date.due, hasDueTime: date.hasTime, repeats: date.repeats != nil)
             (date.minutes, date.moment) = (reminder.offset.map { max(0, $0) }, reminder.moment)
         }
         if taken.time, date.hasTime {
@@ -449,7 +486,9 @@ extension ClaudeToolHandler {
         if taken.repeats { date.repeats = nil }
         date.repeats = date.repeats?.timed(to: date.due, hasTime: date.hasTime, calendar: calendar)
         // The day it is on already is left as it is stored: a day is kept at a moment of its own (`DayAnchor`).
-        if !date.hasTime, !task.hasDueTime, let due = date.due, let old = task.dueDate, calendar.isDate(due, inSameDayAs: old) { date.due = old }
+        if !date.hasTime, !task.hasDueTime, let due = date.due, let old = task.dueDate, calendar.isDate(due, inSameDayAs: old) {
+            date.due = old
+        }
         return date
     }
 
@@ -464,8 +503,9 @@ extension ClaudeToolHandler {
         let tokens = read?.tokens.filter { !$0.isSuperseded } ?? []
         // The app moves a switch by its flips alone (brief 196): moved to another day, a red one is green with nothing done.
         guard !tokens.contains(where: { $0.kind == .date }) else { throw ToolError.switchHasNoDay }
-        var date = NewDate(due: task.dueDate, hasTime: task.hasDueTime, repeats: tokens.contains { $0.kind == .recurrence } ? read?.recurrence?.withoutTime : nil,
-                           minutes: read?.reminderOffsetMinutes, moment: read?.reminderDate, isASwitchs: true)
+        let repeats = tokens.contains { $0.kind == .recurrence } ? read?.recurrence?.withoutTime : nil
+        var date = NewDate(due: task.dueDate, hasTime: task.hasDueTime, repeats: repeats, minutes: read?.reminderOffsetMinutes,
+                           moment: read?.reminderDate, isASwitchs: true)
         if tokens.contains(where: { $0.kind == .time }), let at = read?.dueDate {
             (date.time, date.givesTime, date.hasTime) = (PickerTime(at, calendar: calendar), true, true)
         } else if taken.time {
@@ -476,7 +516,8 @@ extension ClaudeToolHandler {
 
     /// A date phrase as quick add reads it, ISO 8601 taken in, with nothing else in it; and the text it was read from.
     func readDate(_ phrase: String, hasTime: Bool = false, hasDay: Bool = false) throws -> (text: String, result: QuickAddResult) {
-        let unreadable = ToolError("\"\(ClaudeArguments.shown(phrase))\" can't be read as a date. Give ISO 8601, \"2026-12-28\" or \"2026-12-28T15:00\", or words such as \"tomorrow 3pm\", \"jan 6\" or \"every monday\".")
+        let unreadable = ToolError("\"\(ClaudeArguments.shown(phrase))\" can't be read as a date. Give ISO 8601, \"2026-12-28\" or "
+            + "\"2026-12-28T15:00\", or words such as \"tomorrow 3pm\", \"jan 6\" or \"every monday\".")
         guard let words = ClaudeDates.quickAddWords(phrase, calendar: calendar) else { throw unreadable }
         var parser = QuickAddParser(now: now, calendar: calendar, weekStart: weekStart)
         parser.dueTimeIsSet = hasTime
@@ -492,15 +533,21 @@ extension ClaudeToolHandler {
     /// A day with nothing more: a deadline.
     private func day(_ words: String, _ name: String) throws -> Date {
         let read = try readDate(words).result
-        guard let date = read.dueDate, !read.hasDueTime, read.recurrence == nil else { throw ToolError("\(name) is a day, without a time or a repeat, such as \"2026-12-28\".") }
+        guard let date = read.dueDate, !read.hasDueTime, read.recurrence == nil else {
+            throw ToolError("\(name) is a day, without a time or a repeat, such as \"2026-12-28\".")
+        }
         return calendar.startOfDay(for: date)
     }
 
     /// A moment still to come: a reminder's.
     private func moment(_ words: String) throws -> Date {
         let read = try readDate(words).result
-        guard let date = read.dueDate, read.hasDueTime, read.recurrence == nil else { throw ToolError("reminder_at is one moment, with its time, such as \"2026-12-28T09:00\" or \"tomorrow 9am\".") }
-        guard date > now else { throw ToolError("reminder_at is \(ClaudeDates.moment(date, calendar: calendar)), which has gone by: it is \(ClaudeDates.moment(now, calendar: calendar)) here.") }
+        guard let date = read.dueDate, read.hasDueTime, read.recurrence == nil else {
+            throw ToolError("reminder_at is one moment, with its time, such as \"2026-12-28T09:00\" or \"tomorrow 9am\".")
+        }
+        guard date > now else {
+            throw ToolError("reminder_at is \(dateText(date, hasTime: true)), which has gone by: it is \(dateText(now, hasTime: true)) here.")
+        }
         return date
     }
 
@@ -516,13 +563,13 @@ extension ClaudeToolHandler {
         name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { throw ToolError("group is a Group's name, or \"Inbox\" for none.") }
         if let id = UUID(uuidString: name) {
-            guard let group = lists.groups.first(where: { $0.id == id && lists.isSeen($0) }) else { throw ToolError("No Group with that id. get_overview gives those there are.") }
+            guard let group = lists.groups.first(where: { $0.id == id && lists.isSeen($0) }) else { throw ToolError.noList(.group) }
             return group.name
         }
         // The Inbox is no Group, and a task of the person's own can't be filed under Shared Tasks.
         guard !isSharedTasks(name, lists) else { throw ToolError.sharedTasks }
-        guard let own = lists.groups.first(where: { Self.isSame($0.name, name) }) else { return InboxGroup.isNamed(name, groups: []) ? nil : name }
-        return own.name
+        if let own = lists.groups.first(where: { Self.isSame($0.name, name) }) { return own.name }
+        return InboxGroup.isNamed(name, groups: []) ? nil : name
     }
 
     /// Whether a Group's name means Shared Tasks: it is one of its names, and none of the person's own Groups has it.
@@ -539,7 +586,7 @@ extension ClaudeToolHandler {
             while name.hasPrefix("@") { name.removeFirst() }
             guard !name.isEmpty else { throw ToolError("A label needs a name: one of them is empty.") }
             guard let id = UUID(uuidString: name) else { return name }
-            guard let label = lists.labels.first(where: { $0.id == id && lists.isSeen($0) }) else { throw ToolError("No label with that id. get_overview gives those there are.") }
+            guard let label = lists.labels.first(where: { $0.id == id && lists.isSeen($0) }) else { throw ToolError.noList(.label) }
             return label.name
         }
         return asTheyAreSpelled(names, lists).map { name in
@@ -569,7 +616,9 @@ extension ClaudeToolHandler {
         if kept.count > names.count {
             let shared = had.first { ClaudeAccessRule.isSameLabel($0, rule.sharedLabel) } ?? rule.sharedLabel
             names.append(shared)
-            if removed.contains(where: { ClaudeAccessRule.isSameLabel($0, shared) }) { notes.append("It keeps the label @\(shared): that is what lets you see it.") }
+            if removed.contains(where: { ClaudeAccessRule.isSameLabel($0, shared) }) {
+                notes.append("It keeps the label @\(shared): that is what lets you see it.")
+            }
         }
         let joins = FlipboardSwitch.hasLabel(added), leaves = FlipboardSwitch.hasLabel(removed)
         if isSwitch, !leaves, !FlipboardSwitch.hasLabel(names) {
@@ -596,13 +645,14 @@ extension ClaudeToolHandler {
         case .removed?: return SwitchPlace(isSwitch: false)
         case .set(let given)?:
             let boards = try visibleBoards()
-            if let board = boards.first(where: { Self.isSame(given, $0.name) }) ?? UUID(uuidString: given).flatMap({ id in boards.first { $0.id == id } }) {
+            let id = UUID(uuidString: given)
+            if let board = boards.first(where: { Self.isSame(given, $0.name) }) ?? boards.first(where: { $0.id == id }) {
                 return SwitchPlace(isSwitch: true, board: board)
             }
             guard Self.isSame(given, ClaudeTaskFields.onFlipboard) else {
                 let names = boards.isEmpty ? "none yet" : boards.map { "“\($0.name)”" }.joined(separator: ", ")
-                throw ToolError("No Switchboard is called “\(ClaudeArguments.shown(given))”. Those there are: \(names). save_lists makes one, and "
-                    + "\"\(ClaudeTaskFields.onFlipboard)\" puts a switch on none.")
+                throw ToolError("No Switchboard is called “\(ClaudeArguments.shown(given))”. Those there are: \(names). save_lists makes "
+                    + "one, and \"\(ClaudeTaskFields.onFlipboard)\" puts a switch on none.")
             }
             return SwitchPlace(isSwitch: true)
         }
@@ -622,7 +672,9 @@ extension ClaudeToolHandler {
         if place.isSwitch == true, task.switchboard?.id != place.board?.id { Flipboard.move(task, to: place.board, in: context, now: now) }
         if let date, date.isASwitchs {
             if date.givesTime { Flipboard.setTime(date.time, for: task, in: context, now: now) }
-            if let rule = date.repeats, rule != task.recurrenceRule?.withoutTime { Flipboard.setRule(rule, for: task, in: context, now: now) }
+            if let rule = date.repeats, rule != task.recurrenceRule?.withoutTime {
+                Flipboard.setRule(rule, for: task, in: context, now: now)
+            }
         }
         if let flips { Flipboard.setTarget(flips, for: task, in: context, now: now) }
     }
@@ -689,10 +741,15 @@ struct Held: Equatable {
         if group != after.group { fields["group"] = .string(group ?? InboxGroup.name) }
         if let parent, parent != after.parent { fields["parent_id"] = .string(parent.uuidString) }
         if minutes != after.minutes { fields["reminder_minutes_before"] = minutes.map(ClaudeAnswer.int) ?? none }
-        // One that has gone off is nothing to put back.
-        if moment != after.moment { fields["reminder_at"] = moment.flatMap { $0 > now ? .string(ClaudeDates.moment($0, calendar: calendar)) : nil } ?? none }
+        if moment != after.moment {
+            // One that has gone off is nothing to put back.
+            let ahead = moment.flatMap { $0 > now ? $0 : nil }
+            fields["reminder_at"] = ahead.map { .string(ClaudeDates.moment($0, calendar: calendar)) } ?? none
+        }
         if place != after.place { fields["location"] = place.map(ClaudeAnswer.string) ?? none }
-        if isSwitch != after.isSwitch || board != after.board { fields["switchboard"] = isSwitch ? .string(board ?? ClaudeTaskFields.onFlipboard) : none }
+        if isSwitch != after.isSwitch || board != after.board {
+            fields["switchboard"] = isSwitch ? .string(board ?? ClaudeTaskFields.onFlipboard) : none
+        }
         if isSwitch, flips != after.flips { fields["flips"] = .int(flips) }
         if notes != after.notes { fields["description"] = notes.isEmpty ? none : .string(notes) }
         return fields

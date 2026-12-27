@@ -150,7 +150,7 @@ final class ClaudeFindingTests: XCTestCase {
         XCTAssertEqual(Set(find(w, ["search": "flights", "filter": "#Travel"]).titles), ["Plan the trip", "Book FLIGHTS"], "a sub-task is where its task is")
         XCTAssertEqual(find(w, ["search": "maud flights"]).titles, ["Plan the trip"], "every word, in any order")
         XCTAssertEqual(find(w, ["search": "FLIGHT home"])["total"], 0)
-        XCTAssertEqual(find(w, ["search": "flight home"])["note"], "1 completed task matches too: completed \"any\" lists it.")
+        XCTAssertEqual(find(w, ["search": "flight home"])["note"], "A completed task matches too: completed \"any\" lists it.")
         XCTAssertNil(find(w, ["search": "flight home", "completed": "open"])["note"], "asked for open ones, in so many words")
         XCTAssertEqual(find(w, ["search": "flight home", "completed": "any"]).titles, ["Flight home"])
         XCTAssertEqual(find(w, ["search": "  "])["total"], 2, "no words are no search")

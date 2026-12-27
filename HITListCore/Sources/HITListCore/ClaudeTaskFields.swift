@@ -28,7 +28,8 @@ public enum ClaudeArguments {
             throw ClaudeInputError("\(tool) needs \"\(name)\": a list of 1 to \(ClaudeTools.maxItems) \(what).")
         }
         guard items.count <= ClaudeTools.maxItems else {
-            throw ClaudeInputError("At most \(ClaudeTools.maxItems) \(what) to a call, and \(items.count) were given. Nothing was changed: send them in several calls.")
+            throw ClaudeInputError("At most \(ClaudeTools.maxItems) \(what) to a call, and \(items.count) were given. Nothing was "
+                + "changed: send them in several calls.")
         }
         return items
     }
@@ -53,7 +54,8 @@ public enum ClaudeArguments {
             throw ClaudeInputError("Give the \(what)'s id, from \(tool).")
         }
         guard let id = UUID(uuidString: text) else {
-            throw ClaudeInputError("\"\(shown(text))\" is not a \(what)'s id. An id looks like 3F2504E0-4F89-41D3-9A0C-0305E82C3301, and \(tool) gives them.")
+            throw ClaudeInputError("\"\(shown(text))\" is not a \(what)'s id. An id looks like 3F2504E0-4F89-41D3-9A0C-0305E82C3301, "
+                + "and \(tool) gives them.")
         }
         return id
     }
@@ -145,7 +147,7 @@ public struct ClaudeTaskFields: Equatable, Sendable {
             return
         }
         guard let object = item.objectValue else {
-            throw ClaudeInputError(adding ? "Each task is an object with a title or a text." : "Each task is an object with an id and the fields to change.")
+            throw ClaudeInputError("Each task is an object with " + (adding ? "a title or a text." : "an id and the fields to change."))
         }
         let given = object.filter { !$0.value.isNull }
         let known = ClaudeTools.taskFields(adding: adding)
@@ -155,7 +157,9 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         names = given.keys.filter { $0 != "id" }.sorted()
         if !adding {
             id = try ClaudeArguments.id(given["id"])
-            guard !names.isEmpty else { throw ClaudeInputError("Nothing to change: give one of \(known.filter { $0 != "id" }.joined(separator: ", ")).") }
+            guard !names.isEmpty else {
+                throw ClaudeInputError("Nothing to change: give one of \(known.filter { $0 != "id" }.joined(separator: ", ")).")
+            }
         }
 
         text = try given["text"].map { try Self.text($0, "text") }
@@ -167,7 +171,9 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         }
         if adding {
             guard text != nil || title != nil else { throw ClaudeInputError("\(tool) needs a title or a text for each task.") }
-            guard text == nil || title == nil else { throw ClaudeInputError("Give title or text, not both: title is kept as written, text is read as quick add reads it.") }
+            guard text == nil || title == nil else {
+                throw ClaudeInputError("Give title or text, not both: title is kept as written, text is read as quick add reads it.")
+            }
         }
         if let value = given["description"] {
             let words = try Self.text(value, "description").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -191,7 +197,9 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         if let value = given["subtasks"] {
             let titles = try ClaudeArguments.strings(value, "subtasks", example: "[\"Book flights\", \"Pack\"]")
                 .map { TaskLimits.clampedTitle(TaskLimits.singleLine($0)) }
-            guard titles.count <= Self.maxSubtasks else { throw ClaudeInputError("At most \(Self.maxSubtasks) sub-tasks at a time, and \(titles.count) were given.") }
+            guard titles.count <= Self.maxSubtasks else {
+                throw ClaudeInputError("At most \(Self.maxSubtasks) sub-tasks at a time, and \(titles.count) were given.")
+            }
             guard !titles.contains("") else { throw ClaudeInputError("A sub-task needs a title: one of them is empty.") }
             subtasks = titles
         }
@@ -255,13 +263,15 @@ public struct ClaudeTaskFields: Equatable, Sendable {
     private static let elsewhere: [String: String] = [
         "content": "title", "name": "title", "task": "title", "summary": "title",
         "notes": "description", "note": "description", "body": "description", "details": "description",
-        "due_date": "due", "due_string": "due", "duedate": "due", "duestring": "due", "due_datetime": "due", "date": "due", "start": "due", "time": "due",
+        "due_date": "due", "due_string": "due", "duedate": "due", "duestring": "due", "due_datetime": "due", "date": "due",
+        "start": "due", "time": "due",
         "repeat": "due", "repeats": "due", "recurrence": "due", "recurring": "due",
         "deadline_date": "deadline", "deadlinedate": "deadline",
         "project": "group", "project_id": "group", "projectid": "group", "group_id": "group", "list": "group", "section": "group",
         "label": "labels", "tags": "labels", "tag": "labels",
         "parent": "parent_id", "parentid": "parent_id", "sub_tasks": "subtasks", "children": "subtasks", "checklist": "subtasks",
-        "reminder": "reminder_minutes_before or reminder_at", "reminders": "reminder_minutes_before or reminder_at", "remind_at": "reminder_at",
+        "reminder": "reminder_minutes_before or reminder_at", "reminders": "reminder_minutes_before or reminder_at",
+        "remind_at": "reminder_at",
         "place": "location", "board": "switchboard", "p": "priority",
     ]
 

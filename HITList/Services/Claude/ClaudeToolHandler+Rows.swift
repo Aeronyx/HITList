@@ -11,7 +11,9 @@ extension ClaudeToolHandler {
     // MARK: Rows
 
     /// One of a list: its description cut short, its sub-tasks counted, or each with its id for a call that added some.
-    func row(_ task: TaskItem, listingSubtasks: Bool = false) -> ClaudeAnswer.Fields { fields(of: task, whole: false, listingSubtasks: listingSubtasks) }
+    func row(_ task: TaskItem, listingSubtasks: Bool = false) -> ClaudeAnswer.Fields {
+        fields(of: task, whole: false, listingSubtasks: listingSubtasks)
+    }
 
     /// Everything about it.
     func whole(_ task: TaskItem) -> ClaudeAnswer.Fields { fields(of: task, whole: true, listingSubtasks: true) }
@@ -33,7 +35,7 @@ extension ClaudeToolHandler {
         }
         addSwitch(task, to: &row)
         if let minutes = task.reminderOffsetMinutes, task.hasDueTime { row["reminder_minutes_before"] = .int(minutes) }
-        if let at = task.reminderDate, !task.isCompleted, at > now { row["reminder_at"] = .string(ClaudeDates.moment(at, calendar: calendar)) }
+        if let at = task.reminderDate, !task.isCompleted, at > now { row["reminder_at"] = .string(dateText(at, hasTime: true)) }
         if let place = task.locationName { row["location"] = .string(place) }
         if !task.notes.isEmpty { row["description"] = .string(whole ? task.notes : Self.preview(task.notes)) }
         addSubtasks(of: task, listed: listingSubtasks, to: &row)
@@ -44,7 +46,7 @@ extension ClaudeToolHandler {
 
     private func addCompletion(of task: TaskItem, to row: inout ClaudeAnswer.Fields) {
         guard task.isCompleted else { return }
-        if let at = task.completedAt { row["completed_at"] = .string(ClaudeDates.moment(at, calendar: calendar)) } else { row["completed"] = true }
+        if let at = task.completedAt { row["completed_at"] = .string(dateText(at, hasTime: true)) } else { row["completed"] = true }
     }
 
     /// A Flipboard switch: whether it is due or done for now, its Switchboard, and the flips it takes when it takes several.
@@ -143,7 +145,8 @@ extension ClaudeToolHandler {
             while !kept.isEmpty, size(String(kept)) > longest { kept = kept.dropLast(max(1, kept.count / 20)) }
             var row = rows[index]
             row["description"] = .string(String(kept) + "…")
-            row["description_cut"] = .string("the first \(kept.count) of \(words.count) characters" + (rows.count > 1 ? ": ask for this task alone" : ""))
+            let how = rows.count > 1 ? ": ask for this task alone" : ""
+            row["description_cut"] = .string("the first \(kept.count) of \(words.count) characters" + how)
             return row
         }
     }
