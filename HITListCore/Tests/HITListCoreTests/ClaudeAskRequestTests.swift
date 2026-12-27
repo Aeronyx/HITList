@@ -46,6 +46,14 @@ final class ClaudeAskRequestTests: XCTestCase {
         XCTAssertEqual(ask("what's due jan 3"), .list(.filter("jan 3")))
         XCTAssertEqual(ask("tasks in #Work"), .list(.filter("#Work")))
         XCTAssertEqual(ask("show my p1 tasks"), .list(.filter("p1")))
+        XCTAssertEqual(ask("p1 tasks due today"), .list(.filter("p1 & today")), "several terms in one sentence")
+        XCTAssertEqual(ask("p1 tasks in #Work this week"), .list(.filter("p1 & #Work & this week")))
+        XCTAssertEqual(ask("Give me my tasks for today and tomorrow"), .list(.filter("today | tomorrow")))
+        XCTAssertEqual(ask("show overdue and p1 tasks"), .list(.filter("overdue | p1")))
+        XCTAssertEqual(ask("Hi! What do I need to do today?"), .list(.today))
+        for text in ["what about today and", "tasks for tom", "tasks for today or milk"] {
+            XCTAssertEqual(ask(text), .words(text), "\(text): no guess at half a sentence")
+        }
         for text in ["all", "all tasks", "everything", "list all my tasks", "open tasks", "show all open tasks"] {
             XCTAssertEqual(ask(text), .list(.filter("all")), text)
         }
@@ -84,8 +92,18 @@ final class ClaudeAskRequestTests: XCTestCase {
                      "add a task: Buy milk tomorrow 5pm #Home", "please add Buy milk tomorrow 5pm #Home",
                      "add “Buy milk tomorrow 5pm #Home”", "new task: Buy milk tomorrow 5pm #Home",
                      "create a task called Buy milk tomorrow 5pm #Home", "Add a new task to Buy milk tomorrow 5pm #Home",
-                     "add to my list: Buy milk tomorrow 5pm #Home"] {
+                     "add to my list: Buy milk tomorrow 5pm #Home", "Add a task to HITList: Buy milk tomorrow 5pm #Home",
+                     "add an item to my to-do list: Buy milk tomorrow 5pm #Home", "add Buy milk due tomorrow 5pm #Home",
+                     "add Buy milk, due tomorrow 5pm #Home"] {
             XCTAssertEqual(ask(text), plain, text)
+        }
+        // Quick add takes a title in quotes as it stands, without them.
+        for text in ["Add task \"Buy milk\" due tomorrow", "create a task: \"Buy milk\" tomorrow", "add \"Buy milk\" tomorrow"] {
+            XCTAssertEqual(ask(text), .add(text: "\"Buy milk\" tomorrow", description: nil), text)
+        }
+        XCTAssertEqual(ask("add \"Buy milk\" to my list"), .add(text: "Buy milk", description: nil))
+        for text in ["Pay the bill that is due", "Check what is due in full", "See if the parcel due may be late"] {
+            XCTAssertEqual(ask("add " + text), .add(text: text, description: nil), "no date after it: the title's own word")
         }
         XCTAssertEqual(ask("add Task force agenda"), .add(text: "Task force agenda", description: nil),
                        "a title may start with the word")

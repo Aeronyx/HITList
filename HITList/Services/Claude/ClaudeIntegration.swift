@@ -69,7 +69,7 @@ enum ClaudeIntegration {
 
     static let duetSteps: [(title: String, detail: String)] = [
         ("Make a shortcut", "In Shortcuts, make a shortcut with one action, HITList's \(shortcutName). Set its Request to Shortcut Input, and name the shortcut \(shortcutName)."),
-        ("Choose it in Duet", "In Duet: Settings → This Mac → Shortcuts. Click Set Up…, then Choose…, and pick \(shortcutName)."),
+        ("Choose it in Duet", "In Duet: Settings → This Mac → Shortcuts. Click Set Up…, then Choose…, pick \(shortcutName), and click Try to check it."),
     ]
 
     static let shortcutsURL = URL(string: "shortcuts://")!

@@ -158,9 +158,31 @@ struct ClaudeAskReader {
         guard kept != words else { return nil }
         let rest = kept.joined(separator: " ")
         if let list = plainList(rest) { return list }
-        // Two words or more that read as a date ("jan 3"); one alone is more often a name ("tom").
-        guard kept.count > 1, (try? FilterQuery(rest, calendar: calendar, now: now)) != nil else { return nil }
-        return .list(.filter(rest))
+        return terms(kept).map { .list(.filter($0)) }
+    }
+
+    /// Words that are terms of the filter language one after the other, as a filter: "p1 this week" is "p1 & this week",
+    /// "today and tomorrow" "today | tomorrow". Nil when a word is none.
+    private func terms(_ words: [String]) -> String? {
+        var filter = "", index = 0, joint = ""
+        while index < words.count {
+            if ["and", "or"].contains(words[index].lowercased()), !filter.isEmpty, joint != " | " {
+                joint = " | "
+                index += 1
+                continue
+            }
+            // The longest run that reads as one: "next 7 days". A word alone must be the language's own, since the short
+            // ones ("tom") are more often a name.
+            guard let end = (index + 1...words.count).reversed().first(where: { end in
+                let term = words[index..<end].joined(separator: " ")
+                guard end - index > 1 else { return SearchIntent(term, calendar: calendar, now: now).query != nil }
+                return (try? FilterQuery(term, calendar: calendar, now: now)) != nil
+            }) else { return nil }
+            filter += (filter.isEmpty ? "" : joint.isEmpty ? " & " : joint) + words[index..<end].joined(separator: " ")
+            joint = ""
+            index = end
+        }
+        return joint.isEmpty ? filter : nil
     }
 
     // MARK: Verbs
@@ -212,20 +234,29 @@ struct ClaudeAskReader {
 
     private static func add(_ said: String) -> ClaudeAskRequest {
         var text = said
-        if let lead = text.prefixMatch(of: #/(?i)to\s+(?:(?:my|the)\s+)?(?:hitlist|inbox|tasks|(?:to-?do\s+)?list)\s*[:,–—]\s*/#) {
-            text = String(text[lead.range.upperBound...])
-        }
-        if let lead = text.prefixMatch(of: #/(?i)(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)(?:\s+(?:called|named|titled|to|for)\b|\s*[:,–—])\s*/#) {
-            text = String(text[lead.range.upperBound...])
+        // "a task to HITList: …", "to my list: …"; "a task: …", "a new task called …", "task “…”".
+        for lead in [#/(?i)(?:(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do|item)\s+)?(?:to|on|in)\s+(?:(?:my|the)\s+)?(?:hitlist|inbox|tasks|(?:to-?do\s+)?list)\s*[:,–—]\s*/#,
+                     #/(?i)(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)(?:\s+(?:called|named|titled|to|for)\b|\s*[:,–—]|(?=\s+["“‘']))\s*/#] {
+            if let match = text.prefixMatch(of: lead) { text = String(text[match.range.upperBound...]) }
         }
         if text.wholeMatch(of: #/(?i)(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)/#) != nil { text = "" }
+        // “Buy milk” to my list
+        if let title = text.wholeMatch(of: #/(?i)(["“‘'].+["”’'])\s+to\s+(?:my|the)\s+(?:hitlist|inbox|tasks|(?:to-?do\s+)?list)/#) {
+            text = String(title.1)
+        }
         text = unquoted(text)
         let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard let first = lines.first else { return .incomplete(.add) }
         let isAnItem = { (line: String) in line.prefixMatch(of: #/(?:[-*•–]|\d{1,2}[.)]|\[[ xX]?\])\s+\S/#) != nil }
         if lines.count > 1, lines.allSatisfy(isAnItem) { return .severalAtOnce(.add) }
         let description = lines.dropFirst().joined(separator: "\n")
-        return .add(text: unquoted(first), description: description.isEmpty ? nil : description)
+        return .add(text: withoutDue(unquoted(first)), description: description.isEmpty ? nil : description)
+    }
+
+    /// "Buy milk due tomorrow" as quick add is typed, "Buy milk tomorrow": the word before a date is not the title's.
+    private static func withoutDue(_ text: String) -> String {
+        text.replacing(#/(?i),?\s+due(?:\s+(?:on|by|at))?\s+(?=today\b|tonight\b|tomorrow\b|next\s|this\s|every\s|in\s+\d|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d|\d)/#,
+                       with: " ")
     }
 
     /// "mark X as done", "mark X done", "mark as done X"; nil for any other "mark".
@@ -297,7 +328,7 @@ struct ClaudeAskReader {
 
     /// Without "HITList:", "Ask HITList to", "please" and the like in front.
     static func addressed(_ text: String) -> String {
-        guard let lead = text.prefixMatch(of: #/(?i)(?:(?:please|hey|okay|ok|can you|could you|would you|ask hitlist(?: to)?|hitlist)(?:[\s,:]+|$))+/#)
+        guard let lead = text.prefixMatch(of: #/(?i)(?:(?:please|hey|hi|hello|okay|ok|can you|could you|would you|ask hitlist(?: to)?|hitlist)(?:[\s,:!.]+|$))+/#)
         else { return text }
         return String(text[lead.range.upperBound...])
     }

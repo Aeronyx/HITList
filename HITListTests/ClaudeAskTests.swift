@@ -316,7 +316,9 @@ final class ClaudeAskTests: XCTestCase {
         now = now.addingTimeInterval(3_601)
         XCTAssertTrue(ask("done 1").hasPrefix("There is no list from the last hour"))
         XCTAssertFalse(task.isCompleted)
+        XCTAssertNil(settings.lastList, "and it is kept no longer")
         now = Self.ten
+        _ = ask("today")
         XCTAssertEqual(ask("done 7"), "The last list ended at 1. Nothing changed.")
         _ = ask("overdue")
         XCTAssertEqual(ask("done 1"), "The last list was empty. Nothing changed.", "the last list, not the one before it")

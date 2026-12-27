@@ -56,6 +56,8 @@ private struct Conversation {
     }
 
     func answer(_ request: ClaudeAskRequest) throws -> String {
+        // An hour on, the last list is not only refused but gone.
+        if let last = settings.lastList, !last.isFresh(at: handler.now) { settings.lastList = nil }
         switch request {
         case .help:
             let today = try rows(of: .today)
@@ -141,7 +143,7 @@ private struct Conversation {
     }
 
     private func more() -> String {
-        guard var last = settings.lastList, last.isFresh(at: handler.now) else { return reply.noListToGoOnWith }
+        guard var last = settings.lastList else { return reply.noListToGoOnWith }
         // A hundred of the shortest rows there are would not fit on a page.
         let next = last.entries.enumerated().dropFirst(last.shown).prefix(100)
         let page = reply.more(next.compactMap { entry in item(withID: entry.element.id).map { (entry.offset + 1, $0) } },
@@ -160,28 +162,35 @@ private struct Conversation {
         let words = TaskOrdering.searchWords(ClaudeAskRequest.lookedFor(in: text))
         let matches = try handler.visibleTasks().filter { TaskOrdering.matchesSearch($0, words: words) }
         guard !matches.isEmpty || !isAWildGuess else { return reply.unknown }
-        let open = FilterQuery.defaultSort(matches.filter { !$0.isCompleted }, now: handler.now, calendar: handler.calendar,
-                                           flipboardRule: false)
+        let open = inOrder(matches.filter { !$0.isCompleted })
         let listed = Listed(items: items(Array(open.prefix(ClaudeTools.maxLimit))), total: open.count)
         return give(reply.found(listed.items, total: listed.total, completed: matches.count - open.count), listed)
     }
 
     // MARK: Which task
 
+    /// The open tasks Claude may see, in the filters' order: the store gives them in none, and the tasks a title may mean
+    /// are numbered.
+    private func openTasks() throws -> [TaskItem] { inOrder(try handler.visibleTasks(openOnly: true)) }
+
+    private func inOrder(_ tasks: [TaskItem]) -> [TaskItem] {
+        FilterQuery.defaultSort(tasks, now: handler.now, calendar: handler.calendar, flipboardRule: false)
+    }
+
     /// Does `action` with the one task `target` means, or answers why there is no one: several, only like ones, none, or a
     /// number that means nothing.
     private func with(_ target: ClaudeAskTarget, to verb: ClaudeAskVerb,
                       _ action: (ClaudeAskItem, ClaudeAskLastList.Entry?) -> String) throws -> String {
         if target.isOnlyANumber, let number = target.number { return numbered(number, to: verb, action) }
-        let open = try handler.visibleTasks(openOnly: true)
+        let open = try openTasks()
         switch match(target, among: open) {
-        case .one(let index): return action(items([open[index]])[0], nil)
+        case .one(let index): return with(open[index], action)
         case .several(let indices): return pick(indices.map { open[$0] }, for: verb, isExact: true)
         case .near(let indices):
             if let number = target.number { return numbered(number, to: verb, action) }
             if let answer = try completed(target, verb, action) { return answer }
             // Looking at the one task that comes close does no harm; changing it might.
-            if verb == .show, indices.count == 1 { return action(items([open[indices[0]]])[0], nil) }
+            if verb == .show, indices.count == 1 { return with(open[indices[0]], action) }
             return pick(indices.map { open[$0] }, for: verb, isExact: false)
         case .none:
             if let number = target.number { return numbered(number, to: verb, action) }
@@ -189,15 +198,22 @@ private struct Conversation {
         }
     }
 
+    private func with(_ task: TaskItem, _ action: (ClaudeAskItem, ClaudeAskLastList.Entry?) -> String) -> String {
+        items([task]).first.map { action($0, nil) } ?? ClaudeAskReply.failed
+    }
+
     /// A completed task of that very title: "done" says it is done, "show" shows it. By the title itself only: there may
     /// be thousands of them.
     private func completed(_ target: ClaudeAskTarget, _ verb: ClaudeAskVerb,
                            _ action: (ClaudeAskItem, ClaudeAskLastList.Entry?) -> String) throws -> String? {
         guard verb == .done || verb == .show else { return nil }
-        let tasks = try handler.visibleTasks().filter(\.isCompleted).sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
+        // The one completed last, when several were.
+        let tasks = try handler.visibleTasks().filter(\.isCompleted).sorted {
+            ($0.completedAt ?? .distantPast, $0.createdAt) > ($1.completedAt ?? .distantPast, $1.createdAt)
+        }
         switch ClaudeAskMatch.of(target.titles, among: tasks.map(\.title)) {
-        case .one(let index): return action(items([tasks[index]])[0], nil)
-        case .several(let indices): return action(items([tasks[indices[0]]])[0], nil)
+        case .one(let index): return with(tasks[index], action)
+        case .several(let indices): return with(tasks[indices[0]], action)
         case .near, .none: return nil
         }
     }
@@ -286,7 +302,7 @@ private struct Conversation {
     /// friday"), the longest title first; else at the last one.
     private func reading(of changes: [ClaudeAskChange]) throws -> ClaudeAskChange? {
         guard changes.count > 1 else { return changes.first }
-        let open = try handler.visibleTasks(openOnly: true)
+        let open = try openTasks()
         return changes.first { match($0.target, among: open).isExact } ?? changes.first
     }
 }

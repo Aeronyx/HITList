@@ -118,7 +118,7 @@ final class ClaudeGatingTests: XCTestCase {
         for words in [shortcut, choose] { XCTAssertTrue(words.contains(ClaudeIntegration.shortcutName), words) }
         XCTAssertTrue(shortcut.contains("Shortcut Input") && shortcut.contains("Request"), shortcut)
         XCTAssertTrue(choose.contains("Settings → This Mac → Shortcuts"), choose)
-        XCTAssertTrue(choose.contains("Set Up…") && choose.contains("Choose…"), choose)
+        XCTAssertTrue(choose.contains("Set Up…") && choose.contains("Choose…") && choose.contains("Try"), choose)
         XCTAssertEqual(ClaudeIntegration.shortcutsURL.scheme, "shortcuts")
     }
 
