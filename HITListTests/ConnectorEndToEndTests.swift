@@ -51,6 +51,7 @@ final class ConnectorEndToEndTests: XCTestCase {
             copyText: { ClaudeAccountCopy.text(ClaudeToolHandler(context: context, rule: settings.rule)) }, standsInTheBackground: true,
             log: { line, _ in print("E2E LOG \(line)") })
         connector.refresh()
+        connector.hearChanges(of: container)
         for _ in 0..<150 where connector.state != .ready { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(connector.state, .ready)
         await connector.refreshStatus()

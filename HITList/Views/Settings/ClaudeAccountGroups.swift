@@ -17,6 +17,7 @@ struct ClaudeAccountGroups: View {
     @State private var isWorking = false
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(connector: ClaudeAccountConnector, rule: ClaudeAccessRule) {
         self.connector = connector
@@ -31,16 +32,20 @@ struct ClaudeAccountGroups: View {
     var body: some View {
         VStack(alignment: .leading, spacing: HITSpacing.xl) {
             mainGroup
-            if showsSteps { stepsGroup.transition(.opacity) }
+            if showsSteps, apps.isEmpty { stepsGroup.transition(.opacity) }
             if isOn, connector.status != nil {
                 copyGroup.transition(.opacity)
                 if !apps.isEmpty { appsGroup.transition(.opacity) }
+                // Under the row that asks for them: above it they pushed that row away from the finger on it.
+                if showsSteps, !apps.isEmpty { stepsGroup.transition(.opacity) }
             }
         }
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: isOn)
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: showsSteps)
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: connector.status)
-        .task(id: isOn) { await follow() }
+        .task(id: Following(isOn: isOn, hasCode: connector.code != nil, isLookedAt: isLookedAt)) {
+            if isOn { await connector.follow(isLookedAt: isLookedAt) }
+        }
         .onChange(of: apps.count) { old, new in
             // The app that was being connected has signed in: the steps and the code have done their work.
             if new > old {
@@ -57,14 +62,19 @@ struct ClaudeAccountGroups: View {
         }
     }
 
-    /// The relay's word while the page is open: often while an app is being connected, else now and then.
-    private func follow() async {
-        guard isOn else { return }
-        while !Task.isCancelled {
-            await connector.refreshStatus()
-            try? await Task.sleep(for: showsSteps ? .seconds(4) : .seconds(30))
-        }
+    /// What the relay is asked by (`follow`): each change asks at once.
+    private struct Following: Equatable {
+        var isOn: Bool
+        var hasCode: Bool
+        var isLookedAt: Bool
     }
+
+    #if os(macOS)
+    @Environment(\.appearsActive) private var isLookedAt
+    #else
+    @Environment(\.scenePhase) private var scenePhase
+    private var isLookedAt: Bool { scenePhase == .active }
+    #endif
 
     // MARK: The switch and how it stands
 
@@ -81,12 +91,11 @@ struct ClaudeAccountGroups: View {
             .accessibilityIdentifier("claude-account")
             if isOn {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
-                    lineRow(connector.problem.map { ClaudeAccountWords.Line(title: "Not connected", detail: ClaudeAccountWords.words($0), trouble: true) }
-                            ?? ClaudeAccountWords.line(connector.state, status: connector.status, now: context.date))
+                    lineRow(ClaudeAccountWords.line(connector.state, status: connector.status, problem: connector.problem, now: context.date))
                 }
                 .accessibilityIdentifier("claude-account-status")
                 if let waiting = connector.status?.waiting, waiting > 0 {
-                    HITMenuRowLabel(ClaudeAccountWords.waiting(waiting), systemImage: "hourglass").hitRowPadding()
+                    lineRow(ClaudeAccountWords.Line(title: ClaudeAccountWords.waiting(waiting, isReady: connector.state == .ready)))
                 }
                 ForEach(connector.status?.differing(from: ClaudeAccountWords.sees(rule), on: connector.thisDevice) ?? [], id: \.device) { device in
                     lineRow(ClaudeAccountWords.differs(device))
@@ -107,45 +116,60 @@ struct ClaudeAccountGroups: View {
     // MARK: The steps
 
     private var stepsGroup: some View {
-        let steps = ClaudeAccountWords.steps
-        return HITGroup(ClaudeAccountWords.stepsTitle, footer: ClaudeAccountWords.stepsFooter) {
-            HITMenuRow(steps[0].title, subtitle: steps[0].detail, systemImage: "1.circle", trailing: {
-                button(copied == "address" ? "Copied" : ClaudeAccountWords.copyAddress, id: "claude-account-copy") {
+        HITGroup(ClaudeAccountWords.stepsTitle, footer: ClaudeAccountWords.stepsFooter) {
+            stepRow(0) {
+                button(copied == "address" ? "Copied" : ClaudeAccountWords.copyAddress, spoken: copied == "address" ? nil : ClaudeAccountWords.steps[0].title, id: "claude-account-copy") {
                     guard let address = connector.status?.address else { return }
                     copy(address.absoluteString, as: "address")
                 }
-            })
-            #if os(macOS)
-            HITMenuRow(steps[1].title, subtitle: steps[1].detail, systemImage: "2.circle", trailing: { openButton })
-            #else
-            // Beside a button this long the words had a third of an iPhone's width.
-            VStack(alignment: .leading, spacing: HITSpacing.s) {
-                HITMenuRowLabel(steps[1].title, subtitle: steps[1].detail, systemImage: "2.circle").foregroundStyle(HITColor.text)
-                openButton.padding(.leading, HITRowMetrics.iconColumn + HITSpacing.m)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .hitRowPadding()
-            #endif
-            HITMenuRow(steps[2].title, subtitle: steps[2].detail, systemImage: "3.circle", trailing: {
+            stepRow(1) {
+                button(ClaudeAccountWords.openConnectors, id: "claude-account-open") { openURL(ClaudeAccountWords.connectorsPage) }
+            }
+            stepRow(2) {
                 button(connector.code == nil ? ClaudeAccountWords.showCode : ClaudeAccountWords.newCode, id: "claude-account-code") {
                     work { await connector.makeCode() }
                 }
                 .disabled(isWorking)
-            })
+            }
             if let code = connector.code { codeRow(code) }
+            if let failure = connector.failure, failure.asked == .code { lineRow(ClaudeAccountWords.line(failure)) }
         }
     }
 
-    private var openButton: some View {
-        button(ClaudeAccountWords.openConnectors, id: "claude-account-open") { openURL(ClaudeAccountWords.connectorsPage) }
+    /// A step's words and its button beside them; under them at the accessibility text sizes, where beside it they had room for a letter in
+    /// each line, and the second's on an iPhone, whose button is long.
+    @ViewBuilder
+    private func stepRow(_ index: Int, @ViewBuilder button: () -> some View) -> some View {
+        let step = ClaudeAccountWords.steps[index], image = "\(index + 1).circle"
+        #if os(macOS)
+        let isUnder = false
+        #else
+        let isUnder = index == 1 || typeSize.isAccessibilitySize
+        #endif
+        if isUnder {
+            VStack(alignment: .leading, spacing: HITSpacing.s) {
+                HITMenuRowLabel(step.title, subtitle: step.detail, systemImage: image).foregroundStyle(HITColor.text)
+                button().padding(.leading, HITRowMetrics.iconColumn + HITSpacing.m)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hitRowPadding()
+        } else {
+            HITMenuRow(step.title, subtitle: step.detail, systemImage: image, trailing: button)
+        }
     }
 
     private func codeRow(_ code: ConnectorCode) -> some View {
-        TimelineView(.periodic(from: .now, by: 15)) { context in
-            HStack(alignment: .center, spacing: HITSpacing.m) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: HITSpacing.s))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: HITSpacing.m))
+        return TimelineView(.periodic(from: .now, by: 15)) { context in
+            layout {
                 VStack(alignment: .leading, spacing: 2) {
+                    // One line, whatever the text's size: half a code in the next is read as another.
                     Text(code.code)
                         .font(.system(.title2, design: .monospaced, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
                         .foregroundStyle(code.expiresAt > context.date ? HITColor.text : Theme.secondaryText)
                         .textSelection(.enabled)
                         .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
@@ -155,18 +179,23 @@ struct ClaudeAccountGroups: View {
                         .foregroundStyle(Theme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: HITSpacing.s)
-                button(copied == "code" ? "Copied" : "Copy", id: "claude-account-code-copy") { copy(code.code, as: "code") }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: HITSpacing.s) }
+                button(copied == "code" ? "Copied" : "Copy", spoken: copied == "code" ? nil : "Copy the code", id: "claude-account-code-copy") { copy(code.code, as: "code") }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, HITRowMetrics.iconColumn + HITSpacing.m)
         }
         .hitRowPadding()
     }
 
-    private func button(_ title: String, id: String, _ action: @escaping () -> Void) -> some View {
+    /// `spoken`: what VoiceOver says of it, where two of one name are on the page.
+    private func button(_ title: String, spoken: String? = nil, id: String, _ action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(HITButtonStyle(.secondary, size: .small))
             .fixedSize()
+            // Its capsule is as tall at every size: past this the words stood out of it.
+            .dynamicTypeSize(...HITType.controlSizeCap)
+            .accessibilityLabel(spoken ?? title)
             .accessibilityIdentifier(id)
     }
 
@@ -203,6 +232,7 @@ struct ClaudeAccountGroups: View {
                        role: .destructive, accessory: .none) { asksDisconnect = true }
                 .disabled(isWorking)
                 .accessibilityIdentifier("claude-account-disconnect")
+            if let failure = connector.failure, failure.asked == .disconnect { lineRow(ClaudeAccountWords.line(failure)) }
         }
     }
 

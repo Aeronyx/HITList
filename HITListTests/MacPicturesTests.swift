@@ -121,10 +121,10 @@ final class MacPicturesTests: XCTestCase {
         for (name, on, apps, devices, code, isWelcome, refuses) in [
             ("off", false, "", mac, false, false, nil), ("ready", true, "", mac, false, true, nil), ("code", true, "", mac, true, true, nil),
             ("connected", true, claude, mac, false, true, nil), ("differs", true, claude, mac + "," + phone, false, true, nil),
-            ("old relay", true, "", mac, false, false, .relayTooOld),
+            ("old relay", true, "", mac, false, false, .relayTooOld), ("unreachable", true, claude, mac, false, false, .unreachable),
         ] as [(String, Bool, String, String, Bool, Bool, StreamInboxProblem?)] {
             settings.isAccountOn = on
-            PretendConnectorRelay.status = refuses == nil ? #"{"address":"https://relay.example.workers.dev/mcp","apps":[\#(apps)],"devices":[\#(devices)],"waiting":0}"# : nil
+            PretendConnectorRelay.status = refuses != .relayTooOld ? #"{"address":"https://relay.example.workers.dev/mcp","apps":[\#(apps)],"devices":[\#(devices)],"waiting":0}"# : nil
             PretendConnectorRelay.code = #"{"code":"K7MP-2QXW","expiresAt":"\#(at(-9.5))"}"#
             var sockets: [ClaudeAccountConnectorTests.PretendSocket] = []
             let connector = ClaudeAccountConnector(settings: settings, relay: { .init(link: link, device: "Mac-1") }, client: .live(protocolClasses: [PretendConnectorRelay.self]),
@@ -135,6 +135,11 @@ final class MacPicturesTests: XCTestCase {
             if isWelcome { await sockets.first?.welcome() }
             if code { await connector.makeCode() }
             await connector.refreshStatus()
+            if name == "unreachable" {
+                // Its word from before is known; Disconnect doesn't reach it now.
+                PretendConnectorRelay.status = nil
+                await connector.disconnectApps()
+            }
             await open(ScrollView { ClaudeSettingsSection(settings: settings, connector: connector).padding(HITSpacing.xl).frame(width: 640) }, size: NSSize(width: 700, height: on ? 1500 : 1100))
             await spin(0.4)
             try picture("claude page \(name)")

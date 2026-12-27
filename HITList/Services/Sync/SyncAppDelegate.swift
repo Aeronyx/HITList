@@ -149,10 +149,10 @@ final class SyncAppDelegate: NSObject, UIApplicationDelegate {
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         guard !SyncAppDelegateSupport.isTesting else { completionHandler(.noData); return }
         // Brief 176: the Stream ring's relay says a capture just arrived (`{"hitlist":{"inbox":1}}`, never CloudKit's).
-        // The inbox's own check runs after any already under way, and the handler answers when it ends or at 25 s,
-        // whichever is first: the wait for the check under way counts inside the 25 s.
+        // The inbox's own check runs after any already under way, and the handler answers when it ends or at 23 s,
+        // whichever is first: the wait for the check under way counts inside the 23 s.
         // Round 42: with `"claude":1` beside it, Claude asked something and no device was there: this one answers for a few
-        // seconds. Both are done for either, since Apple may keep only the later of two pushes.
+        // seconds, as long at the most. Either is looked after with the other's push: Apple may keep only the later of two.
         if StreamInbox.isWakePush(userInfo) {
             Task { @MainActor in
                 async let answered: Void = ClaudeAccountConnector.handleWakePush(userInfo)
