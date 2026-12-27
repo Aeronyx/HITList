@@ -268,7 +268,7 @@ final class Review218Tests: XCTestCase {
     /// Undo promises a backup; put back (Import JSON), every task is here again, and the app no longer knows any of them came
     /// from Todoist: Undo is not offered, and the next import adds a second copy of all that changed on either side.
     func testABackupPutBackAfterUndoLeavesAWayBack() async throws {
-        XCTExpectFailure("Open, by the coordinator's ruling 2: a restored backup's tasks are nobody's import. Undo's question says that importing again brings the tasks back and the backup is only for something lost.")
+        XCTExpectFailure("Open, by the coordinator's ruling 2: a restored backup's tasks are nobody's import. Undo's question says that importing again brings the tasks back, and names no backup.")
         let truth = try await truth()
         let road = road("restored")
         try await road.firstImport(first, on: day0, recordsMatches: true)

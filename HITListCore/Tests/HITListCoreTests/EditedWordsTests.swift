@@ -35,6 +35,7 @@ final class EditedWordsTests: XCTestCase {
         XCTAssertEqual(same("Call mom tomorrow", "Dentist tomorrow at 5"), [])
         XCTAssertEqual(same("Party friday", "Buy cake friday p2"), [])
         XCTAssertEqual(same("Call mom tomorrow", "Call Sam tomorrow at 5"), [], "they share their first word")
+        XCTAssertEqual(same("Call Ana friday about rent", "Call Ana Friday at 5pm rent"), [], "a day pasted with its time")
         XCTAssertEqual(same("friday", "Dentist friday at 5"), [], "nothing before the change: the day was typed over")
     }
 

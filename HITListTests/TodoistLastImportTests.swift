@@ -87,12 +87,14 @@ final class TodoistLastImportTests: XCTestCase {
         road.model.reloadReceipts()
         XCTAssertEqual(road.model.receipt?.date, day0)
         XCTAssertTrue(road.model.undoSubtitle.hasSuffix(": 44 tasks, 5 Groups, 3 labels, 2 filters"), road.model.undoSubtitle)
-        let end = " Importing again brings its tasks back as Todoist has them; the backup saved first is only for something lost."
-        XCTAssertTrue(road.model.undoQuestion(context: road.context).hasSuffix("Since then 3 tasks have been completed and 9 tasks changed here; they go too. Wait for the filled bolt on your other devices first: what you added there under these tasks, and this device hasn’t heard of, goes with them." + end),
+        let goes = "Its tasks go, also the 3 completed and 9 changed here since.", stays = " What you added to stays: a task with a checklist line of yours, a Group or label in use, a filter you edited."
+        let end = " Importing again brings them back as Todoist has them."
+        XCTAssertTrue(road.model.undoQuestion(context: road.context).hasSuffix(goes + stays + " Wait for the filled bolt on your other devices first, or what you added there may go too." + end),
                       road.model.undoQuestion(context: road.context))
         // On the app's own engine that is fetched first (`testUndoAsksICloudFirst`), and the question does not say to wait.
         road.hearFirst = { true }
-        XCTAssertTrue(road.makeModel().undoQuestion(context: road.context).hasSuffix("changed here; they go too." + end))
+        XCTAssertTrue(road.makeModel().undoQuestion(context: road.context).hasSuffix(goes + stays + end))
+        XCTAssertLessThan(road.makeModel().undoQuestion(context: road.context).count, 330, "few words: an iPhone gives them a narrow column")
         XCTAssertEqual(road.model.undoButtonTitle(context: road.context), "Remove 42 tasks", "one deleted here, one holding a line of his")
     }
 
@@ -435,8 +437,8 @@ final class TodoistLastImportTests: XCTestCase {
 
         func button() throws -> String { TodoistImportCard.confirmTitle(try XCTUnwrap(road.model.plan)) }
         func moment(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
-        let day = day0Words, tail = " Importing again brings its tasks back as Todoist has them; the backup saved first is only for something lost."
-        let stays = " Its tasks go, even ones completed or changed since. A task holding a checklist line you added stays, and so does a Group or label that holds something of yours."
+        let day = day0Words, tail = " Importing again brings them back as Todoist has them."
+        let stays = " What you added to stays: a task with a checklist line of yours, a Group or label in use"
 
         // Read my Todoist: what stays, how many, and what to press how often. (Of the 42 that came he deleted one here and
         // ticked two; open there and not here: that one, one of the two, his own of the same title that he ticked, and three
@@ -447,7 +449,7 @@ final class TodoistLastImportTests: XCTestCase {
 
         // Undo last import, once: the completed tasks. The preview stays open.
         XCTAssertEqual(road.model.undoSubtitle, "\(moment(day2)): 3 completed tasks. Then the import before it")
-        XCTAssertEqual(road.model.undoQuestion(context: context), "The import of \(moment(day2)) made 3 completed tasks.\(stays) Earlier imports stay; Undo takes them back one at a time.\(tail)")
+        XCTAssertEqual(road.model.undoQuestion(context: context), "The import of \(moment(day2)) made 3 completed tasks. Its tasks go.\(stays). Earlier imports stay.\(tail)")
         XCTAssertEqual(road.model.undoButtonTitle(context: context), "Remove 3 tasks")
         await road.model.undoShowingWork(context: context)
         XCTAssertEqual(road.model.message, "Removed 3 completed tasks from the last import.")
@@ -455,7 +457,7 @@ final class TodoistLastImportTests: XCTestCase {
 
         // Twice: the first import. One task stays, for the line he had added to it, and the preview says so.
         XCTAssertEqual(road.model.undoSubtitle, "\(moment(day0)): 42 tasks, 4 Groups, 3 labels, 2 filters")
-        XCTAssertEqual(road.model.undoQuestion(context: context), "The import of \(moment(day0)) made 42 tasks, 4 Groups, 3 labels, 2 filters.\(stays) A filter you edited since stays. Since then 2 tasks have been completed and 9 tasks changed here; they go too.\(tail)")
+        XCTAssertEqual(road.model.undoQuestion(context: context), "The import of \(moment(day0)) made 42 tasks, 4 Groups, 3 labels, 2 filters. Its tasks go, also the 2 completed and 9 changed here since.\(stays), a filter you edited.\(tail)")
         XCTAssertEqual(road.model.undoButtonTitle(context: context), "Remove 40 tasks")
         await road.model.undoShowingWork(context: context)
         XCTAssertEqual(road.model.message, "Removed 40 tasks, 3 Groups, 3 labels, 2 filters from the last import. 1 task holding a checklist line you added stayed. 1 Group or label that now holds something of yours stayed.")

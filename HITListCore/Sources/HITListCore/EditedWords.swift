@@ -27,7 +27,8 @@ public enum EditedWords {
     /// None for a title pasted or typed over another, which is a new one though a word of the old one ("tomorrow") happens to be
     /// in it. The keyboard's own changes are told from that by any one of these: they are at least half of the stretch before
     /// and after; every letter of the stretch is the one that was there ("friday withana" → "Friday with Ana"); or only the last
-    /// word of it is another, the one the keyboard was correcting, and words of the title stand outside it.
+    /// word of it is another, near enough to be the keyboard's correction of it ("wihtana" → "with Ana", not "about" → "at 5pm"),
+    /// and words of the title stand outside it.
     public static func unchanged(from old: [UInt8], to new: [UInt8], prefix: Int, suffix: Int) -> [Pair] {
         let before = words(of: old, outside: prefix, old.count - suffix)
         let after = words(of: new, outside: prefix, new.count - suffix)
@@ -55,8 +56,27 @@ public enum EditedWords {
         if 2 * pairs.count >= before.count, 2 * pairs.count >= after.count { return pairs }
         if letters(before) == letters(after) { return pairs }
         let isInPlace = words(of: old, outside: 0, old.count).count > before.count
-        guard isInPlace, let last = pairs.last, pairs.count == before.count - 1, last.old == before[pairs.count - 1].range else { return [] }
-        return pairs
+        guard isInPlace, let last = pairs.last, pairs.count == before.count - 1, last.old == before[pairs.count - 1].range,
+              let wrong = before.last, let next = after.firstIndex(where: { $0.range == last.new }).map({ $0 + 1 }), next < after.count
+        else { return [] }
+        let right = letters(Array(after[next...]))
+        return isNear(Array(wrong.key), Array(right)) ? pairs : []
+    }
+
+    /// Whether a third of the letters at most, or two, have to change to make one the other.
+    private static func isNear(_ a: [Character], _ b: [Character]) -> Bool {
+        guard a.count <= 60, b.count <= 60 else { return false }
+        var row = Array(0...b.count)
+        for i in 1...max(a.count, 1) where !a.isEmpty {
+            var corner = row[0]
+            row[0] = i
+            for j in 1...max(b.count, 1) where !b.isEmpty {
+                let above = row[j]
+                row[j] = min(above + 1, row[j - 1] + 1, corner + (a[i - 1] == b[j - 1] ? 0 : 1))
+                corner = above
+            }
+        }
+        return row[b.count] <= max(2, a.count / 3)
     }
 
     private static func letters(_ words: [(range: Range<Int>, key: String)]) -> String { words.map(\.key).joined() }

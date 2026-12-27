@@ -95,7 +95,9 @@ public struct QuickAddParser: Sendable {
         let range: Range<String.Index>
     }
 
-    /// Splits on whitespace but keeps `#"Two Words"` and `"quoted text"` together.
+    /// Splits on whitespace but keeps `#"Two Words"` and `"quoted text"` together. After a "#" or an "@" the curly quotes hold a
+    /// name too: they are what the iPhone's quote key and the Mac's fields write. Anywhere else a curly quote is a mark like any
+    /// other (`6” pipe tomorrow`).
     static func words(in input: String) -> [Word] {
         var result: [Word] = []
         var i = input.startIndex
@@ -104,9 +106,11 @@ public struct QuickAddParser: Sendable {
             guard i < input.endIndex else { break }
             let start = i
             var inQuotes = false
+            let isName = "#@".contains(input[start])
             while i < input.endIndex {
                 let c = input[i]
                 if c == "\"" { inQuotes.toggle() }
+                else if isName, quotes.contains(c), inQuotes || i == input.index(after: start) { inQuotes.toggle() }
                 else if c.isWhitespace && !inQuotes { break }
                 i = input.index(after: i)
             }
@@ -718,22 +722,28 @@ public struct QuickAddParser: Sendable {
     /// Resolves a `#`/`@`-prefixed name. Supports quoted names and multi-word known names.
     /// The marks that end a clause.
     private static let stops = ",.;:!?"
+    private static let quotes = "\"“”„"
 
     /// Whether anything but such marks follows the "#" or the "@" ("Wait #..." names nothing).
     static func namesSomething(_ word: String) -> Bool { word.dropFirst().contains { !stops.contains($0) } }
 
     func matchName(words: [Word], at i: Int, prefix: Character, known: [String]) -> (String, Int) {
-        var raw = String(words[i].text.dropFirst())
-        if raw.count >= 2, raw.hasPrefix("\""), raw.hasSuffix("\"") {
-            raw = String(raw.dropFirst().dropLast())
-            return (canonical(raw, in: known) ?? raw, 1)
-        }
+        let raw = String(words[i].text.dropFirst())
         // The stop or the comma that ends its clause is no part of a name ("#Work, then …"; two spaces make a stop on an iPhone),
-        // unless a name of yours ends so. Until 1.0 "#Work." made a second Group.
-        func bare(_ word: String) -> String {
-            var word = word
-            while word.count > 1, let last = word.last, Self.stops.contains(last) { word.removeLast() }
-            return word
+        // unless a name of yours ends so: the word, then the word with one mark fewer at a time. Until 1.0 "#Work." made a second
+        // Group.
+        func readings(_ word: String) -> [String] {
+            var all = [word], rest = word
+            while rest.count > 1, let last = rest.last, Self.stops.contains(last) {
+                rest.removeLast()
+                all.append(rest)
+            }
+            return all
+        }
+        if let first = raw.first, Self.quotes.contains(first), let quoted = readings(raw).last, quoted.count > 2,
+           let last = quoted.last, Self.quotes.contains(last) {
+            let name = String(quoted.dropFirst().dropLast())
+            return (canonical(name, in: known) ?? name, 1)
         }
         // Try the longest known multi-word name starting with this word.
         var best: (String, Int)? = nil
@@ -743,14 +753,13 @@ public struct QuickAddParser: Sendable {
             var ok = parts[0] == raw.lowercased()
             if ok {
                 for k in 1..<parts.count where words[i + k].lower != parts[k]
-                    && !(k == parts.count - 1 && bare(words[i + k].lower) == parts[k]) { ok = false; break }
+                    && !(k == parts.count - 1 && readings(words[i + k].lower).contains(parts[k])) { ok = false; break }
             }
             if ok, best == nil || parts.count > best!.1 { best = (name, parts.count) }
         }
         if let best { return best }
-        if let yours = canonical(raw, in: known) { return (yours, 1) }
-        raw = bare(raw)
-        return (canonical(raw, in: known) ?? raw, 1)
+        let all = readings(raw)
+        return (all.lazy.compactMap { canonical($0, in: known) }.first ?? all[all.count - 1], 1)
     }
 
     func canonical(_ name: String, in known: [String]) -> String? {

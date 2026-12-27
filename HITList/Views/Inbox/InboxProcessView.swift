@@ -286,7 +286,8 @@ struct InboxProcessView: View {
     /// What Return will apply, like quick add's chips.
     @ViewBuilder
     private func tokenChips(_ task: TaskItem) -> some View {
-        if let p = titleEdit?.parsed(parser, for: task, .final, waking: false) {
+        if let edit = titleEdit, edit.title.trimmingCharacters(in: .whitespacesAndNewlines) != task.title {
+            let p = edit.parsed(parser, for: task, .final, waking: false)
             HStack(spacing: 6) {
                 if let due = p.dueDate { chip(DueFormatter.text(for: due, hasTime: p.hasDueTime, now: now), "calendar", .blue) }
                 if let r = p.recurrence { chip(r.displayText, "repeat", .teal) }
@@ -599,9 +600,8 @@ struct InboxProcessView: View {
         guard let edited = titleEdit else { return false }
         titleEdit = nil
         let text = edited.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        // The same words can hold a date typed again: the chip said so.
-        guard !text.isEmpty, text != task.title || !edited.parsed(parser, for: task, .final, waking: false).tokens.isEmpty
-        else { return false }
+        // The title it had: nothing was changed, whatever was taken out and brought back on the way.
+        guard !text.isEmpty, text != task.title else { return false }
         let edit = ReviewTitleEdit.apply(edited, parser: parser, to: task, in: context)
         if edit.touchesReminders { rescheduleNotifications() }
         return edit.handled

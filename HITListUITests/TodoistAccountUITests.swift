@@ -285,7 +285,7 @@ final class TodoistAccountUITests: XCTestCase {
         undoRow.tap()
         let remove = app.buttons["Remove 47 tasks"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        let question = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Importing again brings its tasks back as Todoist has them; the backup saved first is only for something lost.")).firstMatch
+        let question = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Importing again brings them back as Todoist has them.")).firstMatch
         XCTAssertTrue(question.exists, "the question says so")
         XCTAssertTrue(question.label.contains("Wait for the filled bolt on your other devices first"), "no engine runs here: \(question.label)")
         shot("33-undo-question-with-the-backup")
@@ -323,7 +323,7 @@ final class TodoistAccountUITests: XCTestCase {
             if !goesOn { shot("35-checking-icloud-first") }
             let anyway = app.buttons["Undo Anyway"].firstMatch
             XCTAssertTrue(anyway.waitForExistence(timeout: 10), "asked once more")
-            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "HITList couldn’t check iCloud: what you added on another device under these tasks")).firstMatch.exists)
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "HITList couldn’t check iCloud. What you added under these tasks on another device may go too.")).firstMatch.exists)
             if goesOn {
                 shot("36-asked-once-more")
                 anyway.tap()
