@@ -69,4 +69,43 @@ final class Review216ThirdTests: XCTestCase {
         XCTAssertEqual(ClaudeAskRequest("done \"What’s for dinner?\""), .done(ClaudeAskTarget("\"What’s for dinner?\"")))
         XCTAssertEqual(ClaudeAskRequest("Can you mark Buy milk as done?"), .done(ClaudeAskTarget("Buy milk")))
     }
+
+    // MARK: - The last look
+
+    /// A dash is how a password is written down as often as a colon; and a dash stands in many a title.
+    func testAPasswordAfterADashIsMasked() {
+        for (title, secret) in [("Wifi password - Tortuga88", "Tortuga88"), ("Netflix password - bluebird7", "bluebird7"), ("Password – hunter2", "hunter2"),
+                                ("Password — Tortuga", "Tortuga"), ("Netflix pass - hunter2", "hunter2"), ("Alarm code - 4415", "4415"), ("Gate key – A4F9", "A4F9")] {
+            XCTAssertFalse(ClaudeAskMask.plain(title).contains(secret), ClaudeAskMask.plain(title))
+        }
+        for title in ["Bus pass - renew online", "Login - fix the button", "Code review - part 2", "Keys - wallet, passport", "Wifi password - ask the landlord again",
+                      "Boarding pass - print", "Change the password-reset page"] {
+            XCTAssertFalse(ClaudeAskMask.plain(title).contains(ClaudeAskMask.hidden), ClaudeAskMask.plain(title))
+        }
+    }
+
+    /// A line of words among passwords neither shows itself nor lets out what follows; a sentence is still told.
+    func testALineOfWordsDoesNotEndAListOfPasswords() {
+        for heading in ["Passwords", "Passwords:", "Logins"] {
+            let list = ClaudeAskMask.plain(heading + "\nHome wifi sunflower\nGmail hunter2\nNetflix bluebird7", lines: true)
+            XCTAssertFalse(["sunflower", "hunter2", "bluebird7"].contains(where: list.contains), list)
+            let shown = ClaudeAskMask.plain(heading + "\nchange them every single month\nGmail hunter2\nNetflix bluebird7", lines: true)
+            // Right under a colon the first line goes whatever it is.
+            XCTAssertEqual(shown.contains("change them every single month"), !heading.hasSuffix(":"), shown)
+            XCTAssertFalse(shown.contains("hunter2") || shown.contains("bluebird7"), shown)
+        }
+        for list in ["Secrets:\nGmail hunter2\nNetflix bluebird7", "Keys:\nGmail hunter2\nNetflix bluebird7", "Tokens\ngithub abc12"] {
+            let shown = ClaudeAskMask.plain(list, lines: true)
+            XCTAssertFalse(["hunter2", "bluebird7", "abc12"].contains(where: shown.contains), shown)
+        }
+        XCTAssertEqual(ClaudeAskMask.plain("Tokens\narcade\nsubway", lines: true), "Tokens\narcade\nsubway")
+    }
+
+    /// HITList's own answers write a title in single quotes, and Claude may hand one back so.
+    func testSingleQuotesSayThatItIsOneTitle() {
+        for said in ["add ‘Call Sam and add Ana to the group’", "add 'Call Sam and add Ana to the group'", "add ‘Sam’s list; add Ana’"] {
+            guard case .add = ClaudeAskRequest(said) else { XCTFail(said); continue }
+        }
+        XCTAssertEqual(ClaudeAskRequest("add Sam's milk; add Ana's eggs"), .severalAtOnce(.add), "two apostrophes are no quotes")
+    }
 }

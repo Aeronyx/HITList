@@ -201,6 +201,12 @@ public enum ClaudeAskMask {
             guard !words.isEmpty else { return match[0] }
             return words[0].count < 8 && !match[1].lowercased().hasPrefix("cred") ? match[0] : match[1] + " – " + words.joined(separator: " ")
         }
+        // "Wifi password - Tortuga88", and a dash as people put one anywhere: "Bus pass - renew online".
+        out = Pattern.secretAfterDash.replace(in: out) { isPlainWords($0[2]) ? $0[0] : $0[1] + " " + hidden }
+        out = Pattern.codeAfterDash.replace(in: out) { match in
+            let isOne = match[2].split(whereSeparator: \.isWhitespace).contains(where: mayBeASecret) || looksLikeAKey(match[2])
+            return isOne ? match[1] + " " + hidden : match[0]
+        }
         out = Pattern.secretAfterIs.replace(in: out, with: "$1 " + hidden)
         out = Pattern.codeAfterIs.replace(in: out, with: "$1 " + hidden)
         out = Pattern.secretThenValue.replace(in: out, with: "$1 " + hidden)
@@ -232,11 +238,11 @@ public enum ClaudeAskMask {
     /// What the lines under one are.
     private enum Under {
         case nothing
-        /// "Recovery codes:", "Passwords": secrets, until a line that is a sentence.
+        /// "Recovery codes:", "Passwords": secrets, but for a line that is a sentence. After one it is `maybe`.
         case secrets
         /// "Backup codes" with no mark, or a word for something else as well ("keys" on a packing list): only a line that
-        /// looks like one, or under the first of the two a single word or a line with one that may be a password.
-        case maybe(aWordToo: Bool)
+        /// looks like one; a single word or a line with a password in it only where the heading leaves less doubt.
+        case maybe(aWordToo: Bool, aPasswordToo: Bool)
         /// "Seed phrase": all that follows, for its lines are words.
         case phrase
     }
@@ -248,8 +254,10 @@ public enum ClaudeAskMask {
         for line in text.split(separator: "\n").map(String.init) {
             let isOne = switch under {
             case .nothing: false
-            case .secrets: !isPlainWords(line)
-            case .maybe(let aWordToo): looksLikeAKey(line) || (aWordToo && (!line.contains(" ") || line.split(separator: " ").contains(where: mayBeASecret)))
+            // "Home wifi sunflower" is a name and a password; a sentence has more to say.
+            case .secrets: !isPlainWords(line) || line.split(separator: " ").count < 4
+            case .maybe(let aWordToo, let aPasswordToo):
+                looksLikeAKey(line) || (aWordToo && !line.contains(" ")) || (aPasswordToo && line.split(separator: " ").contains(where: mayBeASecret))
             case .phrase: true
             }
             if isOne {
@@ -257,9 +265,12 @@ public enum ClaudeAskMask {
                 continue
             }
             if Pattern.phraseHeading.isIn(line) { under = .phrase
-            } else if Pattern.thingsHeading.isIn(line) { under = .maybe(aWordToo: false)
+            } else if Pattern.thingsHeading.isIn(line) {
+                under = .maybe(aWordToo: false, aPasswordToo: Pattern.markAtTheEnd.isIn(line) || Pattern.secretsHeading.isIn(line))
             } else if Pattern.listHeading.isIn(line) {
-                under = Pattern.markAtTheEnd.isIn(line) || Pattern.passwordsHeading.isIn(line) ? .secrets : .maybe(aWordToo: true)
+                let isSure = Pattern.markAtTheEnd.isIn(line) || Pattern.passwordsHeading.isIn(line)
+                under = isSure ? .secrets : .maybe(aWordToo: true, aPasswordToo: true)
+            } else if case .secrets = under { under = .maybe(aWordToo: true, aPasswordToo: true)
             } else { under = .nothing }
             out.append(line)
         }
@@ -629,9 +640,12 @@ private struct Pattern {
     static let secretAfterMark = Pattern(#"\b("# + secret + #")["'”’)]{0,2}\s*(?:[:=]|->|→)[^\n]*(?:(?<=[:=>→])\n[^\n]*)?"#)
     /// The word, then what follows its mark, on its line or alone under it.
     static let codeAfterMark = Pattern(#"\b("# + code + #")["'”’)]{0,2}\s*(?:[:=]|->|→)([^\n]*(?:(?<=[:=>→])\n[^\n]*)?)"#)
+    static let secretAfterDash = Pattern(#"\b("# + secret + #")["'”’)]{0,2}\s+[-–—]\s+([^\n]+)"#)
+    static let codeAfterDash = Pattern(#"\b("# + code + #")["'”’)]{0,2}\s+[-–—]\s+([^\n]+)"#)
     /// A line that ends by naming several: the lines under it are they.
     static let listHeading = Pattern(#"\b(?:codes|passwords|pass\s?codes|log-?ins|usernames|credentials|creds|(?:licen[cs]e|recovery|backup|api|access|product|activation|security|ssh|encryption|wi-?fi|wpa|secret|private)\s(?:keys|pins|tokens|combinations))["'”’)]{0,2}\s*(?:[:=\-–]|->|→)?\s*$"#)
     static let markAtTheEnd = Pattern(#"(?:[:=\-–]|->|→)\s*$"#)
+    static let secretsHeading = Pattern(#"\b(?:secrets|tokens)["'”’)]{0,2}\s*$"#)
     /// With or without a mark: nobody says these of anything else, where "codes" may be about something to do.
     static let passwordsHeading = Pattern(#"\b(?:passwords|pass\s?codes|log-?ins|usernames|credentials|creds)["'”’)]{0,2}\s*$"#)
     /// The same words by themselves are things one packs, buys or finds.

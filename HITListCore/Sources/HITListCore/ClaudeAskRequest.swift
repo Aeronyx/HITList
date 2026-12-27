@@ -362,7 +362,9 @@ struct ClaudeAskReader {
     /// is one title ("Boil the pasta, then add salt", "Call Sam and move the meeting to friday"), and so is all that stands
     /// in quotes.
     private func asksForMore(_ said: String) -> Bool {
+        // In single ones too, as HITList's own answers write a title; never from one apostrophe to the next.
         let text = said.replacing(#/"[^"]*"|“[^“”]*”|„[^“”„]*[“”]|«[^«»]*»/#, with: "X")
+            .replacing(#/(^|[\s(,;:])(?:‘[^‘]*’|'[^']*')(?=$|[\s,.;:!?)])/#) { $0.1 + "X" }
         return text.matches(of: #/(?i)(?:(\s*[;.?!])\s+|,\s+|\s+)((?:(?:and|then|also|plus)\s+)*)(?=(?:add|mark|move|reschedule|rename)\s)/#).contains { place in
             let rest = String(text[place.range.upperBound...]), joints = place.2.lowercased()
             if rest.firstMatch(of: #/^(?i)mark\s+(?:as\s+done\b|.+?\s+(?:as\s+)?(?:done|completed?|finished)\b)/#) != nil { return place.1 != nil || !joints.isEmpty }
