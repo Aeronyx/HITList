@@ -20,8 +20,11 @@ extension View {
     func keepsClear(of card: CGRect?) -> some View { modifier(KeepsClearOfCard(card: card)) }
 
     /// Tells where this inline card stands (`PopoutController.inlineCard`).
-    func tellsInlineCard(_ popouts: PopoutController) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { popouts.inlineCard = $0 }
+    /// Only while it is the open one: on its way out it still moves.
+    func tellsInlineCard(_ popouts: PopoutController, key: String) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+            if popouts.state.isInlineOpen(key) { popouts.inlineCard = $0 }
+        }
     }
 }
 
@@ -303,7 +306,10 @@ final class TrackpadSwipeView: NSView {
         // The way the fingers went, whichever way the person has scrolling set.
         let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
         let delta = CGSize(width: event.scrollingDeltaX * sign, height: event.scrollingDeltaY * sign)
-        switch swipe.handle(phase: event.phase, momentum: event.momentumPhase, delta: delta, time: event.timestamp) {
+        let step = swipe.handle(phase: event.phase, momentum: event.momentumPhase, delta: delta, time: event.timestamp)
+        // The toast's, or nobody's: what was held is not the list's any more.
+        if step != .hold, step != .pass { held = [] }
+        switch step {
         case .hold: held.append(event)
         case .pass:
             let events = held + [event]

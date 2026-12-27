@@ -663,6 +663,12 @@ final class PopoutController {
     private func putUp(_ toast: AddedToast) -> Bool {
         guard soloGeneration == toast.generation, awaitedToast == toast.generation, !nextTaskIsBegun else { return false }
         withAnimation(HITMotion.enter) { addedToast = toast }
+        // SwiftUI can hand the card's change over in the middle of that assignment: the next task was begun, and nothing was up
+        // yet to take down.
+        guard awaitedToast == toast.generation else {
+            withAnimation(HITMotion.exit) { addedToast = nil }
+            return false
+        }
         return true
     }
 

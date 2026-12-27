@@ -209,7 +209,7 @@ struct InlineAddRow: View {
                 .background(shape.fill(Theme.surface))
                 .overlay(shape.strokeBorder(Theme.separator, lineWidth: 1).allowsHitTesting(false))
                 .clipShape(shape)
-                .tellsInlineCard(popouts)
+                .tellsInlineCard(popouts, key: key)
                 // While the card asks, a click anywhere on it means keep editing (its buttons take their own).
                 .contentShape(Rectangle())
                 .onTapGesture { if confirmingDiscard { keepEditing() } }

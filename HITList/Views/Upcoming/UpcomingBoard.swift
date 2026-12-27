@@ -251,7 +251,7 @@ struct UpcomingBoard: View {
                                 onKeepEditing: {
                                     withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = false }
                                 })
-                .tellsInlineCard(popouts)
+                .tellsInlineCard(popouts, key: key)
                 // One view per card, so a card opened again starts from its own (empty) draft.
                 .id(popouts.state.quickAdd?.id)
                 .transition(.opacity)
