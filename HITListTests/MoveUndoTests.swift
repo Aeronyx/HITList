@@ -373,13 +373,17 @@ final class MoveUndoTests: XCTestCase {
         popouts.soloLifetime = .milliseconds(100)
         let moved = task("Moved", due: today)
         popouts.move(moved, to: day(1), in: context, now: now)
-        try await Task.sleep(for: .milliseconds(60))
+        // The second's own time is longer than the test: on a busy Mac a tenth of a second can take a whole one.
+        popouts.soloLifetime = .seconds(60)
         popouts.move(moved, to: day(2), in: context, now: now)
-        try await Task.sleep(for: .milliseconds(70))
+        try await Task.sleep(for: .milliseconds(250))
         XCTAssertNotNil(popouts.moveToast, "the first move's timer leaves the second's toast")
-        try await Task.sleep(for: .milliseconds(150))
+        popouts.soloLifetime = .milliseconds(100)
+        popouts.move(moved, to: day(3), in: context, now: now)
+        XCTAssertNotNil(popouts.moveToast)
+        for _ in 0..<250 where popouts.moveToast != nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertNil(popouts.moveToast, "gone after its lifetime")
-        XCTAssertEqual(moved.dueDate, day(2))
+        XCTAssertEqual(moved.dueDate, day(3))
     }
 
     #if os(macOS)

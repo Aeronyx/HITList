@@ -8,10 +8,7 @@ import AppKit
 /// the released 0.9.23, to say what is new.
 @MainActor
 final class Rev219ListToastTests: XCTestCase {
-    private func spin(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
-    }
+    private func spin(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
     @Observable final class Model {
         var message: String?

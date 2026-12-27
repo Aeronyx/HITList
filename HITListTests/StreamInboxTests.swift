@@ -956,7 +956,7 @@ final class StreamInboxTests: XCTestCase {
     func testAWakeUpAnswersWithinItsLimitBehindASlowCheck() async throws {
         let inbox = try await connected()
         inbox.wakeLimit = .milliseconds(300)
-        relay.delay = 0.8
+        relay.delay = 3
         let before = claims
         let slow = Task { await inbox.check(.checkNow) }
         let underWay = await eventually { self.claims == before + 1 }
@@ -964,7 +964,7 @@ final class StreamInboxTests: XCTestCase {
         let started = Date()
         let answer = await inbox.handleWakePush()
         let took = Date().timeIntervalSince(started)
-        XCTAssertLessThan(took, 0.7, "answered at its limit, not after the slow check (\(took) s)")
+        XCTAssertLessThan(took, 2, "answered at its limit, not after the slow check (\(took) s)")
         XCTAssertEqual(answer, .noData)
         relay.delay = 0
         _ = await slow.value

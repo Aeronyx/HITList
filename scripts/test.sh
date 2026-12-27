@@ -60,9 +60,11 @@ run_suite() {
   else
     summary+=("✘ $name: $counts, exit $code (log: $log)")
     failed=1
-    # Surface the cause right away; the full log stays on disk.
+    # Surface the cause right away; the full log stays on disk. Without what the app and its Core Data log while they are tested:
+    # the tests that break a store on purpose make hundreds of such lines, and they hid the one that counted (round 41).
     print -- "--- $name: errors ---"
-    grep -E "(^|: )(error|fatal error): |xcodebuild: error|Testing failed|\*\* (BUILD|TEST) FAILED" "$log" | sort -u | head -120
+    grep -E "(^|: )(error|fatal error): |xcodebuild: error|Testing failed|\*\* (BUILD|TEST) FAILED" "$log" \
+      | grep -vE '^CoreData: |^[0-9]{4}-[0-9-]+ [0-9:.+-]+ HITList\[[0-9]+:[0-9a-f]+\] ' | sort -u | head -120
     print -- "--- $name: last 15 lines ---"
     tail -15 "$log"
   fi

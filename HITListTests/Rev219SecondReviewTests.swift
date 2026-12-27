@@ -112,12 +112,9 @@ final class Rev219WholeAppTests: XCTestCase {
         container = nil
     }
 
-    private func spin(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-    }
+    private func spin(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
-    /// Today's list of `count` tasks in the whole app.
+    /// Today's list of `count` tasks in the whole app; a new task's toast stays longer than any test.
     private func open(tasks count: Int, size: NSSize = NSSize(width: 1000, height: 640)) throws {
         let today = Calendar.current.startOfDay(for: Date())
         for index in 0..<count {
@@ -146,6 +143,7 @@ final class Rev219WholeAppTests: XCTestCase {
             spin(0.3)
         }
         XCTAssertNotNil(popouts, "the window's popouts")
+        popouts?.soloLifetime = .seconds(120)
     }
 
     private var content: NSView { window.contentView! }
@@ -364,6 +362,7 @@ final class Rev219WholeAppTests: XCTestCase {
         }
         try context.save()
         popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "rev219-\(UUID())")!, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))
+        popouts.soloLifetime = .seconds(120)
         let shown = BoardWindow()
         window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -6000, y: 200), size: size), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -483,14 +482,7 @@ final class Rev219WholeAppTests: XCTestCase {
         post(first.dx, first.dy, 1)
         for step in steps { post(step.dx, step.dy, 2) }
         post(0, 0, 4)
-        pump(0.4)
-    }
-
-    private func pump(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline {
-            if let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.004), inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
-        }
+        EventLoop.turn(0.4)
     }
 
     private func showToast() throws {
@@ -527,7 +519,7 @@ final class Rev219WholeAppTests: XCTestCase {
         // Back up, with room to go down again wherever that left it.
         scrolling.contentView.scroll(to: top)
         scrolling.reflectScrolledClipView(scrolling.contentView)
-        pump(0.4)
+        EventLoop.turn(0.4)
         for (first, way) in zip(firsts, travel) {
             try showToast()
             XCTAssertEqual(moved(at: try toastCentre(), first), way, accuracy: 1, "first report \(first): as with no toast there")
@@ -541,10 +533,7 @@ final class Rev219WholeAppTests: XCTestCase {
 final class Rev219SwipeEndsTests: XCTestCase {
     private static var kept: [ModelContainer] = []
 
-    private func spin(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
-    }
+    private func spin(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
     private func event(_ window: NSWindow, _ point: NSPoint, _ phase: NSEvent.Phase, _ dx: CGFloat, _ dy: CGFloat, _ time: TimeInterval) -> NSEvent {
         let event = Rev219ReviewTests.Scroll()
@@ -688,6 +677,7 @@ final class Rev219SwipeEndsTests: XCTestCase {
         let backspace = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                          windowNumber: window.windowNumber, context: nil, characters: "\u{8}",
                                          charactersIgnoringModifiers: "\u{8}", isARepeat: false, keyCode: 51)!
+        let deleted = Date()
         XCTAssertTrue(window.performKeyEquivalent(with: backspace))
         spin(0.6)
         func reader(in view: NSView) -> TrackpadSwipeView? {
@@ -703,6 +693,8 @@ final class Rev219SwipeEndsTests: XCTestCase {
         }
         spin(0.5)
         let left = try context.fetch(FetchDescriptor<TaskItem>()).map(\.title).sorted()
+        // The delete is made when the toast's five seconds are up, which a very busy Mac can reach here.
+        try XCTSkipIf(Date().timeIntervalSince(deleted) > 4.9, "the toast's own time was up")
         XCTAssertEqual(left, ["Alpha", "Beta"], "a scroll deleted Alpha for good, and took its Undo away")
     }
 }

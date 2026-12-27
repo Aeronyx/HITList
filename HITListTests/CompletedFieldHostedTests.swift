@@ -41,10 +41,7 @@ final class CompletedFieldHostedTests: XCTestCase {
         CompletedSearchHandoff.forget()
     }
 
-    private func run(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-    }
+    private func run(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
     private func host(_ pick: Pick) -> NSWindow {
         let root = Host(pick: pick)

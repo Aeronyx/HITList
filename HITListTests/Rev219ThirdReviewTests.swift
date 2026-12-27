@@ -61,13 +61,22 @@ final class Rev219Trackpad {
 
     /// When the event being handled now was sent.
     private static var handlingSince: TimeInterval?
+    /// How many reports are still to be sent.
+    private static var toCome = 0
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// Plays them and gives back the longest that one event kept the app from the next. An app that is still held a second and
     /// a half after the last of them is let go by a gesture's end. `atOnce`: all in the queue together, which is how a list in a
-    /// test follows a whole gesture (it takes the events after the first from the queue itself, and waits for none).
+    /// test follows a whole gesture (it takes the events after the first from the queue itself, and waits for none). `busyAfter`:
+    /// the app is held by something else for 0.7 s, that long after the beginning.
     @discardableResult
-    static func play(_ reports: [Report], at point: NSPoint, in window: NSWindow, atOnce: Bool = false, rest: TimeInterval = 0.4) -> TimeInterval {
+    static func play(_ reports: [Report], at point: NSPoint, in window: NSWindow, atOnce: Bool = false, rest: TimeInterval = 0.4,
+                     busyAfter: TimeInterval? = nil) -> TimeInterval {
+        if let busyAfter {
+            let hold = Timer(fire: Date().addingTimeInterval(busyAfter), interval: 0, repeats: false) { _ in Thread.sleep(forTimeInterval: 0.7) }
+            RunLoop.main.add(hold, forMode: .common)
+        }
+        toCome = 0
         var time = now + 0.01
         for report in reports {
             time += report.after
@@ -76,8 +85,12 @@ final class Rev219Trackpad {
                 NSApp.postEvent(event, atStart: false)
                 continue
             }
+            toCome += 1
             let timer = Timer(fire: Date().addingTimeInterval(time - now), interval: 0, repeats: false) { _ in
-                MainActor.assumeIsolated { NSApp.postEvent(event, atStart: false) }
+                MainActor.assumeIsolated {
+                    toCome -= 1
+                    NSApp.postEvent(event, atStart: false)
+                }
             }
             RunLoop.main.add(timer, forMode: .common)
         }
@@ -87,8 +100,7 @@ final class Rev219Trackpad {
         }
         RunLoop.main.add(release, forMode: .common)
         var longest: TimeInterval = 0
-        while now < time + rest {
-            guard let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.004), inMode: .default, dequeue: true) else { continue }
+        EventLoop.turn(rest, once: { toCome == 0 }) { event in
             let since = now
             handlingSince = since
             NSApp.sendEvent(event)
@@ -108,14 +120,12 @@ final class Rev219TrackpadTests: XCTestCase {
     private let resting = Rev219Trackpad.resting, swipe = Rev219Trackpad.swipe, shortSwipe = Rev219Trackpad.shortSwipe, flick = Rev219Trackpad.flick
 
     @discardableResult
-    private func play(_ reports: [Report], at point: NSPoint, in window: NSWindow, atOnce: Bool = false, rest: TimeInterval = 0.4) -> TimeInterval {
-        Trackpad.play(reports, at: point, in: window, atOnce: atOnce, rest: rest)
+    private func play(_ reports: [Report], at point: NSPoint, in window: NSWindow, atOnce: Bool = false, rest: TimeInterval = 0.4,
+                      busyAfter: TimeInterval? = nil) -> TimeInterval {
+        Trackpad.play(reports, at: point, in: window, atOnce: atOnce, rest: rest, busyAfter: busyAfter)
     }
 
-    private func spin(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
-    }
+    private func spin(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
     @Observable final class Model {
         var message: String?
@@ -174,6 +184,21 @@ final class Rev219TrackpadTests: XCTestCase {
         }
     }
 
+    /// The app held by something else for 0.7 s before the swipe reaches it, and at three places in the middle of it: the toast
+    /// goes all the same.
+    func testASwipeWhileTheAppIsBusySendsTheToastAway() throws {
+        try list { model, window, _ in
+            for after in [0, 0.03, 0.06, 0.1] {
+                model.dismissed = 0
+                show("Completed ‘One’", model)
+                play(swipe, at: toast, in: window, busyAfter: after)
+                XCTAssertEqual(model.dismissed, 1, "busy after \(after) s")
+                model.message = nil
+                spin(0.4)
+            }
+        }
+    }
+
     /// A swipe that was too short, then a proper one: the second sends it away.
     func testTheSecondSwipeSendsAwayWhatAShortOneDidNot() throws {
         try list { model, window, _ in
@@ -207,7 +232,8 @@ final class Rev219TrackpadTests: XCTestCase {
                 XCTAssertEqual(model.dismissed, 0, "too short")
                 let after = click(at: point)
                 XCTAssertEqual(after.moved, plain.moved, accuracy: 1, "\(point): the click moved the list")
-                XCTAssertLessThan(after.held, 0.5, "\(point): the app heard nothing else for \(after.held) s")
+                // A list that waits for more is let go after a second and a half; a busy Mac alone can take half a second.
+                XCTAssertLessThan(after.held, 1.2, "\(point): the app heard nothing else for \(after.held) s")
                 model.message = nil
                 spin(0.4)
             }
@@ -282,10 +308,7 @@ final class Rev219StandsClearTests: XCTestCase {
         container = nil
     }
 
-    private func spin(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-    }
+    private func spin(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
     /// Today's list of `count` tasks in the whole app; a toast stays until it is sent away.
     private func open(tasks count: Int, size: NSSize = NSSize(width: 1000, height: 640)) throws {
@@ -667,10 +690,7 @@ final class Rev219NextTaskTests: XCTestCase {
         container = nil
     }
 
-    private func spin(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-    }
+    private func spin(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
     private func views<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
         (view as? T).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }

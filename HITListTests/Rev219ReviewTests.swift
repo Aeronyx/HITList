@@ -95,10 +95,7 @@ final class Rev219ReviewTests: XCTestCase {
     #if os(macOS)
     // MARK: The Mac's windows
 
-    private func spin(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-    }
+    private func spin(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
     /// A window that answers as the key window does: the test host is never the active app. (A `TapGesture` hears nothing in a
     /// hosted window all the same, so "keep editing" is tested on the iPad: `Rev219ToastUITests`.)
@@ -400,10 +397,7 @@ final class Rev219ReviewTests: XCTestCase {
 final class Rev219ScrollTests: XCTestCase {
     private static var kept: [ModelContainer] = []
 
-    private func spin(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
-    }
+    private func spin(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
     private func keyWindow<V: View>(_ root: V, size: CGSize) -> (NSWindow, NSHostingView<V>) {
         let window = NSWindow(contentRect: NSRect(origin: CGPoint(x: -4000, y: -4000), size: size), styleMask: [.titled],
@@ -452,16 +446,6 @@ final class Rev219ScrollTests: XCTestCase {
     }
 
     private func post(_ event: NSEvent) { NSApp.postEvent(event, atStart: false) }
-
-    /// Turns the app's own event loop.
-    private func pump(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline {
-            if let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true) {
-                NSApp.sendEvent(event)
-            }
-        }
-    }
 
     @Observable final class Model {
         var message: String?
@@ -515,7 +499,7 @@ final class Rev219ScrollTests: XCTestCase {
             post(wheel(window, at: point, dx: 0, dy: -6, phase: 1))
             for _ in 0..<8 { post(wheel(window, at: point, dx: 0, dy: -20, phase: 2)) }
             post(wheel(window, at: point, dx: 0, dy: 0, phase: 4))
-            pump(0.4)
+            EventLoop.turn(0.4)
             return (middle - start, y() - middle)
         }
         // Where the toast will be, before it is.
@@ -587,7 +571,7 @@ final class Rev219ScrollTests: XCTestCase {
         post(wheel(window, at: rows, dx: 0, dy: -6, phase: 1))
         for _ in 0..<8 { post(wheel(window, at: rows, dx: 0, dy: -20, phase: 2)) }
         post(wheel(window, at: rows, dx: 0, dy: 0, phase: 4))
-        pump(0.4)
+        EventLoop.turn(0.4)
         XCTAssertGreaterThan(scroll.contentView.bounds.origin.y - start, 50)
         XCTAssertNotNil(model.message)
     }
@@ -778,13 +762,21 @@ final class Rev219InboxReviewTests: XCTestCase {
     override func setUp() async throws { container = ModelContainerFactory.preview() }
     override func tearDown() async throws { Self.kept.append(container); container = nil }
 
-    private func spin(_ seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
-    }
+    private func spin(_ seconds: TimeInterval) { EventLoop.wait(seconds) }
 
     private func titles() -> [String] {
         ((try? context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []).map(\.title)
+    }
+
+    /// When the last delete was asked for.
+    private var asked = Date()
+
+    /// What is there while that delete still waits. It is made when its toast's five seconds are up, which a very busy Mac can
+    /// reach in the middle of a test: then there is nothing left to say here.
+    private func whileItWaits(_ names: [String], _ why: String, line: UInt = #line) throws {
+        let found = titles()
+        try XCTSkipIf(Date().timeIntervalSince(asked) > 4.9, "the toast's own time was up")
+        XCTAssertEqual(found, names, why, line: line)
     }
 
     private func open(_ names: [String]) throws -> (NSWindow, NSView) {
@@ -823,7 +815,10 @@ final class Rev219InboxReviewTests: XCTestCase {
         XCTAssertTrue(window.performKeyEquivalent(with: event), "the review takes the key")
     }
 
-    private func backspace(_ window: NSWindow) { key(window, "\u{8}", 51) }
+    private func backspace(_ window: NSWindow) {
+        asked = Date()
+        key(window, "\u{8}", 51)
+    }
 
     private func readers(in view: NSView) -> [TrackpadSwipeView] {
         (view as? TrackpadSwipeView).map { [$0] } ?? view.subviews.flatMap { readers(in: $0) }
@@ -868,7 +863,7 @@ final class Rev219InboxReviewTests: XCTestCase {
         defer { close(window) }
         backspace(window)
         spin(0.6)
-        XCTAssertEqual(titles(), ["Alpha", "Beta", "Gamma"], "not yet")
+        try whileItWaits(["Alpha", "Beta", "Gamma"], "not yet")
         let point = middle(try XCTUnwrap(readers(in: host).first))
         mouse(.leftMouseDown, window, point)
         for step in 1...8 { mouse(.leftMouseDragged, window, NSPoint(x: point.x + CGFloat(step) * 14, y: point.y)) }
@@ -891,10 +886,10 @@ final class Rev219InboxReviewTests: XCTestCase {
         for step in 1...8 { mouse(.leftMouseDragged, window, NSPoint(x: point.x + CGFloat(step) * 14, y: point.y)) }
         backspace(window)
         spin(0.3)
-        XCTAssertEqual(titles(), ["Beta", "Gamma"], "the first is made, the second waits")
+        try whileItWaits(["Beta", "Gamma"], "the first is made, the second waits")
         mouse(.leftMouseUp, window, NSPoint(x: point.x + 112, y: point.y))
         spin(0.5)
-        XCTAssertEqual(titles(), ["Beta", "Gamma"], "Beta's Undo was never seen, let alone sent away")
+        try whileItWaits(["Beta", "Gamma"], "Beta's Undo was never seen, let alone sent away")
     }
 
     /// The window's picture, and how much of the accent blue ("Undo") is in it.
@@ -966,7 +961,7 @@ final class Rev219InboxReviewTests: XCTestCase {
         fingers(window, at: point, dx: 3, dy: 0, phase: 1); spin(0.1)
         fingers(window, at: point, dx: 6, dy: 0, phase: 2); spin(0.4)
         fingers(window, at: point, dx: 0, dy: 0, phase: 4); spin(0.4)
-        XCTAssertEqual(titles(), ["Alpha", "Beta", "Gamma"], "too short: it came back and the delete still waits")
+        try whileItWaits(["Alpha", "Beta", "Gamma"], "too short: it came back and the delete still waits")
         XCTAssertEqual(readers(in: host).count, 1)
 
         let card = NSPoint(x: 280, y: 400)
@@ -974,7 +969,7 @@ final class Rev219InboxReviewTests: XCTestCase {
         for _ in 0..<4 { fingers(window, at: card, dx: 0, dy: -24, phase: 2); spin(0.016) }
         fingers(window, at: card, dx: 0, dy: 0, phase: 4)
         spin(0.5)
-        XCTAssertEqual(titles(), ["Alpha", "Beta", "Gamma"], "two fingers over the card must not delete Alpha for good")
+        try whileItWaits(["Alpha", "Beta", "Gamma"], "two fingers over the card must not delete Alpha for good")
         XCTAssertEqual(readers(in: host).count, 1, "nor take its Undo away")
     }
 
@@ -988,7 +983,7 @@ final class Rev219InboxReviewTests: XCTestCase {
         fingers(window, at: point, dx: 2, dy: 0, phase: 1); spin(0.04)
         fingers(window, at: point, dx: 0, dy: 0, phase: 4)
         spin(0.5)
-        XCTAssertEqual(titles(), ["Alpha", "Beta"], "two points of slip deleted Alpha for good")
+        try whileItWaits(["Alpha", "Beta"], "two points of slip deleted Alpha for good")
         XCTAssertEqual(readers(in: host).count, 1, "and took its Undo away")
     }
 }

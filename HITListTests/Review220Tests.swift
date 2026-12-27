@@ -253,10 +253,7 @@ final class Review220Tests: XCTestCase {
                 NSApp.postEvent(event, atStart: false)
             }
             // The app's own loop, the keys given to the title: a test's window is never key.
-            let end = Date().addingTimeInterval(0.6)
-            while Date() < end {
-                guard let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true)
-                else { continue }
+            EventLoop.turn(0.6) { event in
                 if event.type == .keyDown { title.keyDown(with: event) } else { NSApp.sendEvent(event) }
             }
         }

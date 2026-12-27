@@ -203,10 +203,7 @@ final class SubtaskFieldTests: XCTestCase {
                 NSApp.postEvent(event, atStart: false)
             }
             // The app's own loop, the keys given to whatever has the cursor: a test's window is never key.
-            let end = Date().addingTimeInterval(0.8)
-            while Date() < end {
-                guard let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true)
-                else { continue }
+            EventLoop.turn(0.8) { event in
                 if event.type == .keyDown { window.firstResponder?.keyDown(with: event) } else { NSApp.sendEvent(event) }
             }
         }

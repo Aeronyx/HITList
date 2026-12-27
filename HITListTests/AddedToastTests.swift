@@ -94,6 +94,8 @@ final class AddedToastTests: XCTestCase {
         popouts.showAdded(.task(a.id), to: "Inbox")
         await wait { popouts.addedToast != nil }
         try? await Task.sleep(for: .milliseconds(250))
+        // Its own time is longer than the test: on a busy Mac a quarter of a second can take a whole one.
+        popouts.soloLifetime = .seconds(60)
         popouts.showAdded(.task(b.id), to: "Inbox")
         await wait { popouts.addedToast?.added == .task(b.id) }
         XCTAssertEqual(popouts.addedToast?.added, .task(b.id))
