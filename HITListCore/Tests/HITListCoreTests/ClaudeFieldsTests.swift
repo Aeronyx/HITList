@@ -135,7 +135,7 @@ final class ClaudeFieldsTests: XCTestCase {
     func testWhatHITListHasNotIsSaid() {
         for (name, words) in [("section", "HITList has no sections: a label can stand for one."), ("sectionId", "HITList has no sections: a label can stand for one."),
                               ("duration", "HITList has no durations: the description can say how long it takes."), ("assignee", "HITList has no assignees: the list is one person's."),
-                              ("comment", "HITList has no comments: the description holds notes."), ("child_order", "HITList has no order set by hand.")] {
+                              ("comment", "HITList has no comments: the description holds notes."), ("child_order", "HITList has no order of tasks set by hand.")] {
             XCTAssertEqual(trouble(try ClaudeTaskFields(["id": .string(id), name: "x"], adding: false)), words)
         }
         XCTAssertEqual(trouble(try ClaudeTaskFields(["title": "x", "section_id": "1", "sectionName": "A"], adding: true)), "HITList has no sections: a label can stand for one.", "said once")

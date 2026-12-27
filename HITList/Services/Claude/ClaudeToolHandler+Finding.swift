@@ -55,12 +55,12 @@ extension ClaudeToolHandler {
             let query = try? FilterQuery(filter, calendar: calendar, now: now)
             return .int(query?.apply(to: tasks, now: now, calendar: calendar).count ?? 0)
         }
-        var counts: ClaudeAnswer.Fields = ["total": count("all"), "overdue": count("overdue"), "due_today": count("today & !overdue"), "no_date": count("no date")]
-        let today = calendar.startOfDay(for: now), end = calendar.date(byAdding: .day, value: 8, to: today) ?? today
-        let deadlines = tasks.filter(isListed).compactMap { $0.deadline.map { calendar.startOfDay(for: $0) } }
-        let passed = deadlines.filter { $0 < today }.count, near = deadlines.filter { $0 >= today && $0 < end }.count
-        if passed > 0 { counts["deadline_passed"] = .int(passed) }
-        if near > 0 { counts["deadline_within_7_days"] = .int(near) }
+        var counts: ClaudeAnswer.Fields = ["total": count("all"), "overdue": count("overdue"), "due_today": count("today & !overdue"),
+                                           "no_date": count("no date")]
+        for (name, filter) in [("deadline_passed", "deadline before: today"), ("deadline_within_7_days", "deadline: today..+7 days")] {
+            let deadlines = count(filter)
+            if deadlines != 0 { counts[name] = deadlines }
+        }
         return counts
     }
 
@@ -251,7 +251,12 @@ extension ClaudeToolHandler {
             let range = max(0, question.offset - open.count)..<(last - open.count)
             page += try completed.tasks(range, in: context).filter(isVisible)
         }
-        var rows: [ClaudeAnswer] = [], room = Self.room, shown = 0
+        // Said before the rows, and taken from their room: a filter may be long, and its names many.
+        answer["not_found"] = try question.query.flatMap { try notFound(in: $0) }
+        var notes = question.offset == 0 ? try notes(on: question) : []
+        if unlisted > 0, question.offset == 0 { notes.append(Self.note(onUnlisted: unlisted, filter: question.filter)) }
+        var rows: [ClaudeAnswer] = [], shown = 0
+        var room = Self.room - ClaudeAnswer.length(ClaudeAnswer.object(answer).text) - notes.reduce(0) { $0 + Self.size($1) }
         for task in page {
             var fields = row(task)
             if question.sort != .due { fields["added"] = .string(ClaudeDates.day(task.createdAt, calendar: calendar)) }
@@ -267,9 +272,6 @@ extension ClaudeToolHandler {
             answer["shown"] = .string(rows.isEmpty ? "none" : "\(question.offset + 1) to \(question.offset + rows.count)")
         }
         if next < total { answer["next_offset"] = .int(next) }
-        answer["not_found"] = try question.query.flatMap { try notFound(in: $0) }
-        var notes = question.offset == 0 ? try notes(on: question) : []
-        if unlisted > 0, question.offset == 0 { notes.append(Self.note(onUnlisted: unlisted, filter: question.filter)) }
         if !notes.isEmpty { answer["note"] = .string(notes.joined(separator: " ")) }
         answer["tasks"] = .array(rows)
         return .answer(.object(answer))
@@ -281,6 +283,7 @@ extension ClaudeToolHandler {
             guard let filter = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else {
                 throw ToolError("filter is text, such as \"today | overdue\".")
             }
+            guard filter.count <= 2_000 else { throw ToolError("filter is \(filter.count) characters long; at most 2,000 are read.") }
             question.query = filter.isEmpty ? nil : try query(filter)
             question.filter = filter
         }
@@ -342,9 +345,9 @@ extension ClaudeToolHandler {
         do {
             return try FilterQuery(filter, calendar: calendar, now: now)
         } catch let error as FilterQueryError {
-            // This one of the parser's reasons is older than what it speaks of.
-            if error.message.hasPrefix("HITList has no sub-tasks") {
-                throw ToolError("A filter can't ask for sub-tasks. A search finds them, and get_tasks gives a task's own.")
+            // The parser says why; here there is another way.
+            if error.message.hasPrefix("Sub-tasks stay inside their task") {
+                throw ToolError("A filter can't ask for sub-tasks, which stay inside their task: a search finds them, and get_tasks gives a task's own.")
             }
             throw ToolError("The filter can't be read: \(error.message). It looks like \"(today | overdue) & p1\" or \"#Work & 7 days\".")
         }

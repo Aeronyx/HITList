@@ -68,19 +68,10 @@ final class ClaudeToolsTests: XCTestCase {
 
     func testTheFilterExamplesParse() throws {
         let words = try XCTUnwrap(properties("find_tasks")["filter"]?["description"]?.stringValue)
-        for term in ["today", "tomorrow", "overdue", "7 days", "this week", "next week", "due before: jan 5", "no date", "p1", "p4", "#Group", "#\"Two Words\"", "#Inbox", "@label",
+        for term in ["today", "tomorrow", "overdue", "7 days", "this week", "next week", "due before: jan 5", "no date", "deadline: today", "deadline before: jan 5", "has deadline",
+                     "no deadline", "p1", "p4", "#Group", "#\"Two Words\"", "#Inbox", "@label",
                      "no labels", "recurring", "created: today", "(today | overdue) & !@waiting"] {
             XCTAssertTrue(words.contains(term) || words.contains("\"\(term)\""), "\(term) is not told")
-            XCTAssertNil(FilterQuery.validate(term), term)
-        }
-    }
-
-    /// The deadline's terms come to the filter language on another branch of this round, and are told as they will be.
-    func testTheDeadlineTermsParse() throws {
-        let words = try XCTUnwrap(properties("find_tasks")["filter"]?["description"]?.stringValue)
-        try XCTSkipUnless(FilterQuery.validate("has deadline") == nil, "the filter language has no deadlines yet")
-        for term in ["deadline: today", "deadline before: jan 5", "has deadline", "no deadline"] {
-            XCTAssertTrue(words.contains(term), "\(term) is not told")
             XCTAssertNil(FilterQuery.validate(term), term)
         }
     }
