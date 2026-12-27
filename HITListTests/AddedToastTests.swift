@@ -239,6 +239,7 @@ final class AddedToastTests: XCTestCase {
         guard case .ended(let translation, let predicted) = steps[3] else { return XCTFail("ended") }
         XCTAssertEqual(translation, CGSize(width: 63, height: 3))
         XCTAssertGreaterThan(predicted.width, 200, "still fast as it left: it carries")
+        XCTAssertFalse(swipe.isTracking, "the fingers have gone")
         guard case .away(let fling) = CompletionMotion.toastSwipe(translation: translation, predicted: predicted) else { return XCTFail("away") }
         XCTAssertGreaterThan(fling.width, 0, "the way the fingers went")
         // The momentum that follows is the toast's too, so the list never moves for it.

@@ -98,15 +98,19 @@ struct InboxProcessView: View {
             if let pendingDelete {
                 // The completion toast in the hand (brief 219: the whole pill is the Undo and a swipe sends it away, as
                 // everywhere; here only its last word took a tap and nothing took a swipe). Gone, the delete is made.
+                // Each delete's toast is its own (`id`), and undoes or makes that delete only: one still held by the
+                // pointer while the next task is deleted made the next one's too.
                 CompletionToast(message: "Deleted ‘\(pendingDelete.title)’", symbol: "trash", symbolColor: HITColor.danger,
                                 hint: "Brings the task back", answersCommandZ: !editingTitle && editor == nil,
-                                onUndo: undoDelete) {
-                    withAnimation(HITMotion.exit(reduceMotion: reduceMotion)) { commitDelete() }
+                                answersCommandZOnIOS: !editingTitle && editor == nil,
+                                onUndo: { undoDelete(pendingDelete.generation) }) {
+                    withAnimation(HITMotion.exit(reduceMotion: reduceMotion)) { commitDelete(pendingDelete.generation) }
                 }
+                .id(pendingDelete.generation)
                 .accessibilityIdentifier("reviewUndo")
                 .frame(maxWidth: 480)
                 .padding(.horizontal, HITSpacing.l)
-                .padding(.bottom, HITSpacing.m)
+                .padding(.bottom, Self.toastInset)
                 .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
             }
         }
@@ -124,10 +128,13 @@ struct InboxProcessView: View {
         }
         .onReceive(clock) { now = $0 }
         .onReceive(CalendarChange.moments) { now = $0 } // brief 82's follow-up: a new zone or day shows at once, not at the next minute
-        .onDisappear(perform: commitDelete)
+        .onDisappear { commitDelete() }
     }
 
     // MARK: - Layout
+
+    /// The undo toast's distance from the sheet's foot.
+    private static let toastInset = HITSpacing.m
 
     /// "Review Inbox", what it goes through, and a dot per task.
     private var topBar: some View {
@@ -175,9 +182,10 @@ struct InboxProcessView: View {
             .frame(maxHeight: .infinity)
             actions(task)
         }
-        .padding(20)
-        // Room for the undo toast.
-        .padding(.bottom, 40)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        // Room for the undo toast, clear of the tiles above it.
+        .padding(.bottom, Self.toastInset + CompletionToast.height + HITSpacing.s)
         .background(keyOnlyShortcuts(task))
     }
 
@@ -538,16 +546,17 @@ struct InboxProcessView: View {
         }
     }
 
-    private func commitDelete() {
-        guard let pending = pendingDelete else { return }
+    /// `generation`: only that delete, if it is still the one waiting (nil: whichever is).
+    private func commitDelete(_ generation: Int? = nil) {
+        guard let pending = pendingDelete, generation == nil || pending.generation == generation else { return }
         pendingDelete = nil
         guard let task = allTasks.first(where: { $0.id == pending.id }) else { return }
         TaskActions.delete(task, in: context)
         rescheduleNotifications()
     }
 
-    private func undoDelete() {
-        guard let pending = pendingDelete else { return }
+    private func undoDelete(_ generation: Int) {
+        guard let pending = pendingDelete, pending.generation == generation else { return }
         withAnimation(stepAnimation) {
             pendingDelete = nil
             queue.restore(pending.id)

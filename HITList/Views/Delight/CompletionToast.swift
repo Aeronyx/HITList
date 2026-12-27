@@ -26,6 +26,8 @@ struct CompletionToast: View {
     var hint = "Undoes the completion"
     /// ⌘Z on the Mac does it too: every toast that undoes, unless its owner has another use for the keys just now.
     var answersCommandZ = true
+    /// ⌘Z on an iPad's or iPhone's keyboard does it too (Review Inbox, which is made for keys).
+    var answersCommandZOnIOS = false
     /// At the accessibility text sizes (brief 213's second review, C2) the toast leaves out its glyph, its words may take
     /// two lines, and its type stops at `HITType.controlSizeCap`, so the words are never cut to a letter ("M · Undo",
     /// the move's) or to "…" alone (the completion's, which had the same fault at the largest size).
@@ -38,6 +40,9 @@ struct CompletionToast: View {
 
     /// Two lines and no glyph (`wrapsAtLargeSizes`).
     private var wraps: Bool { wrapsAtLargeSizes && typeSize.isAccessibilitySize }
+    /// At the largest ordinary size the glyph gives its room to the words: "Added to Inbox · Open" was 9 pt too wide for the
+    /// place beside the iPhone 16's "+".
+    private var showsGlyph: Bool { !wraps && typeSize < .xxxLarge }
 
     /// A capsule at 48 pt (a rounded rectangle whose radius is half that height is exactly `Capsule`'s shape); with two
     /// lines, the same 24 pt ends on a taller pill.
@@ -46,9 +51,12 @@ struct CompletionToast: View {
     var body: some View {
         Button(action: onUndo) { pill }
             .buttonStyle(ToastPressStyle())
+            #if os(iOS)
+            .keyboardShortcut(answersCommandZOnIOS ? KeyboardShortcut("z", modifiers: .command) : nil)
+            #endif
             .commandZ(isEnabled: answersCommandZ, onUndo)
             .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-            .toastSwipe(onDismiss: onDismiss)
+            .toastSwipe(shows: message, onDismiss: onDismiss)
             .accessibilityLabel("\(message), \(action)")
             .accessibilityHint(hint)
     }
@@ -68,7 +76,7 @@ struct CompletionToast: View {
 
     private var words: some View {
         HStack(spacing: 8) {
-            if !wraps {
+            if showsGlyph {
                 Image(systemName: symbol).foregroundStyle(symbolColor)
             }
             Text(message)

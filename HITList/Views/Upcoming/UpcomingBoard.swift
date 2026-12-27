@@ -234,8 +234,12 @@ struct UpcomingBoard: View {
         case .askDiscard:
             withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
         case .discard:
-            popouts.discardQuickAddDraft()
-            popouts.closeInline(key)
+            if popouts.isAskedByOpen {
+                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = false }
+            } else {
+                popouts.discardQuickAddDraft()
+                popouts.closeInline(key)
+            }
         }
     }
 

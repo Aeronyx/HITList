@@ -683,7 +683,8 @@ struct QuickAddPopout: View {
                 }
                 try TaskActions.addSubtasks(draft.subtaskTitles, to: task, in: modelContext)
                 added = .task(task.id)
-                place = task.project?.name ?? "Inbox"
+                // A switch is on the Flipboard and in no list ("Floss every day @Flipboard").
+                place = Flipboard.isMember(task) ? "Flipboard" : task.project?.name ?? "Inbox"
             }
             errorMessage = nil
             // A task added from the card: the syntax tip has done its work (brief 162).

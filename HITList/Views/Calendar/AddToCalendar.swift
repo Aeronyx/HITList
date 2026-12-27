@@ -68,7 +68,7 @@ struct CalendarNoticeToast: View {
         }
         .buttonStyle(.plain)
         .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-        .toastSwipe(follows: Self.followsASwipe, onDismiss: onDismiss)
+        .toastSwipe(shows: notice.message, follows: Self.followsASwipe, onDismiss: onDismiss)
         .accessibilityLabel(notice.canUndo ? "\(notice.message), Undo" : notice.message)
         .accessibilityHint(notice.canUndo ? "Removes the event from your calendar" : "")
         .accessibilityIdentifier("calendarNotice")
@@ -129,6 +129,9 @@ final class CalendarNoticeWindow {
               let main = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first else { return }
         let host = UIHostingController(rootView: AnyView(toast))
         host.view.backgroundColor = .clear
+        // The window is the toast's own size: the screen's safe area, which it inherits, would push the pill down in it by
+        // half the status bar's height (30 pt, over the tab bar; the review of brief 219).
+        host.safeAreaRegions = []
         let bounds = main.bounds, safe = main.safeAreaInsets
         let compact = main.traitCollection.horizontalSizeClass == .compact
         let room = Self.shadowRoom

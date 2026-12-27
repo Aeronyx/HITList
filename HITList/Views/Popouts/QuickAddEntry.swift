@@ -270,7 +270,7 @@ struct InlineAddRow: View {
         case .askDiscard:
             withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
         case .discard:
-            discard()
+            if popouts.isAskedByOpen { keepEditing() } else { discard() }
         }
     }
 

@@ -45,6 +45,8 @@ struct PopoutHost: ViewModifier {
     /// When "Discard?" was offered: on the Mac one Esc reaches both the ×'s shortcut and the exit command,
     /// and must not ask and discard in the same press.
     @State private var discardOfferedAt = Date.distantPast
+    /// When Escape or × last answered the question the new task's Open had put (`PopoutController.isAskedByOpen`).
+    @State private var answeredOpenAt = Date.distantPast
     /// The editor panel's say on a click on its backdrop (`panelDismissGuard`).
     @State private var editorGuard = PanelDismissGuard()
     /// The same for a shared task's editor panel (brief 64).
@@ -387,6 +389,14 @@ struct PopoutHost: ViewModifier {
     /// × or a tap on the backdrop. With a title typed, "Discard" is offered above the card (iPhone: the
     /// keyboard steps down) and tapping anywhere else keeps editing; an empty card just closes.
     private func requestClose() {
+        if confirmingDiscard, popouts.isAskedByOpen {
+            // One press can come here twice (×'s shortcut and the exit command): the second is part of the first.
+            answeredOpenAt = .now
+            resumeDraft()
+            popouts.forgetAfterDiscard()
+            return
+        }
+        guard Date.now.timeIntervalSince(answeredOpenAt) >= 0.3 else { return }
         switch Self.closeStep(hasContent: quickAddHasContent, confirming: confirmingDiscard,
                               sinceOffered: Date.now.timeIntervalSince(discardOfferedAt)) {
         case .askDiscard:

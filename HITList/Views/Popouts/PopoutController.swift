@@ -172,6 +172,7 @@ final class PopoutController {
         _ = toast.takeAll()
         listToast = nil
         moveToast = nil
+        awaitedToast = nil
         addedToast = nil
     }
     /// The task the task popout shows; kept in step with `state.taskID`. Written only when it changes (`setTask`).
@@ -596,6 +597,7 @@ final class PopoutController {
     /// The move's toast, or the new task's, goes without doing anything: swiped away, or replaced by a completion's or by
     /// Add to Calendar's notice.
     func dismissSoloToast() {
+        awaitedToast = nil
         guard moveToast != nil || addedToast != nil else { return }
         withAnimation(HITMotion.exit) {
             moveToast = nil
@@ -686,6 +688,11 @@ final class PopoutController {
 
     /// The card's question was answered with "keep editing" (or went away): nothing waits for it any more.
     func forgetAfterDiscard() { afterDiscard = nil }
+
+    /// The question on the card came from Open, not from closing the card: Escape or × answers it with "keep editing" the
+    /// first time (after ×'s own question, a second Escape discards; here it would be the first, and lost both the typing
+    /// and the task that was asked for).
+    var isAskedByOpen: Bool { afterDiscard != nil }
 
     /// A task that has gone meanwhile (deleted on another device) opens nothing.
     func open(_ added: AddedToast.Added, in context: ModelContext) {
