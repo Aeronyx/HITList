@@ -1,0 +1,355 @@
+import XCTest
+import SwiftData
+import HITListCore
+@testable import HITList
+
+/// get_overview, find_tasks and get_tasks (brief 222). The clock is Wednesday 2026-11-04 10:00 on this device.
+@MainActor
+final class ClaudeFindingTests: XCTestCase {
+    private func find(_ w: ClaudeToolsWorld, _ arguments: [String: JSONValue] = [:]) -> ClaudeToolsWorld.Answer { w.call(ClaudeTools.findTasks, arguments) }
+
+    // MARK: get_overview
+
+    func testTheOverviewHasTheMomentTheCountsAndEveryListWithItsId() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Pay rent", ["bills"], due: w.day(-1), group: "Flat", priority: 1)
+        try w.insert("Buy milk", due: w.day(0))
+        try w.insert("Write a book", group: "Someday")
+        try w.insert("Old thing", group: "Flat", doneAt: w.day(-5, hour: 9))
+        let board = try Flipboard.createSwitchboard(name: "Deep Clean", cadence: .weekly, resetMinutes: 9 * 60, resetWeekday: 7, in: w.context)
+        try Flipboard.createSwitch(title: "Vacuum", rule: .weekly, board: board, in: w.context, now: w.now)
+        w.context.insert(SavedFilter(name: "Focus", query: "p1 & overdue"))
+        try w.context.save()
+
+        let answer = w.call(ClaudeTools.getOverview)
+        XCTAssertFalse(answer.isError, answer.text)
+        XCTAssertEqual(answer["now"], .string(ClaudeDates.moment(w.now, calendar: w.calendar)))
+        XCTAssertEqual(answer["weekday"], "Wednesday")
+        XCTAssertEqual(answer["time_zone"], .string(w.calendar.timeZone.identifier))
+        XCTAssertEqual(answer["week_starts"], "Monday")
+        XCTAssertEqual(answer["open_tasks"], ["total": 3, "overdue": 1, "due_today": 1, "no_date": 1])
+        XCTAssertEqual(answer["flipboard"], ["due": 1, "done_for_now": 0])
+        XCTAssertNil(answer["you_see"], "in this mode there is nothing to say of it")
+        XCTAssertEqual(answer["may_delete_and_organize"], true)
+        XCTAssertEqual(answer["groups"]?.arrayValue?.first, ["name": "Inbox", "open": 1], "first, and no Group: no id")
+        let flat = try XCTUnwrap(w.handler.groups().first { $0.name == "Flat" })
+        XCTAssertEqual(answer["groups"]?.arrayValue?[1], ["name": "Flat", "open": 1, "id": .string(flat.id.uuidString)])
+        XCTAssertEqual(answer["labels"]?.arrayValue?.compactMap { $0["name"]?.stringValue }, ["bills", "flipboard"])
+        XCTAssertEqual(answer["filters"]?.arrayValue?.first?["query"], "p1 & overdue")
+        XCTAssertEqual(answer["switchboards"], [["name": "Deep Clean", "cadence": "weekly", "reset_time": "09:00", "reset_day": "saturday", "switches": 1, "due": 1,
+                                                "id": .string(board.id.uuidString)]])
+        XCTAssertTrue(answer.text.hasPrefix(#"{"now":"2026-11-04T10:00"#), "the moment first, on one line")
+        XCTAssertTrue(w.logged.isEmpty)
+        XCTAssertEqual(w.writes, 0)
+    }
+
+    func testAnEmptyStoreHasAnOverview() {
+        XCTAssertEqual(ClaudeToolsWorld().call(ClaudeTools.getOverview)["open_tasks"], ["total": 0, "overdue": 0, "due_today": 0, "no_date": 0])
+        let shared = ClaudeToolsWorld(.onlyShared)
+        XCTAssertTrue(shared.call(ClaudeTools.getOverview)["you_see"]?.stringValue?.contains("no open task has it yet") ?? false)
+        shared.mayOrganize = false
+        XCTAssertEqual(shared.call(ClaudeTools.getOverview)["may_delete_and_organize"], false)
+    }
+
+    /// Each count is the total find_tasks gives for the filter it is named for, on a store with everything in it.
+    func testEveryCountIsWhatFindTasksFinds() throws {
+        for mode in ClaudeAccessRule.Mode.allCases {
+            let w = ClaudeToolsWorld(mode)
+            try Self.fill(w)
+            func total(_ filter: String) -> JSONValue? { find(w, ["filter": .string(filter), "limit": 1])["total"] }
+            let overview = w.call(ClaudeTools.getOverview)
+            for (name, filter) in [("total", "all"), ("overdue", "overdue"), ("due_today", "today"), ("no_date", "no date")] {
+                XCTAssertEqual(overview["open_tasks"]?[name], total(filter), "\(mode) \(name)")
+            }
+            XCTAssertEqual(find(w, ["limit": 1])["total"], total("all"), "with no filter at all, too")
+            for group in try XCTUnwrap(overview["groups"]?.arrayValue) {
+                XCTAssertEqual(group["open"], total("#\"\(group["name"]?.stringValue ?? "")\""), "\(mode) \(group)")
+            }
+            for label in try XCTUnwrap(overview["labels"]?.arrayValue) {
+                XCTAssertEqual(label["open"], total("@\"\(label["name"]?.stringValue ?? "")\""), "\(mode) \(label)")
+            }
+        }
+    }
+
+    /// Some of everything: hidden and shared ones, sub-tasks, switches, repeats, completed ones.
+    private static func fill(_ w: ClaudeToolsWorld) throws {
+        try TaskActions.seedGrownStore(.init(open: 120, completed: 150), in: w.context, now: w.now)
+        let secret = try TaskActions.findOrCreateLabel(named: "private", in: w.context), shared = try TaskActions.findOrCreateLabel(named: "claude", in: w.context)
+        for (index, task) in try w.context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)])).enumerated() {
+            if index % 7 == 0 { task.labels = (task.labels ?? []) + [secret] }
+            if index % 3 == 0 { task.labels = (task.labels ?? []) + [shared] }
+        }
+        try w.context.save()
+    }
+
+    // MARK: find_tasks
+
+    func testAListHasOpenTasksInTheFiltersOrderAndSaysNothingUsual() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Later", due: w.day(9))
+        let trip = try w.insert("Plan the trip", ["home"], due: w.day(1, hour: 15), timed: true, group: "Travel", priority: 2, notes: String(repeating: "word ", count: 100))
+        try w.insert("Book flights", under: trip)
+        try w.insert("Buy milk")
+        try w.insert("Done", doneAt: w.day(-1))
+        try Flipboard.createSwitch(title: "Water plants", rule: .daily, in: w.context, now: w.now)
+        let answer = find(w)
+        XCTAssertEqual(answer.titles, ["Plan the trip", "Later", "Buy milk"], "no sub-task, no switch, nothing done; by date")
+        XCTAssertEqual(answer["total"], 3)
+        XCTAssertEqual(answer["today"], "Wednesday 2026-11-04")
+        XCTAssertNil(answer["next_offset"])
+        let milk = try w.task("Buy milk")
+        XCTAssertEqual(answer.rows[2], ["title": "Buy milk", "id": .string(milk.id.uuidString)], "nothing that is usual")
+        let row = answer.rows[0]
+        XCTAssertEqual(row["due"], .string(ClaudeDates.moment(w.day(1, hour: 15), calendar: w.calendar)))
+        XCTAssertEqual(row["priority"], 2)
+        XCTAssertEqual(row["group"], "Travel")
+        XCTAssertEqual(row["labels"], ["home"])
+        XCTAssertEqual(row["subtasks"], "0 of 1 done")
+        XCTAssertEqual(row["description"]?.stringValue?.count, 201, "cut, with an ellipsis")
+        XCTAssertFalse(answer.text.contains("\n"))
+    }
+
+    func testAFilterIsTheAppsOwn() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Pay rent", due: w.day(-1), priority: 1)
+        try w.insert("Stand-up", due: w.day(0, hour: 9), timed: true)
+        try w.insert("Call Sam", due: w.day(0, hour: 17), timed: true)
+        try w.insert("Someday", group: "Work")
+        let meds = try Flipboard.createSwitch(title: "Take meds", rule: .daily, in: w.context, now: w.now)
+        XCTAssertEqual(find(w, ["filter": "overdue"]).titles, ["Pay rent", "Stand-up"], "a time that has gone by is late")
+        XCTAssertEqual(find(w, ["filter": "overdue"]).rows.map { $0["overdue"] }, [true, true])
+        XCTAssertNil(find(w, ["filter": "today & !overdue"]).rows.first?["overdue"])
+        XCTAssertEqual(find(w, ["filter": "today | overdue"]).titles, ["Pay rent", "Stand-up", "Call Sam"])
+        XCTAssertEqual(find(w, ["filter": "#Work"]).titles, ["Someday"])
+        XCTAssertEqual(find(w, ["filter": "#Inbox & no date"]).titles, [])
+        // A switch is a routine: with the overdue tasks it would be moved to tomorrow, and be done for now with nothing done.
+        XCTAssertEqual(find(w, ["filter": "@flipboard"]).titles, ["Take meds"])
+        XCTAssertEqual(find(w, ["filter": "@flipboard"]).rows.first?["switch"], "due")
+        Flipboard.setOverdueBecomesTask(true, for: meds, in: w.context)
+        XCTAssertTrue(find(w, ["filter": "today"]).titles.contains("Take meds"), "one the person has listed in Today is in it, as in the app")
+        for (filter, words) in [("today &", "Expected a term after '&'"), ("todya", "Did you mean 'today'?"), ("(p1", "Missing ')'"),
+                                ("deadline: friday", "A filter can't ask for deadlines."), ("subtask", "A search finds them")] {
+            let answer = find(w, ["filter": .string(filter)])
+            XCTAssertTrue(answer.isError, filter)
+            XCTAssertTrue(answer.text.contains(words), "\(filter): \(answer.text)")
+        }
+    }
+
+    /// What the person speaks of is found wherever it is kept, or a second one is made of it.
+    func testASearchFindsSubtasksAndSwitchesToo() throws {
+        let w = ClaudeToolsWorld()
+        let trip = try w.insert("Plan the trip", due: w.day(1), group: "Travel", notes: "Ask Maud about flights")
+        let flights = try w.insert("Book FLIGHTS", under: trip)
+        try w.insert("Flights of stairs", group: "Work")
+        try Flipboard.createSwitch(title: "Check the flights board", rule: .daily, in: w.context, now: w.now)
+        try w.insert("Flight home", doneAt: w.day(-2))
+        let answer = find(w, ["search": "flights"])
+        XCTAssertEqual(Set(answer.titles), ["Plan the trip", "Book FLIGHTS", "Flights of stairs", "Check the flights board"])
+        let row = try XCTUnwrap(answer.rows.first { $0["title"] == "Book FLIGHTS" })
+        XCTAssertEqual(row, ["title": "Book FLIGHTS", "parent": ["title": "Plan the trip", "id": .string(trip.id.uuidString)], "id": .string(flights.id.uuidString)])
+        XCTAssertEqual(Set(find(w, ["search": "flights", "filter": "#Travel"]).titles), ["Plan the trip", "Book FLIGHTS"], "a sub-task is where its task is")
+        XCTAssertEqual(find(w, ["search": "maud flights"]).titles, ["Plan the trip"], "every word, in any order")
+        XCTAssertEqual(find(w, ["search": "FLIGHT home"])["total"], 0)
+        XCTAssertEqual(find(w, ["search": "flight home"])["note"], "1 completed task matches too: completed \"any\" lists it.")
+        XCTAssertNil(find(w, ["search": "flight home", "completed": "open"])["note"], "asked for open ones, in so many words")
+        XCTAssertEqual(find(w, ["search": "flight home", "completed": "any"]).titles, ["Flight home"])
+        XCTAssertEqual(find(w, ["search": "  "])["total"], 2, "no words are no search")
+    }
+
+    func testCompletedTasksByWhenTheyWereCompleted() throws {
+        let w = ClaudeToolsWorld()
+        let done = [("Monday's", w.day(-9, hour: 0)), ("Sunday's", w.day(-3, hour: 23, minute: 59)), ("Just before", w.day(-9, hour: 0).addingTimeInterval(-1)),
+                    ("Just after", w.day(-2)), ("This morning's", w.day(0, hour: 9))]
+        for (title, at) in done { try w.insert(title, due: w.day(3), doneAt: at) }
+        try w.insert("Still open")
+        let undated = try w.insert("Done some time", doneAt: w.day(-1))
+        undated.completedAt = nil
+        try w.context.save()
+        // "What did I finish last week?", asked on a Wednesday: Monday Oct 26 to Sunday Nov 1.
+        let week = find(w, ["completed_from": "2026-10-26", "completed_to": "2026-11-01"])
+        XCTAssertEqual(week.titles, ["Sunday's", "Monday's"], "both days whole, the last completed first")
+        XCTAssertEqual(week.rows.first?["completed_at"], .string(ClaudeDates.moment(w.day(-3, hour: 23, minute: 59), calendar: w.calendar)))
+        XCTAssertEqual(find(w, ["completed_from": "yesterday"]).titles, ["This morning's"])
+        XCTAssertEqual(find(w, ["completed_from": "2026-11-04T08:00", "completed_to": "2026-11-04T09:00"]).titles, ["This morning's"], "a time, its minute with it")
+        XCTAssertEqual(find(w, ["completed_from": "last monday", "completed_to": "today"]).titles, ["This morning's", "Just after"])
+        XCTAssertEqual(find(w, ["completed": "completed"])["total"], 6)
+        XCTAssertEqual(find(w, ["completed": "completed"]).titles.last, "Done some time", "one with no moment is the oldest")
+        XCTAssertEqual(find(w, ["completed": "completed"]).rows.last?["completed"], true)
+        XCTAssertEqual(find(w, ["completed": "any"]).titles.first, "Still open", "open ones first")
+        XCTAssertEqual(find(w, ["completed": "any"])["total"], 7)
+        XCTAssertEqual(find(w, ["filter": "completed"])["total"], 6, "said in the filter's own word")
+        XCTAssertEqual(find(w, ["filter": "completed & 7 days", "completed_from": "today"]).titles, ["This morning's"])
+        for (arguments, words) in [(["completed_from": "2026-11-05"], "completed_from is still to come"), (["completed_from": "friday"], "is 2026-11-06 here"),
+                                   (["completed_from": "2026-11-02", "completed_to": "2026-11-01"], "completed_from is after completed_to."),
+                                   (["completed_from": "last week"], "can't be read: \"last week\""), (["completed_from": "2026-02-30"], "can't be read"),
+                                   (["completed": "open", "completed_from": "yesterday"], "are about completed tasks"), (["completed": "done"], "completed is \"open\", \"completed\" or \"any\".")] as [([String: JSONValue], String)] {
+            let answer = find(w, arguments)
+            XCTAssertTrue(answer.isError, "\(arguments)")
+            XCTAssertTrue(answer.text.contains(words), "\(arguments): \(answer.text)")
+        }
+    }
+
+    /// A repeating task that was done moved on, and is not among the completed: the tool says so, and it is so.
+    func testARepeatingTaskIsNotAmongTheCompleted() throws {
+        let w = ClaudeToolsWorld()
+        let water = try w.insert("Water plants", due: w.day(0), repeats: .daily)
+        w.call(ClaudeTools.completeTasks, on: water)
+        XCTAssertEqual(find(w, ["completed_from": "today"])["total"], 0)
+    }
+
+    func testThePagesOfAListAreTheList() throws {
+        for mode in ClaudeAccessRule.Mode.allCases {
+            let w = ClaudeToolsWorld(mode)
+            try Self.fill(w)
+            for asked in [[:], ["completed": "any"], ["completed": "completed"], ["completed": "any", "filter": "p1 | p2"], ["search": "grown", "completed": "any"],
+                          ["filter": "@flipboard"]] as [[String: JSONValue]] {
+                var ids: [String] = [], offset: Int? = 0, pages = 0
+                while let next = offset, pages < 200 {
+                    let page = find(w, asked.merging(["limit": 11, "offset": .int(next)]) { $1 })
+                    ids += page.rows.compactMap { $0["id"]?.stringValue }
+                    if let more = page["next_offset"]?.intValue { XCTAssertEqual(more, next + 11) }
+                    offset = page["next_offset"]?.intValue
+                    pages += 1
+                }
+                let whole = find(w, asked.merging(["limit": 200]) { $1 })
+                XCTAssertEqual(ids.count, whole["total"]?.intValue, "\(mode) \(asked)")
+                XCTAssertEqual(Set(ids).count, ids.count, "each once")
+                XCTAssertEqual(Array(ids.prefix(200)), whole.rows.compactMap { $0["id"]?.stringValue }, "\(mode) \(asked)")
+            }
+        }
+        let w = ClaudeToolsWorld()
+        try w.insert("One")
+        XCTAssertEqual(find(w, ["offset": 5]).rows.count, 0)
+        XCTAssertEqual(find(w, ["offset": 5])["total"], 1)
+        XCTAssertTrue(find(w, ["offset": -1]).isError)
+        XCTAssertTrue(find(w, ["limit": 0]).isError)
+        XCTAssertEqual(find(w, ["limit": 1000]).rows.count, 1, "as many as there may be")
+    }
+
+    /// "#Wrok" finds nothing, and "nothing" would be passed on. A hidden Group's name is told as one that never was.
+    func testANameThatIsNotThereIsSaidToBeMissing() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Report", ["errand"], group: "Work")
+        try w.insert("Session notes", ["private"], group: "Therapy")
+        XCTAssertEqual(find(w, ["filter": "#Wrok"])["note"], "No Group is called “Wrok”. get_overview lists those there are.")
+        XCTAssertEqual(find(w, ["filter": "#Therapy"])["note"], "No Group is called “Therapy”. get_overview lists those there are.")
+        XCTAssertEqual(find(w, ["filter": "#Work & @errands"])["note"], "No label is called “errands”. get_overview lists those there are.")
+        XCTAssertNil(find(w, ["filter": "#work & @ERR* & !#Inbox"])["note"], "whatever its case, wildcards and the Inbox")
+    }
+
+    func testArgumentsThatAreNotThere() {
+        let w = ClaudeToolsWorld()
+        XCTAssertEqual(find(w, ["query": "today"]).text, "find_tasks has no \"query\": it takes filter, search, completed, completed_from, completed_to, limit, offset.")
+        XCTAssertTrue(w.call(ClaudeTools.getOverview, ["detail": true]).isError)
+        XCTAssertFalse(find(w, ["filter": .null, "search": "", "completed_from": .null]).isError, "nothing given is nothing asked")
+    }
+
+    /// Never over 140,000 characters, whatever is in the tasks; and the next page goes on from the last row shown.
+    func testAPageOfTheLongestTasksStaysUnderTheLimit() throws {
+        let w = ClaudeToolsWorld()
+        for index in 0..<230 {
+            w.context.insert(TaskItem(title: String(repeating: "\"\u{1}☕", count: 160) + String(index), notes: String(repeating: "\"\\", count: 200), dueDate: w.day(index)))
+        }
+        try w.context.save()
+        let first = find(w, ["limit": 200])
+        XCTAssertLessThanOrEqual(ClaudeAnswer.length(first.text), ClaudeAnswer.limit)
+        let shown = first.rows.count, next = try XCTUnwrap(first["next_offset"]?.intValue)
+        XCTAssertGreaterThan(shown, 20)
+        XCTAssertLessThan(shown, 200)
+        XCTAssertEqual(next, shown)
+        XCTAssertEqual(first["shown"], .string("1 to \(shown)"))
+        XCTAssertEqual(find(w, ["limit": 200, "offset": .int(next)]).titles.first?.hasSuffix(String(shown)), true)
+    }
+
+    // MARK: Which completed tasks Claude sees, told from the rule's labels
+
+    /// On random stores, whatever sits under whatever and has whatever label, `Seen` is the rule asked of every task.
+    func testWhatIsSeenIsWhatTheRuleSays() throws {
+        var random = TaskActions.SeedRandom(seed: 222)
+        let names = ["private", "Private ", "claude", "Claude", "home", "pri vate"]
+        for round in 0..<30 {
+            let w = ClaudeToolsWorld(round % 2 == 0 ? .allExceptHidden : .onlyShared)
+            if round % 5 == 0 { w.rule = ClaudeAccessRule(mode: w.rule.mode, hiddenLabel: "claude", sharedLabel: "claude") }
+            let labels = names.map { TaskLabel(name: $0) }
+            labels.forEach(w.context.insert)
+            var tasks: [TaskItem] = []
+            for index in 0..<60 {
+                let task = TaskItem(title: "Task \(index)", labels: random.next(3) == 0 ? [] : [labels[random.next(labels.count)], labels[random.next(labels.count)]])
+                w.context.insert(task)
+                task.isCompleted = random.next(2) == 0
+                if task.isCompleted { task.completedAt = w.now.addingTimeInterval(-Double(random.next(100_000))) }
+                // Any depth: two devices make it, until the next tidying.
+                if index > 10, random.next(3) == 0 { task.parent = tasks[random.next(tasks.count)] }
+                tasks.append(task)
+            }
+            try w.context.save()
+            let handler = w.handler, seen = try handler.seen()
+            for task in tasks { XCTAssertEqual(seen.contains(task.persistentModelID), handler.isVisible(task), "round \(round) \(task.title) \(ClaudeToolHandler.labelNames(task))") }
+        }
+    }
+
+    // MARK: get_tasks
+
+    func testATaskWhole() throws {
+        let w = ClaudeToolsWorld()
+        let trip = try w.insert("Plan the trip", ["home"], due: w.day(2, hour: 9), timed: true, group: "Travel", priority: 2, repeats: RecurrenceRule(frequency: .weekly, interval: 2),
+                                notes: String(repeating: "Lisbon. ", count: 100))
+        trip.reminderOffsetMinutes = 0
+        trip.reminderDate = w.day(1, hour: 8)
+        trip.deadline = w.day(20)
+        trip.locationName = "Lisbon"
+        let flights = try w.insert("Book flights", notes: "Window seat", under: trip)
+        let passport = try w.insert("Renew passport", doneAt: w.day(-3, hour: 12), under: trip)
+        try w.context.save()
+        let missing = UUID().uuidString
+        let answer = w.call(ClaudeTools.getTasks, ["ids": [.string(trip.id.uuidString.lowercased()), .string(missing), "the trip", .string(flights.id.uuidString)]])
+        XCTAssertFalse(answer.isError, "one that is not there stops no other")
+        XCTAssertEqual(answer.rows[0], [
+            "title": "Plan the trip", "due": .string(ClaudeDates.moment(w.day(2, hour: 9), calendar: w.calendar)), "repeats": "every 2 weeks",
+            "deadline": .string(ClaudeDates.day(w.day(20), calendar: w.calendar)), "priority": 2, "group": "Travel", "labels": ["home"],
+            "reminder_minutes_before": 0, "reminder_at": .string(ClaudeDates.moment(w.day(1, hour: 8), calendar: w.calendar)), "location": "Lisbon",
+            "description": .string(trip.notes),
+            "subtasks": [["title": "Book flights", "description": "Window seat", "id": .string(flights.id.uuidString)],
+                         ["title": "Renew passport", "completed_at": .string(ClaudeDates.moment(w.day(-3, hour: 12), calendar: w.calendar)), "id": .string(passport.id.uuidString)]],
+            "added": .string(ClaudeDates.moment(trip.createdAt, calendar: w.calendar)), "id": .string(trip.id.uuidString),
+        ])
+        XCTAssertEqual(answer.rows[1], ["id": .string(missing), "error": "No task with that id. find_tasks gives the ids there are."])
+        XCTAssertTrue(answer.error(2).contains("\"the trip\" is not a task's id"))
+        XCTAssertEqual(answer.rows[3]["parent"]?["title"], "Plan the trip")
+        let none = w.call(ClaudeTools.getTasks, ["ids": [.string(missing)]])
+        XCTAssertTrue(none.isError)
+        XCTAssertTrue(w.call(ClaudeTools.getTasks, ["ids": []]).isError)
+        XCTAssertTrue(w.call(ClaudeTools.getTasks, [:]).text.contains("get_tasks needs \"ids\""))
+        XCTAssertTrue(w.call(ClaudeTools.getTasks, ["ids": .array(Array(repeating: "x", count: 51))]).text.hasPrefix("At most 50 ids"))
+    }
+
+    /// Fifty of the longest descriptions there may be: each is told as far as they all fit, and which were cut is said.
+    func testManyLongDescriptionsAreCutToFit() throws {
+        let w = ClaudeToolsWorld()
+        let long = String(repeating: "A line of \"notes\".\n", count: 5_263)
+        XCTAssertGreaterThan(long.count, 99_000)
+        let tasks = try (0..<50).map { try w.insert("Task \($0)", notes: $0 == 7 ? "Short" : long) }
+        let answer = w.call(ClaudeTools.getTasks, ["ids": .array(tasks.map { .string($0.id.uuidString) })])
+        XCTAssertLessThanOrEqual(ClaudeAnswer.length(answer.text), ClaudeAnswer.limit)
+        XCTAssertGreaterThan(ClaudeAnswer.length(answer.text), 100_000, "as much as there is room for")
+        XCTAssertEqual(answer.rows.count, 50)
+        XCTAssertEqual(answer.rows[7]["description"], "Short")
+        XCTAssertNil(answer.rows[7]["description_cut"])
+        XCTAssertTrue(answer.rows[8]["description_cut"]?.stringValue?.hasSuffix("of \(long.count) characters: ask for this task alone") ?? false, "\(answer.rows[8]["description_cut"] ?? .null)")
+        XCTAssertEqual(w.call(ClaudeTools.getTasks, on: tasks[0]).rows.first?["description"], .string(long), "alone it is whole")
+    }
+
+    func testATaskWithHundredsOfSubtasksStaysUnderTheLimit() throws {
+        let w = ClaudeToolsWorld(), parent = TaskItem(title: "Everything")
+        w.context.insert(parent)
+        for index in 0..<400 {
+            let line = TaskItem(title: String(repeating: "x", count: 480) + "\(index)")
+            w.context.insert(line)
+            line.parent = parent
+        }
+        try w.context.save()
+        let answer = w.call(ClaudeTools.getTasks, on: parent)
+        XCTAssertLessThanOrEqual(ClaudeAnswer.length(answer.text), ClaudeAnswer.limit)
+        XCTAssertTrue(answer.rows.first?["subtasks"]?.stringValue?.hasPrefix("400, too many") ?? false)
+    }
+}

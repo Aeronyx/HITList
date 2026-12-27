@@ -49,7 +49,7 @@ let storeSuffix = ClaudeWire.cleanSuffix(option("--store") ?? ProcessInfo.proces
 let bridge = ClaudeHelperBridge.live(groupID: groupID, storeSuffix: storeSuffix)
 
 if arguments.contains("--check") {
-    let result = bridge.call(ClaudeTools.listGroups, [:])
+    let result = bridge.call(ClaudeTools.getOverview, [:])
     if result.isError {
         print(result.text)
         exit(1)
@@ -59,7 +59,7 @@ if arguments.contains("--check") {
 }
 
 let server = MCPServer(name: ClaudeTools.serverName, title: ClaudeTools.serverTitle, version: version,
-                       instructions: ClaudeTools.instructions, tools: ClaudeTools.all) { name, arguments in
+                       instructions: ClaudeTools.instructions, tools: ClaudeTools.all, unlisted: ClaudeTools.old) { name, arguments in
     bridge.call(name, arguments)
 }
 

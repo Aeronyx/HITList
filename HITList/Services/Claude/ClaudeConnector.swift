@@ -134,7 +134,7 @@ final class ClaudeConnector {
         let settings = settings
         return ClaudeEndpoint(token: token, isAllowed: { settings.isAllowed }) { tool, arguments in
             // The rule is read per call, so a change in Settings → Claude applies to the next one.
-            ClaudeToolHandler.live(context: context, rule: settings.rule).call(tool, arguments)
+            ClaudeToolHandler.live(context: context, rule: settings.rule, mayOrganize: settings.mayOrganize).call(tool, arguments)
         }
     }
 
@@ -158,7 +158,9 @@ extension ClaudeToolHandler {
 
     /// The handler as the app runs it for Claude, whichever door a call came in by: one line in the sync log for each
     /// write, the reminders after it, and the Undo toast after a completion.
-    static func live(context: ModelContext, rule: ClaudeAccessRule, door: Door = .connector) -> ClaudeToolHandler {
+    /// `mayOrganize`: "Let Claude delete and organize", as it is at this call.
+    static func live(context: ModelContext, rule: ClaudeAccessRule, door: Door = .connector,
+                     mayOrganize: Bool = ClaudeSettings().mayOrganize) -> ClaudeToolHandler {
         ClaudeToolHandler(
             context: context, rule: rule,
             log: { message, fields in
@@ -168,7 +170,8 @@ extension ClaudeToolHandler {
             didComplete: { completed in
                 NotificationCenter.default.post(name: .claudeDidCompleteTask, object: nil,
                                                 userInfo: [ClaudeConnector.completedTaskKey: completed])
-            })
+            },
+            mayOrganize: mayOrganize)
     }
 }
 

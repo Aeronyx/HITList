@@ -2,10 +2,14 @@ import Foundation
 import SwiftData
 import HITListCore
 
-/// Runs the connector's tools (brief 43) on the app's main context, through `TaskActions`, as a tap would.
+/// Runs the connector's tools on the app's main context, through `TaskActions`, as a tap would.
 /// The privacy rule comes first: every tool works on the visible tasks only, so a hidden task can't be
 /// listed, counted, searched, read, completed or changed, and asking for one by id gets the same answer
 /// as an id that never existed. Task ids are the snapshot JSON's (`TaskItem.id`).
+///
+/// This file holds what they share and the seven tools of 0.6.0 to 1.0.0 (brief 43), which Ask HITList is made of and which
+/// still answer to their names. The eleven of brief 222 are in the files beside it: `+Finding`, `+Changing`, `+Completing`,
+/// `+Organizing`, and `+Rows`, how a task is told.
 @MainActor
 struct ClaudeToolHandler {
     let context: ModelContext
@@ -17,8 +21,12 @@ struct ClaudeToolHandler {
     var log: (_ message: String, _ fields: [String: String]) -> Void = { _, _ in }
     /// After any write (reminders are rescheduled).
     var didWrite: () -> Void = {}
-    /// After `complete_task`, so the app can offer its Undo toast.
+    /// After a completion, so the app can offer its Undo toast.
     var didComplete: (CompletedTask) -> Void = { _ in }
+    /// "Let Claude delete and organize", which the last four of the eleven tools need (`ClaudeSettings.mayOrganize`).
+    var mayOrganize = false
+    /// What delete_tasks deleted here, for restore_tasks.
+    var deleted: ClaudeDeletedTasks = .live
 
     struct ToolError: Error {
         let message: String
@@ -28,6 +36,18 @@ struct ClaudeToolHandler {
         static let alreadyFlipped = ToolError("That Flipboard switch is already done for now.")
         static let sharedTasks = ToolError("Shared tasks can't be added or filed from here: the user does that in HITList. Nothing changed.")
         static let notOnlyADate = ToolError("due is a date and nothing else: give a priority, labels or a Group in their own fields. Nothing changed.")
+
+        // The eleven tools' (brief 222).
+        static let noTaskThere = ToolError("No task with that id. find_tasks gives the ids there are.")
+        static let dateAndMore = ToolError("due is a date and nothing else: priority, labels and group are fields of their own.")
+        static let reminderWithoutATime = ToolError("reminder_minutes_before counts from a due time, and the task has none: give due a time, such as \"tomorrow 3pm\", or use reminder_at.")
+        static let staysASubtask = ToolError("HITList can't turn a sub-task into a task of its own: add_tasks can add one with its title, and the sub-task be completed or deleted.")
+        static let flipsWithoutASwitch = ToolError("flips is for a Flipboard switch: give switchboard too, a Switchboard's name or \"Flipboard\".")
+        static let switchHasNoDay = ToolError("A Flipboard switch is due by its repeat, and moves on when it is flipped (complete_tasks), so due takes no day for it: only a repeat and a time, such as \"every 3 days\" or \"every day 9pm\".")
+        static let switchNeedsItsRepeat = ToolError("A Flipboard switch keeps its repeat: switchboard \"none\" takes it off the Flipboard, and then its date and repeat can go.")
+        static let notAllowed = ToolError("The user has not allowed Claude to delete and organize on this device. They can allow it in HITList: Settings, Claude, \"Let Claude delete and organize\". Nothing was changed.")
+
+        static func noList(_ kind: ClaudeListFields.Kind) -> ToolError { ToolError("No \(kind.word) with that id. get_overview gives those there are.") }
     }
 
     /// Said in a reply's `description_cut` when a description was longer than a task keeps (brief 200, review round 1,
@@ -37,6 +57,17 @@ struct ClaudeToolHandler {
     func call(_ tool: String, _ arguments: [String: JSONValue]) -> MCPToolResult {
         do {
             switch tool {
+            case ClaudeTools.getOverview: return try getOverview(arguments)
+            case ClaudeTools.findTasks: return try findTasks(arguments)
+            case ClaudeTools.getTasks: return try getTasks(arguments)
+            case ClaudeTools.addTasks: return try addTasks(arguments)
+            case ClaudeTools.updateTasks: return try updateTasks(arguments)
+            case ClaudeTools.completeTasks: return try completeTasks(arguments)
+            case ClaudeTools.reopenTasks: return try reopenTasks(arguments)
+            case ClaudeTools.deleteTasks: return try deleteTasks(arguments)
+            case ClaudeTools.restoreTasks: return try restoreTasks(arguments)
+            case ClaudeTools.saveLists: return try saveLists(arguments)
+            case ClaudeTools.deleteLists: return try deleteLists(arguments)
             case ClaudeTools.listTasks: return try listTasks(arguments)
             case ClaudeTools.getTask: return .json(json(try task(arguments["id"]), full: true))
             case ClaudeTools.addTask: return try addTask(arguments)
@@ -46,10 +77,16 @@ struct ClaudeToolHandler {
             case ClaudeTools.listLabels: return try listLabels()
             default: return .error("Unknown tool: \(tool)")
             }
-        } catch let error as ToolError {
-            return .error(error.message)
         } catch {
-            return .error("HITList couldn't do that: \(error.localizedDescription)")
+            return .error(Self.message(of: error))
+        }
+    }
+
+    static func message(of error: Error) -> String {
+        switch error {
+        case let error as ToolError: error.message
+        case let error as ClaudeInputError: error.message
+        default: "HITList couldn't do that: \(error.localizedDescription)"
         }
     }
 
@@ -62,10 +99,13 @@ struct ClaudeToolHandler {
     }
 
     /// Every task Claude may see, subtasks included; `openOnly` leaves the completed ones in the store, most of it after
-    /// an import, unread.
+    /// an import, unread. What the rule asks of each, and a row says, comes in the same fetch.
     func visibleTasks(openOnly: Bool = false) throws -> [TaskItem] {
         var wanted = FetchDescriptor<TaskItem>()
-        if openOnly { wanted.predicate = #Predicate { !$0.isCompleted } }
+        if openOnly {
+            wanted.predicate = #Predicate { !$0.isCompleted }
+            wanted.relationshipKeyPathsForPrefetching = [\.labels, \.parent, \.project, \.subtasks]
+        }
         return rule.visible(try context.fetch(wanted), labelNames: Self.labelNames, parent: { $0.parent })
     }
 
@@ -151,17 +191,7 @@ struct ClaudeToolHandler {
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { throw ToolError("add_task needs text: the task's title and any quick-add syntax.") }
         let projects = try context.fetch(FetchDescriptor<Project>())
         let labels = try context.fetch(FetchDescriptor<TaskLabel>())
-        let parser = QuickAddParser(now: now, calendar: calendar, knownProjects: projects.map(\.name) + [SharedTasksGroup.name],
-                                    knownLabels: labels.map(\.name), weekStart: weekStart)
-        // The quick-add card's own path (no list defaults: the plain card).
-        var draft = QuickAddDraft(context: .plain, text: text)
-        // "Pay invoice #1042" holds a number, not a Group, but where Claude sees a Group of that name ("#2027").
-        for token in draft.parsed(parser, .final).tokens where token.kind == .project && Self.isANumber(token.text) {
-            let name = token.text.filter(\.isNumber)
-            if !projects.contains(where: { $0.name == name && isSeen($0.tasks) }) { draft.disable(token) }
-        }
-        var parsed = draft.result(parser)
-        guard !parsed.title.isEmpty else { throw ToolError.onlySyntax }
+        var parsed = try quickAdd(text, groups: projects, labels: labels)
         // On the card "#Shared" is Shared Tasks, which the people in it see. A task from here is the person's alone.
         guard SharedTasksGroup.resolve(parsed.projectName, groups: projects.filter { isSeen($0.tasks) }.map(\.name)) != .sharedTasks else {
             throw ToolError.sharedTasks
@@ -189,18 +219,18 @@ struct ClaudeToolHandler {
     }
 
     /// "#1042", the punctuation of its sentence after it or not. In quotes ("#"2027"") it is a name.
-    private static func isANumber(_ token: String) -> Bool {
+    static func isANumber(_ token: String) -> Bool {
         token.wholeMatch(of: #/#\d+[.,;:!?)]*/#) != nil
     }
 
-    /// Whether a Group or a label with these tasks is one Claude may know of (`list_groups`, `list_labels`).
-    private func isSeen(_ tasks: [TaskItem]?) -> Bool {
+    /// Whether a Group, a label or a Switchboard with these tasks is one Claude may know of: it has none, or one Claude sees.
+    func isSeen(_ tasks: [TaskItem]?) -> Bool {
         rule.showsContainer(holding: tasks ?? [], labelNames: Self.labelNames, parent: { $0.parent })
     }
 
     /// Label names as the person's own labels spell them, where there is one ("NotforClaude" → "Not for Claude"), so that no
     /// second label is made of the same words. Of a label Claude sees no task of, nothing more is told than before.
-    private func asTheyAreSpelled(_ names: [String], _ labels: [TaskLabel]) -> [String] {
+    func asTheyAreSpelled(_ names: [String], _ labels: [TaskLabel]) -> [String] {
         var kept = Set<String>()
         return names.map { name in
             labels.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.name
@@ -209,14 +239,12 @@ struct ClaudeToolHandler {
     }
 
     /// The label that hides, or the one that shares.
-    private func isTheRules(_ name: String) -> Bool {
-        [rule.hiddenLabel, rule.sharedLabel].contains { ClaudeAccessRule.isSameLabel(name, $0) }
-    }
+    private func isTheRules(_ name: String) -> Bool { rule.goesBy(label: name) }
 
     /// The Group and labels of a new task that Claude could not know of ("#Home", "@post"): made now, or there with
     /// nothing but hidden tasks in them. Which of the two is not told apart. The labels the rule itself goes by are left
     /// out. As they are spelled where they exist.
-    private func unseenNames(of parsed: QuickAddResult, projects: [Project], labels: [TaskLabel]) -> [String] {
+    func unseenNames(of parsed: QuickAddResult, projects: [Project], labels: [TaskLabel]) -> [String] {
         func isSame(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
         var names: [String] = []
         if let name = parsed.projectName, !InboxGroup.isNamed(name, groups: projects.map(\.name)) {
@@ -231,41 +259,21 @@ struct ClaudeToolHandler {
     }
 
     private func completeTask(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
-        let task = try self.task(arguments["id"])
-        guard !task.isCompleted else { throw ToolError("That task is already completed.") }
-        if Flipboard.isMember(task) { return try flip(task) }
-        let revert: CompletedTask.Revert = if task.recurrenceRule != nil, let due = task.dueDate { .restoreDueDate(due) } else { .uncomplete }
-        // Taken before the roll-over: Undo puts the reminder and the ticked sub-tasks back too (round 32, brief 157).
-        let rollOver: TaskActions.RollOver? = if case .restoreDueDate = revert { TaskActions.RollOver(task) } else { nil }
-        // The handler's own calendar, as for everything else it reads and writes: a repeat rolls on from the start of
-        // its day in that zone (brief 92), which CI's UTC runner told apart from the device's.
-        TaskActions.toggleCompletion(task, in: context, now: now, calendar: calendar)
+        let task = try self.task(arguments["id"]), completion = try complete(task)
         log("Claude completed a task", ["tool": ClaudeTools.completeTask, "task": task.id.uuidString])
         didWrite()
-        didComplete(CompletedTask(id: task.id, title: task.title, revert: revert, rollOver: rollOver))
-        if case .restoreDueDate = revert {
-            return .json(["completed": false, "repeats": true, "next_due": dueJSON(task) ?? .null,
-                          "note": "A repeating task moves to its next date instead of being marked done.", "task": json(task, full: false)])
+        var reply: [String: JSONValue]
+        switch completion {
+        case .done: reply = ["completed": true]
+        case .moved:
+            reply = ["completed": false, "repeats": true, "next_due": dueJSON(task) ?? .null,
+                     "note": "A repeating task moves to its next date instead of being marked done."]
+        case .flipped, .counted:
+            reply = ["completed": false, "flipped": true, "repeats": true, "next_due": dueJSON(task) ?? .null,
+                     "note": "A Flipboard switch is flipped to done for now instead of being marked done."]
         }
-        return .json(["completed": true, "task": json(task, full: false)])
-    }
-
-    /// A Flipboard switch flips, as a tap on its row, a widget or Siri flips it (brief 216): its interval restarts from
-    /// today, a charger counts one flip, and one that is done for now stays as it is. Rolled over like any other repeat, a
-    /// charger was done at the first flip, and a switch never flipped was marked completed and gone from the Flipboard.
-    private func flip(_ task: TaskItem) throws -> MCPToolResult {
-        let record = Flipboard.completion(for: task)
-        let outcome = Flipboard.flip(task, in: context, now: now)
-        guard outcome != .ignored else { throw ToolError.alreadyFlipped }
-        log("Claude completed a task", ["tool": ClaudeTools.completeTask, "task": task.id.uuidString])
-        didWrite()
-        didComplete(record)
-        var reply: [String: JSONValue] = [
-            "completed": false, "flipped": true, "repeats": true, "next_due": dueJSON(task) ?? .null,
-            "note": "A Flipboard switch is flipped to done for now instead of being marked done.",
-        ]
-        if case .counted(let flips) = outcome {
-            reply["flips"] = .string("\(flips) of \(Flipboard.clampedTarget(task.flipTarget))")
+        if case .counted(let flips, let target) = completion {
+            reply["flips"] = .string("\(flips) of \(target)")
             reply["note"] = "This Flipboard switch takes several flips: one more is counted, and it is still due."
         }
         reply["task"] = json(task, full: false)
