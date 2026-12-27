@@ -245,7 +245,8 @@ public struct ConnectorSession: Sendable {
         case welcomed
     }
 
-    private var offered: [String: ConnectorCall] = [:]
+    private struct Offer: Sendable { var call: ConnectorCall, takenAt: Date }
+    private var offered: [String: Offer] = [:]
     private var done: [String] = []
     /// How many numbers are remembered; a call lives a minute, one that waited three days.
     private static let remembered = 500
@@ -257,6 +258,11 @@ public struct ConnectorSession: Sendable {
     private var isNew = false
     static let saidAgainFor: TimeInterval = 600
     static let saidAgainAtMost = 20
+
+    /// `go` follows `take` in a moment. One heard later than this comes out of a sleep: an iPhone suspended in between hears it when
+    /// it is opened next, long after Claude was told that nobody knows and may have asked anew. Then it is not done, and said not to be.
+    static let goesWithin: TimeInterval = 30
+    static let tooLate = "HITList was asleep on this device when its turn came, so this was not done. Ask again if it is still wanted."
 
     public init() {}
 
@@ -283,13 +289,18 @@ public struct ConnectorSession: Sendable {
             return again + (wantsDefinitions ? [.send(.definitions(definitions))] : []) + [.welcomed]
         case .offer(let call):
             guard !done.contains(call.id) else { return [] }
-            offered[call.id] = call
+            offered[call.id] = Offer(call: call, takenAt: now)
             return [.send(.take(id: call.id))]
         case .go(let id):
-            guard let call = offered.removeValue(forKey: id), !done.contains(id) else { return [] }
+            guard let offer = offered.removeValue(forKey: id), !done.contains(id) else { return [] }
             done.append(id)
             if done.count > Self.remembered { done.removeFirst(done.count - Self.remembered) }
-            return [.run(call)]
+            guard abs(now.timeIntervalSince(offer.takenAt)) <= Self.goesWithin else {
+                let reply = ConnectorReply.result(id: id, text: Self.tooLate, isError: true)
+                answered(offer.call, with: reply, now: now)
+                return [.send(reply)]
+            }
+            return [.run(offer.call)]
         case .gone(let id):
             offered[id] = nil
             return []

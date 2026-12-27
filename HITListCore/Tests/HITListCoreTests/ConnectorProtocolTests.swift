@@ -137,6 +137,21 @@ final class ConnectorProtocolTests: XCTestCase {
         XCTAssertEqual(session.hear(.go(id: "a")), [.run(call("a"))])
     }
 
+    /// An iPhone suspended between `take` and `go` hears the `go` when it is opened next. By then Claude has been told that nobody knows,
+    /// and has perhaps asked anew: done now, the task would be there twice.
+    func testAGoHeardLongAfterIsNotDone() {
+        var session = ConnectorSession()
+        _ = session.hear(.offer(call("a")), now: asked)
+        let reply = ConnectorReply.result(id: "a", text: ConnectorSession.tooLate, isError: true)
+        XCTAssertEqual(session.hear(.go(id: "a"), now: asked.addingTimeInterval(400)), [.send(reply)])
+        XCTAssertEqual(session.hear(.go(id: "a"), now: asked.addingTimeInterval(401)), [], "nor later")
+        XCTAssertFalse(session.waitsForWord)
+        session.reopened()
+        XCTAssertEqual(session.hear(.welcome(wantsDefinitions: false), now: asked.addingTimeInterval(402)), [.send(reply), .welcomed])
+        _ = session.hear(.offer(call("b")), now: asked)
+        XCTAssertEqual(session.hear(.go(id: "b"), now: asked.addingTimeInterval(20)), [.run(call("b"))], "a slow line is no sleep")
+    }
+
     /// The answer to a change is said again over the next socket: the last one may have broken with it on the way.
     func testAChangesAnswerIsSaidAgainOverTheNextSocket() {
         var session = ConnectorSession()
