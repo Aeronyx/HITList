@@ -36,8 +36,9 @@ struct ClaudeAsk {
         guard settings.isAllowed else { return ClaudeAskReply.off }
         do {
             let handler = try self.handler(settings.rule)
-            return try Conversation(handler: handler, settings: settings)
+            let answer = try Conversation(handler: handler, settings: settings)
                 .answer(ClaudeAskRequest(request, now: handler.now, calendar: handler.calendar))
+            return ClaudeAskReply.given(answer)
         } catch let failure as IntentFailure {
             return String(localized: failure.localizedStringResource)
         } catch {
@@ -103,7 +104,7 @@ private struct Conversation {
     private struct Listed {
         var items: [ClaudeAskItem]
         var total: Int
-        /// Of today's, how many are overdue.
+        /// Of all of them, how many are overdue.
         var late: Int?
     }
 
@@ -136,19 +137,23 @@ private struct Conversation {
             try FilterQuery(query, calendar: calendar, now: now).apply(to: tasks, now: now, calendar: calendar)
         }
         let tasks: [TaskItem]
-        var late: Int?
         switch list {
         case .today:
             let today = TaskOrdering.today(open, now: now, calendar: calendar)
             tasks = today.overdue + today.today
-            late = today.overdue.count
         case .overdue: tasks = try filtered("overdue", open)
         case .inbox: tasks = TaskOrdering.inbox(open, now: now, calendar: calendar)
         case .upcoming:
             tasks = try filtered("today | due after: today", open.filter { UpcomingDays.isScheduled($0, now: now, calendar: calendar) })
         case .filter(let filter): tasks = try filtered(filter, open)
         }
-        return Listed(items: items(Array(tasks.prefix(ClaudeTools.maxLimit))), total: tasks.count, late: late)
+        return Listed(items: items(Array(tasks.prefix(ClaudeTools.maxLimit))), total: tasks.count, late: tasks.filter(isLate).count)
+    }
+
+    /// What a row calls "overdue since": a day before today, or a time today that has gone by; never a switch.
+    private func isLate(_ task: TaskItem) -> Bool {
+        guard let due = task.dueDate, !task.isCompleted, Flipboard.side(of: task, now: handler.now, calendar: handler.calendar) == nil else { return false }
+        return task.hasDueTime ? due < handler.now : handler.calendar.startOfDay(for: due) < handler.calendar.startOfDay(for: handler.now)
     }
 
     /// In "Only tasks with @claude", whether an empty list is empty because no open task has the label.
@@ -219,7 +224,7 @@ private struct Conversation {
 
     private enum Meant {
         case one(TaskItem)
-        case choose([TaskItem], isAfterAnother: Bool)
+        case choose([TaskItem])
         case done(TaskItem)
         case changed(ClaudeAskWrite)
         case near([TaskItem])
@@ -231,7 +236,8 @@ private struct Conversation {
         func candidates(_ tasks: [TaskItem]) -> [ClaudeAskMeaning.Candidate] { tasks.map { .init(id: $0.id.uuidString, title: $0.title) } }
         let open = try openTasks(), lately = try handler.visibleTasks(doneSince: handler.now.addingTimeInterval(-ClaudeAskWrite.lifetime))
         var completed: [TaskItem] = []
-        let meaning = try ClaudeAskMeaning.of(title, open: candidates(open), lately: candidates(lately), writes: lastWrites) {
+        let meaning = try ClaudeAskMeaning.of(title, open: candidates(open), lately: candidates(lately), writes: lastWrites,
+                                                isSeen: { item(withID: $0.id) != nil }) {
             // The one completed last, when several were.
             completed = try handler.visibleTasks().filter(\.isCompleted).sorted {
                 ($0.completedAt ?? .distantPast, $0.createdAt) > ($1.completedAt ?? .distantPast, $1.createdAt)
@@ -240,7 +246,7 @@ private struct Conversation {
         }
         return switch meaning {
         case .one(let index): .one(open[index])
-        case .choose(let indices, let isAfterAnother): .choose(indices.map { open[$0] }, isAfterAnother: isAfterAnother)
+        case .choose(let indices): .choose(indices.map { open[$0] })
         case .done(let index): .done(completed[index])
         case .changed(let write): .changed(write)
         case .near(let indices): .near(indices.map { open[$0] })
@@ -260,10 +266,9 @@ private struct Conversation {
         }
         switch try meaning(of: target.title) {
         case .one(let task): return with(task, action)
-        case .choose(let tasks, let isAfterAnother): return pick(tasks, for: verb, isAfterAnother ? .afterAnother : .sameTitle)
+        case .choose(let tasks): return pick(tasks, for: verb, .sameTitle)
         case .done(let task): return with(task) { item, _ in reply.alreadyDone(item) }
         case .changed(let write):
-            // Hidden or deleted since, it is one that never was.
             guard let item = item(withID: write.id) else { return reply.noSuchTask(for: verb) }
             if item.isCompleted { return reply.alreadyDone(item) }
             return title.map { ClaudeAskTitle($0) == ClaudeAskTitle(item.title) } == true ? reply.hasThatTitle(item) : reply.isCalledNow(item)
@@ -304,8 +309,8 @@ private struct Conversation {
         if target.isOnlyANumber, let number = target.number { return numbered(number, to: .show) { item, _ in inFull(item) } }
         switch try meaning(of: target.title) {
         case .one(let task), .done(let task): return with(task) { item, _ in inFull(item) }
-        case .choose(let tasks, _) where tasks.count > 1: return pick(tasks, for: .show, .sameTitle)
-        case .choose(let tasks, _): return with(tasks[0]) { item, _ in inFull(item) }
+        case .choose(let tasks) where tasks.count > 1: return pick(tasks, for: .show, .sameTitle)
+        case .choose(let tasks): return with(tasks[0]) { item, _ in inFull(item) }
         case .changed(let write): return item(withID: write.id).map(inFull) ?? reply.noSuchTask(for: .show)
         case .near(let tasks) where target.number == nil:
             return tasks.count == 1 ? with(tasks[0]) { item, _ in inFull(item) } : pick(tasks, for: .show, .close)

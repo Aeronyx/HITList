@@ -318,8 +318,9 @@ final class ClaudeAskTests: XCTestCase {
         let first = try insert("Buy milk", due: day(0)), next = try insert("Buy milk", due: day(7))
         _ = ask("today")
         XCTAssertEqual(ask("done 1"), "Done: ‘Buy milk’.")
+        // Why is not said: the one that was done may be hidden since, and then it would be told.
         let offer = """
-            A task of that title was done or changed less than an hour ago, so nothing changed now. This is another one. Ask with a number, %@ for example:
+            Nothing changed. To be sure it is the right task, ask with its number, %@ for example:
             1. Buy milk (Wed Nov 11)
             """
         XCTAssertEqual(ask("done Buy milk"), String(format: offer, "done 1"))
@@ -342,15 +343,20 @@ final class ClaudeAskTests: XCTestCase {
         XCTAssertTrue(later.isCompleted)
     }
 
-    /// Hidden since it was done, it is a title that never was, and still not another task's.
+    /// Hidden since it was done, it is a title that never was, near titles included. Another task of that title is still not
+    /// taken for it, and the words are the ones two tasks Claude sees would get.
     func testWhatWasDoneAndIsHiddenSinceIsNeitherNamedNorTakenForAnother() throws {
         let done = try insert("Surprise for Maud", due: day(0))
         XCTAssertEqual(ask("done Surprise for Maud"), "Done: ‘Surprise for Maud’.")
         done.labels = [try TaskActions.findOrCreateLabel(named: "private", in: context)]
         XCTAssertEqual(ask("done Surprise for Maud"), ask("done Zebra crossing"))
-        let other = try insert("Surprise for Maud", due: day(3))
-        XCTAssertTrue(ask("done Surprise for Maud").hasPrefix("A task of that title was done or changed less than an hour ago"))
+        try insert("Wrap the surprise for Maud")
+        XCTAssertTrue(ask("done Surprise for Maud").hasPrefix("No open task has that title, so nothing changed. These come close."))
+        let other = try insert("Surprise for Maud", due: day(3)), offer = ask("done Surprise for Maud")
+        XCTAssertEqual(offer, "Nothing changed. To be sure it is the right task, ask with its number, done 1 for example:\n1. Surprise for Maud (Sat Nov 7)")
         XCTAssertFalse(other.isCompleted)
+        try insert("Surprise for Maud", due: day(4))
+        XCTAssertEqual(ask("done Surprise for Maud").split(separator: "\n").first, offer.split(separator: "\n").first, "the same words for two")
     }
 
     func testDoneOnASubtask() throws {
@@ -364,12 +370,12 @@ final class ClaudeAskTests: XCTestCase {
     func testTwoTasksOfOneTitleChangeNoneAndAreToldApart() throws {
         let first = try insert("Water the fern", due: day(1)), second = try insert("Water the fern", group: "Office")
         XCTAssertEqual(ask("done Water the fern"), """
-            2 open tasks have that title, so nothing changed. Ask with a number, done 1 for example:
+            Nothing changed. To be sure it is the right task, ask with its number, done 1 for example:
             1. Water the fern (Thu Nov 5)
             2. Water the fern (no date, #Office)
             """)
-        XCTAssertTrue(ask("move Water the fern to friday").hasPrefix("2 open tasks have that title, so nothing changed."))
-        XCTAssertTrue(ask("rename Water the fern to Water it").hasPrefix("2 open tasks have that title, so nothing changed."))
+        XCTAssertTrue(ask("move Water the fern to friday").hasPrefix("Nothing changed. To be sure it is the right task, ask with its number, move 1 to friday 5pm"))
+        XCTAssertTrue(ask("rename Water the fern to Water it").hasPrefix("Nothing changed. To be sure it is the right task, ask with its number, rename 1 to"))
         XCTAssertTrue(ask("show Water the fern").hasPrefix("2 tasks have that title. Ask with a number, show 1 for example:"))
         XCTAssertFalse(first.isCompleted || second.isCompleted)
         XCTAssertEqual(first.title, second.title)
@@ -669,6 +675,18 @@ final class ClaudeAskTests: XCTestCase {
         XCTAssertEqual(other.title, "Milk")
     }
 
+    /// Asked politely, it is the request itself: dated, without the question's mark, for each verb.
+    func testAPoliteQuestionDoesWhatItAsks() throws {
+        XCTAssertEqual(ask("Can you remind me to call Sam tomorrow at 5pm?"), "Added ‘Call Sam’ (Thu Nov 5 at 5:00 PM, reminder at its time).")
+        XCTAssertEqual(ask("Could you please add Buy milk tomorrow #Home?"),
+                       "Added ‘Buy milk’ (Thu Nov 5, #Home). #Home is new, or was out of Claude’s sight until now.")
+        XCTAssertEqual(ask("Can you move Buy milk to friday?"), "Moved ‘Buy milk’ from Thu Nov 5 to Fri Nov 6.")
+        XCTAssertEqual(ask("Can you rename \"Buy milk\" to \"Buy oat milk\"?"), "Renamed ‘Buy milk’ to ‘Buy oat milk’.")
+        XCTAssertEqual(ask("Would you mark Buy oat milk as done?"), "Done: ‘Buy oat milk’.")
+        XCTAssertTrue(ask("Can you show me Call Sam?").hasPrefix("‘Call Sam’ ("))
+        XCTAssertEqual(writes, 5)
+    }
+
     // MARK: Finding
 
     /// Asked for with "find" or "show", a list is that list; with nothing in it, the words are looked for before anything is
@@ -702,8 +720,8 @@ final class ClaudeAskTests: XCTestCase {
     // MARK: That very task or nothing
 
     /// The rule above all, put to the test by chance: a store full of titles that differ by an emoji, a mark, an accent or a
-    /// word, some hidden, done or repeating; requests by title in every dress, each asked twice, while the person ticks and
-    /// takes back in between and the clock goes on. Whatever changes is one task, visible, of the title that was asked for,
+    /// word, some hidden, done or repeating; requests by title in every dress, each asked twice, while the person ticks,
+    /// takes back and hides in between and the clock goes on. Whatever changes is one task, visible, of the title that was asked for,
     /// and the same request again changes nothing.
     func testARequestByTitleChangesThatVeryTaskOrNothing() throws {
         let titles = ["Mom", "📞 Mom", "🎁 Mom", "Mom!", "Mom?", "MOM", "Study C", "Study C#", "Study C++", "Pay $50", "Pay €50", "Taxes", "My taxes",
@@ -771,6 +789,12 @@ final class ClaudeAskTests: XCTestCase {
                 // The person, meanwhile.
                 if Int.random(in: 0..<5, using: &chance) == 0, let task = try context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)])).randomElement(using: &chance) {
                     TaskActions.toggleCompletion(task, in: context, now: now, calendar: Self.calendar)
+                }
+                if Int.random(in: 0..<9, using: &chance) == 0, let task = try context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)])).randomElement(using: &chance) {
+                    // Hidden from here on, or no longer.
+                    let isHidden = task.labelList.contains { $0.name == "private" }
+                    task.labels = isHidden ? task.labelList.filter { $0.name != "private" } : task.labelList + [try TaskActions.findOrCreateLabel(named: "private", in: context)]
+                    try context.save()
                 }
                 now = now.addingTimeInterval(Double(Int.random(in: 20...400, using: &chance)))
             }
@@ -902,6 +926,46 @@ final class ClaudeAskTests: XCTestCase {
                 if seed.parent == nil { XCTAssertEqual(task.isCompleted, seed.done, seed.title) }
             }
         }
+    }
+
+    /// A hiding label of several words, as the label card and Todoist's import make it, is the one Settings keeps without its
+    /// spaces: for every way Claude reads, from here, by the tools and by Copy for Claude, in both modes, and for a task that
+    /// becomes another's sub-task, which used to lose it (brief 216, third round).
+    func testAHidingLabelOfSeveralWordsHidesFromEveryDoor() throws {
+        for typed in ["Not for Claude", "notforclaude", "Nót for Claude"] {
+            for mode in ClaudeAccessRule.Mode.allCases {
+                container = ModelContainerFactory.preview()
+                settings.rule = ClaudeAccessRule(mode: mode, hiddenLabel: typed)
+                XCTAssertFalse(settings.rule.allows(labelNames: ["Not for Claude", "claude"]), "\(typed), as it is kept")
+                let party = try insert("Plan the party", ["claude"], due: day(0))
+                let ring = try insert("Buy the ring", ["Not for Claude", "claude"], due: day(0), group: "Surprises")
+                let connector = handler(settings.rule, in: context)
+                for text in [ask("today"), ask("find ring"), ask("done Buy the ring"), ask("#Surprises"), connector.call(ClaudeTools.listTasks, [:]).text,
+                             connector.call(ClaudeTools.getTask, ["id": .string(ring.id.uuidString)]).text, connector.call(ClaudeTools.listGroups, [:]).text,
+                             connector.call(ClaudeTools.listLabels, [:]).text, try ClaudeExport.text(from: context, rule: settings.rule)] {
+                    for word in ["Buy the ring", "Surprises", "Not for Claude"] { XCTAssertFalse(text.contains(word), "\(typed), \(mode): \(word) in \(text.prefix(300))") }
+                }
+                XCTAssertFalse(ring.isCompleted)
+                XCTAssertTrue(TaskActions.makeSubtask(ring, of: party, in: context, hiddenLabel: settings.rule.hiddenLabel))
+                XCTAssertEqual(ring.labelList.map(\.name), ["Not for Claude"], "nested, it keeps the label that hides it, and only that")
+                XCTAssertFalse(ask("show Plan the party").contains("Buy the ring"))
+            }
+        }
+    }
+
+    /// The sharing label too, and no second label is made of the same words.
+    func testASharingLabelOfSeveralWordsIsOneLabel() throws {
+        settings.rule = ClaudeAccessRule(mode: .onlyShared, sharedLabel: "For Claude")
+        let idea = try insert("Shared idea", ["For Claude", "Two Words"], due: day(0))
+        XCTAssertEqual(ask("today"), "Today, Wed Nov 4: 1 task with @ForClaude.\n1. Shared idea (no time, @\"Two Words\")")
+        XCTAssertEqual(ask("add Draft the plan"), "Added ‘Draft the plan’ (no date, @\"For Claude\").")
+        let changed = handler(settings.rule, in: context).call(ClaudeTools.updateTask, ["id": .string(idea.id.uuidString), "labels": ["Two Words", "home"]])
+        XCTAssertFalse(changed.isError, changed.text)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<TaskLabel>()).map(\.name).sorted(), ["For Claude", "Two Words", "home"])
+        XCTAssertEqual(Set(idea.labelList.map(\.name)), ["For Claude", "Two Words", "home"])
+        // How a label it sees no task of is spelled is not told.
+        try insert("Counsellor notes", ["Mind Doctor", "private"])
+        XCTAssertTrue(ask("add Ring back @minddoctor").contains("@minddoctor"))
     }
 
     /// The same for requests nobody thought of: verbs, filters, numbers and pieces of every title, visible and hidden,

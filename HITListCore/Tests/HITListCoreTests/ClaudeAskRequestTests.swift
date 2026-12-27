@@ -179,6 +179,30 @@ final class ClaudeAskRequestTests: XCTestCase {
         XCTAssertEqual(added("add Reply to my list of questions"), "Reply to my list of questions", "words come after it")
     }
 
+    /// "Can you …?" is the request it holds, for every verb, and the question mark is the question's.
+    func testAPoliteQuestionIsTheRequestItHolds() {
+        for (polite, plain) in [
+            ("Can you remind me to call Sam tomorrow at 5pm?", "remind me to call Sam tomorrow at 5pm"), ("Could you add Buy milk tomorrow?", "add Buy milk tomorrow"),
+            ("Can you add Buy milk to my list?", "add Buy milk"), ("Can you please add Buy milk, please?", "add Buy milk"),
+            ("Can you rename \"Buy milk\" to \"Buy oat milk\"?", "rename \"Buy milk\" to \"Buy oat milk\""), ("Would you move Buy milk to friday ?", "move Buy milk to friday"),
+            ("Will you mark Buy milk as done?", "done Buy milk"), ("Could you show me Buy milk?", "show Buy milk"), ("Can I see today's tasks?", "today"),
+            ("Hey, can you find passport?!", "find passport"), ("“Can you add Buy milk tomorrow?”", "add Buy milk tomorrow"), ("Can you do anything about it?", "do anything about it"),
+        ] {
+            switch (ask(polite), ask(plain)) {
+            case (.words, .words): break
+            case let (asked, meant): XCTAssertEqual(asked, meant, polite)
+            }
+        }
+        XCTAssertEqual(ask("Can you add Buy milk?\nnote: oat?"), .add(text: "Buy milk", description: "oat"))
+        XCTAssertEqual(added("add What's for dinner?"), "What's for dinner?", "asked for as it is, the mark is the title's")
+        XCTAssertEqual(ask("Can you add \"What's for dinner?\"?"), .add(text: "What's for dinner?", description: nil), "and in quotes")
+        XCTAssertEqual(ask("move Buy milk to friday?"), ask("move Buy milk to friday"), "no date ends in one")
+        XCTAssertEqual(ask("move Buy milk to 5 p.m."), .move([ClaudeAskChange(target: target("Buy milk"), value: "5 p.m.")]))
+        for text in ["Can you remind me, did I call Sam?", "remind me did I call Sam", "Could you remind me what's due today?"] {
+            if case .add = ask(text) { XCTFail("\(text) was read as a task") }
+        }
+    }
+
     /// "Remind me" opens a task and a question, and a question is never added.
     func testAQuestionIsNeverAdded() {
         for text in ["remind me what's due today", "Remind me what I have to do today", "remind me what I have today?", "Remind me of my tasks for today",

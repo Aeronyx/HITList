@@ -11,8 +11,8 @@ final class ClaudeAskTitleTests: XCTestCase {
     }
 
     private func meaning(_ asked: String, open: [String], lately: [ClaudeAskMeaning.Candidate] = [], writes: [ClaudeAskWrite] = [],
-                         completed: [String] = []) -> ClaudeAskMeaning {
-        ClaudeAskMeaning.of(asked, open: tasks(open), lately: lately, writes: writes) { tasks(completed) }
+                         gone: Set<String> = [], completed: [String] = []) -> ClaudeAskMeaning {
+        ClaudeAskMeaning.of(asked, open: tasks(open), lately: lately, writes: writes, isSeen: { !gone.contains($0.id) }) { tasks(completed) }
     }
 
     // MARK: The same title
@@ -42,7 +42,7 @@ final class ClaudeAskTitleTests: XCTestCase {
     /// Two tasks that differ in a mark at the end are told apart by it, done or not.
     func testAMarkAtTheEndTellsTwoTasksApart() {
         XCTAssertEqual(meaning("Mom!", open: ["Mom?", "Mom!"]), .one(1))
-        XCTAssertEqual(meaning("Mom", open: ["Mom?", "Mom!"]), .choose([0, 1], isAfterAnother: false))
+        XCTAssertEqual(meaning("Mom", open: ["Mom?", "Mom!"]), .choose([0, 1]))
         XCTAssertEqual(meaning("Mom!", open: ["Mom?"], completed: ["Mom!"]), .done(0))
     }
 
@@ -55,7 +55,7 @@ final class ClaudeAskTitleTests: XCTestCase {
     }
 
     func testOneTitleOnSeveralTasksIsNeverSettledHere() {
-        XCTAssertEqual(meaning("Buy milk", open: ["Buy milk", "Call Sam", "buy milk"]), .choose([0, 2], isAfterAnother: false))
+        XCTAssertEqual(meaning("Buy milk", open: ["Buy milk", "Call Sam", "buy milk"]), .choose([0, 2]))
     }
 
     // MARK: Done already
@@ -68,7 +68,7 @@ final class ClaudeAskTitleTests: XCTestCase {
     /// Done within the hour, by anyone, with another open one of the same title: which is meant is asked, not guessed.
     func testDoneWithinTheHourNeverFallsThroughToAnotherOfItsTitle() {
         let lately = [ClaudeAskMeaning.Candidate(id: "x", title: "Buy milk")]
-        XCTAssertEqual(meaning("buy milk", open: ["Buy milk"], lately: lately), .choose([0], isAfterAnother: true))
+        XCTAssertEqual(meaning("buy milk", open: ["Buy milk"], lately: lately), .choose([0]))
         XCTAssertEqual(meaning("Buy milk", open: ["Buy milk"], lately: [.init(id: "x", title: "Call Sam")]), .one(0))
         XCTAssertEqual(meaning("Buy milk", open: ["Buy milk"], lately: [.init(id: "0", title: "Buy milk")]), .one(0), "itself, put back by Undo")
     }
@@ -78,12 +78,27 @@ final class ClaudeAskTitleTests: XCTestCase {
         for kind in [ClaudeAskWrite.Kind.done, .moved, .renamed] {
             let write = ClaudeAskWrite(kind, id: "x", title: "Drive to Boston", due: nil, at: now)
             XCTAssertEqual(meaning("drive to boston.", open: ["Drive"], writes: [write]), .changed(write))
-            XCTAssertEqual(meaning("Drive to Boston", open: ["Drive to Boston"], writes: [write]), .choose([0], isAfterAnother: true))
+            XCTAssertEqual(meaning("Drive to Boston", open: ["Drive to Boston"], writes: [write]), .choose([0]))
             XCTAssertEqual(meaning("Drive", open: ["Drive"], writes: [write]), .one(0))
         }
         // A repeating task is still there, and is the one that is meant.
         let again = ClaudeAskWrite(.done, id: "0", title: "Water the fern", due: "2026-11-04", at: now)
         XCTAssertEqual(meaning("Water the fern", open: ["Water the fern"], writes: [again]), .one(0))
+    }
+
+    /// Hidden or deleted since, a task answers for nothing: it is as one that never was, near titles and done ones included.
+    /// Only another open task of its title is not taken for it.
+    func testATaskGoneSinceIsAsOneThatNeverWas() {
+        for kind in [ClaudeAskWrite.Kind.done, .moved, .renamed] {
+            let write = ClaudeAskWrite(kind, id: "x", title: "Buy the ring", due: nil, at: now)
+            XCTAssertEqual(meaning("Buy the ring", open: ["Call Sam"], writes: [write], gone: ["x"]), .none)
+            XCTAssertEqual(meaning("Buy the ring", open: ["Buy the ring for the curtain"], writes: [write], gone: ["x"]), .near([0]))
+            XCTAssertEqual(meaning("Buy the ring", open: [], writes: [write], gone: ["x"], completed: ["Buy the ring"]), .done(0))
+            XCTAssertEqual(meaning("Buy the ring", open: ["Buy the ring"], writes: [write], gone: ["x"]), .choose([0]))
+        }
+        // One that is seen still answers, whatever was done to one that is gone.
+        let seen = ClaudeAskWrite(.done, id: "s", title: "Buy the ring", due: nil, at: now), gone = ClaudeAskWrite(.done, id: "x", title: "Buy the ring", due: nil, at: now)
+        XCTAssertEqual(meaning("Buy the ring", open: [], writes: [seen, gone], gone: ["x"]), .changed(seen))
     }
 
     func testAWriteIsKeptForAnHourByNumbersAndNotWords() throws {
@@ -113,6 +128,7 @@ final class ClaudeAskTitleTests: XCTestCase {
     /// Claude has seen a title as a reply writes it: that form is offered, first, and taken for none.
     func testATitleAsAReplyShowsItIsOffered() {
         XCTAssertEqual(meaning("Pack for 26 Dec 2026", open: ["Pack", "Pack for 2026-12-26"]), .near([1, 0]))
+        XCTAssertEqual(meaning("Mom’s 60’th birthday", open: ["Call Mom", "Mom’s 60th birthday"]), .near([1]), "as it is beside a code")
         XCTAssertEqual(meaning("Pay invoice (number)", open: ["Pay", "Pay invoice 1043", "Pay invoice 1044"]), .near([1, 2, 0]))
         let long = String(repeating: "Read the long report ", count: 12)
         XCTAssertEqual(meaning(ClaudeAskMask.plain(long, atMost: ClaudeAskReply.titleLengths[0]), open: ["Eat", long]), .near([1]))

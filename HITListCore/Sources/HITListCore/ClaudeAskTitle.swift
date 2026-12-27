@@ -83,12 +83,12 @@ public struct ClaudeAskWrite: Codable, Equatable, Sendable {
 public enum ClaudeAskMeaning: Equatable, Sendable {
     /// The one open task of that title, by its place in `open`.
     case one(Int)
-    /// Open tasks of that title, for the person to choose from: several of them; or `isAfterAnother`, any number, when a
-    /// task of that very title was done, moved or renamed within the hour, which may be the one that is meant.
-    case choose([Int], isAfterAnother: Bool)
+    /// Open tasks of that title, for the person to choose from: several of them; or any number, when another task of that
+    /// very title was done, moved or renamed within the hour, which may be the one that is meant.
+    case choose([Int])
     /// No open task has it, and one that is done does, by its place in `completed`.
     case done(Int)
-    /// No open task has it any more: what this action itself did to the one that had.
+    /// No open task has it any more: what this action itself did to the one that had, which Claude still sees.
     case changed(ClaudeAskWrite)
     /// No task has it. These open ones come close, the likeliest first.
     case near([Int])
@@ -109,10 +109,12 @@ public enum ClaudeAskMeaning: Equatable, Sendable {
     /// At most this many likely ones are offered.
     public static let nearLimit = 5
 
-    /// `lately`: the tasks done within the hour, by anyone. `writes`: what this action changed within the hour.
-    /// `completed`: every task that is done, the last one done first; asked for only when no open one has the title.
+    /// `lately`: the tasks done within the hour, by anyone. `writes`: what this action changed within the hour, and
+    /// `isSeen` whether Claude still sees the task of one. One hidden or deleted since is as good as never there: it keeps
+    /// another task of its title from being taken for it, and answers for nothing. `completed`: every task that is done,
+    /// the last one done first; asked for only when no open one has the title.
     public static func of(_ asked: String, open: [Candidate], lately: [Candidate], writes: [ClaudeAskWrite],
-                          completed: () throws -> [Candidate]) rethrows -> ClaudeAskMeaning {
+                          isSeen: (ClaudeAskWrite) -> Bool, completed: () throws -> [Candidate]) rethrows -> ClaudeAskMeaning {
         let title = ClaudeAskTitle(asked), titles = open.map { ClaudeAskTitle($0.title) }
         guard !title.whole.isEmpty else { return .none }
         var done: [ClaudeAskTitle]?
@@ -120,13 +122,13 @@ public enum ClaudeAskMeaning: Equatable, Sendable {
         for level in Level.allCases {
             let same = titles.indices.filter { titles[$0].isSame(as: title, level) }
             let ids = Set(same.map { open[$0].id })
-            let written = writes.last { !ids.contains($0.id) && $0.hasTitle(title, level) }
+            let written = writes.filter { !ids.contains($0.id) && $0.hasTitle(title, level) }
             if !same.isEmpty {
-                let isAfterAnother = written != nil
+                let isAfterAnother = !written.isEmpty
                     || lately.contains { !ids.contains($0.id) && ClaudeAskTitle($0.title).isSame(as: title, level) }
-                return same.count == 1 && !isAfterAnother ? .one(same[0]) : .choose(same, isAfterAnother: isAfterAnother)
+                return same.count == 1 && !isAfterAnother ? .one(same[0]) : .choose(same)
             }
-            if let written { return .changed(written) }
+            if let seen = written.last(where: isSeen) { return .changed(seen) }
             let finished = try done ?? completed().map { ClaudeAskTitle($0.title) }
             done = finished
             if let index = finished.firstIndex(where: { $0.isSame(as: title, level) }) { return .done(index) }
@@ -144,10 +146,12 @@ public enum ClaudeAskMeaning: Equatable, Sendable {
         let wanted = ClaudeAskTitle(asked), words = words(in: ClaudeAskMask.withoutMasks(asked))
         var shownAsIt: [Int] = [], close: [Int] = []
         for (index, title) in titles.enumerated() {
-            let shown = ClaudeAskMask.plain(title)
-            if ClaudeAskReply.titleLengths.contains(where: { ClaudeAskTitle(ClaudeAskMask.cut(shown, to: $0)) == wanted }) {
+            // As it is, and as it is when a code is on the same page (`parted`).
+            let shown = ClaudeAskMask.plain(title), parted = ClaudeAskMask.partedAlways(shown)
+            let forms = parted == shown ? [shown] : [shown, parted]
+            if forms.contains(where: { form in ClaudeAskReply.titleLengths.contains { ClaudeAskTitle(ClaudeAskMask.cut(form, to: $0)) == wanted } }) {
                 shownAsIt.append(index)
-            } else if isClose(words, self.words(in: title)) || isClose(words, self.words(in: ClaudeAskMask.withoutMasks(shown))) {
+            } else if isClose(words, self.words(in: title)) || forms.contains(where: { isClose(words, self.words(in: ClaudeAskMask.withoutMasks($0))) }) {
                 close.append(index)
             }
         }

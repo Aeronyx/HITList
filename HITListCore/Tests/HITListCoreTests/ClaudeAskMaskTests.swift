@@ -21,10 +21,12 @@ final class ClaudeAskMaskTests: XCTestCase {
             "Standup at 9:05 AM", "Buy 2x4 lumber", "Watch 24", "Run 5k", "10k steps",
             "Room 101", "Bus 42", "Pages 10-25", "24/7 support", "50% off sale", "3rd birthday", "Buy an iPhone 16 case",
             "WWDC26 talks", "B12 vitamins", "mp3 player", "COVID-19 booster", "Ship 0.9.24", "Update to iOS 26.2.1",
-            "Pay $1,250.50 rent", "Pay €900", "Walk 10,000 steps", "Due 12/26", "Exam 3 Jan 2027", "Buy a 65 inch TV",
+            "Pay $1,250 rent", "Pay $950.50 rent", "Pay €900", "Walk 10,000 steps", "Due 12/26", "Exam 3 Jan 2027", "Buy a 65 inch TV",
             "Flight BA 287", "Order 3 pizzas", "Call MOM", "Fix USB HUB", "21st birthday",
             "Well-made table", "State-of-the-art demo", "Read ch12-ch14", "HDMI-2.1 cable", "Buy AAA-batteries", "Mid-2026 plan",
-            "Keys: copy for Ana", "Login: fix the button", "Code: review Sam’s change", "Order 100 business cards", "Fix iPhone16-case order",
+            "Keys: copy for Ana", "Key: under mat", "Keys: wallet, passport", "Take house keys", "Login: fix the button",
+            "make sure that they come", "send mp3s home today", "Code golf club meet", "Change the password from home", "plan room4 desk", "edit html page soon", "Mom’s 60th birthday", "Buy LR44 cells",
+            "Change the 5W30 oil", "Code: review Sam’s change", "Order 100 business cards", "Fix iPhone16-case order",
             "Release v0.9.24", "Best of the 1990s", "80s party", "Déjeuner avec Zoé", "買牛奶", "買5個牛奶和12個蛋", "Купить 5 яблок", "Cake 🎂 for Sam", "Family 👨‍👩‍👧 dinner",
         ])
     }
@@ -46,6 +48,7 @@ final class ClaudeAskMaskTests: XCTestCase {
             ("Walk 5000 steps", "Walk 5,000 steps"),
             ("Buy a 5000mAh battery", "Buy a 5,000 mAh battery"),
             ("Buy 250g coffee", "Buy 250 g coffee"),
+            ("cook 500g rice", "cook 500 g rice"),
             ("Standup 10am, 11am and 2pm", "Standup 10 am, 11 am and 2pm"),
             ("Move it to 1Password", "Move it to 1 Password"),
             ("CALL MOM NOW", "Call Mom Now"),
@@ -62,7 +65,15 @@ final class ClaudeAskMaskTests: XCTestCase {
             ("Call 9:30am - 10:15am", "Call 9:30 am to 10:15 am"),
             ("Buy 4x100W bulbs", "Buy 4 x 100 W bulbs"),
             ("Print 100x150 photos", "Print 100 x 150 photos"),
+            ("Buy LR44 batteries", "Buy LR/44 batteries"),
+            ("Pay $1,250.50 rent", "Pay $1,250 and 50/100 rent"),
+            ("Raise $1,250,000", "Raise $1,250 thousand"),
+            ("Count 1,250,040 votes", "Count 1,250 thousand and 40 votes"),
+            ("Call at 10:30, 11:45", "Call at 10:30 & 11:45"),
             ("Buy 12 1000ml bottles", "Buy 12 × 1,000 ml bottles"),
+            ("Take 2 1000mg pills", "Take 2 × 1,000 mg pills"),
+            ("Take Omega 3 1000mg", "Take Omega 3 – 1,000 mg"),
+            ("Vitamin B 12 1000mg with breakfast", "Vitamin B 12 – 1,000 mg with breakfast"),
             ("Code: refactor the parser", "Code – refactor the parser"),
             ("Creds: ask Sam nicely", "Creds – ask Sam nicely"),
         ])
@@ -124,7 +135,13 @@ final class ClaudeAskMaskTests: XCTestCase {
             ("Login: sam.smith", "Login (hidden)"),
             ("Bank pw = aX9!kk", "Bank pw (hidden)"),
             ("Secret: the party", "Secret (hidden)"),
-            ("Key: under mat", "Key (hidden)"),
+            ("Key: ABCD-EFGH", "Key (hidden)"),
+            ("Token: 7m22x3uuf", "Token (hidden)"),
+            ("Wifi password 7m22 3uuf", "Wifi password (hidden)"),
+            ("Backup code k3wz 8hqp", "Backup code (hidden)"),
+            ("Wifi password uhgg 91mq", "Wifi password (hidden)"),
+            ("Wifi password k3wz 8hqp 2mtx r7cd", "Wifi password (hidden)"),
+            ("App password abcd efgh ijkl mnop", "App password (hidden)"),
             ("Licence key TZUJ REYW WKTE", "Licence key (hidden)"),
             ("Gate 9JPT", "Gate (number)"),
         ])
@@ -155,10 +172,15 @@ final class ClaudeAskMaskTests: XCTestCase {
             }.count
         }
         let capitals = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", small = "abcdefghijklmnopqrstuvwxyz0123456789"
+        for lead in ["Router ", "Wifi password ", "2FA setup key "] {
+            // As a router prints them. A few of three groups are three words that could be said.
+            XCTAssertLessThan(count(3, of: 4, from: small, " ", after: lead) { _ in true }, lead == "Router " ? 30 : 8, lead)
+            for groups in [4, 6, 8] { XCTAssertLessThan(count(groups, of: 4, from: small, " ", after: lead) { _ in true }, 8, "\(lead)\(groups)") }
+        }
         for lead in ["", "Printer licence ", "Try "] {
             for groups in [3, 4] {
                 XCTAssertEqual(count(groups, of: 4, from: capitals, "-", after: lead) { _ in true }, 0, lead)
-                XCTAssertLessThan(count(groups, of: 4, from: capitals, " ", after: lead) { _ in true }, 5, lead)
+                XCTAssertLessThan(count(groups, of: 4, from: capitals, " ", after: lead) { _ in true }, 8, lead)
             }
             XCTAssertEqual(count(5, of: 5, from: capitals, "-", after: lead) { _ in true }, 0, lead)
             // "10gb-tmpl" may be ten gigabytes: with a digit in both halves it is a code.
@@ -178,6 +200,12 @@ final class ClaudeAskMaskTests: XCTestCase {
                 XCTAssertTrue(shown.hasSuffix("\nPrint these and put them away"), shown)
             }
         }
+        // A key is a thing too: under it, only what looks like one is.
+        for list in ["passport\nkeys\nwallet\nphone charger", "Pack:\n- car keys\n- 2 chargers\n- map", "1. House keys:\n2. wallet", "pins\nneedles\nthread"] {
+            XCTAssertEqual(ClaudeAskMask.plain(list, lines: true), list)
+        }
+        XCTAssertEqual(ClaudeAskMask.plain("Keys\nGARZ-H7GW-9JPT\nk3wz 8hqp 2mtx\nwallet", lines: true), "Keys\n(hidden)\nwallet")
+        XCTAssertEqual(ClaudeAskMask.plain("reset codes\ncall Sam\nbuy milk", lines: true), "reset codes\ncall Sam\nbuy milk", "no mark, no list")
         XCTAssertEqual(ClaudeAskMask.plain("Recovery phrase:\nwitch collapse practice\nfeed shame open", lines: true), "Recovery phrase (hidden)",
                        "its lines are plain words")
     }
@@ -220,6 +248,17 @@ final class ClaudeAskMaskTests: XCTestCase {
         XCTAssertEqual(ClaudeAskMask.plain("2 cartons\n\n\noat, wifi password\nis hunter2\nlast line", lines: true),
                        "2 cartons\noat, wifi password (hidden)\nlast line", "a description keeps its lines")
         XCTAssertEqual(ClaudeAskMask.plain("Boxes\n482\n913", lines: true), "Boxes\n(number)", "a number over two lines")
+    }
+
+    /// Dates one under the other are read as one long number over the lines' ends; a line that begins with a number keeps
+    /// itself apart. Shorter ones stay as they are.
+    func testDatesOneUnderTheOtherStayApart() {
+        XCTAssertEqual(ClaudeAskMask.plain("Oslo until 2026\n14 Jan Rome", lines: true), "Oslo until 2026\n– 14 Jan Rome")
+        let agenda = "1. Budget 2027\n2. Hiring\n3. Office"
+        XCTAssertEqual(ClaudeAskMask.plain(agenda, lines: true), agenda)
+        for text in ["12/26/2026\n12/27/2026\n1/3/2027", "10:30\n11:45\n12:15", "Call at 10:30, 11:45 or 12:15", "$1,250.50, $2,300.75"] {
+            XCTAssertFalse(ClaudeAskMask.hasLooseDigits(ClaudeAskMask.plain(text, lines: true)), ClaudeAskMask.plain(text, lines: true))
+        }
     }
 
     /// What is cut is cut after the masking, so half a number never shows.

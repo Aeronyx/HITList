@@ -129,10 +129,11 @@ struct ClaudeAskReader {
     let calendar: Calendar
 
     func read(_ raw: String) -> ClaudeAskRequest {
-        let said = Self.addressed(Self.cleaned(raw)), text = Self.unquoted(said)
+        let said = Self.addressed(Self.cleaned(raw)), inner = Self.unquoted(said)
+        let isQuoted = inner != said, text = isQuoted ? Self.addressed(inner) : inner
         let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard let first = lines.first else { return .help }
-        return lines.count == 1 ? readLine(first, isQuoted: text != said) : readLines(lines)
+        return lines.count == 1 ? readLine(first, isQuoted: isQuoted) : readLines(lines)
     }
 
     /// One request to a call. Under "add <title>" may stand its description, when it says that it is one: a line that
@@ -308,7 +309,8 @@ struct ClaudeAskReader {
             return listed(rest)?.orWords(words) ?? .find(words)
         }
         if let rest = Self.after(["move", "reschedule"], in: line) {
-            let changes = Self.changes(rest)
+            // No date ends in one of these.
+            let changes = Self.changes(rest.replacing(#/[\s?!]+$/#, with: ""))
             return changes.isEmpty ? .incomplete(.move) : .move(changes)
         }
         if let rest = Self.after(["rename"], in: line) {
@@ -328,7 +330,7 @@ struct ClaudeAskReader {
         guard !["", "to", "remind me", "remind me to"].contains(quickAdd(line).title.lowercased()) else { return .incomplete(.add) }
         let about = rest.replacing(#/^(?i)(?:of|about)\s+/#, with: "")
         let first = Self.plainWord(about.split(separator: " ").first.map(String.init) ?? "")
-        let isAQuestion = Self.questionWords.contains(first) || (rest.hasSuffix("?") && first != "to")
+        let isAQuestion = Self.questionWords.contains(first) || Self.questionVerbs.contains(first) || (rest.hasSuffix("?") && first != "to")
         if isAQuestion { return listed(about) ?? .words(about) }
         // "Remind me of my tasks for today".
         if about != rest, about.lowercased().split(whereSeparator: { !($0.isLetter || $0 == "-") }).contains(where: { Self.tasks.contains(String($0)) }),
@@ -506,6 +508,8 @@ struct ClaudeAskReader {
     static let verbsWithBy: Set<String> = ["drop", "stop", "come", "swing", "pass", "stand", "get", "run", "pop", "fly", "go", "call", "walk", "drive", "abide"]
     /// "Is due", "falls due": the title's own words.
     static let verbsWithDue: Set<String> = ["is", "are", "was", "were", "be", "been", "being", "isn't", "aren't", "not", "comes", "come", "falls", "fall", "still", "now", "what", "when", "all", "one"]
+    /// "Remind me, did I call Sam": what a question opens with that has no such word.
+    static let questionVerbs: Set<String> = ["did", "do", "does", "is", "are", "was", "were", "have", "has", "am", "should", "can", "could"]
     /// What a question opens with.
     static let questionWords: Set<String> = [
         "what", "what's", "whats", "which", "when", "when's", "where", "where's", "who", "who's", "whose", "why", "how", "how's",
@@ -529,11 +533,17 @@ struct ClaudeAskReader {
         return String(out).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Without "HITList:", "Ask HITList to", "please" and the like in front.
+    /// Without "HITList:", "Ask HITList to", "please" and the like in front. A polite question is the request it holds: "Can
+    /// you add Buy milk tomorrow?" is "add Buy milk tomorrow", so its question mark goes with its first words, here and once
+    /// for every verb. The mark of anything else is its own ("add What's for dinner?").
     static func addressed(_ text: String) -> String {
-        guard let lead = text.prefixMatch(of: #/(?i)(?:(?:please|hey|hi|hello|okay|ok|can you|could you|would you|ask hitlist(?: to)?|hitlist)(?:[\s,:!.]+|$))+/#)
+        guard let lead = text.prefixMatch(of: #/(?i)(?:(?:please|hey|hi|hello|okay|ok|(?:can|could|would|will) you|(?:can|could|may) (?:i|we)|ask hitlist(?: to)?|hitlist)(?:[\s,:!.]+|$))+/#)
         else { return text }
-        return String(text[lead.range.upperBound...])
+        let rest = String(text[lead.range.upperBound...])
+        guard text[lead.range].firstMatch(of: #/(?i)\b(?:can|could|would|will|may) (?:you|i|we)\b/#) != nil else { return rest }
+        // At the end of its first line, and of all of it.
+        return rest.replacing(#/^([^\n]*?)[\s?]*\?[\s?!.]*(?=\n|$)/#, maxReplacements: 1) { String($0.1) }
+            .replacing(#/[\s?]*\?[\s?!.]*$/#, with: "")
     }
 
     static func oneLine(_ text: String) -> String {

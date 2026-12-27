@@ -164,6 +164,13 @@ public struct ClaudeAskReply: Sendable {
         return days
     }
 
+    /// An answer as it is given: with nothing in it that would hide all of it where two harmless words meet
+    /// (`ClaudeAskMask.parted`), and no longer than an answer may be. Lists are written so from the start.
+    public static func given(_ answer: String) -> String {
+        let parted = ClaudeAskMask.parted(answer)
+        return parted.utf16.count <= max(limit, answer.utf16.count) ? parted : ClaudeAskMask.cut(parted, to: limit)
+    }
+
     // MARK: - Fixed answers
 
     public static let off = "Claude integration is off in HITList: turn it on in HITList’s Settings → Claude."
@@ -284,10 +291,10 @@ public struct ClaudeAskReply: Sendable {
 
     /// Why tasks are offered by number and none was taken.
     public enum Choice: Equatable, Sendable {
-        /// Each has that very title.
+        /// They have that very title, and it is not enough: several do, or one does and another that had it was done or
+        /// changed within the hour. Which of these it is is never said, for the other one may be hidden since: the words
+        /// are the same for one task and for several, and true of both.
         case sameTitle
-        /// They have it, and one that had it was done, moved or renamed within the hour.
-        case afterAnother
         /// They are only like it.
         case close
         /// They may be it: the title asked for has a mask in it.
@@ -297,13 +304,13 @@ public struct ClaudeAskReply: Sendable {
     /// Several tasks a title may mean, by number, for the person or Claude to choose from.
     public func pick(_ items: [ClaudeAskItem], for verb: ClaudeAskVerb, _ choice: Choice) -> Page {
         let header = switch choice {
-        case .sameTitle: "\(items.count) \(verb.isAChange ? "open tasks" : "tasks") have that title" + (verb.isAChange ? ", so nothing changed." : ".")
-        case .afterAnother: "A task of that title was done or changed less than an hour ago, so nothing changed now. "
-            + (items.count == 1 ? "This is another one." : "These are others.")
+        case .sameTitle where verb.isAChange: "Nothing changed. To be sure it is the right task, ask with its number, \(verb.example) for example:"
+        case .sameTitle: "\(items.count) tasks have that title."
         case .close: noTaskHasIt(verb) + " These come close."
         case .masked: useItsNumber(verb) + " These may be it."
         }
-        return page(header + " Ask with a number, \(verb.example) for example:", numbered(items), stored: items.count, total: items.count)
+        let how = choice == .sameTitle && verb.isAChange ? "" : " Ask with a number, \(verb.example) for example:"
+        return page(header + how, numbered(items), stored: items.count, total: items.count)
     }
 
     /// The title asked for has a mask in it, which may stand for anything: no task is known by it.
@@ -330,14 +337,25 @@ public struct ClaudeAskReply: Sendable {
             if number < stored { return "\n\(count(total - number)) more: ask more." }
             return total > stored ? "\n\(count(total - stored)) more than one list holds: ask for fewer, such as p1 & #Work." : ""
         }
-        var text = header, shown = 0
-        for (number, item) in items {
-            let row = "\n\(number). " + ClaudeAskMask.plain(item.title, atMost: Self.rowTitle) + " (" + details(item, today: today) + ")"
-            guard shown == 0 || (text + row + ending(after: number)).utf16.count <= room else { break }
-            text += row
-            shown = number
+        /// `isParted`: letters and digits a mark apart. `isSpaced`: a stop after each row, and a title that begins with a
+        /// number in quotes, so that no number runs on into the next.
+        func filled(isParted: Bool = false, isSpaced: Bool = false) -> Page {
+            var text = header, shown = 0
+            for (number, item) in items {
+                var title = ClaudeAskMask.plain(item.title, atMost: Self.rowTitle)
+                if isSpaced, title.first?.isNumber == true { title = "“" + title + "”" }
+                var row = "\n\(number). " + title + " (" + details(item, today: today) + ")" + (isSpaced ? "." : "")
+                if isParted { row = ClaudeAskMask.partedAlways(row) }
+                guard shown == 0 || (text + row + ending(after: number)).utf16.count <= room else { break }
+                text += row
+                shown = number
+            }
+            return Page(text: text + (shown > 0 ? ending(after: shown) : ""), shown: shown)
         }
-        return Page(text: text + (shown > 0 ? ending(after: shown) : ""), shown: shown)
+        // Two harmless rows can have the shape of a code between them, and all of the page would be hidden. Only then is it
+        // written with more care, and measured so.
+        let page = filled(), meets = ClaudeAskMask.hasAMeeting(page.text), runsOn = ClaudeAskMask.hasLooseDigits(page.text)
+        return meets || runsOn ? filled(isParted: meets, isSpaced: runsOn) : page
     }
 
     // MARK: - Numbers
@@ -499,7 +517,7 @@ public struct ClaudeAskReply: Sendable {
         if let parent = item.parent { parts.append("in ‘" + ClaudeAskMask.plain(parent, atMost: 60) + "’") }
         if let group = item.group { parts.append(named("#", group)) }
         // In "Only tasks with @claude" every task has the label, so no row repeats it.
-        let labels = item.labels.filter { everyLabel || rule.mode == .allExceptHidden || $0.caseInsensitiveCompare(rule.sharedLabel) != .orderedSame }
+        let labels = item.labels.filter { everyLabel || rule.mode == .allExceptHidden || !ClaudeAccessRule.isSameLabel($0, rule.sharedLabel) }
         if !labels.isEmpty { parts.append(labels.prefix(5).map(labelWord).joined(separator: " ")) }
         if let repeats = item.repeats { parts.append(inASentence(repeats)) }
         if let done = item.stepsDone { parts.append("sub-tasks \(done) done") }

@@ -332,7 +332,7 @@ final class ClaudeAskReplyTests: XCTestCase {
     func testSeveralOrCloseOnesAreNamedWithTheirDates() {
         let two = [item("Buy milk", due: "2026-10-23"), item("Buy milk", ["group": "Home"])]
         XCTAssertEqual(allBut.pick(two, for: .done, .sameTitle).text, """
-            2 open tasks have that title, so nothing changed. Ask with a number, done 1 for example:
+            Nothing changed. To be sure it is the right task, ask with its number, done 1 for example:
             1. Buy milk (Fri Oct 23)
             2. Buy milk (no date, #Home)
             """)
@@ -342,8 +342,8 @@ final class ClaudeAskReplyTests: XCTestCase {
             "2 tasks have that title. Ask with a number, show 1 for example:\n"), "showing changes nothing, so it says nothing of it")
         XCTAssertTrue(allBut.pick([two[0]], for: .done, .close).text.hasPrefix(
             "No open task has that title, so nothing changed. These come close. Ask with a number, done 1 for example:\n1. "))
-        XCTAssertTrue(allBut.pick([two[0]], for: .done, .afterAnother).text.hasPrefix(
-            "A task of that title was done or changed less than an hour ago, so nothing changed now. This is another one. Ask with a number, done 1 for example:\n1. "))
+        // One task, because another of its title was done within the hour and may be hidden since: the very words of two.
+        XCTAssertEqual(allBut.pick([two[0]], for: .done, .sameTitle).text.split(separator: "\n").first, allBut.pick(two, for: .done, .sameTitle).text.split(separator: "\n").first)
         let masked = allBut.pick([two[0]], for: .done, .masked).text
         XCTAssertTrue(masked.contains("by its number in the list. Nothing changed. These may be it."), masked)
         XCTAssertEqual(allBut.pick(two, for: .done, .sameTitle).shown, 2)
@@ -408,6 +408,42 @@ final class ClaudeAskReplyTests: XCTestCase {
         for reply in replies {
             for leak in ["4829", "http", "example.", "hunter2", "0134"] { XCTAssertFalse(reply.contains(leak), "\(leak) in \(reply)") }
         }
+    }
+
+    /// Two harmless words that hide a whole answer where they meet: "code" in one row, "60th" in another. Then, and only then,
+    /// the letters and digits of every row stand a mark apart, and the page is measured so.
+    func testACodeAndANumberDoNotMeetInOneAnswer() {
+        func rows(_ titles: [String]) -> String { allBut.list(.inbox, titles.map { item($0) }, total: titles.count).text }
+        XCTAssertTrue(rows(["Water the fern", "Mom’s 60th birthday"]).contains("Mom’s 60th birthday"), "as it is typed on any other day")
+        XCTAssertEqual(rows(["Code review", "Mom’s 60th birthday", "Change the 5W30 oil", "Buy LR44 batteries", "Best of the 1990s", "Watch WWDC26 talks"]), """
+            Inbox: 6 tasks.
+            1. Code review (no date)
+            2. Mom’s 60’th birthday (no date)
+            3. Change the 5W/30 oil (no date)
+            4. Buy LR/44 batteries (no date)
+            5. Best of the 1990’s (no date)
+            6. Watch WWDC/26 talks (no date)
+            """)
+        let many = (1...200).map { item($0 == 3 ? "Learn to code" : "The 42nd, 43rd, 44th and 45th of something ordinary") }
+        let page = allBut.list(.inbox, many, total: 200)
+        XCTAssertLessThanOrEqual(page.text.utf16.count, ClaudeAskReply.limit)
+        XCTAssertFalse(page.text.contains("42nd"))
+        XCTAssertEqual(ClaudeAskReply.given("Added ‘Code for the 60th’ (no date)."), "Added ‘Code for the 60’th’ (no date).")
+        let long = "code " + String(repeating: "60th ", count: 299)
+        XCTAssertLessThanOrEqual(ClaudeAskReply.given(long).utf16.count, ClaudeAskReply.limit)
+    }
+
+    /// "(Sat Jan 12)" with "10. 24 eggs" under it is six digits with two marks between them. On such a page, and no other,
+    /// each row has its stop and a title that begins with a number its quotes, which say that it is one when it is asked for.
+    func testNoNumberRunsOnIntoTheNextRow() {
+        let days = (1...12).map { item($0 == 11 ? "24 eggs" : $0 == 12 ? "2027 goals" : "Water the fern", due: "2026-12-1\($0 % 9)") }
+        let page = allBut.list(.upcoming, days, total: 12)
+        XCTAssertTrue(page.text.contains("\n10. Water the fern (Fri Dec 11).\n11. “24 eggs” (Sat Dec 12).\n12. “2027 goals” (Sun Dec 13)."), page.text)
+        XCTAssertFalse(ClaudeAskMask.hasLooseDigits(page.text), page.text)
+        let few = allBut.list(.upcoming, Array(days.prefix(3)) + [item("24 eggs")], total: 4)
+        XCTAssertTrue(few.text.hasSuffix("(Sun Dec 13)\n4. 24 eggs (no date)"), few.text)
+        let next = allBut.more([(23, item("24 eggs", due: "2026-12-12")), (24, item("100 pushups", due: "2027-10-12"))], stored: 24, total: 24)
+        XCTAssertFalse(ClaudeAskMask.hasLooseDigits(next.text), next.text)
     }
 
     /// Duet takes numbers with only a mark between them, and three short groups in a row, for a code: no row, whatever is
