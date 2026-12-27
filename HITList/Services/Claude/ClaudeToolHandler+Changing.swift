@@ -14,36 +14,50 @@ extension ClaudeToolHandler {
         var written: [UUID]
     }
 
-    /// Does each item in its turn and answers for each in order; one that fails stops no other. An error only when none of
-    /// them came to anything. One line in the sync log and one `didWrite` for the call, however many there were.
+    /// Does each item in its turn and answers for each in order; one that can't be done stops no other. An error only when none of
+    /// them came to anything. One save, one line in the sync log and one `didWrite` for the call, however many there were; when they
+    /// can't be saved, none of them was done, and each says so (`kept`).
     ///
-    /// `done`: what is said of it, "added". `extra`, `logged`: what is true of the whole call, asked once it is over.
+    /// `done`: what is said of it, "added". `extra`, `logged`: what is true of a call that changed something, asked once it is over. `saved`:
+    /// once it is in the store.
     func batch(_ tool: String, _ items: [JSONValue], done: String, rows name: String = "tasks", extra: () -> ClaudeAnswer.Fields = { [:] },
-               logged: () -> [String: String] = { [:] }, each: (JSONValue) throws -> Outcome) -> MCPToolResult {
+               logged: () -> [String: String] = { [:] }, saved: () -> Void = {}, each: (JSONValue) throws -> Outcome) -> MCPToolResult {
         var rows: [ClaudeAnswer.Fields] = [], written: [UUID] = [], changed = 0, unchanged = 0
-        for (index, item) in items.enumerated() {
-            do {
-                let outcome = try each(item)
-                rows.append(outcome.row)
-                if outcome.written.isEmpty { unchanged += 1 } else { changed += 1 }
-                written += outcome.written.filter { !written.contains($0) }
-            } catch {
-                var row: ClaudeAnswer.Fields = ["item": .int(index + 1), "error": .string(Self.message(of: error))]
-                if let (name, words) = Self.given(item) { row[name] = .string(ClaudeArguments.shown(words)) }
-                rows.append(row)
+        func failed(_ index: Int, _ error: Error) -> ClaudeAnswer.Fields {
+            var row: ClaudeAnswer.Fields = ["item": .int(index + 1), "error": .string(Self.message(of: error))]
+            if let (name, words) = Self.given(items[index]) { row[name] = .string(ClaudeArguments.shown(words)) }
+            return row
+        }
+        do {
+            try kept {
+                for (index, item) in items.enumerated() {
+                    do {
+                        let outcome = try each(item)
+                        rows.append(outcome.row)
+                        if outcome.written.isEmpty { unchanged += 1 } else { changed += 1 }
+                        written += outcome.written.filter { !written.contains($0) }
+                    } catch where error is ToolError || error is ClaudeInputError {
+                        rows.append(failed(index, error))
+                    }
+                }
             }
+        } catch {
+            (changed, unchanged) = (0, 0)
+            rows = items.indices.map { failed($0, error) }
         }
         if changed > 0 {
             let kind = name == "tasks" ? (changed == 1 ? "task" : "tasks") : (changed == 1 ? "list" : "lists")
-            let fields = ["tool": tool, "count": String(changed), name: written.map(\.uuidString).joined(separator: ",")]
+            var fields = ["tool": tool, "count": String(changed), name: written.map(\.uuidString).joined(separator: ",")]
+            if cameAt != nil { fields["asked"] = ClaudeDates.moment(now, calendar: calendar) }
             log("Claude \(done) \(changed) \(kind)", fields.merging(logged()) { mine, _ in mine })
             didWrite()
+            saved()
         }
         let failed = items.count - changed - unchanged
         var answer: ClaudeAnswer.Fields = [done: .int(changed)]
         if unchanged > 0 { answer["unchanged"] = .int(unchanged) }
         if failed > 0 { answer["failed"] = .int(failed) }
-        answer.add(extra())
+        if changed > 0 { answer.add(extra()) }
         answer[name] = .array(Self.fitted(rows).map(ClaudeAnswer.object))
         return .answer(.object(answer), isError: changed + unchanged == 0)
     }
@@ -74,8 +88,10 @@ extension ClaudeToolHandler {
                 task = try addTask(fields, lists, unseen: &unseen)
                 lists.learn(task, isVisible: isVisible(task))
             }
+            dateAsAsked([task] + (task.subtasks ?? []))
             var row = row(task, listingSubtasks: !fields.subtasks.isEmpty)
             row.add(notes(on: task, fields))
+            row.add(remindIfMissed(task, gave: true))
             return Outcome(row: row, written: [task.id])
         }
     }
@@ -103,7 +119,7 @@ extension ClaudeToolHandler {
         guard !parent.isCompleted else { throw ToolError("The task it would go under is completed: reopen_tasks opens that again first.") }
         let title = fields.title ?? TaskLimits.clampedTitle(TaskLimits.singleLine(fields.text ?? ""))
         guard !title.isEmpty else { throw ToolError("A sub-task needs a title.") }
-        let subtask = try TaskActions.addSubtask(title, to: parent, in: context)
+        let subtask = try asOfThen([parent]) { try TaskActions.addSubtask(title, to: parent, in: context) }
         try describe(subtask, fields)
         return subtask
     }
@@ -121,7 +137,6 @@ extension ClaudeToolHandler {
         guard let words = fields.description?.value else { return }
         task.notes = TaskLimits.clampedNotes(words)
         task.touch() // brief 143: the notes carry their own moment
-        try context.save()
     }
 
     private func addTask(_ fields: ClaudeTaskFields, _ lists: Lists, unseen: inout [String]) throws -> TaskItem {
@@ -230,7 +245,6 @@ extension ClaudeToolHandler {
         }
         if let name = new.projectName { task.project = try TaskActions.group(typed: name, in: context) }
         task.touch()
-        try context.save()
         return task
     }
 
@@ -241,20 +255,24 @@ extension ClaudeToolHandler {
         let items = try ClaudeArguments.items(given["tasks"], of: ClaudeTools.updateTasks, "tasks", "tasks")
         guard !items.isEmpty else { throw ToolError("update_tasks needs at least one task.") }
         // HITList has no undo for words that are replaced: they come back in the answer, whole, and this is what it has room for.
-        var room = Self.room - items.count * Self.bones, unseen: [String] = [], names = Set<String>()
+        var room = cameAt == nil ? Self.room - items.count * Self.bones : Self.roomAfterWaiting, unseen: [String] = [], names = Set<String>()
         let lists = try lists()
         return batch(ClaudeTools.updateTasks, items, done: "updated", extra: { Self.notSeen(unseen) }, logged: { ["fields": names.sorted().joined(separator: ",")] }) { item in
             let fields = try ClaudeTaskFields(item, adding: false)
             guard let id = fields.id else { throw ToolError.noTaskThere }
             let task = try visibleTask(id), before = Held(task)
-            let kept = try task.isSubtask ? changeSubtask(task, fields, room: &room) : changeTask(task, fields, lists, room: &room, unseen: &unseen)
+            try checkIsAsItWas([task])
+            let said = try asOfThen(family(of: task)) {
+                try task.isSubtask ? changeSubtask(task, fields, room: &room) : changeTask(task, fields, lists, room: &room, unseen: &unseen)
+            }
             lists.learn(task, isVisible: isVisible(task))
             names.formUnion(fields.names)
             let after = Held(task), previous = before.fields(replacedBy: after, now: now, calendar: calendar)
             var row = row(task, listingSubtasks: !fields.subtasks.isEmpty)
             if before == after { row["unchanged"] = true } else if !previous.isEmpty { row["previous"] = .object(previous) }
-            row.add(kept)
+            row.add(said)
             row.add(notes(on: task, fields))
+            row.add(remindIfMissed(task, gave: before.moment != after.moment || before.minutes != after.minutes))
             return Outcome(row: row, written: before == after ? [] : [task.id])
         }
     }
@@ -273,7 +291,7 @@ extension ClaudeToolHandler {
         case nil: break
         }
         let notes = try newNotes(fields, of: task, room: &room)
-        try write(to: task, title: fields.title, notes: notes)
+        write(to: task, title: fields.title, notes: notes)
         if let parent { TaskActions.makeSubtask(task, of: parent, in: context, hiddenLabel: rule.hiddenLabel) }
         return [:]
     }
@@ -288,13 +306,11 @@ extension ClaudeToolHandler {
         return parent
     }
 
-    private func write(to task: TaskItem, title: String?, notes: String?) throws {
+    private func write(to task: TaskItem, title: String?, notes: String?) {
         var changed = false
         if let title, title != task.title { task.title = title; changed = true }
         if let notes, notes != task.notes { task.notes = notes; changed = true }
-        guard changed else { return }
-        task.touch()
-        try context.save()
+        if changed { task.touch() }
     }
 
     /// The description to write; nil to leave it. What it replaces must fit in the answer, or it is not replaced.
@@ -313,6 +329,10 @@ extension ClaudeToolHandler {
         guard notes != task.notes else { return nil }
         let size = Self.size(task.notes)
         guard size <= room else {
+            if cameAt != nil {
+                throw ToolError("This had to wait for HITList, and of a change that waited you hear too little to have back the description it replaces "
+                    + "(\(task.notes.count) characters), for which HITList has no undo. Ask for it again now. Nothing changed.")
+            }
             throw ToolError(size > Self.room - Self.bones * 2
                 ? "Its description is too long to be given back once it is replaced (\(task.notes.count) characters), and HITList has no undo for it. The user can change it in HITList. Nothing changed."
                 : "The descriptions replaced in this call are too long to be given back in one answer: change this one in a call of its own. Nothing changed.")
@@ -323,7 +343,7 @@ extension ClaudeToolHandler {
 
     private func changeTask(_ task: TaskItem, _ fields: ClaudeTaskFields, _ lists: Lists, room: inout Int, unseen: inout [String]) throws -> ClaudeAnswer.Fields {
         if fields.parent != nil, let parent = try newParent(of: task, fields) {
-            try write(to: task, title: fields.title, notes: try newNotes(fields, of: task, room: &room))
+            write(to: task, title: fields.title, notes: try newNotes(fields, of: task, room: &room))
             TaskActions.makeSubtask(task, of: parent, in: context, hiddenLabel: rule.hiddenLabel)
             return ["note": "HITList can't make it a task of its own again."]
         }
@@ -345,12 +365,14 @@ extension ClaudeToolHandler {
         let new = QuickAddResult(projectName: group, labelNames: labelling.added)
         let names = unseenNames(of: new, lists).filter { !FlipboardSwitch.hasLabel([String($0.dropFirst())]) }
 
-        try write(to: task, title: fields.title, notes: notes)
+        write(to: task, title: fields.title, notes: notes)
         try writeFields(to: task, fields, date: date, deadline: deadline, reminderAt: reminderAt, labels: labelling.names)
         if fields.group != nil, group.map({ !Self.isSame($0, task.project?.name) }) ?? (task.project != nil) {
             TaskActions.setProject(try group.map { try TaskActions.findOrCreateProject(named: $0, in: context) }, of: task, in: context)
         }
+        let had = Set((task.subtasks ?? []).map(\.id))
         try TaskActions.addSubtasks(fields.subtasks, to: task, in: context)
+        dateAsAsked((task.subtasks ?? []).filter { !had.contains($0.id) })
         try changeSwitch(task, wasSwitch: wasSwitch, isSwitch: isSwitch, place: place, date: date, flips: fields.flips)
         unseen += names.filter { !unseen.contains($0) }
         return labelling.note.map { ["note": .string($0)] } ?? [:]
@@ -394,9 +416,7 @@ extension ClaudeToolHandler {
             task.labels = try labels.map { name in try task.labels?.first { $0.name == name } ?? TaskActions.findOrCreateLabel(named: name, in: context) }
             changed = true
         }
-        guard changed else { return }
-        task.touch()
-        try context.save()
+        if changed { task.touch() }
     }
 
     // MARK: A task's date
@@ -432,7 +452,10 @@ extension ClaudeToolHandler {
                                        calendar: calendar, now: now)
             if let due = phrases.due { (date.due, date.hasTime) = (due.date, due.hasTime) }
             if let rule = phrases.recurrence {
-                date.repeats = rule
+                // Said again, "every month" is the repeat the task has: one of the 31st that November has at the 30th stays one of the
+                // 31st, as when it is picked again in the Repeat menu.
+                let plain = RecurrenceRule(frequency: rule.frequency, interval: rule.interval, weekdays: rule.weekdays, place: rule.place)
+                date.repeats = plain.keepingAnchor(of: task.recurrenceRule, due: date.due, calendar: calendar)
                 // "every monday" on a task due on a Thursday is due the Monday after: `due` says when. One that has no days of
                 // its own ("every 2 weeks", "every month") stays on the day the task has.
                 let namesADay = read.result.tokens.contains { !$0.isSuperseded && $0.kind == .date }
@@ -681,7 +704,7 @@ struct Held: Equatable {
         var fields: ClaudeAnswer.Fields = [:]
         if title != after.title { fields["title"] = .string(title) }
         if due != after.due || hasTime != after.hasTime || repeats != after.repeats {
-            fields["due"] = .string(dueWords(replacedBy: after, calendar: calendar))
+            fields["due"] = dueWords(replacedBy: after, calendar: calendar).map(ClaudeAnswer.string)
         }
         if deadline != after.deadline { fields["deadline"] = day(deadline) }
         if priority != after.priority { fields["priority"] = .int(priority) }
@@ -700,15 +723,18 @@ struct Held: Equatable {
 
     private var rule: RecurrenceRule? { repeats.flatMap(RecurrenceRule.init(encoded:)) }
 
-    /// The date in one phrase that `due` reads back as it was, whatever the task has now. What is as it was is not in it.
-    private func dueWords(replacedBy after: Held, calendar: Calendar) -> String {
-        guard let due else { return "none" }
+    /// The date in one phrase that `due` reads back as it was, whatever the task has now. What is as it was is not in it. Nil when
+    /// that is all of it: a switch that only moved its day has nothing `due` could put back, since its day is its flips' to say.
+    private func dueWords(replacedBy after: Held, calendar: Calendar) -> String? {
+        let staysASwitch = isSwitch && after.isSwitch
+        guard due != nil || staysASwitch else { return "none" }
         var words: [String] = []
-        if isSwitch, after.isSwitch {
-            // A switch's day is its flips' to say.
-            if hasTime { words.append(ClaudeDates.clock(due, calendar: calendar)) }
-        } else {
-            words.append(hasTime ? ClaudeDates.moment(due, calendar: calendar) : ClaudeDates.day(due, calendar: calendar))
+        if let due {
+            if !staysASwitch {
+                words.append(hasTime ? ClaudeDates.moment(due, calendar: calendar) : ClaudeDates.day(due, calendar: calendar))
+            } else if hasTime, !after.hasTime || ClaudeDates.clock(due, calendar: calendar) != after.due.map({ ClaudeDates.clock($0, calendar: calendar) }) {
+                words.append(ClaudeDates.clock(due, calendar: calendar))
+            }
         }
         if let rule {
             if rule != after.rule { words.append(Self.words(of: rule, due: due, calendar: calendar)) }
@@ -716,12 +742,13 @@ struct Held: Equatable {
             words.append("no repeat")
         }
         if !hasTime, after.hasTime { words.append("no time") }
-        return words.joined(separator: " ")
+        return words.isEmpty ? nil : words.joined(separator: " ")
     }
 
     /// A monthly or yearly repeat that a short month has brought forward says the day it goes back to: due on Feb 28, "every
     /// month on the 31st" (`RecurrenceRule.anchorDay`).
-    private static func words(of rule: RecurrenceRule, due: Date, calendar: Calendar) -> String {
+    private static func words(of rule: RecurrenceRule, due: Date?, calendar: Calendar) -> String {
+        guard let due else { return ClaudeDates.words(of: rule) }
         let parts = calendar.dateComponents([.month, .day], from: due)
         guard rule.place == nil, let day = rule.anchorDay, day != parts.day else { return ClaudeDates.words(of: rule) }
         let place: RecurrenceRule.Place = rule.frequency == .yearly ? .date(month: parts.month ?? 1, day: day) : .day(day)

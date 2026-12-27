@@ -29,6 +29,10 @@ struct ClaudeToolHandler {
     var mayOrganize = false
     /// What delete_tasks deleted here, for restore_tasks.
     var deleted: ClaudeDeletedTasks = .live
+    /// When a change that had waited for a device came to this one (`wasAsked`); nil for one asked just now.
+    var cameAt: Date?
+    /// A reminder that fell due while its change waited (`remindIfMissed`).
+    var remindLate: (NotificationPlan.Arrival) -> Void = { _ in }
 
     struct ToolError: Error {
         let message: String
@@ -59,6 +63,7 @@ struct ClaudeToolHandler {
 
     func call(_ tool: String, _ arguments: [String: JSONValue]) -> MCPToolResult {
         do {
+            if !Self.questions.contains(tool) { try settle() }
             switch tool {
             case ClaudeTools.getOverview: return try getOverview(arguments)
             case ClaudeTools.findTasks: return try findTasks(arguments)
@@ -73,15 +78,47 @@ struct ClaudeToolHandler {
             case ClaudeTools.deleteLists: return try deleteLists(arguments)
             case ClaudeTools.listTasks: return try listTasks(arguments)
             case ClaudeTools.getTask: return .json(json(try task(arguments["id"]), full: true))
-            case ClaudeTools.addTask: return try addTask(arguments)
+            case ClaudeTools.addTask: return try kept { try addTask(arguments) }
             case ClaudeTools.completeTask: return try completeTask(arguments)
-            case ClaudeTools.updateTask: return try updateTask(arguments)
+            case ClaudeTools.updateTask: return try kept { try updateTask(arguments) }
             case ClaudeTools.listGroups: return try listGroups()
             case ClaudeTools.listLabels: return try listLabels()
             default: return .error("Unknown tool: \(tool)")
             }
         } catch {
             return .error(Self.message(of: error))
+        }
+    }
+
+    // MARK: What is said is what is stored
+
+    /// The tools that change nothing.
+    private static let questions: Set<String> = [ClaudeTools.getOverview, ClaudeTools.findTasks, ClaudeTools.getTasks, ClaudeTools.listTasks, ClaudeTools.getTask,
+                                                 ClaudeTools.listGroups, ClaudeTools.listLabels]
+
+    /// What the person has pending goes in first, as autosave would have it a moment later: from here on all that is pending is
+    /// Claude's, and can be taken back.
+    private func settle() throws {
+        guard context.hasChanges else { return }
+        do { try context.save() } catch { throw ToolError("HITList can't save on this device just now, so nothing was changed: \(error.localizedDescription)") }
+    }
+
+    /// Does a call's work and saves it once, or takes all of it back. The app's own actions keep a save that failed to themselves: a
+    /// view shows what is in memory, and the next save stores it. An answer said "completed" of what was not stored, and "couldn't" of
+    /// a task that was stored after all with the next save, beside the one Claude then added again (the review of round 42).
+    func kept<T>(_ work: () throws -> T) throws -> T {
+        do {
+            let result = try TaskActions.savingOnce(work)
+            if context.hasChanges { try context.save() }
+            return result
+        } catch {
+            if context.hasChanges {
+                // New rows by hand first: a `rollback` alone leaves them on the Group they were put in, and the next save writes them as
+                // blank tasks (`TodoistImporter`).
+                for model in context.insertedModelsArray { context.delete(model) }
+                context.rollback()
+            }
+            throw error
         }
     }
 
@@ -205,8 +242,8 @@ struct ClaudeToolHandler {
             task.notes = TaskLimits.clampedNotes(notes)
             cut = task.notes.count < notes.count
             task.touch() // brief 143: the notes carry their own moment
-            try context.save()
         }
+        try context.save()
         log("Claude added a task", ["tool": ClaudeTools.addTask, "task": task.id.uuidString])
         didWrite()
         var reply: [String: JSONValue] = ["added": json(task, full: true)]
@@ -299,9 +336,10 @@ struct ClaudeToolHandler {
     }
 
     private func completeTask(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
-        let task = try self.task(arguments["id"]), completion = try complete(task)
+        let task = try self.task(arguments["id"]), (completion, undo) = try kept { try complete(task) }
         log("Claude completed a task", ["tool": ClaudeTools.completeTask, "task": task.id.uuidString])
         didWrite()
+        didComplete(undo)
         var reply: [String: JSONValue]
         switch completion {
         case .done: reply = ["completed": true]
@@ -402,10 +440,10 @@ struct ClaudeToolHandler {
             task.labels = labels
         }
         task.touch()
-        try context.save()
         if let groupName {
             TaskActions.setProject(try groupName.map { try TaskActions.findOrCreateProject(named: $0, in: context) }, of: task, in: context)
         }
+        try context.save()
         log("Claude changed a task", ["tool": ClaudeTools.updateTask, "task": task.id.uuidString,
                                       "fields": fields.sorted().joined(separator: ",")])
         didWrite()

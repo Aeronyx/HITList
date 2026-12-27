@@ -12,6 +12,6 @@ enum GroupReorder {
             project.sortOrder = index
             project.touch()
         }
-        try? reordered.first?.modelContext?.save()
+        try? reordered.first?.modelContext?.saveUnlessHeld()
     }
 }

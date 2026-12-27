@@ -177,7 +177,8 @@ extension ClaudeToolHandler {
                 NotificationCenter.default.post(name: .claudeDidCompleteTask, object: nil,
                                                 userInfo: [ClaudeConnector.completedTaskKey: completed])
             },
-            mayOrganize: mayOrganize)
+            mayOrganize: mayOrganize,
+            remindLate: { NotificationPlan.recordArrival($0) })
     }
 }
 

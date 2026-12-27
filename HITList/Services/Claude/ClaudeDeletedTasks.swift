@@ -19,8 +19,9 @@ struct ClaudeDeletedTasks {
         var labels: [UUID: [String]]
         /// The labels of the task a sub-task was under, which it was seen by.
         var labelsAbove: [String]?
-        /// The Group's name, to say which one is gone.
+        /// The names of its Group and its Switchboard: one of the name takes it back when the very one is gone.
         var group: String?
+        var board: String?
 
         var id: UUID? { tasks.first?.id }
     }

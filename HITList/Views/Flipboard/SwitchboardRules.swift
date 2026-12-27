@@ -55,7 +55,7 @@ extension Flipboard {
         board.resetWeekday = (0...7).contains(resetWeekday) ? resetWeekday : 0
         board.overdueBecomesTask = overdueBecomesTask
         context.insert(board)
-        try context.save()
+        try context.saveUnlessHeld()
         return board
     }
 
@@ -80,7 +80,7 @@ extension Flipboard {
                 land(task, side: side, on: board, now: now)
             }
         }
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     /// One place up (`-1`) or down (`+1`) in the Flipboard's order of boards; every board is renumbered 0, 1, 2…
@@ -94,7 +94,7 @@ extension Flipboard {
             item.sortOrder = order
             item.touch()
         }
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     /// Delete Switchboard…: the board goes, and its switches with it only when the person said so; otherwise they
@@ -111,7 +111,7 @@ extension Flipboard {
             }
         }
         context.delete(board)
-        try? context.save()
+        try? context.saveUnlessHeld()
         // Brief 182: the board's fold on this device goes with it.
         SwitchboardFolds.forget(board.id)
     }
@@ -135,7 +135,7 @@ extension Flipboard {
             takeOffClock(task, side: side, now: now)
         }
         task.touch()
-        if save { try? context.save() }
+        if save { try? context.saveUnlessHeld() }
     }
 
     /// A switch that kept a board's clock goes on by its own days, on the side it had: red, due today (at its time);
@@ -197,7 +197,7 @@ extension Flipboard {
         }
         task.recurrenceRule = task.recurrenceRule?.timed(to: task.dueDate, hasTime: task.hasDueTime, calendar: cal)
         task.touch()
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     /// "Overdue becomes task" on a switch.

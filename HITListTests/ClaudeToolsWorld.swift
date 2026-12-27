@@ -18,7 +18,10 @@ final class ClaudeToolsWorld {
     var calendar = ClaudeToolsWorld.calendar
     let deletedURL = FileManager.default.temporaryDirectory.appending(path: "ClaudeToolsWorld-\(UUID().uuidString)/deleted.json")
     var account: String?
+    /// When a change that had waited came: then `now` is when it was asked.
+    var cameAt: Date?
 
+    private(set) var late: [NotificationPlan.Arrival] = []
     private(set) var logged: [(message: String, fields: [String: String])] = []
     private(set) var completed: [CompletedTask] = []
     private(set) var writes = 0
@@ -33,7 +36,8 @@ final class ClaudeToolsWorld {
                           log: { [unowned self] in logged.append(($0, $1)) },
                           didWrite: { [unowned self] in writes += 1 },
                           didComplete: { [unowned self] in completed.append($0) },
-                          mayOrganize: mayOrganize, deleted: ClaudeDeletedTasks(url: deletedURL, account: account))
+                          mayOrganize: mayOrganize, deleted: ClaudeDeletedTasks(url: deletedURL, account: account), cameAt: cameAt,
+                          remindLate: { [unowned self] in late.append($0) })
     }
 
     // MARK: Calls

@@ -64,11 +64,13 @@ public enum ClaudeArguments {
         return line.count > 80 ? String(line.prefix(80)) + "…" : line
     }
 
-    /// A list of names or titles: strings, one of them alone too.
+    /// A list of names or titles: strings, one of them alone too. "none", alone, is none, as in every other field: it made a
+    /// label called “none” of a task that was to have no label (the review of round 42).
     static func strings(_ value: JSONValue, _ name: String, example: String) throws -> [String] {
         let strings = (list(value) ?? []).map(\.stringValue)
         guard !strings.contains(nil) else { throw ClaudeInputError("\(name) is a list of names, e.g. \(example).") }
-        return strings.compactMap { $0 }
+        let names = strings.compactMap { $0 }
+        return names.count == 1 && ClaudeTaskFields.isNone(names[0]) ? [] : names
     }
 }
 
