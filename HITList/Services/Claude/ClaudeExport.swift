@@ -69,7 +69,7 @@ enum ClaudeExport {
         var copy: ClaudeAnswer.Fields = [:]
         for field in ClaudeToolHandler.fitted(overview: try handler.overview(of: open)).all { copy[field.name == "now" ? "as_of" : field.name] = field.value }
         var room = max(0, ClaudeToolHandler.room - ClaudeAnswer.length(ClaudeAnswer.object(copy).text))
-        var rows = tasks.map(handler.row)
+        var rows = tasks.map { handler.row($0) }
         if ClaudeToolHandler.size(rows) > room {
             copy["descriptions"] = "left out: too long together"
             rows = rows.map { row in

@@ -25,8 +25,8 @@ extension ClaudeToolHandler {
             "week_starts": .string(RepeatWords.weekdays[max(1, min(7, weekStart)) - 1]),
         ]
         if rule.mode == .onlyShared {
-            answer["you_see"] = .string("only tasks with the label @\(rule.sharedLabel): the user chose this"
-                + (open.isEmpty ? ", and no open task has it yet" : ""))
+            answer["you_see"] = .string("only tasks with the label @\(rule.sharedLabel): the user chose this, and what you add gets it"
+                + (open.isEmpty ? ". No open task has it yet" : ""))
         }
         answer["open_tasks"] = .object(counts(of: tasks))
         let switches = tasks.filter(Flipboard.isMember)
@@ -121,6 +121,11 @@ extension ClaudeToolHandler {
         try context.fetch(FetchDescriptor<TaskLabel>()).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    /// The saved filters in the app's order, those Claude may not know of among them (`visibleFilters`).
+    func filters() throws -> [SavedFilter] {
+        try context.fetch(FetchDescriptor<SavedFilter>()).sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
+    }
+
     func visibleBoards() throws -> [Switchboard] { try Flipboard.switchboards(in: context).filter { isSeen($0.switches) } }
 
     /// The Groups and labels Claude may know of (`isSeen`), by their ids. Most have an open task it sees; only of the others are
@@ -143,8 +148,7 @@ extension ClaudeToolHandler {
     func visibleFilters(_ known: Known) throws -> [SavedFilter] {
         let hiddenGroups = try groups().filter { !known.groups.contains($0.id) }.map(\.name)
         let hiddenLabels = try labels().filter { !known.labels.contains($0.id) }.map(\.name) + [rule.hiddenLabel]
-        let filters = try context.fetch(FetchDescriptor<SavedFilter>()).sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
-        return filters.filter { filter in
+        return try filters().filter { filter in
             if let names = try? FilterQuery(filter.query, calendar: calendar, now: now).namesInIt {
                 if names.groups.contains(where: { pattern in hiddenGroups.contains { FilterQuery.isNamed($0, by: pattern) } }) { return false }
                 if names.labels.contains(where: { pattern in hiddenLabels.contains { FilterQuery.isNamed($0, by: pattern) } }) { return false }
@@ -201,6 +205,8 @@ extension ClaudeToolHandler {
         enum Scope: String { case open, completed, any }
 
         var query: FilterQuery?
+        /// The query as it was given.
+        var filter = ""
         var words: [String] = []
         var scope = Scope.open
         /// Nobody said which: with a search, what is completed is then pointed at.
@@ -216,7 +222,7 @@ extension ClaudeToolHandler {
     func findTasks(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
         let given = try ClaudeArguments.given(arguments, to: ClaudeTools.findTasks)
         let question = try question(given)
-        let open = question.scope == .completed ? [] : try openMatches(question)
+        let (open, unlisted) = question.scope == .completed ? ([], 0) : try openMatches(question)
         let completed = question.scope == .open ? Completed() : try completedMatches(question)
         let total = open.count + completed.count
 
@@ -240,7 +246,8 @@ extension ClaudeToolHandler {
         let next = shown < page.count ? question.offset + shown : last
         if question.offset > 0 || next < total { answer["shown"] = .string(rows.isEmpty ? "none" : "\(question.offset + 1) to \(question.offset + rows.count)") }
         if next < total { answer["next_offset"] = .int(next) }
-        let notes = try notes(on: question)
+        var notes = try notes(on: question)
+        if unlisted > 0, question.offset == 0 { notes.append(Self.note(onUnlisted: unlisted, filter: question.filter)) }
         if !notes.isEmpty { answer["note"] = .string(notes.joined(separator: " ")) }
         answer["tasks"] = .array(rows)
         return .answer(.object(answer))
@@ -251,6 +258,7 @@ extension ClaudeToolHandler {
         if let value = given["filter"] {
             guard let filter = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw ToolError("filter is text, such as \"today | overdue\".") }
             question.query = filter.isEmpty ? nil : try query(filter)
+            question.filter = filter
         }
         if let value = given["search"] {
             guard let words = value.stringValue else { throw ToolError("search is text: the words to look for.") }
@@ -321,21 +329,30 @@ extension ClaudeToolHandler {
         return (start, end, read.hasTime)
     }
 
-    /// The open tasks that match, in the filters' order.
-    private func openMatches(_ question: Question) throws -> [TaskItem] {
+    /// The open tasks that match, in the filters' order; and how many Flipboard switches match too but are not listed.
+    private func openMatches(_ question: Question) throws -> (listed: [TaskItem], unlisted: Int) {
         let open = try visibleTasks(openOnly: true)
         let tasks = open.filter { !$0.isSubtask }
         guard !question.words.isEmpty else {
             // The app's own rule for a list: a Flipboard switch is in it only where the filter names the Flipboard.
-            guard let query = question.query else { return FilterQuery.defaultSort(tasks.filter(isListed), now: now, calendar: calendar) }
-            return query.apply(to: tasks, now: now, calendar: calendar)
+            let listed = question.query.map { $0.apply(to: tasks, now: now, calendar: calendar) } ?? FilterQuery.defaultSort(tasks.filter(isListed), now: now, calendar: calendar)
+            let switches = tasks.filter(Flipboard.isMember)
+            let matching = question.query.map { $0.apply(to: switches, now: now, calendar: calendar, flipboardRule: false) } ?? switches
+            let ids = Set(listed.map(\.persistentModelID))
+            return (listed, matching.filter { !ids.contains($0.persistentModelID) }.count)
         }
         // A search looks through switches and sub-tasks too: what the person speaks of is there, wherever it is kept.
         let matching = question.query.map { $0.apply(to: tasks, now: now, calendar: calendar, flipboardRule: false) } ?? tasks
         let ids = Set(matching.map(\.persistentModelID))
         let below = open.filter { task in task.parent.map { question.query == nil || ids.contains($0.persistentModelID) } ?? false }
         let found = (matching + below).filter { TaskOrdering.matchesSearch($0, words: question.words) }
-        return FilterQuery.defaultSort(found, now: now, calendar: calendar, flipboardRule: false)
+        return (FilterQuery.defaultSort(found, now: now, calendar: calendar, flipboardRule: false), 0)
+    }
+
+    /// "Today" has its routines too, on the Flipboard: a list that leaves them out says so, and how to have them.
+    private static func note(onUnlisted count: Int, filter: String) -> String {
+        let filter = filter.isEmpty ? "@\(Flipboard.labelName)" : "(\(filter)) & @\(Flipboard.labelName)"
+        return (count == 1 ? "A Flipboard switch matches too and is not in this list" : "\(count) Flipboard switches match too and are not in this list") + ": the filter \(filter) has \(count == 1 ? "it" : "them")."
     }
 
     /// The completed tasks that match, the last completed first: known by their ids, read a page at a time.

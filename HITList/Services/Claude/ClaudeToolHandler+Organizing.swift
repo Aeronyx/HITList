@@ -55,14 +55,32 @@ extension ClaudeToolHandler {
         throw ToolError(EditorNames.takenLine(kind.word, name) + " get_overview has its id, to change that one.")
     }
 
-    private func saved(_ fields: ClaudeListFields, _ words: String, id: UUID, name: String, previous: ClaudeAnswer.Fields = [:]) -> ClaudeAnswer.Fields {
-        var row: ClaudeAnswer.Fields = ["result": .string(words), "kind": .string(fields.kind.rawValue), "name": .string(name), "id": .string(id.uuidString)]
+    // MARK: Answers
+
+    /// What became of a list, then the list as it is now, in save_lists' own fields.
+    private func outcome(_ result: String, _ kind: ClaudeListFields.Kind, _ id: UUID, _ settings: ClaudeAnswer.Fields, previous: ClaudeAnswer.Fields = [:]) -> Outcome {
+        var row: ClaudeAnswer.Fields = ["result": .string(result), "kind": .string(kind.rawValue)]
+        row.add(settings)
+        row["id"] = .string(id.uuidString)
         if !previous.isEmpty { row["previous"] = .object(previous) }
-        return row
+        return Outcome(row: row, written: result == "unchanged" ? [] : [id])
     }
 
-    private func outcome(_ fields: ClaudeListFields, changing id: UUID, name: String, previous: ClaudeAnswer.Fields) -> Outcome {
-        Outcome(row: saved(fields, previous.isEmpty ? "unchanged" : "changed", id: id, name: name, previous: previous), written: previous.isEmpty ? [] : [id])
+    private func changed(_ kind: ClaudeListFields.Kind, _ id: UUID, _ settings: ClaudeAnswer.Fields, previous: ClaudeAnswer.Fields) -> Outcome {
+        outcome(previous.isEmpty ? "unchanged" : "changed", kind, id, settings, previous: previous)
+    }
+
+    private static func settings(name: String, query: String? = nil, color: String, position: Int? = nil) -> ClaudeAnswer.Fields {
+        var fields: ClaudeAnswer.Fields = ["name": .string(name)]
+        fields["query"] = query.map(ClaudeAnswer.string)
+        fields["color"] = .string(colorName(color))
+        fields["position"] = position.map(ClaudeAnswer.int)
+        return fields
+    }
+
+    /// Its place among those Claude sees, 1 for the first.
+    private static func place<List: SharedIDModel>(of list: List, in all: [List], isSeen: (List) -> Bool) -> Int? {
+        all.filter { isSeen($0) || $0.id == list.id }.firstIndex { $0.id == list.id }.map { $0 + 1 }
     }
 
     // MARK: Colors
@@ -103,6 +121,9 @@ extension ClaudeToolHandler {
         return place < others.count ? others[place] : (others.last ?? index) + 1
     }
 
+    /// After all there are. (Their number, which the editors take, is a place among them once one was deleted.)
+    private static func last(_ orders: [Int]) -> Int { (orders.max() ?? -1) + 1 }
+
     /// 1 for the first of those Claude sees.
     private static func position(of index: Int, isSeen: [Bool]) -> Int { isSeen.prefix(index).filter { $0 }.count + 1 }
 
@@ -117,18 +138,19 @@ extension ClaudeToolHandler {
         let names = all.map { ($0.id, $0.name, known.groups.contains($0.id)) }
         guard let id = fields.id else {
             let name = fields.name ?? ""
+            let palette = HITColorDots.defaultPalette, count = known.groups.count
+            let color = try fields.color.map(Self.colorHex) ?? palette[count % palette.count].hex
             // Told as a new one is: whether there was one with only hidden tasks in it is not said (`unseenNames`).
             if let hidden = all.first(where: { Deduplicator.nameKey($0.name) == Deduplicator.nameKey(name) && !known.groups.contains($0.id) }) {
-                return Outcome(row: saved(fields, "made", id: hidden.id, name: name), written: [hidden.id])
+                return outcome("made", .group, hidden.id, Self.settings(name: name, color: color, position: min(fields.position ?? count + 1, count + 1)))
             }
             try checkName(name, .group, among: names, editing: nil, opened: nil)
-            let palette = HITColorDots.defaultPalette
-            let group = Project(name: name, colorHex: try fields.color.map(Self.colorHex) ?? palette[all.count % palette.count].hex, sortOrder: all.count)
+            let group = Project(name: name, colorHex: color, sortOrder: Self.last(all.map(\.sortOrder)))
             context.insert(group)
             try context.save()
             known.groups.insert(group.id)
             if let position = fields.position { try place(group, at: position, known) }
-            return Outcome(row: saved(fields, "made", id: group.id, name: name), written: [group.id])
+            return outcome("made", .group, group.id, try settings(of: group, known))
         }
         guard known.groups.contains(id), let group = all.first(where: { $0.id == id }) else { throw ToolError.noList(.group) }
         if let name = fields.name { try checkName(name, .group, among: names, editing: id, opened: group.name) }
@@ -138,7 +160,11 @@ extension ClaudeToolHandler {
         if let color, color != group.colorHex { previous["color"] = .string(Self.colorName(group.colorHex)); group.colorHex = color }
         if !previous.isEmpty { group.touch(); try context.save() }
         if let position = fields.position, let was = try place(group, at: position, known) { previous["position"] = .int(was) }
-        return outcome(fields, changing: id, name: group.name, previous: previous)
+        return changed(.group, id, try settings(of: group, known), previous: previous)
+    }
+
+    private func settings(of group: Project, _ known: Known) throws -> ClaudeAnswer.Fields {
+        Self.settings(name: group.name, color: group.colorHex, position: Self.place(of: group, in: try groups()) { known.groups.contains($0.id) })
     }
 
     /// The place it had; nil when it is there already.
@@ -173,16 +199,17 @@ extension ClaudeToolHandler {
         let names = all.map { ($0.id, $0.name, known.labels.contains($0.id)) }
         guard let id = fields.id else {
             let name = new ?? ""
-            if let hidden = all.first(where: { Deduplicator.nameKey($0.name) == Deduplicator.nameKey(name) && !known.labels.contains($0.id) }) {
-                return Outcome(row: saved(fields, "made", id: hidden.id, name: name), written: [hidden.id])
-            }
-            try checkName(name, .label, among: names, editing: nil, opened: nil)
             let label = TaskLabel(name: name)
             if let color = try fields.color.map(Self.colorHex) { label.colorHex = color }
+            let made = Self.settings(name: name, color: label.colorHex)
+            if let hidden = all.first(where: { Deduplicator.nameKey($0.name) == Deduplicator.nameKey(name) && !known.labels.contains($0.id) }) {
+                return outcome("made", .label, hidden.id, made)
+            }
+            try checkName(name, .label, among: names, editing: nil, opened: nil)
             context.insert(label)
             try context.save()
             known.labels.insert(label.id)
-            return Outcome(row: saved(fields, "made", id: label.id, name: name), written: [label.id])
+            return outcome("made", .label, label.id, made)
         }
         guard known.labels.contains(id), let label = all.first(where: { $0.id == id }) else { throw ToolError.noList(.label) }
         try checkIsTheirs(label.name, id: label.id)
@@ -192,7 +219,7 @@ extension ClaudeToolHandler {
         if let new, new != label.name { previous["name"] = .string(label.name); label.name = new }
         if let color, color != label.colorHex { previous["color"] = .string(Self.colorName(label.colorHex)); label.colorHex = color }
         if !previous.isEmpty { label.touch(); try context.save() }
-        return outcome(fields, changing: id, name: label.name, previous: previous)
+        return changed(.label, id, Self.settings(name: label.name, color: label.colorHex), previous: previous)
     }
 
     // MARK: Filters
@@ -208,12 +235,12 @@ extension ClaudeToolHandler {
         guard let id = fields.id else {
             let name = fields.name ?? ""
             try checkName(name, .filter, among: names, editing: nil, opened: nil)
-            let filter = SavedFilter(name: name, query: query ?? "", sortOrder: try context.fetchCount(FetchDescriptor<SavedFilter>()))
+            let filter = SavedFilter(name: name, query: query ?? "", sortOrder: Self.last(try filters().map(\.sortOrder)))
             if let color { filter.colorHex = color }
             context.insert(filter)
             try context.save()
             if let position = fields.position { try place(filter, at: position, known) }
-            return Outcome(row: saved(fields, "made", id: filter.id, name: name), written: [filter.id])
+            return outcome("made", .filter, filter.id, try settings(of: filter, known))
         }
         guard let filter = all.first(where: { $0.id == id }) else { throw ToolError.noList(.filter) }
         if let name = fields.name { try checkName(name, .filter, among: names, editing: id, opened: filter.name) }
@@ -223,12 +250,17 @@ extension ClaudeToolHandler {
         if let color, color != filter.colorHex { previous["color"] = .string(Self.colorName(filter.colorHex)); filter.colorHex = color }
         if !previous.isEmpty { filter.touch(); try context.save() }
         if let position = fields.position, let was = try place(filter, at: position, known) { previous["position"] = .int(was) }
-        return outcome(fields, changing: id, name: filter.name, previous: previous)
+        return changed(.filter, id, try settings(of: filter, known), previous: previous)
+    }
+
+    private func settings(of filter: SavedFilter, _ known: Known) throws -> ClaudeAnswer.Fields {
+        let visible = Set(try visibleFilters(known).map(\.id))
+        return Self.settings(name: filter.name, query: filter.query, color: filter.colorHex, position: Self.place(of: filter, in: try filters()) { visible.contains($0.id) })
     }
 
     @discardableResult
     private func place(_ filter: SavedFilter, at position: Int, _ known: Known) throws -> Int? {
-        var all = try context.fetch(FetchDescriptor<SavedFilter>()).sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
+        var all = try filters()
         let visible = Set(try visibleFilters(known).map(\.id)).union([filter.id]), isSeen = all.map { visible.contains($0.id) }
         guard let index = all.firstIndex(where: { $0.id == filter.id }), let to = Self.destination(of: index, to: position, isSeen: isSeen) else { return nil }
         all.move(fromOffsets: IndexSet(integer: index), toOffset: to)
@@ -270,7 +302,7 @@ extension ClaudeToolHandler {
             let made = try Flipboard.createSwitchboard(name: name, cadence: cadence, resetMinutes: time ?? SwitchboardSchedule.defaultResetMinutes,
                                                        resetWeekday: fields.resetDay ?? 0, in: context)
             if let position = fields.position { try place(made, at: position) }
-            return Outcome(row: saved(fields, "made", id: made.id, name: name), written: [made.id])
+            return outcome("made", .switchboard, made.id, try settingsAndPlace(of: made))
         }
         let before = settings(of: board)
         Flipboard.update(board, name: fields.name ?? board.name, cadence: cadence, resetMinutes: time ?? board.resetMinutes,
@@ -279,7 +311,13 @@ extension ClaudeToolHandler {
         var previous: ClaudeAnswer.Fields = [:]
         for field in before.all where after[field.name] != field.value { previous[field.name] = field.value }
         if let position = fields.position, let was = try place(board, at: position) { previous["position"] = .int(was) }
-        return outcome(fields, changing: board.id, name: board.name, previous: previous)
+        return changed(.switchboard, board.id, try settingsAndPlace(of: board), previous: previous)
+    }
+
+    private func settingsAndPlace(of board: Switchboard) throws -> ClaudeAnswer.Fields {
+        var fields = settings(of: board)
+        fields["position"] = Self.place(of: board, in: try visibleBoards()) { _ in true }.map(ClaudeAnswer.int)
+        return fields
     }
 
     @discardableResult
