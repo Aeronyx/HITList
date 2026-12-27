@@ -176,7 +176,7 @@ final class TodoistRound2Tests: XCTestCase {
         let items = titles.enumerated().map { item("t\($0.offset)", $0.element, order: $0.offset) }
         let likely = TodoistAccountMapping.plan(account(items), existing: many, now: Fixed.now, calendar: Fixed.calendar)
         let line = try XCTUnwrap(likely.secondDeviceWarning, "10 of 12 already here")
-        XCTAssertTrue(line.hasPrefix("This device has not imported from Todoist before, yet 10 of the 12 tasks it would bring are already here."), line)
+        XCTAssertTrue(line.hasPrefix("No import from Todoist is on this device, yet 10 of the 12 tasks it would bring are already here."), line)
         XCTAssertTrue(line.hasSuffix("import on one device."))
         let more = titles + (13...40).map { "Task \($0)" }
         let tenOfForty = TodoistAccountMapping.plan(account(more.enumerated().map { item("t\($0.offset)", $0.element, order: $0.offset) }),

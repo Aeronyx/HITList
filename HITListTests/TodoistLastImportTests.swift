@@ -53,8 +53,9 @@ final class TodoistLastImportTests: XCTestCase {
         let right = Set(try truth.open()), here = Set(try road.open().filter { !$0.hasPrefix("“Mine: ") })
         XCTAssertEqual([right.count, right.intersection(here).count, here.subtracting(right).count], [44, 5, 41])
         // The orange line said so before Import: of the 42 that came he deleted one here and ticked two; seven of the rest
-        // are completed, deleted or archived there.
-        XCTAssertEqual(road.earlierLine, "39 open tasks from your import on \(day0Words) stay as they are here, though 7 are no longer open in Todoist. Import only adds what’s new. To take over every change made there, first press “Undo last import” above.")
+        // are completed, deleted or archived there. Open there and not here: the one deleted, one of the two ticked, and the
+        // four that 0.9.21 kept no word of (below).
+        XCTAssertEqual(road.earlierLine, "39 open tasks from your import on \(day0Words) stay as they are here, though 7 are no longer open in Todoist. Import skips 6 more that are open there but not here. To take over every change made there, first press “Undo last import” above.")
         // The preview also says which tasks it holds back: 0.9.21 wrote no title match down.
         XCTAssertTrue(road.said.contains { $0.contains("4 open tasks were already in Todoist when you last imported") }, "\(road.said)")
         XCTAssertEqual(road.model.message, "Imported 6 tasks, 3 Groups, 2 labels, 1 filter from Todoist. 40 tasks already here were skipped.")
@@ -349,19 +350,26 @@ final class TodoistLastImportTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(road.model.plan).tasks.contains { $0.title == "Cancel the gym" })
     }
 
-    /// What says an import is left to undo is the receipts' file: none, or only an import from the files, and the next import
-    /// is a first one; one that is there and cannot be read says nothing, and the record holds as it did.
+    /// What says an import is left to undo is the receipts' file: none, or none whose run the record names (one from
+    /// Todoist's files, with a run's id since 0.9.21 and without one before; one that died before its record was written), and
+    /// the next import is a first one; one that is there and cannot be read says nothing, and the record holds as it did.
     func testOnlyTheReceiptsSayThatEveryImportWasUndone() async throws {
         let road = try await lived("receipts", ownThingsBefore: true, touched: true)
-        XCTAssertFalse(TodoistImporter.everyRunUndone(at: road.receiptURL))
-        XCTAssertTrue(TodoistImporter.everyRunUndone(at: folder.appending(path: "none.json")))
-        let fromFiles = TodoistImporter.Receipt(date: day0, taskIDs: [UUID()], checklistIDs: [], groupIDs: [], labelIDs: [])
+        let ledger = TodoistImportLedger.load(at: road.ledgerURL)
+        XCTAssertFalse(TodoistImporter.everyRunUndone(at: road.receiptURL, ledger: ledger))
+        XCTAssertTrue(TodoistImporter.everyRunUndone(at: folder.appending(path: "none.json"), ledger: ledger))
+        var fromFiles = TodoistImporter.Receipt(date: day0, taskIDs: [UUID()], checklistIDs: [], groupIDs: [], labelIDs: [])
         let files = folder.appending(path: "files.json")
-        try TodoistImporter.saveReceipts([fromFiles], at: files)
-        XCTAssertTrue(TodoistImporter.everyRunUndone(at: files))
+        for run in [nil, UUID()] {
+            fromFiles.runID = run
+            try TodoistImporter.saveReceipts([fromFiles], at: files)
+            XCTAssertTrue(TodoistImporter.everyRunUndone(at: files, ledger: ledger))
+            try TodoistImporter.saveReceipts([fromFiles] + TodoistImporter.loadReceipts(at: road.receiptURL), at: files)
+            XCTAssertFalse(TodoistImporter.everyRunUndone(at: files, ledger: ledger))
+        }
 
         try Data("not a receipt".utf8).write(to: road.receiptURL)
-        XCTAssertFalse(TodoistImporter.everyRunUndone(at: road.receiptURL))
+        XCTAssertFalse(TodoistImporter.everyRunUndone(at: road.receiptURL, ledger: ledger))
         try await road.connect(last)
         XCTAssertEqual(road.model.plan?.taskCount, 6, "nothing comes twice")
         XCTAssertEqual(road.model.plan?.deletedHereCount, 1, "and what he deleted here does not come back")
@@ -383,6 +391,78 @@ final class TodoistLastImportTests: XCTestCase {
         XCTAssertTrue(road.model.plan?.labelsToMake.contains("Focus") == true)
         await road.model.run(context: road.context)
         XCTAssertEqual(try road.task("Standup").project?.name, "Work")
+    }
+
+    // MARK: The way he walks
+
+    /// A Mac as his is, by the released versions' own code (`Review218OldVersions`): the first import on 0.9.21, the
+    /// completed tasks two days later on 0.9.23, three weeks lived in both apps. Then his steps on this version, with every
+    /// sentence he meets: the token, Undo last import until its row is gone, the switch, Import.
+    func testHisStepsWithBothEarlierImportsHere() async throws {
+        let road = Road("his-mac", folder: folder, now: now)
+        let context = road.context
+        let work = Project(name: "Work")
+        context.insert(work)
+        context.insert(TaskItem(title: "Call the bank", project: work))
+        context.insert(TaskItem(title: "Buy stamps"))
+        try context.save()
+        first.serve()
+        let client = TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]), log: { _ in })
+        let account = try await client.readAccount(token: "made-up"), listing = await client.readCompleted(token: "made-up", account: account, now: day0) { _ in }
+        let open = TodoistAccountMapping.plan(account, existing: try Importer0921.existing(in: context, ledgerURL: road.ledgerURL), now: day0)
+        _ = try await Importer0921.run(open, in: context, now: day0, backup: { _ in }, receiptURL: road.receiptURL, ledgerURL: road.ledgerURL)
+        let day2 = day0.addingTimeInterval(2 * 86_400)
+        let done = TodoistAccountMapping.plan(account, existing: try Importer0923.existing(in: context, ledgerURL: road.ledgerURL, completed: true, receiptURL: road.receiptURL),
+                                              now: day2, completed: listing)
+        _ = try await Importer0923.run(done, in: context, now: day2, backup: { _ in }, receiptURL: road.receiptURL, ledgerURL: road.ledgerURL)
+        try live(in: road)
+        road.hearFirst = { true }
+        road.model = road.makeModel()
+
+        func button() throws -> String { TodoistImportCard.confirmTitle(try XCTUnwrap(road.model.plan)) }
+        func moment(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
+        let day = day0Words, tail = " Importing again brings its tasks back as Todoist has them; the backup saved first is only for something lost."
+        let stays = " Its tasks go, even ones completed or changed since. A task holding a checklist line you added stays, and so does a Group or label that holds something of yours."
+
+        // Read my Todoist: what stays, how many, and what to press how often. (Of the 42 that came he deleted one here and
+        // ticked two; open there and not here: that one, one of the two, his own of the same title that he ticked, and three
+        // reopened, unarchived or shared since, which 0.9.21's record cannot tell from tasks of his.)
+        try await road.connect(last)
+        XCTAssertEqual(road.model.earlierImport?.line, "39 open tasks from your import on \(day) stay as they are here, though 7 are no longer open in Todoist. Import skips 6 more that are open there but not here. To take over every change made there, first press “Undo last import” above, twice.")
+        XCTAssertEqual(try button(), "Import 6 tasks")
+
+        // Undo last import, once: the completed tasks. The preview stays open.
+        XCTAssertEqual(road.model.undoSubtitle, "\(moment(day2)): 3 completed tasks. Then the import before it")
+        XCTAssertEqual(road.model.undoQuestion(context: context), "The import of \(moment(day2)) made 3 completed tasks.\(stays) Earlier imports stay; Undo takes them back one at a time.\(tail)")
+        XCTAssertEqual(road.model.undoButtonTitle(context: context), "Remove 3 tasks")
+        await road.model.undoShowingWork(context: context)
+        XCTAssertEqual(road.model.message, "Removed 3 completed tasks from the last import.")
+        XCTAssertEqual(road.model.earlierImport?.line, "39 open tasks from your import on \(day) stay as they are here, though 7 are no longer open in Todoist. Import skips 6 more that are open there but not here. To take over every change made there, first press “Undo last import” above.")
+
+        // Twice: the first import. One task stays, for the line he had added to it, and the preview says so.
+        XCTAssertEqual(road.model.undoSubtitle, "\(moment(day0)): 42 tasks, 4 Groups, 3 labels, 2 filters")
+        XCTAssertEqual(road.model.undoQuestion(context: context), "The import of \(moment(day0)) made 42 tasks, 4 Groups, 3 labels, 2 filters.\(stays) A filter you edited since stays. Since then 2 tasks have been completed and 9 tasks changed here; they go too.\(tail)")
+        XCTAssertEqual(road.model.undoButtonTitle(context: context), "Remove 40 tasks")
+        await road.model.undoShowingWork(context: context)
+        XCTAssertEqual(road.model.message, "Removed 40 tasks, 3 Groups, 3 labels, 2 filters from the last import. 1 task holding a checklist line you added stayed. 1 Group or label that now holds something of yours stayed.")
+        XCTAssertNil(road.model.receipt, "the row is gone")
+        XCTAssertEqual(road.model.earlierImport?.line, "1 task stays as it is here because you had added to it, whatever Todoist has now. “Copy what can’t come across” lists it.")
+        XCTAssertTrue(road.model.plan?.leftBehindText.contains("Tasks that stay as they are here (Todoist may have changed them since):\n- Build the desk") == true)
+        XCTAssertEqual(road.model.plan?.skipped.map(\.title), ["Call the bank"], "his own, open here too")
+        XCTAssertEqual(try button(), "Import 42 tasks")
+
+        // Bring completed tasks, then Import: everything open in Todoist is open here once, and what is completed there too.
+        road.model.setBringCompleted(true, context: context)
+        for _ in 0..<2_000 where road.model.completedReading != nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(try button(), "Import 53 tasks")
+        await road.model.run(context: context)
+        XCTAssertEqual(road.model.message, "Imported 42 tasks, 11 completed tasks, 4 Groups, 4 labels, 2 filters from Todoist. 2 tasks already here were skipped.")
+        let truth = try await truth()
+        // (The one Undo kept is here as he left it, with his line; “Buy stamps” is here as Todoist's, beside his own ticked one.)
+        XCTAssertEqual(Set(try truth.open()).subtracting(try road.open()), ["“Build the desk” · open · Home"])
+        XCTAssertEqual(try road.top().filter { $0.title == "Build the desk" && !$0.isCompleted }.map { $0.orderedSubtasks.map(\.title) }, [["Mine: find the screws"]])
+        XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Mine: ") }.count, 2, "his own stay")
+        XCTAssertEqual(try road.top().filter { $0.isCompleted && $0.title != "Buy stamps" }.count, 11)
     }
 
     // MARK: Undo saves the backup first
@@ -492,13 +572,17 @@ final class TodoistLastImportTests: XCTestCase {
         TaskActions.toggleCompletion(try road.task("Return the drill"), in: road.context, now: now)
         TaskActions.delete(try road.task("Email Sam"), in: road.context)
         try await road.connect(last)
-        XCTAssertEqual(road.model.earlierImport, TodoistEarlierImport(open: 40, goneThere: 7, day: day0Words, undos: 1))
+        // (Open there and not here: that one, and three made before the first day that 0.9.21 kept no word of: one reopened
+        // since, one in a project unarchived since, one in a project shared since.)
+        XCTAssertEqual(road.model.earlierImport, TodoistEarlierImport(open: 40, goneThere: 7, heldBack: 4, day: day0Words, undos: 1))
+        XCTAssertEqual(road.model.plan?.account?.alreadyThereThenTitles.sorted(), ["Flat: descale the kettle", "Reopened: fix the tap", "Shelved: write the memoir"])
+        XCTAssertEqual(road.model.earlierImport?.line, "40 open tasks from your import on \(day0Words) stay as they are here, though 7 are no longer open in Todoist. Import skips 4 more that are open there but not here. To take over every change made there, first press “Undo last import” above.")
 
         // A second import from the API, and then the completed ones as a third: the days are no longer one.
         try await road.connectAndImport(last)
         try await road.connectAndImport(last, completed: true)
         try await road.connect(last)
-        XCTAssertEqual(road.model.earlierImport, TodoistEarlierImport(open: 46, goneThere: 7, day: nil, undos: 3))
+        XCTAssertEqual(road.model.earlierImport, TodoistEarlierImport(open: 46, goneThere: 7, heldBack: 4, day: nil, undos: 3))
         XCTAssertTrue(road.model.earlierImport?.line?.hasPrefix("46 open tasks from your earlier imports stay as they are here, though 7 are no longer open in Todoist.") == true)
 
         // An answer with a task that could not be read may lack one that is open: nothing is claimed.
@@ -515,12 +599,13 @@ final class TodoistLastImportTests: XCTestCase {
         try await road.connect(other)
         XCTAssertTrue(road.model.earlierImport?.line?.contains("though 46 are no longer open in Todoist.") == true)
 
-        // The record lost, Import would bring again whatever changed since: the line would not be true, and the warning about
-        // tasks already here by title is there instead.
+        // The record lost, Import knows them by title only and brings again whatever was renamed or moved since: the line says
+        // that. (It is no other device's import, so nothing says to connect elsewhere.)
         try FileManager.default.removeItem(at: road.ledgerURL)
         try await road.connect(last)
-        XCTAssertNil(road.model.earlierImport?.line)
-        XCTAssertNotNil(road.model.plan?.secondDeviceWarning)
+        XCTAssertEqual(road.model.earlierImport?.line, "46 open tasks from your earlier imports stay as they are here. Any renamed or moved since comes again. To take over every change made in Todoist, first press “Undo last import” above, 3 times.")
+        XCTAssertNil(road.model.plan?.secondDeviceWarning)
+        XCTAssertEqual(road.model.plan?.skippedByTitleLine?.contains("other devices"), false)
     }
 
     /// The import's day as this device writes it, its year only when that is another, and never broken over two lines.

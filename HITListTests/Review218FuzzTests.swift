@@ -9,8 +9,10 @@ import HITListCore
 /// rows are never touched; what he deleted stays away while its import is here; the orange line's numbers, counted another
 /// way) and at the end (every task open in Todoist is open here once, and none that is not, but for what Undo kept).
 ///
-/// It passes. What it finds and lets pass is printed with "known": the title rule's and the ticked stand-in's, which have
-/// failing tests of their own in `Review218Tests`; take the word away there to hold them. `TEST_RUNNER_R218_HISTORIES` and
+/// It passes. What it finds and lets pass is printed with "known": what Undo kept for a line of his, and sub-tasks whose task
+/// matched his by title; the preview says both, and that is checked too: before every import, whatever is open in Todoist,
+/// open nowhere here and not coming is counted on the card (`checkSaid`). (The ticked stand-in, the checklist line that hid
+/// a task and one of his standing in for two were known here once; they are held now.) `TEST_RUNNER_R218_HISTORIES` and
 /// `TEST_RUNNER_R218_SEED` choose how many and from where; `TEST_RUNNER_R218_LAST=0.9.23` presses the last steps on 0.9.23,
 /// where it must fail (the control).
 struct Seeded218: RandomNumberGenerator {
@@ -204,6 +206,7 @@ final class Review218FuzzTests: XCTestCase {
             let ownAfter = try own(lab)
             if ownBefore != ownAfter { found("HIS OWN CHANGED", "\(ownBefore.filter { ownAfter[$0.key] != $0.value }.values.sorted())") }
             if !died { try checkLine(lab, world.answer, found) }
+            try checkSaid(lab, world.answer, found)
             for _ in 0..<rng.below(8) { world.live(&rng, at: day, unique: unique) }
             try live(lab, &rng, at: day, world: world, unique: unique)
         }
@@ -214,6 +217,8 @@ final class Review218FuzzTests: XCTestCase {
         let ownBefore = try own(lab)
         while try lab.undo(on: lastVersion) { undos += 1; if undos > 40 { found("UNDO NEVER ENDS", ""); break } }
         let kept = try lab.top().filter { lab.cameFrom[$0.id] != nil }
+        try checkSaid(lab, world.answer, found)
+        let tiedBefore = TodoistImportLedger.load(at: lab.ledgerURL).tasks.compactMapValues(\.id)
         let withCompleted = rng.chance(50)
         let before = try lab.plan(world.answer, on: lastVersion, completed: withCompleted ? world.listing : nil)
         let plan = try await lab.bring(world.answer, on: lastVersion, completed: withCompleted ? world.listing : nil)
@@ -232,7 +237,14 @@ final class Review218FuzzTests: XCTestCase {
             let id = task.todoistID!
             let mine = here[id] ?? []
             // (A ticked one Undo kept for a line of his is his record: Todoist's open one beside it is not a second.)
-            if mine.filter({ !$0.isCompleted }).count > 1 { found("TWICE", "\(task.title) ×\(mine.count)") }
+            if mine.filter({ !$0.isCompleted }).count > 1 {
+                // Twice is one the record still tied to this task, and a second beside it. Not one that stands for another
+                // task of the same title now (0.9.23 could tie two to it: two there, two here); nor one Undo kept, ticked
+                // when an import came, so untied, and opened again by him since.
+                let tied = tiedBefore[id].flatMap { row in mine.first { $0.id == row && !$0.isCompleted } }
+                let forAnother = tied.map { row in truth.tasks.contains { $0.todoistID != id && ledger.tasks[$0.todoistID!]?.id == row.id } } ?? false
+                found(tied == nil || forAnother ? "known: beside one that stood for another, or that he ticked and opened again" : "TWICE", "\(task.title) ×\(mine.count)")
+            }
             if mine.contains(where: { !$0.isCompleted }) { continue }
             func key(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             // One of his (or a kept one) stands in for it: open, the same title and Group, and not already for another.
@@ -246,11 +258,12 @@ final class Review218FuzzTests: XCTestCase {
             let row = try (place ?? plan.titleMatches[id].flatMap(UUID.init(uuidString:))).flatMap { p in try lab.tasks().first { $0.id == p } }
             // Nothing else to import, so no run wrote the match down: his open one of the same title and Group is here.
             if !plan.hasWork, let row, row.parent == nil, !row.isCompleted, usedOwn.insert(row.id).inserted { continue }
-            if let row, row.isCompleted { found("known: open in Todoist, its stand-in here is ticked", "\(task.title) (\(lab.cameFrom[row.id] == nil ? "his own" : "kept by Undo"))"); continue }
-            if let row, row.parent != nil { found("known: a checklist line hides a task", "\(task.title)"); continue }
-            if let row, usedOwn.contains(row.id) { found("known: one of his stands in for two of Todoist's", "\(task.title)"); continue }
+            if let row, row.isCompleted { found("OPEN IN TODOIST, ITS STAND-IN HERE IS TICKED", "\(task.title) (\(lab.cameFrom[row.id] == nil ? "his own" : "kept by Undo"))"); continue }
+            if let row, row.parent != nil { found("A CHECKLIST LINE HIDES A TASK", "\(task.title)"); continue }
+            if let row, usedOwn.contains(row.id) { found("ONE OF HIS STANDS IN FOR TWO OF TODOIST'S", "\(task.title)"); continue }
             if let row, lab.cameFrom[row.id] != nil { found("known: kept by Undo, as it was", "\(task.title) / \(row.title)"); continue }
-            if let row { found("known: his own, renamed or moved since", "\(task.title) / \(row.title)"); continue }
+            if let row, plan.account?.keptTitles.contains(row.title) == true { found("known, and named: his own, renamed or moved since", "\(task.title) / \(row.title)"); continue }
+            if let row { found("HIS OWN, RENAMED OR MOVED SINCE, HIDES A TASK", "\(task.title) / \(row.title)"); continue }
             found("MISSING", "\(task.title) id \(id); held \(plan.account?.alreadyThereThenTitles ?? []); deleted \(plan.deletedHereCount); skipped \(plan.skipped.map(\.title))")
         }
         // Every completion, once; where a completion's task was kept by Undo, or matched, it may be told as here.
@@ -334,6 +347,49 @@ final class Review218FuzzTests: XCTestCase {
         if line?.open != open.count { found("line: open", "says \(line?.open ?? -1), is \(open.count)") }
         else if line?.goneThere != gone { found("line: gone", "says \(line?.goneThere ?? -1), is \(gone)") }
         if line?.undos != receipts.count { found("line: undos", "says \(line?.undos ?? -1), is \(receipts.count)") }
+    }
+
+    /// Whatever is open in Todoist, open nowhere here and not coming with Import is counted on the card: by the orange line
+    /// (ticked or deleted here, or an Undo cut short), by the note about 0.9.21's, or as sub-tasks left with their task.
+    private func checkSaid(_ lab: Lab218, _ account: TodoistAccount, _ found: (String, String) -> Void) throws {
+        let plan = try lab.plan(account)
+        let line = try TodoistImporter.earlierImport(in: lab.context, account: account, receiptURL: lab.receiptURL, ledgerURL: lab.ledgerURL, now: lab.now)
+        var ledger = TodoistImportLedger.load(at: lab.ledgerURL)
+        if TodoistImporter.everyRunUndone(at: lab.receiptURL, ledger: ledger) { ledger = try ledger.begunAgain(in: lab.context) }
+        let open = Dictionary(uniqueKeysWithValues: try lab.tasks().filter { !$0.isCompleted }.map { ($0.id, $0) })
+        let there = TodoistAccountMapping.openItemIDs(in: account) ?? []
+        let items = Dictionary(uniqueKeysWithValues: account.items.filter { there.contains($0.id) }.map { ($0.id, $0) })
+        let coming = Set(plan.tasks.compactMap(\.todoistID) + plan.tasks.flatMap(\.checklistTodoistIDs))
+        func key(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        func row(_ id: String) -> UUID? { (plan.titleMatches[id].flatMap(UUID.init(uuidString:)) ?? ledger.tasks[id]?.id) }
+        let madeHere = Set(TodoistImporter.loadReceipts(at: lab.receiptURL).flatMap { $0.taskIDs + $0.checklistIDs })
+        var notHere: [String] = [], standing = Set<UUID>()
+        for item in items.values.sorted(by: { $0.id < $1.id }) where !coming.contains(item.id) {
+            let id = item.id
+            guard let place = row(id), let here = open[place] else { notHere.append(id); continue }
+            let isWhole = item.parentID.map { items[$0] == nil } ?? true || item.due != nil || !item.labels.isEmpty
+            let toldByItsTask = item.parentID.map { row($0) == place } ?? false
+            if !isWhole, toldByItsTask {
+                // A sub-task told by its task's own row is here only as an open line of that name.
+                if !(here.subtasks ?? []).contains(where: { !$0.isCompleted && key($0.title) == key(item.content) }) { notHere.append(id) }
+            } else if isWhole && (toldByItsTask && plan.titleMatches[id] == nil || here.parent != nil && !madeHere.contains(place)) {
+                // No line of his for a whole task, and not the row of the task it was under (unless it has that row's title).
+                notHere.append(id)
+            } else if !standing.insert(place).inserted {
+                // One here for one there.
+                notHere.append(id)
+            }
+        }
+        let said = (line?.heldBack ?? 0) + (plan.account?.alreadyThereThen ?? 0) + (plan.account?.alreadyThereThenLines ?? 0) + plan.linesLeftCount
+        // One told by a task here that has another name now, where a third was tied to it once and is gone: the plan does not take
+        // it for here (it could be that third's sub-task), and may say so.
+        let goneTies = Set(ledger.tasks.filter { items[$0.key] == nil }.compactMap(\.value.id))
+        let unsure = items.values.filter { item in
+            guard !coming.contains(item.id), let place = row(item.id), let here = open[place], goneTies.contains(place) else { return false }
+            return key(here.title) != key(item.content)
+        }.count
+        if said > notHere.count, said <= notHere.count + unsure { found("known: said of one that may be here under another name", "\(said - notHere.count)"); return }
+        if said != notHere.count { found("LEFT IN TODOIST, NOT SAID", "\(notHere.map { items[$0]?.content ?? $0 }), said \(said) (line \(line?.heldBack ?? 0), before \(plan.account?.alreadyThereThen ?? 0), sub-tasks \(plan.linesLeft))") }
     }
 
     /// A few days in HITList.

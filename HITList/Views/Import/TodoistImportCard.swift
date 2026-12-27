@@ -41,9 +41,9 @@ final class TodoistImportModel {
     var copied = false
     /// What the preview itself must say at its top: shown again because the store changed (round 2, B1).
     var previewNote: String?
-    /// Brief 218: what an earlier import brought that is still open here, for the preview's orange line. Counted with the
-    /// plan (`replan`) and kept apart from it: a task ticked on the phone while the preview is open changes this line and
-    /// never makes Import show the preview again.
+    /// Brief 218: what earlier imports leave as it is, for the preview's orange line. Counted with the plan (`replan`) and
+    /// kept apart from it: a task ticked on the phone while the preview is open changes this line and never makes Import
+    /// show the preview again.
     var earlierImport: TodoistEarlierImport?
 
     // Brief 188: completed tasks, only when asked. The preview's switch reads Todoist's completed listing with the token
@@ -135,10 +135,10 @@ final class TodoistImportModel {
     /// The app's: the store's own receipt and record of ids, Todoist's API (or the fixture's stand-in), the backup kept
     /// under its own name, the reminders planned again, and the in-memory fallback refused.
     static func app() -> TodoistImportModel {
-        let ledgerURL = TodoistAccountFixture.isOtherDevice
-            ? FileManager.default.temporaryDirectory.appending(path: "Todoist ids (another device \(UUID().uuidString)).json")
-            : TodoistImportLedger.url
-        return TodoistImportModel(receiptURL: TodoistImporter.receiptURL, ledgerURL: ledgerURL,
+        // The fixture's other device never imported: it has neither file.
+        let other = TodoistAccountFixture.isOtherDevice ? FileManager.default.temporaryDirectory.appending(path: "Todoist, another device \(UUID().uuidString)") : nil
+        return TodoistImportModel(receiptURL: other?.appendingPathExtension("receipts") ?? TodoistImporter.receiptURL,
+                           ledgerURL: other?.appendingPathExtension("ids") ?? TodoistImportLedger.url,
                            reader: TodoistAccountFixture.isRequested ? FixtureURLProtocol.client : TodoistAPIClient(),
                            backup: { try TodoistImportBackup.take(context: $0, directory: LocalBackup.directory,
                                                                   owns: ModelContainerFactory.ownsDeviceState) },
@@ -241,8 +241,9 @@ final class TodoistImportModel {
             projects = []
             try replan(context: context)
             showToken = false
-            // An account whose only news is its completed tasks still shows the preview, for its switch (brief 188).
-            guard let plan, !plan.isEmpty || (read.completedCount ?? 0) > 0 else {
+            // An account whose only news is its completed tasks still shows the preview, for its switch (brief 188); so
+            // does one with open tasks that will not come, or some that could not be read (brief 218).
+            guard plan != nil, !TodoistAccountMapping.holdsNothing(read) || (read.completedCount ?? 0) > 0 else {
                 forgetCompleted()
                 self.plan = nil
                 account = nil
@@ -375,10 +376,16 @@ final class TodoistImportModel {
     }
 
     /// Brief 218: the orange line's count, for an account only (a file's preview matches by title and knows no import). A
-    /// count that cannot be made says nothing.
+    /// count that cannot be made says nothing. The plan knows the rest: whether completed tasks alone are to come, the open
+    /// tasks 0.9.21 took for his, and, with no import left, how many tasks of one stayed.
     private func countEarlierImport(context: ModelContext) {
         earlierImport = account.flatMap { account in
             try? TodoistImporter.earlierImport(in: context, account: account, receiptURL: receiptURL, ledgerURL: ledgerURL, now: clock())
+        }
+        earlierImport?.completedOnly = plan?.completedReport?.completedOnly == true
+        if let report = plan?.account { earlierImport?.heldBack += report.alreadyThereThen + report.alreadyThereThenLines }
+        if earlierImport == nil, let report = plan?.account, !report.keptTitles.isEmpty {
+            earlierImport = TodoistEarlierImport(kept: report.keptTitles.count, own: report.keptOwn)
         }
     }
 

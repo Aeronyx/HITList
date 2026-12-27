@@ -22,10 +22,16 @@ final class TodoistEarlierImportPicturesTests: XCTestCase {
     #endif
 
     private var lines: [(name: String, earlier: TodoistEarlierImport)] {
-        [("most", TodoistEarlierImport(open: 386, goneThere: 43, day: "Dec 2")),
-         ("none gone", TodoistEarlierImport(open: 386, day: "Dec 2")),
-         ("several imports", TodoistEarlierImport(open: 1_398, goneThere: 143, undos: 2)),
-         ("one task", TodoistEarlierImport(open: 1, goneThere: 1, day: "Dec 2"))]
+        var completedOnly = TodoistEarlierImport(open: 386, goneThere: 43, day: "Dec 2", undos: 2)
+        completedOnly.completedOnly = true
+        return [("two imports", TodoistEarlierImport(open: 386, goneThere: 43, heldBack: 25, day: "Dec 2", undos: 2)),
+                ("one import", TodoistEarlierImport(open: 386, goneThere: 43, day: "Dec 2")),
+                ("none gone", TodoistEarlierImport(open: 386, day: "Dec 2")),
+                ("one task", TodoistEarlierImport(open: 1, goneThere: 1, day: "Dec 2")),
+                ("nothing left here", TodoistEarlierImport(open: 0, heldBack: 41, day: "Dec 2")),
+                ("from files", TodoistEarlierImport(open: 4, byTitleOnly: 4, day: "Nov 3")),
+                ("completed only", completedOnly),
+                ("after Undo", TodoistEarlierImport(kept: 3))]
     }
 
     func testTheLineIsWholeAndInsideTheCard() throws {
@@ -34,7 +40,7 @@ final class TodoistEarlierImportPicturesTests: XCTestCase {
             let row = try drawn(TodoistWarningLine(text: text).frame(width: width))
             // One line of the same type, and the row's own padding: a row that cut the words would be a line high.
             let one = try drawn(TodoistWarningLine(text: "Import").frame(width: width))
-            XCTAssertGreaterThan(row.height, one.height * 1.5, "\(name): the words wrap")
+            XCTAssertGreaterThan(row.height, one.height + 10, "\(name): the words wrap")
             XCTAssertEqual(row.width, width, accuracy: 0.5, name)
         }
         XCTAssertGreaterThanOrEqual(HITSpacing.l, 12, "the row's sides: the floor from text to a card's border")
@@ -45,7 +51,7 @@ final class TodoistEarlierImportPicturesTests: XCTestCase {
         for (name, earlier) in lines {
             let line = try XCTUnwrap(earlier.line), shown = TodoistImportCard.endKeptWhole(line)
             XCTAssertEqual(shown.replacingOccurrences(of: "\u{00A0}", with: " "), line, name)
-            let end = shown[try XCTUnwrap(shown.range(of: "“Undo")).lowerBound...]
+            let end = shown[try XCTUnwrap(shown.range(of: "“", options: .backwards)).lowerBound...]
             #if os(macOS)
             XCTAssertFalse(end.contains(" "), "\(name): \(end)")
             #else

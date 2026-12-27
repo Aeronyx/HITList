@@ -215,7 +215,7 @@ final class TodoistAccountUITests: XCTestCase {
         readWithAGoodToken()
         let line = element("todoist-preview-second-device")
         scroll(to: line)
-        XCTAssertTrue(line.label.contains("This device has not imported from Todoist before"), line.label)
+        XCTAssertTrue(line.label.contains("No import from Todoist is on this device"), line.label)
         XCTAssertTrue(line.label.contains("import on one device"), line.label)
         shot("26-second-device-line")
         scroll(to: notes)

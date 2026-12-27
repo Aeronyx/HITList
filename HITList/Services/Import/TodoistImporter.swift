@@ -32,7 +32,8 @@ enum TodoistImporter {
         var labelIDs: [UUID]
         /// Brief 187: saved filters the run made. Absent from receipts written by 0.9.11 to 0.9.20.
         var filterIDs: [UUID]? = nil
-        /// Brief 187: the run, as the device's record of Todoist ids names it. Absent before 0.9.21.
+        /// Brief 187: the run, as the device's record of Todoist ids names it. Absent before 0.9.21. An import from
+        /// Todoist's files has one too, which no record names.
         var runID: UUID? = nil
         /// Brief 188: completed tasks the run made from Todoist's completed listing (not in `taskIDs`). Absent from a
         /// receipt of a run that brought none, and from every receipt written before 0.9.22.
@@ -114,14 +115,15 @@ enum TodoistImporter {
     /// The last run's receipt: what "Undo last import" takes back.
     static func loadReceipt(at url: URL) -> Receipt? { loadReceipts(at: url).last }
 
-    /// Brief 218: no import from Todoist's API is left here to undo (one from the files, which knows no Todoist ids, does not
-    /// count). The receipts say so: a run writes its receipt before its first task is saved, and Undo takes it away last,
-    /// with the file once none is left. A file that is there and cannot be read says nothing: then the answer is no, and
-    /// the record holds as it did.
-    static func everyRunUndone(at url: URL) -> Bool {
+    /// Brief 218: no import is left here to undo whose run `ledger`, the record of Todoist ids, names. The receipts say so: a
+    /// run writes its receipt before its first task is saved, and Undo takes it away last, with the file once none is left.
+    /// One from Todoist's files does not count (the record never names it), nor one that died before the record was written:
+    /// neither can hold anything back. A file that is there and cannot be read says nothing: then the answer is no, and the
+    /// record holds as it did.
+    static func everyRunUndone(at url: URL, ledger: TodoistImportLedger) -> Bool {
         guard FileManager.default.fileExists(atPath: url.path) else { return true }
-        let receipts = loadReceipts(at: url)
-        return !receipts.isEmpty && !receipts.contains { $0.runID != nil }
+        let receipts = loadReceipts(at: url), named = ledger.runs
+        return !receipts.isEmpty && !receipts.contains { $0.runID.map(named.contains) == true }
     }
 
     /// What the plan needs to know of the store: Group and label names, every open task's title and Group, the saved
@@ -134,16 +136,22 @@ enum TodoistImporter {
                          receiptURL: URL? = nil) throws -> TodoistExisting {
         let groups = try context.fetch(FetchDescriptor<Project>()).map(\.name)
         let labels = try context.fetch(FetchDescriptor<TaskLabel>()).map(\.name)
-        let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
-            .map { TodoistExisting.OpenTask(title: $0.title, groupName: $0.project?.name, id: $0.id.uuidString) }
+        // No checklist line among them (brief 218): a line of his is not a task of Todoist's of the same title.
+        let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted && $0.parent == nil })).map { task in
+            TodoistExisting.OpenTask(title: task.title, groupName: task.project?.name, id: task.id.uuidString,
+                                     lines: (task.subtasks ?? []).filter { !$0.isCompleted }.map(\.title))
+        }
         let filters = try context.fetch(FetchDescriptor<SavedFilter>()).map { TodoistExisting.Filter(name: $0.name, query: $0.query) }
         var ledger = TodoistImportLedger.load(at: ledgerURL)
+        let receipts = receiptURL.map(loadReceipts(at:)) ?? []
         // Brief 218: with every import undone, what the record still names is read as before a first import.
-        let everyRunUndone = receiptURL.map(everyRunUndone(at:)) ?? false
+        let everyRunUndone = receiptURL.map { everyRunUndone(at: $0, ledger: ledger) } ?? false
         if everyRunUndone { ledger = try ledger.begunAgain(in: context) }
-        var brought = try ledger.brought(in: context, receipts: receiptURL.map(loadReceipts(at:)) ?? [])
+        var brought = try ledger.brought(in: context, receipts: receipts)
         brought.everyRunUndone = everyRunUndone
+        if everyRunUndone { brought.kept = try ledger.keptByUndo(in: context) }
         var existing = TodoistExisting(groupNames: groups, labelNames: labels, openTasks: open, filters: filters, brought: brought)
+        existing.hasImport = !receipts.isEmpty
         if completed {
             // Rule 14 stands in for a missing record only (data review 3): a completed task the record's completions
             // name is known by its keys, and is not offered to "same title, same second", where it could hide another
@@ -182,7 +190,7 @@ enum TodoistImporter {
         var ledger = ledgerBefore
         // Brief 218: as the plan read it (`existing`): with every import undone, this run begins the record again. It is
         // written with the first batch saved, so a run that stops before that leaves the file as it was.
-        if plan.account != nil, everyRunUndone(at: receiptURL) { ledger = try ledgerBefore.begunAgain(in: context) }
+        if plan.account != nil, everyRunUndone(at: receiptURL, ledger: ledgerBefore) { ledger = try ledgerBefore.begunAgain(in: context) }
         // Data review, second reading: a record this run begins writes down every title match, and says so; a record 0.9.21
         // began gets its first run's moment written down (found from its receipts and rows), so an Undo of that run's
         // receipt cannot lose it. Brief 218: a moment that cannot be found is not written down (0.9.23 wrote
@@ -251,9 +259,9 @@ enum TodoistImporter {
             if ledger != ledgerBefore { try ledger.save(at: ledgerURL) }
         }
         // Brief 188 (data review 1): a Todoist task matched to one of his by title and Group is recorded against his, so
-        // that once he completes, renames, moves or deletes his own it never comes back open. Never over a place the
-        // record already has; Undo of this run keeps it (his task is in no receipt).
-        for (todoistID, mine) in plan.titleMatches.sorted(by: { $0.key < $1.key }) where ledger.tasks[todoistID] == nil {
+        // that once he completes, renames, moves or deletes his own it never comes back open. (Over a place the record has
+        // only where that did not stand: brief 218, `standsHere`.) Undo of this run keeps it (his task is in no receipt).
+        for (todoistID, mine) in plan.titleMatches.sorted(by: { $0.key < $1.key }) {
             if let id = UUID(uuidString: mine) { ledger.tasks[todoistID] = .init(run: runID, id: id) }
         }
         do {
@@ -378,31 +386,48 @@ enum TodoistImporter {
         return receipt
     }
 
-    /// Brief 218: what earlier imports from Todoist's API brought that is still open here, for the preview's line
-    /// (`TodoistEarlierImport`): tasks a receipt here names and the record knows by the id that same import brought them
-    /// with, open now. So no checklist line, no completed task that came as one, no task of his that matched by title; and
-    /// not one the record lost, which this import could bring a second time. Of those, the ones whose Todoist task is not
-    /// open in `account`; none is said to be gone when the account was not read whole. Nil when no import from the API is
-    /// left here to undo.
+    /// Brief 218: what the imports here leave as it is, for the preview's line (`TodoistEarlierImport`): the tasks their
+    /// receipts name that are open here now (no checklist line, no completed task that came as one, no task of his that
+    /// matched by title); of those, the ones whose Todoist task is not open in `account` (none is said to be gone when the
+    /// account was not read whole); and the tasks and sub-tasks open in `account` that the record keeps from coming though
+    /// nothing open here stands for them. Nil when no import is left here to undo.
     static func earlierImport(in context: ModelContext, account: TodoistAccount, receiptURL: URL, ledgerURL: URL,
                               now: Date) throws -> TodoistEarlierImport? {
         let receipts = loadReceipts(at: receiptURL)
-        guard let first = receipts.firstIndex(where: { $0.runID != nil }) else { return nil }
-        let fetched = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
-        let openHere = Set(fetched.filter { $0.parent == nil }.map(\.id))
-        var made: [UUID: Set<UUID>] = [:]
-        for receipt in receipts { if let run = receipt.runID { made[run] = openHere.intersection(receipt.taskIDs) } }
-        let openThere = TodoistAccountMapping.openItemIDs(in: account)
-        var runOf: [UUID: UUID] = [:]
-        var stillOpenThere = Set<UUID>()
-        for (todoistID, place) in TodoistImportLedger.load(at: ledgerURL).tasks {
-            guard let id = place.id, made[place.run]?.contains(id) == true else { continue }
-            runOf[id] = place.run
-            if openThere?.contains(todoistID) ?? true { stillOpenThere.insert(id) }
+        guard !receipts.isEmpty else { return nil }
+        let ledger = TodoistImportLedger.load(at: ledgerURL)
+        let openRows = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
+        let openHere = Set(openRows.map(\.id)), tasksHere = Set(openRows.filter { $0.parent == nil }.map(\.id))
+        // Each such task's import, by its place in the list.
+        var made: [UUID: Int] = [:]
+        for (n, receipt) in receipts.enumerated() { for id in receipt.taskIDs where tasksHere.contains(id) { made[id] = n } }
+        let openThere = TodoistAccountMapping.readOpenItemIDs(in: account)
+        let holds = !everyRunUndone(at: receiptURL, ledger: ledger)
+        // Whether what each is tied to is open there: the Todoist task its own import made it from, else (one from files) the
+        // one a later import matched to it by title.
+        var own: [UUID: Bool] = [:], matched: [UUID: Bool] = [:]
+        var heldBack = 0, heldBy = Set<UUID>()
+        for (todoistID, place) in ledger.tasks {
+            guard let id = place.id else { continue }
+            let isOpenThere = openThere.contains(todoistID)
+            if let n = made[id] {
+                if receipts[n].runID == place.run { own[id, default: false] = own[id] == true || isOpenThere } else {
+                    matched[id, default: false] = matched[id] == true || isOpenThere
+                }
+            }
+            if holds, isOpenThere, !openHere.contains(id) {
+                heldBack += 1
+                heldBy.insert(place.run)
+            }
         }
-        let runs = Set(runOf.values)
-        let day = runs.count == 1 ? receipts.first { $0.runID == runs.first }.map { dayWords($0.date, now: now) } : nil
-        return TodoistEarlierImport(open: runOf.count, goneThere: runOf.count - stillOpenThere.count, day: day, undos: receipts.count - first)
+        let tied = own.merging(matched) { own, _ in own }
+        let readWhole = TodoistAccountMapping.openItemIDs(in: account) != nil
+        // The day, when one import is meant: the one the open tasks came with, else the one that holds the rest back.
+        var meant = Set(made.values)
+        if made.isEmpty { for run in heldBy { meant.insert(receipts.firstIndex { $0.runID == run } ?? -1) } }
+        let day = meant.count == 1 ? meant.first.flatMap { $0 < 0 ? nil : dayWords(receipts[$0].date, now: now) } : nil
+        return TodoistEarlierImport(open: made.count, goneThere: readWhole ? tied.values.filter { !$0 }.count : 0,
+                                    byTitleOnly: made.count - tied.count, heldBack: heldBack, day: day, undos: receipts.count)
     }
 
     /// "Dec 2", as this device writes a day; with its year when that is not this one ("Dec 2, 2026"). Its spaces do not

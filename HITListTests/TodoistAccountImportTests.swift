@@ -624,7 +624,7 @@ final class TodoistRound2ImportTests: XCTestCase {
         try context.save()
         let onPhone = try plan(account(), ledger: folder.appending(path: "other-device-ids.json"))
         let line = try XCTUnwrap(onPhone.secondDeviceWarning)
-        XCTAssertTrue(line.hasPrefix("This device has not imported from Todoist before, yet 51 of the 52 tasks it would bring are already here."), line)
+        XCTAssertTrue(line.hasPrefix("No import from Todoist is on this device, yet 51 of the 52 tasks it would bring are already here."), line)
         XCTAssertTrue(line.contains("importing here adds again whatever was renamed, moved or completed there since: import on one device."))
         XCTAssertNil(try plan(account()).secondDeviceWarning, "the device that imported has its record")
     }

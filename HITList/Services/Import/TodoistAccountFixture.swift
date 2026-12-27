@@ -51,7 +51,7 @@ enum TodoistAccountFixture {
     static var unheard: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureUnheard") }
 
     /// `-todoistAPIFixtureOtherDevice` beside it (round 2, the second device's line on screen): this launch keeps its
-    /// record of Todoist ids in a temporary file of its own, empty, as a device that never imported has none.
+    /// receipts and its record of Todoist ids in temporary files of its own, none yet, as a device that never imported.
     static var isOtherDevice: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureOtherDevice") }
 
     /// The bundled JSON with its dates filled in for `now`.

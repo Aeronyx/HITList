@@ -69,7 +69,9 @@ final class TodoistCompletedSwitchOffTests: XCTestCase {
     /// The report's fields added since the recording, and the value each has when nothing it counts is there.
     static let addedAfter0921: [String: String] = ["groupsDeletedHere": "[]", "labelsDeletedHere": "[]",
                                                     "tasksInGroupsDeletedHere": "0", "tasksWithLabelsDeletedHere": "0",
-                                                    "alreadyThereThen": "0", "alreadyThereThenTitles": "[]"]
+                                                    "alreadyThereThen": "0", "alreadyThereThenTitles": "[]",
+                                                    // Brief 218.
+                                                    "alreadyThereThenLines": "0", "keptTitles": "[]", "keptOwn": "0"]
 
     static func dump(_ plan: TodoistPlan) -> String {
         var out: [String] = []

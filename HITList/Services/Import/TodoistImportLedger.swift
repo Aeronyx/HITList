@@ -93,7 +93,7 @@ struct TodoistImportLedger: Codable, Equatable {
         // task or filter of an earlier one was here, so 0.9.21's had been undone. It held back everything new in Todoist for
         // good. With that import gone nothing is held back, as after any Undo of them all.
         if let matchesUnrecordedBefore { return matchesUnrecordedBefore == .distantFuture ? nil : matchesUnrecordedBefore }
-        let runs = Set([tasks, filters, groups, labels, completions].flatMap(\.values).map(\.run))
+        let runs = self.runs
         var began: [UUID: Date] = [:]
         for receipt in receipts {
             guard let run = receipt.runID, runs.contains(run) else { continue }
@@ -163,16 +163,21 @@ struct TodoistImportLedger: Codable, Equatable {
         }
     }
 
+    /// The runs this record names.
+    var runs: Set<UUID> { Set([tasks, filters, groups, labels, completions].flatMap(\.values).map(\.run)) }
+
     /// Brief 218: the record once every import from Todoist's API made here has been undone (`TodoistImporter.everyRunUndone`),
-    /// as the next one reads it: a first import. What it names that is still here stays known: a task Undo kept because it
-    /// holds a line of his, a task, Group or label of his own that matched one by name, a filter he edited. The rest goes:
-    /// what is not here was taken back, not "deleted here since", and nothing is held back as "there at the last import"
-    /// (0.9.21 wrote no title match down, and with its receipt gone nothing says when it ran). It is made each time it is
-    /// read, never by Undo, so it holds for an Undo pressed on an earlier version too.
+    /// as the next one reads it: a first import. What it names that is still here stays known: a task Undo kept because he
+    /// had added to it, a task, Group or label of his own that matched one by name, a filter he edited; a task only while it
+    /// is open (one ticked here never stands in for one open in Todoist). The rest goes: what is not here was taken back,
+    /// not "deleted here since", and nothing is held back as "there at the last import" (0.9.21 wrote no title match down,
+    /// and with its receipt gone nothing says when it ran). It is made each time it is read, never by Undo, so it holds for
+    /// an Undo pressed on an earlier version too.
     @MainActor
     func begunAgain(in context: ModelContext) throws -> TodoistImportLedger {
         guard !isEmpty else { return TodoistImportLedger() }
         let tasksHere = Set(try context.fetch(FetchDescriptor<TaskItem>()).map(\.id))
+        let openHere = Set(try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted })).map(\.id))
         let filtersHere = Set(try context.fetch(FetchDescriptor<SavedFilter>()).map(\.id))
         let groupsHere = Set(try context.fetch(FetchDescriptor<Project>()).map(\.id))
         let labelsHere = Set(try context.fetch(FetchDescriptor<TaskLabel>()).map(\.id))
@@ -180,7 +185,7 @@ struct TodoistImportLedger: Codable, Equatable {
             places.filter { $0.value.id.map(here.contains) ?? false }
         }
         var again = TodoistImportLedger()
-        again.tasks = still(tasks, tasksHere)
+        again.tasks = still(tasks, openHere)
         again.completions = still(completions, tasksHere)
         again.filters = still(filters, filtersHere)
         again.groups = still(groups, groupsHere)
@@ -190,16 +195,42 @@ struct TodoistImportLedger: Codable, Equatable {
         return again
     }
 
+    /// With every import undone: the open tasks this record names that hold a checklist line. Undo takes an imported task
+    /// unless the person had added to it.
+    @MainActor
+    func keptByUndo(in context: ModelContext) throws -> Set<String> {
+        let named = Set(tasks.values.compactMap(\.id))
+        guard !named.isEmpty else { return [] }
+        let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted && $0.parent == nil }))
+        return Set(open.filter { named.contains($0.id) && !($0.subtasks ?? []).isEmpty }.map(\.id.uuidString))
+    }
+
     /// What the plan needs: the ids brought and still here, the ones deleted here since (counted apart, not brought
     /// again), and the names the Groups and labels have now, or that they were deleted here since.
     @MainActor
     func brought(in context: ModelContext, receipts: [TodoistImporter.Receipt] = []) throws -> TodoistExisting.Brought {
         var taskIDs = Set<String>(), deletedTaskIDs = Set<String>()
         var completionKeys = Set<String>(), deletedCompletionKeys = Set<String>()
+        // Brief 218: which open task or line here each is tied to, its title, and which of them an import here made it from.
+        var openRows: [String: String] = [:], titles: [String: String] = [:], madeFrom: [String: String] = [:], lineIDs = Set<String>()
         if !tasks.isEmpty || !completions.isEmpty {
-            let here = Set(try context.fetch(FetchDescriptor<TaskItem>()).map(\.id))
+            let rows = try context.fetch(FetchDescriptor<TaskItem>())
+            let here = Set(rows.map(\.id))
+            let named = Set(tasks.values.compactMap(\.id))
+            var open: [UUID: Bool] = [:]
+            for row in rows where !row.isCompleted && named.contains(row.id) {
+                open[row.id] = row.parent != nil
+                titles[row.id.uuidString] = row.title
+            }
+            // What an import here brought stands for itself still: a task he made a line of another, and a line whose sub-task
+            // has a date in Todoist since.
+            var madeBy: [UUID: UUID?] = [:]
+            for receipt in receipts { for id in receipt.taskIDs + receipt.checklistIDs { madeBy[id] = receipt.runID } }
             for (todoistID, place) in tasks {
                 if place.id.map(here.contains) ?? true { taskIDs.insert(todoistID) } else { deletedTaskIDs.insert(todoistID) }
+                guard let id = place.id, let isLine = open[id] else { continue }
+                openRows[todoistID] = id.uuidString
+                if let run = madeBy[id] { if run == place.run { madeFrom[id.uuidString] = todoistID } } else if isLine { lineIDs.insert(todoistID) }
             }
             for (key, place) in completions {
                 if place.id.map(here.contains) ?? true { completionKeys.insert(key) } else { deletedCompletionKeys.insert(key) }
@@ -230,10 +261,15 @@ struct TodoistImportLedger: Codable, Equatable {
                 if let now = byID[id] { labelNames[name] = now } else { deletedLabels.insert(name) }
             }
         }
-        return TodoistExisting.Brought(taskIDs: taskIDs, filterIDs: filterIDs, groups: groupNames, labels: labelNames,
-                                       deletedTaskIDs: deletedTaskIDs, deletedFilterIDs: deletedFilterIDs,
-                                       completionKeys: completionKeys, deletedCompletionKeys: deletedCompletionKeys,
-                                       deletedGroups: deletedGroups, deletedLabels: deletedLabels,
-                                       matchesUnrecordedBefore: try unrecordedMatchesBefore(in: context, receipts: receipts), undoneTaskIDs: undoneTasks)
+        var brought = TodoistExisting.Brought(taskIDs: taskIDs, filterIDs: filterIDs, groups: groupNames, labels: labelNames,
+                                              deletedTaskIDs: deletedTaskIDs, deletedFilterIDs: deletedFilterIDs,
+                                              completionKeys: completionKeys, deletedCompletionKeys: deletedCompletionKeys,
+                                              deletedGroups: deletedGroups, deletedLabels: deletedLabels,
+                                              matchesUnrecordedBefore: try unrecordedMatchesBefore(in: context, receipts: receipts), undoneTaskIDs: undoneTasks)
+        brought.rows = openRows
+        brought.rowTitles = titles
+        brought.madeFrom = madeFrom
+        brought.lineIDs = lineIDs
+        return brought
     }
 }

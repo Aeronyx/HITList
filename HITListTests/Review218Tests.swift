@@ -123,7 +123,15 @@ final class Review218Tests: XCTestCase {
         try await dyingBeforeTheFilesAreWritten(road) { try await road.undo() }
         XCTAssertEqual(try road.fetch(TaskItem.self).count, 0)
         try await road.connect(last)
-        XCTAssertNotNil(road.model.earlierImport?.line, "no orange line says what will not come, nor to press Undo last import again")
+        // The coordinator's ruling 5: the line says how many will not come and to press Undo last import; pressed as it says,
+        // nothing is missing.
+        let line = try XCTUnwrap(road.model.earlierImport?.line, "no orange line says what will not come, nor to press Undo last import again")
+        // (41 that came then; and three 0.9.21 kept no word of, which its record holds back too.)
+        XCTAssertEqual(road.model.earlierImport?.heldBack, 44)
+        XCTAssertEqual([road.model.plan?.deletedHereCount, road.model.plan?.account?.alreadyThereThen], [41, 3])
+        XCTAssertTrue(line.contains(" open in Todoist are not open here, and Import skips them") && line.contains("first press “Undo last import” above."), line)
+        for _ in 0..<(road.model.earlierImport?.undos ?? 0) { try await road.undo() }
+        XCTAssertNil(road.model.earlierImport?.line, "and then it is gone")
         await road.model.run(context: road.context)
         let missing = Set(try truth.top().map(\.title)).subtracting(try road.top().map(\.title))
         XCTAssertEqual(missing.count, 0, "missing after “\(road.model.message ?? "-")”")
