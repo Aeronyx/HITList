@@ -73,7 +73,7 @@ public struct QuickAddDisabledPhrase: Hashable, Codable, Sendable {
     /// inside it) is forgotten, as is one whose words are no longer there. A phrase whose every word came through the
     /// change (the keyboard gave it a capital) stays off (`EditedWords`).
     public static func carried(_ phrases: Set<QuickAddDisabledPhrase>, from old: String, to new: String) -> Set<QuickAddDisabledPhrase> {
-        guard !phrases.isEmpty, old != new else { return phrases }
+        guard !phrases.isEmpty, !EditedWords.isSame(old, new) else { return phrases }
         let a = Array(old.utf8), b = Array(new.utf8)
         var prefix = 0
         while prefix < min(a.count, b.count), a[prefix] == b[prefix] { prefix += 1 }

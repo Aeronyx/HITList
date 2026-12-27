@@ -26,7 +26,8 @@ struct TaskEditorDraft: Equatable {
 
     var title: String {
         didSet {
-            guard title != oldValue || TitleUndo.way != nil else { return }
+            let isSame = EditedWords.isSame(title, oldValue)
+            guard !isSame || TitleUndo.way != nil else { return }
             history.leave(.init(title: oldValue, untouched: untouched, switchedOff: switchedOff))
             // Undo types nothing: it brings back a title that was here, its words as they were then.
             if let way = TitleUndo.way ?? (guessesUndo && title.count > oldValue.count + 1 ? .undo : nil),
@@ -35,7 +36,7 @@ struct TaskEditorDraft: Equatable {
                 switchedOff = then.switchedOff
                 return
             }
-            guard title != oldValue else { return }
+            guard !isSame else { return }
             untouched = Self.carried(untouched, from: oldValue, to: title)
             if !switchedOff.isEmpty { switchedOff = QuickAddDisabledPhrase.carried(switchedOff, from: oldValue, to: title) }
             history.add(.init(title: title, untouched: untouched, switchedOff: switchedOff))
@@ -79,8 +80,8 @@ struct TaskEditorDraft: Equatable {
 
         /// The nearest step that way with this title, else the nearest the other way; nil for a title that never was.
         mutating func go(_ way: TitleUndo.Way, to title: String) -> Step? {
-            let back = steps[..<place].lastIndex { $0.title == title }
-            let ahead = steps[(place + 1)...].firstIndex { $0.title == title }
+            let back = steps[..<place].lastIndex { EditedWords.isSame($0.title, title) }
+            let ahead = steps[(place + 1)...].firstIndex { EditedWords.isSame($0.title, title) }
             guard let found = way == .undo ? back ?? ahead : ahead ?? back else { return nil }
             place = found
             return steps[found]
@@ -476,7 +477,7 @@ struct TaskEditorDraft: Equatable {
     }
 
     private static func pieces(of spans: [Range<Int>], from old: String, to new: String) -> [Range<Int>] {
-        guard !spans.isEmpty, old != new else { return spans }
+        guard !spans.isEmpty, !EditedWords.isSame(old, new) else { return spans }
         let a = Array(old.utf8), b = Array(new.utf8)
         let shortest = min(a.count, b.count)
         // Common prefix first, then suffix; and the other way round.

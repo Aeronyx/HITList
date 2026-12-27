@@ -81,6 +81,10 @@ public enum EditedWords {
 
     private static func letters(_ words: [(range: Range<Int>, key: String)]) -> String { words.map(\.key).joined() }
 
+    /// The same text byte for byte. `==` calls "é" and "e" with an accent after it one, and every place kept in bytes behind the
+    /// letter would be a byte off.
+    public static func isSame(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
+
     static func isSpace(_ byte: UInt8) -> Bool { byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D }
 
     /// Whether `bytes[range]` is nothing but space (an empty range is).
