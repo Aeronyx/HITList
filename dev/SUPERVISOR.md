@@ -606,7 +606,11 @@ the last tag, one question each, found in twenty minutes what eleven readings of
 switch editor that was George's own complaint word for word, two new ones from that night's last mends, three untrue lines of
 What's New): never skip them, and give them the night's last code. **Rehearse the release on a detached copy with the new version
 number in it** (`project.yml` changed as `release.sh` changes it; the Mac's suite, both archives, the script's own checks): a test
-that knows the version fails there and not in George's hands. **Try the update for real and look at the first screen**: two tips
+that knows the version fails there and not in George's hands. **Run the iPhone's suite once on the app compiled as a release is** (`-configuration Release ENABLE_TESTABILITY=YES
+SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) DEBUG'`, ten minutes, only ever in a simulator: on the Mac such a build could open the
+real store): objects live shorter there, and it told of a slow path every released build had been on since 0.9.22. **Random edits
+find what readers do not** (`TypingFuzzTests`): whatever runs on every key gets such a test.
+**Try the update for real and look at the first screen**: two tips
 lay on each other there, in a picture nobody had asked for.
 
 Lessons from round 40 (2026-12-03: 0.9.22's release failed at its preflight on a Mac updated that morning; four

@@ -126,20 +126,29 @@ for real: two first-run tips, one on the other, at anyone's second launch on an 
 ## Proof on the merged tree
 
 macOS 27.2.1, Xcode 27.2, 2026-12-27. The first column of results is `c79d0691` (all four briefs merged, from 06:21), the second
-the code as it ships (the last readings taken in, from 06:56):
+the code with the last readings taken in, from 06:56. Two small commits came after it (`3369f12e`, what Ask HITList hides; `05b3d450`, titles
+compared byte for byte): core whole, every class of Claude's and of the drafts on both platforms, and the archives were run again on them:
 
 | What | `c79d0691` | As it ships |
 |---|---|---|
 | Core, whole | 1,652 tests, 4 skipped, no failure | 1,664 tests, 4 skipped, no failure |
 | iPhone 16 simulator, whole | 3,169 tests, 8 skipped, no failure | 3,178 tests, 8 skipped, no failure |
 | Mac, whole | 3,369 tests, 12 skipped, no failure | 3,378 tests, 12 skipped, no failure |
-| The whole UI suite on iPhone 16 simulators, two lanes | (on `16c3eb61`, 05:00: 225 passed, 87 skipped, two failed and passed alone) | UILINE |
-| Archive, export and `release.sh`'s own checks of both, on a detached copy with 1.0.0 (38) in it | iPhone 25.2 MB, Mac 53.9 MB, every check passed | ARCHIVELINE |
+| The whole UI suite on iPhone 16 simulators, two lanes | (on `16c3eb61`, 05:00: 225 passed, 87 skipped, two failed and passed alone) | 329 tests: 237 passed, 88 for another device or on demand; four failed while six simulators and an archive ran at once, and passed alone every time (three times three, twice one) |
+| Archive, export and `release.sh`'s own checks of both, on a detached copy with 1.0.0 (38) in it | iPhone 25.2 MB, Mac 53.9 MB, every check passed | iPhone 25.2 MB, Mac 54.0 MB, every check passed |
 
 - **The Mac's suite of the last column ran on that copy**, version and build as `release.sh` will set them: a test that knows the
   version cannot stop the release. `release.sh` itself is George's; nothing was uploaded, tagged or pushed.
 - **The update for real**: 0.9.23 built from its tag, a demo week in its ordinary store, this build installed over it and opened:
   every row of every table the same but two counters of CloudKit's own (`Z_PRIMARYKEY`, `NSCK…`). No model changed since the tag.
+- **Typing at random**: 420,000 made-up edits (a keyboard's, a paste's, a correction's, another device's, Undo's) through the drafts
+  of the editor, quick add and a switch: no crash. Once a title in which "é" was spelled another way left the books a byte off;
+  mended (`05b3d450`: titles are compared byte for byte), and 6,000 of them run in every suite (`TypingFuzzTests`).
+- **The app compiled as a release is** (`-O`, with the Debug build's switches, in a simulator; the first time a round did this): the
+  iPhone's whole suite, 3,181 tests, three failures, all one thing and older than the round. Undo last import's save tells the sync
+  engine "everything" there, because the Groups and labels it changed have left the context before the save's note is read
+  (Debug keeps them longer). That is the safe answer and the slow one: every deletion was taken down before the save all the same.
+  The round's screens on the same build (the editor, toasts, first run, the import, most of the row swipes): 53 UI tests, no failure.
 - **For GitHub's older compiler**: no expression of the app takes 250 ms to type-check here any more (`-warn-long-expression-type-checking`),
   and the three in tests that do were compiled there on 0.9.20, the last green run. Its 30-minute limit is 75 now: the Mac's tests
   alone take 19 minutes here. Whether every new test passes on macOS 26 only a push can say.
@@ -179,6 +188,8 @@ the code as it ships (the last readings taken in, from 06:56):
   showed the old title and saved the new one: one look by hand. A backup put back beside a new import from Todoist makes
   doubles nobody can undo (Undo's question says to import again instead); an import killed before its record is written
   counts as a first one next time.
+- **From the optimised run**, for 1.0.1: hold the Groups and labels Undo changes until its save is over (`TodoistImporter.undo`), so
+  the engine is told their names and not "everything" (`Review188AppTests`, `TodoistSaveHintsOnDiskTests` say so under `-O`).
 - **From the last reading of the last mends** ("release"), for 1.0.1: in the switch editor a letter typed inside one of the name's own
   words and taken out again wakes it (give it the task editor's `untouched`); a Group whose name begins with a curly quote and has
   no second one cannot be picked from its chip (`QuickAddDraft`'s chip should put quotes round a name with such a mark in it);

@@ -21,7 +21,8 @@ The memory folder loads into every session in this folder and holds the same rul
 
 ## Where things stand
 
-- **1.0.0 is on `master`, proven and not released** (round 41, the night of 2026-12-26 to 27). 0.9.23 (build 37) is what
+- **1.0.0 is on `master`, proven and not released as this is written** (round 41, the night of 2026-12-26 to 27; `git tag` and
+  `docs/version.json` say whether he has). 0.9.23 (build 37) is what
   everyone runs. Nothing of the round is pushed: he pushes.
 - He wants 1.0 on 2026-12-27, and then brings his tasks over from Todoist "for the final time" (the steps were given in
   chat; `ROUND-41.md` has them).
