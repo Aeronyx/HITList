@@ -1117,6 +1117,37 @@ inMain("what waits", async () => {
   check("how they ended comes in pieces Claude can take", summary[1].length < 8000 && (await many.call("get_overview")).content.length === 2, summary[1].length);
 });
 
+inMain("a device that is busy for a moment while a change waits", async () => {
+  // A Mac that just woke, an iPhone opening in the background: it hears the offer, and says `take` when its hands are free.
+  const seed = await mac().connect();
+  seed.close();
+  await seed.untilClosed();
+  const one = await claude();
+  await times({ come: 200 });
+  const words_ = task("feed the sourdough");
+  await one.call("add_tasks", { tasks: [{ text: words_ }] });
+  await times({ take: 300, come: 20_000 });
+  const busy = await mac({ manual: true }).connect();
+  const first = await busy.next("offer");
+  same("offered as it came, and not taken in time: gone", (await busy.next("gone")).id, first.id);
+  busy.take(first.id);
+  same("a take after that is too late for that offer", (await busy.next("gone")).id, first.id);
+  const again = await busy.next("offer");
+  same("but says that it is there now: the change is offered anew, though nobody asked and no device came", [again.id === first.id, again.arguments], [false, first.arguments]);
+
+  // It is busy once more, and Claude asks something meanwhile.
+  const asked = one.call("find_tasks", {});
+  await busy.next("gone", again.id);
+  await until(async () => (await door({ look: true })).sockets.some((socket) => socket.silentAt), "the relay to pass it over");
+  await times({ take: 20_000, come: 20_000 });
+  busy.manual = false;
+  for (const frame of busy.heard("offer")) busy.take(frame.id);
+  const answer = await asked;
+  same("the change is done, once, and the question that came meanwhile answered by the same device", [busy.did.map((did) => did.tool), JSON.parse(words(answer)[0]).device], [["add_tasks", "find_tasks"], "mac-1"]);
+  check("with how the change ended", /add_tasks[^\n]*: done/.test(words(answer)[1] || ""), JSON.stringify(answer));
+  same("nothing waits", (await status()).waiting, 0);
+});
+
 inMain("the copy", async () => {
   const it = await mac().connect();
   const one = await claude();

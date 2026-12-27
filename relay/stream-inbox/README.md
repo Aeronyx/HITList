@@ -78,9 +78,10 @@ and writes down first. If the device then falls silent, Claude hears that HITLis
 asking again; no other device is ever offered it. A question may be.
 
 **When no device comes**, a change waits here, 100 at most, for three days: the next device that connects does what
-waits, oldest first, before anything new, and Claude hears with its next answer how it ended (done, refused, dropped, or
-"may have been done"). A question is answered from the copy, if you had HITList leave one, with its moment and the first
-140,000 characters of it, or else with a sentence that HITList can't be reached.
+waits, oldest first, before anything new (one too busy to take it in time is offered it again as soon as it says that it is
+there), and Claude hears with its next answer how it ended (done, refused, dropped, or "may have been done"). A question is
+answered from the copy, if you had HITList leave one, with its moment and the first 140,000 characters of it, or else with a
+sentence that HITList can't be reached.
 
 **The sign-in** is OAuth 2.1 as Claude's client asks for it, with this relay as its own authorization server. The code is
 eight letters and numbers, good once and for ten minutes; five wrong tries end it, twenty in an hour close the page until
