@@ -33,7 +33,10 @@ final class TodoistCompletedReadTests: XCTestCase {
     }
 
     static func page(_ entries: [String], next: String? = nil) -> Data {
-        Data(("{\"items\":[" + entries.joined(separator: ",") + "],\"next_cursor\":" + (next.map { "\"\($0)\"" } ?? "null") + "}").utf8)
+        // In typed steps: GitHub's older compiler gives up on it as one expression.
+        let items: String = entries.joined(separator: ",")
+        let cursor: String = next.map { "\"\($0)\"" } ?? "null"
+        return Data("{\"items\":[\(items)],\"next_cursor\":\(cursor)}".utf8)
     }
 
     static func query(_ request: URLRequest) -> [String: String] {

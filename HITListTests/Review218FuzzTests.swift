@@ -380,7 +380,9 @@ final class Review218FuzzTests: XCTestCase {
                 notHere.append(id)
             }
         }
-        let said = (line?.heldBack ?? 0) + (plan.account?.alreadyThereThen ?? 0) + (plan.account?.alreadyThereThenLines ?? 0) + plan.linesLeftCount
+        let heldBack: Int = line?.heldBack ?? 0, tasksThere: Int = plan.account?.alreadyThereThen ?? 0
+        let linesThere: Int = plan.account?.alreadyThereThenLines ?? 0
+        let said: Int = heldBack + tasksThere + linesThere + plan.linesLeftCount
         // One told by a task here that has another name now, where a third was tied to it once and is gone: the plan does not take
         // it for here (it could be that third's sub-task), and may say so.
         let goneTies = Set(ledger.tasks.filter { items[$0.key] == nil }.compactMap(\.value.id))
