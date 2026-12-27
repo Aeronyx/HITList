@@ -618,7 +618,7 @@ struct TodoistImportCard: View {
             }
             // Brief 218: what came before stays as it is here; how to have it as Todoist has it now.
             if let line = model.earlierImport?.line {
-                TodoistWarningLine(text: line)
+                TodoistWarningLine(text: Self.endKeptWhole(line))
                     .accessibilityIdentifier("todoist-preview-earlier-import")
             }
             ForEach(plan.projects) { project in
@@ -825,6 +825,17 @@ struct TodoistImportCard: View {
         case .joins(let name): "Joins the Group \(name) above"
         case .deletedHere: "Its Group was deleted here: your Inbox"
         }
+    }
+
+    /// Brief 218: the orange line as it wraps. An iPhone's text keeps a last word from a line of its own and the Mac's does
+    /// not ("above." stood alone on the Data page), so there the row's name and what follows it stay on one line.
+    static func endKeptWhole(_ line: String) -> String {
+        #if os(macOS)
+        guard let name = line.range(of: "“", options: .backwards) else { return line }
+        return line[..<name.lowerBound] + line[name.lowerBound...].replacingOccurrences(of: " ", with: "\u{00A0}")
+        #else
+        return line
+        #endif
     }
 }
 

@@ -30,7 +30,7 @@ final class TodoistEarlierImportPicturesTests: XCTestCase {
 
     func testTheLineIsWholeAndInsideTheCard() throws {
         for (name, earlier) in lines {
-            let text = try XCTUnwrap(earlier.line)
+            let text = TodoistImportCard.endKeptWhole(try XCTUnwrap(earlier.line))
             let row = try drawn(TodoistWarningLine(text: text).frame(width: width))
             // One line of the same type, and the row's own padding: a row that cut the words would be a line high.
             let one = try drawn(TodoistWarningLine(text: "Import").frame(width: width))
@@ -38,6 +38,20 @@ final class TodoistEarlierImportPicturesTests: XCTestCase {
             XCTAssertEqual(row.width, width, accuracy: 0.5, name)
         }
         XCTAssertGreaterThanOrEqual(HITSpacing.l, 12, "the row's sides: the floor from text to a card's border")
+    }
+
+    /// The row's name and what follows it are never broken on the Mac, and nothing but its spaces changes.
+    func testTheEndStaysOnOneLineOnTheMac() throws {
+        for (name, earlier) in lines {
+            let line = try XCTUnwrap(earlier.line), shown = TodoistImportCard.endKeptWhole(line)
+            XCTAssertEqual(shown.replacingOccurrences(of: "\u{00A0}", with: " "), line, name)
+            let end = shown[try XCTUnwrap(shown.range(of: "“Undo")).lowerBound...]
+            #if os(macOS)
+            XCTAssertFalse(end.contains(" "), "\(name): \(end)")
+            #else
+            XCTAssertTrue(end.contains(" "), "\(name): the iPhone's text sees to it, at every text size")
+            #endif
+        }
     }
 
     func testPictures() async throws {
