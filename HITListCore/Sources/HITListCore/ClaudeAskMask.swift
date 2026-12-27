@@ -195,11 +195,7 @@ public enum ClaudeAskMask {
     static func secrets(in text: String) -> String {
         var out = Pattern.secretAfterMark.replace(in: text, with: "$1 " + hidden)
         out = Pattern.codeAfterMark.replace(in: out) { match in
-            // "Keys: wallet, passport": a key is a thing too, and what follows it is one's only when it looks like it.
-            let isAThing = Pattern.thing.isIn(match[1])
-            guard isPlainWords(match[2]) || (isAThing && !looksLikeAKey(match[2].trimmingCharacters(in: .whitespacesAndNewlines))) else {
-                return match[1] + " " + hidden
-            }
+            guard isPlainWords(match[2]) || isAboutAThing(match[1], match[2]) else { return match[1] + " " + hidden }
             // "Code: refactor the parser": a long word right after the mark is what a secret looks like, so the mark goes.
             let words = match[2].split(whereSeparator: \.isWhitespace)
             guard !words.isEmpty else { return match[0] }
@@ -213,13 +209,33 @@ public enum ClaudeAskMask {
         return Pattern.secretThenNumber.replace(in: out, with: "$1 " + hidden)
     }
 
+    /// Whether what follows `word` and its mark is about a thing: "Keys: wallet, passport", "Key: under mat", "Keys: 2 copies".
+    /// Three digits, letters with a digit among them or, after one key, one word alone may be the key itself; and so may any
+    /// digit of a lock's combination. Never after "pass", which is how most people write a password down.
+    private static func isAboutAThing(_ word: String, _ said: String) -> Bool {
+        let words = said.split(whereSeparator: \.isWhitespace), digits = said.filter(isDigit).count
+        guard !words.isEmpty else { return true }
+        guard Pattern.thing.isIn(word), digits < (word.lowercased().hasPrefix("comb") ? 1 : 3), !words.contains(where: mayBeASecret),
+              !looksLikeAKey(words.joined(separator: " ")) else { return false }
+        return words.count > 1 || word.lowercased().hasSuffix("s")
+    }
+
+    /// Whether a word is a password by its looks, where one is expected: letters with a digit among them ("hunter2", not "10am"
+    /// or "2nd"), or three digits and more, a year's too ("Gate 1942").
+    private static func mayBeASecret(_ word: Substring) -> Bool {
+        let bare = word.trimmingCharacters(in: .punctuationCharacters)
+        guard let first = bare.first, hasDigit(bare) else { return false }
+        guard bare.contains(where: \.isLetter) else { return bare.count >= 3 && bare.allSatisfy(isDigit) }
+        return !(isDigit(first) && isOrdinary(bare))
+    }
+
     /// What the lines under one are.
     private enum Under {
         case nothing
-        /// "Recovery codes:", "Passwords:": secrets, until a line that is a sentence.
+        /// "Recovery codes:", "Passwords": secrets, until a line that is a sentence.
         case secrets
         /// "Backup codes" with no mark, or a word for something else as well ("keys" on a packing list): only a line that
-        /// looks like one, or under the first of the two a single word.
+        /// looks like one, or under the first of the two a single word or a line with one that may be a password.
         case maybe(aWordToo: Bool)
         /// "Seed phrase": all that follows, for its lines are words.
         case phrase
@@ -233,7 +249,7 @@ public enum ClaudeAskMask {
             let isOne = switch under {
             case .nothing: false
             case .secrets: !isPlainWords(line)
-            case .maybe(let aWordToo): looksLikeAKey(line) || (aWordToo && !line.contains(" "))
+            case .maybe(let aWordToo): looksLikeAKey(line) || (aWordToo && (!line.contains(" ") || line.split(separator: " ").contains(where: mayBeASecret)))
             case .phrase: true
             }
             if isOne {
@@ -242,7 +258,8 @@ public enum ClaudeAskMask {
             }
             if Pattern.phraseHeading.isIn(line) { under = .phrase
             } else if Pattern.thingsHeading.isIn(line) { under = .maybe(aWordToo: false)
-            } else if Pattern.listHeading.isIn(line) { under = Pattern.markAtTheEnd.isIn(line) ? .secrets : .maybe(aWordToo: true)
+            } else if Pattern.listHeading.isIn(line) {
+                under = Pattern.markAtTheEnd.isIn(line) || Pattern.passwordsHeading.isIn(line) ? .secrets : .maybe(aWordToo: true)
             } else { under = .nothing }
             out.append(line)
         }
@@ -615,9 +632,11 @@ private struct Pattern {
     /// A line that ends by naming several: the lines under it are they.
     static let listHeading = Pattern(#"\b(?:codes|passwords|pass\s?codes|log-?ins|usernames|credentials|creds|(?:licen[cs]e|recovery|backup|api|access|product|activation|security|ssh|encryption|wi-?fi|wpa|secret|private)\s(?:keys|pins|tokens|combinations))["'”’)]{0,2}\s*(?:[:=\-–]|->|→)?\s*$"#)
     static let markAtTheEnd = Pattern(#"(?:[:=\-–]|->|→)\s*$"#)
+    /// With or without a mark: nobody says these of anything else, where "codes" may be about something to do.
+    static let passwordsHeading = Pattern(#"\b(?:passwords|pass\s?codes|log-?ins|usernames|credentials|creds)["'”’)]{0,2}\s*$"#)
     /// The same words by themselves are things one packs, buys or finds.
     static let thingsHeading = Pattern(#"^(?:\W|\d+[.)]\s)*(?:(?:my|the|our|your|all|spare|car|house|office|door|[\w’']+[’']s?)\s+)*(?:keys|pins|tokens|secrets|combinations)["'”’)]{0,2}\s*(?:[:=\-–]|->|→)?\s*$"#)
-    static let thing = Pattern(#"^(?:key|token|combo|combination|pass)(?:e?s)?$"#)
+    static let thing = Pattern(#"^(?:key|token|combo|combination)s?$"#)
     /// Four capitals or more by themselves.
     static let capitals = Pattern(#"(?<![\p{L}\p{N}])[A-Z]{4,}(?![\p{L}\p{N}])"#, [])
     static let phraseHeading = Pattern(#"\b(?:(?:seed|recovery)\s?(?:phrase|words)|pass\s?phrase|mnemonic)s?["'”’)]{0,2}\s*(?:[:=\-–]|->|→)?\s*$"#)

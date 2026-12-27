@@ -286,6 +286,11 @@ struct ClaudeAskReader {
         if Self.isMarkedNotDone(line) { return .refused }
         if let rest = Self.after(["done with", "done", "complete", "finish", "check off", "tick off", "cross off"], in: line) ?? Self.markedDone(line) {
             if Self.areSeveral(rest) { return .severalAtOnce(.done) }
+            // "Done with Buy milk?" asks whether it is.
+            if line.hasSuffix("?"), !rest.isEmpty, Self.after(["done"], in: line) != nil {
+                let target = ClaudeAskTarget(Self.withoutEndMarks(rest))
+                return target.isOnlyANumber ? .show(target) : .find(ClaudeAskRequest.lookedFor(in: rest))
+            }
             return rest.isEmpty ? .incomplete(.done) : .done(ClaudeAskTarget(rest))
         }
         if let rest = Self.after(["find", "search for", "search", "look for", "look up"], in: line) {
@@ -313,7 +318,12 @@ struct ClaudeAskReader {
             let changes = Self.changes(String(Self.before(" ?!", atTheEndOf: rest[...])))
             return changes.isEmpty ? .incomplete(.move) : .move(changes)
         }
-        if let rest = Self.after(["rename"], in: line) {
+        if var rest = Self.after(["rename"], in: line) {
+            // “… to "Buy oat milk" and mark it done”: the quotes say where the title ends, and more is asked for after it.
+            if let more = rest.firstMatch(of: #/(?i)\s+to\s+(?:"[^"]+"|“[^“”]+”|„[^“”„]+[“”]|«[^«»]+»)(.*)$/#)?.1 {
+                guard more.wholeMatch(of: #/(?i)(?:[\s.,!?]|\b(?:please|thanks|thank you|thx)\b)*/#) != nil else { return .severalAtOnce(.rename) }
+                rest = String(rest[..<more.startIndex])
+            }
             let changes = Self.changes(rest)
             return changes.isEmpty ? .incomplete(.rename) : .rename(changes)
         }
@@ -347,8 +357,25 @@ struct ClaudeAskReader {
             || text.wholeMatch(of: #/(?i)["“„«][^"“”„«»]+["”“»](?:\s*(?:,\s*and|,|&|\+|and)\s*["“„«][^"“”„«»]+["”“»])+\.?/#) != nil
     }
 
+    /// Whether a second request stands on the line of an "add", where its words would be the first one's title: "Buy milk; add
+    /// Buy eggs", "Buy milk and mark Call Sam as done", "Buy milk, then move Call Sam to friday". What may be one thing to do
+    /// is one title ("Boil the pasta, then add salt", "Call Sam and move the meeting to friday"), and so is all that stands
+    /// in quotes.
+    private func asksForMore(_ said: String) -> Bool {
+        let text = said.replacing(#/"[^"]*"|“[^“”]*”|„[^“”„]*[“”]|«[^«»]*»/#, with: "X")
+        return text.matches(of: #/(?i)(?:(\s*[;.?!])\s+|,\s+|\s+)((?:(?:and|then|also|plus)\s+)*)(?=(?:add|mark|move|reschedule|rename)\s)/#).contains { place in
+            let rest = String(text[place.range.upperBound...]), joints = place.2.lowercased()
+            if rest.firstMatch(of: #/^(?i)mark\s+(?:as\s+done\b|.+?\s+(?:as\s+)?(?:done|completed?|finished)\b)/#) != nil { return place.1 != nil || !joints.isEmpty }
+            let isAnother = place.1 != nil || ["then", "also", "plus"].contains(where: joints.contains)
+            if let added = rest.firstMatch(of: #/^(?i:add)\s+(\S)/#)?.1 { return added.first!.isUppercase ? place.1 != nil || !joints.isEmpty : place.1?.hasSuffix(";") == true }
+            guard isAnother, let new = rest.firstMatch(of: #/^(?i)(move|reschedule|rename)\s+.+?\s+to\s+(.+)$/#) else { return false }
+            return new.1.lowercased() == "rename" ? new.2.first!.isUppercase : quickAdd("x " + new.2).title == "x"
+        }
+    }
+
     /// `isWhole`: quick add reads the words before the title itself ("Remind me to …").
     private func add(_ said: String, isWhole: Bool = false) -> ClaudeAskRequest {
+        if asksForMore(said) { return .severalAtOnce(.add) }
         var text = said
         if !isWhole {
             // "a task to HITList: …", "to my list: …"; "a task: …", "a new task called …", "task “…”".

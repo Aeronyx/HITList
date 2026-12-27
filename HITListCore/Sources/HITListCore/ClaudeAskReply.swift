@@ -220,7 +220,7 @@ public struct ClaudeAskReply: Sendable {
     public func oneAtATime(_ verb: ClaudeAskVerb?) -> String {
         switch verb {
         case nil: "One request at a time: today, then overdue."
-        case .add: "One task at a time: add Buy milk, then add Buy eggs. A description goes on a second line that begins note: and says all of it. Nothing was added."
+        case .add: "One task at a time: add Buy milk, then add Buy eggs. If it is all one title, put it in quotes. A description goes on a second line that begins note: and says all of it. Nothing was added."
         case .find: "One request at a time: find dentist, then find passport."
         case .move: "One task at a time: move 1 to friday, then move 2 to friday. Nothing changed."
         case .rename: "One task at a time: rename \"Buy milk\" to \"Buy oat milk\", then the next. Nothing changed."
