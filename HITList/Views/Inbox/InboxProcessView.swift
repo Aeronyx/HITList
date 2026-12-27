@@ -25,7 +25,9 @@ struct InboxProcessView: View {
     @State private var started = false
     @State private var now = Date()
     @State private var editingTitle = false
-    @State private var titleDraft = ""
+    /// The title being edited, read as the task editor reads one (`TaskEditorDraft`): it follows each change, so a day the
+    /// title already had stays a word and the same day typed now is a date (the review of brief 220).
+    @State private var titleEdit: TaskEditorDraft?
     @FocusState private var titleFocused: Bool
     @State private var popover: Popover?
     /// Where the open card hangs (brief 107): over the actions, or from the line under the task's title.
@@ -237,7 +239,7 @@ struct InboxProcessView: View {
     private func title(_ task: TaskItem) -> some View {
         if editingTitle {
             VStack(alignment: .leading, spacing: 8) {
-                TextField("Task name", text: $titleDraft, axis: .vertical)
+                TextField("Task name", text: Binding(get: { titleEdit?.title ?? "" }, set: { titleEdit?.title = $0 }), axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(HITType.title1)
                     .focused($titleFocused)
@@ -249,14 +251,14 @@ struct InboxProcessView: View {
                     .submitLabel(.done)
                     .autocorrectionDisabled()
                     #endif
-                tokenChips
+                tokenChips(task)
                 Text("Return saves. Dates, #group, @label and p1–p4 work as in quick add.")
                     .font(HITType.caption)
                     .foregroundStyle(Theme.secondaryText)
             }
         } else {
             Button {
-                titleDraft = task.title
+                titleEdit = TaskEditorDraft(task: task)
                 editingTitle = true
             } label: {
                 Text(task.title)
@@ -277,17 +279,19 @@ struct InboxProcessView: View {
 
     /// What Return will apply, like quick add's chips.
     @ViewBuilder
-    private var tokenChips: some View {
-        let p = parser.parse(titleDraft)
-        HStack(spacing: 6) {
-            if let due = p.dueDate { chip(DueFormatter.text(for: due, hasTime: p.hasDueTime, now: now), "calendar", .blue) }
-            if let r = p.recurrence { chip(r.displayText, "repeat", .teal) }
-            if p.priority != .p4 { chip(p.priority.shortName, "flag.fill", p.priority.color) }
-            if let name = p.projectName {
-                let known = projects.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-                chip(known ? "#\(name)" : "#\(name) (new)", "number", known ? .purple : .orange)
+    private func tokenChips(_ task: TaskItem) -> some View {
+        if let p = titleEdit?.parsed(parser, for: task, .final, waking: false) {
+            HStack(spacing: 6) {
+                if let due = p.dueDate { chip(DueFormatter.text(for: due, hasTime: p.hasDueTime, now: now), "calendar", .blue) }
+                if let r = p.recurrence { chip(r.displayText, "repeat", .teal) }
+                if p.priority != .p4 { chip(p.priority.shortName, "flag.fill", p.priority.color) }
+                if let name = p.projectName {
+                    let known = projects.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+                        || InboxGroup.isNamed(name, groups: projects.map(\.name))
+                    chip(known ? "#\(name)" : "#\(name) (new)", "number", known ? .purple : .orange)
+                }
+                ForEach(p.labelNames, id: \.self) { chip("@\($0)", "tag", .gray) }
             }
-            ForEach(p.labelNames, id: \.self) { chip("@\($0)", "tag", .gray) }
         }
     }
 
@@ -576,6 +580,7 @@ struct InboxProcessView: View {
         } else {
             editingTitle = false
             titleFocused = false
+            titleEdit = nil
         }
     }
 
@@ -585,9 +590,13 @@ struct InboxProcessView: View {
     private func applyTitleEdit(to task: TaskItem) -> Bool {
         editingTitle = false
         titleFocused = false
-        let text = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text != task.title else { return false }
-        let edit = ReviewTitleEdit.apply(text, parser: parser, to: task, in: context)
+        guard let edited = titleEdit else { return false }
+        titleEdit = nil
+        let text = edited.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The same words can hold a date typed again: the chip said so.
+        guard !text.isEmpty, text != task.title || !edited.parsed(parser, for: task, .final, waking: false).tokens.isEmpty
+        else { return false }
+        let edit = ReviewTitleEdit.apply(edited, parser: parser, to: task, in: context)
         if edit.touchesReminders { rescheduleNotifications() }
         return edit.handled
     }
@@ -820,16 +829,23 @@ enum ReviewTitleEdit {
         var touchesReminders: Bool
     }
 
+    /// `text` in place of the task's title, as one change.
     @MainActor
     @discardableResult
     static func apply(_ text: String, parser: QuickAddParser, to task: TaskItem, in context: ModelContext) -> Outcome {
-        // Only what was typed in the review is read, as in the task editor (brief 65): the title's own words stay text
-        // ("Watch Friday Night Lights", its "Friday" kept as a word in quick add, is not dated by adding "p1").
         var draft = TaskEditorDraft(task: task)
         draft.title = text
+        return apply(draft, parser: parser, to: task, in: context)
+    }
+
+    /// `draft`: the title as it was typed in the review. Only what was typed there is read, as in the task editor (brief 65):
+    /// the title's own words stay text ("Watch Friday Night Lights", its "Friday" kept as a word in quick add, is not dated by
+    /// adding "p1").
+    @MainActor
+    @discardableResult
+    static func apply(_ draft: TaskEditorDraft, parser: QuickAddParser, to task: TaskItem, in context: ModelContext) -> Outcome {
         let parsed = draft.parsed(parser, for: task, .final, waking: false)
-        let title = parsed.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !title.isEmpty { task.title = title }
+        if let title = TaskEditorDraft.titleToSave(parsed.title, current: task.title) { task.title = title }
         var handled = false
         if let due = parsed.dueDate {
             task.dueDate = due
@@ -838,7 +854,8 @@ enum ReviewTitleEdit {
             handled = true
         }
         if parsed.priority != .p4 { task.priorityValue = parsed.priority }
-        if let name = parsed.projectName, let project = try? TaskActions.findOrCreateProject(named: name, in: context) {
+        // "#Inbox" is where it is.
+        if let name = parsed.projectName, let project = try? TaskActions.group(typed: name, in: context) {
             task.project = project
             handled = true
         }

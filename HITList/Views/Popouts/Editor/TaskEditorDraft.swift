@@ -23,7 +23,10 @@ struct TaskEditorDraft: Equatable {
     var title: String {
         didSet {
             guard title != oldValue else { return }
+            earlier.keep(untouched, for: oldValue)
             untouched = Self.carried(untouched, from: oldValue, to: title)
+            // Undo brings back a title that was here, its words as they were then: it types nothing.
+            if TitleUndo.isRunning, let then = earlier.stretches(of: title) { untouched = then }
             if !switchedOff.isEmpty { switchedOff = QuickAddDisabledPhrase.carried(switchedOff, from: oldValue, to: title) }
         }
     }
@@ -36,6 +39,24 @@ struct TaskEditorDraft: Equatable {
     /// phrase that lies inside one is plain text. The whole title when the editor opens; typing splits and moves
     /// them (`carried(_:from:to:)`).
     private(set) var untouched: [Range<Int>]
+    /// `untouched` as it was at each earlier text of the title in this editing session, for Undo. No part of what the
+    /// draft is: two drafts with the same words are equal however they got there.
+    private struct Earlier: Equatable {
+        private var states: [String: [Range<Int>]] = [:]
+        private var first: String?
+
+        mutating func keep(_ stretches: [Range<Int>], for title: String) {
+            if first == nil { first = title }
+            if states.count > 400 { states = states.filter { $0.key == first } }
+            states[title] = stretches
+        }
+
+        func stretches(of title: String) -> [Range<Int>]? { states[title] }
+
+        static func == (a: Earlier, b: Earlier) -> Bool { true }
+    }
+
+    private var earlier = Earlier()
     /// Phrases kept as text by a click, a tap or Backspace, where they sit (as in the quick-add card, brief 41).
     private(set) var switchedOff: Set<QuickAddDisabledPhrase> = []
 
@@ -291,11 +312,17 @@ struct TaskEditorDraft: Equatable {
         isBeforeDue(token) && token.text.hasPrefix("!")
     }
 
-    /// The phrase lies inside the stored title's words, untyped in this editing session; punctuation typed beside it
-    /// ("Dinner Friday, with Ana") does not make it typed (`QuickAddDisabledPhrase.core`).
+    /// The phrase is the stored title's: no letter of it was typed in this editing session. A space or a comma typed beside
+    /// or between its words ("Dinner Friday, with Ana", "Flight Jan 5, 2027") does not make it typed, and neither does a
+    /// letter typed inside it by mistake and taken out again (George, 2026-12-26: editing must not "retrigger Quick Add dates
+    /// that were already in the task text"). Deleted and typed again, it is typed.
     private func isStored(_ phrase: QuickAddDisabledPhrase) -> Bool {
         let words = phrase.core
-        return untouched.contains { $0.lowerBound <= words.start && words.start + words.length <= $0.upperBound }
+        let bytes = Array(title.utf8)
+        guard words.start >= 0, words.length > 0, words.start + words.length <= bytes.count else { return false }
+        return (words.start..<(words.start + words.length)).allSatisfy { offset in
+            untouched.contains { $0.contains(offset) } || [0x20, 0x09, 0x2C].contains(bytes[offset])
+        }
     }
 
     private func isStored(_ token: QuickAddToken) -> Bool {
@@ -333,7 +360,7 @@ struct TaskEditorDraft: Equatable {
     /// Undo of `disable(_:)`: the phrase lights up again.
     mutating func switchBackOn(_ token: QuickAddToken) {
         guard let phrase = QuickAddDisabledPhrase(token, in: title) else { return }
-        switchedOff.remove(phrase)
+        switchedOff = switchedOff.filter { $0.core != phrase.core }
     }
 
     /// A row picked from the reminder list on "!" (brief 175): its words take the typed "!…"'s place (`word`, the

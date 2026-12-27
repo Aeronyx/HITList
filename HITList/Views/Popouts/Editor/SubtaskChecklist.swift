@@ -12,6 +12,10 @@ import HITListCore
 struct SubtaskChecklist: View {
     let task: TaskItem
     @Binding var draft: TaskEditorDraft
+    /// iPhone and iPad: the new sub-task's field, which has the keyboard, was pushed down by the sub-task just added above it, or
+    /// lost its room to the keyboard: the editor brings it back in sight. The keyboard stays across Return, so nothing scrolls
+    /// to the field by itself (the review of brief 220).
+    var showAddField: () -> Void = {}
 
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,6 +36,14 @@ struct SubtaskChecklist: View {
         case rename(UUID)
     }
 
+    #if os(iOS)
+    /// The list's height, and how much of the editor shows.
+    private struct Room: Equatable {
+        var list: CGFloat
+        var seen: CGFloat
+    }
+    #endif
+
     var body: some View {
         let subtasks = task.orderedSubtasks
         VStack(alignment: .leading, spacing: HITSpacing.s) {
@@ -48,6 +60,12 @@ struct SubtaskChecklist: View {
             }
         }
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: isExpanded)
+        #if os(iOS)
+        // From the layout itself, once the list has its new height: asked at Return, or as the list is drawn, the scroll at
+        // times went by where the field had been.
+        .onGeometryChange(for: Room.self) { Room(list: $0.size.height, seen: $0.bounds(of: .scrollView)?.height ?? 0) }
+            action: { old, new in if isAdding, new.list > old.list || new.seen < old.seen { showAddField() } }
+        #endif
         .onChange(of: focus) { old, new in
             // Leaving a title being renamed lands it (a close with × has already dropped the rename).
             if case .rename = old, new != old { draft.finishRenaming(in: context) }

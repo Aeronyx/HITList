@@ -122,7 +122,7 @@ struct TitlePhrases: Equatable {
         }
         if let priority { task.priorityValue = priority }
         if let projectName {
-            TaskActions.setProject(try TaskActions.findOrCreateProject(named: projectName, in: context), of: task, in: context)
+            TaskActions.setProject(try TaskActions.group(typed: projectName, in: context), of: task, in: context)
         }
         if !labelNames.isEmpty {
             var labels = task.labels ?? []

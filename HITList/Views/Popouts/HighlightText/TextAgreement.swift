@@ -68,3 +68,16 @@ struct TextAgreement: Equatable {
         return owner == (told.last ?? agreed) ? .tellOwner : .takeOwners
     }
 }
+
+/// Whether the text the owner is being told is Undo's (or Redo's) and not typing: words it brings back are the words that
+/// were there. Set by the text views around the one write to the owner, on the main thread, and read by the owner's text as it
+/// changes (`TaskEditorDraft.title`): a binding has no room for a word beside the value.
+enum TitleUndo {
+    nonisolated(unsafe) private(set) static var isRunning = false
+
+    static func telling(_ isUndo: Bool, _ write: () -> Void) {
+        isRunning = isUndo
+        defer { isRunning = false }
+        write()
+    }
+}

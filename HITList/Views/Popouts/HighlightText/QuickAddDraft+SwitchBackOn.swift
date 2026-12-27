@@ -11,7 +11,9 @@ extension QuickAddDraft {
     /// ends as it began and only that phrase is forgotten. The stand-in character never begins or ends a
     /// token, so the edit always lands on the phrase (`QuickAddDisabledPhrase.carried`).
     mutating func switchBackOn(_ token: QuickAddToken) {
-        guard let phrase = QuickAddDisabledPhrase(token, in: text), disabledPhrases.contains(phrase) else { return }
+        // By its words, not the punctuation at their ends: a comma that went and came back is held without (`core`).
+        guard let named = QuickAddDisabledPhrase(token, in: text)?.core,
+              let phrase = disabledPhrases.first(where: { $0.core == named }) else { return }
         let utf8 = text.utf8
         guard let lower = utf8.index(utf8.startIndex, offsetBy: phrase.start, limitedBy: utf8.endIndex),
               let upper = utf8.index(lower, offsetBy: phrase.length, limitedBy: utf8.endIndex),

@@ -136,7 +136,8 @@ struct HighlightTextField: UIViewRepresentable {
         private func tellText(_ view: HighlightUITextView) {
             guard parent.text != view.text else { return }
             agreement.tell(view.text)
-            parent.text = view.text
+            let undo = view.undoManager
+            TitleUndo.telling(undo?.isUndoing == true || undo?.isRedoing == true) { parent.text = view.text }
         }
 
         /// Tells the owner where the caret is: nil with a selection, while composing, or without the keyboard. Inside

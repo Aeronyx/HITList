@@ -34,11 +34,23 @@ public enum SharedTasksGroup {
 
     /// The Group a typed or picked name files a task under: a Group of yours with that name (case ignored) first, so
     /// your own "Shared" keeps `#Shared`; then Shared Tasks for its names; else a new Group of yours by that name. Nil
-    /// for no name (the Inbox).
+    /// for no name, or the Inbox's (`InboxGroup`).
     public static func resolve(_ name: String?, groups: [String]) -> GroupRef<String>? {
-        guard let name else { return nil }
+        guard let name, !InboxGroup.isNamed(name, groups: groups) else { return nil }
         if let yours = groups.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) { return .group(yours) }
         return isNamed(name) ? .sharedTasks : .group(name)
+    }
+}
+
+/// The Inbox by its name. `#Inbox` typed in a task means the Inbox, which is no Group: it holds the tasks that are in none.
+/// Until 1.0 it made a Group called Inbox beside the real one. A Group of yours by that name keeps it.
+public enum InboxGroup {
+    public static let name = "Inbox"
+
+    /// Whether a typed Group name means the Inbox, `groups` being your Groups' names.
+    public static func isNamed(_ name: String?, groups: [String]) -> Bool {
+        guard let name, name.caseInsensitiveCompare(Self.name) == .orderedSame else { return false }
+        return !groups.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
     }
 }
 

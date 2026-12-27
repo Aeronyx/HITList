@@ -1,5 +1,6 @@
 #if os(iOS)
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// A tap in text puts the caret where the finger landed (brief 220; George, 2026-12-26: "selecting the text of the task
 /// to edit kept selecting a word instead of initially placing my cursor somewhere that I wanted to edit").
@@ -18,8 +19,8 @@ final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteract
     static let shared = CaretTaps()
 
     private var observer: NSObjectProtocol?
-    /// Counts the taps, so a menu waiting for a double tap to be ruled out goes with the next one.
-    private var taps = 0
+    /// Counts the fingers that came down on text, so what a tap still has to do (its caret, its menu) goes with the next one.
+    private var touches = 0
 
     /// At launch: every window of the app gets the recognizer as it becomes key (the app's own; a sheet is in it).
     func start() {
@@ -45,10 +46,34 @@ final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteract
     /// The tap with what the finger came down on.
     final class Tap: UITapGestureRecognizer {
         weak var input: (UIView & UITextInput)?
+        /// Which finger on text it was (`CaretTaps.touches`).
+        var number = 0
         /// In the input's own coordinates, as the finger came down: the keyboard may move the view before it lifts.
         var point: CGPoint = .zero
         /// What stood there then.
         var before = Before.nothing
+        /// Where and when it came down and lifted, on the screen: a finger that wandered or stayed was moving the caret,
+        /// holding the loupe or scrolling, which UIKit's recognizer still calls a tap (it allows some 40 pt and any time).
+        /// The touch's own times: this app may hear of it late.
+        var down: Contact?, up: Contact?
+
+        struct Contact: Equatable {
+            var place: CGPoint
+            var time: TimeInterval
+        }
+
+        static let reach: CGFloat = 10
+        static let longest: TimeInterval = 0.4
+
+        var wasATap: Bool {
+            guard let down, let up else { return true }
+            return hypot(up.place.x - down.place.x, up.place.y - down.place.y) <= Self.reach && up.time - down.time <= Self.longest
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let touch = touches.first { up = Contact(place: touch.location(in: nil), time: touch.timestamp) }
+            super.touchesEnded(touches, with: event)
+        }
     }
 
     /// The input as the finger came down.
@@ -64,10 +89,14 @@ final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteract
         guard let tap = recognizer as? Tap, touch.type == .direct, let input = Self.textInput(under: touch.view) else { return false }
         let point = touch.location(in: input)
         if let title = input as? HighlightUITextView, title.run(at: point) != nil { return false }
-        // The second tap of a double tap: its word is wanted.
+        touches += 1
+        // The second tap of a double tap: its word is wanted, and the first one's turn, if it is still to come, is off.
         if touch.tapCount > 1 { return false }
         tap.input = input
+        tap.number = touches
         tap.point = point
+        tap.down = Tap.Contact(place: touch.location(in: nil), time: touch.timestamp)
+        tap.up = nil
         tap.before = Self.before(input)
         return true
     }
@@ -76,12 +105,13 @@ final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteract
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     @objc private func tapped(_ tap: Tap) {
-        guard tap.state == .ended, let input = tap.input else { return }
+        guard tap.state == .ended, let input = tap.input, tap.wasATap else { return }
         let point = tap.point, before = tap.before
-        // After UIKit's own tap, whichever of the two recognizers ran first.
-        taps += 1
+        // After UIKit's own tap, whichever of the two recognizers ran first; not once a second finger has come down, which by
+        // then may have selected its word.
+        let mine = tap.number
         DispatchQueue.main.async { [weak self, weak input] in
-            guard let self, let input else { return }
+            guard let self, let input, self.touches == mine else { return }
             self.settle(input, at: point, before: before)
         }
     }
@@ -164,10 +194,10 @@ final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteract
     static let menuDelay: Duration = .milliseconds(350)
 
     private func presentMenu(on input: UIView & UITextInput, at offset: Int) {
-        let tap = taps
+        let mine = touches
         Task { @MainActor [weak self, weak input] in
             try? await Task.sleep(for: Self.menuDelay)
-            guard let self, self.taps == tap, let input, case .caret(let caret, offset) = Self.before(input) else { return }
+            guard let self, self.touches == mine, let input, case .caret(let caret, offset) = Self.before(input) else { return }
             let interaction = input.interactions.lazy.compactMap { $0 as? UIEditMenuInteraction }.first { $0.delegate === self }
                 ?? {
                     let new = UIEditMenuInteraction(delegate: self)

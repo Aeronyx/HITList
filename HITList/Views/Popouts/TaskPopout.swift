@@ -112,22 +112,25 @@ struct TaskPopout: View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 topBar
-                ScrollView {
-                    VStack(alignment: .leading, spacing: HITSpacing.l) {
-                        titleCard(parsed: parsed, typedGroup: phrases.projectName, shown: shown)
-                        pillRow(shown)
-                        if task.recurrence != nil, !task.isSubtask { flipboardRow }
-                        if !task.isSubtask {
-                            // Its rows and "Add Sub-task" are controls in a card: past the first accessibility size
-                            // "Add Sub-task" wrapped and was cut (round 34, brief 173).
-                            SubtaskChecklist(task: task, draft: $draft)
-                                .dynamicTypeSize(...HITType.controlSizeCap)
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: HITSpacing.l) {
+                            titleCard(parsed: parsed, typedGroup: phrases.projectName, shown: shown)
+                            pillRow(shown)
+                            if task.recurrence != nil, !task.isSubtask { flipboardRow }
+                            if !task.isSubtask {
+                                // Its rows and "Add Sub-task" are controls in a card: past the first accessibility size
+                                // "Add Sub-task" wrapped and was cut (round 34, brief 173).
+                                SubtaskChecklist(task: task, draft: $draft, showAddField: { showEnd(scroll) })
+                                    .dynamicTypeSize(...HITType.controlSizeCap)
+                            }
                         }
+                        .padding(.horizontal, HITSpacing.l)
+                        .padding(.top, HITSpacing.xs)
+                        .padding(.bottom, HITSpacing.l)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 }
+                        .id(Self.contentID)
                     }
-                    .padding(.horizontal, HITSpacing.l)
-                    .padding(.top, HITSpacing.xs)
-                    .padding(.bottom, HITSpacing.l)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
@@ -212,6 +215,15 @@ struct TaskPopout: View {
         // Tab from the list behind the panel comes into the title (brief 94).
         .background(PanelTabKey { titleFocused = true })
         #endif
+    }
+
+    private static let contentID = "editorContent"
+
+    /// The foot of the editor's middle, where the sub-task field is (`SubtaskChecklist.showAddField`), just above the footer.
+    private func showEnd(_ scroll: ScrollViewProxy) {
+        Task { @MainActor in
+            withAnimation(HITMotion.quick(reduceMotion: reduceMotion)) { scroll.scrollTo(Self.contentID, anchor: .bottom) }
+        }
     }
 
     #if os(iOS)
@@ -454,16 +466,18 @@ struct TaskPopout: View {
     /// default colour), opening the same Group card; a pick there replaces the typed Group.
     private func typedGroupRow(_ name: String) -> some View {
         let project = projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-        return EditorRow(project?.name ?? name, systemImage: GroupDot.symbol,
-                         tint: project.map { Color(hex: $0.colorHex) } ?? PopoutTint.project,
+        let isInbox = InboxGroup.isNamed(name, groups: projects.map(\.name))
+        let shown = isInbox ? InboxGroup.name : project?.name ?? name
+        return EditorRow(shown, systemImage: isInbox ? "tray" : GroupDot.symbol,
+                         tint: isInbox ? Theme.accent : project.map { Color(hex: $0.colorHex) } ?? PopoutTint.project,
                          action: { openChip = .project })
             .pickerAnchor(.group, isPresented: chipBinding(.project)) {
-                ProjectChipPopover(projects: projects, selectedName: project?.name ?? name) { project in
+                ProjectChipPopover(projects: projects, selectedName: isInbox ? nil : shown) { project in
                     openChip = nil
                     setProject(project)
                 }
             }
-            .accessibilityLabel("Group: \(project?.name ?? name)")
+            .accessibilityLabel("Group: \(shown)")
             .accessibilityIdentifier("editorGroupRow")
     }
 
