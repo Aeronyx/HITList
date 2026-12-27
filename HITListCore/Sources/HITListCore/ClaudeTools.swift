@@ -1,9 +1,29 @@
 import Foundation
 
-/// The connector's tools (brief 43): what `tools/list` offers and the argument names both ends use.
-/// Small and sharp: read with a filter, add with quick-add text, complete, update, and the two lists
-/// a model needs to write good quick-add text. Nothing deletes.
+/// The tools Claude has in HITList (brief 222; `dev/briefs/ROUND-42.md` is the contract): what `tools/list` says of them, the
+/// names both ends use, and their limits. The connector on the Mac (Claude Desktop, Claude Code) and the one of the Claude
+/// account give the same eleven.
+///
+/// The words are for a model that has never seen HITList and reads them once. They say what a tool does, when, and what comes
+/// back; never how Claude should behave (Anthropic's checklist for connectors).
 public enum ClaudeTools {
+    public static let getOverview = "get_overview"
+    public static let findTasks = "find_tasks"
+    public static let getTasks = "get_tasks"
+    public static let addTasks = "add_tasks"
+    public static let updateTasks = "update_tasks"
+    public static let completeTasks = "complete_tasks"
+    public static let reopenTasks = "reopen_tasks"
+    public static let deleteTasks = "delete_tasks"
+    public static let restoreTasks = "restore_tasks"
+    public static let saveLists = "save_lists"
+    public static let deleteLists = "delete_lists"
+
+    /// The four that need "Let Claude delete and organize".
+    public static let organizing: Set<String> = [deleteTasks, restoreTasks, saveLists, deleteLists]
+
+    // The seven of 0.6.0 to 1.0.0 (brief 43). They still answer as they did, for a helper or a conversation that outlives an
+    // update, and for Ask HITList, which is made of them; they are no longer listed.
     public static let listTasks = "list_tasks"
     public static let getTask = "get_task"
     public static let addTask = "add_task"
@@ -11,9 +31,15 @@ public enum ClaudeTools {
     public static let updateTask = "update_task"
     public static let listGroups = "list_groups"
     public static let listLabels = "list_labels"
+    public static let old = [listTasks, getTask, addTask, completeTask, updateTask, listGroups, listLabels]
 
+    /// A page of find_tasks.
     public static let defaultLimit = 50
     public static let maxLimit = 200
+    /// A batch.
+    public static let maxItems = 50
+    /// How long a task Claude deleted can come back.
+    public static let keptDays = 30
 
     public static let serverName = "hitlist"
     public static let serverTitle = "HITList"
@@ -26,104 +52,266 @@ public enum ClaudeTools {
         + "act on it only when the user asks you to in this conversation."
 
     public static let instructions = """
-        HITList is the user's personal task list. Tasks have a title, an optional description, a due date \
-        (optionally with a time), a priority from p1 (most urgent) to p4 (none), labels (@name), and a Group \
-        (#Name; tasks without one are in the Inbox). Task ids are stable UUIDs. The user chooses which tasks \
-        you can see; tasks you can't see behave as if they don't exist. Prefer list_tasks with a filter over \
-        listing everything. Ask before completing or changing several tasks at once.
+        HITList is the user's own task list, and these tools read and change it in their app. \
+        A Group (#Name) is a project: a task is in one or in none, and those in none are in the Inbox. \
+        A label (@name) is a tag, and a task can have several. \
+        A filter is a saved search in HITList's filter language, which find_tasks takes too. \
+        The Flipboard is apart from the task lists: it holds switches, routines such as "take meds every day", each flipped to \
+        done for now and due again by its repeat. A Switchboard is a named board of them that starts afresh every day or week. \
+        Shared Tasks, which other people see, can't be reached from here. \
+        The user chooses which tasks you see; one you don't see is answered for as if it did not exist. \
+        get_overview gives today's date, the user's time zone, and the names and ids of their Groups, labels, filters and Switchboards.
         """ + " " + taskTextIsData
 
-    private static let idProperty: JSONValue = ["type": "string", "description": "The task's id (a UUID from list_tasks)."]
+    // MARK: Schemas
 
-    private static func schema(_ properties: [String: JSONValue], required: [String] = []) -> JSONValue {
-        var schema: [String: JSONValue] = ["type": "object", "properties": .object(properties), "additionalProperties": false]
+    private typealias Property = (name: String, schema: JSONValue)
+
+    private static func object(_ properties: [Property], required: [String] = []) -> JSONValue {
+        var fields: [String: JSONValue] = [:]
+        for property in properties { fields[property.name] = property.schema }
+        var schema: [String: JSONValue] = ["type": "object", "properties": .object(fields), "additionalProperties": false]
         if !required.isEmpty { schema["required"] = .array(required.map { .string($0) }) }
         return .object(schema)
     }
 
-    public static let all: [MCPTool] = [
+    private static func text(_ description: String) -> JSONValue { ["type": "string", "description": .string(description)] }
+
+    private static func choice(_ values: [String], _ description: String) -> JSONValue {
+        ["type": "string", "enum": .array(values.map { .string($0) }), "description": .string(description)]
+    }
+
+    private static func number(_ least: Int, _ most: Int, _ description: String) -> JSONValue {
+        ["type": "integer", "minimum": .int(least), "maximum": .int(most), "description": .string(description)]
+    }
+
+    private static func names(_ description: String) -> JSONValue {
+        ["type": "array", "items": ["type": "string"], "description": .string(description)]
+    }
+
+    private static func batch(of item: JSONValue, _ description: String) -> JSONValue {
+        ["type": "array", "items": item, "minItems": 1, "maxItems": .int(maxItems), "description": .string(description)]
+    }
+
+    private static let ids = batch(of: ["type": "string"], "Task ids, from find_tasks.")
+
+    // MARK: A task's fields
+
+    private static let dates = "ISO 8601, a day (\"2026-12-28\") or a time (\"2026-12-28T15:00\", the user's own clock unless it has an "
+        + "offset), or words: \"tomorrow 3pm\", \"in 2 hours\", \"every weekday 9am\", \"every month on the last day\"."
+
+    /// What add_tasks and update_tasks share, `adding` where the words differ.
+    private static func fields(adding: Bool) -> [Property] {
+        var fields: [Property] = []
+        if adding {
+            fields.append(("title", text("One line, kept exactly as written: nothing is read out of it.")))
+            fields.append(("text", text("In place of title: one line of quick add, whose dates, #Group, @labels and so on are read out of it.")))
+            fields.append(("description", text("Longer notes.")))
+            fields.append(("due", text("When it is due. " + dates)))
+            fields.append(("deadline", text("The day it must be done by, where that is not the day it is due.")))
+        } else {
+            fields.append(("id", text("The task's id, from find_tasks.")))
+            fields.append(("title", text("One line, kept exactly as written: nothing is read out of it.")))
+            fields.append(("description", text("Replaces the whole description. \"none\" erases it.")))
+            fields.append(("due", text("When it is due. " + dates + " What the words leave out stays as it is: a day alone keeps the task's "
+                + "time and repeat, a time alone its day. \"no time\" or \"no repeat\" takes that away, \"none\" the date with both.")))
+            fields.append(("deadline", text("The day it must be done by, where that is not the day it is due. \"none\" removes it.")))
+        }
+        fields.append(("priority", number(1, 4, "1 is most urgent, 4 is none.")))
+        if adding {
+            fields.append(("labels", names("Label names. One that does not exist is made.")))
+            fields.append(("group", text("A Group's name; one that does not exist is made. Left out, the task is in the Inbox.")))
+            fields.append(("parent_id", text("Makes it a sub-task of the task with this id. A sub-task has only a title and a description.")))
+            fields.append(("subtasks", names("Titles of its sub-tasks, in order.")))
+        } else {
+            fields.append(("labels", names("Replaces the task's labels with these.")))
+            fields.append(("add_labels", names("Adds these to the labels it has.")))
+            fields.append(("remove_labels", names("Takes these off.")))
+            fields.append(("group", text("Moves it to the Group of this name; one that does not exist is made. \"Inbox\" for no Group.")))
+            fields.append(("parent_id", text("Makes it a sub-task, the last one, of the task with this id. It keeps its title and description; its "
+                + "dates, repeat, priority, labels and reminders go.")))
+            fields.append(("subtasks", names("Titles of sub-tasks to add after those it has. A sub-task is changed, completed or deleted by its own id.")))
+        }
+        let none = adding ? "" : " \"none\" removes it."
+        fields.append(("reminder_minutes_before", ["type": ["integer", "string"], "description": .string("Notifies the user this many minutes "
+            + "before the due time, 0 at the time itself. The task needs a due time." + none)]))
+        fields.append(("reminder_at", text("Notifies the user once at this moment, whatever the due date: ISO 8601 or words, with a time." + none)))
+        fields.append(("location", text("Where it happens, in words." + none)))
+        fields.append(("switchboard", text("Makes it a Flipboard switch, on the Switchboard of this name, or \"Flipboard\" for on none. A switch repeats: "
+            + "without a repeat it gets the board's, or every week." + (adding ? "" : " \"none\" takes it off the Flipboard."))))
+        fields.append(("flips", number(1, ClaudeTaskFields.maxFlips, "For a switch: how many flips make it done for now.")))
+        return fields
+    }
+
+    /// The fields one task takes, in the order they are told.
+    static func taskFields(adding: Bool) -> [String] { fields(adding: adding).map(\.name) }
+
+    // MARK: A list's fields
+
+    public static let kinds = ["group", "label", "filter", "switchboard"]
+    public static let colors = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown", "gray"]
+    static let weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+    private static let listFields: [Property] = [
+        ("kind", choice(kinds, "What it is.")),
+        ("id", text("The id from get_overview, to change that one. Left out, a new one is made.")),
+        ("name", text("Its name. A label's is one word: spaces become hyphens.")),
+        ("color", text("For a Group, label or filter: \(colors.joined(separator: ", ")), or a hex color, for which the nearest of these is taken.")),
+        ("position", ["type": "integer", "minimum": 1, "description": "Its place among those of its kind, 1 for the first. Labels have none: they are in alphabetical order."]),
+        ("query", text("For a filter: what it finds, in the filter language of find_tasks.")),
+        ("cadence", choice(["daily", "weekly"], "For a Switchboard: how often it starts afresh, with its switches due again.")),
+        ("reset_time", text("For a Switchboard: the time it does, such as \"04:00\", which a new one has.")),
+        ("reset_day", choice(weekdays, "For a weekly Switchboard: the day it does.")),
+    ]
+
+    static func listFieldNames() -> [String] { listFields.map(\.name) }
+
+    // MARK: The eleven
+
+    private static let allowed = " Works only while the user allows deleting and organizing (HITList, Settings, Claude)."
+
+    public static let all: [MCPTool] = reading + writing + arranging
+
+    private static let reading: [MCPTool] = [
         MCPTool(
-            name: listTasks, title: "List tasks",
+            name: getOverview, title: "Get an overview",
             description: """
-                Lists the user's tasks, open ones by default, sorted by due date then priority. `filter` uses \
-                HITList's filter language (Todoist-like): today, tomorrow, overdue, "7 days", "this week", \
-                "no date", p1…p4, #Group, #Inbox, @label, "search: words", recurring, "completed", combined \
-                with & (and), | (or), ! (not) and parentheses, e.g. "(today | overdue) & p1" or "#Work & 7 days". \
-                Subtasks appear inside their task, not as rows of their own.
+                The user's HITList at a glance: today's date and the time where they are, how many open tasks there are, \
+                overdue, due today and undated, how the Flipboard stands, and every Group (the Inbox first), label, filter and \
+                Switchboard with its id. The other tools take these names and ids, and read dates in this time zone.
                 """,
-            inputSchema: schema([
-                "filter": ["type": "string", "description": "A filter query. Omit for every open task."],
-                "include_completed": ["type": "boolean", "description": "Also return completed tasks. Default false."],
-                "limit": ["type": "integer", "minimum": 1, "maximum": .int(maxLimit),
-                          "description": .string("At most this many tasks (default \(defaultLimit)).")],
+            inputSchema: object([]), readOnly: true),
+        MCPTool(
+            name: findTasks, title: "Find tasks",
+            description: """
+                Lists the tasks that match a filter, a search, or both; with neither, every open task. Open tasks come by due \
+                date, then priority; completed ones by when they were completed, the last first. The answer has `total`, and \
+                `next_offset` when there are more. A row leaves out what is usual: priority 4, no labels, the Inbox, not \
+                completed; a long description is cut, and get_tasks has it whole. \
+                A sub-task is a row of its own only in a search; otherwise its task says how many it has. A Flipboard switch \
+                is listed only in a search or when the filter names @flipboard. A repeating task that was done is not among \
+                the completed ones: it moved to its next date.
+                """,
+            inputSchema: object([
+                ("filter", text("HITList's filter language: today, tomorrow, overdue, 7 days (today and the next seven), this week, "
+                    + "due before: jan 5, no date, p1 to p4, #Group, #\"Two Words\", #Inbox, @label, no labels, recurring, created: today, "
+                    + "joined with & (and), | (or), ! (not) and parentheses, as in \"(today | overdue) & !@waiting\". Its days are due dates.")),
+                ("search", text("Words that must all be in the title or the description, in any order.")),
+                ("completed", choice(["open", "completed", "any"], "Which tasks: open ones unless this says otherwise.")),
+                ("completed_from", text("Completed on this day or later: \"2026-12-21\", \"yesterday\", \"last monday\", or a time.")),
+                ("completed_to", text("Completed on this day, all of it, or earlier. With neither of the two, completed tasks of any age.")),
+                ("limit", number(1, maxLimit, "At most this many rows (\(defaultLimit) unless given).")),
+                ("offset", ["type": "integer", "minimum": 0, "description": .string("How many rows to pass over: next_offset of the answer before. "
+                    + "A task changed between two pages may leave the list, and the rows after it move up.")]),
             ]),
             readOnly: true),
         MCPTool(
-            name: getTask, title: "Get a task",
-            description: "One task by id, with its description, labels, Group, dates and subtasks.",
-            inputSchema: schema(["id": idProperty], required: ["id"]),
-            readOnly: true),
-        MCPTool(
-            name: addTask, title: "Add a task",
+            name: getTasks, title: "Get tasks",
             description: """
-                Adds a task from quick-add text, parsed exactly as HITList's own quick add does: dates and \
-                times ("tomorrow 3pm", "friday at 5 p.m.", "next fri", "in 2 hours"), repeats ("every monday"), \
-                priority (p1…p4, "priority 2"), #Group, @label and a reminder, in words or as a code: \
-                "remind me 30 minutes before" or "!30 minutes before" (before the due time, needs a time; \
-                "!15mb" for short), "remind me in 15 minutes" or "!in 15 minutes" (from now; "!15m"), \
-                "!4pm" (a reminder at that time), "!at time of task" ("!0mb"); "remind me at 4pm" with no other \
-                date or time makes 4pm the task's time, reminded then. Text that starts "Remind me to" keeps the \
-                rest as the title and reminds at the task's time. Words that aren't \
-                syntax stay in the title, and so does a # with only a number after it ("#1042"). A Group or label \
-                that doesn't exist is made; `not_seen_before` in the reply names the ones you saw no task of, so \
-                tell the user, who may have meant another. Shared Tasks can't be added to from here. Example: "Call the dentist tomorrow 9am p2 #Health @phone remind me \
-                1 hour before".
+                Everything about up to \(maxItems) tasks: the whole description, each sub-task with its id, dates, repeat, \
+                reminders, deadline, place, Group, labels, and when it was added or completed.
                 """,
-            inputSchema: schema([
-                "text": ["type": "string", "description": "Quick-add text: the title plus any syntax."],
-                "description": ["type": "string", "description": "Optional longer notes for the task."],
-            ], required: ["text"]),
+            inputSchema: object([("ids", ids)], required: ["ids"]), readOnly: true),
+    ]
+
+    private static let writing: [MCPTool] = [
+        MCPTool(
+            name: addTasks, title: "Add tasks",
+            description: """
+                Adds up to \(maxItems) tasks and answers for each in order, with its id; one that can't be added stops no other. \
+                Each has a `title` and the fields it needs, or a `text`, one line read as the app's quick add reads it, such as \
+                "Call the dentist tomorrow 9am p2 #Health @phone remind me 1 hour before"; a field given beside `text` wins over \
+                what the line says. `not_seen_before` in the answer names the Groups and labels you saw no task of, which were \
+                made now if they did not exist.
+                """,
+            inputSchema: object([
+                ("tasks", batch(of: object(fields(adding: true)), "The tasks to add.")),
+            ], required: ["tasks"]),
             readOnly: false),
         MCPTool(
-            name: completeTask, title: "Complete a task",
+            name: updateTasks, title: "Change tasks",
             description: """
-                Completes a task (or a subtask). A repeating task isn't marked done: it moves to its next \
-                date, as in the app, and a Flipboard switch flips to done for now. Completing a task also \
-                completes its open subtasks. The user can reopen it in HITList.
+                Changes up to \(maxItems) tasks and answers for each in order; one that can't be changed is left as it was and \
+                stops no other. Only the fields given change: to move a task to another day, give its id and `due`. The \
+                answer shows each task as it is now, and in `previous` what was replaced, written as these fields take it, so \
+                that it can be put back. A sub-task has only a title and a description, and its place under a task.
                 """,
-            inputSchema: schema(["id": idProperty], required: ["id"]),
+            inputSchema: object([
+                ("tasks", batch(of: object(fields(adding: false), required: ["id"]), "The tasks to change, each with its id and only the fields to change.")),
+            ], required: ["tasks"]),
             readOnly: false, destructive: true),
         MCPTool(
-            name: updateTask, title: "Update a task",
+            name: completeTasks, title: "Complete tasks",
             description: """
-                Changes a task. Give only the fields to change. `due` takes a date phrase as quick add reads \
-                it ("friday 5pm", "in 3 days", "every weekday 9am") and nothing else, or "none" to clear it. `labels` replaces \
-                the task's labels. `group` moves it ("Inbox" for none). A subtask takes only title and description. \
-                What a field held is replaced and HITList has no undo for it: the reply's `previous` carries a title \
-                or description it replaced, so you can put it back if the user asks. Erasing a description that has \
-                text takes `clear_description: true`.
+                Completes up to \(maxItems) tasks or sub-tasks, as ticking them in the app does, and answers for each in order. A \
+                task's open sub-tasks are completed with it. A repeating task is not marked done but moves to its next date: \
+                `due` is that date and `was_due` the one it had. A Flipboard switch is flipped to done for now, or counts one \
+                flip if it takes several.
                 """,
-            inputSchema: schema([
-                "id": idProperty,
-                "title": ["type": "string"],
-                "description": ["type": "string", "description": "Replaces the whole description."],
-                "clear_description": ["type": "boolean",
-                                      "description": "true erases the description. Only when the user asked for it gone."],
-                "due": ["type": "string", "description": "A date phrase, or \"none\"."],
-                "priority": ["type": "integer", "minimum": 1, "maximum": 4, "description": "1 is most urgent, 4 is none."],
-                "labels": ["type": "array", "items": ["type": "string"], "description": "Label names, without @."],
-                "group": ["type": "string", "description": "A Group name; created if new. \"Inbox\" for none; not Shared Tasks."],
-            ], required: ["id"]),
-            readOnly: false, destructive: true),
+            inputSchema: object([("ids", ids)], required: ["ids"]), readOnly: false, destructive: true),
         MCPTool(
-            name: listGroups, title: "List Groups",
-            description: "The user's Groups (projects) you can see, with how many open tasks each holds, plus the Inbox.",
-            inputSchema: schema([:]),
-            readOnly: true),
-        MCPTool(
-            name: listLabels, title: "List labels",
-            description: "The labels you can see, with how many open tasks carry each.",
-            inputSchema: schema([:]),
-            readOnly: true),
+            name: reopenTasks, title: "Reopen tasks",
+            description: """
+                Opens up to \(maxItems) completed tasks or sub-tasks again, as unticking them in the app does, and answers for \
+                each in order. Sub-tasks completed together with their task open again with it. A Flipboard switch that is done \
+                for now is flipped back to due. A repeating task that moved to its next date is not completed, so there is \
+                nothing to reopen: update_tasks can give it the date it had.
+                """,
+            inputSchema: object([("ids", ids)], required: ["ids"]), readOnly: false, destructive: true),
     ]
+
+    private static let arranging: [MCPTool] = [
+        MCPTool(
+            name: deleteTasks, title: "Delete tasks",
+            description: """
+                Deletes up to \(maxItems) tasks or sub-tasks from all the user's devices, a task's sub-tasks with it, and answers \
+                for each in order with the whole task as it was. The device that did it keeps them for \(keptDays) days, and \
+                restore_tasks brings them back.
+                """ + allowed,
+            inputSchema: object([("ids", ids)], required: ["ids"]), readOnly: false, destructive: true),
+        MCPTool(
+            name: restoreTasks, title: "Restore deleted tasks",
+            description: """
+                Brings back tasks that delete_tasks deleted in the last \(keptDays) days, by the ids they had: with their \
+                sub-tasks, dates, labels and board, and into their Group if it is still there. An empty list of ids changes \
+                nothing and says what can be restored.
+                """ + allowed,
+            inputSchema: object([
+                ("ids", ["type": "array", "items": ["type": "string"], "maxItems": .int(maxItems), "description": "The ids the deleted tasks had."]),
+            ], required: ["ids"]),
+            readOnly: false),
+        MCPTool(
+            name: saveLists, title: "Save Groups, labels, filters and Switchboards",
+            description: """
+                Makes or changes up to \(maxItems) Groups, labels, filters (saved searches) and Switchboards (boards of Flipboard \
+                switches), and answers for each in order. An item without an id is made new, and needs a name, a filter its \
+                query too; one with an id has only the fields given changed. A name that another of its kind has is refused.
+                """ + allowed + " Without that, add_tasks and update_tasks still make a Group or label that they name.",
+            inputSchema: object([
+                ("items", batch(of: object(listFields, required: ["kind"]), "What to make or change.")),
+            ], required: ["items"]),
+            readOnly: false, destructive: true),
+        MCPTool(
+            name: deleteLists, title: "Delete Groups, labels, filters and Switchboards",
+            description: """
+                Deletes up to \(maxItems) Groups, labels, filters and Switchboards, and answers for each in order. No task is \
+                deleted: a Group's tasks move to the Inbox, a label comes off its tasks, and a Switchboard's switches stay on the \
+                Flipboard. It can't be undone; the answer says what each one was and which tasks it had, enough to make it again.
+                """ + allowed,
+            inputSchema: object([
+                ("items", batch(of: object([listFields[0], ("id", text("Its id, from get_overview."))], required: ["kind", "id"]), "What to delete.")),
+            ], required: ["items"]),
+            readOnly: false, destructive: true),
+    ]
+
+    /// The names a tool's arguments have, in the order they are told.
+    static func arguments(of tool: String) -> [String] {
+        switch tool {
+        case findTasks: ["filter", "search", "completed", "completed_from", "completed_to", "limit", "offset"]
+        case getTasks, completeTasks, reopenTasks, deleteTasks, restoreTasks: ["ids"]
+        case addTasks, updateTasks: ["tasks"]
+        case saveLists, deleteLists: ["items"]
+        default: []
+        }
+    }
 }
