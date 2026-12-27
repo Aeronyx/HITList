@@ -294,8 +294,6 @@ final class HighlightUITextView: UITextView {
         // Standard autocorrect and sentence capitals (George, 0.4.0): the parser reads tokens in any case.
         autocapitalizationType = .sentences
         autocorrectionType = .default
-        // The keyboard's grey guesses are put into the text itself, where the parser would read a word nobody typed.
-        inlinePredictionType = .no
         adjustsFontForContentSizeCategory = false
         setContentHuggingPriority(.defaultLow, for: .horizontal)
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
