@@ -236,12 +236,12 @@ public struct QuickAddParser: Sendable {
                 result.priority = p; win(i, 2, .priority); i += 2; continue
             }
             // Project: #Name, #"Two Words", or #two words matching a known project
-            if w.hasPrefix("#"), w.count > 1 {
+            if w.hasPrefix("#"), Self.namesSomething(w) {
                 let (name, n) = matchName(words: words, at: i, prefix: "#", known: knownProjects)
                 result.projectName = name; win(i, n, .project); i += n; continue
             }
             // Label: @name
-            if w.hasPrefix("@"), w.count > 1 {
+            if w.hasPrefix("@"), Self.namesSomething(w) {
                 let (name, n) = matchName(words: words, at: i, prefix: "@", known: knownLabels)
                 if !result.labelNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
                     result.labelNames.append(name)
@@ -716,11 +716,24 @@ public struct QuickAddParser: Sendable {
                                              "makes"]
 
     /// Resolves a `#`/`@`-prefixed name. Supports quoted names and multi-word known names.
+    /// The marks that end a clause.
+    private static let stops = ",.;:!?"
+
+    /// Whether anything but such marks follows the "#" or the "@" ("Wait #..." names nothing).
+    static func namesSomething(_ word: String) -> Bool { word.dropFirst().contains { !stops.contains($0) } }
+
     func matchName(words: [Word], at i: Int, prefix: Character, known: [String]) -> (String, Int) {
         var raw = String(words[i].text.dropFirst())
         if raw.count >= 2, raw.hasPrefix("\""), raw.hasSuffix("\"") {
             raw = String(raw.dropFirst().dropLast())
             return (canonical(raw, in: known) ?? raw, 1)
+        }
+        // The stop or the comma that ends its clause is no part of a name ("#Work, then …"; two spaces make a stop on an iPhone),
+        // unless a name of yours ends so. Until 1.0 "#Work." made a second Group.
+        func bare(_ word: String) -> String {
+            var word = word
+            while word.count > 1, let last = word.last, Self.stops.contains(last) { word.removeLast() }
+            return word
         }
         // Try the longest known multi-word name starting with this word.
         var best: (String, Int)? = nil
@@ -729,11 +742,14 @@ public struct QuickAddParser: Sendable {
             guard parts.count > 1, i + parts.count <= words.count else { continue }
             var ok = parts[0] == raw.lowercased()
             if ok {
-                for k in 1..<parts.count where words[i + k].lower != parts[k] { ok = false; break }
+                for k in 1..<parts.count where words[i + k].lower != parts[k]
+                    && !(k == parts.count - 1 && bare(words[i + k].lower) == parts[k]) { ok = false; break }
             }
             if ok, best == nil || parts.count > best!.1 { best = (name, parts.count) }
         }
         if let best { return best }
+        if let yours = canonical(raw, in: known) { return (yours, 1) }
+        raw = bare(raw)
         return (canonical(raw, in: known) ?? raw, 1)
     }
 

@@ -97,4 +97,6 @@ person would have met:
   the delete for good); the question Open put to a card could not always be seen or answered (no question any more).
 - **220**: the sub-task field slid under the keyboard from the third sub-task on; a caret dragged by the finger, the loupe
   and a double tap right after typing were undone by the new caret rule; a stored date woke after a slip or an Undo; the
-  first letters of the next task or sub-task joined the one before.
+  first letters of the next task or sub-task joined the one before. At the second reading: Undo in Review Inbox dated a
+  task; a finger that only stopped a gliding text moved the caret; the editor jumped to its foot when the sheet was pulled a
+  little; a sub-task's name from another device was put back by a field nobody had typed in; "#Work." made a second Group.

@@ -63,11 +63,15 @@ final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteract
         }
 
         static let reach: CGFloat = 10
+        /// On the caret itself a finger that moves takes it along, and a letter is some 9 pt wide.
+        static let reachOnTheCaret: CGFloat = 4
         static let longest: TimeInterval = 0.4
 
         var wasATap: Bool {
             guard let down, let up else { return true }
-            return hypot(up.place.x - down.place.x, up.place.y - down.place.y) <= Self.reach && up.time - down.time <= Self.longest
+            var reach = Self.reach
+            if case .caret(let caret, _) = before, CaretTaps.isOn(caret, point) { reach = Self.reachOnTheCaret }
+            return hypot(up.place.x - down.place.x, up.place.y - down.place.y) <= reach && up.time - down.time <= Self.longest
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -90,6 +94,8 @@ final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteract
         let point = touch.location(in: input)
         if let title = input as? HighlightUITextView, title.run(at: point) != nil { return false }
         touches += 1
+        // A finger that stops the text, or the page it stands on, still gliding from the last one: it wants nothing else.
+        if Self.isGliding(input) { return false }
         // The second tap of a double tap: its word is wanted, and the first one's turn, if it is still to come, is off.
         if touch.tapCount > 1 { return false }
         tap.input = input
@@ -114,6 +120,10 @@ final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteract
             guard let self, let input, self.touches == mine else { return }
             self.settle(input, at: point, before: before)
         }
+    }
+
+    private static func isGliding(_ view: UIView) -> Bool {
+        sequence(first: view, next: \.superview).contains { ($0 as? UIScrollView)?.isDecelerating == true }
     }
 
     /// The text field or text view that holds `view`, if it is one that can be edited.

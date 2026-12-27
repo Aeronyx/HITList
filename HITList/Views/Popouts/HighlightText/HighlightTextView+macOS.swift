@@ -156,9 +156,13 @@ struct HighlightTextField: NSViewRepresentable {
         }
 
         private func tellText(_ textView: HighlightNSTextView) {
-            guard parent.text != textView.string else { return }
+            guard parent.text != textView.string else {
+                // As the iPhone's: the same text, and perhaps not the same words.
+                if TitleUndo.isUnderWay(undoManager) { TitleUndo.telling(undoManager) { parent.text = textView.string } }
+                return
+            }
             agreement.tell(textView.string)
-            TitleUndo.telling(undoManager.isUndoing || undoManager.isRedoing) { parent.text = textView.string }
+            TitleUndo.telling(undoManager) { parent.text = textView.string }
         }
 
         func textDidChange(_ notification: Notification) {
