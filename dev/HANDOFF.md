@@ -1,4 +1,4 @@
-# HITList handoff (2026-12-26)
+# HITList handoff (2026-12-27)
 
 For the chat that takes over as HITList's supervisor: an Opus 5.6 chat from this date (a Fable 5.2 chat ran rounds 16
 to 40). This page is the short way in. The handbook, `dev/SUPERVISOR.md`, has the reasons and the detail, and wins
@@ -11,41 +11,38 @@ section 8.
 2. `dev/SUPERVISOR.md`, sections 1 to 3 (the app and George, the environment, the rules that must never break), 6
    (releases), 7 (what he has decided: never re-ask) and 8 (where things stand). Sections 4 and 5 (a round step by
    step, who owns which files) when you start a round. Everything from "8-39" down is history: open one when you need it.
-3. `dev/briefs/COMMON.md`: its two top sections and the Round 40 block and record. Every delegated session reads this
+3. `dev/briefs/COMMON.md`: its two top sections and the Round 41 block and record. Every delegated session reads this
    file, so a rule for them goes there.
-4. `dev/briefs/ROUND-40.md` (the last round: what was asked, decided, proven and left open), then `ROUND-39.md` for
-   what 0.9.23 inherited.
+4. `dev/briefs/ROUND-41.md` (the last round: what was asked, decided, proven and left open), then `ROUND-40.md` for
+   what it inherited.
 5. `dev/SYNC-ENGINE.md` only for sync work (section 14 for the friends' move).
 
 The memory folder loads into every session in this folder and holds the same rules in shorter form.
 
 ## Where things stand
 
-- **0.9.23 (build 37) is released**: 2026-12-03, tags `v0.9.23` and `build-37`, pushed. `master` equals
-  `origin/master`, the tree is clean, there are no worktrees. The app needs iOS 26 or macOS 26.
+- **1.0.0 is on `master`, proven and not released** (round 41, the night of 2026-12-26 to 27). 0.9.23 (build 37) is what
+  everyone runs. Nothing of the round is pushed: he pushes.
+- He wants 1.0 on 2026-12-27, and then brings his tasks over from Todoist "for the final time" (the steps were given in
+  chat; `ROUND-41.md` has them).
 - George's Mac runs macOS 27.2.1 with Xcode 27.2; his phone is an iPhone 16. Both run TestFlight builds, and so do a
   few friends (internal testers, on iOS and macOS 26 or 27).
-- The next brief is 216, the next round 41, the next release 0.9.24 (each release adds 0.0.1) unless he names 1.0.
-- **Not known here**, because he had said nothing by this date: how 0.9.23 went on his devices; whether he brought
-  his completed tasks from Todoist; whether he switched "Tasks with a time" off; whether every friend is on 0.9.23;
-  whether he allowed "Claude" to capture windows on macOS 27. Take his word as it comes; ask only what the work in
-  front of you needs.
+- The next brief is 221, the next round 42, the next release 1.0.1 (each release adds 0.0.1).
+- **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
+  large import gains by it; it wants the two reviewers of any change to how a store moves).
+- **Not known here**, because he was asleep: whether CI passes (nothing had compiled there past one line since 0.9.20; that line
+  and three like it are split, and nothing else is slow to type-check); how the editor feels at his own typing speed on his
+  iPhone; Duet itself, which nobody has run.
 
 ## Open
 
-1. **His friends move to the new sync engine**: the one thing between here and 1.0. It is built to be forced: one
-   `HLRollout` record that he makes in the CloudKit Console, and each device then backs up, moves itself and merges.
-   Owed first: every device of every friend on 0.9.23 or later, and one rehearsal on iCloud's Development side with
-   his iPhone as the second device, with him near. He has said he will wait until that is ready.
-2. **Choices the last supervisor made, his to reverse**: search lists open matches before the three completed ones;
-   a Flipboard switch with a time still reminds at its time; "every 3rd day" in digits is Todoist's monthly reading
-   and in words is every 3 days; a count of days from a weekday stays words; the toast is clickable all over, so a
-   swipe that starts on it puts it away.
-3. **Left for later**: the editor's title losing keys at a machine's typing speed (a mend can only be proven on his
-   phone); ⌘Q with a card open on the Mac; the sync's comparison after each inserting save; a look at the whole Mac
-   app on macOS 27; Quill's sprites (he liked none of the candidates: iterate, never redesign).
-
-The full lists are in `ROUND-40.md`, "Left open", and the handbook's section 8.
+1. **His friends move to the new sync engine.** It is built to be forced: one `HLRollout` record that he makes in the
+   CloudKit Console, and each device then backs up, moves itself and merges. Owed first: every device of every friend on
+   0.9.23 or later, and one rehearsal on iCloud's Development side with his iPhone as the second device, with him near. He
+   has said he will wait until that is ready. 1.0 does not wait for it.
+2. **Choices made for him, his to reverse**: `ROUND-41.md` and `ROUND-40.md`, "Decided by the supervisor".
+3. **Left for later**: `ROUND-41.md`, "Left open". First of it: quick add's sub-task lines at speed, typing dropped from an
+   open Mac card by ⌘N or another list, brief 217, Quill's sprites (iterate, never redesign).
 
 ## How George works
 

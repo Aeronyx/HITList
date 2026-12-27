@@ -93,6 +93,38 @@ worktrees (first command `git merge --ff-only master`). George is asleep and nob
 - **Report** as your final message: what changed per commit, tests before and after, how you proved it, every choice you
   made that George might reverse, what is left, the branch name.
 
+## Round 41 record (2026-12-27; briefs 216, 218, 219 and 220 for 1.0.0): what a session must know now
+
+`ROUND-41.md` says how the round went. For a session that comes after it:
+
+- **The title's text view and its owner** (brief 220) agree through `TextAgreement`: an update drawn from before the last keys
+  is not the owner changing the text. `SubtaskLineField` keeps the same books. Never write an owner's text into a field
+  without asking it (`read`, then `settle` a turn later).
+- **`TaskEditorDraft.untouched`** are the stretches of the stored title nobody typed over; what lies in one is a word, never a
+  date. Undo restores them from `History` (`TitleUndo` says that it is Undo; Review Inbox guesses). `EditedWords` tells the
+  keyboard's own changes from a title pasted over another.
+- **`CaretTaps`** puts the caret under the finger in every text of the iPhone and iPad app, and does nothing for a finger that
+  wandered, stayed, or stopped a gliding text.
+- **Toasts** (brief 219): `toastSwipe` on every one. The new task's (`PopoutController.showAdded`) goes when the next task is
+  begun (`nextTask(isBegun:)`), so its Open never meets a card with typing in it, and it stands clear of the inline card
+  (`KeepsClearOfCard`). There is no question to put: do not bring one back.
+- **A typed "#Inbox" is the Inbox** (`InboxGroup`, `TaskActions.group(typed:in:)`), and a name ends before its full stop. After "#" or
+  "@" curly quotes hold a name; inside straight ones, which is what a chip writes, they are part of it (`NamesWithMarksTests`: any
+  change to how names are read goes through that list).
+- **A switch's own name is such a text too**: `SwitchDraft(task)` starts with its phrases switched off. Any new editor of a stored
+  title must do one or the other.
+- **`PopoutHost.EditorSheet`** is the editor's sheet wherever it opens, Review Inbox's Edit… too.
+- **First-run tips: one at a time.** Two that want one place go into a `TipGroup` (`HITTips.nextOnToday`).
+- **Claude** (brief 216): one rule, `ClaudeAccessRule`, for the connector, Copy for Claude and `ClaudeAsk` (the Ask HITList action
+  that Claude Duet runs as a shortcut). @private wins in both modes; labels compare by `isSameLabel`. A request that names a
+  task changes that very task or nothing. Any change to the action's parameters makes Duet ask its person to choose the
+  shortcut again.
+- **Todoist** (brief 218): with every import undone the record begins again (`begunAgain`), so an import after Undo brings
+  everything that is open. Undo asks iCloud first (`SyncEngine.hearsWithin`: a fetch that ended well after the press) and takes
+  the receipt it asked about.
+- **Hosted in the whole app** (`Rev219WholeAppTests`, `MacPicturesTests`): the Mac's `ContentView` in a window of a test, clicked
+  and scrolled by events, is how a fault between two features shows without a capture.
+
 ## Round 28 (2026-11-15, from 03:00 Eastern; wave 1: briefs 138–142 in parallel, all five at once; `ROUND-28.md` says why)
 0.9.11 is released. George: "If we need to make our own engine for proper cloud sync, let's get started. I want it
 to be professionally built." This round begins **HITList's own sync engine**, designed in `dev/SYNC-ENGINE.md`

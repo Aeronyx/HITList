@@ -7,7 +7,7 @@ rounds 1–8 (2026-10-26 to 2026-11-04), an Opus 5.5 session for rounds 9–12 a
 (2026-11-10) a Fable 5.2 chat does it (round 36, 2026-11-23, was an Opus 5.5 session while George's Fable week was
 spent); from 2026-12-26 an Opus 5.6 chat takes over, and `dev/HANDOFF.md` is its one-page way in (keep it in step
 with section 8). Read this file first, then `dev/briefs/COMMON.md` (the facts every delegated session reads), then the newest
-round's record, `dev/briefs/ROUND-40.md` (and `ROUND-39.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
+round's record, `dev/briefs/ROUND-41.md` (and `ROUND-40.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
 The memory folder under `~/.claude/projects/<the repo path, each / as ->/memory/` is loaded into every
 session in this folder and holds the same rules in shorter form; keep both in step when something changes.
 
@@ -593,6 +593,21 @@ that phone ("the default filters are seeded"), so `testBrowseTakesFiltersInTheSe
 Next round: do not carry `.standard` into a side store's suite; scroll a row clear of the edge before a tap; and
 make Settings' first screen fit a 6.1-inch phone, as brief 86 meant. It replaces the app on his phone with a test
 build: tell him, and that TestFlight puts his back.
+
+Lessons from round 41 (2026-12-27: one night, four reviewers and three builders beside the supervisor, who built two briefs
+alone; `ROUND-41.md`, "Lessons", has the rest): **a night's reviews find more at the second reading than one expects**, because
+the mends are new code: three of the four briefs' worst faults of the second reading were in the first reading's mends. Keep the
+reviewer who knows the code, give it the difference alone, and stop when what it finds is old or needs a machine's speed.
+**Start the whole UI suite on an early tree, from a build of its own** (`-derivedDataPath build.noindex/ui`), while the
+reviews run: two hours of simulator time cost the round nothing. **Never `cd` into an agent's worktree**: the session took it
+for its own folder; `git -C` and absolute paths. **Merge a brief before its last reading when the mends will be small** and
+nothing is pushed: the whole suites then run on the merged tree while the reviewer reads. **The three readers of everything since
+the last tag, one question each, found in twenty minutes what eleven readings of the briefs had not** (an old fault in the
+switch editor that was George's own complaint word for word, two new ones from that night's last mends, three untrue lines of
+What's New): never skip them, and give them the night's last code. **Rehearse the release on a detached copy with the new version
+number in it** (`project.yml` changed as `release.sh` changes it; the Mac's suite, both archives, the script's own checks): a test
+that knows the version fails there and not in George's hands. **Try the update for real and look at the first screen**: two tips
+lay on each other there, in a picture nobody had asked for.
 
 Lessons from round 40 (2026-12-03: 0.9.22's release failed at its preflight on a Mac updated that morning; four
 builders and four reviewers for 0.9.23, resumed until each reviewer said ship): **an operating system update is a
@@ -1490,7 +1505,37 @@ an ordinal in digits before "day" keeps Todoist's meaning ("every 15th day" is t
 words is every 3 days; a count of days from a weekday stays words ("PTO 3 days from Monday"); a clock reminder typed
 on a timed repeat is stored as an offset so it repeats.
 
-## 8. Where things stand (2026-12-26: 0.9.23 released on 2026-12-03; 0.9.22 never released; the hand-over to an Opus 5.6 chat)
+**Round 41 (2026-12-26 to 27), quoted in `dev/briefs/ROUND-41.md`**: "A tap/click should trigger the undo, but a swipe
+outwards should just send it away"; adding a task "should pop up a small toast … in case the user wants to edit it shortly
+after adding it"; editing must not "retrigger Quick Add dates that were already in the task text", the keyboard must not
+bob "based on the current focus", and a tap places the cursor "somewhere that I wanted to edit"; @private and @claude hold
+for Duet; and "Stop managing your builders based on my Mac's battery level or weekly usage" (only under 5% battery, and
+usage only when he says so for that session). Decided by that: **a date in a stored title is a word until somebody types
+it**; **every toast goes with a swipe and does nothing by it**; **a tap puts the caret under the finger in every text**; **the
+editor's keyboard goes for a chip's card and stays away until the text is tapped**. The supervisor's choices, his to reverse:
+the new task's toast goes as the next task is begun, and has no ×; one tap on a misspelled word places the caret, two offer
+its spelling; @private wins over @claude in both modes; "#Inbox" is the Inbox; brief 217 waits for after 1.0.
+
+## 8. Where things stand (2026-12-27, morning: 1.0.0 on master, proven, not released)
+
+**0.9.23 (build 37) is what everyone runs; 1.0.0 is on master** (round 41, `dev/briefs/ROUND-41.md`): briefs 216, 218, 219
+and 220, each read by a reviewer told to break it, two or three times over. Brief 217 is finished and parked on
+`after-1.0/217-sync-told-inserts`. Nothing is pushed: he pushes. **No model and no record changed since 0.9.21**: nothing to
+migrate, no schema to deploy.
+
+**Proven on the final tree** (`ROUND-41.md`, "Proof on the merged tree", has the numbers). Not proven: his iPhone (he was asleep:
+the editor's keyboard and fast typing are the first thing to try there), CI on GitHub's older compiler, Duet and Shortcuts
+themselves, a real trackpad, real iCloud under Undo's new check.
+
+**What he does**: `scripts/release.sh --version 1.0.0 --quick`; when the macOS build shows Ready to Test, `git push origin
+master --tags`; TestFlight on both devices; then the import's steps and the Duet steps he was given in chat (both are in
+`ROUND-41.md`). The release needs a clean build folder for Siri's phrases: the supervisor removed this checkout's folder under
+Xcode's derived data after the last run.
+
+**Open with him**: the word for his friends (the rehearsal first); the choices in section 7's last paragraph; a push, so that CI
+can check the split queries; his phone for ten minutes. The next brief number is 221.
+
+## 8-40. Round 40's state (2026-12-26: 0.9.23 released on 2026-12-03; 0.9.22 never released; the hand-over to an Opus 5.6 chat; kept for the record)
 
 **As of 2026-12-26: 0.9.23 (build 37) is released.** George ran the release the evening of 2026-12-03 and pushed:
 tags `v0.9.23` and `build-37`, `master` equal to `origin/master`, the tree clean, no worktrees. He had said nothing
