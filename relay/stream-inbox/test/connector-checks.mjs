@@ -55,7 +55,7 @@ const status = async () => (await keyed("GET", "/connector/status")).json;
 const door = async (body) => (await keyed("POST", "/__test/connector", body)).json;
 const clock = (offsetMs) => door({ offsetMs });
 /// The steps' times, shortened for what is let run out here; `{}` puts them back.
-const times = (value) => door({ times: value.come === undefined ? value : { comeAgain: value.come, ...value } });
+const times = (value) => door({ times: value.come === undefined ? value : { comeAgain: value.come, comeCopy: value.come, ...value } });
 const kept = async () => (await door({ look: true })).tables;
 const showCode = async () => {
   const { code } = (await keyed("POST", "/connector/code")).json;
@@ -349,43 +349,50 @@ inMain("the code HITList shows", async () => {
   check("a wrong one: the page again, with a word", wrong.status === 400 && /role="alert">That code isn't right, or it has run out. Try again/.test(wrong.text.replace(/&#39;/g, "'")) && /<form/.test(wrong.text), wrong.status);
   for (let i = 0; i < 6; i += 1) await tryCode("K7MP-2QX");
   check("seven letters are no try", goesOn(await tryCode(code)));
-  code = await showCode();
-  for (const guess of wrongs(4)) await tryCode(guess);
-  check("after four wrong ones the right one still is", goesOn(await tryCode(code)));
-  code = await showCode();
-  for (const guess of wrongs(5)) await tryCode(guess);
-  check("after five it is not", !goesOn(await tryCode(code)));
   same("another site's form is refused", (await (async () => { one.authorizeURL(); return one.typeCode(await showCode(), { headers: { "Sec-Fetch-Site": "cross-site" } }); })()).status, 403);
 
-  // So far 1 (the code that had been replaced) + 1 + 4 + 5 wrong ones this hour; what was tried while no code was there
-  // counts as nothing.
-  await showCode();
-  for (const guess of wrongs(5)) await tryCode(guess);
-  code = await showCode();
-  for (const guess of wrongs(3)) await tryCode(guess);
-  check("nineteen wrong ones in the hour: open still", !/this page is closed/.test((await one.openPage()).text));
-  const last = await tryCode("ZZZZ-ZZZZ");
-  check("the twentieth closes the page", last.status === 429 && /this page is closed/.test(last.text), last.status);
-  const shut = await tryCode(code);
-  check("closed for the right code too", shut.status === 429 && !goesOn(shut));
-  const minutes = Number(/closed for\s+(\d+) minutes/.exec((await one.openPage()).text)?.[1]);
-  check("it says for how long", minutes > 50 && minutes <= 60, minutes);
-  const long = 61 * MINUTE;
-  await clock(long);
-  code = await showCode();
-  check("after the hour it is open again", goesOn(await tryCode(code)));
-  for (let i = 0; i < 25; i += 1) await tryCode("ZZZZ-ZZZZ");
-  code = await showCode();
-  check("twenty-five tries while no code was there close nothing (a stranger can't keep it shut)", goesOn(await tryCode(code)));
-
+  // Connect pressed twice: the browser sends the form twice and throws the first answer away.
   code = await showCode();
   one.authorizeURL();
-  const both = await Promise.all(Array.from({ length: 8 }, () => one.typeCode(code)));
-  same("eight at once with one right code: one goes on", both.filter(goesOn).length, 1);
-  await clock(2 * long);
+  const [sent, sentAgain] = [await one.typeCode(code), await one.typeCode(code)];
+  check("the same form sent twice: the second answer is as good as the first", goesOn(sent) && goesOn(sentAgain), sentAgain.status);
+  const [dropped, heard] = [sent, sentAgain].map((answer) => (goesOn(answer) ? secret(one.wayBack(answer).searchParams.get("code")) : "none"));
+  same("and takes its place: one sign-in comes of a code", [(await one.exchange(dropped)).json.error, (await one.exchange(heard)).status], ["invalid_grant", 200]);
+  check("once the app has used it, the code is good no more, for that form either", !goesOn(await one.typeCode(code)));
   code = await showCode();
-  const guesses = await Promise.all([...wrongs(8).map((guess) => one.typeCode(guess))]);
-  check("eight wrong ones at once are all counted: the code has ended", guesses.every((answer) => !goesOn(answer)) && !goesOn(await tryCode(code)));
+  check("nor is it ever for another sign-in", goesOn(await tryCode(code)) && !goesOn(await tryCode(code)));
+  code = await showCode();
+  one.authorizeURL();
+  await one.typeCode(code);
+  await clock(MINUTE + 1000);
+  check("nor a minute later", !goesOn(await one.typeCode(code)));
+  await clock(0);
+  code = await showCode();
+  const eight = await Promise.all(Array.from({ length: 8 }, () => {
+    const app = Object.assign(new FakeClaude(ADDRESS), { server: one.server, client: one.client });
+    app.authorizeURL();
+    return app.typeCode(code);
+  }));
+  same("eight sign-ins at once with one right code: one goes on", eight.filter(goesOn).length, 1);
+
+  // A stranger who knows the address tries codes all the while. They guess none (there are 282 billion), and the page and the
+  // code HITList shows aren't theirs to end.
+  const stranger = async (n) => {
+    one.authorizeURL();
+    for (let left = n; left > 0; left -= 50) await Promise.all(wrongs(Math.min(50, left)).map((guess) => one.typeCode(guess)));
+  };
+  const names = async () => (await kept()).meta.map((row) => row.key).sort();
+  code = await showCode();
+  const before = await names();
+  await stranger(300);
+  same("three hundred wrong codes of a stranger's write nothing down", await names(), before);
+  const page = await one.openPage();
+  check("close nothing", page.status === 200 && /<form/.test(page.text), page.status);
+  check("and the code HITList shows is still good", goesOn(await tryCode(code)));
+  code = await showCode();
+  await stranger(1_000);
+  check("a thousand end a code, so nobody guesses at one for ever", !goesOn(await tryCode(code)));
+  check("the next is good at once", goesOn(await tryCode(await showCode())));
 });
 
 inMain("tokens", async () => {
@@ -664,6 +671,33 @@ inMain("a device's socket", async () => {
   await clock(61 * DAY);
   check("sixty days later it isn't", !(await status()).devices.some((one_) => one_.device === "mac-1"));
   await clock(0);
+
+  // A phone that lost its network, or is frozen, never answers the relay's goodbye: what is left of its connections (each
+  // closed as it came again) keeps nobody out.
+  const frozen = [];
+  for (let i = 0; i < 64; i += 1) {
+    const left = await phone({ device: "iphone-frozen" }).connect();
+    left.socket.line.pause();
+    frozen.push(left);
+  }
+  const next = mac({ device: "mac-next" });
+  same("a phone that came sixty-four times and never hung up: the next device still gets in", (await next.open()).status ?? "opened", "opened");
+  for (const left of [...frozen, next]) if (left.socket) left.cut();
+  const crowd = [];
+  let refusal = null;
+  while (!refusal && crowd.length < 80) {
+    const one_ = mac({ device: `mac-crowd-${crowd.length}` });
+    const answer = await one_.open();
+    if (answer.socket) crowd.push(one_);
+    else refusal = answer;
+  }
+  same("more than sixty-four open at once: refused", refusal && refusal.status, 503);
+  for (const one_ of crowd) one_.cut();
+  await until(async () => {
+    const answer = await next.open();
+    if (answer.socket) next.cut();
+    return answer.socket;
+  }, "room again");
 
   const future = mac({ device: "mac-future" });
   await future.open();
@@ -946,10 +980,11 @@ inMain("nobody there: the devices are woken, and one that comes late", async () 
 
   await times({ come: 300 });
   await one.call("find_tasks", {});
-  same("asked again within twenty seconds: nobody is woken twice", [(await pushes(tokens.mac)).length, (await pushes(tokens.iphone)).length], [1, 1]);
+  await until(async () => (await pushes(tokens.iphone)).length === 2, "the iPhone, which had come");
+  same("asked again within twenty seconds: the iPhone had come when it was woken, and is woken again; the Mac hadn't, and isn't", [(await pushes(tokens.mac)).length, (await pushes(tokens.iphone)).length], [1, 2]);
   await keyed("POST", "/__test/clock", { offsetMs: 21_000 });
   await one.call("find_tasks", {});
-  await until(async () => (await pushes(tokens.mac)).length === 2 && (await pushes(tokens.iphone)).length === 2, "both again");
+  await until(async () => (await pushes(tokens.mac)).length === 2 && (await pushes(tokens.iphone)).length === 3, "both again");
   same("after them, both again; one Apple has retired only once", [(await pushes(tokens.retired)).length, (await pushes(tokens.mac)).length], [1, 2]);
 
   // The ring's own wake-ups, straight after: its spacing hasn't moved.
@@ -984,6 +1019,67 @@ inMain("nobody there: the devices are woken, and one that comes late", async () 
   back.close();
   await back.untilClosed();
   check("until a device has been there again", (await took()).ms >= 3000);
+});
+
+inMain("an iPhone that was woken, answered and sleeps again", async () => {
+  // As HITList does: woken by a push, it answers, waits some seconds for the next question, and leaves. An iPad is
+  // registered too, and off: it never comes.
+  const token = () => crypto.randomBytes(32).toString("hex");
+  const tokens = { iphone: token(), ipad: token() };
+  const pushes = async (one_) => (await ask(`${APPLE}/__fake/log`)).json.pushes.filter((push) => push.token === one_ && push.claude);
+  const wakeUps = async () => [(await pushes(tokens.iphone)).length, (await pushes(tokens.ipad)).length];
+  const woken = (iphone, ipad, what) => until(async () => isDeepStrictEqual(await wakeUps(), [iphone, ipad]), what);
+  let offset = 0;
+  /// The inbox's clock, so long after it last woke this one, however long this Mac took since.
+  const sinceWaking = async (one_, ms) => {
+    offset += (await pushes(one_)).at(-1).at + ms - Date.now();
+    await keyed("POST", "/__test/clock", { offsetMs: offset });
+  };
+  await keyed("POST", "/inbox/claim", { device: "iphone-1", push: { token: tokens.iphone, environment: "development", platform: "iOS" } });
+  await keyed("POST", "/inbox/claim", { device: "ipad-1", push: { token: tokens.ipad, environment: "development", platform: "iPadOS" } });
+  const seed = await mac().connect();
+  seed.close();
+  await seed.untilClosed();
+  const one = await claude();
+  const answersAndLeaves = async (asked) => {
+    const it = await phone().connect();
+    const answer = await asked;
+    it.bye();
+    it.close();
+    await it.untilClosed();
+    return JSON.parse(words(answer)[0]).device;
+  };
+  let asked = one.call("find_tasks", {});
+  await woken(1, 1, "both wake-ups");
+  same("woken, the iPhone answers, and leaves", await answersAndLeaves(asked), "iphone-1");
+  asked = one.call("find_tasks", {});
+  await woken(2, 1, "the iPhone's second wake-up");
+  same("asked again moments later: it came when it was woken, so it is woken again at once; the iPad, which didn't, isn't", await answersAndLeaves(asked), "iphone-1");
+
+  await times({ come: 200 });
+  await one.call("find_tasks", {});
+  await woken(3, 1, "the iPhone's third wake-up");
+  await one.call("find_tasks", {});
+  same("woken in vain, it isn't woken for the next call within twenty seconds either", await wakeUps(), [3, 1]);
+  await times({});
+  await sinceWaking(tokens.ipad, 17_000);
+  asked = one.call("find_tasks", {});
+  const other = one.call("get_overview", {});
+  same("a call that comes seventeen seconds after a wake-up in vain wakes nobody yet", await wakeUps(), [3, 1]);
+  await until(async () => (await wakeUps())[1] === 2, "the iPad's second wake-up");
+  check("but does as soon as the twenty seconds are over, as it still waits", true);
+  await until(async () => (await wakeUps())[0] === 4, "the iPhone's fourth wake-up");
+  same("each when its own are, and once for both calls", [await answersAndLeaves(asked), await wakeUps()], ["iphone-1", [4, 2]]);
+  await other;
+
+  await times({ come: 200 });
+  await one.call("find_tasks", {});
+  await woken(5, 2, "the iPhone's fifth wake-up");
+  await sinceWaking(tokens.iphone, 18_000);
+  await one.call("find_tasks", {});
+  const before = await wakeUps();
+  await new Promise((resolve) => setTimeout(resolve, 3_000)); // proved is that nothing comes
+  same("a call that is over by then wakes nobody any more", await wakeUps(), before);
 });
 
 inMain("what waits", async () => {
@@ -1117,6 +1213,37 @@ inMain("what waits", async () => {
   check("how they ended comes in pieces Claude can take", summary[1].length < 8000 && (await many.call("get_overview")).content.length === 2, summary[1].length);
 });
 
+inMain("a device that is busy for a moment while a change waits", async () => {
+  // A Mac that just woke, an iPhone opening in the background: it hears the offer, and says `take` when its hands are free.
+  const seed = await mac().connect();
+  seed.close();
+  await seed.untilClosed();
+  const one = await claude();
+  await times({ come: 200 });
+  const words_ = task("feed the sourdough");
+  await one.call("add_tasks", { tasks: [{ text: words_ }] });
+  await times({ take: 300, come: 20_000 });
+  const busy = await mac({ manual: true }).connect();
+  const first = await busy.next("offer");
+  same("offered as it came, and not taken in time: gone", (await busy.next("gone")).id, first.id);
+  busy.take(first.id);
+  same("a take after that is too late for that offer", (await busy.next("gone")).id, first.id);
+  const again = await busy.next("offer");
+  same("but says that it is there now: the change is offered anew, though nobody asked and no device came", [again.id === first.id, again.arguments], [false, first.arguments]);
+
+  // It is busy once more, and Claude asks something meanwhile.
+  const asked = one.call("find_tasks", {});
+  await busy.next("gone", again.id);
+  await until(async () => (await door({ look: true })).sockets.some((socket) => socket.silentAt), "the relay to pass it over");
+  await times({ take: 20_000, come: 20_000 });
+  busy.manual = false;
+  for (const frame of busy.heard("offer")) busy.take(frame.id);
+  const answer = await asked;
+  same("the change is done, once, and the question that came meanwhile answered by the same device", [busy.did.map((did) => did.tool), JSON.parse(words(answer)[0]).device], [["add_tasks", "find_tasks"], "mac-1"]);
+  check("with how the change ended", /add_tasks[^\n]*: done/.test(words(answer)[1] || ""), JSON.stringify(answer));
+  same("nothing waits", (await status()).waiting, 0);
+});
+
 inMain("the copy", async () => {
   const it = await mac().connect();
   const one = await claude();
@@ -1150,6 +1277,36 @@ inMain("the copy", async () => {
   await again.until(() => again.did.length === 1, "what waited");
   Object.assign(it, { socket: again.socket, pongs: again.pongs });
   again.socket.on.message = (text) => { again.hear(text); it.pongs = again.pongs; it.wake(); };
+
+  // How long is waited for a device that was woken: less for a question that the copy can answer.
+  await copy();
+  again.close();
+  await again.untilClosed();
+  await door({ forget: true });
+  const waited = async (name) => {
+    const started = Date.now();
+    const answer = await one.call(name, {});
+    await door({ forget: true });
+    return { ms: Date.now() - started, text: words(answer)[0] };
+  };
+  await times({ come: 6_000, comeAgain: 6_000, comeCopy: 300 });
+  const [question, waits] = [await waited("find_tasks"), await waited("complete_tasks")];
+  check("a question is answered from the copy without the whole wait for a device", question.ms < 5_000 && question.text.includes(asOf), `${question.ms} ms`);
+  check("a change is given all of it", waits.ms >= 6_000 && /It waits/.test(waits.text), `${waits.ms} ms`);
+  await times({});
+  const third = await mac().connect();
+  await third.until(() => third.did.length === 1, "what waited");
+  third.send({ type: "copy", asOf: new Date().toISOString(), text: null });
+  await until(async () => (await status()).copy === null, "the copy to be gone");
+  third.close();
+  await third.untilClosed();
+  await times({ come: 3_000, comeAgain: 3_000, comeCopy: 300 });
+  const without = await waited("find_tasks");
+  check("and so is a question when there is no copy", without.ms >= 3_000 && /can't be reached/.test(without.text), `${without.ms} ms`);
+  await times({});
+  await again.connect();
+  again.socket.on.message = (text) => { again.hear(text); it.pongs = again.pongs; it.wake(); };
+  Object.assign(it, { socket: again.socket, pongs: again.pongs });
 
   const long = `${"ü".repeat(139_999)}🥛${"z".repeat(300_000)}`;
   const tomorrow = new Date(Date.now() + DAY).toISOString();
