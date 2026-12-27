@@ -23,7 +23,7 @@ The memory folder loads into every session in this folder and holds the same rul
 
 - **1.0.0 is on `master`, proven and not released as this is written** (round 41, the night of 2026-12-26 to 27; `git tag` and
   `docs/version.json` say whether he has). 0.9.23 (build 37) is what
-  everyone runs. Nothing of the round is pushed: he pushes.
+  everyone runs. The round is pushed, without a tag.
 - He wants 1.0 on 2026-12-27, and then brings his tasks over from Todoist "for the final time" (the steps were given in
   chat; `ROUND-41.md` has them).
 - George's Mac runs macOS 27.2.1 with Xcode 27.2; his phone is an iPhone 16. Both run TestFlight builds, and so do a
@@ -31,9 +31,9 @@ The memory folder loads into every session in this folder and holds the same rul
 - The next brief is 221, the next round 42, the next release 1.0.1 (each release adds 0.0.1).
 - **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
   large import gains by it; it wants the two reviewers of any change to how a store moves).
-- **Not known here**, because he was asleep: whether CI passes (nothing had compiled there past one line since 0.9.20; that line
-  and three like it are split, and nothing else is slow to type-check); how the editor feels at his own typing speed on his
-  iPhone; Duet itself, which nobody has run.
+- **CI is green again** (`b68f2570`, macOS 26, the first time since 0.9.20). It takes half an hour once GitHub has a machine, which
+  it often has not: a run that failed with no step run is started again (`gh run rerun`), not investigated.
+- **Not known here**: how the editor feels at his own typing speed on his iPhone; Duet itself, which nobody has run.
 
 ## Open
 

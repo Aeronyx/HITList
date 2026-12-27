@@ -1524,11 +1524,11 @@ its spelling; @private wins over @claude in both modes; "#Inbox" is the Inbox; b
 
 **0.9.23 (build 37) is what everyone runs; 1.0.0 is on master** (round 41, `dev/briefs/ROUND-41.md`): briefs 216, 218, 219
 and 220, each read by a reviewer told to break it, two or three times over. Brief 217 is finished and parked on
-`after-1.0/217-sync-told-inserts`. Nothing is pushed: he pushes. **No model and no record changed since 0.9.21**: nothing to
+`after-1.0/217-sync-told-inserts`. It is pushed, without a tag, and GitHub's run is green. **No model and no record changed since 0.9.21**: nothing to
 migrate, no schema to deploy.
 
 **Proven on the final tree** (`ROUND-41.md`, "Proof on the merged tree", has the numbers). Not proven: his iPhone (he was asleep:
-the editor's keyboard and fast typing are the first thing to try there), CI on GitHub's older compiler, Duet and Shortcuts
+the editor's keyboard and fast typing are the first thing to try there), Duet and Shortcuts
 themselves, a real trackpad, real iCloud under Undo's new check.
 
 **What he does**: `scripts/release.sh --version 1.0.0 --quick`; when the macOS build shows Ready to Test, `git push origin
@@ -1536,8 +1536,8 @@ master --tags`; TestFlight on both devices; then the import's steps and the Duet
 `ROUND-41.md`). The release needs a clean build folder for Siri's phrases: the supervisor removed this checkout's folder under
 Xcode's derived data after the last run.
 
-**Open with him**: the word for his friends (the rehearsal first); the choices in section 7's last paragraph; a push, so that CI
-can check the split queries; his phone for ten minutes. The next brief number is 221.
+**Open with him**: the word for his friends (the rehearsal first); the choices in section 7's last paragraph; his phone for ten
+minutes. The next brief number is 221.
 
 ## 8-40. Round 40's state (2026-12-26: 0.9.23 released on 2026-12-03; 0.9.22 never released; the hand-over to an Opus 5.6 chat; kept for the record)
 

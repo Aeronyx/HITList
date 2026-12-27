@@ -153,7 +153,11 @@ the archives on the first. The Mac's whole suite runs on it in `release.sh` itse
   The round's screens on the same build (the editor, toasts, first run, the import, most of the row swipes): 53 UI tests, no failure.
 - **For GitHub's older compiler**: no expression of the app takes 250 ms to type-check here any more (`-warn-long-expression-type-checking`),
   and the three in tests that do were compiled there on 0.9.20, the last green run. Its 30-minute limit is 75 now: the Mac's tests
-  alone take 19 minutes here. Whether every new test passes on macOS 26 only a push can say.
+  alone take 19 minutes here.
+- **GitHub, on macOS 26** (pushed on his word that morning): **green** at `b68f2570`, core and all 3,381 Mac tests (20 skipped, for
+  want of a signature), the first green run since 0.9.20. On the way: `let x = y.map { x(…) }` is refused by Swift 6.3 (one line of
+  `TodoistImporter`), one test line it gave up type-checking, and one test whose yardstick jumps on that system. Of nine tries at a
+  machine, five were dropped after 15 minutes with none free.
 - **Watched in films and pictures**: the editor at every step, a card that brings the first keyboard, an editor closed over a
   search, the toasts on both sides, the Mac's whole window by made-up events (`MacPicturesTests`), the import's card in each state.
 

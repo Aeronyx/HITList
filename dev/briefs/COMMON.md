@@ -87,7 +87,8 @@ worktrees (first command `git merge --ff-only master`). George is asleep and nob
   simulator (`HITList-<brief>`, iPhone 16, iOS 27.2) only when you need one and delete it after. Run one class with
   `-only-testing:` while you work; run the three suites once at the end, the Mac's and the iPhone's side by side.
 - **The runner's compiler is older** (Xcode 26.6, Swift 6.3): a `#Predicate` with more than two or three terms, long
-  literals and mixed arithmetic fail only there. Split them into typed steps, and guard 27-only symbols with
+  literals, strings joined with `+` round a closure and mixed arithmetic fail only there, and so does a variable named for the
+  function a closure of its own initializer calls (`let x = y.map { x($0) }`: write `Self.x`). Split them into typed steps, and guard 27-only symbols with
   `#if compiler(>=6.4)`.
 - **Your scratch files** go in a folder named after your brief inside the session's scratchpad, never in the repository.
 - **Report** as your final message: what changed per commit, tests before and after, how you proved it, every choice you
