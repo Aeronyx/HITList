@@ -470,6 +470,13 @@ final class TodoistLastImportTests: XCTestCase {
         other.add("theirs", "Someone else's task", in: "inbox", added: now)
         try await road.connect(other)
         XCTAssertTrue(road.model.earlierImport?.line?.contains("though 46 are no longer open in Todoist.") == true)
+
+        // The record lost, Import would bring again whatever changed since: the line would not be true, and the warning about
+        // tasks already here by title is there instead.
+        try FileManager.default.removeItem(at: road.ledgerURL)
+        try await road.connect(last)
+        XCTAssertNil(road.model.earlierImport?.line)
+        XCTAssertNotNil(road.model.plan?.secondDeviceWarning)
     }
 
     /// The import's day as this device writes it, its year only when that is another, and never broken over two lines.
