@@ -19,6 +19,12 @@ struct ClaudeSettingsSection: View {
     @State private var mode: ClaudeAccessRule.Mode
     @State private var hiddenLabel: String
     @State private var sharedLabel: String
+    /// The label's name as it is being typed. What Claude sees follows once it is whole (`keepLabel`): "privat" hides nothing, and
+    /// whoever asked at that moment was told everything.
+    @State private var typedLabel: String
+    @FocusState private var isTypingLabel: Bool
+    /// How long a name has to stand to be taken for whole.
+    private let labelRests: Duration
     @State private var counts: (visible: Int, total: Int)?
     @State private var exportText = ""
     @State private var copied: String?
@@ -30,14 +36,16 @@ struct ClaudeSettingsSection: View {
         case done(String, ok: Bool)
     }
 
-    init(settings: ClaudeSettings = ClaudeSettings(), connector: ClaudeAccountConnector? = nil) {
+    init(settings: ClaudeSettings = ClaudeSettings(), connector: ClaudeAccountConnector? = nil, labelRests: Duration = .seconds(2)) {
         self.settings = settings
+        self.labelRests = labelRests
         given = connector
         let rule = settings.rule
         _toggle = State(initialValue: ClaudeIntegration.Switch(isOn: settings.isAllowed))
         _mode = State(initialValue: rule.mode)
         _hiddenLabel = State(initialValue: rule.hiddenLabel)
         _sharedLabel = State(initialValue: rule.sharedLabel)
+        _typedLabel = State(initialValue: rule.ruleLabel)
         _mayOrganize = State(initialValue: settings.mayOrganize)
     }
 
@@ -59,7 +67,7 @@ struct ClaudeSettingsSection: View {
 
     var body: some View {
         let parts = parts
-        let question = ClaudeIntegration.confirmation(rule: rule, mac: Self.isMac)
+        let question = ClaudeIntegration.confirmation(rule: rule, mac: Self.isMac, account: hasRelay && settings.isAccountOn)
         VStack(alignment: .leading, spacing: HITSpacing.xl) {
             masterGroup
             if parts.contains(.privacy) { accessGroup.transition(.opacity) }
@@ -76,10 +84,21 @@ struct ClaudeSettingsSection: View {
         }
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: toggle.isOn)
         .onAppear { if toggle.isOn { refresh() } }
-        .onChange(of: rule) { _, new in
-            settings.rule = new
-            refresh()
-            connector?.ruleChanged()
+        .onChange(of: rule) { _, new in goBy(new) }
+        .onChange(of: mode) { old, _ in
+            keepLabel(of: old)
+            typedLabel = rule.ruleLabel
+        }
+        .onChange(of: isTypingLabel) { _, isTyping in
+            guard !isTyping else { return }
+            keepLabel(of: mode)
+            typedLabel = rule.ruleLabel
+        }
+        .onDisappear {
+            // Left in the middle of it: what stands in the field is meant.
+            let before = rule
+            keepLabel(of: mode)
+            if rule != before { goBy(rule) }
         }
         .onChange(of: toggle.isOn) { _, on in
             settings.isAllowed = on
@@ -129,7 +148,13 @@ struct ClaudeSettingsSection: View {
             HITMenuRow(mode == .allExceptHidden ? "Hidden label" : "Shared label", systemImage: "tag", trailing: {
                 HStack(spacing: 2) {
                     Text("@").foregroundStyle(Theme.secondaryText)
-                    TextField("label", text: mode == .allExceptHidden ? $hiddenLabel : $sharedLabel)
+                    TextField("label", text: $typedLabel)
+                        .focused($isTypingLabel)
+                        .onSubmit { keepLabel(of: mode) }
+                        .task(id: typedLabel) {
+                            try? await Task.sleep(for: labelRests)
+                            if !Task.isCancelled { keepLabel(of: mode) }
+                        }
                         .textFieldStyle(.plain)
                         .font(HITType.body)
                         .multilineTextAlignment(.trailing)
@@ -290,6 +315,20 @@ struct ClaudeSettingsSection: View {
             try? await Task.sleep(for: .seconds(2))
             if copied == id { withAnimation { copied = nil } }
         }
+    }
+
+    /// What was typed is the label's name from now on. An empty field is no name, and the label stays what it was.
+    private func keepLabel(of mode: ClaudeAccessRule.Mode) {
+        let name = ClaudeAccessRule.normalized(typedLabel, fallback: "")
+        guard !name.isEmpty else { return }
+        if mode == .allExceptHidden { hiddenLabel = name } else { sharedLabel = name }
+    }
+
+    /// What Claude sees from now on.
+    private func goBy(_ rule: ClaudeAccessRule) {
+        settings.rule = rule
+        refresh()
+        connector?.ruleChanged()
     }
 
     /// The counts and the export text for the current rule.

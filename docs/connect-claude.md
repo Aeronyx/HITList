@@ -67,7 +67,9 @@ may run without asking you first.
 
 HITList on a Mac that is awake answers at once. If none is, the relay wakes HITList on your iPhone, which takes a few seconds. If neither
 answers, a change you asked for waits on the relay and is made as soon as one does, and Claude tells you so. Turn on **Answer while my devices
-sleep** to let Claude read a copy of your open tasks meanwhile; tasks hidden from Claude are never in it.
+sleep** to let Claude read a copy of your open tasks meanwhile; tasks hidden from Claude are never in it. The relay keeps one copy, from the
+device that changed something last: turn it on where you use HITList most, or on all of them. Turned off, the copy is deleted, or, if the
+relay can't be reached just then, as soon as it can.
 
 ### Disconnect
 
