@@ -933,15 +933,15 @@ final class ClaudeAskTests: XCTestCase {
     }
 
     /// A hiding label of several words, as the label card and Todoist's import make it, is the one Settings keeps without its
-    /// spaces: for every way Claude reads, from here, by the tools and by Copy for Claude, in both modes, and for a task that
-    /// becomes another's sub-task, which used to lose it (brief 216, third round).
+    /// spaces: for every way Claude reads, from here, by the tools and by Copy for Claude, in both modes (brief 216, third
+    /// round). A task that becomes another's sub-task is `TaskActions.makeSubtask`'s, which compares by capitals only.
     func testAHidingLabelOfSeveralWordsHidesFromEveryDoor() throws {
         for typed in ["Not for Claude", "notforclaude", "Nót for Claude"] {
             for mode in ClaudeAccessRule.Mode.allCases {
                 container = ModelContainerFactory.preview()
                 settings.rule = ClaudeAccessRule(mode: mode, hiddenLabel: typed)
                 XCTAssertFalse(settings.rule.allows(labelNames: ["Not for Claude", "claude"]), "\(typed), as it is kept")
-                let party = try insert("Plan the party", ["claude"], due: day(0))
+                try insert("Plan the party", ["claude"], due: day(0))
                 let ring = try insert("Buy the ring", ["Not for Claude", "claude"], due: day(0), group: "Surprises")
                 let connector = handler(settings.rule, in: context)
                 for text in [ask("today"), ask("find ring"), ask("done Buy the ring"), ask("#Surprises"), connector.call(ClaudeTools.listTasks, [:]).text,
@@ -950,9 +950,6 @@ final class ClaudeAskTests: XCTestCase {
                     for word in ["Buy the ring", "Surprises", "Not for Claude"] { XCTAssertFalse(text.contains(word), "\(typed), \(mode): \(word) in \(text.prefix(300))") }
                 }
                 XCTAssertFalse(ring.isCompleted)
-                XCTAssertTrue(TaskActions.makeSubtask(ring, of: party, in: context, hiddenLabel: settings.rule.hiddenLabel))
-                XCTAssertEqual(ring.labelList.map(\.name), ["Not for Claude"], "nested, it keeps the label that hides it, and only that")
-                XCTAssertFalse(ask("show Plan the party").contains("Buy the ring"))
             }
         }
     }

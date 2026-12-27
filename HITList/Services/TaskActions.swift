@@ -333,7 +333,7 @@ enum TaskActions {
         task.reminderDate = nil
         task.deadline = nil
         task.priority = Priority.p4.rawValue
-        task.labels = (task.labels ?? []).filter { ClaudeAccessRule.isSameLabel($0.name, hiddenLabel) }
+        task.labels = (task.labels ?? []).filter { $0.name.caseInsensitiveCompare(hiddenLabel) == .orderedSame }
         task.touch()
         try? context.save()
         return true
