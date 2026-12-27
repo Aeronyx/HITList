@@ -54,7 +54,7 @@ from a copy, if the person has asked for one to be kept.
 Every request carries `Authorization: Bearer <inbox key>`, the key the ring's pages already keep.
 
 - `GET /connector/status` → `{"address":"https://…/mcp","apps":[{"name","since","lastUsedAt"}],"devices":[{"device","platform",
-  "connected","lastSeenAt"}],"copy":{"asOf","characters"}|null,"waiting":0}` (dates ISO 8601).
+  "connected","lastSeenAt","sees"}],"copy":{"asOf","characters"}|null,"waiting":0}` (dates ISO 8601).
 - `POST /connector/code` → `{"code":"K7MP-2QXW","expiresAt":"…"}`: ten minutes, one use, a new one replaces the last.
 - `POST /connector/disconnect` → `{"ok":true}`: every app signed out, what waits and the copy gone.
 - `GET /connector/socket?device=<id>&platform=macOS|iOS|iPadOS` (upgrade to a WebSocket). Text frames of JSON with a `type`. The
@@ -64,7 +64,7 @@ Device → relay:
 
 | type | fields |
 |---|---|
-| `hello` | `protocol` (1), `app` ("1.0.1 (39)"), `definitions` (the hash of its tool definitions) |
+| `hello` | `protocol` (1), `app` ("1.0.1 (39)"), `definitions` (the hash of its tool definitions), `sees` (in words, what this device lets Claude see: only for the status, so HITList can say when two devices differ) |
 | `definitions` | `hash`, `instructions`, `tools` (as `tools/list` gives them) |
 | `take` | `id`: this device will do the call it was offered |
 | `result` | `id`, `text`, `isError` |

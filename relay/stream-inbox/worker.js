@@ -21,6 +21,11 @@
 // George's Cloudflare account (`wrangler secret put`).
 
 import { DurableObject } from "cloudflare:workers";
+import { HITListConnector, keyedRoutes, openRoute } from "./connector.js";
+
+// HITList's connector for a person's Claude account (round 42): a module and a Durable Object of its own. It shares the
+// inbox key with the ring's endpoints, and the devices' push tokens (`wakeForClaude`), nothing else.
+export { HITListConnector };
 
 const MAX_BODY = 16 * 1024;
 const MAX_KEYED_BODY = 256 * 1024;
@@ -91,6 +96,10 @@ const MCP_PROTOCOL = "2025-06-18";
 const DEFAULT_MCP_URL = "https://api.sandbar.com/mcp";
 const APNS_TOPIC = "com.trammells.hitlist";
 const APNS_BODY = JSON.stringify({ aps: { "content-available": 1 }, hitlist: { inbox: 1 } });
+// Claude asked something and no device was there: `inbox` stays, so that a HITList from before the connector takes it
+// for the ring's.
+const APNS_CLAUDE_BODY = JSON.stringify({ aps: { "content-available": 1 }, hitlist: { inbox: 1, claude: 1 } });
+const CLAUDE_GAP_MS = 20_000;
 
 const ENDED = "Stream's sign-in for the relay has ended. Reconnect Stream in HITList: Settings → Stream Ring.";
 
@@ -134,6 +143,8 @@ async function route(request, env) {
     case "GET /stream/callback":
       return callbackPage(url, env);
   }
+  const connector = await openRoute(request, env, url);
+  if (connector) return connector;
   const keyed = KEYED[name];
   if (!keyed || (url.pathname.startsWith("/__test/") && env.RELAY_TEST_MODE !== "1")) return json({ error: "Not found." }, 404);
   if (!(await hasInboxKey(request, env))) return json({ error: "Unauthorized." }, 401);
@@ -142,6 +153,8 @@ async function route(request, env) {
 
 /// The endpoints HITList uses, each behind the inbox key.
 const KEYED = {
+  ...keyedRoutes,
+
   async "POST /inbox/claim"(request, env) {
     const body = await readJSON(request);
     const device = body && typeof body.device === "string" ? body.device.trim() : "";
@@ -436,8 +449,9 @@ export class StreamInbox extends DurableObject {
     // Round 3: each device's own wake-ups (the push service that took its token, its last success and trouble, a token
     // Apple refused), added in place on a relay that ran before.
     const deviceColumns = this.sql.exec("PRAGMA table_info(devices)").toArray().map((c) => c.name);
+    // Round 42: when it was last woken for Claude, apart from the ring's `last_push_at`.
     for (const [column, type] of [["proven_environment", "TEXT"], ["last_ok_at", "INTEGER"], ["last_error", "TEXT"],
-      ["last_error_at", "INTEGER"], ["refused_at", "INTEGER"]]) {
+      ["last_error_at", "INTEGER"], ["refused_at", "INTEGER"], ["last_claude_push_at", "INTEGER"]]) {
       if (!deviceColumns.includes(column)) this.sql.exec(`ALTER TABLE devices ADD COLUMN ${column} ${type}`);
     }
     // Round 3: wake-ups that wait (the inbox's alarm runs them): an iPhone's, for a capture still unclaimed ("phones").
@@ -928,6 +942,20 @@ export class StreamInbox extends DurableObject {
     return this.sendPushes(devices).catch((error) => console.error("push:", error && error.message));
   }
 
+  /// Claude asked HITList something and no device was connected (connector.js): every device is woken now, a Mac and an
+  /// iPhone alike and none after another, since one of them is waited for. Each at most every CLAUDE_GAP_MS, on a count of
+  /// its own: the ring's spacing (`last_push_at`), its waits and its retries neither see this nor are moved by it.
+  async wakeForClaude() {
+    if (!this.pushConfigured()) return { woken: 0 };
+    const now = this.now();
+    const devices = this.sql.exec(
+      `SELECT token, device, environment, proven_environment, platform FROM devices
+       WHERE refused_at IS NULL AND (last_claude_push_at IS NULL OR ? - last_claude_push_at >= ?)`, now, CLAUDE_GAP_MS).toArray();
+    for (const device of devices) this.sql.exec("UPDATE devices SET last_claude_push_at = ? WHERE token = ?", now, device.token);
+    await Promise.all(devices.map((device) => this.sendPushes([device], APNS_CLAUDE_BODY)));
+    return { woken: devices.length };
+  }
+
   /// The inbox's alarm: the wake-ups that waited, run when due.
   async alarm() {
     await this.runTimers();
@@ -984,7 +1012,7 @@ export class StreamInbox extends DurableObject {
   /// is tried once at the other service, whose answer is remembered for that token: a Release build signed for
   /// development names the wrong one (round 3, finding 3). A key that can't sign is said, with the devices it was for.
   /// The answer is each device's with Apple's answer (`{device, answer: {status, reason}}`), for `tryAgain`.
-  async sendPushes(devices) {
+  async sendPushes(devices, body = APNS_BODY) {
     const results = [];
     let providerToken;
     try {
@@ -995,7 +1023,7 @@ export class StreamInbox extends DurableObject {
     }
     for (const device of devices) {
       const first = device.proven_environment || device.environment;
-      let answer = await this.pushOne(device.token, first, providerToken);
+      let answer = await this.pushOne(device.token, first, providerToken, body);
       if (answer.status === 403 && answer.reason === "ExpiredProviderToken") {
         try {
           providerToken = await this.providerToken(providerToken);
@@ -1003,12 +1031,12 @@ export class StreamInbox extends DurableObject {
           this.noteKeyTrouble(`The relay's Apple push key couldn't be used (${words(error)}). Run setup.sh again with the .p8 file Apple gave you.`, [device]);
           continue;
         }
-        answer = await this.pushOne(device.token, first, providerToken);
+        answer = await this.pushOne(device.token, first, providerToken, body);
       }
       let used = first;
       if (answer.status === 400 && answer.reason === "BadDeviceToken") {
         const other = first === "production" ? "development" : "production";
-        const again = await this.pushOne(device.token, other, providerToken);
+        const again = await this.pushOne(device.token, other, providerToken, body);
         if (again.status === 200) used = other;
         answer = again.status === 400 && again.reason === "BadDeviceToken" ? { ...again, bothServices: true } : again;
       }
@@ -1018,7 +1046,7 @@ export class StreamInbox extends DurableObject {
     return results;
   }
 
-  async pushOne(token, environment, providerToken) {
+  async pushOne(token, environment, providerToken, body = APNS_BODY) {
     // APNS_HOST and APNS_SANDBOX_HOST are test.sh's pretend Apple; nothing else sets them.
     const host = environment === "production"
       ? this.env.APNS_HOST || "https://api.push.apple.com"
@@ -1032,7 +1060,7 @@ export class StreamInbox extends DurableObject {
           authorization: `bearer ${providerToken}`, "apns-push-type": "background", "apns-priority": "5",
           "apns-topic": APNS_TOPIC, "content-type": "application/json",
         },
-        body: APNS_BODY,
+        body,
         redirect: "manual",
         signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
       });

@@ -149,10 +149,16 @@ extension ClaudeToolHandler {
         case connector
         /// The Ask HITList action, in a shortcut (brief 216: Claude Duet).
         case shortcut
+        /// The person's Claude account, through their relay (round 42: Duet, claude.ai, Claude's phone apps).
+        case account
 
         /// What every line says besides the tool and the task.
         var logFields: [String: String] {
-            self == .shortcut ? ["via": "claude", "by": "shortcut"] : ["via": "claude"]
+            switch self {
+            case .connector: ["via": "claude"]
+            case .shortcut: ["via": "claude", "by": "shortcut"]
+            case .account: ["via": "claude", "by": "account"]
+            }
         }
     }
 

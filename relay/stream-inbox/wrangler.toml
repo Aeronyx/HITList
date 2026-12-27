@@ -1,6 +1,7 @@
-# The Stream ring's inbox for HITList (brief 176). `setup.sh` deploys it to your own Cloudflare account (the free plan
-# covers it: one Worker, one SQLite Durable Object, a cron trigger). Secrets are set with `wrangler secret put`, never
-# written here: INBOX_KEY (HITList's key, made by setup.sh) and STREAM_SECRET (Stream's webhook signing secret).
+# The Stream ring's inbox for HITList (brief 176) and HITList's connector for a Claude account (brief 221). `setup.sh`
+# deploys it to your own Cloudflare account (the free plan covers it: one Worker, two SQLite Durable Objects, a cron
+# trigger). Secrets are set with `wrangler secret put`, never written here: INBOX_KEY (HITList's key, made by setup.sh) and
+# STREAM_SECRET (Stream's webhook signing secret).
 name = "stream-inbox"
 main = "worker.js"
 compatibility_date = "2026-04-01"
@@ -11,9 +12,17 @@ preview_urls = false
 name = "INBOX"
 class_name = "StreamInbox"
 
+[[durable_objects.bindings]]
+name = "CONNECTOR"
+class_name = "HITListConnector"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["StreamInbox"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["HITListConnector"]
 
 # Every minute: old captures dropped and, once Stream's MCP is connected, Stream asked for what was said lately.
 [triggers]
