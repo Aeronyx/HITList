@@ -291,9 +291,11 @@ struct TaskEditorDraft: Equatable {
         isBeforeDue(token) && token.text.hasPrefix("!")
     }
 
-    /// The phrase lies inside the stored title's words, untyped in this editing session.
+    /// The phrase lies inside the stored title's words, untyped in this editing session; punctuation typed beside it
+    /// ("Dinner Friday, with Ana") does not make it typed (`QuickAddDisabledPhrase.core`).
     private func isStored(_ phrase: QuickAddDisabledPhrase) -> Bool {
-        untouched.contains { $0.lowerBound <= phrase.start && phrase.start + phrase.length <= $0.upperBound }
+        let words = phrase.core
+        return untouched.contains { $0.lowerBound <= words.start && words.start + words.length <= $0.upperBound }
     }
 
     private func isStored(_ token: QuickAddToken) -> Bool {
@@ -386,7 +388,8 @@ struct TaskEditorDraft: Equatable {
     /// `spans` (UTF-8 stretches of `old`) after the text became `new`: a stretch before the change stays, one
     /// after it moves with it, one the change reaches is cut where the change is (typing inside a word splits
     /// it, so the word is no longer untouched). Where the change could sit in more than one place (a letter
-    /// typed next to the same letter), the place that splits no word wins, then the one keeping most.
+    /// typed next to the same letter), the place that splits no word wins, then the one keeping most. A word the change
+    /// covers without changing it (the keyboard's capital, a line rewritten) stays untouched (`EditedWords`, brief 220).
     static func carried(_ spans: [Range<Int>], from old: String, to new: String) -> [Range<Int>] {
         guard !spans.isEmpty, old != new else { return spans }
         let a = Array(old.utf8), b = Array(new.utf8)
@@ -405,23 +408,60 @@ struct TaskEditorDraft: Equatable {
         func splits(_ offset: Int) -> Int {
             offset > 0 && offset < a.count && !isSpace(a[offset - 1]) && !isSpace(a[offset]) ? 1 : 0
         }
-        func candidate(_ p: Int, _ s: Int) -> (spans: [Range<Int>], splits: Int, kept: Int) {
+        /// A stretch kept, where it was and where it is; `isWord`: one the change covers.
+        struct Piece {
+            var old: Range<Int>
+            var new: Range<Int>
+            var span: Int
+            var isWord = false
+        }
+        func candidate(_ p: Int, _ s: Int) -> (pieces: [Piece], splits: Int, kept: Int) {
             let changedEnd = a.count - s, delta = b.count - a.count
-            var result: [Range<Int>] = []
-            for span in spans {
-                if span.lowerBound < p { result.append(span.lowerBound..<min(span.upperBound, p)) }
+            var result: [Piece] = []
+            for (index, span) in spans.enumerated() {
+                if span.lowerBound < p {
+                    let kept = span.lowerBound..<min(span.upperBound, p)
+                    result.append(Piece(old: kept, new: kept, span: index))
+                }
                 if span.upperBound > changedEnd {
-                    result.append((max(span.lowerBound, changedEnd) + delta)..<(span.upperBound + delta))
+                    let kept = max(span.lowerBound, changedEnd)..<span.upperBound
+                    result.append(Piece(old: kept, new: (kept.lowerBound + delta)..<(kept.upperBound + delta), span: index))
                 }
             }
-            result = result.filter { !$0.isEmpty }
-            return (result, splits(p) + splits(changedEnd), result.reduce(0) { $0 + $1.count })
+            result.removeAll { $0.old.isEmpty }
+            return (result, splits(p) + splits(changedEnd), result.reduce(0) { $0 + $1.old.count })
         }
         let first = candidate(prefix, suffix), second = candidate(prefix2, suffix2)
-        if second.splits < first.splits || (second.splits == first.splits && second.kept > first.kept) {
-            return second.spans
+        let takesSecond = second.splits < first.splits || (second.splits == first.splits && second.kept > first.kept)
+        var pieces = takesSecond ? second.pieces : first.pieces
+
+        let words = EditedWords.unchanged(from: a, to: b, prefix: takesSecond ? prefix2 : prefix, suffix: takesSecond ? suffix2 : suffix)
+        for word in words {
+            guard let span = spans.firstIndex(where: { $0.lowerBound <= word.old.lowerBound && word.old.upperBound <= $0.upperBound })
+            else { continue }
+            pieces.append(Piece(old: word.old, new: word.new, span: span, isWord: true))
         }
-        return first.spans
+        guard pieces.contains(where: \.isWord) else { return pieces.map(\.new) }
+        // A word kept joins what stood beside it in the same stretch, with only space between them then and now, so a
+        // phrase of several words ("next friday") stays in one piece.
+        pieces.sort { ($0.new.lowerBound, $0.new.upperBound) < ($1.new.lowerBound, $1.new.upperBound) }
+        var joined: [Piece] = []
+        for piece in pieces {
+            if var last = joined.last, last.span == piece.span, last.isWord || piece.isWord,
+               piece.old.lowerBound >= last.old.lowerBound,
+               piece.new.lowerBound <= last.new.upperBound
+                || (piece.old.lowerBound >= last.old.upperBound
+                    && EditedWords.isBlank(a, last.old.upperBound..<piece.old.lowerBound)
+                    && EditedWords.isBlank(b, last.new.upperBound..<piece.new.lowerBound)) {
+                last.old = last.old.lowerBound..<max(last.old.upperBound, piece.old.upperBound)
+                last.new = last.new.lowerBound..<max(last.new.upperBound, piece.new.upperBound)
+                last.isWord = true
+                joined[joined.count - 1] = last
+            } else {
+                joined.append(piece)
+            }
+        }
+        return joined.map(\.new)
     }
 
     // MARK: Sub-tasks

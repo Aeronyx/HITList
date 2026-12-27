@@ -49,9 +49,29 @@ public struct QuickAddDisabledPhrase: Hashable, Codable, Sendable {
 
     var span: Range<Int> { start..<(start + length) }
 
+    /// The phrase without the punctuation at its ends, which the parser counts into it ("Friday,"). Whether a phrase was
+    /// kept as text, or stood in the title already, is asked of this: a comma typed after "Friday" is not a new date
+    /// (brief 220).
+    public var core: QuickAddDisabledPhrase {
+        let characters = Array(key.text)
+        var lower = 0, upper = characters.count
+        while upper > lower + 1, Self.closing.contains(characters[upper - 1]) { upper -= 1 }
+        while lower < upper - 1, Self.opening.contains(characters[lower]) { lower += 1 }
+        guard lower > 0 || upper < characters.count else { return self }
+        let before = String(characters[..<lower]).utf8.count, after = String(characters[upper...]).utf8.count
+        guard before + after < length else { return self }
+        return QuickAddDisabledPhrase(key: QuickAddTokenKey(kind: key.kind, text: String(characters[lower..<upper])),
+                                      start: start + before, length: length - before - after)
+    }
+
+    /// Never "!" at the start, which begins a reminder.
+    private static let opening: Set<Character> = ["(", "[", "\"", "'", "“", "‘"]
+    private static let closing: Set<Character> = [",", ".", ";", ":", "?", "!", ")", "]", "\"", "'", "”", "’"]
+
     /// The phrases still in the text after it changed from `old` to `new`: a phrase before or after the
     /// changed stretch moves with it; one the change touches (a character of it typed over, deleted or put
-    /// inside it) is forgotten, as is one whose words are no longer there.
+    /// inside it) is forgotten, as is one whose words are no longer there. A phrase whose every word came through the
+    /// change (the keyboard gave it a capital) stays off (`EditedWords`).
     public static func carried(_ phrases: Set<QuickAddDisabledPhrase>, from old: String, to new: String) -> Set<QuickAddDisabledPhrase> {
         guard !phrases.isEmpty, old != new else { return phrases }
         let a = Array(old.utf8), b = Array(new.utf8)
@@ -62,17 +82,33 @@ public struct QuickAddDisabledPhrase: Hashable, Codable, Sendable {
         let changedEnd = a.count - suffix
         let delta = b.count - a.count
         var kept = Set<QuickAddDisabledPhrase>()
+        let same = EditedWords.unchanged(from: a, to: b, prefix: prefix, suffix: suffix)
         for var phrase in phrases {
             if phrase.span.upperBound <= prefix {
                 // Before the change.
             } else if phrase.start >= changedEnd {
                 phrase.start += delta
+            } else if let span = Self.moved(phrase.core.span, same, prefix: prefix, changedEnd: changedEnd, delta: delta) {
+                phrase = QuickAddDisabledPhrase(key: phrase.core.key, start: span.lowerBound, length: span.count)
             } else {
                 continue
             }
             if phrase.isPresent(in: new) { kept.insert(phrase) }
         }
         return kept
+    }
+
+    /// Where `span` of the old text is in the new one when both its ends came through the change: an end before the
+    /// changed stretch, after it, or at the edge of a word that did (`isPresent` then checks the words between).
+    private static func moved(_ span: Range<Int>, _ same: [EditedWords.Pair], prefix: Int, changedEnd: Int, delta: Int) -> Range<Int>? {
+        let lower = span.lowerBound < prefix ? same.first { $0.old.lowerBound == span.lowerBound }?.new.lowerBound ?? span.lowerBound
+            : span.lowerBound >= changedEnd ? span.lowerBound + delta
+            : same.first { $0.old.lowerBound == span.lowerBound }?.new.lowerBound
+        let upper = span.upperBound > changedEnd ? same.first { $0.old.upperBound == span.upperBound }?.new.upperBound ?? span.upperBound + delta
+            : span.upperBound <= prefix ? span.upperBound
+            : same.first { $0.old.upperBound == span.upperBound }?.new.upperBound
+        guard let lower, let upper, lower < upper else { return nil }
+        return lower..<upper
     }
 
     /// Its words are at its place in `text`.
@@ -103,8 +139,9 @@ extension QuickAddParser {
     /// at that place is plain; the same words typed anywhere else are read as usual.
     public func parse(_ input: String, switchedOff phrases: Set<QuickAddDisabledPhrase>, mode: Mode = .final) -> QuickAddResult {
         guard !phrases.isEmpty else { return parse(input, mode: mode) }
+        let kept = Set(phrases.map(\.core))
         return parse(input, mode: mode) { key, span in
-            phrases.contains(QuickAddDisabledPhrase(key: key, start: span.lowerBound, length: span.count))
+            kept.contains(QuickAddDisabledPhrase(key: key, start: span.lowerBound, length: span.count).core)
         }
     }
 
