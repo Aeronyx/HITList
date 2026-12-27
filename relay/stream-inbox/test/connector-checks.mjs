@@ -351,10 +351,29 @@ inMain("the code HITList shows", async () => {
   check("seven letters are no try", goesOn(await tryCode(code)));
   same("another site's form is refused", (await (async () => { one.authorizeURL(); return one.typeCode(await showCode(), { headers: { "Sec-Fetch-Site": "cross-site" } }); })()).status, 403);
 
+  // Connect pressed twice: the browser sends the form twice and throws the first answer away.
   code = await showCode();
   one.authorizeURL();
-  const both = await Promise.all(Array.from({ length: 8 }, () => one.typeCode(code)));
-  same("eight at once with one right code: one goes on", both.filter(goesOn).length, 1);
+  const [sent, sentAgain] = [await one.typeCode(code), await one.typeCode(code)];
+  check("the same form sent twice: the second answer is as good as the first", goesOn(sent) && goesOn(sentAgain), sentAgain.status);
+  const [dropped, heard] = [sent, sentAgain].map((answer) => (goesOn(answer) ? secret(one.wayBack(answer).searchParams.get("code")) : "none"));
+  same("and takes its place: one sign-in comes of a code", [(await one.exchange(dropped)).json.error, (await one.exchange(heard)).status], ["invalid_grant", 200]);
+  check("once the app has used it, the code is good no more, for that form either", !goesOn(await one.typeCode(code)));
+  code = await showCode();
+  check("nor is it ever for another sign-in", goesOn(await tryCode(code)) && !goesOn(await tryCode(code)));
+  code = await showCode();
+  one.authorizeURL();
+  await one.typeCode(code);
+  await clock(MINUTE + 1000);
+  check("nor a minute later", !goesOn(await one.typeCode(code)));
+  await clock(0);
+  code = await showCode();
+  const eight = await Promise.all(Array.from({ length: 8 }, () => {
+    const app = Object.assign(new FakeClaude(ADDRESS), { server: one.server, client: one.client });
+    app.authorizeURL();
+    return app.typeCode(code);
+  }));
+  same("eight sign-ins at once with one right code: one goes on", eight.filter(goesOn).length, 1);
 
   // A stranger who knows the address tries codes all the while. They guess none (there are 282 billion), and the page and the
   // code HITList shows aren't theirs to end.

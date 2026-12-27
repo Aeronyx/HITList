@@ -781,22 +781,32 @@ export class HITListConnector extends DurableObject {
   }
 
   /// The code typed on the page, and with it what the app asked. One synchronous step: however many tries come at once,
-  /// each is counted, and a code is good for one of them. A wrong one is answered alike, and as fast, whether HITList shows
+  /// each is counted, and a code is good for one sign-in. A wrong one is answered alike, and as fast, whether HITList shows
   /// a code or not, and writes nothing: a stranger can send any number.
   async signIn({ typed, grant, client, name, redirect, challenge, resource }) {
     const now = this.now();
     const kept = this.getMeta("code", null);
     const code = kept && kept.expiresAt > now ? kept : null;
-    if (!isSame(typed, code ? code.hash : "0".repeat(64))) {
+    if (!isSame(typed, code ? code.hash : "0".repeat(64)) || !this.isUnused(code, challenge)) {
       this.wrong += 1;
       if (code && this.wrong >= WRONG_ENDS_CODE) this.deleteMeta("code");
       return { ok: false };
     }
-    this.deleteMeta("code");
+    this.setMeta("code", { ...code, expiresAt: Math.min(code.expiresAt, now + MINUTE_MS), usedBy: challenge, grant });
     this.sql.exec("INSERT INTO tokens (hash, kind, app, generation, expires_at, data) VALUES (?, 'grant', ?, 0, ?, ?)",
       grant, randomToken(12), now + GRANT_MS, JSON.stringify({ client, name, redirect, challenge, resource }));
     await this.arm();
     return { ok: true };
+  }
+
+  /// Whether a code is still to be used. For a minute that holds for the sign-in that used it, too (its PKCE challenge says
+  /// that it is the same), as long as the app hasn't: Connect pressed twice sends the form twice, and the browser throws the
+  /// first answer away. What that one gave is taken back here, so one sign-in comes of a code. (Review 224: in Chrome and
+  /// Safari alike the person had typed the right code and read that it isn't right.)
+  isUnused(code, challenge) {
+    if (!code.usedBy) return true;
+    return code.usedBy === challenge && this.sql.exec(
+      "DELETE FROM tokens WHERE hash = ? AND kind = 'grant' AND used_at IS NULL RETURNING hash", code.grant).toArray().length > 0;
   }
 
   /// OAuth's code for a sign-in's first tokens. Used once: a second time means that somebody else has it too, and ends

@@ -85,12 +85,12 @@ answered from the copy, if you had HITList leave one, with its moment and the fi
 sentence that HITList can't be reached.
 
 **The sign-in** is OAuth 2.1 as Claude's client asks for it, with this relay as its own authorization server. The code
-is eight letters and numbers, good once and for ten minutes. A thousand wrong tries end it: there are 282 billion codes,
-so nobody guesses one, and a stranger who knows the address can't end yours before you have typed it. The sign-in goes
-back to `claude.ai`, `claude.com` or an app on the same computer (Claude Code), and nowhere else. Claude's token lives
-an hour and is renewed with one that is good once and ends after 180 days unused; when the same sign-in turns out to be
-used in two places, it ends for both. "Disconnect" in HITList signs every app out and takes away what waits and the
-copy; so does a new inbox key, as whoever had the old one could have let themselves in.
+is eight letters and numbers, good for one sign-in and for ten minutes. A thousand wrong tries end it: there are 282
+billion codes, so nobody guesses one, and a stranger who knows the address can't end yours before you have typed it. The
+sign-in goes back to `claude.ai`, `claude.com` or an app on the same computer (Claude Code), and nowhere else. Claude's
+token lives an hour and is renewed with one that is good once and ends after 180 days unused; when the same sign-in
+turns out to be used in two places, it ends for both. "Disconnect" in HITList signs every app out and takes away what
+waits and the copy; so does a new inbox key, as whoever had the old one could have let themselves in.
 
 ## Where captures come from
 
@@ -190,8 +190,8 @@ Claude's side, open to anyone and worth nothing without a code:
 For the connector, in a database of its own:
 
 - For each app signed in: the name it gave itself, since when, when it was last used (to the minute), and one-way hashes
-  of its tokens, until they end; never a token. The code HITList shows, as a hash keyed with the inbox key, until it is
-  used or ten minutes.
+  of its tokens, until they end; never a token. The code HITList shows, as a hash keyed with the inbox key, for ten
+  minutes, or one from when it is used.
 - A change that waits, as Claude asked it, until a device has done it, or three days; then how it ended (HITList's
   answer, cut at 1,500 characters) until Claude has heard, or a week. A question and its answer are never kept.
 - The copy, if you had HITList leave one: the newest, 400,000 characters at most, until you turn it off or disconnect, or
