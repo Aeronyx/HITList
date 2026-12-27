@@ -625,15 +625,18 @@ final class PopoutController {
     }
 
     private(set) var addedToast: AddedToast?
+    /// The generation of a toast still waiting for the iPhone's card to go.
+    @ObservationIgnored private var awaitedToast: Int?
 
     /// `group`: the Group it went to, by name. `delay`: the iPhone's card and keyboard go first.
     func showAdded(_ added: AddedToast.Added, to group: String, after delay: Duration = .zero) {
         let generation = clearForSoloToast()
+        awaitedToast = generation
         let lifetime = soloLifetime
         Task { [weak self] in
             if delay > .zero { try? await Task.sleep(for: delay) }
-            // Another toast, or another new task, came meanwhile.
-            guard let self, self.soloGeneration == generation else { return }
+            // Another toast came meanwhile, or another card or an editor was opened.
+            guard let self, self.soloGeneration == generation, self.awaitedToast == generation else { return }
             withAnimation(HITMotion.enter) {
                 self.addedToast = AddedToast(message: "Added to \(group)", added: added, generation: generation)
             }
@@ -645,6 +648,7 @@ final class PopoutController {
 
     /// It goes as soon as something else is popped out: the next card, or an editor, its own task's or another's.
     private func dismissAddedToast() {
+        awaitedToast = nil
         guard addedToast != nil else { return }
         withAnimation(HITMotion.exit) { addedToast = nil }
     }

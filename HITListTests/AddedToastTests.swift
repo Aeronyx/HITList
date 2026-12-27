@@ -124,6 +124,11 @@ final class AddedToastTests: XCTestCase {
         XCTAssertNil(popouts.addedToast)
         XCTAssertNotNil(popouts.moveToast)
 
+        popouts.showAdded(.task(a.id), to: "Inbox", after: .milliseconds(80))
+        popouts.openQuickAdd(.inbox)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(popouts.addedToast, "never over the next card")
+
         popouts.showAdded(.task(a.id), to: "Inbox")
         await wait { popouts.addedToast != nil }
         popouts.openQuickAdd(.inbox)
