@@ -611,6 +611,7 @@ struct QuickAddPopout: View {
                         .frame(width: 18)
                     SubtaskLineField(placeholder: "Sub-task", text: lineBinding(index), isFocused: focusedLine == index,
                                      onFocus: { focusedLine = index },
+                                     onBlur: { if focusedLine == index { focusedLine = nil } },
                                      onReturn: { lineReturn(index) },
                                      onDeleteEmpty: { lineDelete(index) })
                         .accessibilityLabel("Sub-task \(index + 1)")

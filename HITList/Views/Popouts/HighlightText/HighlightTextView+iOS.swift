@@ -42,14 +42,17 @@ struct HighlightTextField: UIViewRepresentable {
     private func apply(to view: HighlightUITextView, context: Context) {
         view.apply(style: style, placeholder: placeholder)
         // Never while an input method is composing: setting the text would throw the composition away. A caret asked
-        // for with the text (a pick from the reminder list) goes where asked, once; otherwise to the end.
-        let caret = caretRequest.flatMap { $0.serial != context.coordinator.appliedCaretSerial ? $0 : nil }
-        if view.markedTextRange == nil, view.text != text {
-            view.setTextFromOwner(text, caret: caret?.offset)
-            if let caret { context.coordinator.appliedCaretSerial = caret.serial }
-        } else if view.markedTextRange == nil, let caret {
-            view.placeCaretFromOwner(caret.offset)
-            context.coordinator.appliedCaretSerial = caret.serial
+        // for with the text (a pick from the reminder list) goes where asked, once; otherwise to the end. A text drawn
+        // from before the last keys is not the owner's word (`TextAgreement`): it is asked again a turn later.
+        if view.markedTextRange == nil {
+            switch context.coordinator.agreement.read(text, shown: view.text) {
+            case .inStep:
+                if let caret = context.coordinator.newCaret() { view.placeCaretFromOwner(caret) }
+            case .older:
+                context.coordinator.settleNextTurn(view)
+            case .owners:
+                context.coordinator.takeOwnersText(text, into: view)
+            }
         }
         view.highlightLayout.runs = runs
         view.updatePlaceholder()
@@ -94,6 +97,47 @@ struct HighlightTextField: UIViewRepresentable {
         var appliedCaretSerial: Int?
         /// The caret last told to the owner, so only a move is told.
         private var lastCaret: Int??
+        /// What the field and its owner agree the text is, and what the field has told since (brief 220).
+        var agreement = TextAgreement()
+        private var isSettling = false
+
+        /// The owner's caret ask, if it is a new one; asked for once.
+        func newCaret() -> Int? {
+            guard let ask = parent.caretRequest, ask.serial != appliedCaretSerial else { return nil }
+            appliedCaretSerial = ask.serial
+            return ask.offset
+        }
+
+        func takeOwnersText(_ text: String, into view: HighlightUITextView) {
+            view.setTextFromOwner(text, caret: newCaret())
+            agreement.agree(text)
+        }
+
+        /// An update carried a text from before the last keys: the owner's text as it is a turn later decides, when
+        /// every state written meanwhile has landed.
+        func settleNextTurn(_ view: HighlightUITextView) {
+            guard !isSettling else { return }
+            isSettling = true
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self else { return }
+                self.isSettling = false
+                guard let view, view.markedTextRange == nil else { return }
+                switch self.agreement.settle(owner: self.parent.text, shown: view.text) {
+                case .nothing: break
+                case .tellOwner: self.tellText(view)
+                case .takeOwners:
+                    self.takeOwnersText(self.parent.text, into: view)
+                    view.invalidateIntrinsicContentSize()
+                }
+            }
+        }
+
+        /// The view's text, told to the owner.
+        private func tellText(_ view: HighlightUITextView) {
+            guard parent.text != view.text else { return }
+            agreement.tell(view.text)
+            parent.text = view.text
+        }
 
         /// Tells the owner where the caret is: nil with a selection, while composing, or without the keyboard. Inside
         /// the owner's own update (its text set, `isApplyingOwnerText`) it waits a turn: state must not change there.
@@ -106,7 +150,9 @@ struct HighlightTextField: UIViewRepresentable {
             lastCaret = .some(caret)
             // A letter typed moves the caret before the text reaches the owner: were the owner to update then, its older
             // text could be written back over the letter. Told a turn later, the text is in step (a guard).
-            if (textView as? HighlightUITextView)?.isApplyingOwnerText == true || parent.text != textView.text {
+            if let view = textView as? HighlightUITextView, view.isApplyingOwnerText || parent.text != view.text {
+                // The text first, should the keyboard have changed it without a word (`TextAgreement`), then the caret in it.
+                settleNextTurn(view)
                 DispatchQueue.main.async { tell(caret) }
             } else {
                 tell(caret)
@@ -143,7 +189,7 @@ struct HighlightTextField: UIViewRepresentable {
             guard let view = textView as? HighlightUITextView else { return }
             view.updatePlaceholder()
             view.composingChanged()
-            if parent.text != view.text { parent.text = view.text }
+            tellText(view)
             view.invalidateIntrinsicContentSize()
             reportCaret(textView)
         }
@@ -164,6 +210,13 @@ struct HighlightTextField: UIViewRepresentable {
             guard let view = textView as? HighlightUITextView else { return }
             view.wantsFocus = false
             lastFocus = false
+            // The owner still says "focused" until it is told, and it is drawn again before that (the caret's report
+            // below, another field's focus). Marked as reported first, that word is stale, not an ask for the keyboard:
+            // until brief 220 the title took it back from the description a tenth of a second after a tap there.
+            if !view.isMovingKeyboardForOwner, parent.isFocused {
+                reported = false
+                reportedAt = .now
+            }
             reportCaret(textView)
             guard !view.isMovingKeyboardForOwner else { return }
             DispatchQueue.main.async { [weak self, weak view] in
@@ -241,6 +294,8 @@ final class HighlightUITextView: UITextView {
         // Standard autocorrect and sentence capitals (George, 0.4.0): the parser reads tokens in any case.
         autocapitalizationType = .sentences
         autocorrectionType = .default
+        // The keyboard's grey guesses are put into the text itself, where the parser would read a word nobody typed.
+        inlinePredictionType = .no
         adjustsFontForContentSizeCategory = false
         setContentHuggingPriority(.defaultLow, for: .horizontal)
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
