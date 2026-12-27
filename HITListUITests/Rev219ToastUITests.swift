@@ -210,46 +210,20 @@ final class Rev219ToastUITests: XCTestCase {
         XCTAssertEqual(title.value as? String, "Water the ferns")
     }
 
-    private var discard: XCUIElement { app.buttons["quickAddDiscard"].firstMatch }
-
-    /// The panel with the next task typed: Open asks Discard first; keeping on editing forgets the Open; Discard after Open
-    /// opens that very task.
-    func testOpenAsksOverTypingInThePanel() throws {
+    /// The panel with the next task typed: the last one's toast goes, and the typing is where it was.
+    func testTypingTheNextTaskSendsTheToastAway() throws {
         try XCTSkipUnless(isPad, "the iPad's panel")
         launch(["-seedDemoData", "YES"])
         _ = openCard()
-        let title = element("editorTitle"), field = element("quickAddTitle")
-        for (words, keeps) in [("Sweep the yard", true), ("Water the ferns", true), ("Feed the cat", false)] {
+        for words in ["Sweep the yard", "Water the ferns"] {
             app.typeText(words)
             app.buttons["quickAddSave"].tap()
             let toast = app.buttons["Added to Inbox, Open"].firstMatch
             XCTAssertTrue(toast.waitForExistence(timeout: 3), words)
-            app.typeText("Call the plumber")
-            toast.tap()
-            XCTAssertTrue(discard.waitForExistence(timeout: 3), "\(words): it asks")
-            XCTAssertFalse(title.exists)
-            pause(0.4)
-            if keeps {
-                // Its own words first, then the card's ground, between its chips and its foot.
-                if words == "Sweep the yard" { field.tap() } else {
-                    field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 78)).tap()
-                }
-                XCTAssertTrue(discard.waitForNonExistence(timeout: 3), "kept")
-                XCTAssertEqual(field.value as? String, "Call the plumber")
-                app.buttons["Close"].firstMatch.tap()
-                XCTAssertTrue(discard.waitForExistence(timeout: 3), "× asks for itself")
-                discard.tap()
-                XCTAssertTrue(field.waitForNonExistence(timeout: 3))
-                pause(0.8)
-                XCTAssertFalse(title.exists, "the Open given up before opens nothing now")
-                _ = openCard()
-            } else {
-                shot("219 iPad, Open asks")
-                discard.tap()
-                XCTAssertTrue(title.waitForExistence(timeout: 5), "discarded: the task opens")
-                XCTAssertEqual(title.value as? String, words)
-                XCTAssertFalse(field.exists)
-            }
+            app.typeText("C")
+            XCTAssertTrue(toast.waitForNonExistence(timeout: 2), "\(words): gone at the first letter")
+            XCTAssertEqual(element("quickAddTitle").value as? String, "C")
+            app.typeText(XCUIKeyboardKey.delete.rawValue)
         }
     }
 

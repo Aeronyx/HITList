@@ -73,5 +73,28 @@
 - **A tap puts the caret under the finger in every text of the iPhone app**, not only a task's title.
 - **"Added to Inbox · Open" has no ×**: it is the app's own pill, the whole of it the button, sent away by a swipe or by
   five seconds. On the Mac it replaces the card's own "Added ‘…’" note, so one thing is said once.
+- **The new task's toast goes as the next task is begun** (the Mac and iPad, whose card stays open): the first letter, or a
+  chip's card. It lay over that card's Add at the foot of a long list, and its Open had to ask about the typing. Until then
+  it stands above the card.
 - **A swipe up sends a toast away too.** On the Mac a two-finger swipe that sets out up or down still scrolls the list.
 - **Review Inbox's Undo is the whole pill now**, as every other toast's.
+- **One tap on a word underlined in red puts the cursor in it; two taps offer its spelling.** iOS selects the whole word
+  at the first tap to make its offer, which is what he complained of. The reviewer of 220 wanted iOS's way back.
+- **"#Inbox" typed is the Inbox**, unless the person has a Group by that name.
+- **Brief 217 is not in 1.0.** Its builder found that a task added by hand already costs almost nothing (the comparison
+  runs once, on an idle moment) and that only an import costs, about 50 s once. It touches how the engine hears of every
+  save, which wants two reviewers (the rule for the store). It waits, finished, on the branch
+  `after-1.0/217-sync-told-inserts`.
+
+## Reviews
+
+One reviewer per brief, told to break it, resumed with the difference until it said "ship". What they found that a
+person would have met:
+
+- **219**: a toast replaced in the middle of a swipe took the swipe with it; Review Inbox's Undo could take back another
+  delete than the one its toast named; "Open" lost typing in another card. At the second reading: the toast over the inline
+  card's Add and ×; a scroll whose first report slipped a point sideways counted as a swipe (over Review Inbox's toast it made
+  the delete for good); the question Open put to a card could not always be seen or answered (no question any more).
+- **220**: the sub-task field slid under the keyboard from the third sub-task on; a caret dragged by the finger, the loupe
+  and a double tap right after typing were undone by the new caret rule; a stored date woke after a slip or an Undo; the
+  first letters of the next task or sub-task joined the one before.

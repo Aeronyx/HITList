@@ -40,6 +40,9 @@ struct InboxProcessView: View {
     /// A deleted task stays in the store until its undo toast expires, the next delete, or closing.
     @State private var pendingDelete: PendingDelete?
     @State private var deleteGeneration = 0
+    /// The tallest undo toast shown, should one need more than its usual room.
+    @State private var toastHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
@@ -110,6 +113,7 @@ struct InboxProcessView: View {
                 }
                 .id(pendingDelete.generation)
                 .accessibilityIdentifier("reviewUndo")
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toastHeight = max(toastHeight, $0) }
                 .frame(maxWidth: 480)
                 .padding(.horizontal, HITSpacing.l)
                 .padding(.bottom, Self.toastInset)
@@ -186,8 +190,8 @@ struct InboxProcessView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 20)
-        // Room for the undo toast, clear of the tiles above it.
-        .padding(.bottom, Self.toastInset + CompletionToast.height + HITSpacing.s)
+        // Room for the undo toast, clear of the tiles above it: two lines of it at the accessibility sizes.
+        .padding(.bottom, Self.toastInset + max(toastHeight, CompletionToast.room(typeSize)) + HITSpacing.s)
         .background(keyOnlyShortcuts(task))
     }
 

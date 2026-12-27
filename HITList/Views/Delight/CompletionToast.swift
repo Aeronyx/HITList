@@ -12,6 +12,8 @@ import AppKit
 struct CompletionToast: View {
     /// Taller than build 13's 40 pt, so it reads as a button rather than a caption.
     static let height: CGFloat = 48
+    /// The room to keep for one whose words may wrap: at the accessibility sizes, where its type has stopped growing, two lines.
+    static func room(_ typeSize: DynamicTypeSize) -> CGFloat { typeSize.isAccessibilitySize ? 74 : height }
     /// Mac and iPad: content-sized up to this (about 60% of a typical list column); longer titles
     /// truncate in the middle. On the iPhone the space left of the "+" bounds it.
     static let panelMaxWidth: CGFloat = 360

@@ -27,7 +27,7 @@ Once it is on, Settings → Claude shows the rest:
   until you label a task. Tasks Claude adds get the label, so it can find them again.
 - **All tasks but @private**: Claude sees every task except those labelled `@private`.
 
-You can rename either label in the row below the choice. A hidden task's subtasks are hidden with it, and a
+A task labelled `@private` stays hidden from Claude in both, whatever other label it has. You can rename either label in the row below the choice. A hidden task's subtasks are hidden with it, and a
 Group whose tasks are all hidden is never named to Claude. **Visible now** shows how many open tasks
 Claude can see.
 
