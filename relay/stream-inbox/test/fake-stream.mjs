@@ -247,7 +247,9 @@ const server = http.createServer(async (req, res) => {
     const goodAt = (mode.apnsTokens || {})[tokenHex];
     // apnsExpireOnce: the first push expires; expireJwt: every push carrying that provider token does (brief 178).
     const expire = (mode.apnsExpireOnce && !log.pushes.some((p) => p.expired)) || (mode.expireJwt && mode.expireJwt === jwt);
-    log.pushes.push({ token: tokenHex, host: service, problems, at: Date.now(), expired: Boolean(expire), jwt });
+    // `claude`: a wake-up for a request of Claude's (brief 221), not for a capture.
+    const claude = Boolean(payload && payload.hitlist && payload.hitlist.claude === 1);
+    log.pushes.push({ token: tokenHex, host: service, problems, at: Date.now(), expired: Boolean(expire), jwt, claude });
     if (expire) return send(res, 403, { reason: "ExpiredProviderToken" });
     if (answer) return send(res, answer[0], { reason: answer[1] });
     if (problems.length) return send(res, 400, { reason: "BadRequest", problems });

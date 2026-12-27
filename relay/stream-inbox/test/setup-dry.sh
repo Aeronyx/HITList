@@ -131,6 +131,12 @@ link_is_masked() {
   fi
 }
 link_is_masked "a first setup"
+# Brief 221: the same relay is HITList's connector for Claude; its last line says so, and where HITList shows how.
+if [ "$(printf '%s\n' "$OUT" | tail -1)" = "This relay is HITList's connector for Claude now, too: HITList → Settings → Claude → Claude Account shows how to connect." ]; then
+  pass "its last line: the relay is HITList's connector for Claude, and where HITList shows how to connect"
+else
+  fail "its last line: the relay is HITList's connector for Claude, and where HITList shows how to connect" "$(printf '%s\n' "$OUT" | tail -1)"
+fi
 if printf '%s' "$OUT" | grep -q "the moment Stream sends a capture" || ! printf '%s' "$OUT" | grep -q "half a minute"; then
   fail "the wake-up question says what the relay does (a Mac at once, an iPhone after half a minute)" \
     "$(printf '%s' "$OUT" | grep -A2 '^Wake HITList')"
