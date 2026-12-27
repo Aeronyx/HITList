@@ -29,9 +29,22 @@ final class ClaudeGatingTests: XCTestCase {
     }
 
     func testOnShowsThePrivacyChoiceAndTheTools() {
-        XCTAssertEqual(ClaudeIntegration.parts(enabled: true, mac: true), [.master, .privacy, .export, .setup, .test, .duet])
+        XCTAssertEqual(ClaudeIntegration.parts(enabled: true, mac: true), [.master, .privacy, .permission, .export, .setup, .test, .duet])
         XCTAssertEqual(ClaudeIntegration.parts(enabled: true, mac: false), [.master, .privacy, .export],
                        "no helper to set up on the iPhone and iPad")
+    }
+
+    /// Round 42: where the device has a relay, the Claude account's connector is offered, and Duet's detour by a shortcut is not.
+    func testWithARelayTheClaudeAccountIsOffered() {
+        XCTAssertEqual(ClaudeIntegration.parts(enabled: true, mac: true, relay: true), [.master, .privacy, .permission, .account, .export, .setup, .test])
+        XCTAssertEqual(ClaudeIntegration.parts(enabled: true, mac: false, relay: true), [.master, .privacy, .permission, .account, .export])
+        XCTAssertEqual(ClaudeIntegration.parts(enabled: false, mac: true, relay: true), [.master], "off is one switch")
+        for mac in [true, false] {
+            let words = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(), mac: mac, relay: true)
+            XCTAssertTrue(words.contains("make it the same on all"), words)
+            XCTAssertFalse(words.contains("can't connect"), "an iPhone's Claude can, with a relay: \(words)")
+            XCTAssertTrue(ClaudeIntegration.summary(mac: mac, relay: true).contains("Claude Duet"))
+        }
     }
 
     func testCopyForClaudeIsOfferedOnlyWhileOn() {
@@ -80,7 +93,7 @@ final class ClaudeGatingTests: XCTestCase {
     func testTheQuestionSaysWhatClaudeSeesAndDoes() {
         let mac = ClaudeIntegration.confirmation(rule: ClaudeAccessRule(), mac: true)
         XCTAssertEqual(mac.confirm, "Turn On")
-        for words in ["read", "add", "complete", "change", "never deletes", "only tasks with @claude", "Anthropic", "off at any time"] {
+        for words in ["read", "add", "complete", "change", "deletes nothing unless you allow", "only tasks with @claude", "Anthropic", "off at any time"] {
             XCTAssertTrue(mac.message.contains(words), "Mac question says \(words)")
         }
         let shared = ClaudeIntegration.confirmation(rule: ClaudeAccessRule(mode: .onlyShared, sharedLabel: "ai"), mac: true)

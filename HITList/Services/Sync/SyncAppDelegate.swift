@@ -151,8 +151,15 @@ final class SyncAppDelegate: NSObject, UIApplicationDelegate {
         // Brief 176: the Stream ring's relay says a capture just arrived (`{"hitlist":{"inbox":1}}`, never CloudKit's).
         // The inbox's own check runs after any already under way, and the handler answers when it ends or at 25 s,
         // whichever is first: the wait for the check under way counts inside the 25 s.
+        // Round 42: with `"claude":1` beside it, Claude asked something and no device was there: this one answers for a few
+        // seconds. Both are done for either, since Apple may keep only the later of two pushes.
         if StreamInbox.isWakePush(userInfo) {
-            Task { @MainActor in completionHandler(await StreamInbox.handleWakePush(userInfo).fetchResult) }
+            Task { @MainActor in
+                async let answered: Void = ClaudeAccountConnector.handleWakePush(userInfo)
+                let captures = await StreamInbox.handleWakePush(userInfo)
+                await answered
+                completionHandler(captures.fetchResult)
+            }
             return
         }
         // Shared Tasks' own container (brief 51): its engines fetch; the task store's monitor never sees it.
@@ -214,6 +221,7 @@ final class SyncAppDelegate: NSObject, NSApplicationDelegate {
         // Brief 176: the Stream ring's relay says a capture just arrived: the inbox checks now.
         if StreamInbox.isWakePush(userInfo) {
             StreamInbox.shared?.checkSoon(.wakePush)
+            Task { @MainActor in await ClaudeAccountConnector.handleWakePush(userInfo) } // round 42: or Claude waits
             return
         }
         // Shared Tasks' own container (brief 51): its engines fetch; the task store's monitor never sees it.

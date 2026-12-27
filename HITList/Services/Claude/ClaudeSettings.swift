@@ -33,6 +33,12 @@ struct ClaudeSettings {
         }
     }
 
+    /// STAND-IN for brief 222's key: goes with the merge.
+    var mayOrganize: Bool {
+        get { defaults.bool(forKey: key("claude.mayOrganize")) }
+        nonmutating set { defaults.set(newValue, forKey: key("claude.mayOrganize")) }
+    }
+
     var lastListKey: String { key(Preferences.claudeLastList) }
 
     /// The last list "Ask HITList" gave on this device: the tasks' ids and dates, never their words

@@ -80,6 +80,24 @@ struct StreamInboxClient {
         return reply
     }
 
+    // The connector of the Claude account (round 42), on the same relay. One from before it answers 404: `relayTooOld`.
+
+    func connectorStatus(link: InboxLink) async throws -> ConnectorStatus {
+        try await connector { try await send(ConnectorAPI.request(.status, link: link), as: ConnectorStatus.self) }
+    }
+
+    func connectorCode(link: InboxLink) async throws -> ConnectorCode {
+        try await connector { try await send(ConnectorAPI.request(.code, link: link), as: ConnectorCode.self) }
+    }
+
+    func connectorDisconnect(link: InboxLink) async throws {
+        try await connector { _ = try await data(ConnectorAPI.request(.disconnect, link: link)) }
+    }
+
+    private func connector<T>(_ ask: () async throws -> T) async throws -> T {
+        do { return try await ask() } catch StreamInboxProblem.notARelay { throw StreamInboxProblem.relayTooOld }
+    }
+
     private func send<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws -> T {
         let data = try await data(request)
         do {

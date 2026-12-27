@@ -21,6 +21,7 @@ struct ClaudeSettingsSection: View {
     @State private var exportText = ""
     @State private var copied: String?
     @State private var testState: TestState = .idle
+    @State private var mayOrganize: Bool
 
     enum TestState: Equatable {
         case idle, running
@@ -34,6 +35,7 @@ struct ClaudeSettingsSection: View {
         _mode = State(initialValue: rule.mode)
         _hiddenLabel = State(initialValue: rule.hiddenLabel)
         _sharedLabel = State(initialValue: rule.sharedLabel)
+        _mayOrganize = State(initialValue: settings.mayOrganize)
     }
 
     private var rule: ClaudeAccessRule {
@@ -46,7 +48,10 @@ struct ClaudeSettingsSection: View {
     private static let isMac = false
     #endif
 
-    private var parts: [ClaudeIntegration.Part] { ClaudeIntegration.parts(enabled: toggle.isOn, mac: Self.isMac) }
+    /// A relay on this device, which the Claude account's connector goes through.
+    private var hasRelay: Bool { StreamInbox.shared?.isConnected == true && ClaudeAccountConnector.shared != nil }
+
+    private var parts: [ClaudeIntegration.Part] { ClaudeIntegration.parts(enabled: toggle.isOn, mac: Self.isMac, relay: hasRelay) }
 
     var body: some View {
         let parts = parts
@@ -54,6 +59,10 @@ struct ClaudeSettingsSection: View {
         VStack(alignment: .leading, spacing: HITSpacing.xl) {
             masterGroup
             if parts.contains(.privacy) { accessGroup.transition(.opacity) }
+            if parts.contains(.permission) { permissionGroup.transition(.opacity) }
+            if parts.contains(.account), let connector = ClaudeAccountConnector.shared {
+                ClaudeAccountGroups(connector: connector, rule: rule).transition(.opacity)
+            }
             if parts.contains(.export) { exportGroup.transition(.opacity) }
             #if os(macOS)
             if parts.contains(.setup) { setupGroups.transition(.opacity) }
@@ -66,10 +75,12 @@ struct ClaudeSettingsSection: View {
         .onChange(of: rule) { _, new in
             settings.rule = new
             refresh()
+            ClaudeAccountConnector.shared?.ruleChanged()
         }
         .onChange(of: toggle.isOn) { _, on in
             settings.isAllowed = on
             ClaudeConnector.shared.refresh()
+            ClaudeAccountConnector.shared?.refresh()
             testState = .idle
             if on { refresh() } else { exportText = ""; counts = nil }
         }
@@ -87,7 +98,7 @@ struct ClaudeSettingsSection: View {
     private var masterGroup: some View {
         HITGroup {
             Toggle(isOn: Binding(get: { toggle.isOn }, set: { toggle.request($0) })) {
-                HITMenuRowLabel(ClaudeIntegration.switchTitle, subtitle: ClaudeIntegration.summary(mac: Self.isMac),
+                HITMenuRowLabel(ClaudeIntegration.switchTitle, subtitle: ClaudeIntegration.summary(mac: Self.isMac, relay: hasRelay),
                                 systemImage: "sparkles")
             }
             .toggleStyle(.hit)
@@ -99,7 +110,7 @@ struct ClaudeSettingsSection: View {
     // MARK: Access
 
     private var accessGroup: some View {
-        HITGroup("What Claude Sees", footer: ClaudeIntegration.accessFooter(rule: rule, mac: Self.isMac)) {
+        HITGroup("What Claude Sees", footer: ClaudeIntegration.accessFooter(rule: rule, mac: Self.isMac, relay: hasRelay)) {
             VStack(alignment: .leading, spacing: HITSpacing.s) {
                 HITMenuRowLabel("Claude sees", systemImage: "eye")
                     .foregroundStyle(HITColor.text)
@@ -128,6 +139,22 @@ struct ClaudeSettingsSection: View {
             })
             HITMenuRow("Visible now", systemImage: "checklist",
                        value: counts.map { "\($0.visible) of \($0.total) open tasks" } ?? "…")
+        }
+    }
+
+    // MARK: What Claude may do
+
+    private var permissionGroup: some View {
+        HITGroup(ClaudeAccountWords.organizeGroup, footer: ClaudeAccountWords.organizeFooter) {
+            Toggle(isOn: Binding(get: { mayOrganize }, set: { may in
+                mayOrganize = may
+                settings.mayOrganize = may
+            })) {
+                HITMenuRowLabel(ClaudeAccountWords.organizeTitle, subtitle: ClaudeAccountWords.organizeSubtitle, systemImage: "folder.badge.gearshape")
+            }
+            .toggleStyle(.hit)
+            .hitRowPadding()
+            .accessibilityIdentifier("claude-organize")
         }
     }
 

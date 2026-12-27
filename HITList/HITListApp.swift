@@ -81,6 +81,7 @@ struct HITListApp: App {
         WidgetRefresh.start() // brief 81: the background refresh (iOS) or the hourly settle (Mac) that keeps widgets true
         ShareInbox.start(container: container) // brief 90: makes the share sheet's tasks, once each, by quick add's road
         StreamInbox.start(container: container) // brief 176: what the Stream ring heard, from the relay, a few seconds on
+        ClaudeAccountConnector.start(container: container) // round 42: Claude's account asks through the same relay, if allowed
         #if DEBUG
         SyncEngineRehearsal.runIfAsked(container: container) // round 32: the move rehearsed from a terminal, side stores only
         #endif
@@ -111,6 +112,9 @@ struct HITListApp: App {
                     MacWindowKeeper.shared.scenePhaseChanged()
                     #endif
                     if !isTesting { CloudSyncMonitor.shared.sceneChanged(to: phase) }
+                    #if os(iOS)
+                    if phase != .inactive { ClaudeAccountConnector.shared?.sceneChanged(inFront: phase == .active) }
+                    #endif
                     guard phase == .active else { return }
                     SyncEngine.shared?.cameForward() // brief 143: everything compared, then a sync (nil on the mirror)
                     SyncEngineAutoMove.Runner.shared?.cameForward() // George's word may have come meanwhile
