@@ -350,6 +350,20 @@ final class TodoistLastImportTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(road.model.plan).tasks.contains { $0.title == "Cancel the gym" })
     }
 
+    /// A task stands for the one its import made it from, whatever either is called now: 0.9.23 could tie a second of its title
+    /// to it, and with that one completed and the first renamed in Todoist, the first is still here and does not come again.
+    func testATaskStandsForTheOneItsImportMadeItFrom() async throws {
+        let road = try await lived("made-from", ownThingsBefore: false, touched: false, recordsMatches: true)
+        var record = TodoistImportLedger.load(at: road.ledgerURL)
+        let shelf = try XCTUnwrap(record.tasks["renamed"]?.id)
+        XCTAssertEqual(shelf, try road.task("Fix the shelf").id)
+        record.tasks["second-of-the-title"] = .init(run: UUID(), id: shelf)
+        try record.save(at: road.ledgerURL)
+        try await road.connect(last)
+        XCTAssertFalse(try XCTUnwrap(road.model.plan).tasks.contains { $0.todoistID == "renamed" }, "“Fix the shelf in the hall” there now")
+        XCTAssertEqual(road.model.earlierImport?.heldBack, 0)
+    }
+
     /// What says an import is left to undo is the receipts' file: none, or none whose run the record names (one from
     /// Todoist's files, with a run's id since 0.9.21 and without one before; one that died before its record was written), and
     /// the next import is a first one; one that is there and cannot be read says nothing, and the record holds as it did.
