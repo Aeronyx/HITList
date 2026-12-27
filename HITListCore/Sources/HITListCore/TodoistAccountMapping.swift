@@ -16,7 +16,8 @@ import Foundation
 /// 10. filters where HITList's language says the same thing (`TodoistFilterTranslation`);
 /// 11. comments in the notes, in order, each with its day, an attachment as its name and link;
 /// 12. nothing twice: what an earlier connection brought (by Todoist's ids) and an open task of the same title in the
-///     same Group are skipped and counted.
+///     same Group are skipped and counted; one here for one there, and never a checklist line for a task (brief 218). What
+///     stays in Todoist by it is said.
 ///
 /// Brief 188: with a read of Todoist's completed listing (`completed`, only when the person asks), its completed tasks
 /// too (`TodoistPlan.completed`), each by these rules, after everything above and without changing any of it:
@@ -59,6 +60,65 @@ public enum TodoistAccountMapping {
             return a.id < b.id
         }
         return sortedIndices.map { list[$0] }
+    }
+
+    /// The account's open items: not completed, not deleted, and not gone with what they were in; and how many were left
+    /// out as gone with it. Round 3 (API review N2): what Todoist takes with a thing, the plan takes too.
+    /// sync/sections.md: "Delete a section and all its child tasks."; sync/tasks.md: "Delete a task and all its
+    /// sub-tasks.", item_complete "Completes a task and its sub-tasks". An answer may carry only the section or the parent
+    /// the person acted on.
+    static func openItems(of account: TodoistAccount) -> (open: [TodoistAccount.Item], gone: Int) {
+        let everyItem = Dictionary(account.items.map { ($0.id, $0) }) { first, _ in first }
+        let deletedSections = Set(account.sections.filter(\.isDeleted).map(\.id))
+        func goneWithItsParentOrSection(_ item: TodoistAccount.Item) -> Bool {
+            if let section = item.sectionID, deletedSections.contains(section) { return true }
+            var parent = item.parentID
+            var hops = 0
+            while let id = parent, hops < 100, let up = everyItem[id] {
+                if up.isDeleted || up.checked { return true }
+                if let section = up.sectionID, deletedSections.contains(section) { return true }
+                parent = up.parentID
+                hops += 1
+            }
+            return false
+        }
+        var open: [TodoistAccount.Item] = []
+        var gone = 0
+        for item in account.items where !item.isDeleted && !item.checked {
+            if goneWithItsParentOrSection(item) { gone += 1 } else { open.append(item) }
+        }
+        return (open, gone)
+    }
+
+    /// Brief 218: the ids of the tasks and sub-tasks on the person's lists in Todoist now (`readOpenItemIDs`). Nil when it
+    /// cannot be said: some tasks of the answer could not be read, so a task it lacks may still be open.
+    public static func openItemIDs(in account: TodoistAccount) -> Set<String>? {
+        (account.unread["tasks"] ?? 0) == 0 ? readOpenItemIDs(in: account) : nil
+    }
+
+    /// The ids of the ones read, by the plan's own reading: open (`openItems`), and not in a project archived or deleted,
+    /// nor in an archived section, whose tasks stay in Todoist.
+    public static func readOpenItemIDs(in account: TodoistAccount) -> Set<String> {
+        // A project the account holds as active is active, whatever the archived listing says (as `arrange` has it).
+        var shut = Set(account.archivedProjects.keys)
+        for project in account.projects {
+            if project.isArchived || project.isDeleted { shut.insert(project.id) } else { shut.remove(project.id) }
+        }
+        let archivedSections = Set(account.sections.filter { $0.isArchived && !$0.isDeleted }.map(\.id))
+        var ids = Set<String>()
+        for item in openItems(of: account).open {
+            if let project = item.projectID, shut.contains(project) { continue }
+            if let section = item.sectionID, archivedSections.contains(section) { continue }
+            ids.insert(item.id)
+        }
+        return ids
+    }
+
+    /// Brief 218: the whole account was read and it has no open task, no label and no filter: what "Nothing to import" says
+    /// of it. (An account whose tasks an earlier import holds back, or could not be read, has a preview that says so.)
+    public static func holdsNothing(_ account: TodoistAccount) -> Bool {
+        openItems(of: account).open.isEmpty && !account.labels.contains { !$0.isDeleted } && !account.filters.contains { !$0.isDeleted }
+            && account.unread.values.allSatisfy { $0 == 0 }
     }
 
     static func ordered(_ projects: [TodoistAccount.Project]) -> [TodoistAccount.Project] {
@@ -110,9 +170,11 @@ private struct Planner {
     var groupSpelling: [String: String] = [:]
     var labelSpelling: [String: String] = [:]
     var madeGroups = Set<String>()
-    var openKeys = Set<TodoistExisting.OpenTask>()
-    /// His open tasks' ids by title and Group (the smallest id of several, so the plan is the same each time it is made).
-    var hisTaskIDs: [TodoistExisting.OpenTask: String] = [:]
+    /// His open tasks, each to stand in for one of Todoist's of the same title and Group (brief 218).
+    var his = TodoistSameTitle([], key: Self.key)
+    var hisByID: [String: TodoistExisting.OpenTask] = [:]
+    /// By the record, a task or line here → the one Todoist id it stands in for (`settleTies`).
+    var standsFor: [String: String] = [:]
     /// Data review 1: what the open part would have brought, when the run writes completed tasks only.
     var openLeft: (tasks: Int, groups: Int, labels: Int, filters: Int, alreadyThere: Int)?
     var nextID = 0
@@ -155,14 +217,10 @@ private struct Planner {
     mutating func run() -> TodoistPlan {
         for name in existing.groupNames where groupSpelling[Self.key(name)] == nil { groupSpelling[Self.key(name)] = name }
         for name in existing.labelNames where labelSpelling[Self.key(name)] == nil { labelSpelling[Self.key(name)] = name }
-        openKeys = Set(existing.openTasks.map { TodoistExisting.OpenTask(title: Self.key($0.title), groupName: $0.groupName.map(Self.key)) })
-        for task in existing.openTasks {
-            guard let id = task.id else { continue }
-            let key = TodoistExisting.OpenTask(title: Self.key(task.title), groupName: task.groupName.map(Self.key))
-            if let held = hisTaskIDs[key], held <= id { continue }
-            hisTaskIDs[key] = id
-        }
         arrange()
+        for task in existing.openTasks { if let id = task.id { hisByID[id] = task } }
+        settleTies()
+        his = TodoistSameTitle(existing.openTasks, spokenFor: Set(standsFor.keys), key: Self.key)
         planProjects()
         planLabels()
         planTasks()
@@ -170,8 +228,9 @@ private struct Planner {
         finish()
         // After everything else, which it reads and never changes (brief 188, rule 1).
         if let completed {
-            // Data review 1: with a record here (he imported before), the run writes completed tasks only.
-            if !existing.brought.isEmpty { leaveTheOpenPart() }
+            // Data review 1: with a record here (he imported before), the run writes completed tasks only. Brief 218: not
+            // once every import has been undone, or his completed tasks came before their Groups were here again.
+            if !existing.brought.isEmpty, !existing.brought.everyRunUndone { leaveTheOpenPart() }
             planCompleted(completed)
         }
         return plan
@@ -200,6 +259,7 @@ private struct Planner {
         kept.caughtUp = report.caughtUp
         // For the copy: the open tasks that were already there at the first import, by title.
         kept.alreadyThereThen = report.alreadyThereThen
+        kept.alreadyThereThenLines = report.alreadyThereThenLines
         kept.alreadyThereThenTitles = report.alreadyThereThenTitles
         only.account = kept
         plan = only
@@ -221,32 +281,10 @@ private struct Planner {
         for section in account.sections where !section.isDeleted {
             if section.isArchived { archivedSections.insert(section.id) } else { sectionsByID[section.id] = section }
         }
-        // Round 3 (API review N2): what Todoist takes with a thing, the plan takes too. sync/sections.md: "Delete a section
-        // and all its child tasks."; sync/tasks.md: "Delete a task and all its sub-tasks.", item_complete "Completes a
-        // task and its sub-tasks". An answer may carry only the section or the parent the person acted on.
-        let everyItem = Dictionary(account.items.map { ($0.id, $0) }) { first, _ in first }
-        let deletedSections = Set(account.sections.filter(\.isDeleted).map(\.id))
-        func goneWithItsParentOrSection(_ item: TodoistAccount.Item) -> Bool {
-            if let section = item.sectionID, deletedSections.contains(section) { return true }
-            var parent = item.parentID
-            var hops = 0
-            while let id = parent, hops < 100, let up = everyItem[id] {
-                if up.isDeleted || up.checked { return true }
-                if let section = up.sectionID, deletedSections.contains(section) { return true }
-                parent = up.parentID
-                hops += 1
-            }
-            return false
-        }
-        for item in account.items where !item.isDeleted {
-            allItems[item.id] = item
-            guard !item.checked else { continue }
-            if goneWithItsParentOrSection(item) {
-                report.goneWithParentOrSection += 1
-                continue
-            }
-            openItems[item.id] = item
-        }
+        for item in account.items where !item.isDeleted { allItems[item.id] = item }
+        let read = TodoistAccountMapping.openItems(of: account)
+        report.goneWithParentOrSection = read.gone
+        for item in read.open { openItems[item.id] = item }
         for item in openItems.values {
             if let parent = item.parentID, openItems[parent] != nil { itemChildren[parent, default: []].append(item) }
         }
@@ -423,11 +461,11 @@ private struct Planner {
             var queue: [(item: TodoistAccount.Item, under: String?)] = [(root, parentTitle)]
             while !queue.isEmpty {
                 let (item, under) = queue.removeFirst()
-                let broughtHere = existing.brought.taskIDs.contains(item.id)
+                let broughtHere = standsHere(item)
                 if broughtHere || existing.brought.deletedTaskIDs.contains(item.id) {
                     // Brought before (renamed, moved or completed here since, perhaps; or deleted here since): not again.
                     // What is new under it comes in as tasks of their own.
-                    if broughtHere { report.alreadyBrought += 1 } else { report.deletedHereSince += 1 }
+                    if !broughtHere { report.deletedHereSince += 1 } else if !leftItsLine(item) { noteHere(item, groupName: groupName, projectName: projectName) }
                     let children = itemChildren[item.id] ?? []
                     queue.insert(contentsOf: children.map { ($0, TaskLimits.clampedTitle(TaskLimits.singleLine(item.content))) }, at: 0)
                     continue
@@ -442,6 +480,91 @@ private struct Planner {
             }
         }
         return made
+    }
+
+    /// A task of its own here: not a sub-task that becomes a checklist line.
+    func isWhole(_ item: TodoistAccount.Item) -> Bool {
+        item.parentID.map { openItems[$0] == nil } ?? true || hasOwn(item)
+    }
+
+    /// Brief 218: what stands in here for what, by the record of ids. One task here is one of Todoist's: the one an import
+    /// here made it from, while that is open there. The record can tie more to it, and some of those ties are none:
+    /// - a whole task tied to a checklist line of his (up to 0.9.23 a line of that title was taken for it);
+    /// - a sub-task tied to the row of its task, which had none of its own to give (its task matched one of his by title);
+    /// - two tasks of one title tied to one of his (up to 0.9.23): the one that has its title now, else the one made first.
+    /// Where none has its title and something else was tied to it once (a sub-task gone or moved away since, whose tie looks
+    /// the same), it stands for none: a double can be seen, and a task hidden cannot.
+    mutating func settleTies() {
+        var tied: [String: Set<String>] = [:]
+        for (id, row) in existing.brought.rows { tied[row, default: []].insert(id) }
+        for (row, ids) in tied {
+            let madeFrom = existing.brought.madeFrom[row]
+            let claims = ids.compactMap { openItems[$0] }.filter { item in
+                if isWhole(item), existing.brought.lineIDs.contains(item.id) { return false }
+                return item.parentID.map(ids.contains) != true
+            }.sorted { ($0.addedAt ?? "", $0.id) < ($1.addedAt ?? "", $1.id) }
+            let title = (existing.brought.rowTitles[row] ?? hisByID[row]?.title).map(Self.key)
+            if let madeFrom, claims.contains(where: { $0.id == madeFrom }) {
+                standsFor[row] = madeFrom
+            } else if let named = claims.first(where: { Self.key(Self.title(of: $0).title) == title }) {
+                standsFor[row] = named.id
+            } else if let first = claims.first, ids.allSatisfy({ $0 == madeFrom || isUnder($0, claims) }) {
+                standsFor[row] = first.id
+            }
+        }
+    }
+
+    /// Whether `id` is one of `items` or a sub-task of one, however deep.
+    func isUnder(_ id: String, _ items: [TodoistAccount.Item]) -> Bool {
+        var up: String? = id, hops = 0
+        while let one = up, hops < 100 {
+            if items.contains(where: { $0.id == one }) { return true }
+            up = allItems[one]?.parentID
+            hops += 1
+        }
+        return false
+    }
+
+    /// Whether something here stands in for one of Todoist's by the record (one ticked here too, while its import is here).
+    func standsHere(_ item: TodoistAccount.Item) -> Bool {
+        guard existing.brought.taskIDs.contains(item.id) else { return false }
+        guard let row = existing.brought.rows[item.id], !isToldByItsTask(item) else { return true }
+        return standsFor[row] == item.id
+    }
+
+    /// A sub-task the record ties to its task's own row here: that task matched one of his by title, and no line was made of it.
+    func isToldByItsTask(_ item: TodoistAccount.Item) -> Bool {
+        guard !isWhole(item), let parent = item.parentID, let row = existing.brought.rows[item.id] else { return false }
+        return existing.brought.rows[parent] == row
+    }
+
+    /// Counts one that is here by the record. With every import undone, his own that an import once matched by title is told
+    /// as one matched by title now, or, renamed or moved since, as one that stays as it is.
+    mutating func noteHere(_ item: TodoistAccount.Item, groupName: String?, projectName: String) {
+        guard existing.brought.everyRunUndone, isWhole(item), let row = existing.brought.rows[item.id], !existing.brought.kept.contains(row),
+              let mine = hisByID[row] else {
+            report.alreadyBrought += 1
+            return
+        }
+        let title = Self.title(of: item).title
+        if Self.key(mine.title) == Self.key(title), mine.groupName.map(Self.key) == groupName.map(Self.key) {
+            plan.skipped.append(TodoistPlannedTask(id: nextID, title: title, groupName: groupName, projectName: projectName))
+            nextID += 1
+        } else {
+            report.alreadyBrought += 1
+            report.keptOwn += 1
+            report.keptTitles.append(mine.title)
+        }
+    }
+
+    /// Such a sub-task (`isToldByItsTask`), unless his task has an open line of that name, is in Todoist only, and said.
+    mutating func leftItsLine(_ item: TodoistAccount.Item) -> Bool {
+        guard isToldByItsTask(item), let row = existing.brought.rows[item.id] else { return false }
+        // (A task he has made a line of another since holds no lines.)
+        let mine = hisByID[row] ?? .init(title: item.parentID.flatMap { allItems[$0] }.map { Self.title(of: $0).title } ?? "", groupName: nil, id: row)
+        let left = his.missing([Self.title(of: item).title], in: mine)
+        plan.leaveLines(left, of: mine)
+        return !left.isEmpty
     }
 
     /// Brief 188 (data review, second reading): on a record begun by 0.9.21, an open task Todoist made before that
@@ -520,10 +643,13 @@ private struct Planner {
         if let description = Self.description(of: item) { notes.append(description) }
         notes += commentLines(item.id, prefix: "")
 
-        // Sub-tasks: nothing of their own → a checklist line ("A › B"); anything of their own → a task, "Under:".
+        // Sub-tasks: nothing of their own → a checklist line ("A › B"); anything of their own → a task, "Under:". One the
+        // record tells only by the row it had for this task is no line here (brief 218).
+        let toldBy = existing.brought.rows[item.id]
         func walk(_ children: [TodoistAccount.Item], path: [String], into notes: inout [String]) {
             for child in children {
-                if existing.brought.taskIDs.contains(child.id) || existing.brought.deletedTaskIDs.contains(child.id) || hasOwn(child) {
+                let known = existing.brought.taskIDs.contains(child.id) || existing.brought.deletedTaskIDs.contains(child.id)
+                if known && !(toldBy != nil && existing.brought.rows[child.id] == toldBy) || hasOwn(child) {
                     queued.append((child, task.title))
                     continue
                 }
@@ -568,15 +694,13 @@ private struct Planner {
             return here
         }
 
-        let openKey = TodoistExisting.OpenTask(title: Self.key(task.title), groupName: groupName.map(Self.key))
-        if openKeys.contains(openKey) {
+        if let mine = his.take(title: task.title, groupName: groupName) {
             report = reportBefore
             plan.skipped.append(task)
             // Data review 1: recorded against his task from now on, with its checklist lines (as lines that do not
             // match are recorded against their task), so it never comes back open once he changes his own.
-            if let mine = hisTaskIDs[openKey] {
-                for id in [item.id] + task.checklistTodoistIDs { plan.titleMatches[id] = mine }
-            }
+            if let id = mine.id { for todoistID in [item.id] + task.checklistTodoistIDs { plan.titleMatches[todoistID] = id } }
+            plan.leaveLines(his.missing(task.checklist, in: mine), of: mine)
             return nil
         }
         // Data review, second reading: already in Todoist at the last 0.9.21 run of a record 0.9.21 began, and not named by
@@ -585,6 +709,7 @@ private struct Planner {
         if alreadyThereAtFirstRun(item) {
             report = reportBefore
             report.alreadyThereThen += 1
+            report.alreadyThereThenLines += task.checklist.count
             report.alreadyThereThenTitles.append(task.title)
             return nil
         }
@@ -936,7 +1061,7 @@ private struct Planner {
         plan.completedReport = counts
         // Data review 5: no record on this device, and completed tasks here of the same title and second: perhaps
         // another device imported them. The preview's line for a second device counts them too.
-        if existing.brought.isEmpty, counts.sameTitleAndMoment > 0 { plan.account?.secondDevice = true }
+        if existing.brought.isEmpty, !existing.hasImport, counts.sameTitleAndMoment > 0 { plan.account?.secondDevice = true }
     }
 
     // MARK: Filters (rule 10)
@@ -1030,8 +1155,12 @@ private struct Planner {
             + labels.filter { said($0.description) }.count + filters.filter { said($0.description) }.count
         report.favouritesLeft = projects.filter(\.isFavorite).count + labels.filter(\.isFavorite).count
             + filters.filter(\.isFavorite).count
-        // No record of an import on this device, and tasks already here by title: another device may have imported.
-        report.secondDevice = existing.brought.isEmpty && !plan.skipped.isEmpty
+        // No import on this device, and tasks already here by title: another device may have imported.
+        report.secondDevice = existing.brought.isEmpty && !existing.hasImport && !plan.skipped.isEmpty
+        // With every import undone, what Undo kept stays as it is, open in Todoist still or not.
+        if existing.brought.everyRunUndone {
+            report.keptTitles = existing.openTasks.filter { $0.id.map(existing.brought.kept.contains) == true }.map(\.title).sorted() + report.keptTitles
+        }
         plan.account = report
         plan.choices = choices()
     }

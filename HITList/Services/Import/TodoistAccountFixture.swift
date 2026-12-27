@@ -39,8 +39,19 @@ enum TodoistAccountFixture {
     /// Reading list tasks, as if they were added in Todoist after it; every later read has them.
     static var grows: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureGrows") }
 
+    /// `-todoistAPIFixtureMovesOn` beside it (brief 218, the earlier import's line on screen): every read of the launch after
+    /// its first lacks three tasks, as if they were completed in Todoist after it (`completedSince`), and the item that
+    /// cannot be read (with one, the line claims nothing of what is no longer open).
+    static var movesOn: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureMovesOn") }
+    static let completedSince: Set<String> = ["w-02", "h-07", "e-03"]
+    static let unreadableItem = "i-10"
+
+    /// `-todoistAPIFixtureUnheard` beside it (brief 218, Undo's second question on screen): iCloud is checked before Undo as
+    /// on the app's own engine, for four seconds, and cannot be reached.
+    static var unheard: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureUnheard") }
+
     /// `-todoistAPIFixtureOtherDevice` beside it (round 2, the second device's line on screen): this launch keeps its
-    /// record of Todoist ids in a temporary file of its own, empty, as a device that never imported has none.
+    /// receipts and its record of Todoist ids in temporary files of its own, none yet, as a device that never imported.
     static var isOtherDevice: Bool { isRequested && CommandLine.arguments.contains("-todoistAPIFixtureOtherDevice") }
 
     /// The bundled JSON with its dates filled in for `now`.
@@ -149,16 +160,23 @@ final class FixtureURLProtocol: URLProtocol, @unchecked Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// How many full reads this launch made (`-todoistAPIFixtureGrows`).
+    /// How many full reads this launch made (`-todoistAPIFixtureGrows`, `-todoistAPIFixtureMovesOn`).
     nonisolated(unsafe) private static var fullReads = 0
 
-    /// The first full read of a launch without the Reading list's tasks, with `-todoistAPIFixtureGrows`.
+    /// The first full read of a launch without the Reading list's tasks, with `-todoistAPIFixtureGrows`; every later one
+    /// without the three completed since, with `-todoistAPIFixtureMovesOn`.
     static func grown(_ data: Data) -> Data {
-        guard TodoistAccountFixture.grows else { return data }
+        guard TodoistAccountFixture.grows || TodoistAccountFixture.movesOn else { return data }
         fullReads += 1
-        guard fullReads == 1, var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+        let first = fullReads == 1
+        guard first ? TodoistAccountFixture.grows : TodoistAccountFixture.movesOn,
+              var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let items = json["items"] as? [[String: Any]] else { return data }
-        json["items"] = items.filter { ($0["project_id"] as? String) != "p-reading" }
+        json["items"] = items.filter { item in
+            if first { return (item["project_id"] as? String) != "p-reading" }
+            let id = item["id"] as? String ?? ""
+            return id != TodoistAccountFixture.unreadableItem && !TodoistAccountFixture.completedSince.contains(id)
+        }
         return (try? JSONSerialization.data(withJSONObject: json)) ?? data
     }
 

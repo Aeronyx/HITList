@@ -16,7 +16,15 @@ public struct TodoistExisting: Sendable {
         /// Brief 188 (data review 1): the task's id here, so a Todoist task matched to it by title and Group is recorded
         /// against it. The plan matches by title and Group alone (its keys carry no id).
         public var id: String?
-        public init(title: String, groupName: String?, id: String? = nil) { self.title = title; self.groupName = groupName; self.id = id }
+        /// Brief 218: the titles of its open checklist lines, so what Todoist's task of the same title holds and this one
+        /// does not is said (`TodoistPlan.linesLeft`).
+        public var lines: [String]
+        public init(title: String, groupName: String?, id: String? = nil, lines: [String] = []) {
+            self.title = title
+            self.groupName = groupName
+            self.id = id
+            self.lines = lines
+        }
     }
     /// A saved filter already here.
     public struct Filter: Hashable, Sendable {
@@ -55,6 +63,21 @@ public struct TodoistExisting: Sendable {
         public var matchesUnrecordedBefore: Date?
         /// Todoist item ids a run brought and Undo took back: they may come again, whenever Todoist made them.
         public var undoneTaskIDs: Set<String> = []
+        /// Brief 218: every import from Todoist's API made here has been undone (the app says so, from its receipts). What
+        /// the record still names is his own or holds something of his, and the next import is a first one: completed
+        /// tasks asked for come with the open ones, in one run (`leaveTheOpenPart` is for a device that holds an import).
+        public var everyRunUndone = false
+        /// Brief 218: a Todoist item id → the id of the open task (or checklist line) here the record ties it to. One task
+        /// here stands in for one of Todoist's: tied to one still open there, it is not matched by title to another.
+        public var rows: [String: String] = [:]
+        /// The title each such task or line has here now, and, where an import here made it, the Todoist id it made it from.
+        public var rowTitles: [String: String] = [:]
+        public var madeFrom: [String: String] = [:]
+        /// Of `rows`, the ones tied to a checklist line, which stands in for a sub-task only. (Not one an import here made,
+        /// as a line or as a task he put under another: what came before stays as it is.)
+        public var lineIDs: Set<String> = []
+        /// With every import undone: the ids of the tasks here Undo kept because the person had added to them.
+        public var kept: Set<String> = []
         public init(taskIDs: Set<String> = [], filterIDs: Set<String> = [], groups: [String: String] = [:],
                     labels: [String: String] = [:], deletedTaskIDs: Set<String> = [], deletedFilterIDs: Set<String> = [],
                     completionKeys: Set<String> = [], deletedCompletionKeys: Set<String> = [],
@@ -91,7 +114,7 @@ public struct TodoistExisting: Sendable {
     }
     public var groupNames: [String]
     public var labelNames: [String]
-    /// Tasks not completed, any level.
+    /// Tasks not completed. Not their checklist lines: a line never stands in for a task (brief 218).
     public var openTasks: [OpenTask]
     public var filters: [Filter]
     public var brought: Brought
@@ -100,6 +123,8 @@ public struct TodoistExisting: Sendable {
     /// Brief 188 (data review, second reading, item 2): how many completed tasks here share a title and second, where
     /// more than one; each stands in for one completion only. Absent: one.
     public var completedTaskCounts: [CompletedTask: Int] = [:]
+    /// Brief 218: an import from Todoist, its files or its account, is here to undo: this device has imported.
+    public var hasImport = false
     public init(groupNames: [String] = [], labelNames: [String] = [], openTasks: [OpenTask] = [], filters: [Filter] = [],
                 brought: Brought = Brought()) {
         self.groupNames = groupNames
@@ -291,7 +316,32 @@ public struct TodoistPlan: Equatable, Sendable {
         /// record does not name (matched by title then, or of no readable `added_at`): not brought, titles for the copy.
         public var alreadyThereThen = 0
         public var alreadyThereThenTitles: [String] = []
+        /// Their sub-tasks that would have been checklist lines (brief 218: for the orange line's count).
+        public var alreadyThereThenLines = 0
+        /// Brief 218: with every import undone, the tasks that stay as they are here though Todoist may have changed them:
+        /// the ones Undo kept because the person had added to them, and `keptOwn` of his own that an import had matched by
+        /// title and he has renamed or moved since.
+        public var keptTitles: [String] = []
+        public var keptOwn = 0
         public init() {}
+    }
+
+    /// Brief 218: sub-tasks open in Todoist, with nothing of their own, whose task is already here without them: they stay
+    /// in Todoist, and the preview says so.
+    public struct LinesLeft: Equatable, Sendable, Identifiable {
+        /// The task here, and its title.
+        public var id: String
+        public var title: String
+        public var lines: [String]
+    }
+    public var linesLeft: [LinesLeft] = []
+
+    mutating func leaveLines(_ lines: [String], of mine: TodoistExisting.OpenTask) {
+        guard !lines.isEmpty else { return }
+        let id = mine.id ?? "\(mine.groupName ?? "")\u{1}\(mine.title)"
+        if let index = linesLeft.firstIndex(where: { $0.id == id }) { linesLeft[index].lines += lines } else {
+            linesLeft.append(LinesLeft(id: id, title: mine.title, lines: lines))
+        }
     }
 
     public var projects: [ProjectLine] = []
@@ -424,6 +474,37 @@ public struct TodoistPlan: Equatable, Sendable {
     }
 }
 
+/// Brief 218: his open tasks by title and Group. Each stands in for one of Todoist's: two of one title there and one here
+/// are one already here and one to come.
+struct TodoistSameTitle {
+    private struct Key: Hashable { var title: String; var group: String? }
+    private var left: [Key: [TodoistExisting.OpenTask]] = [:]
+    /// How a name is compared (the files' and the account's planners differ).
+    private let key: (String) -> String
+
+    /// `spokenFor`: ids of tasks here already tied to a task open in Todoist.
+    init(_ tasks: [TodoistExisting.OpenTask], spokenFor: Set<String> = [], key: @escaping (String) -> String) {
+        self.key = key
+        // By id, so the plan is the same each time it is made.
+        for task in tasks.sorted(by: { ($0.id ?? "") < ($1.id ?? "") }) where task.id.map(spokenFor.contains) != true {
+            left[Key(title: key(task.title), group: task.groupName.map(key)), default: []].append(task)
+        }
+    }
+
+    mutating func take(title: String, groupName: String?) -> TodoistExisting.OpenTask? {
+        let named = Key(title: key(title), group: groupName.map(key))
+        guard let first = left[named]?.first else { return nil }
+        left[named]?.removeFirst()
+        return first
+    }
+
+    /// Of a Todoist task's plain sub-tasks, the ones `mine` has no open line for.
+    func missing(_ lines: [String], in mine: TodoistExisting.OpenTask) -> [String] {
+        let held = Set(mine.lines.map(key))
+        return lines.filter { !held.contains(key($0)) }
+    }
+}
+
 /// Brief 137: Todoist's tree into HITList's shapes. Pure: the app writes what `plan` returns.
 public enum TodoistMapping {
     public static let inboxName = "Inbox"
@@ -438,8 +519,9 @@ public enum TodoistMapping {
         for name in existing.groupNames where groupSpelling[key(name)] == nil { groupSpelling[key(name)] = name }
         var labelSpelling: [String: String] = [:]
         for name in existing.labelNames where labelSpelling[key(name)] == nil { labelSpelling[key(name)] = name }
-        // What is already in HITList only: two tasks of one title in one project of the file are two tasks (round 32).
-        let open = Set(existing.openTasks.map { TodoistExisting.OpenTask(title: key($0.title), groupName: $0.groupName.map(key)) })
+        // What is already in HITList only: two tasks of one title in one project of the file are two tasks (round 32), and
+        // one of his stands in for one of them (brief 218).
+        var his = TodoistSameTitle(existing.openTasks, key: key)
         var nextID = 0
         var sectionLabels: [String] = []
         var sectionsInNotes = 0
@@ -545,9 +627,9 @@ public enum TodoistMapping {
                         return labelSpelling[key(name)] ?? name
                     }
 
-                    let openKey = TodoistExisting.OpenTask(title: key(task.title), groupName: groupName.map(key))
-                    if open.contains(openKey) {
+                    if let mine = his.take(title: task.title, groupName: groupName) {
                         plan.skipped.append(task)
+                        plan.leaveLines(his.missing(task.checklist, in: mine), of: mine)
                         // Its checklist lines were counted for a task that will not be made; its sub-tasks that are
                         // tasks of their own are still queued, and are matched on their own.
                         plan.checklistLineCount = checklistBefore
@@ -629,6 +711,7 @@ public enum TodoistMapping {
         if skipped > 0 {
             lines.append(skipped == 1 ? "1 task already in HITList is skipped." : "\(skipped) tasks already in HITList are skipped.")
         }
+        if let left = plan.linesLeftLine { lines.append(left) }
         return lines
     }
 
