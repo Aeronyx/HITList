@@ -62,7 +62,8 @@ struct ClaudeToolHandler {
     /// Every task Claude may see, subtasks included; `openOnly` leaves the completed ones in the store, most of it after
     /// an import, unread.
     func visibleTasks(openOnly: Bool = false) throws -> [TaskItem] {
-        let wanted = openOnly ? FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }) : FetchDescriptor<TaskItem>()
+        var wanted = FetchDescriptor<TaskItem>()
+        if openOnly { wanted.predicate = #Predicate { !$0.isCompleted } }
         return rule.visible(try context.fetch(wanted), labelNames: Self.labelNames, parent: { $0.parent })
     }
 

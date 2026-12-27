@@ -225,12 +225,15 @@ public enum ClaudeAskMask {
                   digitGaps.contains(gap) { end += 1 }
             let group = Array(atoms[index...end])
             let isAYearAlone = group.count == 1 && isAYear(String(characters[group[0].range]))
-            // Four digits in one piece, or five in all.
-            if !isAYearAlone, group.contains(where: { $0.digits >= 4 }) || group.reduce(0, { $0 + $1.digits }) >= 5 {
+            let digits: [Int] = group.map(\.digits)
+            let inOnePiece = digits.max() ?? 0, inAll = digits.reduce(0, +)
+            if !isAYearAlone, inOnePiece >= 4 || inAll >= 5 {
                 var start = group.first!.range.lowerBound, stop = group.last!.range.upperBound
                 while start > 0, "+(#".contains(characters[start - 1]) { start -= 1 }
-                if characters[start..<stop].filter({ $0 == "(" }).count > characters[start..<stop].filter({ $0 == ")" }).count,
-                   stop < characters.count, characters[stop] == ")" { stop += 1 }
+                // The "(" of "(555) 0134" is in it already; the ")" after the last digit goes with one before the first.
+                let span: [Character] = Array(characters[start..<stop])
+                let opened = span.filter { $0 == "(" }.count, closed = span.filter { $0 == ")" }.count
+                if opened > closed, stop < characters.count, characters[stop] == ")" { stop += 1 }
                 masks.append(start..<stop)
             }
             index = end + 1
