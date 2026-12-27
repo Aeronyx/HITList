@@ -567,7 +567,7 @@ final class TodoistRound2ImportTests: XCTestCase {
         XCTAssertEqual(later.receipts.count, 2)
         XCTAssertTrue(later.undoSubtitle.hasSuffix(": 1 task. Then the import before it"), later.undoSubtitle)
         XCTAssertTrue(later.undoQuestion.contains("Its tasks go, even ones completed or changed since. A task holding a checklist line you added stays, and so does a Group or label that holds something of yours."), later.undoQuestion)
-        XCTAssertTrue(later.undoQuestion.hasSuffix("Earlier imports stay; Undo takes them back one at a time."))
+        XCTAssertTrue(later.undoQuestion.hasSuffix("Earlier imports stay; Undo takes them back one at a time. HITList saves a backup first."))
         later.undo(context: context)
         XCTAssertEqual(later.receipt, first, "after it, the run before is the last")
         later.undo(context: context)

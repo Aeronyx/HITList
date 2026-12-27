@@ -83,7 +83,7 @@ final class TodoistLastImportTests: XCTestCase {
         road.model.reloadReceipts()
         XCTAssertEqual(road.model.receipt?.date, day0)
         XCTAssertTrue(road.model.undoSubtitle.hasSuffix(": 44 tasks, 5 Groups, 3 labels, 2 filters"), road.model.undoSubtitle)
-        XCTAssertTrue(road.model.undoQuestion(context: road.context).hasSuffix("Since then 3 tasks have been completed and 9 tasks changed here; they go too."),
+        XCTAssertTrue(road.model.undoQuestion(context: road.context).hasSuffix("Since then 3 tasks have been completed and 9 tasks changed here; they go too. HITList saves a backup first."),
                       road.model.undoQuestion(context: road.context))
         XCTAssertEqual(road.model.undoButtonTitle(context: road.context), "Remove 42 tasks", "one deleted here, one holding a line of his")
     }
@@ -374,6 +374,56 @@ final class TodoistLastImportTests: XCTestCase {
         XCTAssertEqual(try road.task("Standup").project?.name, "Work")
     }
 
+    // MARK: Undo saves the backup first
+
+    /// Before anything is removed, the same named backup Import takes: it holds every task Undo then takes, and Import JSON
+    /// brings them back under their own ids.
+    func testUndoSavesTheNamedBackupFirstAndItBringsEverythingBack() async throws {
+        let road = try await lived("backup", ownThingsBefore: true, touched: true)
+        let before = try road.rows(), names = try road.names()
+        let backups = folder.appending(path: "Backups")
+        let settings = "todoist-218-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: settings))
+        defer { defaults.removePersistentDomain(forName: settings) }
+        var atBackup: [Int] = []
+        road.model = road.makeModel(backup: { context in
+            atBackup.append(try context.fetchCount(FetchDescriptor<TaskItem>()))
+            try TodoistImportBackup.take(context: context, directory: backups, owns: true, defaults: defaults)
+        })
+        try await road.undo()
+        XCTAssertEqual(atBackup, [before.count], "taken once, with every task still here")
+        XCTAssertTrue(road.model.message?.hasPrefix("Removed 40 tasks") == true, road.model.message ?? "-")
+        let kept = TodoistImportBackup.kept(in: backups)
+        XCTAssertEqual(kept.count, 1)
+        let snapshot = try Snapshot.from(json: try Data(contentsOf: try XCTUnwrap(kept.first)))
+        XCTAssertEqual(snapshot.tasks.count, before.count)
+        _ = try SnapshotBuilder.restore(snapshot, into: road.context, addMissing: true)
+        XCTAssertEqual(try road.rows(), before, "every task back, as it was, under its own id")
+        XCTAssertEqual(try road.names().map(Set.init), names.map(Set.init))
+    }
+
+    /// Import's own rule: a backup that cannot be written stops it before anything is touched, and the message says why. The
+    /// row stays, so Undo can be pressed again.
+    func testABackupThatCannotBeWrittenStopsUndoWithNothingRemoved() async throws {
+        let road = try await lived("no-backup", ownThingsBefore: false, touched: true)
+        let before = try road.rows(), names = try road.names()
+        let receipts = try Data(contentsOf: road.receiptURL), record = try Data(contentsOf: road.ledgerURL)
+        var full = true
+        road.model = road.makeModel(backup: { _ in if full { throw CocoaError(.fileWriteOutOfSpace) } })
+        try await road.undo()
+        XCTAssertEqual(road.model.message, "Undo stopped before anything was removed: " + CocoaError(.fileWriteOutOfSpace).localizedDescription)
+        XCTAssertEqual(try road.rows(), before)
+        XCTAssertEqual(try road.names(), names)
+        XCTAssertFalse(road.context.hasChanges, "nothing waits to be saved")
+        XCTAssertEqual(try Data(contentsOf: road.receiptURL), receipts)
+        XCTAssertEqual(try Data(contentsOf: road.ledgerURL), record)
+        XCTAssertNotNil(road.model.receipt, "the row stays")
+        XCTAssertNil(road.model.undoing)
+        full = false
+        try await road.undo()
+        XCTAssertNil(road.model.receipt)
+    }
+
     /// Undo, the open tasks, then connected again for the completed ones: the same.
     func testAfterUndoOpenTasksFirstThenCompleted() async throws {
         let road = try await lived("open-first", ownThingsBefore: true, touched: false)
@@ -426,9 +476,15 @@ final class TodoistLastImportTests: XCTestCase {
         let receiptURL: URL, ledgerURL: URL
         let now: Date
         var said: [String] = []
-        lazy var model = TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL,
-                                            reader: TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]), log: { _ in }),
-                                            backup: { _ in }, reschedule: { _ in }, isInMemory: { false }, clock: { [now] in now })
+        lazy var model = makeModel()
+
+        /// The card's model over this store, with harmless closures unless a test brings its own.
+        func makeModel(reschedule: @escaping (ModelContext) async -> Void = { _ in },
+                       backup: @escaping (ModelContext) throws -> Void = { _ in }) -> TodoistImportModel {
+            TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL,
+                               reader: TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]), log: { _ in }),
+                               backup: backup, reschedule: reschedule, isInMemory: { false }, clock: { [now] in now })
+        }
 
         init(_ name: String, folder: URL, now: Date, container: ModelContainer = ModelContainerFactory.preview()) {
             self.name = name

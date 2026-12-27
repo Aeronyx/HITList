@@ -476,6 +476,12 @@ final class TodoistImportModel {
             message = Self.changedReceiptSentence
             return
         }
+        // Brief 218: the same named backup Import takes, before anything is removed, and its rule: one that cannot be written
+        // stops Undo with nothing touched and says why (the row stays, to press again once there is room).
+        do { try backup(context) } catch {
+            message = "Undo stopped before anything was removed: \(error.localizedDescription)"
+            return
+        }
         do {
             let undone = try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
             receipts = TodoistImporter.loadReceipts(at: receiptURL)
@@ -519,8 +525,13 @@ final class TodoistImportModel {
         return text
     }
 
+    /// Brief 218: the last sentence of Undo's question (`performUndo` takes it first).
+    static let undoBackupSentence = " HITList saves a backup first."
+
     /// The question before undo (round 2, A2): what goes and what stays, in plain words.
-    var undoQuestion: String {
+    var undoQuestion: String { receipt == nil ? "" : undoWhatGoes + Self.undoBackupSentence }
+
+    private var undoWhatGoes: String {
         guard let receipt else { return "" }
         var text = "The import of \(receipt.date.formatted(date: .abbreviated, time: .shortened)) made \(receipt.summary). "
             + "Its tasks go, even ones completed or changed since. A task holding a checklist line you added stays, "
@@ -533,13 +544,13 @@ final class TodoistImportModel {
     /// Brief 188: the question with what of the run he has lived in since, counted before he confirms, for a run of
     /// open tasks and a run of completed ones alike.
     func undoQuestion(context: ModelContext) -> String {
-        var text = undoQuestion
-        guard let receipt, let since = try? TodoistImporter.changedSince(receipt, in: context) else { return text }
+        var text = undoWhatGoes
+        guard let receipt, let since = try? TodoistImporter.changedSince(receipt, in: context) else { return undoQuestion }
         var parts: [String] = []
         if since.completed > 0 { parts.append("\(TodoistMapping.count(since.completed, "task")) \(since.completed == 1 ? "has" : "have") been completed") }
         if since.changed > 0 { parts.append("\(TodoistMapping.count(since.changed, "task")) changed") }
         if !parts.isEmpty { text += " Since then " + parts.joined(separator: " and ") + " here; they go too." }
-        return text
+        return text + Self.undoBackupSentence
     }
 
     /// Round 3 (ruling 10): what Undo's button says: the tasks that will go, or "Undo this import" when none will.

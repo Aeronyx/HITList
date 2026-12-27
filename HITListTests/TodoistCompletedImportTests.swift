@@ -650,7 +650,7 @@ final class TodoistCompletedImportTests: XCTestCase {
         try context.save()
         let model = TodoistImportModel(receiptURL: receiptURL, ledgerURL: ledgerURL, reader: Reader(account: try account(), completed: { TodoistCompletedListing() }),
                                        backup: { _ in }, reschedule: { _ in }, isInMemory: { false })
-        XCTAssertTrue(model.undoQuestion(context: context).hasSuffix(" Since then 2 tasks have been completed and 1 task changed here; they go too."),
+        XCTAssertTrue(model.undoQuestion(context: context).hasSuffix(" Since then 2 tasks have been completed and 1 task changed here; they go too. HITList saves a backup first."),
                       model.undoQuestion(context: context))
 
         try await run(plan(completed: try await listing()))
@@ -659,7 +659,7 @@ final class TodoistCompletedImportTests: XCTestCase {
         done.updatedAt = later
         try context.save()
         model.reloadReceipts()
-        XCTAssertTrue(model.undoQuestion(context: context).hasSuffix(" Since then 1 task changed here; they go too."), model.undoQuestion(context: context))
+        XCTAssertTrue(model.undoQuestion(context: context).hasSuffix(" Since then 1 task changed here; they go too. HITList saves a backup first."), model.undoQuestion(context: context))
         XCTAssertFalse(TodoistImportModel(receiptURL: folder.appending(path: "none.json"), ledgerURL: ledgerURL,
                                           reader: Reader(account: try account(), completed: { TodoistCompletedListing() }),
                                           backup: { _ in }, reschedule: { _ in }, isInMemory: { false })

@@ -7,6 +7,8 @@ import OSLog
 /// second import that day, never replaces it, and the daily rotation never takes it away (its name is not theirs), as
 /// with the copy kept before the new sync (`LocalBackup.keepBeforeTheNewSync`). Import JSON reads it like any backup.
 ///
+/// Brief 218: Undo last import takes the same copy before it removes anything (`TodoistImportModel.performUndo`).
+///
 /// At an iCloud account change `LocalBackup.setAside` moves these copies with the daily backups and the copy kept before
 /// the new sync: into the previous account's folder, and back when that account returns (round 38, `kept(in:)`).
 enum TodoistImportBackup {
