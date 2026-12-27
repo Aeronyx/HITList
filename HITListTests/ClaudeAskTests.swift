@@ -699,14 +699,24 @@ final class ClaudeAskTests: XCTestCase {
         XCTAssertEqual(ask("today"), "Today, Wed Nov 4: no tasks with @claude.")
     }
 
-    /// Quick add knows every Group by name, as the connector's add always has, so a task can go to a Group whose others
-    /// are hidden; the answer says only the name that was asked for.
-    func testAddingToAGroupClaudeCannotSeeSaysOnlyWhatWasAsked() throws {
-        try insert("Counsellor notes", ["private"], group: "Counselling")
+    /// Quick add knows every Group and label by name, as the connector's add always has, so a task goes where the person
+    /// said even when every other task there is hidden. It is the one thing an answer can tell of them: that a Group or
+    /// a label of the name asked for is there already, by its own capitals or by its second word. Never what is in it.
+    func testAddingToAGroupClaudeCannotSeeTellsOnlyThatItIsThere() throws {
+        let adds = ["add Print the form #counselling @doctor", "add Measure up #Loft Works"]
+        XCTAssertEqual(adds.map(ask), ["Added ‘Print the form’ (no date, #counselling, @doctor).",
+                                       "Added ‘Measure up Works’ (no date, #Loft)."], "where there are none of these names")
+
+        for task in try context.fetch(FetchDescriptor<TaskItem>()) { context.delete(task) }
+        for group in try context.fetch(FetchDescriptor<Project>()) { context.delete(group) }
+        for label in try context.fetch(FetchDescriptor<TaskLabel>()) { context.delete(label) }
+        try insert("Counsellor notes", ["private", "Doctor"], group: "Counselling")
+        try insert("Quote from the builder", ["private"], group: "Loft Works")
         XCTAssertEqual(ask("#Counselling"), "That filter: no tasks.")
-        XCTAssertEqual(ask("add Print the form #Counselling"), "Added ‘Print the form’ (no date, #Counselling).")
-        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Project>()), 1)
-        XCTAssertEqual(ask("#Counselling"), "That filter: 1 task.\n1. Print the form (no date, #Counselling)")
+        XCTAssertEqual(adds.map(ask), ["Added ‘Print the form’ (no date, #Counselling, @Doctor).",
+                                       "Added ‘Measure up’ (no date, #\"Loft Works\")."])
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Project>()), 2)
+        XCTAssertEqual(ask("#Counselling"), "That filter: 1 task.\n1. Print the form (no date, #Counselling, @Doctor)")
     }
 
     // MARK: What Duet would hide
