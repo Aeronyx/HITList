@@ -48,8 +48,10 @@ const MAX_NAME = 60;
 const CODE_LETTERS = "ACDEFGHJKMNPQRTVWXY23456789";
 const CODE_LENGTH = 8;
 const CODE_MS = 10 * MINUTE_MS;
-const WRONG_ENDS_CODE = 5;
-const WRONG_CLOSES_PAGE = 20;
+/// Wrong tries that end a code. There are 27^8 codes, 282 billion, so a thousand tries at one find it once in 282 million
+/// times. Never a few: whoever knows the address could end every code before the person has typed it (review 224: one
+/// request every two seconds did, and closed the page for an hour on top).
+const WRONG_ENDS_CODE = 1_000;
 
 /// OAuth's own code, in the browser's address on the way back: used at once, or never.
 const GRANT_MS = 5 * MINUTE_MS;
@@ -66,6 +68,7 @@ const CALLS_A_MINUTE = 120;
 const TIMES = {
   take: 2_500, // after an offer: then the next device is asked too
   come: 35_000, // for a device to come, once all were woken
+  comeCopy: 12_000, // the same, for a question that the copy can answer
   comeAgain: 8_000, // the same, when none came for a call in the last two minutes (a woken iPhone is here in two or three)
   question: 25_000, // after `go`, for what only reads
   change: 45_000,
@@ -346,11 +349,8 @@ async function authorize(request, env, url) {
   }
   if (!isResource(once("resource"), url)) return refused("invalid_target", `This relay is ${addressOf(url)} only.`);
 
-  const show = (problem, status, closedMs = 0) => signInPage(client.name, redirect, { problem, status, closedMs });
-  if (request.method !== "POST") {
-    const { closedMs } = await connector(env).pageState();
-    return show("", 200, closedMs);
-  }
+  const show = (problem, status) => signInPage(client.name, redirect, { problem, status });
+  if (request.method !== "POST") return show("", 200);
   // Another site's form can do no more here than anyone can (it has no code), but it has no business here either.
   const from = request.headers.get("Sec-Fetch-Site");
   if (from !== null && from !== "same-origin") return show("That came from another page. Type the code here.", 403);
@@ -362,7 +362,6 @@ async function authorize(request, env, url) {
     typed: await codeHash(env, typed), grant: await fingerprint(grant),
     client: client.id, name: client.name, redirect, challenge, resource: addressOf(url),
   });
-  if (tried.closedMs) return show("", 429, tried.closedMs);
   if (!tried.ok) return show("That code isn't right, or it has run out. Try again, or show a new one in HITList.", 400);
   // Not a redirect of the form: Chrome holds a form's whole way on to the page's `form-action`, and Claude's own address
   // sends its desktop app on to claude://. It would drop that in silence, the code spent and the page unchanged (seen in
@@ -385,15 +384,10 @@ function placeOf(redirect) {
   return isLoopback(url) ? `this computer (${url.host})` : url.host;
 }
 
-function signInPage(name, redirect, { problem, status, closedMs }) {
+function signInPage(name, redirect, { problem, status }) {
   const here = isLoopback(new URL(redirect));
   const who = `<b>“${escapeHTML(name)}”</b> asks to read and change your tasks. It goes back to
     <b>${escapeHTML(placeOf(redirect))}</b>.`;
-  if (closedMs) {
-    const minutes = Math.max(1, Math.ceil(closedMs / MINUTE_MS));
-    return page("Too many wrong codes", `<p>So that nobody can guess one, this page is closed for
-      ${minutes === 1 ? "a minute" : `${minutes} minutes`}. Then start again in Claude.</p>`, status === 200 ? 200 : 429);
-  }
   return page("Connect HITList", `<p>${who}</p>
     ${here ? `<p class="care">That is how Claude Code signs in, but any program on this computer could ask this way. Go on
       only if you started it yourself, just now.</p>` : ""}
@@ -732,6 +726,7 @@ export class HITListConnector extends DurableObject {
     this.stir = new Stir();
     this.draining = false;
     this.minutes = new Map(); // app → {since, count}: a loop never lets this object rest, so memory is enough
+    this.wrong = 0; // wrong tries at the code HITList shows, in memory for the same reason
     this.definitions = this.getMeta("definitions", null);
     this.lastChange = this.getMeta("lastChange", null);
     this.testing = env.RELAY_TEST_MODE === "1";
@@ -778,44 +773,40 @@ export class HITListConnector extends DurableObject {
 
   // MARK: Signing in
 
-  /// How long the page is still closed for (0: it is open).
-  pageState() {
-    const tries = this.getMeta("tries", null);
-    const left = tries && tries.count >= WRONG_CLOSES_PAGE ? tries.since + HOUR_MS - this.now() : 0;
-    return { closedMs: Math.max(0, Math.min(left, HOUR_MS)) };
-  }
-
   keepCode(hash) {
     const expiresAt = this.now() + CODE_MS;
-    this.setMeta("code", { hash, expiresAt, wrong: 0 });
+    this.setMeta("code", { hash, expiresAt });
+    this.wrong = 0;
     return { expiresAt: iso(expiresAt) };
   }
 
   /// The code typed on the page, and with it what the app asked. One synchronous step: however many tries come at once,
-  /// each is counted, and a code is good for one of them. A try while HITList shows no code is answered like any wrong
-  /// one, so the page never tells, but isn't counted: there was nothing to guess, and a stranger could otherwise keep the
-  /// page closed for good with twenty requests an hour.
+  /// each is counted, and a code is good for one sign-in. A wrong one is answered alike, and as fast, whether HITList shows
+  /// a code or not, and writes nothing: a stranger can send any number.
   async signIn({ typed, grant, client, name, redirect, challenge, resource }) {
     const now = this.now();
-    const state = this.pageState();
-    if (state.closedMs) return state;
     const kept = this.getMeta("code", null);
     const code = kept && kept.expiresAt > now ? kept : null;
-    if (!isSame(typed, code ? code.hash : "0".repeat(64))) {
-      if (code) {
-        const tries = this.getMeta("tries", null);
-        this.setMeta("tries", tries && now - tries.since < HOUR_MS && now >= tries.since
-          ? { ...tries, count: tries.count + 1 } : { since: now, count: 1 });
-        if (code.wrong + 1 >= WRONG_ENDS_CODE) this.deleteMeta("code");
-        else this.setMeta("code", { ...code, wrong: code.wrong + 1 });
-      }
-      return { ok: false, ...this.pageState() };
+    if (!isSame(typed, code ? code.hash : "0".repeat(64)) || !this.isUnused(code, challenge)) {
+      this.wrong += 1;
+      if (code && this.wrong >= WRONG_ENDS_CODE) this.deleteMeta("code");
+      return { ok: false };
     }
-    this.deleteMeta("code");
+    this.setMeta("code", { ...code, expiresAt: Math.min(code.expiresAt, now + MINUTE_MS), usedBy: challenge, grant });
     this.sql.exec("INSERT INTO tokens (hash, kind, app, generation, expires_at, data) VALUES (?, 'grant', ?, 0, ?, ?)",
       grant, randomToken(12), now + GRANT_MS, JSON.stringify({ client, name, redirect, challenge, resource }));
     await this.arm();
-    return { ok: true, closedMs: 0 };
+    return { ok: true };
+  }
+
+  /// Whether a code is still to be used. For a minute that holds for the sign-in that used it, too (its PKCE challenge says
+  /// that it is the same), as long as the app hasn't: Connect pressed twice sends the form twice, and the browser throws the
+  /// first answer away. What that one gave is taken back here, so one sign-in comes of a code. (Review 224: in Chrome and
+  /// Safari alike the person had typed the right code and read that it isn't right.)
+  isUnused(code, challenge) {
+    if (!code.usedBy) return true;
+    return code.usedBy === challenge && this.sql.exec(
+      "DELETE FROM tokens WHERE hash = ? AND kind = 'grant' AND used_at IS NULL RETURNING hash", code.grant).toArray().length > 0;
   }
 
   /// OAuth's code for a sign-in's first tokens. Used once: a second time means that somebody else has it too, and ends
@@ -1022,6 +1013,10 @@ export class HITListConnector extends DurableObject {
       + `ask for it again: how it ended comes with a later answer.${waiting > 1 ? ` ${waiting} changes wait now.` : ""}`, isError: false };
   }
 
+  hasCopy() {
+    return this.sql.exec("SELECT 1 FROM copy").toArray().length > 0;
+  }
+
   /// The copy HITList left, when the person asked for one to be kept.
   fromCopy() {
     const copy = this.sql.exec("SELECT as_of, text FROM copy").toArray()[0];
@@ -1071,11 +1066,13 @@ export class HITListConnector extends DurableObject {
     Object.assign(call, {
       asked: new Map(), // sockets it is on offer to, by their id
       spent: new Set(), // sockets that are of no more use to it
+      passed: new Map(), // sockets that let what waits pass, and when: of no use to it until they are heard again
       given: new Set(), // devices that were told `go`
       taker: null, outcome: null,
     });
     this.calls.set(call.id, call);
-    const isFresh = (socket) => !call.asked.has(socket.id) && !call.spent.has(socket.id);
+    const isFresh = (socket) => !call.asked.has(socket.id) && !call.spent.has(socket.id)
+      && !(this.heardAt(socket) <= call.passed.get(socket.id));
     const isSettled = () => call.outcome || call.taker;
     let comeBy = null;
     try {
@@ -1092,8 +1089,8 @@ export class HITListConnector extends DurableObject {
         } else if (patient) {
           if (comeBy === null) {
             const inVain = this.now() - this.getMeta("inVain", 0) < IN_VAIN_MS;
-            comeBy = Date.now() + (inVain ? this.times.comeAgain : this.times.come);
-            this.wakeDevices();
+            comeBy = Date.now() + (inVain ? this.times.comeAgain : call.readOnly && this.hasCopy() ? this.times.comeCopy : this.times.come);
+            this.wakeDevices(call);
           }
           await this.until(() => isSettled() || this.ready().some(isFresh), Math.min(end, comeBy));
         }
@@ -1109,6 +1106,7 @@ export class HITListConnector extends DurableObject {
     } finally {
       this.withdraw(call);
       this.calls.delete(call.id);
+      this.stir.fire(); // whoever waits on its behalf (`wakeDevices`) needn't any more, and this object may rest
     }
     return call.outcome;
   }
@@ -1170,16 +1168,18 @@ export class HITListConnector extends DurableObject {
     call.asked.clear();
   }
 
-  /// What waited is done first, in order. If nobody who is there takes it, they are no use to this call either.
+  /// What waited is done first, in order. If nobody who is there takes it, they are no use to this call either, until they
+  /// are heard again.
   async letWaitingGoFirst(call, end) {
     if (!this.waiting()) return;
     this.drain();
     await this.until(() => call.outcome || !this.draining, end);
-    if (this.waiting()) for (const socket of this.ready()) call.spent.add(socket.id);
+    // A ping may bear a moment later than this object's clock: only what is heard after it counts.
+    if (this.waiting()) for (const socket of this.ready()) call.passed.set(socket.id, Math.max(this.now(), this.heardAt(socket)));
   }
 
-  /// Hands over what waits, oldest first and one at a time, as long as a device takes it. Runs when a device comes and
-  /// when Claude asks something.
+  /// Hands over what waits, oldest first and one at a time, as long as a device takes it. Runs when a device comes, when
+  /// one says `take` too late (it was busy, and isn't any more), and when Claude asks something.
   drain() {
     if (this.draining || !this.waiting() || !this.ready().length) return;
     this.draining = true;
@@ -1238,17 +1238,36 @@ export class HITListConnector extends DurableObject {
     }
   }
 
-  /// Every device with a push token, by the ring's inbox (`wakeForClaude`), in the background.
-  wakeDevices() {
+  /// Every device with a push token, by the ring's inbox, in the background: now those it lets (`wakeForClaude` says which),
+  /// and any other as soon as it may be, while this call still waits for one. (Review 224: a call that came some seconds
+  /// after an iPhone had answered and left found nobody, woke nobody and failed 35 s later.)
+  wakeDevices(call) {
     const inbox = this.env.INBOX.get(this.env.INBOX.idFromName("inbox"));
-    this.ctx.waitUntil(inbox.wakeForClaude().catch((error) => note("waking", error)));
+    // A question may have been given to a device already, that then fell silent: what counts is whether another has it since.
+    const given = call.given.size;
+    const isWaiting = () => this.calls.has(call.id) && !call.outcome && call.given.size === given;
+    this.ctx.waitUntil((async () => {
+      do {
+        const { againMs } = await inbox.wakeForClaude(this.seenMsAgo());
+        if (typeof againMs !== "number") return;
+        // A little later than the inbox says: its clock isn't this one's.
+        await this.until(() => !isWaiting(), Date.now() + againMs + 100);
+      } while (isWaiting());
+    })().catch((error) => note("waking", error)));
+  }
+
+  /// How long ago each device was last here (its `hello`, or its last word before it left), by its name.
+  seenMsAgo() {
+    const now = this.now();
+    return new Map(this.sql.exec("SELECT device, last_seen_at FROM devices").toArray().map((row) => [row.device, now - row.last_seen_at]));
   }
 
   // MARK: The devices' sockets
 
   /// The one request that isn't a method call: a device's WebSocket, its key and its query checked by the Worker.
   async fetch(request) {
-    if (this.ctx.getWebSockets().length >= MAX_SOCKETS) return json({ error: "Too many connections." }, 503);
+    // Open ones: one that was closed here stays on the runtime's list until its other end says so too, or is given up.
+    if (this.sockets().length >= MAX_SOCKETS) return json({ error: "Too many connections." }, 503);
     const { searchParams } = new URL(request.url);
     const { 0: theirs, 1: ours } = new WebSocketPair();
     this.ctx.acceptWebSocket(ours);
@@ -1363,6 +1382,10 @@ export class HITListConnector extends DurableObject {
           this.stir.fire();
         } else {
           this.send(socket.ws, { type: "gone", id: message.id });
+          // Too late for that offer, but it is there now. Without this a change that waits stayed where it was for as long
+          // as the device stayed connected, if its hands were full for three seconds as it came (review 224).
+          this.drain();
+          this.stir.fire();
         }
         break;
       case "result": {

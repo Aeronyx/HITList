@@ -5,7 +5,18 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 1.0.0, the build George lives in (round 41, the night of 2026-12-26 to 27)
+## Now: 1.0.1, Claude in HITList (round 42, 2026-12-27)
+
+The afternoon of 1.0, with everything over from Todoist: "I want Claude Duet to have a clean and seamless way of interacting fully with
+HITList just like it could with Todoist … a more official Connector/Integration … It should have full capabilities inside HITList."
+Round 42 (`dev/briefs/ROUND-42.md`, briefs 221 to 227) makes HITList a connector of the Claude account, through the relay the Stream ring has:
+the relay signs Claude in, HITList on the Mac or the iPhone does the work, with eleven tools in place of seven. It waits for George: the
+relay's `setup.sh`, the release, and the connector added in Duet.
+
+After it, from what the round left: saved filters that follow a renamed Group or label, for the person too; sections or an order set by hand, if
+they are missed; the friends' move to the new sync engine, as below.
+
+## Before: 1.0.0, the build George lives in (round 41, the night of 2026-12-26 to 27)
 
 He asked for it at 23:35: "I am almost ready to use HITList over Todoist as my primary notetaking app … help me proceed
 with finalizing and releasing HITList 1.0 sometime tomorrow." Round 41 (`dev/briefs/ROUND-41.md`, briefs 216 to 220) is his

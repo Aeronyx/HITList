@@ -35,7 +35,8 @@ never named to Claude. **Visible now** shows how many open tasks Claude can see.
 
 **Let Claude delete and organize** is off until you turn it on. Without it Claude can read, add, change, complete and reopen.
 With it, Claude can also delete tasks, and make, change and delete Groups, labels, filters and Switchboards. A task Claude
-deleted can be brought back for 30 days: ask Claude to restore it.
+deleted can be brought back for 30 days: ask Claude to restore it. A Group, label or Switchboard that also holds tasks hidden from Claude
+stays for those when Claude deletes it: Claude's own tasks leave it, and Claude isn't told why it is still there.
 
 Each of your devices has its own choices. If more than one answers Claude, make them the same.
 
