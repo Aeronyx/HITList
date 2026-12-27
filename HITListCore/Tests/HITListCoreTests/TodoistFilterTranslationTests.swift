@@ -139,7 +139,16 @@ final class TodoistFilterTranslationTests: XCTestCase {
         assertNotBrought("date before: 5/5", because: "names a day")
     }
 
-    // Rows: search, "text", created, assigned, shared, workspace, subtask, deadline, uncompletable
+    // Rows: deadline: X and no deadline (HITList's own since 1.0.1)
+    func testDeadlines() {
+        assertTranslated("deadline: today", "deadline: today")
+        assertTranslated("deadline before: + 7 days", "deadline before: +7 days")
+        assertTranslated("deadline after: tomorrow & p1", "deadline after: tomorrow & p1")
+        assertTranslated("no deadline & p2", "no deadline & p2")
+        assertNotBrought("deadline: Jan 3", because: "Jan 3")
+    }
+
+    // Rows: search, "text", created, assigned, shared, workspace, subtask, uncompletable
     func testWhatHITListCannotSay() {
         assertNotBrought("search: Meeting & today", because: "searches text")
         assertNotBrought("\"dentist\"", because: "quoted text")
@@ -151,8 +160,6 @@ final class TodoistFilterTranslationTests: XCTestCase {
         assertNotBrought("shared & !assigned", because: "one person")
         assertNotBrought("workspace: My projects", because: "workspaces")
         assertNotBrought("!subtask", because: "sub-tasks")
-        assertNotBrought("deadline: today", because: "deadline")
-        assertNotBrought("no deadline", because: "deadline")
         assertNotBrought("uncompletable", because: "uncompletable")
     }
 

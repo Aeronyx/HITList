@@ -128,3 +128,31 @@ by itself.
 - A test never waits by the clock alone (`EventLoop`, COMMON's Round 41 record).
 - The repository is public: no address of George's relay, no key, no name.
 - Refer to George as they.
+
+---
+
+# Record (2026-12-27, afternoon and evening)
+
+## How it went
+
+The contract first, then three pieces at once: the relay (221) and the tools (222) by Opus 5.6 builders in worktrees, HITList's side (223)
+by the supervisor. Joined on `brief-223-connector-app` as they came, tried whole at once (`scripts/connector-e2e.sh`), then four briefs told to
+break or use it: 224 the relay, 225 HITList's side, 226 what the tools do to data, 227 somebody who knew nothing but what the connector says and
+had thirty requests to do.
+
+## What was found on the way
+
+- **Duet has "Add Custom Connector…"** on its Connections page, and takes connectors from the Claude account. A connector there is the same
+  thing as a listed one; only the listing needs Anthropic's review, and a server for everybody.
+- **A sign-in's way back to Claude can't be a redirect of the form**: Chrome holds a form's whole way on to the page's `form-action`, and Claude's
+  callback goes on to `claude://`. It dropped it in silence, the code spent. The page refreshes itself instead.
+- **Claude Code and Claude Desktop never give up a client id** a server has forgotten, and are stuck. So the relay's ids carry what was
+  registered and nothing is kept.
+- **A hidden Mac app answers.** The Debug app, launched hidden, held at background priority by App Nap: eight minutes, an answer within 0.4 s
+  each time.
+- **`simctl push` on iOS 27.2 hands a `content-available` push over as a plain background fetch**, without its payload (and refuses one with
+  nothing to show). The delivery of the relay's wake-up can't be proved in a simulator.
+- **iOS gives a push 30 seconds and then ends the app** (runningboardd's own words). What a wake-up does must fit, a cold launch included.
+- **A phone that had just left was not woken**: it lingers 9 s after an answer, and the relay woke a device at most every 20 s.
+- **The filter language said "HITList has no deadlines"**, and `no deadline` meant `no date`; and "this friday" on a Sunday was the one gone by. Both
+  found by the trial of the tools, both mended for everybody.

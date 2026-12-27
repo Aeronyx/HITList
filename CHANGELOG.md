@@ -25,6 +25,13 @@ needed […] It should have full capabilities inside HITList."
   meanwhile.
 - What is hidden from Claude is left out on the device, in every tool, count, answer and copy.
 
+Found on the way, for everybody:
+
+- **Filters know deadlines**: `deadline: today`, `deadline before: +7 days`, `deadline after:`, `no deadline`, `has deadline`, in filters, in the
+  search field and in what comes from Todoist. Until now they said that HITList has none, and `no deadline` meant `no date`.
+- **"This Friday" is never last Friday.** Said once that day of the week had gone by, on a Sunday, it filed the task in the past; "this weekend" on a
+  Sunday gave Saturday. A filter's `this friday` is still this week's.
+
 ## 1.0.0 — build 38, 2026-12-27
 
 The version George lives in, and the one his friends get as 1.0. His notes on 0.9.23 (2026-12-26), what was left open

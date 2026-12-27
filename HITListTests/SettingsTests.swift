@@ -425,7 +425,7 @@ final class SettingsTidyTests: XCTestCase {
                               "Import JSON", "Import from Todoist", "Delete all data from iCloud",
                               "If something doesn't sync"],
             "Data": ["Backups", "Export JSON", "Import JSON", "Import from Todoist", "Delete all data from iCloud"],
-            "Claude": ["Claude integration"],
+            "Claude": ["Claude integration", "Let Claude delete and organize", "Connect your Claude account"],
             "About": ["Show tips again", "What's New", "Privacy policy", "Send Beta Feedback", "Copy diagnostics"],
         ]
         let pageNames = Set(SettingsPage.allCases.map(\.title) + MacSettingsSection.allCases.map(\.title) + ["Appearance"])

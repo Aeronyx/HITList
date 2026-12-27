@@ -167,6 +167,7 @@ extension TaskItem: FilterableTask {
     var filterLabelNames: [String] { (labels ?? []).map(\.name) }
     var filterIsRecurring: Bool { recurrence != nil }
     var filterCreatedDate: Date? { createdAt }
+    var filterDeadline: Date? { deadline }
     var filterIsSubtask: Bool { parent != nil }
     /// Brief 72: "Overdue becomes task", by the switch's own toggle or its Switchboard's.
     var filterSwitchOptedIn: Bool { overdueBecomesTask || (switchboard?.overdueBecomesTask ?? false) }

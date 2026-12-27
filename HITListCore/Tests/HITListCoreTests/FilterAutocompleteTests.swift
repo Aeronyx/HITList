@@ -34,7 +34,7 @@ final class FilterAutocompleteTests: XCTestCase {
 
     func testMultiWordKeywords() {
         let s = suggest("no ")
-        XCTAssertEqual(Set(s.map(\.title)), ["no date", "no time", "no priority", "no project", "no labels"])
+        XCTAssertEqual(Set(s.map(\.title)), ["no date", "no time", "no deadline", "no priority", "no project", "no labels"])
         XCTAssertEqual(s.first?.range, 0..<3)
         XCTAssertTrue(suggest("due b").contains { $0.replacement == "due before: " })
         XCTAssertTrue(suggest("next ").contains { $0.title == "next 7 days" })

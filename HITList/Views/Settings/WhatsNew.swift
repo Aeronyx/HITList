@@ -26,6 +26,8 @@ enum WhatsNew {
             "Claude can do much more here: add and change many tasks at once, with sub-tasks, repeats and reminders, and reopen what is done.",
             "Deleting tasks and changing Groups, labels, filters and Switchboards is yours to allow: Settings → Claude → Let Claude delete and organize. A task Claude deletes can be brought back for 30 days.",
             "With a relay of your own, HITList is a connector of your Claude account: Claude Duet, claude.ai and Claude on your phone work with your tasks. Settings → Claude shows how.",
+            "Filters and search can ask for deadlines: “deadline: today”, “deadline before: +7 days”, “no deadline”.",
+            "“This Friday”, typed on a weekend, is the coming Friday.",
         ]),
         // 1.0.0 (round 41): George's notes on 0.9.23 and what the reviews of them found. A friend may import a second time too, and
         // the Duet line is for a Mac.

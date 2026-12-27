@@ -84,7 +84,7 @@ public struct QuickAddParser: Sendable {
 
     public init(now: Date = Date(), calendar: Calendar = .current, knownProjects: [String] = [], knownLabels: [String] = [],
                 weekStart: Int = 2) {
-        self.dateParser = DateExpressionParser(calendar: calendar, now: now, weekStart: weekStart)
+        self.dateParser = DateExpressionParser(calendar: calendar, now: now, weekStart: weekStart, thisIsAhead: true)
         self.knownProjects = knownProjects
         self.knownLabels = knownLabels
     }

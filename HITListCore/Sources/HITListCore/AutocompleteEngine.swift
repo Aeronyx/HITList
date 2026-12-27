@@ -238,7 +238,7 @@ extension AutocompleteEngine {
         // After `due:`, `created before:` and the like: date phrases.
         if let colon = chars[termStart..<c].lastIndex(of: ":") {
             let field = String(chars[termStart..<colon]).lowercased().trimmingCharacters(in: .whitespaces)
-            let dateFields = ["due", "date", "created"].flatMap { [$0, $0 + " before", $0 + " after"] }
+            let dateFields = ["due", "date", "created", "deadline"].flatMap { [$0, $0 + " before", $0 + " after"] }
             guard dateFields.contains(field) else { return [] }
             var phraseStart = colon + 1
             while phraseStart < c, chars[phraseStart].isWhitespace { phraseStart += 1 }

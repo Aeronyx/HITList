@@ -2,7 +2,7 @@ import XCTest
 @testable import HITListCore
 
 /// Todoist-parity filter language. Each Todoist reference example that applies to a single-user app
-/// without sub-tasks, sections or deadlines is a test here.
+/// without sub-tasks or sections is a test here (deadlines have their own: `FilterDeadlineTests`).
 /// Clock: Wednesday 2026-10-21 14:30 UTC; weeks start Monday for "this week" / "next week".
 final class FilterLanguageTests: XCTestCase {
     private static func t(_ code: String, _ title: String, notes: String = "", p: Int, due: Date? = nil, time: Bool = false,
@@ -431,7 +431,7 @@ final class FilterLanguageTests: XCTestCase {
         XCTAssertEqual(e?.message, "Unknown keyword 'no dat'. Did you mean 'no date'?")
         XCTAssertEqual(e?.length, 6)
         XCTAssertEqual(err("has tim")?.message, "Unknown keyword 'has tim'. Did you mean 'has time'?")
-        XCTAssertEqual(err("no")?.message, "Expected date, time, project, labels or priority after 'no'")
+        XCTAssertEqual(err("no")?.message, "Expected date, time, deadline, project, labels or priority after 'no'")
     }
 
     func testDanglingOperators() {
@@ -456,8 +456,7 @@ final class FilterLanguageTests: XCTestCase {
         XCTAssertEqual(err("assigned to: me")?.message, "HITList is single-user, so there is nothing to assign")
         XCTAssertEqual(err("assigned to: me")?.length, 8)
         XCTAssertEqual(err("shared")?.message, "HITList is single-user, so nothing is shared")
-        XCTAssertEqual(err("!subtask")?.message, "HITList has no sub-tasks")
-        XCTAssertEqual(err("deadline: today")?.message, "HITList has no deadlines; use 'due before:' instead")
+        XCTAssertEqual(err("!subtask")?.message, "Sub-tasks stay inside their task, so a filter lists none")
         XCTAssertEqual(err("/Meetings")?.message, "HITList has no sections; use a label (@name) instead")
         XCTAssertEqual(err("#Work & /Meetings")?.position, 8)
         XCTAssertEqual(err("workspace: Doist")?.message, "HITList has no workspaces; use a project instead")
