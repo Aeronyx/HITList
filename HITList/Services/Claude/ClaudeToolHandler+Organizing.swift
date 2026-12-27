@@ -21,11 +21,16 @@ extension ClaudeToolHandler {
     }
 
     private func save(_ fields: ClaudeListFields, _ call: inout Saving) throws -> Saved {
-        let saved = switch fields.kind {
+        var saved = switch fields.kind {
         case .group: try saveGroup(fields, &call)
         case .label: try saveLabel(fields, &call)
         case .filter: try saveFilter(fields, call.known)
         case .switchboard: try saveBoard(fields)
+        }
+        saved.isChanged = !saved.previous.isEmpty
+        saved.asksForAPlace = fields.position != nil
+        for field in saved.previous.all where !call.givenBack[saved.id, default: []].insert(field.name).inserted {
+            saved.previous[field.name] = nil
         }
         if saved.isNew { call.orders[fields.kind]?.now.append(saved.id) }
         if saved.asNew != nil { call.orders[fields.kind]?.hidden.insert(saved.id) }
@@ -97,7 +102,7 @@ extension ClaudeToolHandler {
     }
 
     /// Whether two lists of a kind are one by name, as the app has it when it tidies up.
-    private static func isSameName(_ a: String, _ b: String) -> Bool { Deduplicator.nameKey(a) == Deduplicator.nameKey(b) }
+    static func isSameName(_ a: String, _ b: String) -> Bool { Deduplicator.nameKey(a) == Deduplicator.nameKey(b) }
 
     // MARK: A call
 
@@ -106,6 +111,8 @@ extension ClaudeToolHandler {
         /// What is made on the way holds nothing, and is one Claude may know of.
         var known: Known
         var orders: [ClaudeListFields.Kind: Order]
+        /// The fields of a list that were replaced before in the call: said once, with what was there before the call.
+        var givenBack: [UUID: Set<String>] = [:]
     }
 
     /// What one item came to. How the list is now is told once the whole call is done.
@@ -113,6 +120,8 @@ extension ClaudeToolHandler {
         let kind: ClaudeListFields.Kind
         let id: UUID
         var isNew = false
+        var isChanged = false
+        var asksForAPlace = false
         /// For one that was there already with only hidden tasks in it: what is told of a new one. Whether there was one is not
         /// said (`unseenNames`), and nothing of it is changed.
         var asNew: ClaudeAnswer.Fields?
@@ -199,9 +208,9 @@ extension ClaudeToolHandler {
         var previous = saved.previous, settings = try saved.asNew ?? settings(of: saved.kind, saved.id)
         if let order = call.orders[saved.kind] {
             settings["position"] = order.now.firstIndex(of: saved.id).map { .int($0 + 1) }
-            previous["position"] = order.replaced(saved.id).map(ClaudeAnswer.int)
+            if saved.asksForAPlace { previous["position"] = order.replaced(saved.id).map(ClaudeAnswer.int) }
         }
-        let result = saved.isNew ? "made" : previous.isEmpty ? "unchanged" : "changed"
+        let result = saved.isNew ? "made" : saved.isChanged || !previous.isEmpty ? "changed" : "unchanged"
         var row: ClaudeAnswer.Fields = ["result": .string(result), "kind": .string(saved.kind.rawValue)]
         row.add(settings)
         row["id"] = .string(saved.id.uuidString)

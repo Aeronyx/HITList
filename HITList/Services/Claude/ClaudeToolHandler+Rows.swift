@@ -122,9 +122,11 @@ extension ClaudeToolHandler {
         let cut = descriptionsCut(rows, in: room)
         guard size(cut) > room else { return cut }
         let counted = descriptionsCut(rows.map { row in
-            guard case .array(let subtasks)? = row["subtasks"] else { return row }
             var row = row
-            row["subtasks"] = .string("\(subtasks.count), too many to list here: ask for this task alone, or search for them")
+            for name in ["subtasks", "added_subtasks"] {
+                guard case .array(let subtasks)? = row[name] else { continue }
+                row[name] = .string("\(subtasks.count), too many to list here: ask for this task alone, or search for them")
+            }
             return row
         }, in: room)
         guard size(counted) > room else { return counted }

@@ -241,6 +241,10 @@ final class ClaudeOrganizingTests: XCTestCase {
         let work = try group(w, "Work"), twice = save(w, ["kind": "group", "id": id(work.id), "name": "Job"], ["kind": "group", "id": id(work.id), "color": "pink", "position": 1])
         XCTAssertEqual(twice.rows.map { $0["name"] }, ["Job", "Job"])
         XCTAssertEqual(twice.rows.map { $0["position"] }, [1, 1])
+        let names = save(w, ["kind": "group", "id": id(work.id), "name": "A"], ["kind": "group", "id": id(work.id), "name": "B"])
+        XCTAssertEqual(names.rows.map { $0["previous"] }, [["name": "Job"], nil], "what it was before the call, once")
+        XCTAssertEqual(names.rows.map { $0["result"] }, ["changed", "changed"])
+        save(w, ["kind": "group", "id": id(work.id), "name": "Job"])
         XCTAssertEqual(twice.rows[1]["previous"]?["position"], 3)
         // A deleted one says where it was.
         XCTAssertEqual(delete(w, ["kind": "group", "id": id(try group(w, "Two").id)], ["kind": "group", "id": id(try group(w, "Four").id)]).rows.map { $0["position"] }, [3, 5])

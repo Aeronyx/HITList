@@ -100,7 +100,8 @@ public enum ClaudeTools {
 
     private static let dates = "ISO 8601, a day (\"2026-12-28\") or a time (\"2026-12-28T15:00\", the user's own clock unless it has an "
         + "offset), or words: \"tomorrow 3pm\", \"in 2 hours\", \"every weekday 9am\", \"every 2 weeks on tue\", \"every month on the "
-        + "last day\", \"every month on the third friday\"."
+        + "last day\", \"every month on the third friday\". No repeat falls on the last working day or on two days of a month, goes by the "
+        + "hour, or ends."
 
     /// What add_tasks and update_tasks share, `adding` where the words differ.
     private static func fields(adding: Bool) -> [Property] {
@@ -214,7 +215,7 @@ public enum ClaudeTools {
                 """,
             inputSchema: object([
                 ("filter", text("HITList's filter language: today, tomorrow, overdue (an earlier time today too), 7 days (today and the "
-                    + "next seven), this week and next week (calendar weeks), due before: jan 5, no date, deadline: today, deadline "
+                    + "next seven), this week and next week (calendar weeks), due before: jan 5, no date, deadline: this week, deadline "
                     + "before: jan 5, has deadline, no deadline, p1 to p4, #Group, #\"Two Words\", #Inbox, @label, no labels, recurring, "
                     + "created: today, joined with & (and), | (or), ! (not) and parentheses, as in \"(today | overdue) & !@waiting\". A day "
                     + "alone is a due date.")),
@@ -299,7 +300,7 @@ public enum ClaudeTools {
             name: restoreTasks, title: "Restore deleted tasks",
             description: """
                 Brings back tasks that delete_tasks deleted in the last \(keptDays) days, by the ids they had: with their \
-                sub-tasks, dates, labels and board, and into their Group if it is still there. An empty list of ids changes \
+                sub-tasks, dates, labels and board, and into their Group if there is one of its name. An empty list of ids changes \
                 nothing and says what can be restored.
                 """ + allowed,
             inputSchema: object([

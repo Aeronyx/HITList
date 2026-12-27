@@ -361,12 +361,13 @@ final class ClaudeChangingTests: XCTestCase {
         XCTAssertNil(w.update(done, ["due": "tomorrow"]).rows.first?["note"], "nothing changed, nothing to say")
     }
 
-    /// One task named by two items of a call: `previous` of each is what was there before the call, so both put it back.
+    /// One task named by two items of a call: what each field was before the call is in the first `previous` that has it, so both
+    /// together put the task back, in either order.
     func testATaskTwiceInACallIsPutBackWhole() throws {
         let w = ClaudeToolsWorld(), task = try w.insert("Call Sam", ["phone"], due: w.day(0)), before = Held(task), id = JSONValue.string(task.id.uuidString)
         for backwards in [false, true] {
             let answer = w.call(ClaudeTools.updateTasks, ["tasks": [["id": id, "due": "tomorrow", "title": "Call Samuel"], ["id": id, "due": "friday", "add_labels": ["urgent"]]]])
-            XCTAssertEqual(answer.rows[1]["previous"], ["title": "Call Sam", "due": "2026-11-04", "labels": ["phone"]])
+            XCTAssertEqual(answer.rows.map { $0["previous"] }, [["title": "Call Sam", "due": "2026-11-04"], ["labels": ["phone"]]])
             let back = answer.rows.compactMap { row in row["previous"]?.objectValue.map { JSONValue.object($0.merging(["id": id]) { $1 }) } }
             w.call(ClaudeTools.updateTasks, ["tasks": .array(backwards ? back.reversed() : back)])
             XCTAssertEqual(Held(task), before)

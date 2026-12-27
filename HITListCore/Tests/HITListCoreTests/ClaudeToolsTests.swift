@@ -68,7 +68,7 @@ final class ClaudeToolsTests: XCTestCase {
 
     func testTheFilterExamplesParse() throws {
         let words = try XCTUnwrap(properties("find_tasks")["filter"]?["description"]?.stringValue)
-        for term in ["today", "tomorrow", "overdue", "7 days", "this week", "next week", "due before: jan 5", "no date", "deadline: today", "deadline before: jan 5", "has deadline",
+        for term in ["today", "tomorrow", "overdue", "7 days", "this week", "next week", "due before: jan 5", "no date", "deadline: this week", "deadline before: jan 5", "has deadline",
                      "no deadline", "p1", "p4", "#Group", "#\"Two Words\"", "#Inbox", "@label",
                      "no labels", "recurring", "created: today", "(today | overdue) & !@waiting"] {
             XCTAssertTrue(words.contains(term) || words.contains("\"\(term)\""), "\(term) is not told")

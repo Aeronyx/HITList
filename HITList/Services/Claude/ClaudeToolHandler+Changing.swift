@@ -275,8 +275,9 @@ extension ClaudeToolHandler {
         guard !items.isEmpty else { throw ToolError("update_tasks needs at least one task.") }
         // HITList has no undo for words that are replaced: they come back in the answer, whole, and this is what it has room for.
         var room = Self.room - items.count * Self.bones, unseen: [String] = [], names = Set<String>()
-        // As each task was before the call: `previous` puts it back there, also where two items name one task.
-        var asFound: [UUID: Held] = [:]
+        // As each task was before the call, and which of its fields have been given back: where two items name one task, all of
+        // their `previous` together put it back, each field once.
+        var asFound: [UUID: Held] = [:], givenBack: [UUID: Set<String>] = [:]
         let lists = try lists()
         return batch(ClaudeTools.updateTasks, items, done: "updated", extra: { Self.notSeen(unseen) },
                      logged: { ["fields": names.sorted().joined(separator: ",")] }) { item in
@@ -288,10 +289,15 @@ extension ClaudeToolHandler {
             lists.learn(task, isVisible: isVisible(task))
             names.formUnion(fields.names)
             let after = Held(task), isChanged = before != after
-            asFound[id] = asFound[id] ?? before
             var row = row(task)
             if !fields.subtasks.isEmpty { row["added_subtasks"] = Self.told(task.orderedSubtasks.filter { !hadBelow.contains($0.id) }) }
-            if isChanged { row.add((asFound[id] ?? before).fields(replacedBy: after, now: now, calendar: calendar)) } else { row["unchanged"] = true }
+            if isChanged {
+                let first = asFound[id] ?? before
+                asFound[id] = first
+                row.add(first.fields(replacedBy: after, but: &givenBack[id, default: []], now: now, calendar: calendar))
+            } else {
+                row["unchanged"] = true
+            }
             var notes = [kept, after.left(alone: fields.nulls)]
             if isChanged, task.isCompleted { notes.append("It is completed and stays so: reopen_tasks opens it.") }
             Self.note(notes.compactMap { $0 }, in: &row)
@@ -798,10 +804,11 @@ struct Held: Equatable {
     }
 
     /// What was replaced: `previous`, each field as update_tasks takes it back; and of a task that is now a sub-task `gone`, what
-    /// it had and can't be given again, as a sub-task has only words and its place.
-    func fields(replacedBy after: Held, now: Date, calendar: Calendar) -> ClaudeAnswer.Fields {
+    /// it had and can't be given again, as a sub-task has only words and its place. `told`: the fields that were given before in
+    /// the call, and are left out; those given now are added.
+    func fields(replacedBy after: Held, but told: inout Set<String>, now: Date, calendar: Calendar) -> ClaudeAnswer.Fields {
         var previous: ClaudeAnswer.Fields = [:], gone: ClaudeAnswer.Fields = [:], fields: ClaudeAnswer.Fields = [:]
-        for field in replaced(by: after, now: now, calendar: calendar).all {
+        for field in replaced(by: after, now: now, calendar: calendar).all where told.insert(field.name).inserted {
             // A sub-task is in its task's Group, wherever it was before.
             let isNoLoss = field.name == "group" && (parent != nil || group == nil)
             if after.parent == nil || ["title", "description", "parent_id"].contains(field.name) {

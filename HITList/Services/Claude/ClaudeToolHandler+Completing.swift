@@ -210,7 +210,8 @@ extension ClaudeToolHandler {
             }
             for task in family { labels[task.id] = Self.labelNames(task) }
             return ClaudeDeletedTasks.Entry(deletedAt: now, account: deleted.account, tasks: family.compactMap { records[$0.id] },
-                                            labels: labels, labelsAbove: task.parent.map(Self.labelNames), group: task.project?.name)
+                                            labels: labels, labelsAbove: task.parent.map(Self.labelNames), group: task.project?.name,
+                                            board: task.switchboard?.name)
         }
     }
 
@@ -296,23 +297,47 @@ extension ClaudeToolHandler {
         guard let record = entry.tasks.first, let task = TaskActions.task(withID: record.id, in: context) else {
             throw ToolError("HITList couldn't bring it back.")
         }
+        try settle(task, entry, record)
         var notes: [String] = []
         if record.parentID != nil, task.parent == nil { notes.append("The task it was under is gone, so it is a task of its own.") }
-        if record.projectID != nil, task.project == nil {
+        if record.projectID != nil, task.project == nil, task.parent == nil {
             notes.append("Its Group\(entry.group.map { " “\($0)”" } ?? "") is gone, so it is in the Inbox.")
         }
-        if record.switchboardID != nil, task.switchboard == nil { notes.append("Its Switchboard is gone, so it is on none.") }
-        // What lets Claude see it may have gone with a label, or with the task it was under.
-        if !isVisible(task), task.parent == nil, rule.mode == .onlyShared {
-            task.labels = (task.labels ?? []) + [try TaskActions.findOrCreateLabel(named: rule.sharedLabel, in: context)]
-            task.touch()
-            try context.save()
+        if record.switchboardID != nil, task.switchboard == nil {
+            notes.append("Its Switchboard\(entry.board.map { " “\($0)”" } ?? "") is gone, so it is on none.")
         }
-        let has = Self.labelNames(task)
-        let lost = (entry.labels[record.id] ?? []).filter { name in !has.contains { ClaudeAccessRule.isSameLabel($0, name) } }
+        let lost = lostLabels(of: task, entry.labels[record.id] ?? [])
         if !lost.isEmpty { notes.append("No longer a label: \(lost.map { "@" + $0 }.joined(separator: ", ")).") }
         var row = result("restored", task)
         if !notes.isEmpty { row["note"] = .string(notes.joined(separator: " ")) }
         return row
+    }
+
+    /// Puts a task that is back where it belongs now. A Group, a label or a Switchboard that was deleted and made again since is
+    /// another one of the same name; a sub-task is where its task is, wherever that has gone meanwhile.
+    private func settle(_ task: TaskItem, _ entry: ClaudeDeletedTasks.Entry, _ record: Snapshot.TaskRecord) throws {
+        if let parent = task.parent {
+            if task.project?.id != parent.project?.id { task.project = parent.project; task.touch() }
+        } else if record.projectID != nil, task.project == nil, let name = entry.group,
+                  let group = try groups().first(where: { Self.isSameName($0.name, name) && isSeen($0.tasks) }) {
+            TaskActions.setProject(group, of: task, in: context)
+        }
+        if record.switchboardID != nil, task.switchboard == nil, Flipboard.isMember(task), let name = entry.board,
+           let board = try visibleBoards().first(where: { Self.isSameName($0.name, name) }) {
+            Flipboard.move(task, to: board, in: context, now: now)
+        }
+        let lost = lostLabels(of: task, entry.labels[record.id] ?? []), all = lost.isEmpty ? [] : try labels()
+        var again = lost.compactMap { name in all.first { ClaudeAccessRule.isSameLabel($0.name, name) && isSeen($0.tasks) } }
+        // What lets Claude see it may have gone with a label, or with the task it was under.
+        if rule.mode == .onlyShared, task.parent == nil, !isVisible(task), !again.contains(where: { ClaudeAccessRule.isSameLabel($0.name, rule.sharedLabel) }) {
+            again.append(try TaskActions.findOrCreateLabel(named: rule.sharedLabel, in: context))
+        }
+        if !again.isEmpty { task.labels = (task.labels ?? []) + again; task.touch() }
+        try context.save()
+    }
+
+    private func lostLabels(of task: TaskItem, _ had: [String]) -> [String] {
+        let has = Self.labelNames(task)
+        return had.filter { name in !has.contains { ClaudeAccessRule.isSameLabel($0, name) } }
     }
 }
