@@ -9,7 +9,7 @@ HITList can let Claude read and update your tasks: list them with HITList's filt
 and plan many at once, move, edit, complete and reopen them, and, if you allow it, delete tasks and look after your Groups,
 labels, filters and Switchboards. You choose which tasks Claude sees. It is off until you turn it on.
 
-There are two ways to connect, and you can use both:
+There are two ways to connect:
 
 - **Your Claude account** (section 3): Claude Duet, claude.ai, and the Claude apps on your phone and your computers. HITList is
   then a connector like the ones from other services, added by its address. It needs a small relay of your own.
@@ -74,7 +74,8 @@ sleep** to let Claude read a copy of your open tasks meanwhile; tasks hidden fro
 
 ## 4. Connect Claude Desktop or Claude Code on this Mac
 
-These two can also use a small program inside HITList.app that talks only to HITList on the same Mac. HITList has to be open.
+With HITList in your Claude account (section 3) these two have it already, when they are signed in to that account; you need nothing here.
+Without a relay they can use a small program inside HITList.app, which talks only to HITList on the same Mac. HITList has to be open.
 
 ### Claude Desktop
 
