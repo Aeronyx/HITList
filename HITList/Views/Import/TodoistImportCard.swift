@@ -560,7 +560,7 @@ final class TodoistImportModel {
 
     /// Brief 218: asked once more when iCloud could not be checked in time.
     static let unheardTitle = "Undo without checking iCloud?"
-    static let unheardQuestion = "HITList couldn’t check iCloud: what you added on another device under these tasks, and this device hasn’t heard of, goes with them."
+    static let unheardQuestion = "HITList couldn’t check iCloud. What you added under these tasks on another device may go too."
 
     static func undoneMessage(_ undone: TodoistImporter.Undone) -> String {
         var parts: [String] = []
@@ -592,36 +592,35 @@ final class TodoistImportModel {
         return text
     }
 
-    /// Brief 218: the end of Undo's question. The way to have the tasks again is another import, never the backup beside one:
-    /// put back, its tasks are nobody's import any more, and the next one adds to them.
-    static let undoBackupSentence = " Importing again brings its tasks back as Todoist has them; the backup saved first is only for something lost."
+    /// Brief 218: how to have the tasks again, which is another import, never the backup beside one: put back, its tasks are
+    /// nobody's import any more, and the next one adds to them.
+    static let undoAgainSentence = " Importing again brings them back as Todoist has them."
     /// On the mirror, which cannot be asked for what the other devices have sent.
-    static let undoWaitSentence = " Wait for the filled bolt on your other devices first: what you added there under these tasks, and this device hasn’t heard of, goes with them."
-    private var undoEnd: String { (hearFirst == nil ? Self.undoWaitSentence : "") + Self.undoBackupSentence }
+    static let undoWaitSentence = " Wait for the filled bolt on your other devices first, or what you added there may go too."
 
-    /// The question before undo (round 2, A2): what goes and what stays, in plain words.
-    var undoQuestion: String { receipt == nil ? "" : undoWhatGoes + undoEnd }
-
-    private var undoWhatGoes: String {
-        guard let receipt else { return "" }
-        var text = "The import of \(receipt.date.formatted(date: .abbreviated, time: .shortened)) made \(receipt.summary). "
-            + "Its tasks go, even ones completed or changed since. A task holding a checklist line you added stays, "
-            + "and so does a Group or label that holds something of yours."
-        if !receipt.madeFilterIDs.isEmpty { text += " A filter you edited since stays." }
-        if receipts.count > 1 { text += " Earlier imports stay; Undo takes them back one at a time." }
-        return text
-    }
+    /// The question before undo (round 2, A2): what goes and what stays, in plain words, and few: an iPhone gives them a narrow
+    /// column (1.0: they were twenty-two lines of it).
+    var undoQuestion: String { undoQuestion(since: nil) }
 
     /// Brief 188: the question with what of the run he has lived in since, counted before he confirms, for a run of
     /// open tasks and a run of completed ones alike.
     func undoQuestion(context: ModelContext) -> String {
-        var text = undoWhatGoes
-        guard let receipt, let since = try? TodoistImporter.changedSince(receipt, in: context) else { return undoQuestion }
-        var parts: [String] = []
-        if since.completed > 0 { parts.append("\(TodoistMapping.count(since.completed, "task")) \(since.completed == 1 ? "has" : "have") been completed") }
-        if since.changed > 0 { parts.append("\(TodoistMapping.count(since.changed, "task")) changed") }
-        if !parts.isEmpty { text += " Since then " + parts.joined(separator: " and ") + " here; they go too." }
-        return text + undoEnd
+        undoQuestion(since: receipt.flatMap { try? TodoistImporter.changedSince($0, in: context) }.map { ($0.completed, $0.changed) })
+    }
+
+    private func undoQuestion(since: (completed: Int, changed: Int)?) -> String {
+        guard let receipt else { return "" }
+        var text = "The import of \(receipt.date.formatted(date: .abbreviated, time: .shortened)) made \(receipt.summary). Its tasks go"
+        if let since {
+            let parts = [(since.completed, "completed"), (since.changed, "changed")].filter { $0.0 > 0 }.map { "\(TodoistCompleted.number($0.0)) \($0.1)" }
+            if !parts.isEmpty { text += ", also the " + parts.joined(separator: " and ") + " here since" }
+        } else {
+            text += ", even ones completed or changed since"
+        }
+        text += ". What you added to stays: a task with a checklist line of yours, a Group or label in use"
+            + (receipt.madeFilterIDs.isEmpty ? "." : ", a filter you edited.")
+        if receipts.count > 1 { text += " Earlier imports stay." }
+        return text + (hearFirst == nil ? Self.undoWaitSentence : "") + Self.undoAgainSentence
     }
 
     /// Round 3 (ruling 10): what Undo's button says: the tasks that will go, or "Undo this import" when none will.
