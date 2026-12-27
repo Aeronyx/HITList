@@ -130,6 +130,17 @@ final class AddedToastTests: XCTestCase {
         XCTAssertNil(popouts.addedToast, "the next card takes the last one's toast down")
     }
 
+    /// Opened from its own row, or another task opened: the toast has nothing left to offer.
+    func testAnyEditorTakesItDown() async throws {
+        let popouts = controller()
+        let a = task("A"), b = task("B")
+        popouts.showAdded(.task(a.id), to: "Inbox")
+        await wait { popouts.addedToast != nil }
+        popouts.open(b)
+        XCTAssertNil(popouts.addedToast)
+        XCTAssertEqual(popouts.task?.id, b.id)
+    }
+
     func testATaskGoneMeanwhileOpensNothing() async throws {
         let popouts = controller()
         let a = task("A"), id = a.id

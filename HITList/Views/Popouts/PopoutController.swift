@@ -131,6 +131,11 @@ final class PopoutController {
     /// Every controller alive in this process (one per window), held weakly: `isAnyCardOpen`.
     private static let controllers = NSHashTable<PopoutController>.weakObjects()
 
+    #if DEBUG
+    /// The controllers of the windows open now, for tests that drive the whole app's view.
+    static var live: [PopoutController] { controllers.allObjects }
+    #endif
+
     /// Whether any window has a quick-add card or a task's card open: the app does not end or relaunch itself under
     /// something a person is typing in (`SyncEngineMoveFinish`).
     static var isAnyCardOpen: Bool {
@@ -278,8 +283,7 @@ final class PopoutController {
     /// A fresh card: it starts empty, whatever is stored (only the card that was open gets that back).
     func openQuickAdd(_ context: QuickAddContext? = nil, placement: PopoutState.Placement = .floating) {
         setTask(nil)
-        // The last one's toast goes as the next one is begun.
-        if addedToast != nil { withAnimation(HITMotion.exit) { addedToast = nil } }
+        dismissAddedToast()
         update { $0.openQuickAdd(context ?? listContext, placement: placement) }
     }
 
@@ -355,6 +359,7 @@ final class PopoutController {
     // MARK: Task
 
     func open(_ task: TaskItem) {
+        dismissAddedToast()
         setTask(task)
         update { $0.openTask(task.id) }
     }
@@ -374,6 +379,7 @@ final class PopoutController {
     /// Opens a shared task's editor (`SharedTaskPopout`), which `PopoutHost` draws as it draws yours: the panel on the
     /// Mac and iPad, the sheet on the iPhone.
     func openShared(_ ref: SharedTaskRef) {
+        dismissAddedToast()
         setTask(nil)
         update { $0.openSharedTask(ref) }
     }
@@ -632,9 +638,15 @@ final class PopoutController {
         }
     }
 
+    /// It goes as soon as something else is popped out: the next card, or an editor, its own task's or another's.
+    private func dismissAddedToast() {
+        guard addedToast != nil else { return }
+        withAnimation(HITMotion.exit) { addedToast = nil }
+    }
+
     /// The toast's Open. A task that has gone meanwhile (deleted on another device) opens nothing.
     func open(_ added: AddedToast.Added, in context: ModelContext) {
-        if addedToast?.added == added { withAnimation(HITMotion.exit) { addedToast = nil } }
+        if addedToast?.added == added { dismissAddedToast() }
         switch added {
         case .task(let id):
             if let task = TaskActions.task(withID: id, in: context) { open(task) }
