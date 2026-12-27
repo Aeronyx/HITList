@@ -672,6 +672,33 @@ inMain("a device's socket", async () => {
   check("sixty days later it isn't", !(await status()).devices.some((one_) => one_.device === "mac-1"));
   await clock(0);
 
+  // A phone that lost its network, or is frozen, never answers the relay's goodbye: what is left of its connections (each
+  // closed as it came again) keeps nobody out.
+  const frozen = [];
+  for (let i = 0; i < 64; i += 1) {
+    const left = await phone({ device: "iphone-frozen" }).connect();
+    left.socket.line.pause();
+    frozen.push(left);
+  }
+  const next = mac({ device: "mac-next" });
+  same("a phone that came sixty-four times and never hung up: the next device still gets in", (await next.open()).status ?? "opened", "opened");
+  for (const left of [...frozen, next]) if (left.socket) left.cut();
+  const crowd = [];
+  let refusal = null;
+  while (!refusal && crowd.length < 80) {
+    const one_ = mac({ device: `mac-crowd-${crowd.length}` });
+    const answer = await one_.open();
+    if (answer.socket) crowd.push(one_);
+    else refusal = answer;
+  }
+  same("more than sixty-four open at once: refused", refusal && refusal.status, 503);
+  for (const one_ of crowd) one_.cut();
+  await until(async () => {
+    const answer = await next.open();
+    if (answer.socket) next.cut();
+    return answer.socket;
+  }, "room again");
+
   const future = mac({ device: "mac-future" });
   await future.open();
   future.hello({ protocol: 2 });
