@@ -57,16 +57,23 @@ struct HighlightTextField: NSViewRepresentable {
         textView.apply(style: style, placeholder: placeholder)
         // Never while an input method is composing: setting the text would throw the composition away. A caret asked
         // for with the text (a pick from the reminder list) goes where asked, once; otherwise to the end.
-        let caret = caretRequest.flatMap { $0.serial != context.coordinator.appliedCaretSerial ? $0 : nil }
-        if !textView.hasMarkedText(), textView.string != text {
-            textView.setTextFromOwner(text, caret: caret?.offset)
-            if let caret { context.coordinator.appliedCaretSerial = caret.serial }
-        } else if !textView.hasMarkedText(), let caret {
-            textView.placeCaretFromOwner(caret.offset)
-            context.coordinator.appliedCaretSerial = caret.serial
+        // A text drawn from before the last keys is not the owner's word (`TextAgreement`): it is asked again a turn later.
+        if !textView.hasMarkedText() {
+            switch context.coordinator.agreement.read(text, shown: textView.string) {
+            case .inStep:
+                if let caret = context.coordinator.newCaret() { textView.placeCaretFromOwner(caret) }
+            case .older:
+                context.coordinator.settleNextTurn(textView)
+            case .owners:
+                context.coordinator.takeOwnersText(text, into: textView)
+            }
         }
         textView.highlightLayout.runs = runs
-        textView.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
+        textView.onSubmit = { [weak coordinator = context.coordinator, weak textView] in
+            // What the owner makes of the text now is its own (the card empties for the next task), never an older text.
+            if let textView { coordinator?.agreement.agree(textView.string) }
+            coordinator?.parent.onSubmit()
+        }
 
         // Focus is edge-triggered: a stale value in an unrelated update never takes the keyboard away, and only
         // the owner's changes move it (not the field's own reports coming back, `HighlightFocusReport`).
@@ -109,13 +116,50 @@ struct HighlightTextField: NSViewRepresentable {
         var appliedCaretSerial: Int?
         /// The caret last told to the owner, so only a move is told.
         private var lastCaret: Int??
+        /// What the field and its owner agree the text is, and what the field has told since (brief 220).
+        var agreement = TextAgreement()
+        private var isSettling = false
 
         init(_ parent: HighlightTextField) { self.parent = parent }
+
+        /// The owner's caret ask, if it is a new one; asked for once.
+        func newCaret() -> Int? {
+            guard let ask = parent.caretRequest, ask.serial != appliedCaretSerial else { return nil }
+            appliedCaretSerial = ask.serial
+            return ask.offset
+        }
+
+        func takeOwnersText(_ text: String, into textView: HighlightNSTextView) {
+            textView.setTextFromOwner(text, caret: newCaret())
+            agreement.agree(text)
+        }
+
+        /// As the iPhone's: the owner's text as it is a turn later decides.
+        func settleNextTurn(_ textView: HighlightNSTextView) {
+            guard !isSettling else { return }
+            isSettling = true
+            DispatchQueue.main.async { [weak self, weak textView] in
+                guard let self else { return }
+                self.isSettling = false
+                guard let textView, !textView.hasMarkedText() else { return }
+                switch self.agreement.settle(owner: self.parent.text, shown: textView.string) {
+                case .nothing: break
+                case .tellOwner: self.tellText(textView)
+                case .takeOwners: self.takeOwnersText(self.parent.text, into: textView)
+                }
+            }
+        }
+
+        private func tellText(_ textView: HighlightNSTextView) {
+            guard parent.text != textView.string else { return }
+            agreement.tell(textView.string)
+            parent.text = textView.string
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? HighlightNSTextView else { return }
             textView.composingChanged()
-            if parent.text != textView.string { parent.text = textView.string }
+            tellText(textView)
             reportCaret(textView)
         }
 
@@ -141,6 +185,7 @@ struct HighlightTextField: NSViewRepresentable {
             guard lastCaret != .some(caret) else { return }
             lastCaret = .some(caret)
             if textView.isApplyingOwnerText || parent.text != textView.string {
+                settleNextTurn(textView)
                 DispatchQueue.main.async { tell(caret) }
             } else {
                 tell(caret)

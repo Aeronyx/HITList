@@ -157,6 +157,8 @@ struct SharedTaskPopout: View {
             if confirmingDiscard, let new, !new.hasPendingChanges(for: row.task) { confirmingDiscard = false }
         }
         #if os(iOS)
+        // The keyboard goes when a card opens and stays away after the pick, as in your own task's editor (brief 220).
+        .onChange(of: openChip) { _, chip in if chip != nil { UIApplication.letKeyboardGo() } }
         .sheetSwipeGuard(isActive: !isPanel && asks) {
             withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
         }

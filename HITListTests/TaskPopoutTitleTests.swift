@@ -152,6 +152,57 @@ final class TaskPopoutTitleTests: XCTestCase {
         XCTAssertEqual(lit(edited, other), ["friday"], "a letter typed inside it and taken out again")
     }
 
+    /// George, 2026-12-26: "Make sure that editing a task doesn't retrigger Quick Add dates that were already in the task
+    /// text as it does in Todoist, which I hate." What the keyboard does to a stored word by itself is not typing it: its
+    /// capital, a comma, a spelling mended earlier in the line, a rewrite of the whole line (brief 220).
+    func testTheKeyboardsCorrectionsDoNotWakeAStoredDate() throws {
+        for (stored, edited, kept) in [
+            ("Dinner friday", ["Dinner Friday ", "Dinner Friday with Ana"], "Dinner Friday with Ana"),
+            ("Dinner friday", ["Dinner Friday, ", "Dinner Friday, Ana"], "Dinner Friday, Ana"),
+            ("Email next monday report", ["Email next Monday reports"], "Email next Monday reports"),
+            ("teh jan 5 plan", ["the Jan 5 plans "], "the Jan 5 plans"),
+            ("Read may 3 notes at 5pm", ["Read May 3 note at 5pm again"], "Read May 3 note at 5pm again"),
+            ("water plants every day", ["Water plants every day!", "Water plants every day! ok"], "Water plants every day! ok"),
+            ("Ask Sam p1 about friday", ["Ask Sam p1 about Friday’s"], nil),
+        ] as [(String, [String], String?)] {
+            let (task, context) = task(stored)
+            var draft = TaskEditorDraft(task: task)
+            for text in edited { draft.title = text }
+            XCTAssertEqual(lit(draft, task, .final).filter { $0.lowercased() != "friday’s" }, [], "\(stored) → \(edited)")
+            guard let kept else { continue }
+            try draft.commit(to: task, in: context, parser: parser())
+            XCTAssertEqual(task.title, kept)
+            XCTAssertNil(task.dueDate, stored)
+            XCTAssertNil(task.recurrence, stored)
+            XCTAssertEqual(task.priorityValue, .p4, stored)
+        }
+    }
+
+    /// The commonest edit of all: a comma after the date that was there, and more words.
+    func testPunctuationTypedBesideAStoredDateDoesNotWakeIt() throws {
+        for (stored, typed) in [("Dinner Friday", ", with Ana"), ("Dinner Friday", "."), ("Dinner Friday", "! p"),
+                                ("Submit report Jan 5", ", then rest"), ("Call at 5pm", "? maybe"), ("Clean every week", ", please")] {
+            let (task, _) = task(stored)
+            var draft = TaskEditorDraft(task: task)
+            for letter in typed {
+                draft.title.append(letter)
+                XCTAssertEqual(lit(draft, task, .final), [], draft.title)
+            }
+            XCTAssertEqual(shown(draft, task), EditorFields(task: task), "nothing set: \(draft.title)")
+        }
+    }
+
+    /// And a date typed beside a stored one is the only one read.
+    func testATypedDateBesideAStoredOneIsTheOneRead() throws {
+        let (task, context) = task("Move the friday call")
+        var draft = TaskEditorDraft(task: task)
+        for text in ["Move the Friday call ", "Move the Friday call today"] { draft.title = text }
+        XCTAssertEqual(lit(draft, task), ["today"])
+        try draft.commit(to: task, in: context, parser: parser())
+        XCTAssertEqual(task.title, "Move the Friday call")
+        XCTAssertEqual(task.dueDate, today)
+    }
+
     /// The stretches of the stored title not typed over follow the edits: typing before a word or after it
     /// leaves it untouched; typing inside it or deleting part of it does not.
     func testUntouchedStretchesFollowEdits() {
