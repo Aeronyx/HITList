@@ -499,6 +499,61 @@ final class TodoistLastImportTests: XCTestCase {
         XCTAssertNil(road.model.earlierImport, "it goes with the preview")
     }
 
+    // MARK: Reminders
+
+    /// After an import, after Undo and after the import that follows, the card plans the reminders again. Run here as the
+    /// app's pass runs them (`NotificationScheduler.reminderPlan` and its diff over what is pending), on a pretend pending
+    /// list: the device's own notification centre is never asked. No reminder of a task Undo took is left.
+    func testRemindersFollowUndoAndTheImportAfterIt() async throws {
+        var early = first
+        early["timed"]["due"] = MadeUpTodoist.due(MadeUpTodoist.day(3, from: now) + "T10:00:00")
+        early.reminders = [["id": "r0", "item_id": "timed", "type": "relative", "minute_offset": 45]]
+        let road = Road("reminders", folder: folder, now: now)
+        let pending = Pending()
+        road.model = road.makeModel(reschedule: { pending.plan(for: $0) })
+        let mine = TaskItem(title: "Mine: ring Grandma", dueDate: now.addingTimeInterval(2 * 86_400), hasDueTime: true)
+        mine.reminderOffsetMinutes = 0
+        road.context.insert(mine)
+        try road.context.save()
+
+        try await road.connectAndImport(early)
+        try await pending.wait(for: 1)
+        let old = try road.task("Dentist").id.uuidString
+        XCTAssertEqual(Set(pending.requests.keys), [old, mine.id.uuidString])
+        try await road.undo()
+        try await pending.wait(for: 2)
+        XCTAssertEqual(Set(pending.requests.keys), [mine.id.uuidString], "the old one's reminder went with it; his own stays")
+        try await road.connectAndImport(last)
+        try await pending.wait(for: 3)
+        let dentist = try road.task("Dentist")
+        XCTAssertNotEqual(dentist.id.uuidString, old)
+        XCTAssertEqual(Set(pending.requests.keys), [dentist.id.uuidString, mine.id.uuidString], "as Todoist has it now, 30 minutes before")
+        XCTAssertEqual(dentist.reminderOffsetMinutes, 30)
+    }
+
+    /// A pretend list of pending notifications, brought in line with the store by the app's own plan and diff.
+    @MainActor
+    final class Pending {
+        private(set) var requests: [String: String] = [:]
+        private(set) var passes = 0
+
+        func plan(for context: ModelContext, now: Date = Date()) {
+            let fetched = (try? context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))) ?? []
+            let items = fetched.filter { $0.dueDate != nil || $0.reminderDate != nil }.map { NotificationPlan.Item($0, now: now) }
+            let plan = NotificationScheduler.reminderPlan(tasks: items, settings: .init(remindersOn: true, everyTimedTask: false), now: now)
+            let diff = plan.diff(pending: requests)
+            for gone in diff.remove { requests[gone] = nil }
+            for request in diff.add { requests[request.identifier] = request.fingerprint }
+            passes += 1
+        }
+
+        /// The card plans them in a task of its own, a moment after its message.
+        func wait(for count: Int) async throws {
+            for _ in 0..<400 where passes < count { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(passes, count, "the card asked for a pass")
+        }
+    }
+
     /// Undo, the open tasks, then connected again for the completed ones: the same.
     func testAfterUndoOpenTasksFirstThenCompleted() async throws {
         let road = try await lived("open-first", ownThingsBefore: true, touched: false)
@@ -799,10 +854,19 @@ final class TodoistLastImportEngineTests: XCTestCase {
         XCTAssertEqual(try onPhone.open(), try road.open(), "setup: the phone holds the first import")
         XCTAssertNil(onPhone.model.receipt, "the phone offers no Undo: the receipt is the Mac's")
 
-        // On the phone: a task ticked, and one of his own in a Group that came, which Undo then keeps (0.9.23 brought nothing added in Todoist since after such an Undo).
+        // On the phone: a task ticked, one given a time and a reminder, and one of his own in a Group that came, which Undo
+        // then keeps (0.9.23 brought nothing added in Todoist since after such an Undo).
         TaskActions.toggleCompletion(try onPhone.task("Email Sam"), in: phone.context, now: now)
+        let ink = try onPhone.task("Order ink")
+        ink.dueDate = now.addingTimeInterval(2 * 86_400)
+        ink.hasDueTime = true
+        ink.reminderOffsetMinutes = 0
+        ink.touch()
         phone.context.insert(TaskItem(title: "Mine: made on the phone", project: try onPhone.fetch(Project.self).first { $0.name == "Work" }))
         try phone.save()
+        let pending = TodoistLastImportTests.Pending()
+        pending.plan(for: phone.context)
+        XCTAssertEqual(Array(pending.requests.keys), [ink.id.uuidString])
         try await phone.sync()
         try await mac.sync()
         // The phone goes offline: one change before the Mac's Undo, one after it.
@@ -836,6 +900,9 @@ final class TodoistLastImportEngineTests: XCTestCase {
         XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Wash the car") }.map(\.title), ["Wash the car", "Wash the car (offline, after)"])
         XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Buy a lamp") }.map(\.title), ["Buy a lamp"])
         XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Mine: ") }.map { $0.project?.name }, ["Work"])
+        // The phone's reminders, planned from what the sync left there: the taken task's is gone, Todoist's is in.
+        pending.plan(for: phone.context)
+        XCTAssertEqual(Array(pending.requests.keys), [try onPhone.task("Dentist").id.uuidString])
 
         let records = await cloud.records()
         let live = records.filter { !$0.record.isDeleted }
@@ -907,6 +974,18 @@ final class TodoistLastImportScaleTests: XCTestCase {
             saves.at = []
         }
 
+        // The named backup as the app takes it, timed inside each Undo and each import.
+        let backups = folder.appending(path: "Backups")
+        let settings = "todoist-218-scale-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: settings))
+        defer { defaults.removePersistentDomain(forName: settings) }
+        road.model = road.makeModel(backup: { context in
+            let start = Date()
+            let kept = try TodoistImportBackup.take(context: context, directory: backups, owns: true, defaults: defaults)
+            let bytes = kept.flatMap { try? Data(contentsOf: $0).count } ?? 0
+            print(String(format: "218-MEASURE   the backup first: %.2f s, %d bytes", Date().timeIntervalSince(start), bytes))
+        })
+
         let first = MadeUpTodoist.big(open: 400, completed: 5_000, now: now, day0: day0, later: false)
         let last = MadeUpTodoist.big(open: 400, completed: 5_000, now: now, day0: day0, later: true)
         clock = ContinuousClock.now
@@ -941,6 +1020,10 @@ final class TodoistLastImportScaleTests: XCTestCase {
         // And once more, nothing new.
         try await road.connect(last, completed: false)
         lap("connect once more, plan (nothing new)")
+        let start = Date()
+        let line = try TodoistImporter.earlierImport(in: road.context, account: try XCTUnwrap(road.model.account), receiptURL: road.receiptURL,
+                                                     ledgerURL: road.ledgerURL, now: now)
+        print(String(format: "218-MEASURE   the orange line's count alone: %.3f s (%@)", Date().timeIntervalSince(start), line?.line ?? "-"))
         for line in road.said { print("218-MEASURE said \(line)") }
         let bytes = [road.receiptURL, road.ledgerURL].map { (try? Data(contentsOf: $0).count) ?? 0 }
         print("218-MEASURE   receipts \(bytes[0]) bytes, record \(bytes[1]) bytes; iCloud \(await cloud.records().filter { !$0.record.isDeleted }.count) live, \(await cloud.records().filter(\.record.isDeleted).count) markers")
