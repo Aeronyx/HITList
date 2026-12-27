@@ -5,8 +5,9 @@ briefs, starts Opus 5.5 sessions in worktrees, merges and tests their branches, 
 iPhone simulator, writes the release notes and hands George the release command. Fable 5.1 did this for
 rounds 1–8 (2026-10-26 to 2026-11-04), an Opus 5.5 session for rounds 9–12 and 15, Fable for 13–14; from round 16
 (2026-11-10) a Fable 5.2 chat does it (round 36, 2026-11-23, was an Opus 5.5 session while George's Fable week was
-spent). Read this file first, then `dev/briefs/COMMON.md` (the facts every delegated session reads), then the newest
-round's record, `dev/briefs/ROUND-38.md` (and `ROUND-37.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
+spent); from 2026-12-26 an Opus 5.6 chat takes over, and `dev/HANDOFF.md` is its one-page way in (keep it in step
+with section 8). Read this file first, then `dev/briefs/COMMON.md` (the facts every delegated session reads), then the newest
+round's record, `dev/briefs/ROUND-40.md` (and `ROUND-39.md` before it), and for anything about sync `dev/SYNC-ENGINE.md`.
 The memory folder under `~/.claude/projects/<the repo path, each / as ->/memory/` is loaded into every
 session in this folder and holds the same rules in shorter form; keep both in step when something changes.
 
@@ -1487,7 +1488,14 @@ an ordinal in digits before "day" keeps Todoist's meaning ("every 15th day" is t
 words is every 3 days; a count of days from a weekday stays words ("PTO 3 days from Monday"); a clock reminder typed
 on a timed repeat is stored as an offset so it repeats.
 
-## 8. Where things stand (2026-12-03, evening: 0.9.21 released; 0.9.22 never released; 0.9.23 on master for George to release)
+## 8. Where things stand (2026-12-26: 0.9.23 released on 2026-12-03; 0.9.22 never released; the hand-over to an Opus 5.6 chat)
+
+**As of 2026-12-26: 0.9.23 (build 37) is released.** George ran the release the evening of 2026-12-03 and pushed:
+tags `v0.9.23` and `build-37`, `master` equal to `origin/master`, the tree clean, no worktrees. He had said nothing
+more by 2026-12-26, when he asked for a hand-over page so that an Opus 5.6 chat could continue (`dev/HANDOFF.md`).
+So nothing below about what he does after the release is known to have happened: how 0.9.23 went on his devices, his
+completed tasks, the "Tasks with a time" switch, his friends' versions, the capture dialog. The rest of this section
+is as it was written on 2026-12-03, before he released.
 
 **0.9.21 (build 36) is what everyone runs.** 0.9.22 was handed over before dawn on 2026-12-03 and George's release
 of it stopped at the preflight: his Mac had gone from macOS 26 to **27.2.1** that morning, and two Mac tests failed

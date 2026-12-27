@@ -2,6 +2,8 @@
 
 How work on HITList is run. Nothing here ships in the app.
 
+- `HANDOFF.md`: one page for the chat that takes over: what to read, where things stand, what is open and
+  what stops it.
 - `SUPERVISOR.md`: the handbook. Environment, the rules that must not break (the CloudKit schema above
   all), how a round goes from feedback to release, where things live, and the product decisions already
   made.

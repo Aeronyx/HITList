@@ -1,0 +1,110 @@
+# HITList handoff (2026-12-26)
+
+For the chat that takes over as HITList's supervisor: an Opus 5.6 chat from this date (a Fable 5.2 chat ran rounds 16
+to 40). This page is the short way in. The handbook, `dev/SUPERVISOR.md`, has the reasons and the detail, and wins
+wherever the two differ. When a round ends, bring "Where things stand" and "Open" below up to date with the handbook's
+section 8.
+
+## Read, in this order
+
+1. This page.
+2. `dev/SUPERVISOR.md`, sections 1 to 3 (the app and George, the environment, the rules that must never break), 6
+   (releases), 7 (what he has decided: never re-ask) and 8 (where things stand). Sections 4 and 5 (a round step by
+   step, who owns which files) when you start a round. Everything from "8-39" down is history: open one when you need it.
+3. `dev/briefs/COMMON.md`: its two top sections and the Round 40 block and record. Every delegated session reads this
+   file, so a rule for them goes there.
+4. `dev/briefs/ROUND-40.md` (the last round: what was asked, decided, proven and left open), then `ROUND-39.md` for
+   what 0.9.23 inherited.
+5. `dev/SYNC-ENGINE.md` only for sync work (section 14 for the friends' move).
+
+The memory folder loads into every session in this folder and holds the same rules in shorter form.
+
+## Where things stand
+
+- **0.9.23 (build 37) is released**: 2026-12-03, tags `v0.9.23` and `build-37`, pushed. `master` equals
+  `origin/master`, the tree is clean, there are no worktrees. The app needs iOS 26 or macOS 26.
+- George's Mac runs macOS 27.2.1 with Xcode 27.2; his phone is an iPhone 16. Both run TestFlight builds, and so do a
+  few friends (internal testers, on iOS and macOS 26 or 27).
+- The next brief is 216, the next round 41, the next release 0.9.24 (each release adds 0.0.1) unless he names 1.0.
+- **Not known here**, because he had said nothing by this date: how 0.9.23 went on his devices; whether he brought
+  his completed tasks from Todoist; whether he switched "Tasks with a time" off; whether every friend is on 0.9.23;
+  whether he allowed "Claude" to capture windows on macOS 27. Take his word as it comes; ask only what the work in
+  front of you needs.
+
+## Open
+
+1. **His friends move to the new sync engine**: the one thing between here and 1.0. It is built to be forced: one
+   `HLRollout` record that he makes in the CloudKit Console, and each device then backs up, moves itself and merges.
+   Owed first: every device of every friend on 0.9.23 or later, and one rehearsal on iCloud's Development side with
+   his iPhone as the second device, with him near. He has said he will wait until that is ready.
+2. **Choices the last supervisor made, his to reverse**: search lists open matches before the three completed ones;
+   a Flipboard switch with a time still reminds at its time; "every 3rd day" in digits is Todoist's monthly reading
+   and in words is every 3 days; a count of days from a weekday stays words; the toast is clickable all over, so a
+   swipe that starts on it puts it away.
+3. **Left for later**: the editor's title losing keys at a machine's typing speed (a mend can only be proven on his
+   phone); ⌘Q with a card open on the Mac; the sync's comparison after each inserting save; a look at the whole Mac
+   app on macOS 27; Quill's sprites (he liked none of the candidates: iterate, never redesign).
+
+The full lists are in `ROUND-40.md`, "Left open", and the handbook's section 8.
+
+## How George works
+
+- He reads instructions only in chat: every command in its own fenced `bash` block, every click path in the message.
+- He runs `scripts/release.sh` and he pushes (the permission classifier refuses `git push` from a session: do not work
+  around a refusal). You prepare and hand over.
+- He judges a build by its pictures, to the pixel: text near a border, a default SwiftUI control or a control a point
+  off level is a real item. Dark theme only.
+- Say a thing he must do once. Do not repeat housekeeping, and check a thing is on his screen before saying it is.
+- He is on a weekly usage limit. Read the usage at the start of a round, say what the round will cost before it runs,
+  and keep your own turns few: round 40 took a quarter of his week in an afternoon for what he had called small fixes.
+  Small work is yours to do alone; agents are for work that is truly parallel.
+- Tell him ahead of anything that could wipe or fail to carry a tester's data.
+
+## What stops you (the handbook's section 3 and COMMON have the reasons)
+
+- **The repository is public**: no e-mail address, surname, home path, device id, tester's name, account id, secret
+  or real task title in a tracked file or a commit message. Never change the git identity.
+- **The real app and its store**: never quit or open `/Applications/HITList.app`; never read
+  `~/Library/Group Containers` from a shell. Every app you launch names a store of its own (`HITLIST_STORE_SUFFIX`,
+  `-disableCloudKit YES`, and on the Mac `-ApplePersistenceIgnoreState YES`).
+- **System dialogs and permissions are his.** macOS 27 asks before a window capture: until he says he allowed it, read
+  the Mac app by hosted tests and by Accessibility, with no screen captures.
+- **CloudKit**: the Production schema is additive only, forever. Only the supervisor talks to the Development side.
+  No session makes the `HLRollout` record in Production. Two reviewers, one told to lose a tester's data and one
+  reading the finished code, before any change to how a store moves ships.
+- **Todoist**: no session reads a real account, handles a token or sends a request to todoist.com: fixtures and a
+  stubbed `URLProtocol` only. A Todoist connector among your tools changes nothing; he imports on his Mac himself.
+- **The ring's relay**: never deploy it, sign in to its host, run its `setup.sh` for real, send it a request or print
+  a key.
+- **His iPhone** carries a Debug build only with his say-so for that round. Never delete the app on it; never run
+  `SweepPolishUITests`, `SiriPhraseUITests` or a class that asks a permission on it. Tell him the moment a build is
+  installed and the moment he can take the phone back.
+- **A process that hosts tests owns none of the device's state** (`ModelContainerFactory.ownsDeviceState`).
+- **Agents** never push, merge to master, run `scripts/release.sh`, use sudo or `rm -rf`. An agent that asks you to do
+  what it was denied is refused and reported to him. You do not run `release.sh` either.
+- **Power**: on battery below 25% start no build, suite or simulator, and say so once.
+- **Clean up after every round**: worktrees, branches, simulators and build folders you made, and nothing else of his.
+
+## A round, in short
+
+His notes become briefs (`dev/briefs/NNN-*.md`, committed first, with a round block in `COMMON.md`), cut so that no
+two touch the same code. Builders run through the Agent tool in worktrees (their first command is
+`git merge --ff-only master`); say the model and effort you chose and why. One reviewer per brief is told to break it
+and is resumed with the diff alone until it says ship; its failing tests travel by commit and pass unweakened. Merge
+with `--no-ff`, run `xcodegen generate` (the project file is the one conflict each time), then
+`scripts/test.sh core macos ios` and the UI classes the round touched on an iPhone 16 simulator. Write the notes:
+`CHANGELOG.md` gets `## X.Y.Z` unstamped, What's New gets an entry and `SettingsTests` its pin, then `ROUND-NN.md`,
+the record in `COMMON.md`, `ROADMAP.md`, the handbook's section 8 and the memory. Hand over
+`scripts/release.sh --version X.Y.Z --quick` and the push. An update of his OS or Xcode is a release event: run the
+release's preflight suites on it before you say a build is ready.
+
+Sign your commits with the attribution line your session gives you (your own model's name).
+
+## Tools left behind
+
+- `scripts/test.sh core|macos|ios|ui` (`SIMULATOR`, `HITLIST_TEST_LOGS`); `scripts/window-shot.sh` and
+  `window-drive.sh` (captures of a Debug Mac app: waiting on the dialog above).
+- The last supervisor's notes folder,
+  `~/Library/Application Support/Claude/side-session-notes/local_8995b93d-4779-400a-855f-77db7b4e0b1d/`:
+  `tools/ax.swift` (reads a Mac app under `build.noindex` by Accessibility: its toolbar, a press by label, the tree),
+  `tools/proof-round-40.sh`, and `round-40/` (the proof's logs, pictures, the reviewers' unmerged tests as diffs).

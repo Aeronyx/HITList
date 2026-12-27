@@ -5,7 +5,7 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 0.9.23, the build George uses before 1.0 (round 40, 2026-12-03)
+## Now: 0.9.23, the build George uses before 1.0 (round 40, 2026-12-03; released that evening as build 37)
 
 0.9.22 was prepared and never released: its release stopped at the preflight on 2026-12-03, the morning George's Mac
 went from macOS 26 to 27.2.1. Round 40 (`dev/briefs/ROUND-40.md`, briefs 212 to 215) is that mend (the toolbar's last
