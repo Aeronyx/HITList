@@ -59,11 +59,8 @@ extension ClaudeToolHandler {
                 }
             }
         }
-        var next = 0
-        return batch(tool, named.items.map(\.given), done: done, extra: extra) { _ in
-            defer { next += 1 }
-            return try outcomes[next]?.get() ?? Outcome(row: [:], written: [])
-        }
+        let inTheOrderAsked = named.items.indices.map { outcomes[$0] ?? .success(Outcome(row: [:], written: [])) }
+        return answer(tool, named.items.map(\.given), inTheOrderAsked, done: done, extra: extra)
     }
 
     /// What became of a task, then the task as it is now. `wasDue`: the date a repeating one had, beside the one it has.

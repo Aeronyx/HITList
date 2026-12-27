@@ -99,7 +99,7 @@ public enum ClaudeTools {
 
     private static let dates = "ISO 8601, a day (\"2026-12-28\") or a time (\"2026-12-28T15:00\", the user's own clock unless it has an "
         + "offset), or words: \"tomorrow 3pm\", \"in 2 hours\", \"every weekday 9am\", \"every 2 weeks on tue\", \"every month on the "
-        + "last day\"."
+        + "last day\", \"every month on the third friday\"."
 
     /// What add_tasks and update_tasks share, `adding` where the words differ.
     private static func fields(adding: Bool) -> [Property] {
@@ -134,7 +134,7 @@ public enum ClaudeTools {
             fields.append(("remove_labels", names("Takes these off.")))
             fields.append(("group", text("Moves it to the Group of this name; one that does not exist is made. \"Inbox\" for no Group.")))
             fields.append(("parent_id", text("Makes it a sub-task, the last one, of the task with this id. It keeps its title and "
-                + "description; its dates, repeat, priority, labels and reminders go.")))
+                + "description; its dates, repeat, priority, labels and reminders go, and it can't become a task of its own again.")))
             fields.append(("subtasks", names("Titles of sub-tasks (a checklist) to add after those it has. A sub-task is changed, "
                 + "completed or deleted by its own id.")))
         }
@@ -169,8 +169,8 @@ public enum ClaudeTools {
         ("name", text("Its name. A label's is one word: spaces become hyphens.")),
         ("color", text("For a Group, label or filter: \(colors.joined(separator: ", ")), or a hex color, for which the nearest of these "
             + "is taken.")),
-        ("position", ["type": "integer", "minimum": 1, "description": .string("Its place among those of its kind, 1 for the first; the "
-            + "Inbox, which stands above the Groups, is not counted. Labels have none: they are in alphabetical order.")]),
+        ("position", ["type": "integer", "minimum": 1, "description": .string("Its place among those of its kind once the call is done, 1 "
+            + "for the first; the Inbox, which stands above the Groups, is not counted. Labels have none: they are in alphabetical order.")]),
         ("query", text("For a filter: what it finds, in the filter language of find_tasks.")),
         ("cadence", choice(["daily", "weekly"], "For a Switchboard: how often it starts afresh, with its switches due again.")),
         ("reset_time", text("For a Switchboard: the time it does, such as \"04:00\", which a new one has.")),
@@ -206,7 +206,7 @@ public enum ClaudeTools {
                 the completed ones: it moved to its next date.
                 """,
             inputSchema: object([
-                ("filter", text("HITList's filter language: today, tomorrow, overdue, 7 days (today and the next seven), this week and next "
+                ("filter", text("HITList's filter language: today, tomorrow, overdue (an earlier time today too), 7 days (today and the next seven), this week and next "
                     + "week (calendar weeks), due before: jan 5, no date, p1 to p4, #Group, #\"Two Words\", #Inbox, @label, no labels, "
                     + "recurring, created: today, joined with & (and), | (or), ! (not) and parentheses, as in \"(today | overdue) & "
                     + "!@waiting\". Its days are due dates.")),

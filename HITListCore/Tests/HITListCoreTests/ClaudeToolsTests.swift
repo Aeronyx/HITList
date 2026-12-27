@@ -83,7 +83,8 @@ final class ClaudeToolsTests: XCTestCase {
         for tool in ["add_tasks", "update_tasks"] {
             let words = try XCTUnwrap(properties(tool)["tasks"]?["items"]?["properties"]?["due"]?["description"]?.stringValue)
             let examples = quoted(words).filter { !["none", "no time", "no repeat"].contains($0) }
-            XCTAssertEqual(examples, ["2026-12-28", "2026-12-28T15:00", "tomorrow 3pm", "in 2 hours", "every weekday 9am", "every 2 weeks on tue", "every month on the last day"])
+            XCTAssertEqual(examples, ["2026-12-28", "2026-12-28T15:00", "tomorrow 3pm", "in 2 hours", "every weekday 9am", "every 2 weeks on tue",
+                                      "every month on the last day", "every month on the third friday"])
             for example in examples {
                 let read = parser.parse("x " + (ClaudeDates.quickAddWords(example, calendar: calendar) ?? "?"))
                 XCTAssertEqual(read.title, "x", example)

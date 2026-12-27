@@ -20,10 +20,16 @@ extension ClaudeToolHandler {
     /// `done`: what is said of it, "added". `extra`, `logged`: what is true of the whole call, asked once it is over.
     func batch(_ tool: String, _ items: [JSONValue], done: String, rows name: String = "tasks", extra: () -> ClaudeAnswer.Fields = { [:] },
                logged: () -> [String: String] = { [:] }, each: (JSONValue) throws -> Outcome) -> MCPToolResult {
+        answer(tool, items, items.map { item in Result { try each(item) } }, done: done, rows: name, extra: extra, logged: logged)
+    }
+
+    /// The answer of a batch from what became of each item.
+    func answer(_ tool: String, _ items: [JSONValue], _ outcomes: [Result<Outcome, Error>], done: String, rows name: String = "tasks",
+                extra: () -> ClaudeAnswer.Fields = { [:] }, logged: () -> [String: String] = { [:] }) -> MCPToolResult {
         var rows: [ClaudeAnswer.Fields] = [], written: [UUID] = [], changed = 0, unchanged = 0
         for (index, item) in items.enumerated() {
             do {
-                let outcome = try each(item)
+                let outcome = try outcomes[index].get()
                 rows.append(outcome.row)
                 if outcome.written.isEmpty { unchanged += 1 } else { changed += 1 }
                 written += outcome.written.filter { !written.contains($0) }
