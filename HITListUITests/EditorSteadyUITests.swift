@@ -190,6 +190,40 @@ final class EditorSteadyUITests: XCTestCase {
         shot("220 sub-tasks")
     }
 
+    /// Waits until the keyboard is up and the editor at rest over it: a simulator that has seen a hardware keyboard puts its own
+    /// away while a test types, and a tap aimed meanwhile lands a row off.
+    private func settle() {
+        var last = CGRect.zero
+        for _ in 0..<40 {
+            let now = app.buttons["editorConfirm"].firstMatch.frame
+            if app.keyboards.firstMatch.exists, now == last { return }
+            last = now
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+    }
+
+    /// From one sub-task's title to another's: the second is the one being renamed, the keyboard still up. Until 1.0 leaving the
+    /// first ended the second's rename too, and the keyboard dropped.
+    func testATapOnAnotherSubtaskRenamesThatOne() throws {
+        openEditor()
+        app.buttons["addSubtask"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        settle()
+        app.typeText("Alpha\nBeta\n")
+        settle()
+        app.buttons["Alpha"].firstMatch.tap()
+        settle()
+        app.typeText(" one")
+        settle()
+        app.buttons["Beta"].firstMatch.tap()
+        settle()
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is up for the second")
+        app.typeText(" two\n")
+        let names = app.descendants(matching: .any).matching(identifier: "subtaskRow").allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(app.buttons["Alpha one"].firstMatch.waitForExistence(timeout: 3), "the first landed whole: \(names)")
+        XCTAssertTrue(app.buttons["Beta two"].firstMatch.waitForExistence(timeout: 3), "and so did the second: \(names)")
+    }
+
     /// The editor raised by the keyboard still closes with one swipe down when nothing was typed.
     func testOneSwipeClosesTheRaisedEditor() throws {
         openEditor()

@@ -521,10 +521,15 @@ struct TaskEditorDraft: Equatable {
     mutating func finishRenaming(in context: ModelContext) {
         guard let renaming else { return }
         self.renaming = nil
-        let id = renaming.id
+        Self.land(renaming, in: context)
+    }
+
+    @MainActor
+    static func land(_ rename: Rename, in context: ModelContext) {
+        let id = rename.id
         let descriptor = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
         guard let subtask = try? context.fetch(descriptor).first,
-              let title = Self.titleToSave(renaming.text, current: subtask.title) else { return }
+              let title = titleToSave(rename.text, current: subtask.title) else { return }
         subtask.title = title
         subtask.touch()
         try? context.save()
