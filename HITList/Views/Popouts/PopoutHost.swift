@@ -243,24 +243,14 @@ struct PopoutHost: ViewModifier {
                 Color.clear.sheet(item: sharedSheetRef) { ref in
                     SharedTaskPopout(ref: ref)
                         .environment(popouts)
-                        .presentationDetents(Self.editorDetents)
-                        .presentationDragIndicator(.visible)
-                        .presentationBackground(Theme.background)
-                        .presentationCornerRadius(HITRadius.card + 10)
-                        .preferredColorScheme(.dark)
-                        .tint(Theme.accent)
+                        .modifier(EditorSheet())
                 }
             }
             .sheet(item: sheetTask) { task in
                 // The editor scrolls its own middle and pins its Confirm footer (brief 32).
                 TaskPopout(task: task, carryOver: carryOver)
                     .environment(popouts)
-                    .presentationDetents(Self.editorDetents)
-                    .presentationDragIndicator(.visible)
-                    .presentationBackground(Theme.background)
-                    .presentationCornerRadius(HITRadius.card + 10)
-                    .preferredColorScheme(.dark)
-                    .tint(Theme.accent)
+                    .modifier(EditorSheet())
             }
     }
 
@@ -275,12 +265,41 @@ struct PopoutHost: ViewModifier {
 
     /// The editor sheet's heights: `EditorOpeningDetent` first (brief 36), then large. The Mac never
     /// presents it (its editor is the panel).
-    static var editorDetents: Set<PresentationDetent> {
+    static var editorDetents: Set<PresentationDetent> { [editorOpeningDetent, .large] }
+
+    /// The height the editor's sheet opens at.
+    static var editorOpeningDetent: PresentationDetent {
         #if os(iOS)
-        [.custom(EditorOpeningDetent.self), .large]
+        .custom(EditorOpeningDetent.self)
         #else
-        [.large]
+        .large
         #endif
+    }
+
+    /// The editor's sheet (a task's and a shared task's): its heights and its ground. Once the keyboard has come up it
+    /// stands at its full height and stays there (George, 2026-12-26: "the keyboard kept bobbing up and down"): the
+    /// system lifts a lower sheet over the keyboard and drops it again each time the keyboard goes, so every chip's card
+    /// moved the whole editor 220 pt down and back up. Full height is then its only one, so one swipe down still closes it.
+    private struct EditorSheet: ViewModifier {
+        @State private var isRaised = false
+        @State private var detent = PopoutHost.editorOpeningDetent
+
+        func body(content: Content) -> some View {
+            content
+                .presentationDetents(isRaised ? [.large] : PopoutHost.editorDetents, selection: $detent)
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Theme.background)
+                .presentationCornerRadius(HITRadius.card + 10)
+                .preferredColorScheme(.dark)
+                .tint(Theme.accent)
+                #if os(iOS)
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                    guard !isRaised else { return }
+                    detent = .large
+                    isRaised = true
+                }
+                #endif
+        }
     }
 
     /// iPhone: the task on show as the sheet's item; nil on the Mac, where the panel draws it instead,
