@@ -75,6 +75,9 @@ final class ClaudeAccountConnector {
     @ObservationIgnored private var sentCopy: Int?
     @ObservationIgnored private var copying: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var online: Bool?
+    /// The app has had its first seconds (`install`); a test's connector is made settled.
+    @ObservationIgnored private var isSettled = true
 
     /// A socket the relay says nothing on for this long is asked whether it is alive, which also keeps it open on the way.
     static let pingAfter: Duration = .seconds(45)
@@ -144,6 +147,7 @@ final class ClaudeAccountConnector {
     }
 
     private func install() {
+        isSettled = false
         let center = NotificationCenter.default
         #if os(macOS)
         observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -160,16 +164,25 @@ final class ClaudeAccountConnector {
             MainActor.assumeIsolated { self?.tasksChanged() }
         })
         watchNetwork()
-        refresh()
+        // Not while the app is being made: the relay's key is in the Keychain (`StreamInbox.link`), which nobody reads before
+        // the first frame. An iPhone's scene comes in front meanwhile, or its push has asked already.
+        Task { [weak self] in
+            try? await Task.sleep(for: StreamInbox.launchDelay)
+            self?.isSettled = true
+            self?.refresh()
+        }
     }
 
     /// `CloudSyncMonitor`'s word on the network, heard once a change and watched again.
     private func watchNetwork() {
         let monitor = CloudSyncMonitor.shared
-        let online = withObservationTracking { monitor.isOnline } onChange: { [weak self] in
+        let now = withObservationTracking { monitor.isOnline } onChange: { [weak self] in
             Task { @MainActor in self?.watchNetwork() }
         }
-        if online == true { hurry() }
+        guard let now else { return }
+        let cameBack = CloudSyncMonitor.networkCameBack(was: online, is: now)
+        online = now
+        if cameBack { hurry() }
     }
 
     // MARK: The switches
@@ -204,13 +217,14 @@ final class ClaudeAccountConnector {
 
     /// The relay to talk to now, if any.
     private var wanted: Relay? {
-        guard isOn, standsInTheBackground || isInFront || isWoken else { return nil }
+        guard isOn, isSettled || isWoken, standsInTheBackground || isInFront || isWoken else { return nil }
         return relay()
     }
 
     /// The state with no socket.
     private var restingState: State {
         guard isOn else { return .off }
+        guard isSettled || isWoken else { return .connecting }
         guard relay() != nil else { return .noRelay }
         return .asleep
     }
