@@ -80,7 +80,7 @@ enum ClaudeAccountWords {
     static let connectorsPage = URL(string: "https://claude.ai/customize/connectors")!
     static let steps: [(title: String, detail: String)] = [
         ("Copy the address", "It is your relay's, and only yours."),
-        ("Add a custom connector", "In Duet: Connections → Add Custom Connector…. Or on claude.ai: Connectors → Add → Add custom connector. Paste the address, name it HITList, then connect."),
+        ("Add a custom connector", "In Duet, open Connections and choose Add Custom Connector. On claude.ai it is Connectors → Add → Add custom connector. Paste the address, name it HITList, then connect."),
         ("Type the code", "The page Claude opens asks for it. A code works once, for ten minutes."),
     ]
     static let copyAddress = "Copy"

@@ -12,6 +12,8 @@ struct ClaudeSettingsSection: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let settings: ClaudeSettings
+    /// The tests' connector; the app's own, on a device that has a relay, otherwise.
+    private let given: ClaudeAccountConnector?
 
     @State private var toggle: ClaudeIntegration.Switch
     @State private var mode: ClaudeAccessRule.Mode
@@ -28,8 +30,9 @@ struct ClaudeSettingsSection: View {
         case done(String, ok: Bool)
     }
 
-    init(settings: ClaudeSettings = ClaudeSettings()) {
+    init(settings: ClaudeSettings = ClaudeSettings(), connector: ClaudeAccountConnector? = nil) {
         self.settings = settings
+        given = connector
         let rule = settings.rule
         _toggle = State(initialValue: ClaudeIntegration.Switch(isOn: settings.isAllowed))
         _mode = State(initialValue: rule.mode)
@@ -48,8 +51,9 @@ struct ClaudeSettingsSection: View {
     private static let isMac = false
     #endif
 
-    /// A relay on this device, which the Claude account's connector goes through.
-    private var hasRelay: Bool { StreamInbox.shared?.isConnected == true && ClaudeAccountConnector.shared != nil }
+    /// The Claude account's connector, where this device has the relay it goes through.
+    private var connector: ClaudeAccountConnector? { given ?? (StreamInbox.shared?.isConnected == true ? ClaudeAccountConnector.shared : nil) }
+    private var hasRelay: Bool { connector != nil }
 
     private var parts: [ClaudeIntegration.Part] { ClaudeIntegration.parts(enabled: toggle.isOn, mac: Self.isMac, relay: hasRelay) }
 
@@ -60,7 +64,7 @@ struct ClaudeSettingsSection: View {
             masterGroup
             if parts.contains(.privacy) { accessGroup.transition(.opacity) }
             if parts.contains(.permission) { permissionGroup.transition(.opacity) }
-            if parts.contains(.account), let connector = ClaudeAccountConnector.shared {
+            if parts.contains(.account), let connector {
                 ClaudeAccountGroups(connector: connector, rule: rule).transition(.opacity)
             }
             if parts.contains(.export) { exportGroup.transition(.opacity) }
@@ -75,12 +79,12 @@ struct ClaudeSettingsSection: View {
         .onChange(of: rule) { _, new in
             settings.rule = new
             refresh()
-            ClaudeAccountConnector.shared?.ruleChanged()
+            connector?.ruleChanged()
         }
         .onChange(of: toggle.isOn) { _, on in
             settings.isAllowed = on
             ClaudeConnector.shared.refresh()
-            ClaudeAccountConnector.shared?.refresh()
+            connector?.refresh()
             testState = .idle
             if on { refresh() } else { exportText = ""; counts = nil }
         }
