@@ -5,22 +5,23 @@ permalink: /claude/
 
 # Use HITList with Claude
 
-HITList on the Mac can let Claude read and update your tasks: Claude Desktop, Claude Code and Claude Duet can
-list tasks with HITList's filters ("today | overdue", "#Work & 7 days"), add tasks with quick-add text
-("Call the dentist tomorrow 9am p2 #Health"), complete them and change them. You choose which tasks Claude
-sees. It is off until you turn it on, and Claude can never delete a task.
+HITList can let Claude read and update your tasks: list them with HITList's filters ("today | overdue", "#Work & 7 days"), add
+and plan many at once, move, edit, complete and reopen them, and, if you allow it, delete tasks and look after your Groups,
+labels, filters and Switchboards. You choose which tasks Claude sees. It is off until you turn it on.
 
-Claude Desktop and Claude Code need HITList open on your Mac; Claude Duet's shortcut doesn't. On the iPhone and iPad,
-turning it on gives you the same privacy choice and **Copy for Claude**, which copies the tasks Claude may see as JSON
-to paste into any chat.
+There are two ways to connect, and you can use both:
+
+- **Your Claude account** (section 3): Claude Duet, claude.ai, and the Claude apps on your phone and your computers. HITList is
+  then a connector like the ones from other services, added by its address. It needs a small relay of your own.
+- **On one Mac** (section 4): Claude Desktop and Claude Code on that Mac. It needs nothing else.
 
 ## 1. Turn on Claude integration
 
 In HITList, open **Settings → Claude** (on the Mac: Settings, then **Claude** in the list on the left) and
 turn on **Claude integration**. HITList says what Claude will be able to see and do; choose **Turn On**.
-While it is off, Claude Desktop, Claude Code and the Ask HITList action get nothing, and Copy for Claude is hidden.
+While it is off, nothing of Claude's gets anything, and Copy for Claude is hidden.
 
-## 2. Choose what Claude sees
+## 2. Choose what Claude sees and may do
 
 Once it is on, Settings → Claude shows the rest:
 
@@ -32,7 +33,50 @@ A task labelled `@private` stays hidden from Claude in both, whatever other labe
 renames the chosen one's label. A hidden task's subtasks are hidden with it, and a Group whose tasks are all hidden is
 never named to Claude. **Visible now** shows how many open tasks Claude can see.
 
-## 3a. Connect Claude Desktop
+**Let Claude delete and organize** is off until you turn it on. Without it Claude can read, add, change, complete and reopen.
+With it, Claude can also delete tasks, and make, change and delete Groups, labels, filters and Switchboards. A task Claude
+deleted can be brought back for 30 days: ask Claude to restore it.
+
+Each of your devices has its own choices. If more than one answers Claude, make them the same.
+
+## 3. Connect your Claude account
+
+### What it needs
+
+Claude's servers have to reach HITList, and your tasks live on your devices and in your own iCloud, not on a server. A small relay
+in between, on a free Cloudflare account of your own, passes Claude's questions to HITList on your Mac or your iPhone and the
+answers back. It is the same relay that brings in what you say to a Stream ring, and
+[its page](https://github.com/Aeronyx/HITList/tree/master/relay/stream-inbox) says how to set it up (one command on a Mac) and what it
+keeps. If you have one already, run its `setup.sh` once more to update it. HITList shows **Claude Account** in Settings → Claude on every
+device that is connected to a relay (Settings → Stream Ring).
+
+### Connect it
+
+1. In Settings → Claude, under **Claude Account**, turn on **Connect your Claude account**. Do the same on your other devices.
+2. **Copy the address** HITList shows.
+3. In Claude Duet, open **Connections** and choose **Add Custom Connector…**; or open
+   [claude.ai → Connectors](https://claude.ai/customize/connectors), then **Add → Add custom connector**. Paste the address, name it
+   HITList and connect.
+4. The page Claude opens asks for a code. In HITList, click **Show Code** and type it there. A code works once, for ten minutes.
+
+That's all: every Claude app you are signed in to has HITList now. In Claude's settings for the connector you choose which of its tools
+may run without asking you first.
+
+### When your devices sleep
+
+HITList on a Mac that is awake answers at once. If none is, the relay wakes HITList on your iPhone, which takes a few seconds. If neither
+answers, a change you asked for waits on the relay and is made as soon as one does, and Claude tells you so. Turn on **Answer while my devices
+sleep** to let Claude read a copy of your open tasks meanwhile; tasks hidden from Claude are never in it.
+
+### Disconnect
+
+**Disconnect Claude** in Settings → Claude signs every Claude app out at once, on all your devices, and deletes the copy.
+
+## 4. Connect Claude Desktop or Claude Code on this Mac
+
+These two can also use a small program inside HITList.app that talks only to HITList on the same Mac. HITList has to be open.
+
+### Claude Desktop
 
 1. In Settings → Claude, under **Claude Desktop**, click **Copy**.
 2. In the Claude app: **Claude → Settings… → Developer → Edit Config**. This opens
@@ -54,7 +98,7 @@ The entry looks like this:
 }
 ```
 
-## 3b. Connect Claude Code
+### Claude Code
 
 In Settings → Claude, under **Claude Code**, click **Copy**, paste it into Terminal and press Return:
 
@@ -64,10 +108,18 @@ claude mcp add --scope user hitlist -- /Applications/HITList.app/Contents/MacOS/
 
 `claude mcp list` then shows **hitlist**. Every Claude Code session can use it.
 
-## 3c. Connect Claude Duet
+### Check it works
 
-Claude Duet doesn't start helpers on your Mac, but it can run shortcuts you choose. HITList has one action made for it,
-**Ask HITList** (from HITList 1.0). It follows the choice in step 2.
+- In Settings → Claude, click **Test connection**. "Connected" means Claude can reach HITList.
+- Or in Terminal: `/Applications/HITList.app/Contents/MacOS/hitlist-mcp --check`
+
+If Claude says "HITList isn't running on this Mac", open HITList. If it says "Claude integration is off
+in HITList", turn on Claude integration in Settings → Claude.
+
+## 5. Claude Duet without a relay
+
+Without a relay, Claude Duet can still run a shortcut you choose. HITList has one action made for it, **Ask HITList**. It follows the
+choice of what Claude sees, and does less than the connector: it lists, finds, adds, completes, moves and renames, one thing at a time.
 
 1. Open **Shortcuts** on your Mac (Settings → Claude → Claude Duet → **Open Shortcuts**) and make a new shortcut with one
    action: search for **Ask HITList**. Click its **Request** and choose **Shortcut Input**. Name the shortcut **Ask HITList**.
@@ -77,40 +129,31 @@ Claude Duet doesn't start helpers on your Mac, but it can run shortcuts you choo
    trusted devices).
 3. In that chat, ask "What's on my HITList today?" Duet shows you each request before it runs.
 
-Things you can ask for: today, overdue, the Inbox, a filter such as `p1 & #Work`, find a word, add a task, complete one,
-show one, move it to another day, rename it. The answers are short on purpose: links, codes and long numbers in your tasks
-are left out, because Duet hides an answer that holds one.
-
-If you rename or change the shortcut later, choose it again in Duet. Give Duet only this shortcut: HITList's other actions
+The answers are short on purpose: links, codes and long numbers in your tasks are left out, because Duet hides an answer that holds
+one. If you rename or change the shortcut later, choose it again in Duet. Give Duet only this shortcut: HITList's other actions
 (Add Task, Today's Tasks, Complete Task) are for you and do not follow the choice in step 2. And when you let Duet see or
 control HITList's window, it sees whatever is on the screen, `@private` tasks too.
-
-## Check it works
-
-- In Settings → Claude, click **Test connection**. "Connected" means Claude can reach HITList.
-- Or in Terminal: `/Applications/HITList.app/Contents/MacOS/hitlist-mcp --check`
-
-If Claude says "HITList isn't running on this Mac", open HITList. If it says "Claude integration is off
-in HITList", turn on Claude integration in Settings → Claude.
 
 ## What Claude can do
 
 | Tool | What it does |
 |---|---|
-| list_tasks | Lists open tasks, optionally with a HITList filter, completed ones on request |
-| get_task | One task with its description and subtasks |
-| add_task | Adds a task from quick-add text, exactly as HITList's own quick add reads it |
-| complete_task | Completes a task (a repeating task moves to its next date); reopen it from Completed in HITList |
-| update_task | Changes the title, description, due date, priority, labels or Group |
-| list_groups, list_labels | The Groups and labels Claude can see |
+| get_overview | What there is: counts, Groups, labels, filters, Switchboards |
+| find_tasks | Finds tasks by a HITList filter, by words, or completed ones by date |
+| get_tasks | Everything about the tasks it names |
+| add_tasks | Adds up to 50 at once, from quick-add text or field by field, with sub-tasks |
+| update_tasks | Changes any field: title, description, dates, repeats, reminders, priority, labels, Group, Switchboard |
+| complete_tasks, reopen_tasks | Completes tasks (a repeating task moves to its next date) and takes that back |
+| delete_tasks, restore_tasks | Deletes tasks, and brings back what it deleted in the last 30 days. Only if you allow it |
+| save_lists, delete_lists | Makes, changes and deletes Groups, labels, filters and Switchboards. Only if you allow it |
 
-Every change Claude makes is noted in HITList's sync log (Settings → iCloud → Send sync log…) without the task's
-text.
+Tasks in Shared Tasks, which other people see, stay out of Claude's reach. Every change Claude makes is noted in HITList's sync log
+(Settings → iCloud → Send sync log…) without the task's text.
 
 ## Privacy
 
-HITList itself sends nothing anywhere. The connector is a small program inside HITList.app that Claude
-starts on your Mac; it talks only to HITList on the same Mac and never opens your task database itself.
-What Claude reads is sent to Anthropic as part of your conversation, under your Claude account's terms.
-Tasks you hide are never given to Claude. Turn off Claude integration, or remove the `hitlist` entry from Claude,
-to stop.
+What Claude reads is sent to Anthropic as part of your conversation, under your Claude account's terms. Tasks you hide are never given
+to Claude: HITList leaves them out on your device, before anything is sent. The program for Claude Desktop and Claude Code talks only to
+HITList on the same Mac. With your Claude account connected, Claude's requests and HITList's answers pass through your own relay, which
+keeps no answers; it keeps a change that waits for a device until one makes it (three days at the most), and a copy of your open tasks
+only if you ask for that. Turn off Claude integration, or disconnect, to stop.

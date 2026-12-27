@@ -20,6 +20,13 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
+        // 1.0.1 (round 42): HITList as a connector of the Claude account. The account's lines are for someone with a relay, which a
+        // friend has not: said as what it needs. The tools are everyone's who uses Claude on a Mac.
+        Entry(version: "1.0.1", items: [
+            "Claude can do much more here: add and change many tasks at once, with sub-tasks, repeats and reminders, and reopen what is done.",
+            "Deleting tasks and changing Groups, labels, filters and Switchboards is yours to allow: Settings → Claude → Let Claude delete and organize. A task Claude deletes can be brought back for 30 days.",
+            "With a relay of your own, HITList is a connector of your Claude account: Claude Duet, claude.ai and Claude on your phone work with your tasks. Settings → Claude shows how.",
+        ]),
         // 1.0.0 (round 41): George's notes on 0.9.23 and what the reviews of them found. A friend may import a second time too, and
         // the Duet line is for a Mac.
         Entry(version: "1.0.0", items: [

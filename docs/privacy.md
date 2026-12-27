@@ -17,8 +17,8 @@ distributed through Apple's TestFlight. In this policy "we" means George, the de
 Nothing. HITList has no account system of its own, no server that receives anything from you, no analytics, no
 advertising and no crash-reporting service. The app does not send your tasks, your profile or anything about how
 you use it to us or to anyone else. The only way tasks leave your iCloud is the optional Claude connection
-described below, which you switch on and connect yourself, and the optional Shared Tasks lists, which you share
-with people you invite. The only requests the app makes that are not to Apple are the two described under
+described below, which you switch on and connect yourself, a relay of your own if you set one up, and the optional Shared Tasks lists,
+which you share with people you invite. The only requests the app makes that are not to Apple are the two described under
 "Looking for a newer version" and "Importing from Todoist" below: neither carries anything of yours to us.
 
 ## Where your data lives
@@ -38,15 +38,24 @@ pixels at most) before it is saved.
 ## Claude (optional, off unless you turn it on)
 
 HITList can let Claude, Anthropic's assistant, work with your tasks. It is off and hidden until you switch on
-Settings → Claude → Claude integration and, on a Mac, connect Claude Desktop, Claude Code or Claude Duet yourself. While it is
-on, the Claude app on your Mac can list, add, complete and edit the tasks your privacy setting allows
-(everything except tasks labelled `@private`, or only tasks labelled `@claude`; one labelled `@private` is hidden
-either way); hidden tasks are never shown to it. Claude Duet does this through a shortcut you make and choose, and asks you before each run. (If you let Duet see or
-control HITList's window, it sees what is on your screen, whatever the setting.) HITList tells Claude that completing and editing change what is there; an edit replaces what it changes and
-HITList cannot undo it, so Claude's reply carries a title or description it replaced, and a description with text in
-it is erased only when Claude asks for that in so many words. What Claude does with what it reads is covered by
-Anthropic's terms and privacy policy, between you and Anthropic: HITList sends nothing to us or to Anthropic on its own. With the integration on, "Copy for Claude" only
-puts the allowed tasks on your clipboard for you to paste wherever you choose.
+Settings → Claude → Claude integration and connect Claude yourself. While it is on, Claude can list, add, complete, reopen and edit the tasks
+your privacy setting allows (everything except tasks labelled `@private`, or only tasks labelled `@claude`; one labelled `@private` is
+hidden either way); hidden tasks are never shown to it. Deleting tasks and changing your Groups, labels, filters and Switchboards is a
+second switch, off until you turn it on; HITList keeps a task Claude deleted for 30 days, on the device that deleted it, so that it can be
+brought back. An edit replaces what it changes, so HITList's reply to Claude carries a title or description that was replaced, and a
+description with text in it is erased only when Claude asks for that in so many words. What Claude does with what it reads is covered by
+Anthropic's terms and privacy policy, between you and Anthropic: HITList sends nothing to us or to Anthropic on its own. With the
+integration on, "Copy for Claude" only puts the allowed tasks on your clipboard for you to paste wherever you choose.
+
+Claude Desktop and Claude Code on your Mac talk to HITList on that Mac and to nothing else of ours. Claude Duet can run a shortcut you make and
+choose, and asks you before each run. (If you let Duet see or control HITList's window, it sees what is on your screen, whatever the
+setting.)
+
+You can also connect your Claude account (Claude Duet, claude.ai, the Claude apps). That needs a relay you set up in a Cloudflare account of
+your own; we have no part in it and cannot see it. Claude's requests and HITList's answers pass through it. It keeps no answers. It keeps a
+change Claude asked for while none of your devices could be reached, until one of them makes it or three days have passed, and, only if you
+turn on "Answer while my devices sleep", a copy of the open tasks Claude may see. Disconnect Claude in HITList deletes both and signs every
+Claude app out. The relay's own page says everything it stores.
 
 ## Shared Tasks (optional preview, off unless you turn it on)
 

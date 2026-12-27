@@ -37,9 +37,10 @@ HITList is in beta on TestFlight.
 - **Coming from Todoist.** Paste your Todoist API token and HITList reads the account once, on your device: tasks on
   Todoist's own dates, repeats, reminders, filters, colours and comments, with a preview of what comes and what stays,
   a backup first, and Undo. A backup file works too. Nothing is written to Todoist and the token is kept nowhere.
-- **Claude connector.** An MCP server inside the Mac app lets Claude Desktop or Claude Code list, add,
-  complete and edit the tasks you choose to expose, and an Ask HITList action in Shortcuts does the same for Claude
-  Duet, in plain words. It is off by default and cannot delete anything.
+- **Claude connector.** HITList can be a connector of your Claude account: Claude Duet, claude.ai and Claude's phone apps
+  list, add, plan, move, complete and edit the tasks you choose to expose, through a small relay of your own, while HITList on your Mac or
+  iPhone does the work. For Claude Desktop and Claude Code an MCP server inside the Mac app does the same with nothing in between. It is
+  off by default, and deleting and organizing need a second switch.
 - **Widgets.** Today, Upcoming and the Flipboard on the Home Screen, the Lock Screen and the Mac's
   desktop. A task checked on a widget stays there, ticked, until iCloud has it.
 - **System integration.** Siri and Shortcuts, Spotlight, local notifications, calendar events beside
