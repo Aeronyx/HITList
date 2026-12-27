@@ -251,16 +251,22 @@ public enum ClaudeAskMask {
         var atoms: [Atom] = []
         var index = 0
         while index < characters.count {
-            guard characters[index].isLetter || isDigit(characters[index]) else { index += 1; continue }
+            guard isLetter(characters[index]) || isDigit(characters[index]) else { index += 1; continue }
             let start = index
             var digits = 0
-            while index < characters.count, characters[index].isLetter || isDigit(characters[index]) {
+            while index < characters.count, isLetter(characters[index]) || isDigit(characters[index]) {
                 if isDigit(characters[index]) { digits += 1 }
                 index += 1
             }
             atoms.append(Atom(range: start..<index, digits: digits))
         }
         return atoms
+    }
+
+    /// Of an alphabet that codes are made of, Latin to Cyrillic. A number stands inside a sentence of Chinese or Japanese
+    /// without a space ("買5個牛奶"), and the sentence is not a code.
+    private static func isLetter(_ character: Character) -> Bool {
+        character.isLetter && character.unicodeScalars.first!.value < 0x0590
     }
 
     private static func isDigit(_ character: Character) -> Bool {
@@ -374,16 +380,18 @@ private struct Pattern {
     static let amount = Pattern(#"(\p{Sc}\s?)(\d{4,9})([.,]\d{1,2})?(?![\d,])"#)
     static let amountBeforeSign = Pattern(#"(?<![\p{L}\d.,/\-])(\d{4,9})([.,]\d{1,2})?(?=\s?(?:\p{Sc}|(?:dollars?|euros?|pounds?|usd|eur|gbp)\b))"#)
     static let count = Pattern(#"(?<![\p{L}\d.,/\-])(\d{4,6})\s?(mah|ml|kg|mg|g|km|m|mi|ft|lbs?|kwh|kw|w|steps?|words?|pages?|calories|kcal|people|guests?|miles?|met(?:er|re)s?|minutes?|mins?|hours?)\b"#)
-    static let unitAtNumber = Pattern(#"(?<![\p{L}\d])(?=[\p{L}\d]{4})(\d{1,3})(?!(?:st|nd|rd|th)\b)(\p{L}+)(?![\p{L}\d])"#)
+    static let unitAtNumber = Pattern(#"(?<![\p{L}\d])(?=[\p{L}\d]{4})(\d{1,3})(?!(?:st|nd|rd|th)\b)([a-zÀ-ɏ]+)(?![\p{L}\d])"#)
 
-    /// Numbers a person reads as something else: a time, a price, thousands, a size, a version.
+    /// Numbers a person reads as something else: a time, a price, thousands, a size, a version (with its build after it
+    /// it is as long as a code), a decade.
     static let readsAsSomethingElse = Pattern([
         #"(?<![\d:.])\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\b)?(?![\d:])"#,
         #"(?<![\p{L}\d.\-])\d{1,2}\s?[ap]\.?m\b"#,
         #"\p{Sc}\s?\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?(?![\d,])"#,
         #"(?<![\d,.])\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?(?!\d)"#,
         #"(?<![\p{L}\d])\d{1,3}x\d{1,3}(?:x\d{1,3})?(?![\p{L}\d])"#,
-        #"(?<![\p{L}\d.])(?=[\d.]*(?<!\d)\d(?!\d))\d{1,2}\.\d{1,2}\.\d{1,2}(?![\d]|\.\d)"#,
+        #"(?<![\p{L}\d.])v?(?=[\d.]*(?<!\d)\d(?!\d))\d{1,2}\.\d{1,2}\.\d{1,2}(?!\d|\.\d|\s?\(\d)"#,
+        #"(?<![\p{L}\d])(?:19|20)?\d0s(?![\p{L}\d])"#,
     ].map { "(?:" + $0 + ")" }.joined(separator: "|"))
 
     /// A group of two to six letters and digits, with a digit in it or all in capitals.

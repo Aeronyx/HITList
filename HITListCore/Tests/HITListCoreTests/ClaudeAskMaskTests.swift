@@ -23,7 +23,7 @@ final class ClaudeAskMaskTests: XCTestCase {
             "WWDC26 talks", "B12 vitamins", "mp3 player", "COVID-19 booster", "Ship 0.9.24", "Update to iOS 26.2.1",
             "Pay $1,250.50 rent", "Pay €900", "Walk 10,000 steps", "Due 12/26", "Exam 3 Jan 2027", "Buy a 65 inch TV",
             "Flight BA 287", "Order 3 pizzas", "Call MOM", "Fix USB HUB", "21st birthday",
-            "Déjeuner avec Zoé", "買牛奶", "Cake 🎂 for Sam", "Family 👨‍👩‍👧 dinner",
+            "Release v0.9.24", "Best of the 1990s", "80s party", "Déjeuner avec Zoé", "買牛奶", "買5個牛奶和12個蛋", "Купить 5 яблок", "Cake 🎂 for Sam", "Family 👨‍👩‍👧 dinner",
         ])
     }
 
@@ -96,6 +96,8 @@ final class ClaudeAskMaskTests: XCTestCase {
             ("door code four eight two nine", "door code (number)"),
             ("Try 4 8 2 9 1 3", "Try (number)"),
             ("Goals 2026 2027", "Goals (number)"),
+            ("Release 0.9.24 (38)", "Release (number)"),
+            ("買1234567個", "買(number)個"),
         ])
     }
 

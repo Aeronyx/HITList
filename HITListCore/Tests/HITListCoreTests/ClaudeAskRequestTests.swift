@@ -80,6 +80,7 @@ final class ClaudeAskRequestTests: XCTestCase {
         XCTAssertEqual(ask("find buy oat milk"), .find("buy oat milk"))
         XCTAssertEqual(ask("\"dentist\""), .find("dentist"), "words in quotes are looked for")
         XCTAssertEqual(ask("“today”"), .list(.today), "and a request in quotes is the request")
+        XCTAssertEqual(ask("Is \"Buy oat milk\" done yet?"), .find("Buy oat milk"), "a sentence about a title")
         XCTAssertEqual(ask("find the"), .find("the"), "never emptied by the words it leaves out")
         XCTAssertEqual(ask("find"), .incomplete(.find))
     }
@@ -102,7 +103,10 @@ final class ClaudeAskRequestTests: XCTestCase {
             XCTAssertEqual(ask(text), .add(text: "\"Buy milk\" tomorrow", description: nil), text)
         }
         XCTAssertEqual(ask("add \"Buy milk\" to my list"), .add(text: "Buy milk", description: nil))
-        for text in ["Pay the bill that is due", "Check what is due in full", "See if the parcel due may be late"] {
+        XCTAssertEqual(ask("add Report due by Fri 5pm"), .add(text: "Report Fri 5pm", description: nil))
+        XCTAssertEqual(ask("add Essay due 3/14"), .add(text: "Essay 3/14", description: nil))
+        for text in ["Pay the bill that is due", "Check what is due in full", "See if the parcel due may be late", "Pay the 40 due 1200 people",
+                     "Read what is due this week"] {
             XCTAssertEqual(ask("add " + text), .add(text: text, description: nil), "no date after it: the title's own word")
         }
         XCTAssertEqual(ask("add Task force agenda"), .add(text: "Task force agenda", description: nil),
@@ -202,6 +206,16 @@ final class ClaudeAskRequestTests: XCTestCase {
                      "tom", "good morning"] {
             XCTAssertEqual(ask(text), .words(text), text)
         }
+    }
+
+    /// The longest request Duet passes on, and worse, is read in a moment.
+    func testALongRequestIsQuick() {
+        let start = Date()
+        for piece in ["today ", "move this to that ", "p1 and ", "done ", "\"a\" to ", "next 7 days or "] {
+            _ = ask(String(repeating: piece, count: 2_000 / piece.count))
+            _ = ask("show " + String(repeating: piece, count: 2_000 / piece.count))
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 20)
     }
 
     func testWhatIsLookedForIsCleaned() {

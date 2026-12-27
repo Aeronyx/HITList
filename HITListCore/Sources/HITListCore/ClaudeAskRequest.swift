@@ -122,6 +122,10 @@ struct ClaudeAskReader {
         if let list = plainList(line) { return list }
         if let verb = verb(text) { return verb }
         if let list = listInWords(line) { return list }
+        // A sentence about a title in quotes ("is “Buy milk” done?").
+        if let title = line.firstMatch(of: #/["“]([^"“”]+)["”]/#), !line.contains(where: { "#@&|<>=".contains($0) }) {
+            return .find(ClaudeAskRequest.lookedFor(in: String(title.1)))
+        }
         // Marks of the filter language that don't parse: a filter with a mistake in it, which the reply says.
         if case .text(_, .some) = SearchIntent(line, calendar: calendar, now: now) { return .list(.filter(line)) }
         // Words in quotes are the filter language's search.
@@ -171,9 +175,9 @@ struct ClaudeAskReader {
                 index += 1
                 continue
             }
-            // The longest run that reads as one: "next 7 days". A word alone must be the language's own, since the short
-            // ones ("tom") are more often a name.
-            guard let end = (index + 1...words.count).reversed().first(where: { end in
+            // The longest run that reads as one: "next 7 days"; none is longer than eight words. A word alone must be the
+            // language's own, since the short ones ("tom") are more often a name.
+            guard let end = (index + 1...min(index + 8, words.count)).reversed().first(where: { end in
                 let term = words[index..<end].joined(separator: " ")
                 guard end - index > 1 else { return SearchIntent(term, calendar: calendar, now: now).query != nil }
                 return (try? FilterQuery(term, calendar: calendar, now: now)) != nil
@@ -255,7 +259,7 @@ struct ClaudeAskReader {
 
     /// "Buy milk due tomorrow" as quick add is typed, "Buy milk tomorrow": the word before a date is not the title's.
     private static func withoutDue(_ text: String) -> String {
-        text.replacing(#/(?i),?\s+due(?:\s+(?:on|by|at))?\s+(?=today\b|tonight\b|tomorrow\b|next\s|this\s|every\s|in\s+\d|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d|\d)/#,
+        text.replacing(#/(?i),?\s+due(?:\s+(?:on|by|at))?\s+(?=(?:today|tonight|tomorrow|every)\b|(?:(?:next|this)\s+)?(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|next\s+(?:week|month|year)\b|in\s+\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d|\d{1,2}(?::\d{2}|\s?[ap]\.?m\b|\/\d))/#,
                        with: " ")
     }
 
