@@ -238,3 +238,53 @@ extension TodoistPlan {
         return lines.joined(separator: "\n")
     }
 }
+
+/// Brief 218: what earlier imports from Todoist brought that is still open here, for the first line of a preview. An
+/// import brings only ids it has not brought before, so those tasks stay as they are here whatever became of them in
+/// Todoist; the line says so, how many of them are no longer open there, and the way to have them as Todoist has them.
+/// Not part of the plan: a task ticked on another device while the preview is open changes this line, never the plan.
+public struct TodoistEarlierImport: Equatable, Sendable {
+    /// Tasks earlier imports made that are open here now (checklist lines not counted).
+    public var open: Int
+    /// Of those, the ones no longer open in Todoist (completed, deleted or archived there). Zero also when that cannot be
+    /// said: nothing is claimed then.
+    public var goneThere: Int
+    /// The day of the import, in words ("Dec 2"); nil when the tasks came with more than one.
+    public var day: String?
+    /// How many times Undo last import is pressed until no import from Todoist is left.
+    public var undos: Int
+
+    public init(open: Int, goneThere: Int = 0, day: String? = nil, undos: Int = 1) {
+        self.open = open
+        self.goneThere = goneThere
+        self.day = day
+        self.undos = undos
+    }
+
+    /// "386 open tasks from your import on Dec 2 stay as they are here, though 43 are no longer open in Todoist. Import only
+    /// adds what’s new. To take over every change made there, first press “Undo last import” above." Nil when no such task
+    /// is left here. ("New": not here yet, so it is true of completed tasks from years ago too, with their switch on.)
+    public var line: String? {
+        guard open > 0 else { return nil }
+        let one = open == 1
+        let count = TodoistCompleted.number(open) + (one ? " open task from " : " open tasks from ")
+        let whence = day.map { "your import on \($0)" } ?? "your earlier imports"
+        let stays = one ? " stays as it is here" : " stay as they are here"
+        let adds: String
+        if goneThere == 0 { adds = ". Import only adds what’s new in Todoist. " }
+        else if one { adds = ", though it is no longer open in Todoist. Import only adds what’s new. " }
+        else {
+            adds = ", though \(TodoistCompleted.number(goneThere)) \(goneThere == 1 ? "is" : "are") no longer open in Todoist. Import only adds what’s new. "
+        }
+        return count + whence + stays + adds + "To take over every change made there, first press “Undo last import” above" + times + "."
+    }
+
+    /// How often it is pressed: nothing for once, ", twice", ", 3 times".
+    private var times: String {
+        switch undos {
+        case ...1: ""
+        case 2: ", twice"
+        default: ", \(undos) times"
+        }
+    }
+}

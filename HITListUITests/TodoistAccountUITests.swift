@@ -256,6 +256,48 @@ final class TodoistAccountUITests: XCTestCase {
         shot("30-same-title-titles")
     }
 
+    /// Brief 218: the account read again after an import, three of its tasks completed in Todoist since: the orange line at the
+    /// top of the preview says what stays and what to press. Undo, pressed with the preview open, says it saves a backup
+    /// first; the line goes and the preview is made again as a first import.
+    func testAnEarlierImportSaysWhatStaysAndUndoStartsOver() {
+        app.launchArguments += ["-todoistAPIFixtureGrows", "-todoistAPIFixtureMovesOn"]
+        app.launch()
+        openICloudAndData()
+        readWithAGoodToken()
+        let line = element("todoist-preview-earlier-import")
+        XCTAssertFalse(line.exists, "nothing came before the first import")
+        let confirm = element("todoist-import-confirm")
+        scroll(to: confirm)
+        XCTAssertTrue(confirm.label.contains("Import 47 tasks"), confirm.label)
+        confirm.tap()
+        let undoRow = element("todoist-undo-row")
+        XCTAssertTrue(undoRow.waitForExistence(timeout: 30))
+
+        readWithAGoodToken()
+        scroll(to: line)
+        XCTAssertTrue(line.label.contains("47 open tasks from your import on"), line.label)
+        XCTAssertTrue(line.label.contains("stay as they are here, though 3 are no longer open in Todoist."), line.label)
+        XCTAssertTrue(line.label.contains("first press “Undo last import” above."), line.label)
+        shot("31-earlier-import-line")
+
+        scroll(to: undoRow)
+        shot("32-undo-row-above-the-line")
+        undoRow.tap()
+        let remove = app.buttons["Remove 47 tasks"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        let backup = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "HITList saves a backup first.")).firstMatch
+        XCTAssertTrue(backup.exists, "the question says so")
+        shot("33-undo-question-with-the-backup")
+        remove.tap()
+        XCTAssertTrue(waitForLabel(element("todoist-message"), containing: "Removed 47 tasks"), element("todoist-message").label)
+        XCTAssertTrue(line.waitForNonExistence(timeout: 5), "nothing of an earlier import is left")
+        shot("34-undone-with-the-preview-open")
+        scroll(to: confirm)
+        XCTAssertTrue(confirm.label.contains("Import 49 tasks"), confirm.label)
+        confirm.tap()
+        XCTAssertTrue(waitForLabel(element("todoist-message"), containing: "Imported 49 tasks"), element("todoist-message").label)
+    }
+
     // MARK: Steps
 
     /// Opens the token's card from the two ways in, types a token the stand-in takes, and waits for the preview.

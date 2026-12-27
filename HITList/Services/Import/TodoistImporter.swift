@@ -378,6 +378,50 @@ enum TodoistImporter {
         return receipt
     }
 
+    /// Brief 218: what earlier imports from Todoist's API brought that is still open here, for the preview's line
+    /// (`TodoistEarlierImport`): the tasks their receipts made (not checklist lines, not completed tasks, not one of his that
+    /// matched by title), open now. Of those, the ones whose Todoist task is no longer open in `account`, by the run's own
+    /// record of it; nothing is said of one the record does not name, nor when the account was not read whole. Nil when no
+    /// import from the API is left here to undo.
+    static func earlierImport(in context: ModelContext, account: TodoistAccount, receiptURL: URL, ledgerURL: URL,
+                              now: Date) throws -> TodoistEarlierImport? {
+        let receipts = loadReceipts(at: receiptURL)
+        guard let first = receipts.firstIndex(where: { $0.runID != nil }) else { return nil }
+        let fetched = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
+        let openHere = Set(fetched.filter { $0.parent == nil }.map(\.id))
+        var madeBy: [UUID: Set<UUID>] = [:]
+        var days: [Date] = []
+        var open = Set<UUID>()
+        for receipt in receipts {
+            guard let run = receipt.runID else { continue }
+            let made = openHere.intersection(receipt.taskIDs)
+            guard !made.isEmpty else { continue }
+            madeBy[run] = made
+            days.append(receipt.date)
+            open.formUnion(made)
+        }
+        var goneThere = 0
+        if let openThere = TodoistAccountMapping.openItemIDs(in: account) {
+            var namedOpen = Set<UUID>(), named = Set<UUID>()
+            for (todoistID, place) in TodoistImportLedger.load(at: ledgerURL).tasks {
+                guard let id = place.id, madeBy[place.run]?.contains(id) == true else { continue }
+                named.insert(id)
+                if openThere.contains(todoistID) { namedOpen.insert(id) }
+            }
+            goneThere = named.subtracting(namedOpen).count
+        }
+        return TodoistEarlierImport(open: open.count, goneThere: goneThere, day: days.count == 1 ? dayWords(days[0], now: now) : nil,
+                                    undos: receipts.count - first)
+    }
+
+    /// "Dec 2", as this device writes a day; with its year when that is not this one ("Dec 2, 2026"). Its spaces do not
+    /// break: on an iPhone 16 the line ended in "Dec" and the next began with the day.
+    static func dayWords(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        let words = date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? day : day.year())
+        return words.replacingOccurrences(of: " ", with: "\u{00A0}")
+    }
+
     /// Brief 188 (the supervisor's ruling on a review of 0.9.21's import): Undo stays offered for good, so its question
     /// says what of the run he has lived in since: its open tasks completed here since, and its tasks changed here since
     /// (`updatedAt` later than the import wrote it: the run's moment, a millisecond apart a task).

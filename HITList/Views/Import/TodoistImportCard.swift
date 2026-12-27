@@ -41,6 +41,10 @@ final class TodoistImportModel {
     var copied = false
     /// What the preview itself must say at its top: shown again because the store changed (round 2, B1).
     var previewNote: String?
+    /// Brief 218: what an earlier import brought that is still open here, for the preview's orange line. Counted with the
+    /// plan (`replan`) and kept apart from it: a task ticked on the phone while the preview is open changes this line and
+    /// never makes Import show the preview again.
+    var earlierImport: TodoistEarlierImport?
 
     // Brief 188: completed tasks, only when asked. The preview's switch reads Todoist's completed listing with the token
     // the card holds (`heldToken`, in memory only) from a read that worked until that listing is read, the preview
@@ -350,6 +354,15 @@ final class TodoistImportModel {
 
     func replan(context: ModelContext) throws {
         plan = try freshPlan(context: context)
+        countEarlierImport(context: context)
+    }
+
+    /// Brief 218: the orange line's count, for an account only (a file's preview matches by title and knows no import). A
+    /// count that cannot be made says nothing.
+    private func countEarlierImport(context: ModelContext) {
+        earlierImport = account.flatMap { account in
+            try? TodoistImporter.earlierImport(in: context, account: account, receiptURL: receiptURL, ledgerURL: ledgerURL, now: clock())
+        }
     }
 
     func cancel() {
@@ -359,6 +372,7 @@ final class TodoistImportModel {
         previewNote = nil
         previewMoment = nil
         plan = nil
+        earlierImport = nil
         projects = []
         account = nil
         copied = false
@@ -396,6 +410,7 @@ final class TodoistImportModel {
         }
         guard plan == shown else {
             self.plan = plan
+            countEarlierImport(context: context)
             copied = false
             previewNote = Self.changedSentence(shown: shown, now: plan)
             return
@@ -429,6 +444,7 @@ final class TodoistImportModel {
             message = "Import stopped before anything was written: \(error.localizedDescription)"
         }
         self.plan = nil
+        earlierImport = nil
         projects = []
         account = nil
         copied = false
@@ -599,6 +615,11 @@ struct TodoistImportCard: View {
             if let note = model.previewNote {
                 TodoistWarningLine(text: note)
                     .accessibilityIdentifier("todoist-preview-message")
+            }
+            // Brief 218: what came before stays as it is here; how to have it as Todoist has it now.
+            if let line = model.earlierImport?.line {
+                TodoistWarningLine(text: line)
+                    .accessibilityIdentifier("todoist-preview-earlier-import")
             }
             ForEach(plan.projects) { project in
                 HITMenuRow(project.name, subtitle: Self.destination(project.destination), systemImage: project.depth > 0 ? "folder.badge.plus" : "folder",
@@ -807,14 +828,28 @@ struct TodoistImportCard: View {
     }
 }
 
-/// A line the preview cannot let be missed (round 2, B1): the second device's warning, or a preview shown again.
+/// A line the preview cannot let be missed (round 2, B1): the second device's warning, a preview shown again, or what an
+/// earlier import brought and stays as it is (brief 218). Its triangle sits in the rows' icon column, centred on the first
+/// line's capitals, and its words start on the rows' titles; being sentences and often the card's first row, they keep
+/// 12 pt from its border, above and below too.
 struct TodoistWarningLine: View {
     let text: String
+    /// `HITType.callout`'s size here, growing with the person's text size as it does.
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .callout) private var wordSize: CGFloat = 12
+    #else
+    @ScaledMetric(relativeTo: .callout) private var wordSize: CGFloat = 16
+    #endif
+    /// Inter's capitals, of its size.
+    private static let capitals: CGFloat = 0.727
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: HITSpacing.s) {
+        HStack(alignment: .firstTextBaseline, spacing: HITSpacing.m) {
             Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.orange)
+                .frame(width: HITRowMetrics.iconColumn)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + wordSize * Self.capitals / 2 }
                 .accessibilityHidden(true)
             Text(text)
                 .font(HITType.callout)
@@ -822,6 +857,8 @@ struct TodoistWarningLine: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // With a row's own 8 pt: 12.
+        .padding(.vertical, HITSpacing.xs)
         .hitRowPadding()
         .accessibilityElement(children: .combine)
     }

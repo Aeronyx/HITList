@@ -11,7 +11,7 @@ import HITListCore
 ///
 /// The measure is `truth`: what the account of the second day becomes in an empty store. After his last import HITList's
 /// open tasks should be those, once each, and nothing of his own should be gone. "Import again" leaves what came before
-/// as it was; "Undo, then import" is a first import again, from whatever version
+/// as it was, and the preview's orange line says so; "Undo, then import" is a first import again, from whatever version
 /// Undo was pressed on. With `HITLIST_MEASURE=1` (`TEST_RUNNER_HITLIST_MEASURE=1` through xcodebuild) the whole table is
 /// printed.
 @MainActor
@@ -52,7 +52,10 @@ final class TodoistLastImportTests: XCTestCase {
         // (His own two tasks, "Mine: …", left out.)
         let right = Set(try truth.open()), here = Set(try road.open().filter { !$0.hasPrefix("“Mine: ") })
         XCTAssertEqual([right.count, right.intersection(here).count, here.subtracting(right).count], [44, 5, 41])
-        // The preview says which tasks it holds back: 0.9.21 wrote no title match down.
+        // The orange line said so before Import: of the 42 that came he deleted one here and ticked two; seven of the rest
+        // are completed, deleted or archived there.
+        XCTAssertEqual(road.earlierLine, "39 open tasks from your import on \(day0Words) stay as they are here, though 7 are no longer open in Todoist. Import only adds what’s new. To take over every change made there, first press “Undo last import” above.")
+        // The preview also says which tasks it holds back: 0.9.21 wrote no title match down.
         XCTAssertTrue(road.said.contains { $0.contains("4 open tasks were already in Todoist when you last imported") }, "\(road.said)")
         XCTAssertEqual(road.model.message, "Imported 6 tasks, 3 Groups, 2 labels, 1 filter from Todoist. 40 tasks already here were skipped.")
         if Self.measures { printTable("IMPORT AGAIN", road, truth: truth) }
@@ -119,8 +122,11 @@ final class TodoistLastImportTests: XCTestCase {
         try await road.connectAndImport(first, completed: true)
         try await road.connect(last)
         XCTAssertEqual(road.model.plan.map(TodoistImportCard.confirmTitle), "Import 6 tasks")
+        XCTAssertTrue(road.model.earlierImport?.line?.hasSuffix("first press “Undo last import” above, twice.") == true, "\(road.model.earlierImport?.line ?? "-")")
         try await road.undo()
+        XCTAssertTrue(road.model.earlierImport?.line?.hasSuffix("first press “Undo last import” above.") == true, "\(road.model.earlierImport?.line ?? "-")")
         try await road.undo()
+        XCTAssertNil(road.model.earlierImport?.line, "nothing of an earlier import is left")
         XCTAssertEqual(road.model.plan.map(TodoistImportCard.confirmTitle), "Import 44 tasks")
         road.model.setBringCompleted(true, context: road.context)
         for _ in 0..<2_000 where road.model.completedReading != nil { try await Task.sleep(for: .milliseconds(5)) }
@@ -355,6 +361,7 @@ final class TodoistLastImportTests: XCTestCase {
         try await road.connect(last)
         XCTAssertEqual(road.model.plan?.taskCount, 6, "nothing comes twice")
         XCTAssertEqual(road.model.plan?.deletedHereCount, 1, "and what he deleted here does not come back")
+        XCTAssertNil(road.model.earlierImport?.line, "no Undo to point at")
     }
 
     /// A Group and a label of his own, matched by name at the first import and deleted here since, are made again after Undo,
@@ -424,6 +431,74 @@ final class TodoistLastImportTests: XCTestCase {
         XCTAssertNil(road.model.receipt)
     }
 
+    // MARK: The orange line
+
+    /// It counts what the receipts' own runs made, open here now: not a checklist line, not a task of his matched by title,
+    /// not one ticked here, not a completed task that came as one; and of those, what is no longer open in Todoist.
+    func testTheOrangeLineCountsOnlyWhatIsTrue() async throws {
+        let road = try await lived("line", ownThingsBefore: true, touched: false)
+        try await road.connect(first)
+        XCTAssertEqual(road.model.earlierImport, TodoistEarlierImport(open: 42, goneThere: 0, day: day0Words, undos: 1), "the account as it was")
+        XCTAssertEqual(road.model.earlierImport?.line, "42 open tasks from your import on \(day0Words) stay as they are here. Import only adds what’s new in Todoist. To take over every change made there, first press “Undo last import” above.")
+
+        // Three weeks on: eight are not open there any more (the one made again there under its old title too).
+        try await road.connect(last)
+        XCTAssertEqual(road.model.earlierImport?.goneThere, 8)
+        // Ticked here, one of the eight leaves both counts; one deleted here leaves the first.
+        TaskActions.toggleCompletion(try road.task("Return the drill"), in: road.context, now: now)
+        TaskActions.delete(try road.task("Email Sam"), in: road.context)
+        try await road.connect(last)
+        XCTAssertEqual(road.model.earlierImport, TodoistEarlierImport(open: 40, goneThere: 7, day: day0Words, undos: 1))
+
+        // A second import from the API, and then the completed ones as a third: the days are no longer one.
+        try await road.connectAndImport(last)
+        try await road.connectAndImport(last, completed: true)
+        try await road.connect(last)
+        XCTAssertEqual(road.model.earlierImport, TodoistEarlierImport(open: 46, goneThere: 7, day: nil, undos: 3))
+        XCTAssertTrue(road.model.earlierImport?.line?.hasPrefix("46 open tasks from your earlier imports stay as they are here, though 7 are no longer open in Todoist.") == true)
+
+        // An answer with a task that could not be read may lack one that is open: nothing is claimed.
+        var unreadable = last
+        unreadable.items.append(["id": "broken"])
+        try await road.connect(unreadable)
+        XCTAssertEqual(road.model.earlierImport?.goneThere, 0)
+        XCTAssertEqual(road.model.earlierImport?.open, 46)
+
+        // Another account's token: none of them is open there, and the line says so before anything is done.
+        var other = MadeUpTodoist()
+        other.projects = [MadeUpTodoist.project("inbox", "Inbox", "charcoal", 0)]
+        other.add("theirs", "Someone else's task", in: "inbox", added: now)
+        try await road.connect(other)
+        XCTAssertTrue(road.model.earlierImport?.line?.contains("though 46 are no longer open in Todoist.") == true)
+    }
+
+    /// The import's day as this device writes it, its year only when that is another, and never broken over two lines.
+    func testTheDayIsSaidShortAndNeverBroken() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        func at(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)))
+        }
+        let december = try at(2026, 12, 2)
+        let same = TodoistImporter.dayWords(december, now: try at(2026, 12, 27)), later = TodoistImporter.dayWords(december, now: try at(2027, 1, 3))
+        XCTAssertEqual(same, december.formatted(.dateTime.month(.abbreviated).day()).replacingOccurrences(of: " ", with: "\u{00A0}"))
+        XCTAssertFalse(same.contains("2026"))
+        XCTAssertTrue(later.contains("2026"))
+        XCTAssertFalse(same.contains(" ") || later.contains(" "), "no space the line can break at")
+    }
+
+    /// The line is not part of the plan: a task ticked on the phone while the preview is open never makes Import show the
+    /// preview again.
+    func testATickElsewhereWhileThePreviewIsOpenDoesNotStopImport() async throws {
+        let road = try await lived("ticked", ownThingsBefore: false, touched: false)
+        try await road.connect(last)
+        TaskActions.toggleCompletion(try road.task("Return the drill"), in: road.context, now: now)
+        await road.model.run(context: road.context)
+        XCTAssertNil(road.model.previewNote)
+        XCTAssertTrue(road.model.message?.hasPrefix("Imported 6 tasks") == true, road.model.message ?? "-")
+        XCTAssertNil(road.model.earlierImport, "it goes with the preview")
+    }
+
     /// Undo, the open tasks, then connected again for the completed ones: the same.
     func testAfterUndoOpenTasksFirstThenCompleted() async throws {
         let road = try await lived("open-first", ownThingsBefore: true, touched: false)
@@ -457,6 +532,9 @@ final class TodoistLastImportTests: XCTestCase {
 
     // MARK: Building the roads
 
+    /// The first import's day as the preview writes it.
+    private var day0Words: String { TodoistImporter.dayWords(day0, now: now) }
+
     private static let measures = ProcessInfo.processInfo.environment["HITLIST_MEASURE"] == "1"
 
     /// The account of the last day in an empty store.
@@ -476,6 +554,8 @@ final class TodoistLastImportTests: XCTestCase {
         let receiptURL: URL, ledgerURL: URL
         let now: Date
         var said: [String] = []
+        /// The orange line of the last preview imported from.
+        var earlierLine: String?
         lazy var model = makeModel()
 
         /// The card's model over this store, with harmless closures unless a test brings its own.
@@ -536,6 +616,7 @@ final class TodoistLastImportTests: XCTestCase {
             said.append("button: \(TodoistImportCard.confirmTitle(plan))")
             said += plan.accountNotes.map { "note: \($0)" } + plan.completedNotes.map { "completed: \($0)" }
             said.append("already \(plan.alreadyHereCount), deleted here \(plan.deletedHereCount), same title \(plan.skipped.map(\.title)), held \(plan.account?.alreadyThereThenTitles ?? [])")
+            earlierLine = model.earlierImport?.line
             guard plan.hasWork else { said.append("nothing to import"); return }
             await model.run(context: context)
             said.append("said: \(model.message ?? "-")")

@@ -61,6 +61,54 @@ public enum TodoistAccountMapping {
         return sortedIndices.map { list[$0] }
     }
 
+    /// The account's open items: not completed, not deleted, and not gone with what they were in; and how many were left
+    /// out as gone with it. Round 3 (API review N2): what Todoist takes with a thing, the plan takes too.
+    /// sync/sections.md: "Delete a section and all its child tasks."; sync/tasks.md: "Delete a task and all its
+    /// sub-tasks.", item_complete "Completes a task and its sub-tasks". An answer may carry only the section or the parent
+    /// the person acted on.
+    static func openItems(of account: TodoistAccount) -> (open: [TodoistAccount.Item], gone: Int) {
+        let everyItem = Dictionary(account.items.map { ($0.id, $0) }) { first, _ in first }
+        let deletedSections = Set(account.sections.filter(\.isDeleted).map(\.id))
+        func goneWithItsParentOrSection(_ item: TodoistAccount.Item) -> Bool {
+            if let section = item.sectionID, deletedSections.contains(section) { return true }
+            var parent = item.parentID
+            var hops = 0
+            while let id = parent, hops < 100, let up = everyItem[id] {
+                if up.isDeleted || up.checked { return true }
+                if let section = up.sectionID, deletedSections.contains(section) { return true }
+                parent = up.parentID
+                hops += 1
+            }
+            return false
+        }
+        var open: [TodoistAccount.Item] = []
+        var gone = 0
+        for item in account.items where !item.isDeleted && !item.checked {
+            if goneWithItsParentOrSection(item) { gone += 1 } else { open.append(item) }
+        }
+        return (open, gone)
+    }
+
+    /// Brief 218: the ids of the tasks and sub-tasks on the person's lists in Todoist now, by the plan's own reading: open
+    /// (`openItems`), and not in a project archived or deleted, nor in an archived section, whose tasks stay in Todoist.
+    /// Nil when it cannot be said (some tasks of the answer could not be read, so a task it lacks may still be open).
+    public static func openItemIDs(in account: TodoistAccount) -> Set<String>? {
+        guard (account.unread["tasks"] ?? 0) == 0 else { return nil }
+        // A project the account holds as active is active, whatever the archived listing says (as `arrange` has it).
+        var shut = Set(account.archivedProjects.keys)
+        for project in account.projects {
+            if project.isArchived || project.isDeleted { shut.insert(project.id) } else { shut.remove(project.id) }
+        }
+        let archivedSections = Set(account.sections.filter { $0.isArchived && !$0.isDeleted }.map(\.id))
+        var ids = Set<String>()
+        for item in openItems(of: account).open {
+            if let project = item.projectID, shut.contains(project) { continue }
+            if let section = item.sectionID, archivedSections.contains(section) { continue }
+            ids.insert(item.id)
+        }
+        return ids
+    }
+
     static func ordered(_ projects: [TodoistAccount.Project]) -> [TodoistAccount.Project] {
         ordered(projects) { ($0.childOrder, $0.orderKey, $0.id) }
     }
@@ -222,32 +270,10 @@ private struct Planner {
         for section in account.sections where !section.isDeleted {
             if section.isArchived { archivedSections.insert(section.id) } else { sectionsByID[section.id] = section }
         }
-        // Round 3 (API review N2): what Todoist takes with a thing, the plan takes too. sync/sections.md: "Delete a section
-        // and all its child tasks."; sync/tasks.md: "Delete a task and all its sub-tasks.", item_complete "Completes a
-        // task and its sub-tasks". An answer may carry only the section or the parent the person acted on.
-        let everyItem = Dictionary(account.items.map { ($0.id, $0) }) { first, _ in first }
-        let deletedSections = Set(account.sections.filter(\.isDeleted).map(\.id))
-        func goneWithItsParentOrSection(_ item: TodoistAccount.Item) -> Bool {
-            if let section = item.sectionID, deletedSections.contains(section) { return true }
-            var parent = item.parentID
-            var hops = 0
-            while let id = parent, hops < 100, let up = everyItem[id] {
-                if up.isDeleted || up.checked { return true }
-                if let section = up.sectionID, deletedSections.contains(section) { return true }
-                parent = up.parentID
-                hops += 1
-            }
-            return false
-        }
-        for item in account.items where !item.isDeleted {
-            allItems[item.id] = item
-            guard !item.checked else { continue }
-            if goneWithItsParentOrSection(item) {
-                report.goneWithParentOrSection += 1
-                continue
-            }
-            openItems[item.id] = item
-        }
+        for item in account.items where !item.isDeleted { allItems[item.id] = item }
+        let read = TodoistAccountMapping.openItems(of: account)
+        report.goneWithParentOrSection = read.gone
+        for item in read.open { openItems[item.id] = item }
         for item in openItems.values {
             if let parent = item.parentID, openItems[parent] != nil { itemChildren[parent, default: []].append(item) }
         }
