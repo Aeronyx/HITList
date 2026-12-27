@@ -22,7 +22,9 @@ public enum EditedWords {
 
     /// The words of the changed stretch that stand in both texts, in order: the same but for capitals, accents and the
     /// punctuation at their end. `prefix` and `suffix` are how many UTF-8 bytes the two texts share at each end; a word
-    /// wholly inside either is not listed (it did not change, and its place is known).
+    /// wholly inside either is not listed (it did not change, and its place is known). None unless they are at least half of
+    /// the stretch before and after: a title pasted or typed over another is a new one, though a word of the old one
+    /// ("tomorrow") happens to be in it.
     public static func unchanged(from old: [UInt8], to new: [UInt8], prefix: Int, suffix: Int) -> [Pair] {
         let before = words(of: old, outside: prefix, old.count - suffix)
         let after = words(of: new, outside: prefix, new.count - suffix)
@@ -47,7 +49,7 @@ public enum EditedWords {
                 j += 1
             }
         }
-        return pairs
+        return 2 * pairs.count >= before.count && 2 * pairs.count >= after.count ? pairs : []
     }
 
     static func isSpace(_ byte: UInt8) -> Bool { byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D }

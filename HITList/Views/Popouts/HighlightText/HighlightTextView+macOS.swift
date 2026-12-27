@@ -73,6 +73,11 @@ struct HighlightTextField: NSViewRepresentable {
             // What the owner makes of the text now is its own (the card empties for the next task), never an older text.
             if let textView { coordinator?.agreement.agree(textView.string) }
             coordinator?.parent.onSubmit()
+            // At once, not at the next draw: the next task's letters may already be waiting, and they landed behind the task
+            // just added ("Buy milkeggs"; the review of brief 220).
+            if let textView, let coordinator, !textView.hasMarkedText(), coordinator.parent.text != textView.string {
+                coordinator.takeOwnersText(coordinator.parent.text, into: textView)
+            }
         }
 
         // Focus is edge-triggered: a stale value in an unrelated update never takes the keyboard away, and only
@@ -153,7 +158,7 @@ struct HighlightTextField: NSViewRepresentable {
         private func tellText(_ textView: HighlightNSTextView) {
             guard parent.text != textView.string else { return }
             agreement.tell(textView.string)
-            parent.text = textView.string
+            TitleUndo.telling(undoManager.isUndoing || undoManager.isRedoing) { parent.text = textView.string }
         }
 
         func textDidChange(_ notification: Notification) {
