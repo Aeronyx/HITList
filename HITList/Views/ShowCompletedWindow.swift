@@ -94,8 +94,10 @@ enum ShowCompletedWindow {
             }
         case .inbox:
             // A completed task is never a switch (`FlipboardSwitch.isMember`), so `isInInbox` is: dated, or no Group.
+            // In two parts, as Today's is: as one expression it is more than GitHub's compiler (Swift 6.3) will check.
+            let inInbox = #Predicate<TaskItem> { task in task.dueDate != nil || task.project == nil }
             return #Predicate<TaskItem> { task in
-                task.isCompleted && task.parent == nil && (task.dueDate != nil || task.project == nil)
+                task.isCompleted && task.parent == nil && inInbox.evaluate(task)
             }
         case .project:
             guard let groupID else { return nil }
