@@ -84,13 +84,13 @@ there), and Claude hears with its next answer how it ended (done, refused, dropp
 answered from the copy, if you had HITList leave one, with its moment and the first 140,000 characters of it, or else with a
 sentence that HITList can't be reached.
 
-**The sign-in** is OAuth 2.1 as Claude's client asks for it, with this relay as its own authorization server. The code is
-eight letters and numbers, good once and for ten minutes; five wrong tries end it, twenty in an hour close the page until
-the hour is over (a try while HITList shows no code counts for nothing). It goes back to `claude.ai`, `claude.com` or an
-app on the same computer (Claude Code), and nowhere else. Claude's token lives an hour and is renewed
-with one that is good once and ends after 180 days unused; when the same sign-in turns out to be used in two places, it
-ends for both. "Disconnect" in HITList signs every app out and takes away what waits and the copy; so does a new inbox
-key, as whoever had the old one could have let themselves in.
+**The sign-in** is OAuth 2.1 as Claude's client asks for it, with this relay as its own authorization server. The code
+is eight letters and numbers, good once and for ten minutes. A thousand wrong tries end it: there are 282 billion codes,
+so nobody guesses one, and a stranger who knows the address can't end yours before you have typed it. The sign-in goes
+back to `claude.ai`, `claude.com` or an app on the same computer (Claude Code), and nowhere else. Claude's token lives
+an hour and is renewed with one that is good once and ends after 180 days unused; when the same sign-in turns out to be
+used in two places, it ends for both. "Disconnect" in HITList signs every app out and takes away what waits and the
+copy; so does a new inbox key, as whoever had the old one could have let themselves in.
 
 ## Where captures come from
 
@@ -191,7 +191,7 @@ For the connector, in a database of its own:
 
 - For each app signed in: the name it gave itself, since when, when it was last used (to the minute), and one-way hashes
   of its tokens, until they end; never a token. The code HITList shows, as a hash keyed with the inbox key, until it is
-  used or ten minutes. How many wrong tries there were in the hour.
+  used or ten minutes.
 - A change that waits, as Claude asked it, until a device has done it, or three days; then how it ended (HITList's
   answer, cut at 1,500 characters) until Claude has heard, or a week. A question and its answer are never kept.
 - The copy, if you had HITList leave one: the newest, 400,000 characters at most, until you turn it off or disconnect, or
@@ -212,5 +212,4 @@ GB-seconds of their time and 100,000 rows written (developers.cloudflare.com/dur
 - **A question**: one request to the Worker, one to the object, 1/8 GB-second for each second it takes, no row written. A
   change writes about 5 rows, a renewal of Claude's token (once an hour of use) 4, a connection opened or closed 1 or 2.
 - So a full day (a Mac and an iPhone connected, a hundred connections, 500 questions, 200 changes) is some 1,200 requests
-  and 1,300 rows, 1 or 2 % of what is free. A stranger can have nothing written, but for the count of wrong codes, twenty
-  an hour at the most, while HITList shows one.
+  and 1,300 rows, 1 or 2 % of what is free. A stranger can have nothing written.

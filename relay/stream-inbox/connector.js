@@ -48,8 +48,10 @@ const MAX_NAME = 60;
 const CODE_LETTERS = "ACDEFGHJKMNPQRTVWXY23456789";
 const CODE_LENGTH = 8;
 const CODE_MS = 10 * MINUTE_MS;
-const WRONG_ENDS_CODE = 5;
-const WRONG_CLOSES_PAGE = 20;
+/// Wrong tries that end a code. There are 27^8 codes, 282 billion, so a thousand tries at one find it once in 282 million
+/// times. Never a few: whoever knows the address could end every code before the person has typed it (review 224: one
+/// request every two seconds did, and closed the page for an hour on top).
+const WRONG_ENDS_CODE = 1_000;
 
 /// OAuth's own code, in the browser's address on the way back: used at once, or never.
 const GRANT_MS = 5 * MINUTE_MS;
@@ -347,11 +349,8 @@ async function authorize(request, env, url) {
   }
   if (!isResource(once("resource"), url)) return refused("invalid_target", `This relay is ${addressOf(url)} only.`);
 
-  const show = (problem, status, closedMs = 0) => signInPage(client.name, redirect, { problem, status, closedMs });
-  if (request.method !== "POST") {
-    const { closedMs } = await connector(env).pageState();
-    return show("", 200, closedMs);
-  }
+  const show = (problem, status) => signInPage(client.name, redirect, { problem, status });
+  if (request.method !== "POST") return show("", 200);
   // Another site's form can do no more here than anyone can (it has no code), but it has no business here either.
   const from = request.headers.get("Sec-Fetch-Site");
   if (from !== null && from !== "same-origin") return show("That came from another page. Type the code here.", 403);
@@ -363,7 +362,6 @@ async function authorize(request, env, url) {
     typed: await codeHash(env, typed), grant: await fingerprint(grant),
     client: client.id, name: client.name, redirect, challenge, resource: addressOf(url),
   });
-  if (tried.closedMs) return show("", 429, tried.closedMs);
   if (!tried.ok) return show("That code isn't right, or it has run out. Try again, or show a new one in HITList.", 400);
   // Not a redirect of the form: Chrome holds a form's whole way on to the page's `form-action`, and Claude's own address
   // sends its desktop app on to claude://. It would drop that in silence, the code spent and the page unchanged (seen in
@@ -386,15 +384,10 @@ function placeOf(redirect) {
   return isLoopback(url) ? `this computer (${url.host})` : url.host;
 }
 
-function signInPage(name, redirect, { problem, status, closedMs }) {
+function signInPage(name, redirect, { problem, status }) {
   const here = isLoopback(new URL(redirect));
   const who = `<b>“${escapeHTML(name)}”</b> asks to read and change your tasks. It goes back to
     <b>${escapeHTML(placeOf(redirect))}</b>.`;
-  if (closedMs) {
-    const minutes = Math.max(1, Math.ceil(closedMs / MINUTE_MS));
-    return page("Too many wrong codes", `<p>So that nobody can guess one, this page is closed for
-      ${minutes === 1 ? "a minute" : `${minutes} minutes`}. Then start again in Claude.</p>`, status === 200 ? 200 : 429);
-  }
   return page("Connect HITList", `<p>${who}</p>
     ${here ? `<p class="care">That is how Claude Code signs in, but any program on this computer could ask this way. Go on
       only if you started it yourself, just now.</p>` : ""}
@@ -733,6 +726,7 @@ export class HITListConnector extends DurableObject {
     this.stir = new Stir();
     this.draining = false;
     this.minutes = new Map(); // app → {since, count}: a loop never lets this object rest, so memory is enough
+    this.wrong = 0; // wrong tries at the code HITList shows, in memory for the same reason
     this.definitions = this.getMeta("definitions", null);
     this.lastChange = this.getMeta("lastChange", null);
     this.testing = env.RELAY_TEST_MODE === "1";
@@ -779,44 +773,30 @@ export class HITListConnector extends DurableObject {
 
   // MARK: Signing in
 
-  /// How long the page is still closed for (0: it is open).
-  pageState() {
-    const tries = this.getMeta("tries", null);
-    const left = tries && tries.count >= WRONG_CLOSES_PAGE ? tries.since + HOUR_MS - this.now() : 0;
-    return { closedMs: Math.max(0, Math.min(left, HOUR_MS)) };
-  }
-
   keepCode(hash) {
     const expiresAt = this.now() + CODE_MS;
-    this.setMeta("code", { hash, expiresAt, wrong: 0 });
+    this.setMeta("code", { hash, expiresAt });
+    this.wrong = 0;
     return { expiresAt: iso(expiresAt) };
   }
 
   /// The code typed on the page, and with it what the app asked. One synchronous step: however many tries come at once,
-  /// each is counted, and a code is good for one of them. A try while HITList shows no code is answered like any wrong
-  /// one, so the page never tells, but isn't counted: there was nothing to guess, and a stranger could otherwise keep the
-  /// page closed for good with twenty requests an hour.
+  /// each is counted, and a code is good for one of them. A wrong one is answered alike, and as fast, whether HITList shows
+  /// a code or not, and writes nothing: a stranger can send any number.
   async signIn({ typed, grant, client, name, redirect, challenge, resource }) {
     const now = this.now();
-    const state = this.pageState();
-    if (state.closedMs) return state;
     const kept = this.getMeta("code", null);
     const code = kept && kept.expiresAt > now ? kept : null;
     if (!isSame(typed, code ? code.hash : "0".repeat(64))) {
-      if (code) {
-        const tries = this.getMeta("tries", null);
-        this.setMeta("tries", tries && now - tries.since < HOUR_MS && now >= tries.since
-          ? { ...tries, count: tries.count + 1 } : { since: now, count: 1 });
-        if (code.wrong + 1 >= WRONG_ENDS_CODE) this.deleteMeta("code");
-        else this.setMeta("code", { ...code, wrong: code.wrong + 1 });
-      }
-      return { ok: false, ...this.pageState() };
+      this.wrong += 1;
+      if (code && this.wrong >= WRONG_ENDS_CODE) this.deleteMeta("code");
+      return { ok: false };
     }
     this.deleteMeta("code");
     this.sql.exec("INSERT INTO tokens (hash, kind, app, generation, expires_at, data) VALUES (?, 'grant', ?, 0, ?, ?)",
       grant, randomToken(12), now + GRANT_MS, JSON.stringify({ client, name, redirect, challenge, resource }));
     await this.arm();
-    return { ok: true, closedMs: 0 };
+    return { ok: true };
   }
 
   /// OAuth's code for a sign-in's first tokens. Used once: a second time means that somebody else has it too, and ends
