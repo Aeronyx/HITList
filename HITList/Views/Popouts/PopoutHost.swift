@@ -300,7 +300,8 @@ struct PopoutHost: ViewModifier {
     /// stands at its full height and stays there (George, 2026-12-26: "the keyboard kept bobbing up and down"): the
     /// system lifts a lower sheet over the keyboard and drops it again each time the keyboard goes, so every chip's card
     /// moved the whole editor 220 pt down and back up. Full height is then its only one, so one swipe down still closes it.
-    private struct EditorSheet: ViewModifier {
+    /// Review Inbox's Edit… is the same sheet.
+    struct EditorSheet: ViewModifier {
         @State private var isRaised = false
         @State private var detent = PopoutHost.editorOpeningDetent
 

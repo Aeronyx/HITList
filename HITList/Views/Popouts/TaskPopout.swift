@@ -943,9 +943,10 @@ struct TaskPopout: View {
     /// The labels card: a label typed in the title or on the task is taken off (both), any other is added.
     private func toggleLabel(_ name: String) {
         let lowered = name.lowercased()
-        let typed = draft.parsed(parser(), for: task, .final).tokens
-            .contains { $0.kind == .label && QuickAddDraft.name(of: $0) == lowered }
-        if typed { removeTyped([.label]) { QuickAddDraft.name(of: $0) == lowered } }
+        let parser = parser()
+        let typed = draft.parsed(parser, for: task, .final).tokens
+            .contains { $0.kind == .label && QuickAddDraft.name(of: $0, parser) == lowered }
+        if typed { removeTyped([.label]) { QuickAddDraft.name(of: $0, parser) == lowered } }
         var current = task.labels ?? []
         if let i = current.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
             current.remove(at: i)

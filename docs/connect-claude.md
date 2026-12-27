@@ -10,14 +10,15 @@ list tasks with HITList's filters ("today | overdue", "#Work & 7 days"), add tas
 ("Call the dentist tomorrow 9am p2 #Health"), complete them and change them. You choose which tasks Claude
 sees. It is off until you turn it on, and Claude can never delete a task.
 
-It works while HITList is open on your Mac. On the iPhone and iPad, turning it on gives you the same privacy
-choice and **Copy for Claude**, which copies the tasks Claude may see as JSON to paste into any chat.
+Claude Desktop and Claude Code need HITList open on your Mac; Claude Duet's shortcut doesn't. On the iPhone and iPad,
+turning it on gives you the same privacy choice and **Copy for Claude**, which copies the tasks Claude may see as JSON
+to paste into any chat.
 
 ## 1. Turn on Claude integration
 
 In HITList, open **Settings → Claude** (on the Mac: Settings, then **Claude** in the list on the left) and
 turn on **Claude integration**. HITList says what Claude will be able to see and do; choose **Turn On**.
-While it is off, nothing on your Mac can reach your tasks through HITList, and Copy for Claude is hidden.
+While it is off, Claude Desktop, Claude Code and the Ask HITList action get nothing, and Copy for Claude is hidden.
 
 ## 2. Choose what Claude sees
 
@@ -27,9 +28,9 @@ Once it is on, Settings → Claude shows the rest:
   until you label a task. Tasks Claude adds get the label, so it can find them again.
 - **All tasks but @private**: Claude sees every task except those labelled `@private`.
 
-A task labelled `@private` stays hidden from Claude in both, whatever other label it has. You can rename either label in the row below the choice. A hidden task's subtasks are hidden with it, and a
-Group whose tasks are all hidden is never named to Claude. **Visible now** shows how many open tasks
-Claude can see.
+A task labelled `@private` stays hidden from Claude in both, whatever other label it has. The row below the choice
+renames the chosen one's label. A hidden task's subtasks are hidden with it, and a Group whose tasks are all hidden is
+never named to Claude. **Visible now** shows how many open tasks Claude can see.
 
 ## 3a. Connect Claude Desktop
 
@@ -70,7 +71,8 @@ Claude Duet doesn't start helpers on your Mac, but it can run shortcuts you choo
 
 1. Open **Shortcuts** on your Mac (Settings → Claude → Claude Duet → **Open Shortcuts**) and make a new shortcut with one
    action: search for **Ask HITList**. Click its **Request** and choose **Shortcut Input**. Name the shortcut **Ask HITList**.
-2. In Claude Duet: **Settings → This Mac → Shortcuts**. Click **Set Up…**, then **Choose…**, and pick **Ask HITList**.
+2. In Claude Duet: **Settings → This Mac → Shortcuts**. Click **Set Up…**, then **Install** (your Mac may ask you to
+   allow it). Then click **Choose…** and pick **Ask HITList**.
    Duet says what it needs there (a paired phone or "Use this Mac from your other devices", and a chat limited to your
    trusted devices).
 3. In that chat, ask "What's on my HITList today?" Duet shows you each request before it runs.
@@ -102,7 +104,7 @@ in HITList", turn on Claude integration in Settings → Claude.
 | update_task | Changes the title, description, due date, priority, labels or Group |
 | list_groups, list_labels | The Groups and labels Claude can see |
 
-Every change Claude makes is noted in HITList's sync log (Settings → iCloud → Sync log) without the task's
+Every change Claude makes is noted in HITList's sync log (Settings → iCloud → Send sync log…) without the task's
 text.
 
 ## Privacy

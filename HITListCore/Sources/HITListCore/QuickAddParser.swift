@@ -97,7 +97,7 @@ public struct QuickAddParser: Sendable {
 
     /// Splits on whitespace but keeps `#"Two Words"` and `"quoted text"` together. After a "#" or an "@" the curly quotes hold a
     /// name too: they are what the iPhone's quote key and the Mac's fields write. Anywhere else a curly quote is a mark like any
-    /// other (`6” pipe tomorrow`).
+    /// other (`6” pipe tomorrow`), and so it is inside straight ones: `#"My “Wish list”"` is what a chip writes for that Group.
     static func words(in input: String) -> [Word] {
         var result: [Word] = []
         var i = input.startIndex
@@ -105,13 +105,16 @@ public struct QuickAddParser: Sendable {
             while i < input.endIndex, input[i].isWhitespace { i = input.index(after: i) }
             guard i < input.endIndex else { break }
             let start = i
-            var inQuotes = false
+            // What closes the quotes that are open.
+            var closing = ""
             let isName = "#@".contains(input[start])
             while i < input.endIndex {
                 let c = input[i]
-                if c == "\"" { inQuotes.toggle() }
-                else if isName, quotes.contains(c), inQuotes || i == input.index(after: start) { inQuotes.toggle() }
-                else if c.isWhitespace && !inQuotes { break }
+                if !closing.isEmpty {
+                    if closing.contains(c) { closing = "" }
+                } else if c == "\"" { closing = "\"" }
+                else if isName, quotes.contains(c), i == input.index(after: start) { closing = quotes }
+                else if c.isWhitespace { break }
                 i = input.index(after: i)
             }
             let text = String(input[start..<i])
@@ -240,12 +243,12 @@ public struct QuickAddParser: Sendable {
                 result.priority = p; win(i, 2, .priority); i += 2; continue
             }
             // Project: #Name, #"Two Words", or #two words matching a known project
-            if w.hasPrefix("#"), Self.namesSomething(w) {
+            if w.hasPrefix("#"), Self.namesSomething(w, in: knownProjects) {
                 let (name, n) = matchName(words: words, at: i, prefix: "#", known: knownProjects)
                 result.projectName = name; win(i, n, .project); i += n; continue
             }
             // Label: @name
-            if w.hasPrefix("@"), Self.namesSomething(w) {
+            if w.hasPrefix("@"), Self.namesSomething(w, in: knownLabels) {
                 let (name, n) = matchName(words: words, at: i, prefix: "@", known: knownLabels)
                 if !result.labelNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
                     result.labelNames.append(name)
@@ -724,8 +727,12 @@ public struct QuickAddParser: Sendable {
     private static let stops = ",.;:!?"
     private static let quotes = "\"“”„"
 
-    /// Whether anything but such marks follows the "#" or the "@" ("Wait #..." names nothing).
-    static func namesSomething(_ word: String) -> Bool { word.dropFirst().contains { !stops.contains($0) } }
+    /// Whether anything but such marks follows the "#" or the "@" ("Wait #..." names nothing), or a name of yours that is
+    /// nothing but marks ("@!").
+    static func namesSomething(_ word: String, in known: [String]) -> Bool {
+        let name = word.dropFirst()
+        return name.contains { !stops.contains($0) } || known.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+    }
 
     func matchName(words: [Word], at i: Int, prefix: Character, known: [String]) -> (String, Int) {
         let raw = String(words[i].text.dropFirst())
@@ -740,10 +747,13 @@ public struct QuickAddParser: Sendable {
             }
             return all
         }
-        if let first = raw.first, Self.quotes.contains(first), let quoted = readings(raw).last, quoted.count > 2,
-           let last = quoted.last, Self.quotes.contains(last) {
-            let name = String(quoted.dropFirst().dropLast())
-            return (canonical(name, in: known) ?? name, 1)
+        if let first = raw.first, Self.quotes.contains(first) {
+            // A name with such marks of its own: “Big”.
+            if let whole = canonical(raw, in: known) { return (whole, 1) }
+            if let quoted = readings(raw).last, quoted.count > 2, let last = quoted.last, first == "\"" ? last == "\"" : Self.quotes.contains(last) {
+                let name = String(quoted.dropFirst().dropLast())
+                return (canonical(name, in: known) ?? name, 1)
+            }
         }
         // Try the longest known multi-word name starting with this word.
         var best: (String, Int)? = nil

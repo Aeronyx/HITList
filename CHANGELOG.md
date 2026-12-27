@@ -26,14 +26,18 @@ text of the task to edit kept selecting a word instead of initially placing my c
 - **No letter is lost, however fast.** A redraw that came late could write a title as it was a few keys earlier (" !30mb"
   typed in half a second left "0mb" on an iPhone). A sub-task's field had the same fault ("Socks" added as "Soc"), and
   Return in it let the keyboard go for a moment and lost what was typed meanwhile. On the Mac the first letters of quick
-  add's next task could land behind the last one.
+  add's next task could land behind the last one. (In quick add's own sub-task lines, a letter typed within a blink of
+  Return can still land in the line before.)
 - **The new sub-task's field stays in sight** above the keyboard as the list grows.
 - **A tap from one sub-task's name to another's edits the one you tapped**, the keyboard staying up. Leaving the first
   ended both, and the keyboard dropped.
 - **A date that was in the title stays a word.** Typing a comma or a stop after it or in it ("Dinner Friday, with Ana"), a
   key typed inside it by mistake and taken back, Undo, or the keyboard giving it a capital, lit it up and set it. The same
   for a highlight you had switched off in quick add. A title pasted or typed over the old one is read whole.
-- **Review Inbox reads a title as the editor does**: its chips show what you typed now, which is what Return applies.
+- **So does what a switch's name says.** Edit switch… read "Weekly review" again: "Weekly" lit up, × asked to discard
+  changes nobody had made, and any other change renamed the switch "review", due every week.
+- **Review Inbox reads a title as the editor does**: its chips show what you typed now, which is what Return applies. Its
+  Edit… opens the same steady editor.
 - **Mac: ⌘Q with a task open saves what you typed** in it, as the iPhone does when it goes to the background.
 
 Toasts (brief 219). George: "A tap/click should trigger the undo, but a swipe outwards should just send it away", and
@@ -63,17 +67,21 @@ The last import from Todoist (brief 218), rehearsed on an account like his with 
 
 - **Undo last import, then import again, brings everything open in Todoist.** 0.9.23 went on remembering what an undone
   import had brought, and left out what had been added or reopened since without a word.
-- **An orange line says what an earlier import leaves as it is**, how much of it has changed in Todoist, and how often to
-  press Undo last import to start over.
-- **Undo saves a backup and asks iCloud first**, so what you added on another device under those tasks is known before
-  anything goes. If iCloud can't be asked it says so and asks you again.
+- **An orange line says what an earlier import leaves as it is**, how many of those tasks are no longer open in Todoist, and
+  how often to press Undo last import to start over.
+- **Undo saves a backup first and, on the new sync, asks iCloud**, so what you added on another device under those tasks is
+  known before anything goes. If iCloud can't be asked it says so and asks you again. (On the earlier sync it says to wait
+  for the filled bolt.)
 - One task of yours stands for one of Todoist's with the same title, not for two, and never a ticked one for an open one.
   Sub-tasks that stay in Todoist are counted and listed under "Copy what can't come across".
 
 Small things:
 
 - **"#Inbox" typed in a task files it in the Inbox.** It made a Group called Inbox beside the real one. And the stop or comma
-  that ends a clause is no part of a name: "#Work." made a second Group, "@home," a second label.
+  that ends a clause is no part of a name: "#Work." made a second Group, "@home," a second label. Curly quotes hold a name
+  of several words (#“Home Repairs”), as an iPhone's keyboard writes them.
+- **One tip at a time.** The second time someone new opened HITList on an iPhone, "Find anything" lay on top of "See your
+  calendar here". The second now waits until the first is gone.
 - **A sub-task's name changed on another device stands**, though you had that name open here and typed nothing in it.
 
 ## 0.9.23 — build 37, 2026-12-03

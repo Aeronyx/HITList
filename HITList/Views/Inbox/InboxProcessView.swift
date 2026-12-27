@@ -439,12 +439,7 @@ struct InboxProcessView: View {
         if let editor, let task = editor.task {
             TaskPopout(task: task)
                 .environment(editor)
-                .presentationDetents(PopoutHost.editorDetents)
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Theme.background)
-                .presentationCornerRadius(HITRadius.card + 10)
-                .preferredColorScheme(.dark)
-                .tint(Theme.accent)
+                .modifier(PopoutHost.EditorSheet())
                 #if os(macOS)
                 .frame(minWidth: 460, idealWidth: 500, minHeight: 520)
                 #endif

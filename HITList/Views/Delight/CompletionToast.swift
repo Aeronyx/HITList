@@ -25,7 +25,7 @@ struct CompletionToast: View {
     /// What a tap does, in a word.
     var action = "Undo"
     /// What VoiceOver says it does.
-    var hint = "Undoes the completion"
+    var hint = "Undoes this"
     /// ⌘Z on the Mac does it too: every toast that undoes, unless its owner has another use for the keys just now.
     var answersCommandZ = true
     /// ⌘Z on an iPad's or iPhone's keyboard does it too (Review Inbox, which is made for keys).

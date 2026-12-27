@@ -52,12 +52,12 @@ HITList is in beta on TestFlight.
 
 | Path | Contents |
 |------|----------|
-| `HITListCore/` | Swift package with no UI and no persistence: the quick-add parser, date expressions, recurrence, the filter language, list ordering, the backup format, the MCP wire types, the Todoist import's mapping, and the sync engine's rules with a simulated iCloud to test them against. About 20,000 lines and 1,300 tests. |
+| `HITListCore/` | Swift package with no UI and no persistence: the quick-add parser, date expressions, recurrence, the filter language, list ordering, the backup format, the MCP wire types, the Todoist import's mapping, and the sync engine's rules with a simulated iCloud to test them against. About 25,000 lines and 1,650 tests. |
 | `HITList/` | The SwiftUI app (iOS 26, macOS 26). `Models/` holds the SwiftData models and schema versions, `Services/` sync, notifications, sharing, intents and the Claude connector, `Support/DesignSystem/` the components every screen is built from. |
 | `HITListWidgets/` | The widget extension. It never opens the store: it reads a snapshot the app writes into the App Group, and a tap is written to an outbox the app works through. |
 | `HITListShare/` | The share extension: a small card that hands what was shared to the app through the same kind of outbox. |
 | `HITListMCP/` | `hitlist-mcp`, the command-line helper Claude launches. It forwards each tool call to the running app. |
-| `HITListTests/`, `HITListUITests/` | About 2,600 app tests, hosted in the app against an in-memory store, run on macOS and the iPhone simulator; and about 230 XCUITest flows. |
+| `HITListTests/`, `HITListUITests/` | About 3,300 app tests, hosted in the app against an in-memory store, run on macOS and the iPhone simulator; and about 320 XCUITest flows. |
 | `relay/stream-inbox/` | Optional, and nobody's but its owner's: a Cloudflare Worker a person deploys on their own free account so that what they say to a Sandbar Stream ring becomes a task, with a silent push that wakes the app. Plain JavaScript, no packages, its own `test.sh`. |
 | `Config/` | Build settings. What belongs to one person (a feedback address, the App Store Connect key's ids) lives in an untracked `Local.xcconfig`. |
 | `scripts/` | `test.sh`, `release.sh`, and two helpers that screenshot and drive a Debug build on the Mac. |

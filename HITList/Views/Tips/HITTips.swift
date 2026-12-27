@@ -17,7 +17,8 @@ import SwiftData
 /// - `boardAddTask`: today's "Add task" on the Upcoming board (Mac, full-width iPad).
 /// - `reviewSwipe`: inline on Review Inbox's card on iPhone (brief 60); gone after the first swipe.
 /// - `calendarInToday`: over the top of Today's list while calendar events are off (brief 136,
-///   `calendarInTodayTip`): where the switch is. It floats, never pushing a row, and asks no permission.
+///   `calendarInTodayTip`): where the switch is. It floats, never pushing a row, and asks no permission. On the
+///   iPhone it comes after `browse`, which hangs over the same place (`HITTips.nextOnToday`).
 ///
 /// A tip never takes a friend's first tap (brief 56): on iPhone a popover tip closes on the first tap
 /// outside it and that tap goes nowhere. So the quick-add tips sit inside the card, inline (`quickAddTips`),
@@ -141,6 +142,25 @@ enum HITTips {
             return
         }
         settleWhenReady(storeName: storeName)
+    }
+
+    // MARK: One at a time
+
+    private static var onToday: (generation: Int, group: TipGroup)?
+
+    /// On the iPhone's Today two tips want one place: Browse's hangs from the magnifying glass over the Calendar's. One at
+    /// a time, Browse's first (until 1.0.0 a second launch showed both, one on the other). Made anew by Show tips again.
+    static func nextOnToday() -> HITTip? {
+        // Every tip whatever its rules: TipKit then never counts Browse's as gone.
+        if showsAllForTesting() { return HITTip(.calendarInToday) }
+        let generation = generation()
+        if onToday?.generation != generation {
+            onToday = (generation, TipGroup(.ordered) {
+                HITTip(.browse, generation: generation)
+                HITTip(.calendarInToday, generation: generation)
+            })
+        }
+        return onToday?.group.currentTip as? HITTip
     }
 
     // MARK: Settled in (brief 56)

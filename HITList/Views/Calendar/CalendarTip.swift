@@ -11,14 +11,18 @@ extension View {
 }
 
 /// Waits while a popout is up, as the popover tips do (`hitTip`): never over the quick-add card or its own tip
-/// (brief 162). The tips' one width (`HITTipStyle.width`), centred over the list.
+/// (brief 162), and on the iPhone until Browse's tip, which hangs over this place, is gone. The tips' one width
+/// (`HITTipStyle.width`), centred over the list.
 private struct CalendarInTodayTip: ViewModifier {
     let isToday: Bool
     @Environment(PopoutController.self) private var popouts: PopoutController?
+    @Environment(\.mobileChrome) private var mobileChrome
+
+    private var isNext: Bool { mobileChrome?.control != .browse || HITTips.nextOnToday()?.kind == .calendarInToday }
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
-            if isToday, !CalendarEvents.shared.isOn, popouts.map(\.state.showsAddButton) ?? true {
+            if isToday, !CalendarEvents.shared.isOn, popouts.map(\.state.showsAddButton) ?? true, isNext {
                 TipView(HITTip(.calendarInToday))
                     .tipViewStyle(HITTipStyle())
                     .tipBackground(Theme.elevated)

@@ -589,7 +589,7 @@ final class TaskPopoutTitleTests: XCTestCase {
         XCTAssertFalse(draft.hasPendingChanges(for: task), "back where it started")
 
         draft.title += " @errands @calls "
-        draft.removeTyped([.label], parser(), for: task) { QuickAddDraft.name(of: $0) == "calls" }
+        draft.removeTyped([.label], parser(), for: task) { QuickAddDraft.name(of: $0, parser()) == "calls" }
         XCTAssertEqual(draft.title, "Pay rent today @errands ")
     }
 

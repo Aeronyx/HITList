@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # HITList Privacy Policy
 
-Effective 2026-12-02.
+Effective 2026-12-27.
 
 ## Who we are
 
@@ -84,7 +84,7 @@ device's settings under Privacy & Security → Calendars.
 
 ## Your companion's local time and weather (optional, asked once)
 
-The first time you open HITList, it asks once to use your location while the app is in use, and only an
+After you add your first task, HITList asks once to use your location while the app is in use, and only an
 approximate one (about the size of a town). It uses it for two things only: to keep your companion on local time
 where you are, and to dress it for the weather there. If you choose Don't Allow, nothing else changes, HITList
 does not ask again, and your companion keeps your device's time without weather.
@@ -105,7 +105,7 @@ under Privacy & Security → Location Services → HITList.
 ## Notifications
 
 Reminders, the morning summary and the app badge are scheduled by the app on your device with Apple's
-notification system. HITList asks for permission only when you turn one of them on. Nothing about your
+notification system. HITList asks for permission at your first reminder, or when you turn one of them on. Nothing about your
 reminders leaves the device apart from your tasks syncing through iCloud as described above.
 
 ## Backups and exports
@@ -139,7 +139,7 @@ GitHub and Apple handle under their own privacy policies. HITList on iPhone and 
 Settings → About → Copy diagnostics puts a short text on your clipboard: the app version and build, your
 device model and system version, the iCloud sync state and the last sync times, the iCloud environment, the
 app's storage location on the device, whether notifications are allowed and switched on, and whether a
-profile exists and has synced (never its name or picture). Settings → iCloud → Sync log records sync
+profile exists and has synced (never its name or picture). The sync log (Settings → iCloud → Send sync log…) records sync
 activity on the device (counts, record types, times and error codes; never task titles, Group names or other
 content: a task or Group is named only by its kind and the first eight characters of its id). A storage location in the sync
 log starts at "~/Library/", so it never carries your Mac's user name. On iPhone and iPad, Share… makes a copy of the

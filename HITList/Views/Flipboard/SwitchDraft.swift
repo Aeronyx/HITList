@@ -64,8 +64,9 @@ struct SwitchDraft: Equatable {
     }
 
     /// An existing switch, filled in: its name, its interval (or a repeat the dial can't show, kept), its flips, its
-    /// time, its opt-in and its board.
-    init(_ task: TaskItem) {
+    /// time, its opt-in and its board. What its name says stays words ("Weekly review", "Take meds 9pm"), as in a task's
+    /// editor (George, 2026-12-26: editing never wakes dates that were in the text): only what is typed now is read.
+    init(_ task: TaskItem, parser: QuickAddParser = QuickAddParser(weekStart: Preferences.weekStartWeekday())) {
         let rule = (task.recurrenceRule ?? Flipboard.defaultRule).withoutTime
         self.init(text: task.title, interval: FlipInterval(rule) ?? .default, flips: task.flipTarget, boardID: task.switchboard?.id)
         keptRule = FlipInterval(rule) == nil ? rule : nil
@@ -74,6 +75,7 @@ struct SwitchDraft: Equatable {
         overdueBecomesTask = task.overdueBecomesTask
         original = Original(title: task.title, rule: rule, flips: Flipboard.clampedTarget(task.flipTarget), time: time,
                             overdueBecomesTask: task.overdueBecomesTask, boardID: task.switchboard?.id)
+        switchedOff = ShareText.switchedOffPhrases(in: task.title, parser: parser)
     }
 
     /// Duplicate (brief 96): every setting of `task` (its interval, or a repeat the dial can't show; its time, flips,
@@ -82,6 +84,7 @@ struct SwitchDraft: Equatable {
     init(duplicating task: TaskItem) {
         self.init(task)
         text = ""
+        switchedOff = []
         original = nil
     }
 
@@ -227,7 +230,8 @@ struct SwitchDraft: Equatable {
     /// Undo of `switchOff`.
     mutating func switchOn(_ token: QuickAddToken) {
         guard let phrase = QuickAddDisabledPhrase(token, in: text) else { return }
-        switchedOff.remove(phrase)
+        // Without the comma that ended it, which may have been deleted since.
+        switchedOff = switchedOff.filter { $0.core != phrase.core }
     }
 
     // MARK: Saving

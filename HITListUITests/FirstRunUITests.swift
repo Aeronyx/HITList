@@ -113,6 +113,36 @@ final class FirstRunUITests: XCTestCase {
         snapshot("12 Settings, About")
     }
 
+    /// The second launch of someone new, on Today: Browse's tip alone, and the Calendar's only once that one is gone (until
+    /// 1.0.0 both came at once, one lying on the other). Closed with its ×, or left up when the app was closed.
+    func testASecondLaunchShowsOneTipAtATime() {
+        for closed in [true, false] {
+            app.launchEnvironment["HITLIST_STORE_SUFFIX"] = "firstrun-\(UUID().uuidString.prefix(8))"
+            app.launch()
+            XCTAssertTrue(app.buttons["tab-today"].waitForExistence(timeout: 15), "the tabs")
+            XCTAssertFalse(tip.waitForExistence(timeout: 2), "no tip on the very first screen")
+            app.terminate()
+
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Find anything"].waitForExistence(timeout: 8), "Browse's tip")
+            XCTAssertFalse(app.staticTexts["See your calendar here"].waitForExistence(timeout: 2), "and no other under it")
+            XCTAssertEqual(app.buttons.matching(identifier: "Dismiss tip").count, 1)
+            snapshot("Second launch, one tip, \(closed ? "to be closed" : "left up")")
+            if closed {
+                app.buttons["Dismiss tip"].firstMatch.tap()
+            } else {
+                app.terminate()
+                app.launch()
+                app.buttons["tab-today"].firstMatch.tap()
+            }
+            XCTAssertTrue(app.staticTexts["See your calendar here"].waitForExistence(timeout: 8), "then the Calendar's")
+            XCTAssertFalse(app.staticTexts["Find anything"].exists)
+            XCTAssertEqual(app.buttons.matching(identifier: "Dismiss tip").count, 1)
+            snapshot("Then the Calendar's, \(closed ? "after ×" : "on the next launch")")
+            app.terminate()
+        }
+    }
+
     // MARK: Helpers
 
     /// Any first-run tip on screen: its × ("Dismiss tip") or its title. (A popover tip's own identifier does

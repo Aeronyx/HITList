@@ -373,7 +373,7 @@ struct QuickAddDraft: Equatable, Codable {
     }
 
     mutating func toggleLabel(_ name: String, _ parser: QuickAddParser) {
-        let typed = parsed(parser, .final).tokens.filter { $0.kind == .label && Self.name(of: $0) == name.lowercased() }
+        let typed = parsed(parser, .final).tokens.filter { $0.kind == .label && Self.name(of: $0, parser) == name.lowercased() }
         if !typed.isEmpty {
             text = Self.removing(typed, from: text)
         } else if let label = context.defaultLabelName, label.caseInsensitiveCompare(name) == .orderedSame {
@@ -434,11 +434,10 @@ struct QuickAddDraft: Equatable, Codable {
 
     // MARK: Text surgery
 
-    /// The bare, lowercased name a `#`/`@` token stands for.
-    static func name(of token: QuickAddToken) -> String {
-        var raw = String(token.text.dropFirst())
-        if raw.count >= 2, raw.hasPrefix("\""), raw.hasSuffix("\"") { raw = String(raw.dropFirst().dropLast()) }
-        return raw.lowercased()
+    /// The lowercased name an `@` token stands for, as the parser reads it: without its quotes, and without the comma or the stop
+    /// that ended its clause ("@home, ask price").
+    static func name(of token: QuickAddToken, _ parser: QuickAddParser) -> String {
+        (parser.parse(token.text).labelNames.first ?? String(token.text.dropFirst())).lowercased()
     }
 
     /// The text without the tokens' spans, single-spaced, keeping a trailing space to type on after.
