@@ -145,6 +145,21 @@ final class TodoistLastImportTests: XCTestCase {
         }
     }
 
+    /// Fault 1 lasts: the import after that Undo writes the unknown moment down (`run`), so from then on nothing he adds in
+    /// Todoist comes to this device at all, at any later import, until every import here is undone again.
+    func testAfterThatImportNothingNewInTodoistEverComes() async throws {
+        let road = try await lived("matched-for-good", ownThingsBefore: true, touched: false)
+        try await road.undo()
+        try await road.connectAndImport(last)
+        XCTAssertEqual(TodoistImportLedger.load(at: road.ledgerURL).matchesUnrecordedBefore, .distantFuture)
+        var tomorrow = last
+        tomorrow.add("tomorrow", "Added in Todoist tomorrow", in: "home", added: now.addingTimeInterval(86_400))
+        try await road.connect(tomorrow)
+        XCTExpectFailure("brief 218, fault 1: held back for good") {
+            XCTAssertEqual(road.model.plan?.tasks.map(\.title), ["Added in Todoist tomorrow"])
+        }
+    }
+
     /// Fault 2. He imports again first, sees it is not what he wanted, and undoes both. A task completed in Todoist and made
     /// again there under the same title was matched to the old one still open here; Undo removes the old one, and the new
     /// one is then "deleted here since": it never comes, and no list names it.
