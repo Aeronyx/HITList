@@ -144,7 +144,8 @@ final class ClaudeAskRequestTests: XCTestCase {
         for text in ["Pay the bill that is due", "Check what is due in full", "See if the parcel due may be late", "Pay the 40 due 1200 people",
                      "Read what is due this week", "Get tickets for tomorrow's show", "Drop by tomorrow", "Stop by at 5pm", "Reply to #1042",
                      "Ask what is on my list", "Send the invoice to Sam", "Read “Emma” tomorrow", "Search for monday lunch spots",
-                     "Teach Sam to say please"] {
+                     "Teach Sam to say please", "The report is due tomorrow", "Ask what's due friday", "Task force agenda", "task force agenda",
+                     "Plan for 2027", "Meet by the river friday"] {
             XCTAssertEqual(added("add " + text), text, "the title's own words")
         }
         XCTAssertEqual(ask("add Task force agenda"), .add(text: "Task force agenda", description: nil),
@@ -168,6 +169,8 @@ final class ClaudeAskRequestTests: XCTestCase {
             ("add Buy milk with the label @errand", "Buy milk @errand"), ("add Buy milk due tomorrow", "Buy milk tomorrow"),
             ("add Report due by Fri 5pm", "Report Fri 5pm"), ("add Essay due 3/14", "Essay 3/14"),
             ("add Finish the report by friday", "Finish the report friday"), ("add Lunch for tomorrow 1pm p2", "Lunch tomorrow 1pm p2"),
+            ("add Buy milk to my list by friday", "Buy milk friday"), ("add \"Talk to Sam\" to my list by friday", "\"Talk to Sam\" friday"),
+            ("add for tomorrow Buy milk", "tomorrow Buy milk"), ("add task Buy milk", "Buy milk"), ("add a new task Buy milk friday", "Buy milk friday"),
             ("add Pick up Leo by 5pm for dinner", "Pick up Leo 5pm for dinner"), ("add Buy milk, please", "Buy milk"), ("add Buy milk please.", "Buy milk"),
         ] {
             XCTAssertEqual(added(text), typed, text)
@@ -186,6 +189,7 @@ final class ClaudeAskRequestTests: XCTestCase {
         for text in ["remind me when the dentist is", "remind me if I paid the rent", "remind me, did I call Sam?", "remind me who has the keys"] {
             if case .add = ask(text) { XCTFail("\(text) was read as a task") }
         }
+        for text in ["remind me", "remind me to", "remind me tomorrow", "Remind me at 5pm"] { XCTAssertEqual(ask(text), .incomplete(.add), "\(text): of what?") }
         for text in ["remind me to ask what's for dinner", "remind me to call Sam?", "Remind me about the dentist tomorrow"] {
             XCTAssertNotNil(added(text), text)
         }
@@ -258,7 +262,9 @@ final class ClaudeAskRequestTests: XCTestCase {
                        .rename([ClaudeAskChange(target: target("Buy milk"), value: "Buy oat milk")]))
         XCTAssertEqual(ask("rename \"Buy milk\" to \"Buy oat milk\""),
                        .rename([ClaudeAskChange(target: target("Buy milk"), value: "Buy oat milk")]))
-        XCTAssertEqual(ask("rename Buy milk"), .incomplete(.rename))
+        for text in ["rename Buy milk", "rename Buy milk to \"\"", "rename \"Buy milk\" to “”", "rename Buy milk to '"] {
+            XCTAssertEqual(ask(text), .incomplete(.rename), text)
+        }
         // Quotes around either say where the one ends and the other begins; with none, every way is given.
         let salem = [ClaudeAskChange(target: target("Drive to Boston"), value: "Drive to Salem")]
         for text in ["rename \"Drive to Boston\" to \"Drive to Salem\"", "rename “Drive to Boston” to Drive to Salem", "rename Drive to Boston to \"Drive to Salem\"",
@@ -270,7 +276,8 @@ final class ClaudeAskRequestTests: XCTestCase {
     }
 
     func testDeletingAndUndoingAreRefused() {
-        for text in ["delete Buy milk", "Remove Buy milk", "undo", "reopen Buy milk", "uncomplete Buy milk", "trash 2"] {
+        for text in ["delete Buy milk", "Remove Buy milk", "undo", "reopen Buy milk", "uncomplete Buy milk", "trash 2", "mark Buy milk as not done",
+                     "Mark Buy milk not complete.", "mark 2 as undone"] {
             XCTAssertEqual(ask(text), .refused, text)
         }
     }

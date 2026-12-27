@@ -282,6 +282,7 @@ struct ClaudeAskReader {
         }
         if let rest = Self.after(["remind me"], in: line) { return reminder(line, rest) }
 
+        if Self.isMarkedNotDone(line) { return .refused }
         if let rest = Self.after(["done with", "done", "complete", "finish", "check off", "tick off", "cross off"], in: line) ?? Self.markedDone(line) {
             if Self.areSeveral(rest) { return .severalAtOnce(.done) }
             return rest.isEmpty ? .incomplete(.done) : .done(ClaudeAskTarget(rest))
@@ -314,7 +315,7 @@ struct ClaudeAskReader {
             let changes = Self.changes(rest)
             return changes.isEmpty ? .incomplete(.rename) : .rename(changes)
         }
-        if Self.after(["delete", "remove", "trash", "erase", "undo", "reopen", "uncomplete", "restore"], in: line) != nil {
+        if Self.after(["delete", "remove", "trash", "erase", "undo", "reopen", "uncomplete", "unmark", "restore"], in: line) != nil {
             return .refused
         }
         return nil
@@ -323,6 +324,8 @@ struct ClaudeAskReader {
     /// "Remind me to call mom at 5" is a task, and quick add reads the whole of it. "Remind me what's due today" is a
     /// question, and a question is never added: it is a list, or words to look for.
     private func reminder(_ line: String, _ rest: String) -> ClaudeAskRequest {
+        // "Remind me tomorrow": of what?
+        guard !["", "to", "remind me", "remind me to"].contains(quickAdd(line).title.lowercased()) else { return .incomplete(.add) }
         let about = rest.replacing(#/^(?i)(?:of|about)\s+/#, with: "")
         let first = Self.plainWord(about.split(separator: " ").first.map(String.init) ?? "")
         let isAQuestion = Self.questionWords.contains(first) || (rest.hasSuffix("?") && first != "to")
@@ -349,6 +352,8 @@ struct ClaudeAskReader {
                 if let match = text.prefixMatch(of: lead) { text = String(text[match.range.upperBound...]) }
             }
             if text.wholeMatch(of: #/(?i)(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)/#) != nil { text = "" }
+            // "task Buy milk": the capital says where the title begins. "Task force agenda" is one.
+            if let lead = text.prefixMatch(of: #/(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)\s+(?=\p{Lu})/#) { text = String(text[lead.range.upperBound...]) }
             if Self.areSeveral(text) { return .severalAtOnce(.add) }
             text = Self.unquoted(text)
         }
@@ -396,29 +401,37 @@ struct ClaudeAskReader {
         // From the last date to the first, so that what comes before one still stands where it did.
         for start in dates.map(\.range.lowerBound).sorted(by: >) where start > said.startIndex {
             let before = said[..<start]
-            guard let lead = before.firstMatch(of: #/(?i),?\s+(due(?:\s+(?:on|by|at|for))?|by|for)\s+$/#) else { continue }
-            let word = lead.1.lowercased()
+            guard let lead = before.firstMatch(of: #/(?i)(?:^|,?\s+)(due(?:\s+(?:on|by|at|for))?|by|for)\s+$/#) else { continue }
+            let word = lead.1.lowercased(), verb = Self.plainWord(before[..<lead.range.lowerBound].split(whereSeparator: \.isWhitespace).last.map(String.init) ?? "")
+            // "The report is due tomorrow" says so itself.
+            if word.hasPrefix("due"), Self.verbsWithDue.contains(verb) || verb.hasSuffix("'s") { continue }
             if !word.hasPrefix("due") {
-                let verb = before[..<lead.range.lowerBound].split(whereSeparator: \.isWhitespace).last?.lowercased() ?? ""
                 let hasItsOwn = said[start...].prefixMatch(of: #/(?i)(?:at|on|in|from|starting)\b/#) != nil
                 guard !hasItsOwn, !Self.verbsWithBy.contains(verb) else { continue }
                 // "Search for monday lunch spots": what follows is what is looked for.
-                guard word == "by" || quickAdd("x " + said[start...]).title == "x" else { continue }
+                guard word == "by" || lead.range.lowerBound == said.startIndex || quickAdd("x " + said[start...]).title == "x" else { continue }
             }
             let place = text.index(text.startIndex, offsetBy: said.distance(from: said.startIndex, to: start))
-            text = String(said[..<lead.range.lowerBound]) + " " + text[place...]
+            let title = String(said[..<lead.range.lowerBound]), rest = String(text[place...])
+            text = title.isEmpty ? rest : title + " " + rest
         }
         return text
     }
 
     private func quickAdd(_ text: String) -> QuickAddResult { QuickAddParser(now: now, calendar: calendar).parse(text) }
 
-    /// `text` after a title when quick add takes all of it for a date, a label and the like, a space before it; nil when
-    /// words of the title are among it.
+    /// `text` after a title when quick add takes all of it for a date, a label and the like ("by friday" too), a space
+    /// before it; nil when words of the title are among it.
     private func onlySyntax(in text: Substring) -> String? {
         let rest = text.drop { " ,.;:!".contains($0) }
         guard !rest.isEmpty else { return "" }
-        return quickAdd("x " + rest).title == "x" ? " " + rest : nil
+        let typed = withoutWordsBeforeADate("x " + rest)
+        return quickAdd(typed).title == "x" ? String(typed.dropFirst()) : nil
+    }
+
+    /// "mark X as not done": reopening, which is refused.
+    private static func isMarkedNotDone(_ line: String) -> Bool {
+        after(["mark", "unmark"], in: line).map(withoutEndMarks)?.firstMatch(of: #/(?i)\b(?:not|un)[\s\-]?(?:done|complete|completed|finished)$/#) != nil
     }
 
     /// "mark X as done", "mark X done", "mark as done X"; nil for any other "mark".
@@ -433,6 +446,10 @@ struct ClaudeAskReader {
 
     /// Every way "A to B" splits, the longest title first; only the one the quotes around either of them say.
     static func changes(_ text: String) -> [ClaudeAskChange] {
+        readings(of: text).filter { change in change.value.contains { !$0.isWhitespace && !"\"“”„«»'‘’`".contains($0) } }
+    }
+
+    private static func readings(of text: String) -> [ClaudeAskChange] {
         let said = text.replacing(#/(["”»’'])[.!]$/#) { String($0.1) }
         if let quoted = said.wholeMatch(of: #/(?i)(["“„«‘'].+?["”“»’'])\s+to\s+(.+)/#), unquoted(String(quoted.1)) != quoted.1 {
             return [ClaudeAskChange(target: ClaudeAskTarget(String(quoted.1)), value: unquoted(String(quoted.2)))]
@@ -487,6 +504,8 @@ struct ClaudeAskReader {
     ])
     /// "Drop by", "stop by": the "by" is theirs.
     static let verbsWithBy: Set<String> = ["drop", "stop", "come", "swing", "pass", "stand", "get", "run", "pop", "fly", "go", "call", "walk", "drive", "abide"]
+    /// "Is due", "falls due": the title's own words.
+    static let verbsWithDue: Set<String> = ["is", "are", "was", "were", "be", "been", "being", "isn't", "aren't", "not", "comes", "come", "falls", "fall", "still", "now", "what", "when", "all", "one"]
     /// What a question opens with.
     static let questionWords: Set<String> = [
         "what", "what's", "whats", "which", "when", "when's", "where", "where's", "who", "who's", "whose", "why", "how", "how's",
