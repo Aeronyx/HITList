@@ -88,9 +88,11 @@ enum ClaudeAccountWords {
     static let showCode = "Show Code"
     static let newCode = "New Code"
 
-    static func codeLeft(_ code: ConnectorCode, now: Date) -> String {
+    /// Where the code is typed is named, so that a page of somebody else's that asks for it is known for one.
+    static func codeLeft(_ code: ConnectorCode, relay: String?, now: Date) -> String {
         let minutes = Int((code.expiresAt.timeIntervalSince(now) / 60).rounded(.up))
-        return minutes <= 0 ? "This code has run out. Make a new one." : "Type this on the page Claude opened. \(minutes == 1 ? "1 minute" : "\(minutes) minutes") left."
+        guard minutes > 0 else { return "This code has run out. Make a new one." }
+        return "Type this only on the page at \(relay ?? "your relay's address"). \(minutes == 1 ? "1 minute" : "\(minutes) minutes") left."
     }
 
     // MARK: The rest
@@ -125,6 +127,7 @@ enum ClaudeAccountWords {
         case .keychain, .keyUnavailable: "This device's Keychain can't be read until it is unlocked."
         case .notALink: "This device isn't connected to a relay. Settings → Stream Ring connects it."
         case .storeUnavailable, .notSaved: "HITList couldn't open your tasks."
+        case .openTwice: "HITList is open twice on this device, and the other one answers Claude."
         }
     }
 

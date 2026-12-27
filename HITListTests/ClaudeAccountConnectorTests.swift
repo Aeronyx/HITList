@@ -7,7 +7,9 @@ import HITListCore
 /// tasks are pretend ones: nothing here waits by the clock, and nothing leaves the process.
 @MainActor
 final class ClaudeAccountConnectorTests: XCTestCase {
-    /// Time that passes when a test says so.
+    /// Time that passes when a test says so. On the main actor like all else here: a type inside a class of the main actor is
+    /// not on it by itself, and two threads in `sleepers` ended a run of the tests now and then.
+    @MainActor
     final class ManualTime {
         private(set) var now = Date(timeIntervalSince1970: 1_798_400_000)
         private var sleepers: [(id: Int, until: Date, wake: CheckedContinuation<Void, Never>)] = []
@@ -42,6 +44,7 @@ final class ClaudeAccountConnectorTests: XCTestCase {
     }
 
     /// The relay's end of one socket.
+    @MainActor
     final class PretendSocket: ConnectorSocket {
         let request: URLRequest
         private(set) var sent: [String] = []
@@ -69,6 +72,13 @@ final class ClaudeAccountConnectorTests: XCTestCase {
             isClosed = true
             receiver?.resume(throwing: StreamInboxProblem.unreachable)
             receiver = nil
+        }
+        /// The relay ends it, and says why.
+        func end(_ problem: StreamInboxProblem) async {
+            isClosed = true
+            receiver?.resume(throwing: problem)
+            receiver = nil
+            await ClaudeAccountConnectorTests.settle()
         }
         /// The relay says something.
         func say(_ text: String) async {
@@ -115,18 +125,20 @@ final class ClaudeAccountConnectorTests: XCTestCase {
         defaults = UserDefaults(suiteName: suite)
         time = ManualTime()
         sockets = []; done = []; copy = nil; iCloud = 0; hasRelay = true; refuses = nil; onCall = {}
+        PretendConnectorRelay.status = nil
         answers = { _ in MCPToolResult(text: "{}") }
     }
 
     override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
 
-    private func connector(on: Bool = true, stands: Bool = true, client: StreamInboxClient = .live()) -> ClaudeAccountConnector {
+    private func connector(on: Bool = true, stands: Bool = true) -> ClaudeAccountConnector {
         let settings = ClaudeSettings(defaults: defaults, storeSuffix: nil)
         settings.isAllowed = on
         settings.isAccountOn = on
         let time = time!
         return ClaudeAccountConnector(
-            settings: settings, relay: { [unowned self] in hasRelay ? .init(link: link, device: "Mac-1A2B3C4D") : nil }, client: client,
+            settings: settings, relay: { [unowned self] in hasRelay ? .init(link: link, device: "Mac-1A2B3C4D") : nil },
+            client: .live(protocolClasses: [PretendConnectorRelay.self]),
             makeSocket: { [unowned self] request in
                 let socket = PretendSocket(request)
                 socket.refuses = refuses
@@ -295,6 +307,74 @@ final class ClaudeAccountConnectorTests: XCTestCase {
         XCTAssertEqual(done, ["a"])
     }
 
+    /// The line broke as a change was done: its answer is said again over the next socket, once, and the change is not done
+    /// again. A question's is not: the relay asks somebody else.
+    func testAnAnswerTheLineSwallowedIsSaidAgain() async throws {
+        let (connector, first) = await ready()
+        onCall = { first.close() }
+        await first.offer("a")
+        await first.go("a")
+        XCTAssertEqual(done, ["a"])
+        XCTAssertNil(first.last("result"))
+        onCall = {}
+        await time.pass(1.5)
+        await sockets[1].welcome()
+        XCTAssertEqual(sockets[1].last("result")?["id"], "a")
+        XCTAssertEqual(done, ["a"])
+        await sockets[1].offer("b", readOnly: true)
+        await sockets[1].go("b")
+        let said = sockets[1].kinds.filter { $0 == "result" }.count
+        connector.ruleChanged()
+        await sockets[1].welcome()
+        XCTAssertEqual(sockets[1].kinds.filter { $0 == "result" }.count, said, "a second hello on one socket brings nothing up again")
+        // Ten minutes later nobody waits for it any more.
+        await time.pass(601, step: 5)
+        sockets[1].close()
+        await time.pass(1.5)
+        await sockets.last?.welcome()
+        XCTAssertNil(sockets.last?.last("result"))
+    }
+
+    /// Two copies of HITList on one Mac: the relay keeps the newer's socket, and the older does not take it back at once.
+    func testAnotherHITListOnThisDeviceKeepsItsSocket() async {
+        let (connector, socket) = await ready()
+        await socket.end(.openTwice)
+        XCTAssertEqual(connector.state, .trouble(.openTwice))
+        await time.pass(120, step: 1)
+        XCTAssertEqual(sockets.count, 1)
+        // The person comes to this one.
+        connector.hurry()
+        await settle()
+        XCTAssertEqual(sockets.count, 2)
+    }
+
+    func testTheRelaysReasonsForClosingAreRead() {
+        XCTAssertEqual(RelaySocket.problem(closeCode: 4001), .openTwice)
+        XCTAssertEqual(RelaySocket.problem(closeCode: 4002), .relayTooOld)
+        XCTAssertEqual(RelaySocket.problem(closeCode: 4003), .keyRefused)
+        for code in [0, 1000, 1001, 1005, 1006, 1011] { XCTAssertNil(RelaySocket.problem(closeCode: code)) }
+    }
+
+    /// A Mac about to sleep takes its name off the list; awake, it is on it again, over the same socket if that lived.
+    func testAMacThatSleepsSaysSo() async {
+        let (connector, socket) = await ready()
+        connector.doze()
+        await settle()
+        XCTAssertEqual(socket.kinds.last, "bye")
+        XCTAssertFalse(socket.isClosed)
+        connector.hurry()
+        await settle()
+        XCTAssertEqual(socket.kinds.suffix(2), ["hello", "ping"])
+        // Nothing said that it woke: its own next look does.
+        connector.doze()
+        await settle()
+        let hellos = socket.kinds.filter { $0 == "hello" }.count
+        await time.pass(45)
+        XCTAssertEqual(socket.kinds.filter { $0 == "hello" }.count, hellos + 1)
+        await time.pass(300)
+        XCTAssertEqual(socket.kinds.filter { $0 == "hello" }.count, hellos + 1, "once")
+    }
+
     func testARelayThatRefusesSaysWhyAndIsAskedEverMoreRarely() async {
         refuses = .keyRefused
         let connector = connector()
@@ -331,8 +411,8 @@ final class ClaudeAccountConnectorTests: XCTestCase {
         await time.pass(2 * 3_600, step: 5)
         XCTAssertEqual(sockets.count, 1)
         let asked = socket.sent.filter { $0 == ConnectorAPI.ping }.count
-        XCTAssertGreaterThan(asked, 60)
-        XCTAssertLessThan(asked, 170, "about once a minute")
+        XCTAssertGreaterThan(asked, 100)
+        XCTAssertLessThan(asked, 250, "about twice a minute")
         // Not answered any more, it is replaced.
         socket.answersPings = false
         for _ in 0..<120 where sockets.count == 1 { await time.pass(1) }
@@ -503,14 +583,15 @@ final class ClaudeAccountConnectorTests: XCTestCase {
         XCTAssertTrue(line(.trouble(.relayTooOld)).detail?.contains("setup.sh") == true)
         // Every trouble has words of its own, and none speaks of the ring's captures.
         for problem in [StreamInboxProblem.notALink, .offline, .unreachable, .timedOut, .keyRefused, .notARelay, .relayTrouble(500), .unreadable,
-                        .keychain, .keyUnavailable, .relayTooOld, .storeUnavailable, .notSaved(1)] {
+                        .keychain, .keyUnavailable, .relayTooOld, .storeUnavailable, .notSaved(1), .openTwice] {
             let words = ClaudeAccountWords.words(problem)
             XCTAssertFalse(words.isEmpty || words.localizedCaseInsensitiveContains("capture"), words)
         }
         let code = ConnectorCode(code: "K7MP-2QXW", expiresAt: now.addingTimeInterval(541))
-        XCTAssertTrue(ClaudeAccountWords.codeLeft(code, now: now).hasSuffix("10 minutes left."))
-        XCTAssertTrue(ClaudeAccountWords.codeLeft(code, now: now.addingTimeInterval(500)).hasSuffix("1 minute left."))
-        XCTAssertTrue(ClaudeAccountWords.codeLeft(code, now: now.addingTimeInterval(600)).contains("run out"))
+        XCTAssertEqual(ClaudeAccountWords.codeLeft(code, relay: "relay.example.workers.dev", now: now),
+                       "Type this only on the page at relay.example.workers.dev. 10 minutes left.")
+        XCTAssertTrue(ClaudeAccountWords.codeLeft(code, relay: nil, now: now.addingTimeInterval(500)).hasSuffix("1 minute left."))
+        XCTAssertTrue(ClaudeAccountWords.codeLeft(code, relay: nil, now: now.addingTimeInterval(600)).contains("run out"))
     }
 
     func testTwoDevicesThatDifferAreNamed() {

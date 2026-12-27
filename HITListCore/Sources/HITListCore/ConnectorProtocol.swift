@@ -11,8 +11,9 @@ public enum ConnectorAPI {
     public static let version = 1
     /// How long a request may take (the socket aside).
     public static let timeout: TimeInterval = 15
-    /// The most of a tool's answer that goes back: Claude takes about 150,000 characters.
-    public static let maxAnswer = 145_000
+    /// The most of a tool's answer that goes back: Claude takes about 150,000 characters, and the relay may add a few
+    /// thousand of its own (how changes that waited have ended).
+    public static let maxAnswer = 140_000
     /// The most the relay keeps as the copy it answers from while every device sleeps.
     public static let maxCopy = 400_000
 
@@ -249,18 +250,37 @@ public struct ConnectorSession: Sendable {
     /// How many numbers are remembered; a call lives a minute, one that waited three days.
     private static let remembered = 500
 
+    /// How the last changes ended, said again over the next socket: one that broke may have swallowed the answer, and Claude
+    /// would hear that nobody knows. The relay hears it once: it knows the number, or that it needs it no more.
+    private struct Answer: Sendable { var at: Date, reply: ConnectorReply }
+    private var answers: [Answer] = []
+    private var isNew = false
+    static let saidAgainFor: TimeInterval = 600
+    static let saidAgainAtMost = 20
+
     public init() {}
 
     /// A socket opened anew: what was offered over the last one is not this device's.
-    public mutating func reopened() { offered = [:] }
+    public mutating func reopened() {
+        offered = [:]
+        isNew = true
+    }
+
+    /// The call was done and `reply` is its answer. A question's is not kept: the relay asks again.
+    public mutating func answered(_ call: ConnectorCall, with reply: ConnectorReply, now: Date) {
+        guard !call.readOnly else { return }
+        answers = answers.filter { abs(now.timeIntervalSince($0.at)) < Self.saidAgainFor }.suffix(Self.saidAgainAtMost - 1) + [Answer(at: now, reply: reply)]
+    }
 
     /// Whether a call was taken that no `go` or `gone` has answered yet.
     public var waitsForWord: Bool { !offered.isEmpty }
 
-    public mutating func hear(_ message: ConnectorMessage, definitions: ConnectorDefinitions = .current) -> [Step] {
+    public mutating func hear(_ message: ConnectorMessage, definitions: ConnectorDefinitions = .current, now: Date = Date()) -> [Step] {
         switch message {
         case .welcome(let wantsDefinitions):
-            return (wantsDefinitions ? [.send(.definitions(definitions))] : []) + [.welcomed]
+            let again = isNew ? answers.filter { abs(now.timeIntervalSince($0.at)) < Self.saidAgainFor }.map { Step.send($0.reply) } : []
+            isNew = false
+            return again + (wantsDefinitions ? [.send(.definitions(definitions))] : []) + [.welcomed]
         case .offer(let call):
             guard !done.contains(call.id) else { return [] }
             offered[call.id] = call

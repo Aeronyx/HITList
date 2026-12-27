@@ -242,7 +242,7 @@ inMain("the page", async () => {
   one.authorizeURL();
   const page = await one.openPage();
   check("it says which app asks and where it goes back to", page.status === 200 && page.text.includes("“Claude”") && page.text.includes("<b>claude.ai</b>"));
-  check("it says where the code is", page.text.includes("Settings → Claude → Claude Account → Show code"));
+  check("it says where the code is", page.text.includes("Settings → Claude, then Show Code"));
   same("one form, one field, one button", [/<form/g, /<input/g, /<button/g].map((tag) => page.text.match(tag).length), [1, 1, 1]);
   const foreign = /<script|javascript:|\son\w+=|https?:\/\/\S*/i;
   check("no script, nothing from elsewhere", !foreign.test(page.text), page.text.match(foreign));

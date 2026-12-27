@@ -69,7 +69,11 @@ final class ClaudeAccountConnector {
     @ObservationIgnored private var isWoken = false
     @ObservationIgnored private var isWelcome = false
     @ObservationIgnored private var heardAt = Date.distantPast
+    /// How many messages came: whether one came since, whatever the clock says.
+    @ObservationIgnored private var heard = 0
     @ObservationIgnored private var askedAt = Date.distantPast
+    /// The Mac said it is going to sleep (`bye`), and hasn't said `hello` since.
+    @ObservationIgnored private var isDozing = false
     /// A change was made since iCloud last had a moment of its own (the iPhone in the background).
     @ObservationIgnored private var owesICloud = false
     @ObservationIgnored private var sentCopy: Int?
@@ -79,8 +83,9 @@ final class ClaudeAccountConnector {
     /// The app has had its first seconds (`install`); a test's connector is made settled.
     @ObservationIgnored private var isSettled = true
 
-    /// A socket the relay says nothing on for this long is asked whether it is alive, which also keeps it open on the way.
-    static let pingAfter: Duration = .seconds(45)
+    /// A socket the relay says nothing on for this long is asked whether it is alive, which also keeps it open on the way:
+    /// Cloudflare closes one that is silent for long, and does not say how long that is.
+    static let pingAfter: Duration = .seconds(30)
     /// How long the answer to that, or the first word of a new socket, may take.
     static let answersWithin: Duration = .seconds(12)
     /// The pauses before the socket is opened again, one after another; the last repeats.
@@ -152,6 +157,9 @@ final class ClaudeAccountConnector {
         #if os(macOS)
         observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.hurry() }
+        })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.doze() }
         })
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.hurry() }
@@ -263,7 +271,26 @@ final class ClaudeAccountConnector {
     func hurry() {
         refresh()
         nap?.cancel()
-        if let socket, isWelcome { Task { await check(socket) } }
+        guard let socket, isWelcome else { return }
+        Task {
+            await rise(socket)
+            await check(socket)
+        }
+    }
+
+    /// The Mac goes to sleep: the relay asks another device meanwhile, rather than wait for this one first. The socket is
+    /// left as it is; it may outlive a short sleep.
+    func doze() {
+        guard let socket, isWelcome, !isDozing else { return }
+        isDozing = true
+        Task { try? await socket.send(ConnectorReply.bye.text) }
+    }
+
+    /// Awake again: whatever runs says so.
+    private func rise(_ socket: ConnectorSocket) async {
+        guard isDozing, let relay = relay() else { return }
+        isDozing = false
+        try? await socket.send(hello(relay).text)
     }
 
     private func keepOpen() async {
@@ -271,11 +298,13 @@ final class ClaudeAccountConnector {
         while let relay = wanted {
             let ended = await talk(to: relay)
             guard wanted != nil else { break }
-            if ended.welcomed { failures = 0 }
+            // Another HITList on this device has the socket now: at once, the two would take it from each other for ever.
+            let isTaken = ended.problem == .openTwice
+            if ended.welcomed, !isTaken { failures = 0 }
             // One that had worked and closed is opened again without a word; what fails to open says why.
-            state = ended.welcomed ? .connecting : .trouble(ended.problem)
+            state = ended.welcomed && !isTaken ? .connecting : .trouble(ended.problem)
             if !ended.welcomed, failures == 0 { log("Claude account: the relay wasn't reached (\(ended.problem))", .notice) }
-            let pause = Self.pauses[min(failures, Self.pauses.count - 1)]
+            let pause = isTaken ? Self.pauses[Self.pauses.count - 1] : Self.pauses[min(failures, Self.pauses.count - 1)]
             failures += 1
             let sleep = sleep
             let napping = Task { await sleep(pause) }
@@ -295,6 +324,7 @@ final class ClaudeAccountConnector {
         let socket = makeSocket(ConnectorAPI.socket(device: relay.device, platform: StreamInbox.platformName, link: relay.link))
         self.socket = socket
         isWelcome = false
+        isDozing = false
         session.reopened()
         heardAt = clock()
         socket.open()
@@ -314,7 +344,8 @@ final class ClaudeAccountConnector {
                 let text = try await socket.receive()
                 guard self.socket === socket else { break }
                 heardAt = clock()
-                for step in session.hear(ConnectorMessage(text)) {
+                heard += 1
+                for step in session.hear(ConnectorMessage(text), now: heardAt) {
                     switch step {
                     case .send(let reply):
                         try await socket.send(reply.text)
@@ -325,7 +356,9 @@ final class ClaudeAccountConnector {
                         problem = nil
                         copySoon()
                     case .run(let call):
-                        try await socket.send(answer(call).text)
+                        let reply = answer(call)
+                        session.answered(call, with: reply, now: clock())
+                        try await socket.send(reply.text)
                     }
                     askedAt = clock()
                 }
@@ -354,17 +387,18 @@ final class ClaudeAccountConnector {
         while !Task.isCancelled {
             await sleep(Self.pingAfter)
             guard !Task.isCancelled, self.socket === socket else { return }
+            await rise(socket)
             if clock().timeIntervalSince(heardAt) < Self.pingAfter.inSeconds / 2 { continue }
             await check(socket)
         }
     }
 
     private func check(_ socket: ConnectorSocket) async {
-        let before = heardAt
+        let before = heard
         try? await socket.send(ConnectorAPI.ping)
         await sleep(Self.answersWithin)
         // Closed, its `receive` ends, and `keepOpen` opens the next.
-        if self.socket === socket, heardAt == before { socket.close() }
+        if self.socket === socket, heard == before { socket.close() }
     }
 
     // MARK: The iPhone's life
@@ -585,9 +619,20 @@ final class RelaySocket: ConnectorSocket {
 
     func close() { task.cancel(with: .goingAway, reason: nil) }
 
-    /// A relay that answered the opening with something else than a socket says why in its status.
+    /// A relay that answered the opening with something else than a socket says why in its status; one that closed a socket,
+    /// in its code (`CLOSED` in connector.js).
     private func problem(_ error: Error) -> StreamInboxProblem {
+        if let problem = Self.problem(closeCode: task.closeCode.rawValue) { return problem }
         guard let status = (task.response as? HTTPURLResponse)?.statusCode, status != 101 else { return StreamInboxProblem(error) }
         return [404, 405, 426].contains(status) ? .relayTooOld : StreamInboxProblem(status: status)
+    }
+
+    nonisolated static func problem(closeCode: Int) -> StreamInboxProblem? {
+        switch closeCode {
+        case 4001: .openTwice
+        case 4002: .relayTooOld
+        case 4003: .keyRefused
+        default: nil
+        }
     }
 }

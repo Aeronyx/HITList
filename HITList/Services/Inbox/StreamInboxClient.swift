@@ -235,6 +235,8 @@ enum StreamInboxProblem: Error, Equatable, Sendable {
     case storeUnavailable
     /// Captures that couldn't be made into tasks this time (a save failed): they stay in the relay.
     case notSaved(Int)
+    /// The relay gave this device's socket to another HITList on the same device (`RelaySocket`).
+    case openTwice
 
     init(_ error: Error) {
         if let problem = error as? StreamInboxProblem {
@@ -289,6 +291,7 @@ enum StreamInboxProblem: Error, Equatable, Sendable {
         case .keyUnavailable: "This device's Keychain can't be read until it is unlocked. HITList checks again then."
         case .relayTooOld: "Your relay is older than this switch. Run setup.sh again to update it."
         case .storeUnavailable: "HITList couldn't open your tasks, so captures wait in your relay."
+        case .openTwice: "HITList is open twice on this device, and the other one is connected."
         case .notSaved(let count):
             count == 1
                 ? "A capture couldn't be added. It stays in your relay for next time."

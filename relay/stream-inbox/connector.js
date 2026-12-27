@@ -98,7 +98,7 @@ const MAX_SOCKETS = 64;
 /// Why the relay closed a device's socket, beside the standard codes.
 const CLOSED = { replaced: 4001, protocol: 4002, newKey: 4003 };
 
-const HOW = "In HITList: Settings → Claude → Claude Account → Show code.";
+const HOW = "In HITList: Settings → Claude, then Show Code.";
 const NO_TOOLS = "HITList has not told this relay its tools yet. Ask the person to open HITList on their Mac or iPhone "
   + "(Settings → Claude → Claude Account), then try again.";
 const NOT_REACHED = "HITList can't be reached just now: none of the person's devices answered. Ask them to open HITList "

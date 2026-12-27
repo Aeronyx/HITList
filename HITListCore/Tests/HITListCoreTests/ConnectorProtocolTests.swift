@@ -137,6 +137,25 @@ final class ConnectorProtocolTests: XCTestCase {
         XCTAssertEqual(session.hear(.go(id: "a")), [.run(call("a"))])
     }
 
+    /// The answer to a change is said again over the next socket: the last one may have broken with it on the way.
+    func testAChangesAnswerIsSaidAgainOverTheNextSocket() {
+        var session = ConnectorSession()
+        var question = call("q")
+        question.readOnly = true
+        let reply = ConnectorReply.result(id: "a", text: "{}", isError: false)
+        session.answered(question, with: .result(id: "q", text: "{}", isError: false), now: asked)
+        session.answered(call("a"), with: reply, now: asked)
+        XCTAssertEqual(session.hear(.welcome(wantsDefinitions: false), now: asked), [.welcomed], "not over the socket it was said on")
+        session.reopened()
+        XCTAssertEqual(session.hear(.welcome(wantsDefinitions: false), now: asked.addingTimeInterval(599)), [.send(reply), .welcomed])
+        XCTAssertEqual(session.hear(.welcome(wantsDefinitions: false), now: asked.addingTimeInterval(599)), [.welcomed], "once a socket")
+        session.reopened()
+        XCTAssertEqual(session.hear(.welcome(wantsDefinitions: false), now: asked.addingTimeInterval(601)), [.welcomed], "nor for ever")
+        for n in 0..<50 { session.answered(call("\(n)"), with: .result(id: "\(n)", text: "{}", isError: false), now: asked) }
+        session.reopened()
+        XCTAssertEqual(session.hear(.welcome(wantsDefinitions: false), now: asked).count, ConnectorSession.saidAgainAtMost + 1)
+    }
+
     func testTheRelayIsToldTheToolsWhenItAsks() {
         var session = ConnectorSession()
         XCTAssertEqual(session.hear(.welcome(wantsDefinitions: true)), [.send(.definitions(.current)), .welcomed])

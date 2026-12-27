@@ -248,7 +248,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   };
   try {
     if (command === "sign-in") {
-      must(rest[0], "Give the code HITList shows (Settings → Claude → Claude Account → Show code).");
+      must(rest[0], "Give the code HITList shows (Settings → Claude, then Show Code).");
       await claude.signIn(rest[0]);
       save();
       const hello = await claude.initialize();

@@ -150,7 +150,7 @@ struct ClaudeAccountGroups: View {
                         .textSelection(.enabled)
                         .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
                         .accessibilityIdentifier("claude-account-code-text")
-                    Text(ClaudeAccountWords.codeLeft(code, now: context.date))
+                    Text(ClaudeAccountWords.codeLeft(code, relay: connector.status?.address.host(), now: context.date))
                         .font(HITType.caption)
                         .foregroundStyle(Theme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
