@@ -20,6 +20,20 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
+        // 1.0.0 (round 41): George's notes on 0.9.23 and what the reviews of them found. A friend may import a second time too, and
+        // the Duet line is for a Mac.
+        Entry(version: "1.0.0", items: [
+            "Add a task and “Added to Inbox · Open” shows for a few seconds: tap it to go on with that task.",
+            "These small messages go away with a swipe, without doing what they offer. On the Mac, swipe sideways with two fingers.",
+            "Editing a task stays calm: the card and the keyboard keep still, and a tap puts the cursor right where your finger is.",
+            "A date that was already in a task’s title stays a word while you edit it. Only what you type now is read.",
+            "Fast typing loses nothing, in a title or in a list of sub-tasks, and the next sub-task’s field stays in sight.",
+            "Typing “#Inbox” files a task in the Inbox, and a full stop after “#Work” no longer makes a second Group.",
+            "Mac: quitting with a task open keeps what you typed.",
+            "Mac: Claude Duet can work with your tasks through a shortcut. Settings → Claude says how to set it up.",
+            "A task with @private is hidden from Claude whatever other label it has.",
+            "Importing from Todoist again starts afresh after Undo last import, and the card says what an earlier import leaves as it is.",
+        ]),
         // 0.9.23: 0.9.22 was prepared and never released (its preflight failed the morning George's Mac went to macOS 27),
         // so this is both rounds' list, kept to thirteen lines: George's notes on 0.9.21, thirteen reviews of it, and his
         // answers to the questions 0.9.22 left open. Siri's second name is George's ring's and is not listed; the move to

@@ -5,6 +5,77 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 1.0.0
+
+The version George lives in, and the one his friends get as 1.0. His notes on 0.9.23 (2026-12-26), what was left open
+from the rounds before it, and his last import from Todoist rehearsed (`dev/briefs/ROUND-41.md`). Every piece was read
+by a reviewer told to break it, whose failing tests came in with the mends.
+
+Editing a task (brief 220). George: "the keyboard kept bobbing up and down based on the current focus, and selecting the
+text of the task to edit kept selecting a word instead of initially placing my cursor somewhere that I wanted to edit."
+
+- **The description keeps the keyboard.** With the title focused, a tap on Description gave it the cursor for a tenth of
+  a second and the title took it back. Quick add's sub-task lines did the same to the fields beside them.
+- **The editor stands still.** Once the keyboard is up the sheet stays at its full height. Opening a chip's card used to
+  drop the whole editor 220 pt and bring it back after the pick. The keyboard goes for the card and stays away until you
+  tap the text again. One swipe down still closes the editor.
+- **A tap puts the cursor where your finger is**, inside a word too, in every text of the iPhone and iPad app. iOS puts
+  it at the nearest word's edge, and selects the whole word on a second tap in it or a first one on a word it underlines
+  in red. A double tap selects a word (and offers a misspelled one's spelling), a tap on the cursor brings Paste, and the
+  cursor can still be dragged.
+- **No letter is lost, however fast.** A redraw that came late could write a title as it was a few keys earlier (" !30mb"
+  typed in half a second left "0mb" on an iPhone). A sub-task's field had the same fault ("Socks" added as "Soc"), and
+  Return in it let the keyboard go for a moment and lost what was typed meanwhile. On the Mac the first letters of quick
+  add's next task could land behind the last one.
+- **The new sub-task's field stays in sight** above the keyboard as the list grows.
+- **A tap from one sub-task's name to another's edits the one you tapped**, the keyboard staying up. Leaving the first
+  ended both, and the keyboard dropped.
+- **A date that was in the title stays a word.** Typing a comma or a stop after it or in it ("Dinner Friday, with Ana"), a
+  key typed inside it by mistake and taken back, Undo, or the keyboard giving it a capital, lit it up and set it. The same
+  for a highlight you had switched off in quick add. A title pasted or typed over the old one is read whole.
+- **Review Inbox reads a title as the editor does**: its chips show what you typed now, which is what Return applies.
+- **Mac: ⌘Q with a task open saves what you typed** in it, as the iPhone does when it goes to the background.
+
+Toasts (brief 219). George: "A tap/click should trigger the undo, but a swipe outwards should just send it away", and
+"adding a task should pop up a small toast ... in case the user wants to edit it shortly after adding it."
+
+- **"Added to Inbox · Open"** shows after you add a task, with the Group it went to; a tap opens it. It has no ×: a swipe
+  or five seconds send it away, and so does beginning the next task. On the Mac, where the card stays open for that one, it
+  stands clear of the card.
+- **Every toast goes with a swipe**, any way, without doing what it offers. On the Mac two fingers sideways on the
+  trackpad work, as with macOS's notifications. Add to Calendar's toast and Review Inbox's had no swipe at all; Review
+  Inbox's is now the Undo all over, as the others are, and Undo there takes back the delete its own toast names.
+
+Claude Duet (brief 216). George: "Please ensure HITList works with Duet seamlessly and that @private or @claude tasks
+still work properly with Duet."
+
+- **Ask HITList, an action in Shortcuts made for Claude Duet.** Duet takes no connector from this Mac, as Claude Desktop
+  and Claude Code do, but it runs the shortcuts you choose. This one takes a request in plain words ("today", "find
+  dentist", "add Buy milk tomorrow 5pm", "done 2") and answers in a few lines, under the choice in Settings → Claude, which
+  also says how to set it up. HITList's other Shortcuts actions are yours and don't follow that choice.
+- **A request that names a task changes that very task or nothing.** Asked again for one it has just done, it says so
+  rather than doing the next one of a like name. A question never adds a task.
+- **@private hides a task from Claude in both modes**, whatever other label it has, for Claude Desktop and Claude Code
+  too. A hiding label of several words hid nothing; it does now.
+- Links, codes and long numbers are left out of its answers: Duet hides a whole answer that may hold one.
+
+The last import from Todoist (brief 218), rehearsed on an account like his with 0.9.21's and 0.9.23's own importers.
+
+- **Undo last import, then import again, brings everything open in Todoist.** 0.9.23 went on remembering what an undone
+  import had brought, and left out what had been added or reopened since without a word.
+- **An orange line says what an earlier import leaves as it is**, how much of it has changed in Todoist, and how often to
+  press Undo last import to start over.
+- **Undo saves a backup and asks iCloud first**, so what you added on another device under those tasks is known before
+  anything goes. If iCloud can't be asked it says so and asks you again.
+- One task of yours stands for one of Todoist's with the same title, not for two, and never a ticked one for an open one.
+  Sub-tasks that stay in Todoist are counted and listed under "Copy what can't come across".
+
+Small things:
+
+- **"#Inbox" typed in a task files it in the Inbox.** It made a Group called Inbox beside the real one. And the stop or comma
+  that ends a clause is no part of a name: "#Work." made a second Group, "@home," a second label.
+- **A sub-task's name changed on another device stands**, though you had that name open here and typed nothing in it.
+
 ## 0.9.23 — build 37, 2026-12-03
 
 0.9.22 was prepared and never released: on 2026-12-03 its release stopped at the preflight, on the morning George's
