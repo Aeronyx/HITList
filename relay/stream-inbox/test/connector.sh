@@ -8,6 +8,7 @@
 #   relay/stream-inbox/test/connector.sh                       # ports 8820 to 8824
 #   CONNECTOR_TEST_PORT=8920 relay/stream-inbox/test/connector.sh
 #   ONLY="tokens|the copy" relay/stream-inbox/test/connector.sh   # the sections whose names match
+#   KEEP_LOGS=/some/folder relay/stream-inbox/test/connector.sh   # what the two relays logged, kept there
 #
 # Two relays run side by side: the second is left alone for a while, to see that an open socket costs nothing, and is
 # then started again with a new inbox key.

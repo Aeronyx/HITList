@@ -5,6 +5,7 @@
 // and only a wait that is itself the thing proved (a device that says nothing) is let run out, shortened by the relay's
 // own test door.
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -719,6 +720,30 @@ inMain("a question and a change", async () => {
   it.result(third.id, { not: "text" });
   check("an answer that isn't text is said to be none", (await answer).isError);
   same("a tool with no arguments is offered with none", third.arguments, {});
+
+  // Claude hangs up (a closed chat, a lost network): what was begun is ended all the same, and nothing is left hanging.
+  const hangUp = (name, given = {}) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: given } });
+    const line = http.request(ADDRESS, { method: "POST", agent: false, headers: { Authorization: `Bearer ${one.tokens.access}`,
+      "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } });
+    line.on("error", () => {});
+    line.end(body);
+    return line;
+  };
+  let line = hangUp("add_tasks");
+  let left = await it.next("offer");
+  line.destroy();
+  it.take(left.id);
+  await it.next("go", left.id);
+  it.finish(left.id, "done, and nobody hears it");
+  line = hangUp("add_tasks");
+  left = await it.next("offer");
+  it.take(left.id);
+  await it.next("go", left.id);
+  line.destroy();
+  it.finish(left.id, "done, and nobody hears it");
+  await until(async () => (await kept()).calls.length === 0, "both to be over");
+  check("Claude hangs up in the middle: the change is done once, and nothing is left hanging", it.heard("go").length === new Set(it.heard("go").map((frame) => frame.id)).size);
 
   it.manual = false;
   const together = await Promise.all(Array.from({ length: 12 }, (_, i) => one.call(i % 2 ? "find_tasks" : "add_tasks", { n: i })));

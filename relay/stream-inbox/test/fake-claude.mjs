@@ -130,7 +130,7 @@ export class FakeClaude {
   /// The way back the page takes by itself: the address in its refresh, checked as Claude checks it.
   wayBack(page) {
     const refresh = /<meta http-equiv="refresh" content="0;url=([^"]+)">/.exec(page.text);
-    must(page.status === 200 && refresh, `the page doesn't go back: ${page.status} ${/role="alert">([^<]+)/.exec(page.text)?.[1] ?? page.text.slice(0, 200)}`);
+    must(page.status === 200 && refresh, `the page doesn't go back: ${page.status} ${unescapeHTML(/role="alert">([^<]+)/.exec(page.text)?.[1] ?? page.text.slice(0, 200))}`);
     const back = new URL(unescapeHTML(refresh[1]));
     must(back.href.startsWith(this.callback), `it goes back to ${back.origin}${back.pathname}, not to ${this.callback}`);
     must(back.searchParams.get("state") === this.state, "the state isn't the one sent");
