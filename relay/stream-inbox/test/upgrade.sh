@@ -6,15 +6,22 @@
 # way back). A pretend Stream and a pretend Apple (test/fake-stream.mjs) stay up throughout, as Stream and Apple do.
 # Each relay runs from a folder of its own under a temporary one, never this one. Exits non-zero on any failure.
 #
+# Brief 221's scenario comes first: the relay as it runs today (1.0.0's, the same file since 0.9.20), this one over it with
+# HITList's connector in use, today's again, and this one once more. What this can't rehearse is Cloudflare itself: once
+# it has the connector's class, it takes no version without it, so there the way back is only as far as this folder.
+#
 #   relay/stream-inbox/test/upgrade.sh                               # the relay on 8789, the pretend Stream on 8791
 #   STREAM_INBOX_TEST_PORT=8889 relay/stream-inbox/test/upgrade.sh   # other ports
 #   OLD_REF=v0.9.19 relay/stream-inbox/test/upgrade.sh               # the release to upgrade from (the default)
-#   NEW_WORKER=/path/to/worker.js relay/stream-inbox/test/upgrade.sh # another relay to upgrade to (this one's, else)
+#   TODAY_REF=v1.0.0 relay/stream-inbox/test/upgrade.sh              # the one that runs today, for the first scenario
+#   NEW_WORKER=/path/to/worker.js relay/stream-inbox/test/upgrade.sh # another relay to upgrade to (this one's, else);
+#                                                                    # it runs beside this folder's connector.js
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DIR="$(cd "$HERE/.." && pwd)"
 OLD_REF="${OLD_REF:-v0.9.19}"
+TODAY_REF="${TODAY_REF:-v1.0.0}"
 NEW_WORKER="${NEW_WORKER:-$DIR/worker.js}"
 PORT="${STREAM_INBOX_TEST_PORT:-8789}"
 FAKE_PORT=$((PORT + 2))
@@ -25,6 +32,7 @@ passes=0
 failures=0
 fake_pid=""
 relay_pid=""
+device_pid=""
 
 for tool in wrangler node openssl curl jq lsof git sqlite3; do
   command -v "$tool" >/dev/null || { echo "upgrade.sh needs $tool." >&2; exit 2; }
@@ -50,6 +58,7 @@ stop_relay() {
   done
 }
 cleanup() {
+  [ -n "$device_pid" ] && kill "$device_pid" 2>/dev/null
   stop_relay
   [ -n "$fake_pid" ] && kill "$fake_pid" 2>/dev/null
   lsof -nP -t -iTCP:"$FAKE_PORT" -sTCP:LISTEN 2>/dev/null | xargs kill 2>/dev/null
@@ -59,22 +68,27 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# The two relays, each in a folder of its own with the same test secrets.
-mkdir -p "$WORK/old" "$WORK/new" "$WORK/state"
+# The relays, each in a folder of its own with the same test secrets.
+mkdir -p "$WORK/old" "$WORK/new" "$WORK/today" "$WORK/state"
 STATE="$WORK/state" # the relays' kept state; each scenario below has its own
 if ! git -C "$DIR" show "$OLD_REF:relay/stream-inbox/worker.js" > "$WORK/old/worker.js" 2>/dev/null \
    || ! git -C "$DIR" show "$OLD_REF:relay/stream-inbox/wrangler.toml" > "$WORK/old/wrangler.toml" 2>/dev/null; then
   echo "upgrade.sh couldn't read the relay of $OLD_REF from git." >&2
   exit 2
 fi
+if ! git -C "$DIR" show "$TODAY_REF:relay/stream-inbox/worker.js" > "$WORK/today/worker.js" 2>/dev/null \
+   || ! git -C "$DIR" show "$TODAY_REF:relay/stream-inbox/wrangler.toml" > "$WORK/today/wrangler.toml" 2>/dev/null; then
+  echo "upgrade.sh couldn't read the relay of $TODAY_REF from git." >&2
+  exit 2
+fi
 cp "$NEW_WORKER" "$WORK/new/worker.js"
-cp "$DIR/wrangler.toml" "$WORK/new/"
+cp "$DIR/connector.js" "$DIR/icon.js" "$DIR/wrangler.toml" "$WORK/new/"
 SECRET="swh_test_$(openssl rand -hex 16)"
 KEY="$(openssl rand -hex 32)"
 openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/ec.pem" 2>/dev/null
 openssl pkcs8 -topk8 -nocrypt -in "$WORK/ec.pem" -out "$WORK/apns.p8"
 openssl ec -in "$WORK/ec.pem" -pubout -out "$WORK/apns.pub" 2>/dev/null
-for folder in old new; do
+for folder in old new today; do
   {
     echo "STREAM_SECRET=$SECRET"
     echo "INBOX_KEY=$KEY"
@@ -91,7 +105,7 @@ done
 node "$DIR/test/fake-stream.mjs" "$FAKE_PORT" "$WORK/apns.pub" TESTKEY123 TESTTEAM01 > "$WORK/fake.log" 2>&1 &
 fake_pid=$!
 
-# start_relay old|new: that relay on the kept state.
+# start_relay old|new|today: that relay on the kept state.
 start_relay() {
   (cd "$WORK/$1" && WRANGLER_SEND_METRICS=false exec wrangler dev --local --ip 127.0.0.1 --port "$PORT" \
     --inspector-port $((PORT + 1)) --persist-to "$STATE" --test-scheduled --show-interactive-dev-session=false) \
@@ -182,7 +196,163 @@ PHONE="ff$(openssl rand -hex 31)"
 mac_push="{\"token\":\"$MAC\",\"environment\":\"development\",\"platform\":\"macOS\"}"
 phone_push="{\"token\":\"$PHONE\",\"environment\":\"development\",\"platform\":\"iOS\"}"
 
+# MARK: brief 221
+
+# ring_rows: every row the ring's inbox keeps, in the columns today's relay has.
+ring_rows() {
+  db "SELECT 'capture', id, source, text, body, text_hash, received_at, captured_at, claimed_by, claimed_at, done_at, alias_of FROM captures ORDER BY id"
+  db "SELECT 'device', token, device, environment, proven_environment, platform, registered_at, last_claim_at, last_push_at, last_ok_at, last_error, refused_at FROM devices ORDER BY token"
+  db "SELECT 'timer', id, due_at, kind, capture_id, device, claimed_at FROM timers ORDER BY id"
+  db "SELECT 'meta', key, value FROM meta ORDER BY key"
+  db "SELECT 'once', kind FROM once ORDER BY token"
+}
+# claude WORDS…: the pretend Claude's command, signed in once and for all of these.
+claude() { node "$DIR/test/fake-claude.mjs" "$BASE/mcp" "$@" --tokens "$WORK/claude.json" 2>&1; }
+# hitlist: a pretend HITList on the Mac, connected, until hitlist_gone.
+hitlist() {
+  : > "$WORK/device.log"
+  INBOX_KEY="$KEY" node "$DIR/test/fake-device.mjs" "$BASE" mac-up macOS >> "$WORK/device.log" 2>&1 &
+  device_pid=$!
+  for _ in $(seq 1 100); do grep -q "^connected as" "$WORK/device.log" && return 0; /bin/sleep 0.2; done
+  fail "the pretend HITList connects" "$(tail -3 "$WORK/device.log")"
+}
+hitlist_gone() {
+  kill "$device_pid" 2>/dev/null
+  wait "$device_pid" 2>/dev/null
+  device_pid=""
+  for _ in $(seq 1 100); do
+    keyed GET /connector/status
+    printf '%s' "$BODY" | jq -e '[.devices[] | select(.connected)] | length == 0' >/dev/null && return 0
+    /bin/sleep 0.2
+  done
+}
+claudes_pushes() { curl -sS "$FAKE/__fake/log" | jq "[.pushes[] | select(.token == \"$1\" and .claude)] | length"; }
+
+echo "▸ brief 221: the relay as it runs today ($TODAY_REF), in use"
+STATE="$WORK/state-today"
+mkdir -p "$STATE"
+start_relay today
+fake interactions '[]'
+connect_stream
+expect "Stream connected" 200
+/bin/sleep 1.2
+poll
+keyed POST /inbox/settings -d '{"onlyStartingWithTask":true,"wakeWords":["task","tars"]}'
+expect "the rule on, Task and TARS chosen" 200 '.settings.wakeWords' '["task","tars"]'
+claim mac-up "$mac_push"
+claim iphone-up "$phone_push"
+say t-acked "Task, said and acked today"
+claim mac-up "$mac_push"
+keyed POST /inbox/ack -d '{"ids":["t-acked"]}'
+expect "a capture acked" 200 '.acked' '1'
+say t-held "TARS, held by the iPhone"
+claim iphone-up "$phone_push"
+expect "one held by the iPhone, its ack not sent" 200 '[.items[].id]' '["t-held"]'
+say t-wait "Task, waiting from the webhook"
+t_said=$(date +%s)
+t_polled=$(st "Task, waiting from the poll" "$t_said")
+fake interactions "[$t_polled]"
+poll
+status
+expect "three wait" 200 '.pending' '3'
+settings_before=$(printf '%s' "$BODY" | jq -c .settings)
+devices_before=$(devices_of "$BODY")
+stream_before=$(printf '%s' "$BODY" | jq -c '.stream | {connected, approvedAt}')
+req POST /mcp
+expect "it knows no connector" 404
+stop_relay
+rows_before=$(ring_rows)
+columns_before=$(db "SELECT group_concat(name) FROM pragma_table_info('devices')")
+
+echo "▸ this relay over it"
+start_relay new
+req GET /
+expect "it answers" 200 '.ok' 'true'
+keyed GET /connector/status
+expect "the connector is there, and empty" 200 '{apps, devices, copy, waiting}' '{"apps":[],"devices":[],"copy":null,"waiting":0}'
+status # the ring's object starts only when it is asked something
+stop_relay
+if [ "$(ring_rows)" = "$rows_before" ]; then pass "its first start changes no row of the ring's ($(printf '%s\n' "$rows_before" | wc -l | tr -d ' ') of them)"
+else fail "its first start changes no row of the ring's" "$(diff <(printf '%s\n' "$rows_before") <(ring_rows) | head -6)"; fi
+check "the ring's database gains one column, for Claude's wake-ups" \
+  "$(db "SELECT group_concat(name) FROM pragma_table_info('devices')" | jq -R .)" '.' "\"$columns_before,last_claude_push_at\""
+start_relay new
+status
+expect "the same three wait" 200 '.pending' '3'
+check "the rule and the wake words as they were" "$BODY" '.settings' "$settings_before"
+check "the devices as they were" "$(devices_of "$BODY")" '.' "$devices_before"
+check "Stream's sign-in as it was" "$BODY" '.stream | {connected, approvedAt}' "$stream_before"
+hitlist
+keyed POST /connector/code
+code=$(printf '%s' "$BODY" | jq -r .code)
+signed_in=$(claude sign-in "$code")
+case "$signed_in" in "Signed in to HITList 1.0.1 (39)"*) pass "Claude signs in, HITList on the Mac connected" ;; *) fail "Claude signs in, HITList on the Mac connected" "$signed_in" ;; esac
+answer=$(claude call find_tasks '{"filter":"today"}')
+case "$answer" in *'"device":"mac-up","did":"find_tasks"'*) pass "and has an answer from it" ;; *) fail "and has an answer from it" "$answer" ;; esac
+hitlist_gone
+keyed POST /__test/connector -d '{"times":{"come":300,"comeAgain":300}}'
+waits=$(claude call add_tasks '{"tasks":[{"title":"asked while nobody was there"}]}')
+case "$waits" in *"It waits"*) pass "nobody there: a change waits" ;; *) fail "nobody there: a change waits" "$waits" ;; esac
+for _ in $(seq 1 25); do [ "$(claudes_pushes "$MAC")" = 1 ] && [ "$(claudes_pushes "$PHONE")" = 1 ] && break; /bin/sleep 0.2; done
+check "and both devices are woken, with the tokens they gave today's relay" "[$(claudes_pushes "$MAC"),$(claudes_pushes "$PHONE")]" '.' '[1,1]'
+claim mac-up "$mac_push"
+expect "the Mac takes what waited for it" 200 '[.items[].text] | sort' '["Task, waiting from the poll","Task, waiting from the webhook"]'
+keyed POST /inbox/ack -d "{\"ids\":$(printf '%s' "$BODY" | jq -c '[.items[].id]')}"
+expect "and acks it" 200 '.acked' '2'
+macs_pushed=$(token_pushes "$MAC")
+say t-new "Task, said after the deploy"
+expect "the ring's next capture, seconds after a wake-up for Claude" 202 '.status' '"accepted"'
+if wait_token "$MAC" $((macs_pushed + 1)); then pass "wakes the Mac at once, as ever"
+else fail "wakes the Mac at once, as ever" "$(curl -sS "$FAKE/__fake/log" | jq -c '.pushes[-4:]')"; fi
+claim mac-up "$mac_push"
+expect "and is handed over" 200 '[.items[].id]' '["t-new"]'
+keyed POST /inbox/ack -d '{"ids":["t-new"]}'
+expect "and acked" 200 '.acked' '1'
+say t-back "Task, waiting for the way back"
+stop_relay
+
+echo "▸ today's relay again"
+start_relay today
+req GET /
+expect "it answers" 200 '.ok' 'true'
+status
+expect "two wait: the iPhone's, and one" 200 '.pending' '2'
+check "the rule and the wake words as they were" "$BODY" '.settings' "$settings_before"
+check "the devices as they were" "$(devices_of "$BODY")" '.' "$devices_before"
+check "Stream's sign-in as it was" "$BODY" '.stream | {connected, approvedAt}' "$stream_before"
+poll
+claim mac-up "$mac_push"
+expect "it hands over what waits, and nothing twice" 200 '[.items[].id]' '["t-back"]'
+claim iphone-up "$phone_push"
+expect "what the iPhone held is still its own" 200 '[.items[].id]' '["t-held"]'
+keyed POST /inbox/ack -d '{"ids":["t-back","t-held"]}'
+expect "it acks" 200 '.acked' '2'
+say t-old "Task, said to today's relay again"
+expect "and takes a new capture" 202 '.status' '"accepted"'
+req POST /mcp
+expect "Claude finds no connector there" 404
+stop_relay
+
+echo "▸ this relay once more"
+start_relay new
+listed=$(claude list)
+case "$listed" in *"changes  add_tasks"*) pass "Claude is still signed in, and still has HITList's tools" ;; *) fail "Claude is still signed in, and still has HITList's tools" "$listed" ;; esac
+keyed GET /connector/status
+expect "the change still waits" 200 '.waiting' '1'
+hitlist
+for _ in $(seq 1 100); do grep -q "asked while nobody was there" "$WORK/device.log" && break; /bin/sleep 0.2; done
+heard=$(claude call get_overview)
+case "$heard" in *"add_tasks, asked at"*": done"*) pass "HITList back, it is done, and Claude hears so" ;; *) fail "HITList back, it is done, and Claude hears so" "$heard" ;; esac
+hitlist_gone
+claim mac-up "$mac_push"
+expect "and the ring's capture is there, once" 200 '[.items[].id]' '["t-old"]'
+keyed POST /inbox/ack -d '{"ids":["t-old"]}'
+stop_relay
+
+# MARK: brief 178
+
 echo "▸ $OLD_REF's relay, used as George uses it"
+STATE="$WORK/state"
 start_relay old
 fake interactions "[$(st "A note from before the connection" $(($(date +%s) - 86400)))]"
 keyed POST /stream/connect-link
