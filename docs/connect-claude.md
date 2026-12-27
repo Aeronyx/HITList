@@ -5,8 +5,8 @@ permalink: /claude/
 
 # Use HITList with Claude
 
-HITList on the Mac can let Claude read and update your tasks: Claude Desktop and Claude Code can list
-tasks with HITList's filters ("today | overdue", "#Work & 7 days"), add tasks with quick-add text
+HITList on the Mac can let Claude read and update your tasks: Claude Desktop, Claude Code and Claude Duet can
+list tasks with HITList's filters ("today | overdue", "#Work & 7 days"), add tasks with quick-add text
 ("Call the dentist tomorrow 9am p2 #Health"), complete them and change them. You choose which tasks Claude
 sees. It is off until you turn it on, and Claude can never delete a task.
 
@@ -62,6 +62,26 @@ claude mcp add --scope user hitlist -- /Applications/HITList.app/Contents/MacOS/
 ```
 
 `claude mcp list` then shows **hitlist**. Every Claude Code session can use it.
+
+## 3c. Connect Claude Duet
+
+Claude Duet doesn't start helpers on your Mac, but it can run shortcuts you choose. HITList has one action made for it,
+**Ask HITList** (from HITList 1.0). It follows the choice in step 2.
+
+1. Open **Shortcuts** on your Mac (Settings → Claude → Claude Duet → **Open Shortcuts**) and make a new shortcut with one
+   action: search for **Ask HITList**. Click its **Request** and choose **Shortcut Input**. Name the shortcut **Ask HITList**.
+2. In Claude Duet: **Settings → This Mac → Shortcuts**. Click **Set Up…**, then **Choose…**, and pick **Ask HITList**.
+   Duet says what it needs there (a paired phone or "Use this Mac from your other devices", and a chat limited to your
+   trusted devices).
+3. In that chat, ask "What's on my HITList today?" Duet shows you each request before it runs.
+
+Things you can ask for: today, overdue, the Inbox, a filter such as `p1 & #Work`, find a word, add a task, complete one,
+show one, move it to another day, rename it. The answers are short on purpose: links, codes and long numbers in your tasks
+are left out, because Duet hides an answer that holds one.
+
+If you rename or change the shortcut later, choose it again in Duet. Give Duet only this shortcut: HITList's other actions
+(Add Task, Today's Tasks, Complete Task) are for you and do not follow the choice in step 2. And when you let Duet see or
+control HITList's window, it sees whatever is on the screen, `@private` tasks too.
 
 ## Check it works
 
