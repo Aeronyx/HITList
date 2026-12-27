@@ -18,11 +18,13 @@ final class ClaudeAskMaskTests: XCTestCase {
     func testOrdinaryTitlesStayAsTheyAre() {
         assertKeeps([
             "Buy milk", "Call Sam at 5", "Buy 12 eggs", "Read chapters 3, 4 and 5", "Q4 report", "Taxes 2026", "Read 1984",
-            "Meeting 10:30-11:45", "Standup at 9:05 AM", "Watch 24", "Run 5k", "10k steps",
+            "Standup at 9:05 AM", "Buy 2x4 lumber", "Watch 24", "Run 5k", "10k steps",
             "Room 101", "Bus 42", "Pages 10-25", "24/7 support", "50% off sale", "3rd birthday", "Buy an iPhone 16 case",
             "WWDC26 talks", "B12 vitamins", "mp3 player", "COVID-19 booster", "Ship 0.9.24", "Update to iOS 26.2.1",
             "Pay $1,250.50 rent", "Pay €900", "Walk 10,000 steps", "Due 12/26", "Exam 3 Jan 2027", "Buy a 65 inch TV",
             "Flight BA 287", "Order 3 pizzas", "Call MOM", "Fix USB HUB", "21st birthday",
+            "Well-made table", "State-of-the-art demo", "Read ch12-ch14", "HDMI-2.1 cable", "Buy AAA-batteries", "Mid-2026 plan",
+            "Keys: copy for Ana", "Login: fix the button", "Code: review Sam’s change", "Order 100 business cards", "Fix iPhone16-case order",
             "Release v0.9.24", "Best of the 1990s", "80s party", "Déjeuner avec Zoé", "買牛奶", "買5個牛奶和12個蛋", "Купить 5 яблок", "Cake 🎂 for Sam", "Family 👨‍👩‍👧 dinner",
         ])
     }
@@ -52,6 +54,17 @@ final class ClaudeAskMaskTests: XCTestCase {
             ("Meet 10 AM-12 PM", "Meet 10 am-12 pm"),
             ("Buy B12 D3 K2 vitamins", "Buy (number) vitamins"),
             ("Read chapters 10, 11, 12", "Read chapters (number)"),
+            ("Buy 12 500ml bottles of water", "Buy 12 500 ml bottles of water"),
+            ("Buy the iPhone 17 256GB for Ana", "Buy the iPhone 17 256 Gb for Ana"),
+            ("CALL JOHN BACK", "Call John Back"),
+            ("OPEN 2027 PLAN", "Open 2027 Plan"),
+            ("Meeting 10:30-11:45", "Meeting 10:30 to 11:45"),
+            ("Call 9:30am - 10:15am", "Call 9:30 am to 10:15 am"),
+            ("Buy 4x100W bulbs", "Buy 4 x 100 W bulbs"),
+            ("Print 100x150 photos", "Print 100 x 150 photos"),
+            ("Buy 12 1000ml bottles", "Buy 12 × 1,000 ml bottles"),
+            ("Code: refactor the parser", "Code – refactor the parser"),
+            ("Creds: ask Sam nicely", "Creds – ask Sam nicely"),
         ])
     }
 
@@ -111,6 +124,9 @@ final class ClaudeAskMaskTests: XCTestCase {
             ("Login: sam.smith", "Login (hidden)"),
             ("Bank pw = aX9!kk", "Bank pw (hidden)"),
             ("Secret: the party", "Secret (hidden)"),
+            ("Key: under mat", "Key (hidden)"),
+            ("Licence key TZUJ REYW WKTE", "Licence key (hidden)"),
+            ("Gate 9JPT", "Gate (number)"),
         ])
         // Shapes of real keys, put together here so that no line of this file is one.
         let tail = String(repeating: "a1B2", count: 9)
@@ -124,6 +140,58 @@ final class ClaudeAskMaskTests: XCTestCase {
         assertKeeps(["Change the bank password", "Reset PIN at the branch", "Write a password manager review",
                      "Pin the poster", "Get the spare key from Sam", "Buy a token ring", "Secret Santa gift", "Fix the login page",
                      "Review Sam’s code", "Pass the exam"])
+    }
+
+    /// A key in groups is looked for as it was typed: respelled ("9JPT" → "9 JPT"), no piece of it looks like one. Seven
+    /// hundred made up of each kind, the same every run. Without a digit, three groups with a space between are more
+    /// often three words, so there a few that could be words are let through; with "-", none.
+    func testNoKeyInGroupsComesThroughWhole() {
+        var chance = Chance(state: 216)
+        func bare(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+        func count(_ groups: Int, of size: Int, from alphabet: String, _ mark: String, after lead: String, _ isAsked: ([String]) -> Bool) -> Int {
+            (0..<700).filter { _ in
+                let key = (0..<groups).map { _ in String((0..<size).map { _ in alphabet.randomElement(using: &chance)! }) }
+                return isAsked(key) && bare(ClaudeAskMask.plain(lead + key.joined(separator: mark))).contains(bare(key.joined()))
+            }.count
+        }
+        let capitals = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", small = "abcdefghijklmnopqrstuvwxyz0123456789"
+        for lead in ["", "Printer licence ", "Try "] {
+            for groups in [3, 4] {
+                XCTAssertEqual(count(groups, of: 4, from: capitals, "-", after: lead) { _ in true }, 0, lead)
+                XCTAssertLessThan(count(groups, of: 4, from: capitals, " ", after: lead) { _ in true }, 5, lead)
+            }
+            XCTAssertEqual(count(5, of: 5, from: capitals, "-", after: lead) { _ in true }, 0, lead)
+            // "10gb-tmpl" may be ten gigabytes: with a digit in both halves it is a code.
+            XCTAssertEqual(count(2, of: 5, from: small, "-", after: lead) { key in key.allSatisfy { $0.contains(where: \.isNumber) } }, 0, lead)
+        }
+    }
+
+    /// Under a heading that names several, every line is one, until a sentence.
+    func testEveryLineUnderAHeadingOfCodesIsMasked() {
+        var chance = Chance(state: 41)
+        let small = "abcdefghijklmnopqrstuvwxyz0123456789"
+        for heading in ["Recovery codes:", "Backup codes", "GitHub recovery codes -", "Passwords:", "Licence keys:"] {
+            for _ in 0..<100 {
+                let codes = (0..<6).map { _ in (0..<2).map { _ in String((0..<4).map { _ in small.randomElement(using: &chance)! }) }.joined(separator: "-") }
+                let shown = ClaudeAskMask.plain(heading + "\n" + codes.joined(separator: "\n") + "\nPrint these and put them away", lines: true)
+                for code in codes { XCTAssertFalse(shown.contains(code), "\(code) in \(shown)") }
+                XCTAssertTrue(shown.hasSuffix("\nPrint these and put them away"), shown)
+            }
+        }
+        XCTAssertEqual(ClaudeAskMask.plain("Recovery phrase:\nwitch collapse practice\nfeed shame open", lines: true), "Recovery phrase (hidden)",
+                       "its lines are plain words")
+    }
+
+    /// The same numbers every run.
+    private struct Chance: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
     }
 
     func testALinkOrAnAddress() {

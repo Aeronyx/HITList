@@ -10,13 +10,18 @@ import Foundation
 ///    is a word that mixes letters and digits the way an order, a booking or a flight does ("UA1182", "X7K9QT"). What a
 ///    person reads as something else stays: a year, a time, "10,000", "0.9.24", "iPhone 16", "WWDC26". Five digits in
 ///    groups are a number too; four in small groups are not ("pages 10-25").
+///    A key or a recovery code in groups is one too, letters or not ("GARZ-H7GW-9JPT", "c8n4-3ujj").
 /// 3. **What is said to be a secret** is "(hidden)": all that follows "password is", "PIN:", "login =" on its line, the
-///    word after "password", "PIN", "code", "token" and the like when it has a digit or is all capitals, and anything in
-///    the shape of a key. "Change the bank password" says none and stays.
+///    word after "password", "PIN", "code", "token" and the like when it has a digit or is all capitals, every line under
+///    "Recovery codes:", and anything in the shape of a key. "Change the bank password" says none and stays, and so does
+///    "Login: fix the button".
 ///
 /// And some words are only written another way, because as they stand they have the shape of a code: "2026-12-26" is
-/// "26 Dec 2026", "$1250" is "$1,250", "250g" is "250 g", and "CALL MOM NOW", three groups of capitals, is "Call Mom Now".
-/// So a title may come back from Claude a little changed, and `ClaudeAsk` looks for it in this form too.
+/// "26 Dec 2026", "$1250" is "$1,250", "250g" is "250 g", "10:30-11:45" is "10:30 to 11:45", and "CALL MOM NOW", three
+/// groups of capitals, is "Call Mom Now".
+/// That comes after every key and code has been looked for in the words as they were typed: respelled, no piece of one
+/// looks like it any more. So a title may come back from Claude a little changed; no title is matched by that form, it is
+/// only offered (`ClaudeAskMeaning`).
 ///
 /// Masked before it is cut to length, so half a number never shows. Not a guard of the @private rule: a hidden task
 /// never gets this far (`ClaudeToolHandler`).
@@ -34,10 +39,12 @@ public enum ClaudeAskMask {
         out = links(in: out)
         out = keys(in: out)
         out = secrets(in: out)
+        out = codes(in: out)
         out = reworded(out)
         out = numbers(in: out)
         out = references(in: out)
         out = Pattern.spelledDigits.replace(in: out, with: number)
+        out = Pattern.unitAtNumber.replace(in: out, with: "$1 $2")
         out = groups(in: out)
         return limit.map { cut(out, to: $0) } ?? out
     }
@@ -46,6 +53,11 @@ public enum ClaudeAskMask {
     /// take the place of what it stands for.
     public static func holdsAMask(_ text: String) -> Bool {
         [link, number, hidden].contains { text.range(of: $0, options: .caseInsensitive) != nil }
+    }
+
+    /// `text` without the masks in it: what is left to look for.
+    static func withoutMasks(_ text: String) -> String {
+        [link, number, hidden].reduce(text) { $0.replacingOccurrences(of: $1, with: " ", options: .caseInsensitive) }
     }
 
     /// `text` in at most `limit` UTF-16 units, cut at a space where one is near, with "…".
@@ -121,12 +133,100 @@ public enum ClaudeAskMask {
     static func keys(in text: String) -> String { Pattern.keyShape.replace(in: text, with: hidden) }
 
     static func secrets(in text: String) -> String {
-        var out = Pattern.secretAfterMark.replace(in: text, with: "$1 " + hidden)
+        var out = lists(in: text)
+        out = Pattern.secretAfterMark.replace(in: out, with: "$1 " + hidden)
+        out = Pattern.codeAfterMark.replace(in: out) { match in
+            guard isPlainWords(match[2]) else { return match[1] + " " + hidden }
+            // "Code: refactor the parser": a long word right after the mark is what a secret looks like, so the mark goes.
+            let words = match[2].split(whereSeparator: \.isWhitespace)
+            return words[0].count < 8 && !match[1].lowercased().hasPrefix("cred") ? match[0] : match[1] + " – " + words.joined(separator: " ")
+        }
         out = Pattern.secretAfterIs.replace(in: out, with: "$1 " + hidden)
         out = Pattern.codeAfterIs.replace(in: out, with: "$1 " + hidden)
         out = Pattern.secretThenValue.replace(in: out, with: "$1 " + hidden)
         return Pattern.codeThenValue.replace(in: out, with: "$1 " + hidden)
     }
+
+    /// Under "Recovery codes" or "Passwords:" every line is one, until a line that is a sentence; under "Seed phrase",
+    /// whose lines are words, all that follows.
+    private static func lists(in text: String) -> String {
+        guard text.contains("\n") else { return text }
+        var out: [String] = [], isAList = false, isAPhrase = false
+        for line in text.split(separator: "\n").map(String.init) {
+            if isAPhrase || (isAList && !isPlainWords(line)) {
+                if out.last != hidden { out.append(hidden) }
+                continue
+            }
+            isAPhrase = Pattern.phraseHeading.isIn(line)
+            isAList = Pattern.listHeading.isIn(line)
+            out.append(line)
+        }
+        return out.joined(separator: "\n")
+    }
+
+    /// Three words or more that are nothing but words: a sentence, not a secret.
+    static func isPlainWords(_ text: String) -> Bool {
+        let words = text.split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?()\"“”'‘’")) }.filter { !$0.isEmpty }
+        return words.count >= 3 && words.allSatisfy { word in
+            word.first!.isLetter && word.dropFirst().allSatisfy { $0.isLowercase || "'’-".contains($0) }
+        }
+    }
+
+    // MARK: - Codes in groups
+
+    /// Keys and codes in groups, as they were typed.
+    static func codes(in text: String) -> String {
+        let out = Pattern.joinedGroups.replace(in: text) { match in
+            isACode(match[0].split { "-–_".contains($0) }.map(String.init)) ? number : match[0]
+        }
+        return Pattern.spacedGroups.replace(in: out) { match in
+            // Groups of one length after each other: "ORDER Q2W5 UYQZ FUHD UV7G".
+            var words: [String] = [], run: [String] = []
+            func close() {
+                // With no digit in it, "CALL JOHN BACK" is three words and "YLHO RGBP CAWT" is not.
+                let isOne = run.count >= 3 && run.contains {
+                    hasDigit($0) ? !isAYear($0) && !isOrdinary($0) : !Pattern.sayable.isIn($0)
+                }
+                words += isOne ? [number] : run
+                run = []
+            }
+            for word in match[0].split(separator: " ").map(String.init) {
+                if let last = run.last, last.count != word.count { close() }
+                run.append(word)
+            }
+            close()
+            return words.joined(separator: " ")
+        }
+    }
+
+    /// Whether pieces held together by "-" or "_" are a key or a code: letters and digits by turns, or groups of one length
+    /// with a digit in them or all in capitals. In doubt they are.
+    private static func isACode(_ pieces: [String]) -> Bool {
+        guard pieces.allSatisfy({ $0.count >= 3 }), !isASpan(pieces) else { return false }
+        let mixed = pieces.filter { hasDigit($0) && $0.contains(where: \.isLetter) }
+        let odd = mixed.filter { !isOrdinary($0) }
+        let isOneLength = Set(pieces.map(\.count)).count == 1 && pieces[0].count >= 4
+        guard pieces.count > 2 else {
+            // "10am-12pm", "10mm-bolt" and "2027-plan" are none; "28kw-jao6" and "wux9-obnr" are.
+            let quantities = pieces.filter { isAYear($0) || $0.first.map(isDigit) == true && isOrdinary($0) }
+            if mixed.count == 2 { return quantities.count < 2 }
+            return (odd.count == 1 && pieces.allSatisfy(hasDigit)) || (isOneLength && !mixed.isEmpty && quantities.isEmpty)
+        }
+        let isInCapitals = pieces.allSatisfy { $0.allSatisfy { $0.isUppercase || isDigit($0) } }
+        return !odd.isEmpty || (isOneLength && (isInCapitals || !mixed.isEmpty))
+    }
+
+    /// "ch12-ch14", "a11-a15": from one to the other.
+    private static func isASpan(_ pieces: [String]) -> Bool {
+        let names = Set(pieces.map { $0.prefix { $0.isLetter }.lowercased() })
+        return names.count == 1 && names != [""] && pieces.allSatisfy { $0.drop { $0.isLetter }.allSatisfy(isDigit) && $0.filter(isDigit).count <= 3 }
+    }
+
+    private static func hasDigit(_ text: String) -> Bool { text.contains(where: isDigit) }
+
+    /// Letters and digits that mean something together: "10am", "500ml", "3rd", "8feb", "day3", "iPhone16".
+    private static func isOrdinary(_ piece: String) -> Bool { Pattern.ordinaryPiece.isIn(piece) }
 
     /// An order, a booking or an account by its name, too short for `numbers` ("order 113", "booking ref QWERTY").
     static func references(in text: String) -> String {
@@ -136,7 +236,8 @@ public enum ClaudeAskMask {
 
     // MARK: - Numbers that are something else
 
-    /// Dates in words, thousands with their comma, a unit apart from its number.
+    /// Dates in words, thousands with their comma. (A unit is set apart from its number only once every number has been
+    /// looked at: "12 500ml" is not "12 500".)
     static func reworded(_ text: String) -> String {
         var out = Pattern.isoDate.replace(in: text) { date($0[1], $0[2], $0[3]) ?? $0[0] }
         // "12/26/2026" is the month first, as quick add reads it, and "26.12.2026" the day first; the other way round when
@@ -155,7 +256,13 @@ public enum ClaudeAskMask {
         out = Pattern.amount.replace(in: out) { $0[1] + thousands($0[2]) + $0[3].replacingOccurrences(of: ",", with: ".") }
         out = Pattern.amountBeforeSign.replace(in: out) { thousands($0[1]) + $0[2].replacingOccurrences(of: ",", with: ".") }
         out = Pattern.count.replace(in: out) { thousands($0[1]) + " " + $0[2] }
-        return Pattern.unitAtNumber.replace(in: out, with: "$1 $2")
+        // Two numbers with only a mark between them are six digits in a row.
+        out = Pattern.timeSpan.replace(in: out, with: "$1 to $2")
+        out = Pattern.countOfThousands.replace(in: out, with: "$1 × $2")
+        return Pattern.size.replace(in: out) { match in
+            guard match[0].count > 3 else { return match[0] }
+            return match[1...3].filter { !$0.isEmpty }.joined(separator: " x ") + (match[4].isEmpty ? "" : " " + match[4])
+        }
     }
 
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -201,7 +308,26 @@ public enum ClaudeAskMask {
         var isDigits: Bool { digits == range.count }
     }
 
+    /// Line by line: "Budget 2027" and the "2." under it are two numbers. Lines of nothing but digits are one number
+    /// broken over them.
     static func numbers(in text: String) -> String {
+        guard text.contains("\n") else { return numbers(inLine: text) }
+        var out: [String] = [], digits: [String] = []
+        func close() {
+            let isOne = digits.count > 1 && digits.joined().filter(isDigit).count >= 5
+            out += isOne ? [number] : digits.map(numbers(inLine:))
+            digits = []
+        }
+        for line in text.split(separator: "\n").map(String.init) {
+            if hasDigit(line), !line.contains(where: \.isLetter) { digits.append(line); continue }
+            close()
+            out.append(numbers(inLine: line))
+        }
+        close()
+        return out.joined(separator: "\n")
+    }
+
+    private static func numbers(inLine text: String) -> String {
         let characters = Array(text)
         let kept = Pattern.readsAsSomethingElse.ranges(in: text)
         let atoms = atoms(of: characters).filter { atom in !kept.contains { $0.overlaps(atom.range) } }
@@ -213,7 +339,8 @@ public enum ClaudeAskMask {
             while last + 1 < atoms.count, let gap = gap(atoms[last], atoms[last + 1], characters), ["-", "_", "/", "–"].contains(gap) { last += 1 }
             let compound = atoms[index...last]
             if compound.contains(where: { !$0.isDigits }) {
-                if looksLikeACode(compound.map { String(characters[$0.range]) }) {
+                let pieces = compound.map { String(characters[$0.range]) }
+                if !(pieces.count > 1 && isASpan(pieces)), looksLikeACode(pieces) {
                     masks.append(compound.first!.range.lowerBound..<compound.last!.range.upperBound)
                 }
                 index = last + 1
@@ -244,7 +371,7 @@ public enum ClaudeAskMask {
     }
 
     private static let digitGaps: Set<String> = [
-        " ", "\n", "-", "–", "—", ".", "/", "·", "|", "_", ")", ") ", ")-", " (", "(", "-(", " - ", " – ", " · ", " / ", " | ",
+        " ", "-", "–", "—", ".", "/", "·", "|", "_", ")", ") ", ")-", " (", "(", "-(", " - ", " – ", " · ", " / ", " | ",
     ]
 
     private static func atoms(of characters: [Character]) -> [Atom] {
@@ -297,7 +424,9 @@ public enum ClaudeAskMask {
         return counted.contains { piece in
             // "X7K9QT": letters and digits by turns. "ABC123": three capitals, then three digits.
             let turns = zip(piece, piece.dropFirst()).filter { isDigit($0) != isDigit($1) }.count
-            return (turns >= 2 && piece.count >= 5) || piece.wholeMatch(of: #/[A-Z]{3,}\d{3,}/#) != nil
+            // "9JPT": a digit, then capitals that are no unit.
+            let isAGroup = piece.wholeMatch(of: #/\d{1,2}[A-Z]{3,4}/#) != nil && !isOrdinary(piece)
+            return (turns >= 2 && piece.count >= 5) || isAGroup || piece.wholeMatch(of: #/[A-Z]{3,}\d{3,}/#) != nil
         }
     }
 }
@@ -329,6 +458,8 @@ private struct Pattern {
         return out
     }
 
+    func isIn(_ text: String) -> Bool { regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
+
     /// The matches as character offsets.
     func ranges(in text: String) -> [Range<Int>] {
         regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
@@ -353,23 +484,32 @@ private struct Pattern {
     private static let secret = #"(?:pass\s?word|passwd|pwd|pass\s?code|pass\s?phrase|pin(?:\s?(?:code|number))?|otp|puk|cv[vc]|csc|(?:seed|recovery)\s?phrase|mnemonic|(?:api|access|private|secret|recovery|licen[cs]e|product|activation|security|wi-?fi|wpa)\s?key|(?:access|auth|bearer|refresh|api)\s?token|ssn|social\s?security(?:\s?number)?|iban|sort\s?code|secret(?:\s?word)?)s?"#
     private static let code = #"(?:code|combo|combination|key|token|log-?in|username|user\s?id|pass|pw|creds?|credentials?)s?"#
     private static let quotes = #"["'“‘”’(#]{0,2}"#
-    static let secretAfterMark = Pattern(#"\b("# + secret + "|" + code + #")["'”’)]{0,2}\s*(?:[:=]|->|→)[^\n]*(?:(?<=[:=>→])\n[^\n]*)?"#)
+    static let secretAfterMark = Pattern(#"\b("# + secret + #")["'”’)]{0,2}\s*(?:[:=]|->|→)[^\n]*(?:(?<=[:=>→])\n[^\n]*)?"#)
+    /// The word, then what follows its mark, on its line or alone under it.
+    static let codeAfterMark = Pattern(#"\b("# + code + #")["'”’)]{0,2}\s*(?:[:=]|->|→)([^\n]*(?:(?<=[:=>→])\n[^\n]*)?)"#)
+    /// A line that ends by naming several: the lines under it are they.
+    static let listHeading = Pattern(#"\b(?:codes|keys|passwords|pass\s?codes|pins|tokens|log-?ins|usernames|credentials|creds|secrets|combinations)["'”’)]{0,2}\s*(?:[:=\-–]|->|→)?\s*(?:"# + NSRegularExpression.escapedPattern(for: ClaudeAskMask.hidden) + #")?$"#)
+    static let phraseHeading = Pattern(#"\b(?:(?:seed|recovery)\s?(?:phrase|words)|pass\s?phrase|mnemonic)s?["'”’)]{0,2}\s*(?:[:=\-–]|->|→)?\s*$"#)
     static let secretAfterIs = Pattern(#"\b("# + secret + #")["'”’)]{0,2}\s+(?:is|was|are|were)\b[^\n]*"#)
-    /// A word with a digit in it, or all in capitals.
-    private static let value = #"(?:(?=\S*\d)[^\s,;]+|(?-i:[A-Z]{4,})\b)"#
+    /// A word with a digit in it, or all in capitals, with the groups of capitals after it.
+    private static let value = #"(?:(?=\S*\d)[^\s,;]+|(?-i:[A-Z]{4,}(?:[ \-][A-Z0-9]{4,})*)\b)"#
     static let codeAfterIs = Pattern(#"\b("# + code + #")["'”’)]{0,2}\s+(?:is|was|are|were)\s+"# + quotes + value + #"[^\n]*"#)
     static let secretThenValue = Pattern(#"\b("# + secret + #")\s+"# + quotes + "(?:" + groups + "|" + value + ")")
     /// After a word that may be about something else: three digits, or letters and digits, or capitals.
-    static let codeThenValue = Pattern(#"\b("# + code + #")\s+"# + quotes + #"(?!\d{1,2}(?:st|nd|rd|th|am|pm)\b|\d{1,2}:\d{2})(?:"# + groups + "|" + threeDigits + #"|(?=[^\s,;]*\d)(?=[^\s,;]*[a-z])[^\s,;]+|(?-i:[A-Z]{4,})\b)"#)
+    static let codeThenValue = Pattern(#"\b("# + code + #")\s+"# + quotes + #"(?!\d{1,2}(?:st|nd|rd|th|am|pm)\b|\d{1,2}:\d{2})(?:"# + groups + "|" + threeDigits + #"|(?=[^\s,;]*\d)(?=[^\s,;]*[a-z])[^\s,;]+|(?-i:[A-Z]{4,}(?:[ \-][A-Z0-9]{4,})*)\b)"#)
     /// "48 29 13", "12-34".
     private static let groups = #"\d{1,4}(?:[\s.\-–]\d{1,4})+(?!\d)"#
     private static let threeDigits = #"(?=[^\s,;]*\d[^\s,;]*\d[^\s,;]*\d)[^\s,;]+"#
 
     // An order, a booking, an account, by its name.
     private static let separated = #"(?:\s*[:#]\s*|\s+)"#
-    static let referenceThenLetters = Pattern(#"\b((?:booking|reservation|confirmation|reference|ref|pnr|locator)\.?(?:\s?(?:number|no\.?|code))?)"# + separated + #"(?-i:[A-Z]{5,})\b"#)
-    /// Never a year, a time, a price or thousands after one ("tickets 2026", "ticket 10:30", "invoice $1,250").
-    static let referenceThenValue = Pattern(#"\b((?:order|invoice|booking|reservation|confirmation|reference|ref|tracking|account|acct|routing|member(?:ship)?|customer|policy|passport|licen[cs]e|serial|case|ticket|claim|card|pnr|locator|isbn|imei|vin)\.?(?:\s?(?:number|no\.?|id))?)"# + separated + #"(?!(?:19|20)\d{2}\b|\d{1,2}:\d{2}|\p{Sc}|\d{1,3},\d{3})"# + threeDigits)
+    static let referenceThenLetters = Pattern(#"\b((?:booking|reservation|confirmation|reference|ref|pnr|locator)\.?(?:\s?(?:number|no\.?|code))?|licen[cs]e|serial|activation|registration|voucher|coupon)"# + separated + #"(?-i:[A-Z]{5,}|[A-Z]{4,}(?:[ \-][A-Z]{4,})+)\b"#)
+    private static let units = #"(?:[gtmk]b(?:ps)?|k?g|mg|m?l|cl|[mck]?m|in(?:ch(?:es)?)?|ft|yd|mi|lbs?|oz|k?wh?|m?ah?|v|[kmg]?hz|fps|rpm|mph|kph|psi|dpi|btu|pcs|pc|pack|xl|k|x\d*|h|hrs?|mins?|s(?:ec)?|d(?:ays?)?|w(?:eeks?)?|y(?:ears?)?|%)"#
+    /// "10am", "500ml", "3rd", "8feb"; and a word with its number, "day3", "iPhone16", which in capitals may be a code.
+    static let ordinaryPiece = Pattern(#"^(?:\d+(?:st|nd|rd|th|[ap]m?|"# + units + #"|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(?-i:[A-Za-z]?[a-z]{2,}[A-Za-z]*)\d{1,3})$"#)
+    /// Never a year, a time, a price or thousands after one ("tickets 2026", "ticket 10:30", "invoice $1,250"), nor so many
+    /// of something ("card 128GB", and "Order 100 cards", which tells someone to).
+    static let referenceThenValue = Pattern(#"\b((?:order|invoice|booking|reservation|confirmation|reference|ref|tracking|account|acct|routing|member(?:ship)?|customer|policy|passport|licen[cs]e|serial|case|ticket|claim|card|pnr|locator|isbn|imei|vin)\.?(?:\s?(?:number|no\.?|id))?)"# + separated + #"(?!(?:19|20)\d{2}\b|\d{1,2}:\d{2}|\p{Sc}|\d{1,3},\d{3}|\d+\s?"# + units + #"(?![\p{L}\d]))(?!(?<=^order\s|\norder\s)\d{1,3}\s\p{L})"# + threeDigits)
 
     // Numbers written another way (`reworded`).
     private static let year = #"(?:19|20)\d{2}"#
@@ -380,6 +520,10 @@ private struct Pattern {
     static let amount = Pattern(#"(\p{Sc}\s?)(\d{4,9})([.,]\d{1,2})?(?![\d,])"#)
     static let amountBeforeSign = Pattern(#"(?<![\p{L}\d.,/\-])(\d{4,9})([.,]\d{1,2})?(?=\s?(?:\p{Sc}|(?:dollars?|euros?|pounds?|usd|eur|gbp)\b))"#)
     static let count = Pattern(#"(?<![\p{L}\d.,/\-])(\d{4,6})\s?(mah|ml|kg|mg|g|km|m|mi|ft|lbs?|kwh|kw|w|steps?|words?|pages?|calories|kcal|people|guests?|miles?|met(?:er|re)s?|minutes?|mins?|hours?)\b"#)
+    static let timeSpan = Pattern(#"(?<![\d:.])(\d{1,2}:\d{2}(?:\s?[ap]\.?m\b)?)\s?[\-–—]\s?(\d{1,2}:\d{2})(?![\d:])"#)
+    /// "12 1,000 ml" is twelve of them.
+    static let countOfThousands = Pattern(#"(?<![\d.,:/\-])(\d{1,3})\s(\d{1,3}(?:,\d{3})+)(?=\s\p{L})"#)
+    static let size = Pattern(#"(?<![\p{L}\d])(\d{1,3})x(\d{1,3})(?:x(\d{1,3}))?("# + units + #")?(?![\p{L}\d])"#)
     static let unitAtNumber = Pattern(#"(?<![\p{L}\d])(?=[\p{L}\d]{4})(\d{1,3})(?!(?:st|nd|rd|th)\b)([a-zÀ-ɏ]+)(?![\p{L}\d])"#)
 
     /// Numbers a person reads as something else: a time, a price, thousands, a size, a version (with its build after it
@@ -393,6 +537,13 @@ private struct Pattern {
         #"(?<![\p{L}\d.])v?(?=[\d.]*(?<!\d)\d(?!\d))\d{1,2}\.\d{1,2}\.\d{1,2}(?!\d|\.\d|\s?\(\d)"#,
         #"(?<![\p{L}\d])(?:19|20)?\d0s(?![\p{L}\d])"#,
     ].map { "(?:" + $0 + ")" }.joined(separator: "|"))
+
+    /// Pieces held together by "-", "–" or "_".
+    static let joinedGroups = Pattern(#"(?<![\p{L}\p{N}])[\p{L}\p{N}]{1,12}(?:[-–_][\p{L}\p{N}]{1,12})+(?![\p{L}\p{N}])"#)
+    /// Begins as a word can: a vowel, or consonants that stand together before one.
+    static let sayable = Pattern("^(?:[BCDFGHJKLMNPRSTVWXYZ]|BL|BR|CH|CL|CR|DR|DW|FL|FR|GH|GL|GN|GR|KN|PH|PL|PR|PS|QU|RH|SC|SCH|SCR|SH|SHR|SK|SL|SM|SN|SP|SPL|SPR|SQU|ST|STR|SW|TH|THR|TR|TW|WH|WR)?[AEIOUY]", [])
+    /// Three groups or more of capitals and digits, a space between them.
+    static let spacedGroups = Pattern(#"(?<![\p{L}\p{N}\-])[A-Z0-9]{4,6}(?: [A-Z0-9]{4,6}){2,}(?![\p{L}\p{N}\-])"#, [])
 
     /// A group of two to six letters and digits, with a digit in it or all in capitals.
     private static let group = #"(?<![A-Za-z0-9])(?:(?=[A-Za-z]*\d)[A-Za-z0-9]{2,6}|[A-Z]{2,6})(?![A-Za-z0-9])"#
