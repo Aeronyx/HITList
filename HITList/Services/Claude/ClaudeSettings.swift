@@ -26,7 +26,36 @@ struct ClaudeSettings {
 
     var isAllowed: Bool {
         get { defaults.bool(forKey: allowedKey) }
-        nonmutating set { defaults.set(newValue, forKey: allowedKey) }
+        nonmutating set {
+            defaults.set(newValue, forKey: allowedKey)
+            // Switched off, no number of the last list means anything, and nothing is kept (brief 216).
+            if !newValue { lastList = nil; lastWrites = [] }
+        }
+    }
+
+    var lastListKey: String { key(Preferences.claudeLastList) }
+
+    /// The last list "Ask HITList" gave on this device: the tasks' ids and dates, never their words
+    /// (`ClaudeAskLastList`), so that "done 2" and "more" mean something for an hour.
+    var lastList: ClaudeAskLastList? {
+        get { defaults.data(forKey: lastListKey).flatMap { try? JSONDecoder().decode(ClaudeAskLastList.self, from: $0) } }
+        nonmutating set {
+            guard let list = newValue, let data = try? JSONEncoder().encode(list) else { return defaults.removeObject(forKey: lastListKey) }
+            defaults.set(data, forKey: lastListKey)
+        }
+    }
+
+    var lastWritesKey: String { key(Preferences.claudeLastWrites) }
+
+    /// What "Ask HITList" itself changed on this device within the hour (`ClaudeAskWrite`: ids, moments and numbers made
+    /// from titles, never their words), so that the same request asked again is told so. A change of rule leaves it: it
+    /// only ever stops a change, and a task hidden since is answered for as one that never was.
+    var lastWrites: [ClaudeAskWrite] {
+        get { defaults.data(forKey: lastWritesKey).flatMap { try? JSONDecoder().decode([ClaudeAskWrite].self, from: $0) } ?? [] }
+        nonmutating set {
+            guard !newValue.isEmpty, let data = try? JSONEncoder().encode(newValue) else { return defaults.removeObject(forKey: lastWritesKey) }
+            defaults.set(data, forKey: lastWritesKey)
+        }
     }
 
     /// Which tasks Claude (and the export) may see. With nothing stored: only tasks with @claude (brief 55;
@@ -41,6 +70,8 @@ struct ClaudeSettings {
             defaults.set(newValue.mode.rawValue, forKey: modeKey)
             defaults.set(newValue.hiddenLabel, forKey: hiddenLabelKey)
             defaults.set(newValue.sharedLabel, forKey: sharedLabelKey)
+            // A list given under another rule is no list any more.
+            lastList = nil
         }
     }
 }
@@ -51,4 +82,6 @@ extension Preferences {
     static let claudeMode = "claude.mode"
     static let claudeHiddenLabel = "claude.hiddenLabel"
     static let claudeSharedLabel = "claude.sharedLabel"
+    static let claudeLastList = "claude.lastList"
+    static let claudeLastWrites = "claude.lastWrites"
 }

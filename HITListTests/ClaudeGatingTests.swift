@@ -29,7 +29,7 @@ final class ClaudeGatingTests: XCTestCase {
     }
 
     func testOnShowsThePrivacyChoiceAndTheTools() {
-        XCTAssertEqual(ClaudeIntegration.parts(enabled: true, mac: true), [.master, .privacy, .export, .setup, .test])
+        XCTAssertEqual(ClaudeIntegration.parts(enabled: true, mac: true), [.master, .privacy, .export, .setup, .test, .duet])
         XCTAssertEqual(ClaudeIntegration.parts(enabled: true, mac: false), [.master, .privacy, .export],
                        "no helper to set up on the iPhone and iPad")
     }
@@ -91,6 +91,59 @@ final class ClaudeGatingTests: XCTestCase {
         XCTAssertTrue(phone.message.contains("Copy for Claude"))
         XCTAssertTrue(phone.message.contains("@claude"))
         XCTAssertTrue(phone.message.contains("sends nothing"))
+    }
+
+    // MARK: Claude Duet (brief 216)
+
+    /// The page and its question named two apps; there are three on a Mac, and the action on the iPhone too.
+    func testThePageAndItsQuestionNameEveryWayIn() {
+        for words in [ClaudeIntegration.summary(mac: true), ClaudeIntegration.confirmation(rule: ClaudeAccessRule(), mac: true).message] {
+            for app in ["Claude Desktop", "Claude Code", "Claude Duet"] { XCTAssertTrue(words.contains(app), words) }
+        }
+        for words in [ClaudeIntegration.summary(mac: false), ClaudeIntegration.confirmation(rule: ClaudeAccessRule(), mac: false).message] {
+            XCTAssertTrue(words.contains("Ask HITList") && words.contains("Shortcuts"), words)
+        }
+        let phone = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(), mac: false)
+        XCTAssertTrue(phone.contains("Claude Duet") && phone.contains("your Mac"), phone)
+        let mac = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(), mac: true)
+        XCTAssertTrue(mac.contains("Claude Desktop, Claude Code and Ask HITList get nothing"),
+                      "HITList's other Shortcuts actions are the person's own, whatever this switch says: \(mac)")
+    }
+
+    /// @private hides in both modes (brief 216, second round), and the default's words say so, by the name it has.
+    func testTheDefaultModeSaysThatPrivateHidesHereToo() {
+        for mac in [true, false] {
+            let words = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(mode: .onlyShared, hiddenLabel: "home", sharedLabel: "ai"), mac: mac)
+            XCTAssertTrue(words.contains("One that is @home as well stays hidden."), words)
+            let one = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(mode: .onlyShared, hiddenLabel: "ai", sharedLabel: "ai"), mac: mac)
+            XCTAssertFalse(one.contains("stays hidden"), one)
+        }
+    }
+
+    /// The steps in order, by the names Duet and Shortcuts give their own controls (Duet 1.261217, macOS 27.2), and the
+    /// action by the name it has.
+    func testTheStepsForDuetNameWhatThePersonWillSee() {
+        XCTAssertEqual(ClaudeIntegration.duetSteps.count, 2)
+        let shortcut = ClaudeIntegration.duetSteps[0].detail, choose = ClaudeIntegration.duetSteps[1].detail
+        XCTAssertEqual(ClaudeIntegration.shortcutName, String(localized: AskHITListIntent.title))
+        for words in [shortcut, choose] { XCTAssertTrue(words.contains(ClaudeIntegration.shortcutName), words) }
+        XCTAssertTrue(shortcut.contains("Shortcut Input") && shortcut.contains("Request"), shortcut)
+        XCTAssertTrue(choose.contains("Settings → This Mac → Shortcuts"), choose)
+        XCTAssertTrue(choose.contains("Set Up…") && choose.contains("Choose…") && choose.contains("Try"), choose)
+        XCTAssertEqual(ClaudeIntegration.shortcutsURL.scheme, "shortcuts")
+    }
+
+    /// What Duet sees beside the action's answers: whatever is on the screen, in either mode, and what the person's other
+    /// shortcuts hand over.
+    func testTheDuetGroupSaysWhatTheChoiceDoesNotCover() {
+        let allBut = ClaudeIntegration.duetFooter(rule: ClaudeAccessRule(mode: .allExceptHidden, hiddenLabel: "home"))
+        let shared = ClaudeIntegration.duetFooter(rule: ClaudeAccessRule(mode: .onlyShared, sharedLabel: "ai"))
+        for words in [allBut, shared] {
+            XCTAssertTrue(words.contains("on the screen"), words)
+            XCTAssertTrue(words.contains("other Shortcuts actions"), words)
+        }
+        XCTAssertTrue(allBut.contains("@home tasks too"), allBut)
+        XCTAssertTrue(shared.contains("tasks without @ai too"), shared)
     }
 
     // MARK: Which tasks (brief 55)
@@ -195,6 +248,41 @@ final class ClaudeGatingTests: XCTestCase {
             let view = ClaudeSettingsSection(settings: settings)
                 .modelContainer(container).frame(width: 600).preferredColorScheme(.dark)
             XCTAssertNotNil(ImageRenderer(content: view).cgImage, "renders \(on ? "on" : "off")")
+        }
+    }
+
+    /// On demand (`HITLIST_SHOTS_DIR`), as the other pages' pictures are: the Claude page with either choice, on the Mac at the
+    /// page's full width and a narrow one, on the iPhone at a phone's. (`ImageRenderer` draws a yellow box where the
+    /// label's text field is.)
+    func testPictures() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HITLIST_SHOTS_DIR"] != nil, "pictures on demand")
+        #if os(macOS)
+        let widths = [MacSettingsPage.contentMaxWidth, 480]
+        #else
+        let widths: [CGFloat] = [393]
+        #endif
+        let container = ModelContainerFactory.preview(), settings = ClaudeSettings(defaults: defaults, storeSuffix: nil)
+        settings.isAllowed = true
+        for mode in ClaudeAccessRule.Mode.allCases {
+            settings.rule = ClaudeAccessRule(mode: mode)
+            for width in widths {
+                // As tall as it likes, as it is in the page's scroll view: the renderer alone would squeeze it.
+                let page = ClaudeSettingsSection(settings: settings)
+                    .padding(HITSpacing.l).frame(width: width, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .background(Theme.background).foregroundStyle(HITColor.text).environment(\.colorScheme, .dark).modelContainer(container)
+                let renderer = ImageRenderer(content: page)
+                renderer.scale = 2
+                #if os(macOS)
+                let rep = renderer.nsImage?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))
+                let png = try XCTUnwrap(rep?.representation(using: .png, properties: [:]))
+                #else
+                let png = try XCTUnwrap(renderer.uiImage?.pngData())
+                #endif
+                let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+                attachment.name = "claude \(mode.rawValue) \(Int(width))"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
         }
     }
 }

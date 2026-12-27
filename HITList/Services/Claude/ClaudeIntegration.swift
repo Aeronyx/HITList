@@ -20,13 +20,15 @@ enum ClaudeIntegration {
         case export
         /// Mac: the Claude Desktop and Claude Code snippets.
         case setup
-        /// Mac: Test connection.
+        /// Mac: Test connection, of those two.
         case test
+        /// Mac: the steps for Claude Duet (brief 216).
+        case duet
     }
 
     static func parts(enabled: Bool, mac: Bool) -> [Part] {
         guard enabled else { return [.master] }
-        return mac ? [.master, .privacy, .export, .setup, .test] : [.master, .privacy, .export]
+        return mac ? [.master, .privacy, .export, .setup, .test, .duet] : [.master, .privacy, .export]
     }
 
     /// Whether anything outside Settings may offer Copy for Claude (a menu, a share sheet, Browse). Nothing
@@ -44,8 +46,43 @@ enum ClaudeIntegration {
     /// The sentence under the switch: what the integration does, on this device.
     static func summary(mac: Bool) -> String {
         mac
-            ? "Lets Claude Desktop and Claude Code on this Mac read and update the tasks you choose, while HITList is open."
-            : "Lets you copy the tasks you choose as text, to paste into a chat with Claude or any other assistant."
+            ? "Lets Claude Desktop, Claude Code and Claude Duet on this Mac read and update the tasks you choose."
+            : "Lets you copy the tasks you choose for Claude or any other assistant, and lets the Ask HITList action in Shortcuts read and update them."
+    }
+
+    /// Under What Claude Sees: what the label does, and who goes by it on this device.
+    static func accessFooter(rule: ClaudeAccessRule, mac: Bool) -> String {
+        let label = switch rule.mode {
+        case .allExceptHidden: "Label a task @\(rule.hiddenLabel) to keep it from Claude."
+        // Since brief 216's second round @private hides here too; with one name for both labels it can't.
+        case .onlyShared: "Label a task @\(rule.sharedLabel) to share it with Claude; tasks Claude adds get the label too."
+            + (rule.allows(labelNames: [rule.sharedLabel, rule.hiddenLabel]) ? "" : " One that is @\(rule.hiddenLabel) as well stays hidden.")
+        }
+        return mac
+            ? "\(label) A hidden task's subtasks are hidden with it. With Claude integration off, Claude Desktop, Claude Code and Ask HITList get nothing."
+            : "\(label) Copy for Claude and the Ask HITList action in Shortcuts follow this. Claude Duet reaches HITList through your Mac, even when you ask it on your iPhone; set it up in HITList there. Claude's own iPhone app can't connect to HITList."
+    }
+
+    // MARK: Claude Duet (brief 216)
+
+    /// Duet takes no local helper: it runs shortcuts the person made and chose. The shortcut is named for its one action,
+    /// because its name is all Duet knows of it.
+    static let shortcutName = "Ask HITList"
+
+    static let duetSteps: [(title: String, detail: String)] = [
+        ("Make a shortcut", "In Shortcuts, make a shortcut with one action, HITList's \(shortcutName). Set its Request to Shortcut Input, and name the shortcut \(shortcutName)."),
+        ("Choose it in Duet", "In Duet: Settings → This Mac → Shortcuts. Click Set Up…, then Choose…, pick \(shortcutName), and click Try to check it."),
+    ]
+
+    static let shortcutsURL = URL(string: "shortcuts://")!
+
+    /// What the choice above covers, and the two things it can't.
+    static func duetFooter(rule: ClaudeAccessRule) -> String {
+        let hidden = switch rule.mode {
+        case .allExceptHidden: "@\(rule.hiddenLabel) tasks too"
+        case .onlyShared: "tasks without @\(rule.sharedLabel) too"
+        }
+        return "Duet asks you before each run, and the answer holds only what Claude sees above. HITList's other Shortcuts actions don't follow that choice, so give Duet only this one. When Duet is allowed to see or control HITList's window, it sees what is on the screen, \(hidden)."
     }
 
     /// The question before the switch goes on (HIG, generative AI: say what is used and how, ask first).
@@ -61,8 +98,8 @@ enum ClaudeIntegration {
         case .onlyShared: "only tasks with @\(rule.sharedLabel)"
         }
         let message = mac
-            ? "Claude Desktop and Claude Code on this Mac will be able to read your tasks, add tasks, complete them and change them while HITList is open. Claude never deletes a task. It sees \(sees); you can change that next. What Claude reads goes to Anthropic under your Claude account's terms. Turn this off at any time."
-            : "Copy for Claude will copy \(sees) as text, for you to paste into a chat with Claude or any other assistant; you can change which tasks next. HITList sends nothing on its own. Turn this off at any time."
+            ? "Claude Desktop, Claude Code and Claude Duet on this Mac will be able to read your tasks, add tasks, complete them and change them, each once you connect it. Claude never deletes a task. It sees \(sees); you can change that next. What Claude reads goes to Anthropic under your Claude account's terms. Turn this off at any time."
+            : "Copy for Claude will copy \(sees) as text, for you to paste into a chat with Claude or any other assistant, and the Ask HITList action in Shortcuts will be able to read, add, complete and change the same tasks; you can change which tasks next. HITList sends nothing on its own. Turn this off at any time."
         return Confirmation(title: "Turn On Claude Integration?", message: message, confirm: "Turn On")
     }
 

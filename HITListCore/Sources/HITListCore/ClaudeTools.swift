@@ -74,7 +74,9 @@ public enum ClaudeTools {
                 "!4pm" (a reminder at that time), "!at time of task" ("!0mb"); "remind me at 4pm" with no other \
                 date or time makes 4pm the task's time, reminded then. Text that starts "Remind me to" keeps the \
                 rest as the title and reminds at the task's time. Words that aren't \
-                syntax stay in the title. Example: "Call the dentist tomorrow 9am p2 #Health @phone remind me \
+                syntax stay in the title, and so does a # with only a number after it ("#1042"). A Group or label \
+                that doesn't exist is made; `not_seen_before` in the reply names the ones you saw no task of, so \
+                tell the user, who may have meant another. Shared Tasks can't be added to from here. Example: "Call the dentist tomorrow 9am p2 #Health @phone remind me \
                 1 hour before".
                 """,
             inputSchema: schema([
@@ -86,7 +88,8 @@ public enum ClaudeTools {
             name: completeTask, title: "Complete a task",
             description: """
                 Completes a task (or a subtask). A repeating task isn't marked done: it moves to its next \
-                date, as in the app. Completing a task also completes its open subtasks. The user can reopen it in HITList.
+                date, as in the app, and a Flipboard switch flips to done for now. Completing a task also \
+                completes its open subtasks. The user can reopen it in HITList.
                 """,
             inputSchema: schema(["id": idProperty], required: ["id"]),
             readOnly: false, destructive: true),
@@ -94,7 +97,7 @@ public enum ClaudeTools {
             name: updateTask, title: "Update a task",
             description: """
                 Changes a task. Give only the fields to change. `due` takes a date phrase as quick add reads \
-                it ("friday 5pm", "in 3 days", "every weekday 9am"), or "none" to clear it. `labels` replaces \
+                it ("friday 5pm", "in 3 days", "every weekday 9am") and nothing else, or "none" to clear it. `labels` replaces \
                 the task's labels. `group` moves it ("Inbox" for none). A subtask takes only title and description. \
                 What a field held is replaced and HITList has no undo for it: the reply's `previous` carries a title \
                 or description it replaced, so you can put it back if the user asks. Erasing a description that has \
@@ -109,7 +112,7 @@ public enum ClaudeTools {
                 "due": ["type": "string", "description": "A date phrase, or \"none\"."],
                 "priority": ["type": "integer", "minimum": 1, "maximum": 4, "description": "1 is most urgent, 4 is none."],
                 "labels": ["type": "array", "items": ["type": "string"], "description": "Label names, without @."],
-                "group": ["type": "string", "description": "A Group name; created if new. \"Inbox\" for none."],
+                "group": ["type": "string", "description": "A Group name; created if new. \"Inbox\" for none; not Shared Tasks."],
             ], required: ["id"]),
             readOnly: false, destructive: true),
         MCPTool(

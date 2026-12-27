@@ -6,9 +6,10 @@ import HITListCore
 /// sentence of what it does. Turning it on asks first, saying what Claude will see and do
 /// (`ClaudeIntegration.confirmation`). Only while it is on do the rest appear (`ClaudeIntegration.parts`):
 /// which tasks Claude sees, Copy for Claude, and on the Mac the setup snippets for Claude Desktop and Claude
-/// Code and Test connection. On the Mac the switch also opens and closes the connector's port.
+/// Code, Test connection and the steps for Claude Duet. On the Mac the switch also opens and closes the connector's port.
 struct ClaudeSettingsSection: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let settings: ClaudeSettings
 
@@ -57,6 +58,7 @@ struct ClaudeSettingsSection: View {
             #if os(macOS)
             if parts.contains(.setup) { setupGroups.transition(.opacity) }
             if parts.contains(.test) { testGroup.transition(.opacity) }
+            if parts.contains(.duet) { duetGroup.transition(.opacity) }
             #endif
         }
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: toggle.isOn)
@@ -97,7 +99,7 @@ struct ClaudeSettingsSection: View {
     // MARK: Access
 
     private var accessGroup: some View {
-        HITGroup("What Claude Sees", footer: accessFooter) {
+        HITGroup("What Claude Sees", footer: ClaudeIntegration.accessFooter(rule: rule, mac: Self.isMac)) {
             VStack(alignment: .leading, spacing: HITSpacing.s) {
                 HITMenuRowLabel("Claude sees", systemImage: "eye")
                     .foregroundStyle(HITColor.text)
@@ -127,17 +129,6 @@ struct ClaudeSettingsSection: View {
             HITMenuRow("Visible now", systemImage: "checklist",
                        value: counts.map { "\($0.visible) of \($0.total) open tasks" } ?? "…")
         }
-    }
-
-    private var accessFooter: String {
-        let rest = mode == .allExceptHidden
-            ? "Label a task @\(rule.hiddenLabel) to keep it from Claude."
-            : "Label a task @\(rule.sharedLabel) to share it with Claude; tasks Claude adds get the label too."
-        #if os(macOS)
-        return "\(rest) A hidden task's subtasks are hidden with it. With Claude integration off, nothing on this Mac can reach your tasks."
-        #else
-        return "\(rest) Copy for Claude and Claude on a Mac follow this; Claude's iPhone app can't connect to HITList."
-        #endif
     }
 
     // MARK: Export
@@ -179,7 +170,7 @@ struct ClaudeSettingsSection: View {
     }
 
     private var testGroup: some View {
-        HITGroup(footer: "Asks HITList through the same door Claude uses, as Claude would.") {
+        HITGroup(footer: "Asks HITList through the same door Claude Desktop and Claude Code use, as they would. HITList answers them while it is open.") {
             HITMenuRow("Test connection", systemImage: "bolt.horizontal", accessory: .none, action: runTest)
                 .disabled(testState == .running)
                 .accessibilityIdentifier("claude-test")
@@ -189,6 +180,23 @@ struct ClaudeSettingsSection: View {
                     .hitRowPadding()
             } else if testState == .running {
                 HITMenuRowLabel("Asking HITList…", systemImage: "hourglass").hitRowPadding()
+            }
+        }
+    }
+
+    // MARK: Claude Duet (Mac)
+
+    private var duetGroup: some View {
+        HITGroup("Claude Duet", footer: ClaudeIntegration.duetFooter(rule: rule)) {
+            ForEach(Array(ClaudeIntegration.duetSteps.enumerated()), id: \.offset) { index, step in
+                HITMenuRow(step.title, subtitle: step.detail, systemImage: "\(index + 1).circle", trailing: {
+                    if index == 0 {
+                        Button("Open Shortcuts") { openURL(ClaudeIntegration.shortcutsURL) }
+                            .buttonStyle(HITButtonStyle(.secondary, size: .small))
+                            .fixedSize()
+                            .accessibilityIdentifier("claude-open-shortcuts")
+                    }
+                })
             }
         }
     }
