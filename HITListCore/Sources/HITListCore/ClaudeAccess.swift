@@ -4,15 +4,17 @@ import Foundation
 /// either only the tasks labelled `sharedLabel` ("Only tasks with @claude", the default since brief 55),
 /// or every task except those labelled `hiddenLabel` ("All tasks but @private").
 ///
-/// A subtask follows its parent, and in "All tasks but @private" its own @private hides it as well. A hidden task is invisible to every
-/// connector tool and to the export: not listed, not counted, not reachable by id, not searchable.
+/// `hiddenLabel` hides in both modes (brief 216, second round; until then @claude decided alone in its own): a task that
+/// is @private, or that sits anywhere under one that is, is never Claude's, whatever other label it has. A subtask
+/// otherwise follows the task it belongs to. A hidden task is invisible to every connector tool and to the export: not
+/// listed, not counted, not reachable by id, not searchable.
 /// A Group or label is shown only when it has no tasks at all or at least one visible task, so the name
 /// of a Group that holds nothing but hidden tasks never reaches Claude either.
 public struct ClaudeAccessRule: Equatable, Sendable {
     public enum Mode: String, CaseIterable, Sendable {
         /// Claude sees every task except those labelled `hiddenLabel`.
         case allExceptHidden = "allExcept"
-        /// Claude sees only the tasks labelled `sharedLabel`.
+        /// Claude sees only the tasks labelled `sharedLabel`, and of those none labelled `hiddenLabel`.
         case onlyShared = "onlyShared"
     }
 
@@ -46,21 +48,35 @@ public struct ClaudeAccessRule: Equatable, Sendable {
     /// Label names compare like quick add's: case-insensitively.
     static func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
 
-    /// Whether a task in its own right with these labels is visible.
-    public func allows(labelNames: [String]) -> Bool {
-        switch mode {
-        case .allExceptHidden: !labelNames.contains { Self.same($0, hiddenLabel) }
-        case .onlyShared: labelNames.contains { Self.same($0, sharedLabel) }
-        }
+    /// Whether these labels hide a task, in either mode. With one name given to both, in "Only tasks with @claude" it
+    /// shares, as the page says it does; it would otherwise show nothing at all.
+    private func hides(_ labelNames: [String]) -> Bool {
+        if mode == .onlyShared, Self.same(hiddenLabel, sharedLabel) { return false }
+        return labelNames.contains { Self.same($0, hiddenLabel) }
     }
 
-    /// Whether `task` is visible: a subtask by its parent's labels, any other task by its own; and in "All tasks but
-    /// @private" a subtask labelled @private itself is hidden too, so a task marked private stays private wherever it
-    /// sits (round 32, brief 157: nested under a visible task, it used to show).
+    /// Whether a task in its own right with these labels is visible.
+    public func allows(labelNames: [String]) -> Bool {
+        guard !hides(labelNames) else { return false }
+        return mode == .allExceptHidden || labelNames.contains { Self.same($0, sharedLabel) }
+    }
+
+    /// No task sits this deep. Sub-tasks go one level, but two devices can nest them further until the next tidying
+    /// (`Deduplicator.repairSubtasks`), or in a ring.
+    private static let deepest = 50
+
+    /// Whether `task` is visible: neither it nor any task above it is @private (round 32, brief 157: nested under a
+    /// visible task, a private one used to show; brief 216: two below a private one, too), and the task at the top is
+    /// one this mode shows.
     public func isVisible<T>(_ task: T, labelNames: (T) -> [String], parent: (T) -> T?) -> Bool {
-        guard let parent = parent(task) else { return allows(labelNames: labelNames(task)) }
-        guard allows(labelNames: labelNames(parent)) else { return false }
-        return mode != .allExceptHidden || allows(labelNames: labelNames(task))
+        var current = task
+        for _ in 0..<Self.deepest {
+            let names = labelNames(current)
+            guard !hides(names) else { return false }
+            guard let above = parent(current) else { return allows(labelNames: names) }
+            current = above
+        }
+        return false
     }
 
     /// The visible tasks among `tasks`, in their order.
@@ -75,9 +91,9 @@ public struct ClaudeAccessRule: Equatable, Sendable {
 
     /// The labels a task Claude adds or edits must keep: in `onlyShared` mode the shared label, so a
     /// task Claude made or changed never drops out of its own sight by accident. Returns `labelNames`
-    /// with it added when missing.
+    /// with it added when missing. A task given @private is left as it is: it was hidden on purpose.
     public func labelsKeepingAccess(_ labelNames: [String]) -> [String] {
-        guard mode == .onlyShared, !labelNames.contains(where: { Self.same($0, sharedLabel) }) else { return labelNames }
+        guard mode == .onlyShared, !hides(labelNames), !labelNames.contains(where: { Self.same($0, sharedLabel) }) else { return labelNames }
         return labelNames + [sharedLabel]
     }
 }

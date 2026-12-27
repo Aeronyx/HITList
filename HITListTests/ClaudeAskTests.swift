@@ -683,9 +683,11 @@ final class ClaudeAskTests: XCTestCase {
         XCTAssertFalse(result.text.contains("Hide the ring"), result.text)
         let list = handler(Self.allBut, in: context).call(ClaudeTools.listTasks, [:])
         XCTAssertTrue(list.text.contains("\"0 of 1\""), list.text)
-        // In the other mode a sub-task follows its task, whatever its own labels.
+        // In the other mode too: a sub-task follows its task, but for one that is @private itself.
         trip.labels = [try TaskActions.findOrCreateLabel(named: "claude", in: context)]
-        XCTAssertTrue(handler(Self.onlyShared, in: context).call(ClaudeTools.getTask, ["id": .string(trip.id.uuidString)]).text.contains("Hide the ring"))
+        let shared = handler(Self.onlyShared, in: context).call(ClaudeTools.getTask, ["id": .string(trip.id.uuidString)]).text
+        XCTAssertTrue(shared.contains("Renew passport"))
+        XCTAssertFalse(shared.contains("Hide the ring"), shared)
     }
 
     /// Nothing is shared until a task is labelled, and an empty list says how, whatever else the store holds.

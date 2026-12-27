@@ -105,8 +105,19 @@ final class ClaudeGatingTests: XCTestCase {
         }
         let phone = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(), mac: false)
         XCTAssertTrue(phone.contains("Claude Duet") && phone.contains("your Mac"), phone)
-        XCTAssertFalse(ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(), mac: true).contains("nothing on this Mac"),
-                       "HITList's other Shortcuts actions are the person's own, whatever this switch says")
+        let mac = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(), mac: true)
+        XCTAssertTrue(mac.contains("Claude Desktop, Claude Code and Ask HITList get nothing"),
+                      "HITList's other Shortcuts actions are the person's own, whatever this switch says: \(mac)")
+    }
+
+    /// @private hides in both modes (brief 216, second round), and the default's words say so, by the name it has.
+    func testTheDefaultModeSaysThatPrivateHidesHereToo() {
+        for mac in [true, false] {
+            let words = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(mode: .onlyShared, hiddenLabel: "home", sharedLabel: "ai"), mac: mac)
+            XCTAssertTrue(words.contains("One that is @home as well stays hidden."), words)
+            let one = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(mode: .onlyShared, hiddenLabel: "ai", sharedLabel: "ai"), mac: mac)
+            XCTAssertFalse(one.contains("stays hidden"), one)
+        }
     }
 
     /// The steps in order, by the names Duet and Shortcuts give their own controls (Duet 1.261217, macOS 27.2), and the

@@ -54,10 +54,12 @@ enum ClaudeIntegration {
     static func accessFooter(rule: ClaudeAccessRule, mac: Bool) -> String {
         let label = switch rule.mode {
         case .allExceptHidden: "Label a task @\(rule.hiddenLabel) to keep it from Claude."
+        // Since brief 216's second round @private hides here too; with one name for both labels it can't.
         case .onlyShared: "Label a task @\(rule.sharedLabel) to share it with Claude; tasks Claude adds get the label too."
+            + (rule.allows(labelNames: [rule.sharedLabel, rule.hiddenLabel]) ? "" : " One that is @\(rule.hiddenLabel) as well stays hidden.")
         }
         return mac
-            ? "\(label) A hidden task's subtasks are hidden with it. With Claude integration off, HITList tells Claude nothing."
+            ? "\(label) A hidden task's subtasks are hidden with it. With Claude integration off, Claude Desktop, Claude Code and Ask HITList get nothing."
             : "\(label) Copy for Claude and the Ask HITList action in Shortcuts follow this. Claude Duet reaches HITList through your Mac, even when you ask it on your iPhone; set it up in HITList there. Claude's own iPhone app can't connect to HITList."
     }
 
