@@ -134,22 +134,42 @@ final class ClaudeConnector {
         let settings = settings
         return ClaudeEndpoint(token: token, isAllowed: { settings.isAllowed }) { tool, arguments in
             // The rule is read per call, so a change in Settings → Claude applies to the next one.
-            ClaudeToolHandler(
-                context: context, rule: settings.rule,
-                log: { message, fields in
-                    _ = CloudSyncMonitor.shared.write(.note, message, fields: fields.merging(["via": "claude"]) { mine, _ in mine })
-                },
-                didWrite: { Task { await NotificationScheduler.reschedule(context: context) } },
-                didComplete: { completed in
-                    NotificationCenter.default.post(name: .claudeDidCompleteTask, object: nil,
-                                                    userInfo: [ClaudeConnector.completedTaskKey: completed])
-                }
-            ).call(tool, arguments)
+            ClaudeToolHandler.live(context: context, rule: settings.rule).call(tool, arguments)
         }
     }
 
     /// The `CompletedTask` in a `.claudeDidCompleteTask` notification.
     static let completedTaskKey = "completedTask"
+}
+
+extension ClaudeToolHandler {
+    /// How a call of Claude's came in, for the sync log.
+    enum Door: Equatable {
+        /// The `hitlist-mcp` helper, for Claude Desktop and Claude Code.
+        case connector
+        /// The Ask HITList action, in a shortcut (brief 216: Claude Duet).
+        case shortcut
+
+        /// What every line says besides the tool and the task.
+        var logFields: [String: String] {
+            self == .shortcut ? ["via": "claude", "by": "shortcut"] : ["via": "claude"]
+        }
+    }
+
+    /// The handler as the app runs it for Claude, whichever door a call came in by: one line in the sync log for each
+    /// write, the reminders after it, and the Undo toast after a completion.
+    static func live(context: ModelContext, rule: ClaudeAccessRule, door: Door = .connector) -> ClaudeToolHandler {
+        ClaudeToolHandler(
+            context: context, rule: rule,
+            log: { message, fields in
+                _ = CloudSyncMonitor.shared.write(.note, message, fields: fields.merging(door.logFields) { mine, _ in mine })
+            },
+            didWrite: { Task { await NotificationScheduler.reschedule(context: context) } },
+            didComplete: { completed in
+                NotificationCenter.default.post(name: .claudeDidCompleteTask, object: nil,
+                                                userInfo: [ClaudeConnector.completedTaskKey: completed])
+            })
+    }
 }
 
 extension Notification.Name {

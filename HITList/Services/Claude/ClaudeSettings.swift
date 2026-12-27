@@ -26,7 +26,23 @@ struct ClaudeSettings {
 
     var isAllowed: Bool {
         get { defaults.bool(forKey: allowedKey) }
-        nonmutating set { defaults.set(newValue, forKey: allowedKey) }
+        nonmutating set {
+            defaults.set(newValue, forKey: allowedKey)
+            // Switched off, no number of the last list means anything (brief 216).
+            if !newValue { lastList = nil }
+        }
+    }
+
+    var lastListKey: String { key(Preferences.claudeLastList) }
+
+    /// The last list "Ask HITList" gave on this device: the tasks' ids and dates, never their words
+    /// (`ClaudeAskLastList`), so that "done 2" and "more" mean something for an hour.
+    var lastList: ClaudeAskLastList? {
+        get { defaults.data(forKey: lastListKey).flatMap { try? JSONDecoder().decode(ClaudeAskLastList.self, from: $0) } }
+        nonmutating set {
+            guard let list = newValue, let data = try? JSONEncoder().encode(list) else { return defaults.removeObject(forKey: lastListKey) }
+            defaults.set(data, forKey: lastListKey)
+        }
     }
 
     /// Which tasks Claude (and the export) may see. With nothing stored: only tasks with @claude (brief 55;
@@ -41,6 +57,8 @@ struct ClaudeSettings {
             defaults.set(newValue.mode.rawValue, forKey: modeKey)
             defaults.set(newValue.hiddenLabel, forKey: hiddenLabelKey)
             defaults.set(newValue.sharedLabel, forKey: sharedLabelKey)
+            // A list given under another rule is no list any more.
+            lastList = nil
         }
     }
 }
@@ -51,4 +69,5 @@ extension Preferences {
     static let claudeMode = "claude.mode"
     static let claudeHiddenLabel = "claude.hiddenLabel"
     static let claudeSharedLabel = "claude.sharedLabel"
+    static let claudeLastList = "claude.lastList"
 }
