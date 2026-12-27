@@ -71,9 +71,9 @@ final class TodoistEarlierImportTests: XCTestCase {
     /// After Undo: what stayed of an import because he had added to it.
     func testWhatUndoKeptIsSaid() {
         XCTAssertEqual(TodoistEarlierImport(kept: 3).line,
-                       "3 tasks stay as they are here because you had added to them, whatever Todoist has now. “Copy what can’t come across” lists them.")
+                       "3 tasks stay as they are here, whatever Todoist has now: your own, or ones you had added to. “Copy what can’t come across” lists them.")
         XCTAssertEqual(TodoistEarlierImport(kept: 1).line,
-                       "1 task stays as it is here because you had added to it, whatever Todoist has now. “Copy what can’t come across” lists it.")
+                       "1 task stays as it is here, whatever Todoist has now: your own, or one you had added to. “Copy what can’t come across” lists it.")
         XCTAssertNil(TodoistEarlierImport(kept: 0).line)
         // Tasks of his own that an import had matched, renamed or moved since.
         XCTAssertEqual(TodoistEarlierImport(kept: 2, own: 2).line,
@@ -81,7 +81,7 @@ final class TodoistEarlierImportTests: XCTestCase {
         XCTAssertEqual(TodoistEarlierImport(kept: 1, own: 1).line,
                        "1 task of your own stays as it is here, whatever Todoist has now. “Copy what can’t come across” lists it.")
         XCTAssertEqual(TodoistEarlierImport(kept: 5, own: 2).line,
-                       "5 tasks stay as they are here, your own or ones you had added to, whatever Todoist has now. “Copy what can’t come across” lists them.")
+                       "5 tasks stay as they are here, whatever Todoist has now: your own, or ones you had added to. “Copy what can’t come across” lists them.")
     }
 
     // MARK: Open in Todoist

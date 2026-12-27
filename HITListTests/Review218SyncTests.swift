@@ -35,7 +35,7 @@ final class Review218SyncTests: XCTestCase {
         for device in devices { device.engine.echo = nil; await device.start() }
         let road = Road("mac", folder: folder, now: now, container: mac.container), onPhone = Road("phone", folder: folder, now: now, container: phone.container)
         // The app's own call (`TodoistImportModel.hearing`): what the phone has sent is fetched before Undo.
-        road.hearFirst = { await mac.engine.syncWithin(.seconds(15), reason: "Undo last import") }
+        road.hearFirst = { await mac.engine.hearsWithin(.seconds(15), reason: "Undo last import") }
         try await road.firstImport(MadeUpTodoist.dayZero(now: now, day0: day0), on: day0)
         try await mac.sync()
         try await phone.sync()

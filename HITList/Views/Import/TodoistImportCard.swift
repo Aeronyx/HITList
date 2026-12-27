@@ -146,12 +146,12 @@ final class TodoistImportModel {
                            isInMemory: { ModelContainerFactory.isRunningInMemory }, hearFirst: hearing(on: .shared))
     }
 
-    /// What `hearFirst` is on this launch: the engine's own bounded fetch and send, at most 15 s, false where it cannot run
+    /// What `hearFirst` is on this launch: the engine's own bounded fetch, at most 15 s, false where it cannot run
     /// (signed out, offline, held). SwiftData's mirror has no such call.
     static func hearing(on board: SyncEngineBoard) -> (() async -> Bool)? {
         if TodoistAccountFixture.unheard { return { try? await Task.sleep(for: .seconds(4)); return false } }
         guard board.engine == .own else { return nil }
-        return { await SyncEngine.shared?.syncWithin(.seconds(15), reason: "Undo last import") ?? false }
+        return { await SyncEngine.shared?.hearsWithin(.seconds(15), reason: "Undo last import") ?? false }
     }
 
     /// Reading, or importing: the ways in and Undo take no press (round 2, C4). Reading the completed listing too
@@ -384,6 +384,8 @@ final class TodoistImportModel {
         }
         earlierImport?.completedOnly = plan?.completedReport?.completedOnly == true
         if let report = plan?.account { earlierImport?.heldBack += report.alreadyThereThen + report.alreadyThereThenLines }
+        // With completed tasks alone to come, what is new there is not here either, and stays there.
+        if let report = plan?.completedReport, report.completedOnly { earlierImport?.heldBack += report.openTasksNew + report.openLinesNew }
         if earlierImport == nil, let report = plan?.account, !report.keptTitles.isEmpty {
             earlierImport = TodoistEarlierImport(kept: report.keptTitles.count, own: report.keptOwn)
         }
@@ -423,7 +425,8 @@ final class TodoistImportModel {
 
     func run(context: ModelContext) async {
         // One import at a time, and only from a preview (C4); not while the completed listing is read (brief 188).
-        guard phase == .preview, completedReading == nil, let shown = plan, shown.hasWork else { return }
+        // Nor while Undo asks iCloud: the import would be the last one by the time Undo goes on (brief 218's second review).
+        guard phase == .preview, completedReading == nil, !isHearing, undoing == nil, let shown = plan, shown.hasWork else { return }
         guard !refusedInMemory() else { return }
         // The plan is made again at the press (B1): a store that changed since the preview (another device's sync)
         // shows the preview again, and nothing is written.
@@ -496,11 +499,17 @@ final class TodoistImportModel {
 
     /// `unheard`: he was asked again, and goes on without what his other devices have sent (brief 218).
     func undoShowingWork(context: ModelContext, unheard: Bool = false) async {
-        guard !isBusy, receipt != nil, !refusedInMemory() else { return }
+        guard !isBusy, let asked = receipt, !refusedInMemory() else { return }
         if let hearFirst, !unheard {
             isHearing = true
             let heard = await hearFirst()
             isHearing = false
+            // The one he was asked about, or none.
+            guard TodoistImporter.loadReceipt(at: receiptURL) == asked else {
+                receipts = TodoistImporter.loadReceipts(at: receiptURL)
+                message = Self.changedReceiptSentence
+                return
+            }
             guard heard else {
                 askUnheard = true
                 return
@@ -848,7 +857,7 @@ struct TodoistImportCard: View {
                     Task { await model.run(context: context) }
                 }
                 .buttonStyle(.hitPrimary)
-                .disabled(!plan.hasWork || model.phase != .preview || model.completedReading != nil)
+                .disabled(!plan.hasWork || model.phase != .preview || model.completedReading != nil || model.isHearing || model.undoing != nil)
                 .accessibilityIdentifier("todoist-import-confirm")
             }
         }

@@ -176,7 +176,7 @@ private struct Planner {
     /// By the record, a task or line here → the one Todoist id it stands in for (`settleTies`).
     var standsFor: [String: String] = [:]
     /// Data review 1: what the open part would have brought, when the run writes completed tasks only.
-    var openLeft: (tasks: Int, groups: Int, labels: Int, filters: Int, alreadyThere: Int)?
+    var openLeft: (tasks: Int, lines: Int, groups: Int, labels: Int, filters: Int, alreadyThere: Int)?
     var nextID = 0
     var sectionLabels: [String] = []
     var sectionsInNotes = 0
@@ -242,7 +242,7 @@ private struct Planner {
     /// (one line says how to bring it: the switch off) and planned no further: no task, Group, label or filter, and the
     /// completed tasks wear only the Groups and labels that are here. The title matches are kept, for the record.
     mutating func leaveTheOpenPart() {
-        openLeft = (plan.taskCount, plan.groupsToMake.count, plan.labelsToMake.count, plan.filters.count, report.alreadyThereThen)
+        openLeft = (plan.taskCount, plan.tasks.reduce(0) { $0 + $1.checklist.count }, plan.groupsToMake.count, plan.labelsToMake.count, plan.filters.count, report.alreadyThereThen)
         for line in plan.projects {
             guard let id = line.todoistID else { continue }
             switch line.destination {
@@ -882,7 +882,7 @@ private struct Planner {
         counts.calendar = calendar
         if let openLeft {
             counts.completedOnly = true
-            (counts.openTasksNew, counts.groupsNew, counts.labelsNew, counts.filtersNew, counts.openAlreadyThere) = openLeft
+            (counts.openTasksNew, counts.openLinesNew, counts.groupsNew, counts.labelsNew, counts.filtersNew, counts.openAlreadyThere) = openLeft
         }
 
         // A completion of a repeating task (API review 2): its listed due repeats, or its task is in the account and

@@ -344,9 +344,10 @@ public struct TodoistEarlierImport: Equatable, Sendable {
 
     private var keptLine: String? {
         guard kept > 0 else { return nil }
-        let one = kept == 1, it = one ? "it" : "them"
-        let why = keptOwn == 0 ? " because you had added to \(it)" : keptOwn == kept ? "" : ", your own or ones you had added to"
-        return "\(TodoistCompleted.number(kept)) \(one ? "task" : "tasks")\(keptOwn == kept ? " of your own" : "") \(one ? "stays as it is" : "stay as they are") here\(why), whatever Todoist has now. “Copy what can’t come across” lists \(it)."
+        // The record does not say which were made and which matched one of his by its title: the reason is given as both.
+        let one = kept == 1, areHis = keptOwn == kept
+        let why = areHis ? "" : one ? ": your own, or one you had added to" : ": your own, or ones you had added to"
+        return "\(TodoistCompleted.number(kept)) \(one ? "task" : "tasks")\(areHis ? " of your own" : "") \(one ? "stays as it is" : "stay as they are") here, whatever Todoist has now\(why). “Copy what can’t come across” lists \(one ? "it" : "them")."
     }
 
     /// How often it is pressed: nothing for once, ", twice", ", 3 times".

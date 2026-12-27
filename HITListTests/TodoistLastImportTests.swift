@@ -425,10 +425,10 @@ final class TodoistLastImportTests: XCTestCase {
         first.serve()
         let client = TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]), log: { _ in })
         let account = try await client.readAccount(token: "made-up"), listing = await client.readCompleted(token: "made-up", account: account, now: day0) { _ in }
-        let open = TodoistAccountMapping.plan(account, existing: try Importer0921.existing(in: context, ledgerURL: road.ledgerURL), now: day0)
+        let open = Mapping0923.plan(account, existing: try Importer0921.existing(in: context, ledgerURL: road.ledgerURL), now: day0)
         _ = try await Importer0921.run(open, in: context, now: day0, backup: { _ in }, receiptURL: road.receiptURL, ledgerURL: road.ledgerURL)
         let day2 = day0.addingTimeInterval(2 * 86_400)
-        let done = TodoistAccountMapping.plan(account, existing: try Importer0923.existing(in: context, ledgerURL: road.ledgerURL, completed: true, receiptURL: road.receiptURL),
+        let done = Mapping0923.plan(account, existing: try Importer0923.existing(in: context, ledgerURL: road.ledgerURL, completed: true, receiptURL: road.receiptURL),
                                               now: day2, completed: listing)
         _ = try await Importer0923.run(done, in: context, now: day2, backup: { _ in }, receiptURL: road.receiptURL, ledgerURL: road.ledgerURL)
         try live(in: road)
@@ -462,7 +462,7 @@ final class TodoistLastImportTests: XCTestCase {
         await road.model.undoShowingWork(context: context)
         XCTAssertEqual(road.model.message, "Removed 40 tasks, 3 Groups, 3 labels, 2 filters from the last import. 1 task holding a checklist line you added stayed. 1 Group or label that now holds something of yours stayed.")
         XCTAssertNil(road.model.receipt, "the row is gone")
-        XCTAssertEqual(road.model.earlierImport?.line, "1 task stays as it is here because you had added to it, whatever Todoist has now. “Copy what can’t come across” lists it.")
+        XCTAssertEqual(road.model.earlierImport?.line, "1 task stays as it is here, whatever Todoist has now: your own, or one you had added to. “Copy what can’t come across” lists it.")
         XCTAssertTrue(road.model.plan?.leftBehindText.contains("Tasks that stay as they are here (Todoist may have changed them since):\n- Build the desk") == true)
         XCTAssertEqual(road.model.plan?.skipped.map(\.title), ["Call the bank"], "his own, open here too")
         XCTAssertEqual(try button(), "Import 42 tasks")

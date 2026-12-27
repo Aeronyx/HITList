@@ -436,6 +436,8 @@ public struct TodoistPlan: Equatable, Sendable {
         /// new in Todoist is counted for one line saying how to bring it (the switch off).
         public var completedOnly = false
         public var openTasksNew = 0
+        /// The sub-tasks of those.
+        public var openLinesNew = 0
         public var groupsNew = 0
         public var labelsNew = 0
         public var filtersNew = 0

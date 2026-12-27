@@ -200,6 +200,21 @@ public actor SyncCore: SyncTransportDelegate {
     /// not ready for this build, is tried again first), and what the transport throws. Never call it from inside
     /// `handle`.
     public func syncNow() async throws {
+        try await readyForSyncNow()
+        try await transport.fetch()
+        try await transport.send()
+    }
+
+    /// The fetch of `syncNow` alone, for what must not go on before iCloud was heard (Undo last import): whether a whole fetch
+    /// ended after this was asked. A fetch that stopped early is told (`didFetch(error:)`), not thrown, and counts for nothing.
+    public func fetchNow() async throws -> Bool {
+        let before = lastFetchEnded
+        try await readyForSyncNow()
+        try await transport.fetch()
+        return lastFetchEnded != before
+    }
+
+    private func readyForSyncNow() async throws {
         try await serially {
             guard loaded, transportStarted else { throw SyncCoreError.notStarted }
             if hold?.triedOnReturn == true {
@@ -209,8 +224,6 @@ public actor SyncCore: SyncTransportDelegate {
             publish()
             if let hold { throw SyncCoreError.held(hold) }
         }
-        try await transport.fetch()
-        try await transport.send()
     }
 
     /// Tries again after a hold the app or time can lift: `duplicates` (after the app merged them), `failed`,

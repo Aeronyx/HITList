@@ -78,6 +78,8 @@ final class Lab218 {
         case .v0923: existing = try Importer0923.existing(in: context, ledgerURL: ledgerURL, completed: completed != nil, receiptURL: receiptURL)
         case .current: existing = try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: completed != nil, receiptURL: receiptURL)
         }
+        // A released version plans as it did (`Review218OldPlanner.swift`): today's rules never tie several to one here.
+        guard version == .current else { return Mapping0923.plan(account, existing: existing, now: moment ?? now, completed: completed) }
         return TodoistAccountMapping.plan(account, existing: existing, now: moment ?? now, completed: completed)
     }
 

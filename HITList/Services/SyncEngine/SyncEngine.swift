@@ -347,20 +347,34 @@ final class SyncEngine {
     func syncWithin(_ limit: Duration, reason: String) async -> Bool {
         guard isStarted else { return false }
         let core = self.core
-        // Two tasks and the first answer, not a task group: a group waits for every child, and the sync does not stop
-        // when it is cancelled, so a group would not keep to the limit. The sync goes on after the limit if it must.
-        let finished: Bool = await withCheckedContinuation { (answer: CheckedContinuation<Bool, Never>) in
+        let finished = await Self.within(limit) { try await core.syncNow(); return true }
+        say("Sync for \(reason): \(finished ? "done" : "not finished within \(limit), or it stopped")")
+        return finished
+    }
+
+    /// Whether iCloud was heard to its end within `limit`: before something here is taken away for good (Undo last import), what
+    /// the other devices have sent has to be here. What this device sends may still be on its way up (the second review of brief
+    /// 218: thousands of deletions take minutes, and were taken for an iCloud that could not be checked).
+    func hearsWithin(_ limit: Duration, reason: String) async -> Bool {
+        guard isStarted else { return false }
+        let core = self.core
+        let heard = await Self.within(limit) { try await core.fetchNow() }
+        say("Fetch for \(reason): \(heard ? "done" : "not finished within \(limit), or it stopped")")
+        return heard
+    }
+
+    /// `work`'s answer, false if it throws or takes longer. Two tasks and the first answer, not a task group: a group waits for
+    /// every child, and the sync does not stop when it is cancelled, so a group would not keep to the limit. It goes on after
+    /// the limit if it must.
+    private static func within(_ limit: Duration, _ work: @escaping @Sendable () async throws -> Bool) async -> Bool {
+        await withCheckedContinuation { (answer: CheckedContinuation<Bool, Never>) in
             let once = FirstAnswer(answer)
-            Task {
-                do { try await core.syncNow(); once.give(true) } catch { once.give(false) }
-            }
+            Task { once.give((try? await work()) ?? false) }
             Task {
                 try? await Task.sleep(for: limit)
                 once.give(false)
             }
         }
-        say("Sync for \(reason): \(finished ? "done" : "not finished within \(limit), or it stopped")")
-        return finished
     }
 
     /// Resumes a continuation once, with whichever answer comes first.
