@@ -5,7 +5,7 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
-## 1.0.0
+## 1.0.0 — build 38, 2026-12-27
 
 The version George lives in, and the one his friends get as 1.0. His notes on 0.9.23 (2026-12-26), what was left open
 from the rounds before it, and his last import from Todoist rehearsed (`dev/briefs/ROUND-41.md`). Every piece was read
