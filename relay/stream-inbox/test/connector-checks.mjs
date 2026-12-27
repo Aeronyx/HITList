@@ -55,7 +55,7 @@ const status = async () => (await keyed("GET", "/connector/status")).json;
 const door = async (body) => (await keyed("POST", "/__test/connector", body)).json;
 const clock = (offsetMs) => door({ offsetMs });
 /// The steps' times, shortened for what is let run out here; `{}` puts them back.
-const times = (value) => door({ times: value.come === undefined ? value : { comeAgain: value.come, ...value } });
+const times = (value) => door({ times: value.come === undefined ? value : { comeAgain: value.come, comeCopy: value.come, ...value } });
 const kept = async () => (await door({ look: true })).tables;
 const showCode = async () => {
   const { code } = (await keyed("POST", "/connector/code")).json;
@@ -1243,6 +1243,36 @@ inMain("the copy", async () => {
   await again.until(() => again.did.length === 1, "what waited");
   Object.assign(it, { socket: again.socket, pongs: again.pongs });
   again.socket.on.message = (text) => { again.hear(text); it.pongs = again.pongs; it.wake(); };
+
+  // How long is waited for a device that was woken: less for a question that the copy can answer.
+  await copy();
+  again.close();
+  await again.untilClosed();
+  await door({ forget: true });
+  const waited = async (name) => {
+    const started = Date.now();
+    const answer = await one.call(name, {});
+    await door({ forget: true });
+    return { ms: Date.now() - started, text: words(answer)[0] };
+  };
+  await times({ come: 6_000, comeAgain: 6_000, comeCopy: 300 });
+  const [question, waits] = [await waited("find_tasks"), await waited("complete_tasks")];
+  check("a question is answered from the copy without the whole wait for a device", question.ms < 5_000 && question.text.includes(asOf), `${question.ms} ms`);
+  check("a change is given all of it", waits.ms >= 6_000 && /It waits/.test(waits.text), `${waits.ms} ms`);
+  await times({});
+  const third = await mac().connect();
+  await third.until(() => third.did.length === 1, "what waited");
+  third.send({ type: "copy", asOf: new Date().toISOString(), text: null });
+  await until(async () => (await status()).copy === null, "the copy to be gone");
+  third.close();
+  await third.untilClosed();
+  await times({ come: 3_000, comeAgain: 3_000, comeCopy: 300 });
+  const without = await waited("find_tasks");
+  check("and so is a question when there is no copy", without.ms >= 3_000 && /can't be reached/.test(without.text), `${without.ms} ms`);
+  await times({});
+  await again.connect();
+  again.socket.on.message = (text) => { again.hear(text); it.pongs = again.pongs; it.wake(); };
+  Object.assign(it, { socket: again.socket, pongs: again.pongs });
 
   const long = `${"ü".repeat(139_999)}🥛${"z".repeat(300_000)}`;
   const tomorrow = new Date(Date.now() + DAY).toISOString();

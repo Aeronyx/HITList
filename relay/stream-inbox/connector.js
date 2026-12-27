@@ -66,6 +66,7 @@ const CALLS_A_MINUTE = 120;
 const TIMES = {
   take: 2_500, // after an offer: then the next device is asked too
   come: 35_000, // for a device to come, once all were woken
+  comeCopy: 12_000, // the same, for a question that the copy can answer
   comeAgain: 8_000, // the same, when none came for a call in the last two minutes (a woken iPhone is here in two or three)
   question: 25_000, // after `go`, for what only reads
   change: 45_000,
@@ -1022,6 +1023,10 @@ export class HITListConnector extends DurableObject {
       + `ask for it again: how it ended comes with a later answer.${waiting > 1 ? ` ${waiting} changes wait now.` : ""}`, isError: false };
   }
 
+  hasCopy() {
+    return this.sql.exec("SELECT 1 FROM copy").toArray().length > 0;
+  }
+
   /// The copy HITList left, when the person asked for one to be kept.
   fromCopy() {
     const copy = this.sql.exec("SELECT as_of, text FROM copy").toArray()[0];
@@ -1094,7 +1099,7 @@ export class HITListConnector extends DurableObject {
         } else if (patient) {
           if (comeBy === null) {
             const inVain = this.now() - this.getMeta("inVain", 0) < IN_VAIN_MS;
-            comeBy = Date.now() + (inVain ? this.times.comeAgain : this.times.come);
+            comeBy = Date.now() + (inVain ? this.times.comeAgain : call.readOnly && this.hasCopy() ? this.times.comeCopy : this.times.come);
             this.wakeDevices(call);
           }
           await this.until(() => isSettled() || this.ready().some(isFresh), Math.min(end, comeBy));
