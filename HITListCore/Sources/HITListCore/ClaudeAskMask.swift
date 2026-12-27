@@ -170,7 +170,7 @@ public enum ClaudeAskMask {
     }
 
     /// "12500" → "12,500".
-    private static func thousands(_ digits: String) -> String {
+    static func thousands(_ digits: String) -> String {
         var out = ""
         for (index, digit) in digits.enumerated() {
             if index > 0, (digits.count - index) % 3 == 0 { out.append(",") }

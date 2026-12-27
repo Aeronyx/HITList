@@ -83,7 +83,8 @@ final class ClaudeAskRequestTests: XCTestCase {
         for text in ["add Buy milk tomorrow 5pm #Home", "Add: Buy milk tomorrow 5pm #Home",
                      "add a task: Buy milk tomorrow 5pm #Home", "please add Buy milk tomorrow 5pm #Home",
                      "add “Buy milk tomorrow 5pm #Home”", "new task: Buy milk tomorrow 5pm #Home",
-                     "create a task called Buy milk tomorrow 5pm #Home", "Add a new task to Buy milk tomorrow 5pm #Home"] {
+                     "create a task called Buy milk tomorrow 5pm #Home", "Add a new task to Buy milk tomorrow 5pm #Home",
+                     "add to my list: Buy milk tomorrow 5pm #Home"] {
             XCTAssertEqual(ask(text), plain, text)
         }
         XCTAssertEqual(ask("add Task force agenda"), .add(text: "Task force agenda", description: nil),
@@ -101,8 +102,8 @@ final class ClaudeAskRequestTests: XCTestCase {
         XCTAssertEqual(ask("add Buy milk tomorrow\n2 cartons\noat"),
                        .add(text: "Buy milk tomorrow", description: "2 cartons\noat"))
         XCTAssertEqual(ask("add:\nBuy milk"), .add(text: "Buy milk", description: nil))
-        XCTAssertEqual(ask("add\n- Buy milk\n- Buy eggs"), .severalAtOnce)
-        XCTAssertEqual(ask("add 1. Buy milk\n2. Buy eggs"), .severalAtOnce)
+        XCTAssertEqual(ask("add\n- Buy milk\n- Buy eggs"), .severalAtOnce(.add))
+        XCTAssertEqual(ask("add 1. Buy milk\n2. Buy eggs"), .severalAtOnce(.add))
     }
 
     func testDone() {
@@ -113,6 +114,10 @@ final class ClaudeAskRequestTests: XCTestCase {
         }
         for text in ["done", "complete", "mark as done"] { XCTAssertEqual(ask(text), .incomplete(.done), text) }
         XCTAssertEqual(ask("done Go to bank"), .done(target("Go to bank")))
+        for text in ["done 1, 2 and 3", "done 1 and 2", "mark 1, 2 as done", "complete #1 & #2"] {
+            XCTAssertEqual(ask(text), .severalAtOnce(.done), text)
+        }
+        XCTAssertEqual(ask("show 1, 2"), .severalAtOnce(.show))
     }
 
     func testShow() {

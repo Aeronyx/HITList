@@ -67,7 +67,7 @@ private struct Conversation {
         case .find(let words): return try found(words, isAWildGuess: false)
         case .words(let words): return try found(words, isAWildGuess: true)
         case .add(let text, let description): return add(text, description)
-        case .severalAtOnce: return reply.oneAtATime
+        case .severalAtOnce(let verb): return reply.oneAtATime(verb)
         case .done(let target): return try with(target, to: .done, complete)
         case .show(let target): return try with(target, to: .show) { item, _ in show(item) }
         case .move(let changes): return try move(changes)
@@ -142,8 +142,8 @@ private struct Conversation {
 
     private func more() -> String {
         guard var last = settings.lastList, last.isFresh(at: handler.now) else { return reply.noListToGoOnWith }
-        // No page holds more rows than this.
-        let next = last.entries.enumerated().dropFirst(last.shown).prefix(60)
+        // A hundred of the shortest rows there are would not fit on a page.
+        let next = last.entries.enumerated().dropFirst(last.shown).prefix(100)
         let page = reply.more(next.compactMap { entry in item(withID: entry.element.id).map { (entry.offset + 1, $0) } },
                               stored: last.entries.count, total: last.total)
         if page.shown > 0 {
@@ -189,12 +189,13 @@ private struct Conversation {
         }
     }
 
-    /// A completed task of that very title: "done" says it is done, "show" shows it.
+    /// A completed task of that very title: "done" says it is done, "show" shows it. By the title itself only: there may
+    /// be thousands of them.
     private func completed(_ target: ClaudeAskTarget, _ verb: ClaudeAskVerb,
                            _ action: (ClaudeAskItem, ClaudeAskLastList.Entry?) -> String) throws -> String? {
         guard verb == .done || verb == .show else { return nil }
         let tasks = try handler.visibleTasks().filter(\.isCompleted).sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
-        switch match(target, among: tasks) {
+        switch ClaudeAskMatch.of(target.titles, among: tasks.map(\.title)) {
         case .one(let index): return action(items([tasks[index]])[0], nil)
         case .several(let indices): return action(items([tasks[indices[0]]])[0], nil)
         case .near, .none: return nil
@@ -206,8 +207,9 @@ private struct Conversation {
     private func match(_ target: ClaudeAskTarget, among tasks: [TaskItem]) -> ClaudeAskMatch {
         let match = ClaudeAskMatch.of(target.titles, among: tasks.map(\.title))
         guard !match.isExact else { return match }
+        let masked = tasks.map { ClaudeAskMask.plain($0.title) }
         for length in ClaudeAskReply.titleLengths {
-            let shown = ClaudeAskMatch.of(target.titles, among: tasks.map { ClaudeAskMask.plain($0.title, atMost: length) })
+            let shown = ClaudeAskMatch.of(target.titles, among: masked.map { ClaudeAskMask.cut($0, to: length) })
             if shown.isExact { return shown }
         }
         return match
@@ -222,7 +224,10 @@ private struct Conversation {
         switch settings.lastList?.entry(number, at: handler.now) {
         case nil, .stale: reply.noList(for: verb)
         case .beyond(let last): reply.beyondTheList(last, for: verb)
-        case .entry(let entry): item(withID: entry.id).map { action($0, entry) } ?? reply.numberIsGone(for: verb)
+        case .entry(let entry):
+            // Done since the list was given: there is nothing left to complete, move or rename.
+            item(withID: entry.id).map { verb != .show && $0.isCompleted ? reply.alreadyDone($0) : action($0, entry) }
+                ?? reply.numberIsGone(for: verb)
         }
     }
 

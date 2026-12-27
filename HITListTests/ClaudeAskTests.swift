@@ -331,6 +331,12 @@ final class ClaudeAskTests: XCTestCase {
         try insert("Something urgent", due: day(0), priority: 1)
         XCTAssertEqual(ask("done 2"), "Done: ‘Call Ingrid’.")
         XCTAssertTrue(second.isCompleted)
+        for text in ["done 2", "move 2 to friday", "rename 2 to Call Maud"] {
+            XCTAssertEqual(ask(text), "‘Call Ingrid’ is already done. Nothing changed.", text)
+        }
+        XCTAssertEqual(second.dueDate, day(0))
+        XCTAssertEqual(ask("show 2"), "‘Call Ingrid’ (done Wed Nov 4)")
+        XCTAssertEqual(ask("done 1 and 3"), "One task at a time: done 1, then done 2. Nothing changed.")
         XCTAssertEqual(ask("done number 1"), "Done: ‘Fetch both parcels’.")
     }
 
@@ -565,6 +571,54 @@ final class ClaudeAskTests: XCTestCase {
                 XCTAssertEqual(task.dueDate, seed.due, seed.title)
                 if seed.parent == nil { XCTAssertEqual(task.isCompleted, seed.done, seed.title) }
             }
+        }
+    }
+
+    /// The same for requests nobody thought of: verbs, filters, numbers and pieces of every title, visible and hidden,
+    /// put together by chance, one after the other, so a list, its numbers and the changes before them count too.
+    func testNoRequestPutTogetherByChanceTellsTheStoresApart() throws {
+        let words = seeds.flatMap { $0.title.split(separator: " ").map(String.init) } + ["Counselling", "other", "late", "bags"]
+        let verbs = ["done", "complete", "show", "find", "search for", "list", "mark", "what's", ""]
+        let filters = ["today", "overdue", "inbox", "upcoming", "all", "more", "help", "completed", "p1", "recurring", "no date", "@private",
+                       "@claude", "#Counselling", "#Travel", "has date & !@claude", "search: ", "\"", "(", "&", "|", "!"]
+        for (rule, seed) in [(Self.allBut, UInt64(216)), (Self.onlyShared, UInt64(612))] {
+            var chance = Chance(state: seed)
+            settings.rule = rule
+            let whole = try store(onlyWhatIsVisibleUnder: nil), without = try store(onlyWhatIsVisibleUnder: rule)
+            let otherSuite = suiteName + "-chance"
+            let other = ClaudeSettings(defaults: UserDefaults(suiteName: otherSuite)!, storeSuffix: nil)
+            defer { UserDefaults().removePersistentDomain(forName: otherSuite) }
+            other.isAllowed = true
+            other.rule = rule
+            for step in 0..<250 {
+                let title = seeds.randomElement(using: &chance)!.title, some = words.shuffled(using: &chance).prefix(Int.random(in: 1...3, using: &chance))
+                let request = switch Int.random(in: 0..<8, using: &chance) {
+                case 0: filters.randomElement(using: &chance)!
+                case 1: filters.shuffled(using: &chance).prefix(3).joined(separator: " ")
+                case 2: verbs.randomElement(using: &chance)! + " " + title
+                case 3: verbs.randomElement(using: &chance)! + " " + some.joined(separator: " ")
+                case 4: verbs.randomElement(using: &chance)! + " \(Int.random(in: 1...12, using: &chance))"
+                case 5: "move \(title) to " + ["friday 5pm", "no date", "every monday", title].randomElement(using: &chance)!
+                case 6: "rename \(title) to " + some.joined(separator: " ")
+                default: "add " + some.joined(separator: " ") + [" tomorrow", " p1 friday", ""].randomElement(using: &chance)!
+                }
+                let answer = ClaudeAsk(settings: settings) { [unowned self] in handler($0, in: whole.mainContext) }.answer(request)
+                let expected = ClaudeAsk(settings: other) { [unowned self] in handler($0, in: without.mainContext) }.answer(request)
+                XCTAssertEqual(answer, expected, "seed \(seed), step \(step), \(rule.mode): \(request)")
+                XCTAssertLessThanOrEqual(answer.utf16.count, ClaudeAskReply.limit)
+            }
+        }
+    }
+
+    /// The same numbers every run.
+    private struct Chance: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
         }
     }
 

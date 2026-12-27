@@ -19,8 +19,8 @@ public enum ClaudeAskRequest: Equatable, Sendable {
     case find(String)
     /// Quick-add words, and what stood on the lines under them.
     case add(text: String, description: String?)
-    /// "add" with a list of tasks under it: one at a time.
-    case severalAtOnce
+    /// "add" with a list of tasks under it, "done 1, 2 and 3": one at a time.
+    case severalAtOnce(ClaudeAskVerb)
     case done(ClaudeAskTarget)
     case show(ClaudeAskTarget)
     /// "move A to B" in every way its "to"s split it, the longest title first.
@@ -175,16 +175,17 @@ struct ClaudeAskReader {
         if Self.after(["remind me"], in: text) != nil { return Self.add(text) }
 
         let line = Self.oneLine(text)
-        if let rest = Self.after(["done with", "done", "complete", "finish", "check off", "tick off", "cross off"], in: line) {
+        if let rest = Self.after(["done with", "done", "complete", "finish", "check off", "tick off", "cross off"], in: line) ?? Self.markedDone(line) {
+            if Self.areSeveralNumbers(rest) { return .severalAtOnce(.done) }
             return rest.isEmpty ? .incomplete(.done) : .done(ClaudeAskTarget(rest))
         }
-        if let rest = Self.markedDone(line) { return rest.isEmpty ? .incomplete(.done) : .done(ClaudeAskTarget(rest)) }
         if let rest = Self.after(["find", "search for", "search", "look for", "look up"], in: line) {
             let words = ClaudeAskRequest.lookedFor(in: rest)
             return words.isEmpty ? .incomplete(.find) : .find(words)
         }
         if let rest = Self.after(["show me", "show", "open", "details of", "details for", "tell me about"], in: line) {
             guard !rest.isEmpty else { return .incomplete(.show) }
+            if Self.areSeveralNumbers(rest) { return .severalAtOnce(.show) }
             return plainList(rest) ?? listInWords(line) ?? .show(ClaudeAskTarget(rest))
         }
         if let rest = Self.after(["list"], in: line) {
@@ -204,8 +205,16 @@ struct ClaudeAskReader {
         return nil
     }
 
+    /// "1, 2 and 3".
+    private static func areSeveralNumbers(_ text: String) -> Bool {
+        text.wholeMatch(of: #/(?i)#?\d{1,3}(?:\s*(?:,\s*and|,|&|\+|and)\s*#?\d{1,3})+\.?/#) != nil
+    }
+
     private static func add(_ said: String) -> ClaudeAskRequest {
         var text = said
+        if let lead = text.prefixMatch(of: #/(?i)to\s+(?:(?:my|the)\s+)?(?:hitlist|inbox|tasks|(?:to-?do\s+)?list)\s*[:,–—]\s*/#) {
+            text = String(text[lead.range.upperBound...])
+        }
         if let lead = text.prefixMatch(of: #/(?i)(?:(?:a|an|another)\s+)?(?:new\s+)?(?:task|to-?do)(?:\s+(?:called|named|titled|to|for)\b|\s*[:,–—])\s*/#) {
             text = String(text[lead.range.upperBound...])
         }
@@ -214,7 +223,7 @@ struct ClaudeAskReader {
         let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard let first = lines.first else { return .incomplete(.add) }
         let isAnItem = { (line: String) in line.prefixMatch(of: #/(?:[-*•–]|\d{1,2}[.)]|\[[ xX]?\])\s+\S/#) != nil }
-        if lines.count > 1, lines.allSatisfy(isAnItem) { return .severalAtOnce }
+        if lines.count > 1, lines.allSatisfy(isAnItem) { return .severalAtOnce(.add) }
         let description = lines.dropFirst().joined(separator: "\n")
         return .add(text: unquoted(first), description: description.isEmpty ? nil : description)
     }

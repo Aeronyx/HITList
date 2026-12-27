@@ -170,7 +170,6 @@ public struct ClaudeAskReply: Sendable {
     public let noMore = "That was the whole list."
     public let noListToGoOnWith = "There is no list from the last hour to go on with. Ask for one, such as today."
     public let neverFromHere = "HITList never deletes, reopens or undoes from here: do that in HITList. Nothing changed."
-    public let oneAtATime = "One task at a time: add Buy milk, then add Buy eggs. Nothing was added."
     public let needsATitle = "That is only a date, a label or a Group, and a task needs a title: add Buy milk tomorrow 5pm. Nothing was added."
     public let unreadableDate = "That date doesn’t read. Dates look like friday 5pm, jan 6, in 3 days, every monday, or no date. Nothing changed."
     public let unreadableFilter = "That filter doesn’t read. Filters look like p1 & #Work, (today | overdue) & @errand, or #\"Two Words\" & 7 days. To add a task, start with add."
@@ -193,6 +192,11 @@ public struct ClaudeAskReply: Sendable {
 
     /// Words that are nothing HITList knows and match no task.
     public var unknown: String { "No open task matches that, and HITList doesn’t know it as a request. Ask one of these:\n" + Self.examples }
+
+    public func oneAtATime(_ verb: ClaudeAskVerb) -> String {
+        guard verb != .add else { return "One task at a time: add Buy milk, then add Buy eggs. Nothing was added." }
+        return "One task at a time: \(verb.rawValue) 1, then \(verb.rawValue) 2." + unchanged(verb)
+    }
 
     public func incomplete(_ verb: ClaudeAskVerb) -> String {
         switch verb {
@@ -225,7 +229,7 @@ public struct ClaudeAskReply: Sendable {
         case .filter("all"): "Every open task"
         case .filter: "That filter"
         }
-        var header = "\(name): " + (total == 0 ? "no tasks" : total == 1 ? "1 task" : "\(total) tasks")
+        var header = "\(name): " + (total == 0 ? "no tasks" : total == 1 ? "1 task" : "\(count(total)) tasks")
         // The count is of what is shared, and says so. In the other mode nothing is said of what is kept back.
         if rule.mode == .onlyShared { header += " with \(labelWord(rule.sharedLabel))" }
         let late = list == .today ? items.filter(isOverdue).count : 0
@@ -239,8 +243,8 @@ public struct ClaudeAskReply: Sendable {
 
     /// What a search found: the open tasks, and how many completed ones match too.
     public func found(_ items: [ClaudeAskItem], total: Int, completed: Int) -> Page {
-        let done = completed == 1 ? "1 completed one" : "\(completed) completed ones"
-        var header = total == 0 ? "No open task matches" : total == 1 ? "1 open task matches" : "\(total) open tasks match"
+        let done = completed == 1 ? "1 completed one" : "\(count(completed)) completed ones"
+        var header = total == 0 ? "No open task matches" : total == 1 ? "1 open task matches" : "\(count(total)) open tasks match"
         if completed > 0 { header += total == 0 ? ", but \(done) \(completed == 1 ? "does" : "do")" : ", and \(done)" }
         return page(header + ".", numbered(items), stored: items.count, total: total)
     }
@@ -276,8 +280,8 @@ public struct ClaudeAskReply: Sendable {
     private func page(_ header: String, _ items: [(number: Int, item: ClaudeAskItem)], today: Bool = false, stored: Int, total: Int,
                       room: Int = Self.limit) -> Page {
         func ending(after number: Int) -> String {
-            if number < stored { return "\n\(total - number) more: ask more." }
-            return total > stored ? "\n\(total - stored) more than one list holds: ask for fewer, such as p1 & #Work." : ""
+            if number < stored { return "\n\(count(total - number)) more: ask more." }
+            return total > stored ? "\n\(count(total - stored)) more than one list holds: ask for fewer, such as p1 & #Work." : ""
         }
         var text = header, shown = 0
         for (number, item) in items {
@@ -426,6 +430,9 @@ public struct ClaudeAskReply: Sendable {
         if let at = item.reminderAt { return moment(at, true) }
         return item.reminderMinutes.map { $0 > 0 ? ReminderOffset.duration(minutes: $0) + " before" : "at its time" }
     }
+
+    /// "4,400": four digits in a row would be a number to mask.
+    private func count(_ number: Int) -> String { ClaudeAskMask.thousands(String(number)) }
 
     private func labelWord(_ name: String) -> String { named("@", name) }
 

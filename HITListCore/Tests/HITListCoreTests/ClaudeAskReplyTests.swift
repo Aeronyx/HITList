@@ -142,6 +142,9 @@ final class ClaudeAskReplyTests: XCTestCase {
         let full = allBut.more([(200, item("Task 200"))], stored: 200, total: 260)
         XCTAssertTrue(full.text.hasSuffix("\n60 more than one list holds: ask for fewer, such as p1 & #Work."))
         XCTAssertEqual(allBut.noMore, "That was the whole list.")
+        XCTAssertTrue(allBut.list(.filter("completed"), items, total: 4_405).text.hasPrefix("That filter: 4,405 tasks.\n"))
+        XCTAssertTrue(allBut.list(.filter("completed"), items, total: 4_405).text.hasSuffix("\n4,400 more than one list holds: ask for fewer, such as p1 & #Work."))
+        XCTAssertEqual(allBut.found([], total: 0, completed: 4_400).text, "No open task matches, but 4,400 completed ones do.")
     }
 
     /// Five hundred characters is the longest title there is, with a Group, labels and a parent as long.
@@ -301,7 +304,9 @@ final class ClaudeAskReplyTests: XCTestCase {
             XCTAssertTrue(allBut.incomplete(verb).contains("\(verb.rawValue) "), allBut.incomplete(verb))
         }
         XCTAssertTrue(allBut.neverFromHere.contains("Nothing changed."))
-        XCTAssertTrue(allBut.oneAtATime.contains("Nothing was added."))
+        XCTAssertTrue(allBut.oneAtATime(.add).hasSuffix("Nothing was added."))
+        XCTAssertEqual(allBut.oneAtATime(.done), "One task at a time: done 1, then done 2. Nothing changed.")
+        XCTAssertEqual(allBut.oneAtATime(.show), "One task at a time: show 1, then show 2.")
         XCTAssertTrue(allBut.unreadableDate.contains("friday 5pm"))
         XCTAssertTrue(allBut.needsATitle.contains("Nothing was added."))
         XCTAssertTrue(allBut.holdsAMask.contains("(number)"))
