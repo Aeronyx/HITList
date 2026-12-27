@@ -69,9 +69,10 @@ the device. The tools and their descriptions are HITList's too: the newest app t
 **Which device.** One that has a connection open is asked first and answers in a moment: the device that did the last
 change, for ten minutes (it alone surely has it: the others wait for iCloud), then a Mac, then the one heard last. One
 that doesn't take a call within 2.5 seconds is passed over. When none is connected, every device with a push token is
-woken at once (the ring's register and key, `Wake-ups` below; a device at most every 20 seconds, apart from the ring's
-own), and the call waits up to 35 seconds for one; 8, when that was in vain in the last two minutes. No call lasts longer
-than 55.
+woken at once (the ring's register and key, `Wake-ups` below, but on a count apart from the ring's own). One that came
+when it was last woken, and has left since, is woken again at once; one that didn't is left alone for 20 seconds, and woken
+then if the call still waits. It waits up to 35 seconds for a device to come; 8, when that was in vain in the last two
+minutes. No call lasts longer than 55.
 
 **A change is done at most once.** A device does nothing before the relay says `go`, which it says once for a change,
 and writes down first. If the device then falls silent, Claude hears that HITList may have done it and to look before

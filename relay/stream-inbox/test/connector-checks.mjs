@@ -946,10 +946,11 @@ inMain("nobody there: the devices are woken, and one that comes late", async () 
 
   await times({ come: 300 });
   await one.call("find_tasks", {});
-  same("asked again within twenty seconds: nobody is woken twice", [(await pushes(tokens.mac)).length, (await pushes(tokens.iphone)).length], [1, 1]);
+  await until(async () => (await pushes(tokens.iphone)).length === 2, "the iPhone, which had come");
+  same("asked again within twenty seconds: the iPhone had come when it was woken, and is woken again; the Mac hadn't, and isn't", [(await pushes(tokens.mac)).length, (await pushes(tokens.iphone)).length], [1, 2]);
   await keyed("POST", "/__test/clock", { offsetMs: 21_000 });
   await one.call("find_tasks", {});
-  await until(async () => (await pushes(tokens.mac)).length === 2 && (await pushes(tokens.iphone)).length === 2, "both again");
+  await until(async () => (await pushes(tokens.mac)).length === 2 && (await pushes(tokens.iphone)).length === 3, "both again");
   same("after them, both again; one Apple has retired only once", [(await pushes(tokens.retired)).length, (await pushes(tokens.mac)).length], [1, 2]);
 
   // The ring's own wake-ups, straight after: its spacing hasn't moved.
@@ -984,6 +985,77 @@ inMain("nobody there: the devices are woken, and one that comes late", async () 
   back.close();
   await back.untilClosed();
   check("until a device has been there again", (await took()).ms >= 3000);
+});
+
+inMain("an iPhone that was woken, answered and sleeps again", async () => {
+  // As HITList does: woken by a push, it answers, waits some seconds for the next question, and leaves. An iPad is
+  // registered too, and off: it never comes.
+  const token = () => crypto.randomBytes(32).toString("hex");
+  const tokens = { iphone: token(), ipad: token() };
+  const pushes = async (one_) => (await ask(`${APPLE}/__fake/log`)).json.pushes.filter((push) => push.token === one_ && push.claude);
+  const wakeUps = async () => [(await pushes(tokens.iphone)).length, (await pushes(tokens.ipad)).length];
+  const woken = (iphone, ipad, what) => until(async () => isDeepStrictEqual(await wakeUps(), [iphone, ipad]), what);
+  let offset = 0;
+  /// The inbox's clock, so long after it last woke this one, however long this Mac took since.
+  const sinceWaking = async (one_, ms) => {
+    offset += (await pushes(one_)).at(-1).at + ms - Date.now();
+    await keyed("POST", "/__test/clock", { offsetMs: offset });
+  };
+  await keyed("POST", "/inbox/claim", { device: "iphone-1", push: { token: tokens.iphone, environment: "development", platform: "iOS" } });
+  await keyed("POST", "/inbox/claim", { device: "ipad-1", push: { token: tokens.ipad, environment: "development", platform: "iPadOS" } });
+  const seed = await mac().connect();
+  seed.close();
+  await seed.untilClosed();
+  const one = await claude();
+  const answersAndLeaves = async (asked) => {
+    const it = await phone().connect();
+    const answer = await asked;
+    it.bye();
+    it.close();
+    await it.untilClosed();
+    return JSON.parse(words(answer)[0]).device;
+  };
+  let asked = one.call("find_tasks", {});
+  await woken(1, 1, "both wake-ups");
+  same("woken, the iPhone answers, and leaves", await answersAndLeaves(asked), "iphone-1");
+  asked = one.call("find_tasks", {});
+  await woken(2, 1, "the iPhone's second wake-up");
+  same("asked again moments later: it came when it was woken, so it is woken again at once; the iPad, which didn't, isn't", await answersAndLeaves(asked), "iphone-1");
+
+  await times({ come: 200 });
+  await one.call("find_tasks", {});
+  await woken(3, 1, "the iPhone's third wake-up");
+  await one.call("find_tasks", {});
+  same("woken in vain, it isn't woken for the next call within twenty seconds either", await wakeUps(), [3, 1]);
+  await times({});
+  await sinceWaking(tokens.ipad, 17_000);
+  asked = one.call("find_tasks", {});
+  const other = one.call("get_overview", {});
+  same("a call that comes seventeen seconds after a wake-up in vain wakes nobody yet", await wakeUps(), [3, 1]);
+  await until(async () => (await wakeUps())[1] === 2, "the iPad's second wake-up");
+  check("but does as soon as the twenty seconds are over, as it still waits", true);
+  await until(async () => (await wakeUps())[0] === 4, "the iPhone's fourth wake-up");
+  same("each when its own are, and once for both calls", [await answersAndLeaves(asked), await wakeUps()], ["iphone-1", [4, 2]]);
+  await other;
+
+  // A Mac takes a question and is gone: with nobody else there, the others are woken for it.
+  const lost = await mac({ manual: true }).connect();
+  asked = one.call("find_tasks", {});
+  const offer = await lost.next("offer");
+  lost.take(offer.id);
+  await lost.next("go", offer.id);
+  lost.cut();
+  await woken(5, 2, "the iPhone's fifth wake-up");
+  same("a question whose device went as it did it: the iPhone is woken, and answers", await answersAndLeaves(asked), "iphone-1");
+
+  await times({ come: 200 });
+  await one.call("find_tasks", {});
+  await woken(6, 2, "the iPhone's sixth wake-up");
+  await sinceWaking(tokens.iphone, 18_000);
+  await one.call("find_tasks", {});
+  const before = await wakeUps();
+  await new Promise((resolve) => setTimeout(resolve, 3_000)); // proved is that nothing comes
+  same("a call that is over by then wakes nobody any more", await wakeUps(), before);
 });
 
 inMain("what waits", async () => {

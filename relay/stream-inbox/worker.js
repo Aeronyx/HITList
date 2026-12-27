@@ -97,7 +97,7 @@ const DEFAULT_MCP_URL = "https://api.sandbar.com/mcp";
 const APNS_TOPIC = "com.trammells.hitlist";
 const APNS_BODY = JSON.stringify({ aps: { "content-available": 1 }, hitlist: { inbox: 1 } });
 // Claude asked something and no device was there: `inbox` stays, so that a HITList from before the connector takes it
-// for the ring's.
+// for the ring's. A device that didn't come for the last of these isn't sent another for so long (`wakeForClaude`).
 const APNS_CLAUDE_BODY = JSON.stringify({ aps: { "content-available": 1 }, hitlist: { inbox: 1, claude: 1 } });
 const CLAUDE_GAP_MS = 20_000;
 
@@ -943,17 +943,31 @@ export class StreamInbox extends DurableObject {
   }
 
   /// Claude asked HITList something and no device was connected (connector.js): every device is woken now, a Mac and an
-  /// iPhone alike and none after another, since one of them is waited for. Each at most every CLAUDE_GAP_MS, on a count of
-  /// its own: the ring's spacing (`last_push_at`), its waits and its retries neither see this nor are moved by it.
-  async wakeForClaude() {
-    if (!this.pushConfigured()) return { woken: 0 };
+  /// iPhone alike and none after another, since one of them is waited for. On a count of its own: the ring's spacing
+  /// (`last_push_at`), its waits and its retries neither see this nor are moved by it.
+  ///
+  /// CLAUDE_GAP_MS holds only against wake-ups in vain. A device that has said `hello` to the connector since it was last
+  /// woken is woken again at once: an iPhone comes, answers, waits some seconds for the next question and leaves, and Claude
+  /// thinks for longer than that. One that hasn't come is left alone until the gap is over. `seenMsAgo`: how long ago each
+  /// was at the connector, by the name both know it by (spans, not moments: the two objects have a clock each).
+  ///
+  /// The answer: how many were woken, and how soon the next may be (`againMs`; null: there is none to wake).
+  async wakeForClaude(seenMsAgo = new Map()) {
+    if (!this.pushConfigured()) return { woken: 0, againMs: null };
     const now = this.now();
     const devices = this.sql.exec(
-      `SELECT token, device, environment, proven_environment, platform FROM devices
-       WHERE refused_at IS NULL AND (last_claude_push_at IS NULL OR ? - last_claude_push_at >= ?)`, now, CLAUDE_GAP_MS).toArray();
-    for (const device of devices) this.sql.exec("UPDATE devices SET last_claude_push_at = ? WHERE token = ?", now, device.token);
-    await Promise.all(devices.map((device) => this.sendPushes([device], APNS_CLAUDE_BODY)));
-    return { woken: devices.length };
+      `SELECT token, device, environment, proven_environment, platform, last_claude_push_at FROM devices
+       WHERE refused_at IS NULL`).toArray();
+    // Never longer than the gap, should the clock have been set back.
+    const waitMs = ({ device, last_claude_push_at: at }) => (
+      at === null || seenMsAgo.get(device) < now - at ? 0 : Math.min(Math.max(0, at + CLAUDE_GAP_MS - now), CLAUDE_GAP_MS));
+    const due = devices.filter((device) => waitMs(device) === 0);
+    for (const device of due) this.sql.exec("UPDATE devices SET last_claude_push_at = ? WHERE token = ?", now, device.token);
+    await Promise.all(due.map((device) => this.sendPushes([device], APNS_CLAUDE_BODY)));
+    if (!devices.length) return { woken: 0, againMs: null };
+    const next = Math.min(...devices.map((device) => waitMs(device) || CLAUDE_GAP_MS));
+    // Less what Apple took to answer.
+    return { woken: due.length, againMs: Math.max(0, next - (this.now() - now)) };
   }
 
   /// The inbox's alarm: the wake-ups that waited, run when due.

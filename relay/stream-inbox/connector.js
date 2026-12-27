@@ -1095,7 +1095,7 @@ export class HITListConnector extends DurableObject {
           if (comeBy === null) {
             const inVain = this.now() - this.getMeta("inVain", 0) < IN_VAIN_MS;
             comeBy = Date.now() + (inVain ? this.times.comeAgain : this.times.come);
-            this.wakeDevices();
+            this.wakeDevices(call);
           }
           await this.until(() => isSettled() || this.ready().some(isFresh), Math.min(end, comeBy));
         }
@@ -1111,6 +1111,7 @@ export class HITListConnector extends DurableObject {
     } finally {
       this.withdraw(call);
       this.calls.delete(call.id);
+      this.stir.fire(); // whoever waits on its behalf (`wakeDevices`) needn't any more, and this object may rest
     }
     return call.outcome;
   }
@@ -1242,10 +1243,28 @@ export class HITListConnector extends DurableObject {
     }
   }
 
-  /// Every device with a push token, by the ring's inbox (`wakeForClaude`), in the background.
-  wakeDevices() {
+  /// Every device with a push token, by the ring's inbox, in the background: now those it lets (`wakeForClaude` says which),
+  /// and any other as soon as it may be, while this call still waits for one. (Review 224: a call that came some seconds
+  /// after an iPhone had answered and left found nobody, woke nobody and failed 35 s later.)
+  wakeDevices(call) {
     const inbox = this.env.INBOX.get(this.env.INBOX.idFromName("inbox"));
-    this.ctx.waitUntil(inbox.wakeForClaude().catch((error) => note("waking", error)));
+    // A question may have been given to a device already, that then fell silent: what counts is whether another has it since.
+    const given = call.given.size;
+    const isWaiting = () => this.calls.has(call.id) && !call.outcome && call.given.size === given;
+    this.ctx.waitUntil((async () => {
+      do {
+        const { againMs } = await inbox.wakeForClaude(this.seenMsAgo());
+        if (typeof againMs !== "number") return;
+        // A little later than the inbox says: its clock isn't this one's.
+        await this.until(() => !isWaiting(), Date.now() + againMs + 100);
+      } while (isWaiting());
+    })().catch((error) => note("waking", error)));
+  }
+
+  /// How long ago each device was last here (its `hello`, or its last word before it left), by its name.
+  seenMsAgo() {
+    const now = this.now();
+    return new Map(this.sql.exec("SELECT device, last_seen_at FROM devices").toArray().map((row) => [row.device, now - row.last_seen_at]));
   }
 
   // MARK: The devices' sockets
