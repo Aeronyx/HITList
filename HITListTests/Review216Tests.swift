@@ -283,4 +283,13 @@ final class Review216Tests: XCTestCase {
         let header = ask("today").prefix { $0 != "\n" }
         XCTAssertEqual(header, "Today, Wed Nov 4: 230 tasks, 230 overdue.")
     }
+
+    // MARK: Settings
+
+    /// "With Claude integration off, HITList tells Claude nothing." A shortcut made with one of HITList's other actions
+    /// goes on telling it everything, @private too: they follow neither the choice, as the Duet group says, nor the switch.
+    func testTheSwitchIsNotSaidToStopWhatItDoesNot() {
+        let footer = ClaudeIntegration.accessFooter(rule: ClaudeAccessRule(), mac: true)
+        XCTAssertFalse(footer.contains("HITList tells Claude nothing"), footer)
+    }
 }
