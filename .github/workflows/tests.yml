@@ -15,7 +15,8 @@ jobs:
   test:
     # macos-26 (arm64) is the newest GA image with Xcode 26.x; see actions/runner-images.
     runs-on: macos-26
-    timeout-minutes: 30
+    # The Mac's tests alone take about 19 minutes on a fast Mac (round 41), and building and core come on top.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
 

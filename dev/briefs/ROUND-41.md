@@ -141,8 +141,8 @@ the code as it ships (the last readings taken in, from 06:56):
 - **The update for real**: 0.9.23 built from its tag, a demo week in its ordinary store, this build installed over it and opened:
   every row of every table the same but two counters of CloudKit's own (`Z_PRIMARYKEY`, `NSCK…`). No model changed since the tag.
 - **For GitHub's older compiler**: no expression of the app takes 250 ms to type-check here any more (`-warn-long-expression-type-checking`),
-  and the three in tests that do were compiled there on 0.9.20, the last green run. Whether every new test passes on macOS 26 only
-  a push can say.
+  and the three in tests that do were compiled there on 0.9.20, the last green run. Its 30-minute limit is 75 now: the Mac's tests
+  alone take 19 minutes here. Whether every new test passes on macOS 26 only a push can say.
 - **Watched in films and pictures**: the editor at every step, a card that brings the first keyboard, an editor closed over a
   search, the toasts on both sides, the Mac's whole window by made-up events (`MacPicturesTests`), the import's card in each state.
 
