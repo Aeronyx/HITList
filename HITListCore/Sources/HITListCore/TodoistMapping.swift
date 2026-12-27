@@ -55,6 +55,10 @@ public struct TodoistExisting: Sendable {
         public var matchesUnrecordedBefore: Date?
         /// Todoist item ids a run brought and Undo took back: they may come again, whenever Todoist made them.
         public var undoneTaskIDs: Set<String> = []
+        /// Brief 218: every import from Todoist's API made here has been undone (the app says so, from its receipts). What
+        /// the record still names is his own or holds something of his, and the next import is a first one: completed
+        /// tasks asked for come with the open ones, in one run (`leaveTheOpenPart` is for a device that holds an import).
+        public var everyRunUndone = false
         public init(taskIDs: Set<String> = [], filterIDs: Set<String> = [], groups: [String: String] = [:],
                     labels: [String: String] = [:], deletedTaskIDs: Set<String> = [], deletedFilterIDs: Set<String> = [],
                     completionKeys: Set<String> = [], deletedCompletionKeys: Set<String> = [],

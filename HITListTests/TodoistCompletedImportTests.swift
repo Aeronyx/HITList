@@ -1475,7 +1475,7 @@ final class Review188AppTests: XCTestCase {
         XCTAssertFalse(ledger.isEmpty, "his Group Work, matched by name, stays recorded")
         XCTAssertEqual(ledger.undoneTasks, ["t1"])
         let existing = try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, receiptURL: receiptURL)
-        XCTAssertEqual(existing.brought.matchesUnrecordedBefore, .distantFuture, "no receipt and no task left to say when")
+        XCTAssertNil(existing.brought.matchesUnrecordedBefore, "every import undone: nothing is held back (brief 218; 0.9.23 held back whatever it did not name)")
         let p = TodoistAccountMapping.plan(a, existing: existing, now: Date())
         XCTAssertEqual(p.tasks.map(\.title), ["Book the venue"], "what Undo took back comes again")
         XCTAssertEqual(p.skipped.map(\.title), ["Mine"], "his own still matches by title")

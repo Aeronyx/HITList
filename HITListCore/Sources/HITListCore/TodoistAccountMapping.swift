@@ -170,8 +170,9 @@ private struct Planner {
         finish()
         // After everything else, which it reads and never changes (brief 188, rule 1).
         if let completed {
-            // Data review 1: with a record here (he imported before), the run writes completed tasks only.
-            if !existing.brought.isEmpty { leaveTheOpenPart() }
+            // Data review 1: with a record here (he imported before), the run writes completed tasks only. Brief 218: not
+            // once every import has been undone, or his completed tasks came before their Groups were here again.
+            if !existing.brought.isEmpty, !existing.brought.everyRunUndone { leaveTheOpenPart() }
             planCompleted(completed)
         }
         return plan

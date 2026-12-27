@@ -32,7 +32,7 @@ struct TodoistImportLedger: Codable, Equatable {
     /// task matched to one of his by title (`titleMatches`). A record without it was begun by 0.9.21, which did not.
     var recordsMatches = false
     /// On a record 0.9.21 began: the moment of its last 0.9.21 run, found once (`unrecordedMatchesBefore`) and written
-    /// down by the next run, so an Undo of a receipt does not lose it.
+    /// down by the next run, so an Undo of a receipt does not lose it. `distantFuture`: 0.9.23 wrote it for "not known".
     var matchesUnrecordedBefore: Date?
     /// Todoist item ids a run brought and Undo took back: known as brought, not as left at the first run, so they may
     /// come again (data review, second reading).
@@ -89,7 +89,10 @@ struct TodoistImportLedger: Codable, Equatable {
     @MainActor
     func unrecordedMatchesBefore(in context: ModelContext, receipts: [TodoistImporter.Receipt]) throws -> Date? {
         guard !isEmpty, !recordsMatches else { return nil }
-        if let matchesUnrecordedBefore { return matchesUnrecordedBefore }
+        // Brief 218: `distantFuture` written down is 0.9.23's word for "not known": when that import ran, no receipt and no
+        // task or filter of an earlier one was here, so 0.9.21's had been undone. It held back everything new in Todoist for
+        // good. With that import gone nothing is held back, as after any Undo of them all.
+        if let matchesUnrecordedBefore { return matchesUnrecordedBefore == .distantFuture ? nil : matchesUnrecordedBefore }
         let runs = Set([tasks, filters, groups, labels, completions].flatMap(\.values).map(\.run))
         var began: [UUID: Date] = [:]
         for receipt in receipts {
@@ -140,9 +143,11 @@ struct TodoistImportLedger: Codable, Equatable {
     /// 2 has no id: it goes with its run.
     mutating func forget(run: UUID, named: Set<UUID>, stillHere: Set<UUID>) {
         func keep(_ place: Place) -> Bool {
-            guard place.run == run else { return true }
-            guard let id = place.id else { return false }
-            return !named.contains(id) || stillHere.contains(id)
+            // Brief 218: a row this receipt made and Undo removed is gone whichever run wrote its place: a later run matches
+            // a task made again in Todoist to the old one here by its title, and kept, that place read as "deleted here
+            // since", so the new task never came.
+            if let id = place.id, named.contains(id), !stillHere.contains(id) { return false }
+            return place.run != run || place.id != nil
         }
         undoneTasks.formUnion(tasks.filter { !keep($0.value) }.keys)
         tasks = tasks.filter { keep($0.value) }
@@ -156,6 +161,33 @@ struct TodoistImportLedger: Codable, Equatable {
             matchesUnrecordedBefore = nil
             undoneTasks = []
         }
+    }
+
+    /// Brief 218: the record once every import from Todoist's API made here has been undone (`TodoistImporter.everyRunUndone`),
+    /// as the next one reads it: a first import. What it names that is still here stays known: a task Undo kept because it
+    /// holds a line of his, a task, Group or label of his own that matched one by name, a filter he edited. The rest goes:
+    /// what is not here was taken back, not "deleted here since", and nothing is held back as "there at the last import"
+    /// (0.9.21 wrote no title match down, and with its receipt gone nothing says when it ran). It is made each time it is
+    /// read, never by Undo, so it holds for an Undo pressed on an earlier version too.
+    @MainActor
+    func begunAgain(in context: ModelContext) throws -> TodoistImportLedger {
+        guard !isEmpty else { return TodoistImportLedger() }
+        let tasksHere = Set(try context.fetch(FetchDescriptor<TaskItem>()).map(\.id))
+        let filtersHere = Set(try context.fetch(FetchDescriptor<SavedFilter>()).map(\.id))
+        let groupsHere = Set(try context.fetch(FetchDescriptor<Project>()).map(\.id))
+        let labelsHere = Set(try context.fetch(FetchDescriptor<TaskLabel>()).map(\.id))
+        func still(_ places: [String: Place], _ here: Set<UUID>) -> [String: Place] {
+            places.filter { $0.value.id.map(here.contains) ?? false }
+        }
+        var again = TodoistImportLedger()
+        again.tasks = still(tasks, tasksHere)
+        again.completions = still(completions, tasksHere)
+        again.filters = still(filters, filtersHere)
+        again.groups = still(groups, groupsHere)
+        again.labels = still(labels, labelsHere)
+        // From here on every title match is written down (`TodoistImporter.run`).
+        again.recordsMatches = !again.isEmpty
+        return again
     }
 
     /// What the plan needs: the ids brought and still here, the ones deleted here since (counted apart, not brought

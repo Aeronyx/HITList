@@ -114,6 +114,16 @@ enum TodoistImporter {
     /// The last run's receipt: what "Undo last import" takes back.
     static func loadReceipt(at url: URL) -> Receipt? { loadReceipts(at: url).last }
 
+    /// Brief 218: no import from Todoist's API is left here to undo (one from the files, which knows no Todoist ids, does not
+    /// count). The receipts say so: a run writes its receipt before its first task is saved, and Undo takes it away last,
+    /// with the file once none is left. A file that is there and cannot be read says nothing: then the answer is no, and
+    /// the record holds as it did.
+    static func everyRunUndone(at url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return true }
+        let receipts = loadReceipts(at: url)
+        return !receipts.isEmpty && !receipts.contains { $0.runID != nil }
+    }
+
     /// What the plan needs to know of the store: Group and label names, every open task's title and Group, the saved
     /// filters, and what earlier connections to Todoist's API brought (the device's record).
     /// Brief 188: `completed` also reads every completed task's title and moment (rule 14), only when completed tasks
@@ -127,8 +137,12 @@ enum TodoistImporter {
         let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted }))
             .map { TodoistExisting.OpenTask(title: $0.title, groupName: $0.project?.name, id: $0.id.uuidString) }
         let filters = try context.fetch(FetchDescriptor<SavedFilter>()).map { TodoistExisting.Filter(name: $0.name, query: $0.query) }
-        let ledger = TodoistImportLedger.load(at: ledgerURL)
-        let brought = try ledger.brought(in: context, receipts: receiptURL.map(loadReceipts(at:)) ?? [])
+        var ledger = TodoistImportLedger.load(at: ledgerURL)
+        // Brief 218: with every import undone, what the record still names is read as before a first import.
+        let everyRunUndone = receiptURL.map(everyRunUndone(at:)) ?? false
+        if everyRunUndone { ledger = try ledger.begunAgain(in: context) }
+        var brought = try ledger.brought(in: context, receipts: receiptURL.map(loadReceipts(at:)) ?? [])
+        brought.everyRunUndone = everyRunUndone
         var existing = TodoistExisting(groupNames: groups, labelNames: labels, openTasks: open, filters: filters, brought: brought)
         if completed {
             // Rule 14 stands in for a missing record only (data review 3): a completed task the record's completions
@@ -166,14 +180,20 @@ enum TodoistImporter {
         // Written only when this run adds to it: an import from the files never touches it.
         let ledgerBefore = TodoistImportLedger.load(at: ledgerURL)
         var ledger = ledgerBefore
+        // Brief 218: as the plan read it (`existing`): with every import undone, this run begins the record again. It is
+        // written with the first batch saved, so a run that stops before that leaves the file as it was.
+        if plan.account != nil, everyRunUndone(at: receiptURL) { ledger = try ledgerBefore.begunAgain(in: context) }
         // Data review, second reading: a record this run begins writes down every title match, and says so; a record 0.9.21
-        // began gets its first run's moment written down (found from its receipts and rows, `distantFuture` if not), so
-        // an Undo of that run's receipt cannot lose it.
+        // began gets its first run's moment written down (found from its receipts and rows), so an Undo of that run's
+        // receipt cannot lose it. Brief 218: a moment that cannot be found is not written down (0.9.23 wrote
+        // `distantFuture`, which held everything back at every later import); it is looked for again the next time.
         if plan.account != nil {
-            if ledgerBefore.isEmpty {
+            if ledger.isEmpty || ledger.matchesUnrecordedBefore == .distantFuture {
                 ledger.recordsMatches = true
+                ledger.matchesUnrecordedBefore = nil
             } else if !ledger.recordsMatches, ledger.matchesUnrecordedBefore == nil {
-                ledger.matchesUnrecordedBefore = ((try? ledgerBefore.unrecordedMatchesBefore(in: context, receipts: earlier)) ?? nil) ?? .distantFuture
+                let found = (try? ledgerBefore.unrecordedMatchesBefore(in: context, receipts: earlier)) ?? nil
+                ledger.matchesUnrecordedBefore = found == .distantFuture ? nil : found
             }
         }
 

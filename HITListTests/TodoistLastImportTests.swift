@@ -10,9 +10,10 @@ import HITListCore
 /// taken through the card's own model: import again, or Undo and then import.
 ///
 /// The measure is `truth`: what the account of the second day becomes in an empty store. After his last import HITList's
-/// open tasks should be those, once each, and nothing of his own should be gone. These tests hold what each road gives
-/// today; what is wrong on the road "Undo, then import" is held by `XCTExpectFailure`, which says so the day it is
-/// mended. With `HITLIST_MEASURE=1` (`TEST_RUNNER_HITLIST_MEASURE=1` through xcodebuild) the whole table is printed.
+/// open tasks should be those, once each, and nothing of his own should be gone. "Import again" leaves what came before
+/// as it was; "Undo, then import" is a first import again, from whatever version
+/// Undo was pressed on. With `HITLIST_MEASURE=1` (`TEST_RUNNER_HITLIST_MEASURE=1` through xcodebuild) the whole table is
+/// printed.
 @MainActor
 final class TodoistLastImportTests: XCTestCase {
     private let now = Date()
@@ -51,7 +52,7 @@ final class TodoistLastImportTests: XCTestCase {
         // (His own two tasks, "Mine: …", left out.)
         let right = Set(try truth.open()), here = Set(try road.open().filter { !$0.hasPrefix("“Mine: ") })
         XCTAssertEqual([right.count, right.intersection(here).count, here.subtracting(right).count], [44, 5, 41])
-        // The preview says which tasks it holds back, and nothing of the rest: 40 are "already in HITList (skipped)".
+        // The preview says which tasks it holds back: 0.9.21 wrote no title match down.
         XCTAssertTrue(road.said.contains { $0.contains("4 open tasks were already in Todoist when you last imported") }, "\(road.said)")
         XCTAssertEqual(road.model.message, "Imported 6 tasks, 3 Groups, 2 labels, 1 filter from Todoist. 40 tasks already here were skipped.")
         if Self.measures { printTable("IMPORT AGAIN", road, truth: truth) }
@@ -141,76 +142,239 @@ final class TodoistLastImportTests: XCTestCase {
         XCTAssertEqual(try road.fetch(SavedFilter.self).map(\.name), ["Mine: urgent"])
         try await road.connectAndImport(last)
         let wrong = Set(MadeUpTodoist.cases.map(\.what)).subtracting(try road.asTodoistHasThem(truth))
-        XCTAssertEqual(wrong, ["Checklist line added here", "His own of the same title, completed here", "Completed on the first day, reopened since",
-                               "In a project archived then, unarchived since", "In a project shared with him since",
+        XCTAssertEqual(wrong, ["Checklist line added here", "His own of the same title, completed here",
                                "His own task in a Group that came", "His own task in the Inbox"])
+        XCTAssertEqual(try road.top().filter { $0.title == "Buy stamps" }.map(\.isCompleted).sorted { !$0 && $1 }, [false, true],
+                       "his own, ticked here, stays his; Todoist's, still open there, comes")
         XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Mine: ") }.count, 2, "his own tasks stay")
         if Self.measures { printTable("UNDO, IMPORT (his own things in what came)", road, truth: truth) }
     }
 
-    /// Fault 1. Before the first import he had a Group (or label) of a name Todoist has too, or since then a Group that came
-    /// holds something of his: Undo leaves the record holding that Group and nothing that says when the import was, so
-    /// every task he added in Todoist since is taken for one that was there on the first day, and is not brought
-    /// (`unrecordedMatchesBefore` answers `distantFuture`). The preview says so under a reason that is not true.
-    func testUndoneOverAGroupOfHisWhatHeAddedSinceIsLeftInTodoist() async throws {
+    /// Fault 1 of 0.9.23. Before the first import he had a Group (or label) of a name Todoist has too, or since then a Group
+    /// that came holds something of his: Undo left the record holding that Group and nothing that said when the import was,
+    /// so every task he added in Todoist since was taken for one that was there on the first day, and never came. Now an
+    /// import with no import left to undo is a first one: nothing is held back.
+    func testUndoneOverAGroupOfHisEverythingInTodoistComes() async throws {
         let truth = try await truth()
-        let road = try await lived("matched", ownThingsBefore: true, touched: false)
-        try await road.undo()
-        XCTAssertEqual(try TodoistImportLedger.load(at: road.ledgerURL).unrecordedMatchesBefore(in: road.context, receipts: []), .distantFuture)
-        try await road.connectAndImport(last)
-        XCTAssertTrue(road.said.contains { $0.contains("7 open tasks were already in Todoist when you last imported") }, "\(road.said)")
-        XCTExpectFailure("brief 218, fault 1: what he added in Todoist since the first import is held back") {
-            XCTAssertEqual(Set(try! truth.open()).subtracting(try! road.open()), [])
+        for touched in [false, true] {
+            let road = try await lived("matched-\(touched)", ownThingsBefore: true, touched: touched)
+            try await road.undo()
+            XCTAssertFalse(TodoistImportLedger.load(at: road.ledgerURL).isEmpty, "his Group Work, matched by name, stays recorded")
+            try await road.connectAndImport(last)
+            XCTAssertFalse(road.said.contains { $0.contains("were already in Todoist when you last imported") }, "\(road.said)")
+            let missing = Set(try truth.open()).subtracting(try road.open())
+            // The task Undo kept, holding a checklist line of his, is here as he left it: Todoist's own is not made beside it.
+            XCTAssertEqual(missing, touched ? ["“Build the desk” · open · Home"] : [])
+            XCTAssertEqual(try road.top().filter { $0.title == "Build the desk" }.count, 1)
         }
     }
 
-    /// Fault 1 lasts: the import after that Undo writes the unknown moment down (`run`), so from then on nothing he adds in
-    /// Todoist comes to this device at all, at any later import, until every import here is undone again.
-    func testAfterThatImportNothingNewInTodoistEverComes() async throws {
-        let road = try await lived("matched-for-good", ownThingsBefore: true, touched: false)
-        try await road.undo()
-        try await road.connectAndImport(last)
-        XCTAssertEqual(TodoistImportLedger.load(at: road.ledgerURL).matchesUnrecordedBefore, .distantFuture)
-        var tomorrow = last
-        tomorrow.add("tomorrow", "Added in Todoist tomorrow", in: "home", added: now.addingTimeInterval(86_400))
-        try await road.connect(tomorrow)
-        XCTExpectFailure("brief 218, fault 1: held back for good") {
-            XCTAssertEqual(road.model.plan?.tasks.map(\.title), ["Added in Todoist tomorrow"])
+    /// The same for an Undo pressed on 0.9.21 or 0.9.23 before the update: neither left a word about it (0.9.21's record has
+    /// no marks at all; 0.9.23's names what Undo took), and the next import here is a first one.
+    func testAnUndoPressedOnAnEarlierVersionIsFollowedByAFirstImportToo() async throws {
+        let truth = try await truth()
+        for version in ["0.9.21", "0.9.23"] {
+            let road = try await lived("undone-on-\(version)", ownThingsBefore: true, touched: false)
+            let receipt = try XCTUnwrap(TodoistImporter.loadReceipt(at: road.receiptURL))
+            let before = TodoistImportLedger.load(at: road.ledgerURL)
+            try await road.undo()
+            // As that version's Undo left the record: what the run brought gone, his own matched names kept, no new word.
+            var left = before
+            let named = Set(receipt.taskIDs + receipt.checklistIDs + receipt.groupIDs + receipt.labelIDs + receipt.madeFilterIDs)
+            for (id, place) in before.tasks where place.id.map(named.contains) ?? true { left.tasks[id] = nil }
+            for (id, place) in before.filters where place.id.map(named.contains) ?? true { left.filters[id] = nil }
+            for (id, place) in before.groups where place.id.map(named.contains) ?? true { left.groups[id] = nil }
+            for (id, place) in before.labels where place.id.map(named.contains) ?? true { left.labels[id] = nil }
+            if version == "0.9.23" { left.undoneTasks = Set(before.tasks.keys) }
+            XCTAssertEqual(Array(left.groups.keys), ["work"])
+            XCTAssertEqual(try left.unrecordedMatchesBefore(in: road.context, receipts: []), .distantFuture, "the record alone cannot say when")
+            try left.save(at: road.ledgerURL)
+            try await road.connectAndImport(last, completed: true)
+            XCTAssertEqual(Set(try truth.open()).subtracting(try road.open()), [], version)
+            XCTAssertEqual(try road.top().filter(\.isCompleted).map(\.project?.name).filter { $0 == nil }.count, 0, "\(version): in their Groups")
         }
     }
 
-    /// Fault 2. He imports again first, sees it is not what he wanted, and undoes both. A task completed in Todoist and made
-    /// again there under the same title was matched to the old one still open here; Undo removes the old one, and the new
-    /// one is then "deleted here since": it never comes, and no list names it.
-    func testImportedAgainThenUndoneATaskMadeAgainIsLost() async throws {
-        let road = try await lived("again-undone", ownThingsBefore: false, touched: false)
-        try await road.connectAndImport(last)
+    /// The import after Undo begins the record again, so where it stops part way its rest is not taken for tasks that were
+    /// there at an earlier import: it comes at the next one, and nothing twice.
+    func testAnImportAfterUndoThatStopsPartWayBringsItsRestLater() async throws {
+        var bigger = last
+        for n in 0..<60 { bigger.add("bulk-\(n)", "Bulk \(n)", in: "home", added: day0.addingTimeInterval(-86_400)) }
+        let truth = Road("truth-bigger", folder: folder, now: now)
+        try await truth.connectAndImport(bigger)
+        let road = try await lived("stopped", ownThingsBefore: true, touched: false)
         try await road.undo()
+        try await road.connect(bigger)
+        let plan = try XCTUnwrap(road.model.plan)
+        XCTAssertEqual(plan.taskCount, 102)
+        road.model.cancel()
+        var saves = 0
+        do {
+            _ = try await TodoistImporter.run(plan, in: road.context, now: now, backup: { _ in }, receiptURL: road.receiptURL, ledgerURL: road.ledgerURL,
+                                              save: { context in
+                                                  saves += 1
+                                                  if saves == 2 { throw CocoaError(.fileWriteOutOfSpace) }
+                                                  try context.save()
+                                              })
+            XCTFail("the second batch cannot be saved")
+        } catch let stopped as TodoistImporter.Stopped {
+            XCTAssertEqual(stopped.written, 50)
+        }
+        XCTAssertTrue(TodoistImportLedger.load(at: road.ledgerURL).recordsMatches)
+        try await road.connectAndImport(bigger)
+        XCTAssertTrue(road.model.message?.hasPrefix("Imported 52 tasks") == true, road.model.message ?? "-")
+        XCTAssertEqual(try road.open(), try truth.open())
+    }
+
+    /// The import after such an Undo on 0.9.23 wrote the unknown moment down, and from then on nothing new in Todoist came at
+    /// any later import. That word means the first import was undone before it ran, so nothing is held back now: what that
+    /// import left in Todoist comes at the next one, with what is new since, and nothing twice.
+    func testARecordThatHeldBackEverythingForGoodBringsItNow() async throws {
+        let truth = try await truth()
+        let road = try await lived("held-for-good", ownThingsBefore: true, touched: false)
         try await road.undo()
-        XCTAssertEqual(try road.fetch(TaskItem.self).count, 0)
         try await road.connectAndImport(last)
-        XCTAssertTrue(road.said.last { $0.hasPrefix("already ") }?.contains("deleted here 1") == true, "\(road.said)")
-        XCTExpectFailure("brief 218, fault 2: a title match to a task Undo removed counts as deleted by him") {
-            XCTAssertEqual(try! road.top().filter { $0.title == "Haircut" }.count, 1)
+        // As 0.9.23 left it: the seven it held back are not here, and the moment is "not known".
+        var record = TodoistImportLedger.load(at: road.ledgerURL)
+        for id in ["vet", "roses", "quote", "quote-0", "haircut-2", "tap", "memoir", "kettle"] {
+            if let row = record.tasks[id]?.id, let task = TaskActions.task(withID: row, in: road.context) { road.context.delete(task) }
+            record.tasks[id] = nil
+        }
+        try road.context.save()
+        record.recordsMatches = false
+        record.matchesUnrecordedBefore = .distantFuture
+        try record.save(at: road.ledgerURL)
+        XCTAssertEqual(Set(try truth.open()).subtracting(try road.open()).count, 7, "setup")
+
+        try await road.connectAndImport(last)
+        XCTAssertTrue(road.model.message?.hasPrefix("Imported 7 tasks") == true, road.model.message ?? "-")
+        XCTAssertEqual(try road.open(), try truth.open(), "all of them, once each")
+        let after = TodoistImportLedger.load(at: road.ledgerURL)
+        XCTAssertNil(after.matchesUnrecordedBefore)
+        XCTAssertTrue(after.recordsMatches, "a record that writes its matches down from here on")
+    }
+
+    /// Fault 2 of 0.9.23. He imports again first, sees it is not what he wanted, and undoes both. A task completed in Todoist
+    /// and made again there under the same title was matched to the old one still open here; Undo removes the old one, and
+    /// the new one was then "deleted here since" and never came. For a record 0.9.21 began and for one begun since.
+    func testImportedAgainThenUndoneATaskMadeAgainComes() async throws {
+        let truth = try await truth()
+        for since0922 in [false, true] {
+            let road = try await lived("again-undone-\(since0922)", ownThingsBefore: false, touched: false, recordsMatches: since0922)
+            try await road.connectAndImport(last)
+            XCTAssertEqual(try road.top().filter { $0.title == "Haircut" }.count, 1, "matched to the old one")
+            try await road.undo()
+            try await road.undo()
+            XCTAssertEqual(try road.fetch(TaskItem.self).count, 0)
+            try await road.connectAndImport(last)
+            XCTAssertEqual(try road.open(), try truth.open())
+            XCTAssertEqual(road.said.last { $0.hasPrefix("already ") }, "already 0, deleted here 0, same title [], held []")
         }
     }
 
-    /// Fault 3. After Undo, with a Group or label of his left in the record, the switch on brings completed tasks only, before
-    /// the Groups are here again: every one comes without its Group ("Was in: Home"), and stays so.
-    func testAfterUndoTheSwitchBringsCompletedTasksWithoutTheirGroups() async throws {
-        let road = try await lived("completed-first", ownThingsBefore: true, touched: false)
+    /// The same with both Undos pressed on 0.9.23 before the update: it left the match to the old task in the record, and the
+    /// moment it had written down. Neither holds the new task back.
+    func testAMatchLeftBehindByAnEarlierVersionsUndoHoldsNothingBack() async throws {
+        let truth = try await truth()
+        let road = try await lived("again-undone-on-0.9.23", ownThingsBefore: false, touched: false)
+        let old = try road.task("Haircut").id
+        try await road.connectAndImport(last)
+        let match = try XCTUnwrap(TodoistImportLedger.load(at: road.ledgerURL).tasks["haircut-2"])
+        XCTAssertEqual(match.id, old, "setup: matched to the old one by its title")
         try await road.undo()
-        try await road.connectAndImport(last, completed: true)
-        XCTAssertTrue(road.said.contains("button: Import 11 completed"), "\(road.said)")
-        let done = try road.top().filter(\.isCompleted)
-        XCTAssertEqual(done.count, 11)
-        XCTExpectFailure("brief 218, fault 3: completed tasks come before their Groups") {
-            XCTAssertEqual(done.filter { $0.project == nil }.count, 0)
+        try await road.undo()
+        var left = TodoistImportLedger()
+        left.tasks["haircut-2"] = match
+        left.matchesUnrecordedBefore = day0
+        left.undoneTasks = ["haircut"]
+        try left.save(at: road.ledgerURL)
+        try await road.connectAndImport(last)
+        XCTAssertEqual(try road.open(), try truth.open())
+    }
+
+    /// The same match with an older import still here: Undo of the import that made the old task forgets the match with it,
+    /// whichever run wrote it down, so the task made again in Todoist comes at the next import.
+    func testAMatchToATaskUndoRemovedIsForgottenWithIt() async throws {
+        let road = Road("three-runs", folder: folder, now: now)
+        var inbox = first
+        inbox.items = first.items.filter { ($0["id"] as? String) == "stamps" }
+        try await road.firstImport(inbox, on: day0.addingTimeInterval(-86_400), recordsMatches: true)
+        try await road.connectAndImport(first)
+        try await road.connectAndImport(last)
+        XCTAssertEqual(road.model.receipts.count, 3)
+        try await road.undo()
+        try await road.undo()
+        XCTAssertEqual(try road.top().map(\.title), ["Buy stamps"], "the oldest import is still here")
+        XCTAssertNil(TodoistImportLedger.load(at: road.ledgerURL).tasks["haircut-2"])
+        try await road.connect(last)
+        XCTAssertEqual(road.model.plan?.tasks.filter { $0.title == "Haircut" }.count, 1)
+        XCTAssertEqual(road.model.plan?.deletedHereCount, 0)
+    }
+
+    /// Fault 3 of 0.9.23. After Undo, with a Group or label of his left in the record, the switch brought completed tasks only,
+    /// before their Groups were here again: every one came without its Group. Now both come in one run, in their Groups.
+    func testAfterUndoOneImportBringsOpenAndCompletedInTheirGroups() async throws {
+        let truth = Road("truth-both", folder: folder, now: now)
+        try await truth.connectAndImport(last, completed: true)
+        for completedBrought in [false, true] {
+            let road = try await lived("both-\(completedBrought)", ownThingsBefore: true, touched: false)
+            if completedBrought { try await road.connectAndImport(first, completed: true) }
+            while TodoistImporter.loadReceipt(at: road.receiptURL) != nil { try await road.undo() }
+            try await road.connectAndImport(last, completed: true)
+            XCTAssertTrue(road.said.contains { $0.hasPrefix("button: Import 5") && $0.hasSuffix(" tasks") }, "\(road.said)")
+            XCTAssertEqual(Set(try truth.open()).subtracting(try road.open()), [])
+            XCTAssertEqual(try road.top().filter(\.isCompleted).map(road.words), try truth.top().filter(\.isCompleted).map(truth.words))
         }
     }
 
-    /// With the app as it is, the order that works after Undo: the open tasks first (the switch off), then connect again
-    /// with the switch on.
+    /// While an import is still here, nothing of this changes: the switch still brings completed tasks only (brief 188, data
+    /// review 1), and one deleted here since is not brought again.
+    func testWithAnImportStillHereTheSwitchAndHisDeletionsHoldAsBefore() async throws {
+        let road = try await lived("still-here", ownThingsBefore: true, touched: true)
+        try await road.connect(last, completed: true)
+        XCTAssertEqual(road.model.plan?.taskCount, 0)
+        XCTAssertEqual(road.model.plan?.completedReport?.completedOnly, true)
+        road.model.setBringCompleted(false, context: road.context)
+        XCTAssertEqual(road.model.plan?.deletedHereCount, 1, "Cancel the gym")
+        XCTAssertFalse(try XCTUnwrap(road.model.plan).tasks.contains { $0.title == "Cancel the gym" })
+    }
+
+    /// What says an import is left to undo is the receipts' file: none, or only an import from the files, and the next import
+    /// is a first one; one that is there and cannot be read says nothing, and the record holds as it did.
+    func testOnlyTheReceiptsSayThatEveryImportWasUndone() async throws {
+        let road = try await lived("receipts", ownThingsBefore: true, touched: true)
+        XCTAssertFalse(TodoistImporter.everyRunUndone(at: road.receiptURL))
+        XCTAssertTrue(TodoistImporter.everyRunUndone(at: folder.appending(path: "none.json")))
+        let fromFiles = TodoistImporter.Receipt(date: day0, taskIDs: [UUID()], checklistIDs: [], groupIDs: [], labelIDs: [])
+        let files = folder.appending(path: "files.json")
+        try TodoistImporter.saveReceipts([fromFiles], at: files)
+        XCTAssertTrue(TodoistImporter.everyRunUndone(at: files))
+
+        try Data("not a receipt".utf8).write(to: road.receiptURL)
+        XCTAssertFalse(TodoistImporter.everyRunUndone(at: road.receiptURL))
+        try await road.connect(last)
+        XCTAssertEqual(road.model.plan?.taskCount, 6, "nothing comes twice")
+        XCTAssertEqual(road.model.plan?.deletedHereCount, 1, "and what he deleted here does not come back")
+    }
+
+    /// A Group and a label of his own, matched by name at the first import and deleted here since, are made again after Undo,
+    /// as Todoist has them; before Undo they are not (brief 188, data review 2).
+    func testAGroupOfHisDeletedSinceIsMadeAgainOnlyAfterUndo() async throws {
+        let road = try await lived("group-gone", ownThingsBefore: true, touched: false)
+        for group in try road.fetch(Project.self) where group.name == "Work" { road.context.delete(group) }
+        for label in try road.fetch(TaskLabel.self) where label.name == "Focus" { road.context.delete(label) }
+        try road.context.save()
+        try await road.connect(last)
+        XCTAssertEqual(road.model.plan?.account?.groupsDeletedHere, ["Work"])
+        try await road.undo()
+        XCTAssertEqual(road.model.plan?.account?.groupsDeletedHere, [])
+        XCTAssertTrue(road.model.plan?.groupsToMake.contains("Work") == true)
+        XCTAssertTrue(road.model.plan?.labelsToMake.contains("Focus") == true)
+        await road.model.run(context: road.context)
+        XCTAssertEqual(try road.task("Standup").project?.name, "Work")
+    }
+
+    /// Undo, the open tasks, then connected again for the completed ones: the same.
     func testAfterUndoOpenTasksFirstThenCompleted() async throws {
         let road = try await lived("open-first", ownThingsBefore: true, touched: false)
         try await road.undo()
@@ -279,14 +443,15 @@ final class TodoistLastImportTests: XCTestCase {
             try XCTUnwrap(try fetch(TaskItem.self).first { $0.title == title }, "no task \(title)", file: file, line: line)
         }
 
-        /// The first import, on its day, written as 0.9.21 wrote it.
-        func firstImport(_ account: MadeUpTodoist, on day: Date) async throws {
+        /// The first import, on its day, written as 0.9.21 wrote it (`recordsMatches`: as 0.9.22 and later write it).
+        func firstImport(_ account: MadeUpTodoist, on day: Date, recordsMatches: Bool = false) async throws {
             account.serve()
             let read = try await TodoistAPIClient(session: TodoistAPIClient.makeSession(protocolClasses: [StubTodoist.self]), log: { _ in })
                 .readAccount(token: "made-up")
             let plan = TodoistAccountMapping.plan(read, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, receiptURL: receiptURL),
                                                   now: day)
             _ = try await TodoistImporter.run(plan, in: context, now: day, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL)
+            if recordsMatches { return }
             // 0.9.21 wrote no mark and no title match (`git show v0.9.21:HITList/Services/Import/TodoistImportLedger.swift`).
             var record = TodoistImportLedger.load(at: ledgerURL)
             record.recordsMatches = false
@@ -380,7 +545,7 @@ final class TodoistLastImportTests: XCTestCase {
     }
 
     /// A store as his is: the first import 24 days ago, and what he did here while he tried it.
-    private func lived(_ name: String, ownThingsBefore: Bool, touched: Bool) async throws -> Road {
+    private func lived(_ name: String, ownThingsBefore: Bool, touched: Bool, recordsMatches: Bool = false) async throws -> Road {
         let road = Road(name, folder: folder, now: now)
         let context = road.context
         if ownThingsBefore {
@@ -392,7 +557,7 @@ final class TodoistLastImportTests: XCTestCase {
             context.insert(TaskItem(title: "Buy stamps"))
             try context.save()
         }
-        try await road.firstImport(first, on: day0)
+        try await road.firstImport(first, on: day0, recordsMatches: recordsMatches)
         if touched { try live(in: road) }
         return road
     }
@@ -497,8 +662,9 @@ final class TodoistLastImportEngineTests: XCTestCase {
         XCTAssertEqual(try onPhone.open(), try road.open(), "setup: the phone holds the first import")
         XCTAssertNil(onPhone.model.receipt, "the phone offers no Undo: the receipt is the Mac's")
 
+        // On the phone: a task ticked, and one of his own in a Group that came, which Undo then keeps (0.9.23 brought nothing added in Todoist since after such an Undo).
         TaskActions.toggleCompletion(try onPhone.task("Email Sam"), in: phone.context, now: now)
-        phone.context.insert(TaskItem(title: "Mine: made on the phone"))
+        phone.context.insert(TaskItem(title: "Mine: made on the phone", project: try onPhone.fetch(Project.self).first { $0.name == "Work" }))
         try phone.save()
         try await phone.sync()
         try await mac.sync()
@@ -513,6 +679,7 @@ final class TodoistLastImportEngineTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(30))
         try await road.undo()
         XCTAssertEqual(try road.top().map(\.title), ["Mine: made on the phone"])
+        XCTAssertEqual(try road.fetch(Project.self).map(\.name), ["Work"])
         try await Task.sleep(for: .milliseconds(30))
         try rename("Wash the car", "Wash the car (offline, after)")
 
@@ -531,7 +698,7 @@ final class TodoistLastImportEngineTests: XCTestCase {
         XCTAssertEqual(Set(try road.open()).symmetricDifference(try truth.open()).count, 2)
         XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Wash the car") }.map(\.title), ["Wash the car", "Wash the car (offline, after)"])
         XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Buy a lamp") }.map(\.title), ["Buy a lamp"])
-        XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Mine: ") }.count, 1)
+        XCTAssertEqual(try road.top().filter { $0.title.hasPrefix("Mine: ") }.map { $0.project?.name }, ["Work"])
 
         let records = await cloud.records()
         let live = records.filter { !$0.record.isDeleted }
