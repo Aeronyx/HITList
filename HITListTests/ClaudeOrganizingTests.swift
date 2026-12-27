@@ -35,7 +35,12 @@ final class ClaudeOrganizingTests: XCTestCase {
         XCTAssertEqual(boards[0].resetMinutes, 18 * 60)
         XCTAssertEqual(boards[0].resetWeekday, 7)
         XCTAssertEqual(boards[1].resetMinutes, SwitchboardSchedule.defaultResetMinutes)
-        XCTAssertEqual(answer.rows[1], ["result": "made", "kind": "group", "name": "Trip", "id": id(try group(w, "Trip").id)])
+        XCTAssertEqual(answer.rows[1], ["result": "made", "kind": "group", "name": "Trip", "color": "purple", "position": 1, "id": id(try group(w, "Trip").id)], "as it is now")
+        XCTAssertEqual(answer.rows[0]["position"], 1, "the first of one, when it was made")
+        XCTAssertEqual(answer.rows[3], ["result": "made", "kind": "filter", "name": "Late", "query": "overdue & !@waiting", "color": .string(ClaudeToolHandler.colorName(SavedFilter(name: "", query: "").colorHex)),
+                                        "position": 1, "id": id(try XCTUnwrap(filters(w).first).id)])
+        XCTAssertEqual(answer.rows[4], ["result": "made", "kind": "switchboard", "name": "Deep Clean", "cadence": "weekly", "reset_time": "18:00", "reset_day": "saturday", "position": 1,
+                                        "id": id(try XCTUnwrap(Flipboard.switchboards(in: w.context).first).id)])
         XCTAssertEqual(answer.rows[2]["name"], "for-later", "as it is called now")
         XCTAssertEqual(w.logged.map(\.message), ["Claude saved 6 lists"])
         XCTAssertFalse("\(w.logged)".contains("Garden"))
@@ -99,6 +104,7 @@ final class ClaudeOrganizingTests: XCTestCase {
             let before = try state()
             let answer = save(w, .object(fields.merging(["kind": .string(kind), "id": id(item)]) { $1 }))
             XCTAssertEqual(answer.rows.first?["result"], "changed", "\(fields): \(answer.text)")
+            for (name, value) in fields where name != "reset_time" { XCTAssertEqual(answer.rows.first?[name], value, "\(fields): as it is now, \(answer.text)") }
             XCTAssertNotEqual(try state(), before, "\(fields)")
             let previous = try XCTUnwrap(answer.rows.first?["previous"]?.objectValue, "\(fields)")
             XCTAssertEqual(Set(previous.keys).subtracting(["reset_day"]), Set(fields.keys).subtracting(["reset_day"]), "\(fields): what was replaced, and no more")

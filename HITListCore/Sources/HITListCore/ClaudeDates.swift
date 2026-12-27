@@ -81,6 +81,14 @@ public enum ClaudeDates {
 
     // MARK: Writing
 
+    /// A repeat in words that `due` reads back as it: "every weekday", "every 2 weeks on tue and thu". (`typedWords` has none for
+    /// weeks apart on days of their own, which the card's menu keeps as they were picked; quick add reads them all the same.)
+    public static func words(of rule: RecurrenceRule) -> String {
+        if let words = rule.typedWords { return words }
+        let days = (rule.weekdays ?? []).sorted().map { RepeatWords.shortWeekdays[$0 - 1].lowercased() }
+        return "every \(rule.interval) weeks on " + RepeatWords.list(days)
+    }
+
     private static func parts(_ date: Date, calendar: Calendar) -> DateComponents {
         var clock = Calendar(identifier: .gregorian)
         clock.timeZone = calendar.timeZone

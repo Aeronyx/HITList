@@ -32,7 +32,7 @@ final class ClaudeChangingTests: XCTestCase {
         XCTAssertEqual(task.orderedSubtasks.map(\.title), ["Part one", "Part two"])
         XCTAssertEqual(try w.groups(), ["Reading"], "and no Group called books")
         XCTAssertEqual(answer.rows.first?["due"], "2026-11-12")
-        XCTAssertEqual(answer.rows.first?["subtasks"], "0 of 2 done")
+        XCTAssertEqual(answer.rows.first?["subtasks"], .array(task.orderedSubtasks.map { ["title": .string($0.title), "id": .string($0.id.uuidString)] }), "each with its id, to tick it by")
         XCTAssertEqual(w.logged.map(\.message), ["Claude added 1 task"])
         XCTAssertEqual(w.logged.first?.fields, ["tool": "add_tasks", "count": "1", "tasks": task.id.uuidString])
         XCTAssertEqual(w.writes, 1)
@@ -329,10 +329,13 @@ final class ClaudeChangingTests: XCTestCase {
             let next = rule.rolledOver(from: last, hasTime: false, now: w.now, calendar: w.calendar).due
             XCTAssertEqual(task.dueDate.map(w.calendar.startOfDay), w.calendar.startOfDay(for: next), words)
         }
-        // The one repeat quick add has no words for is told apart, and the date comes back.
+        // Weeks apart, on days of their own.
         let odd = RecurrenceRule(frequency: .weekly, interval: 2, weekdays: [3, 5]), task = try w.insert("Odd", due: last, repeats: odd)
         let previous = w.update(task, ["due": "none"]).rows.first?["previous"]
-        XCTAssertEqual(previous, ["due": "2027-02-28", "repeats": .string(odd.displayText)])
+        XCTAssertEqual(previous, ["due": "2027-02-28 every 2 weeks on tue and thu"])
+        w.update(task, try XCTUnwrap(previous?.objectValue))
+        XCTAssertEqual(task.recurrence, odd.encoded)
+        XCTAssertEqual(ClaudeDates.day(try XCTUnwrap(task.dueDate), calendar: w.calendar), "2027-02-28")
     }
 
     /// A call that changes nothing leaves the task's moment of change alone: newer, it would win over what another device wrote.
@@ -607,7 +610,8 @@ final class ClaudeChangingTests: XCTestCase {
         let answer = w.update(trip, ["subtasks": ["Pack", "Lock up"]])
         XCTAssertEqual(trip.orderedSubtasks.map(\.title), ["Book flights", "Pack", "Lock up"])
         XCTAssertEqual(trip.orderedSubtasks.first?.id, flights.id)
-        XCTAssertEqual(answer.rows.first?["subtasks"], "0 of 3 done")
+        XCTAssertEqual(answer.rows.first?["subtasks"]?.arrayValue?.compactMap { $0["id"] }, trip.orderedSubtasks.map { .string($0.id.uuidString) })
+        XCTAssertEqual(w.update(trip, ["priority": 2]).rows.first?["subtasks"], "0 of 3 done", "counted, where none was added")
         XCTAssertNil(answer.rows.first?["previous"], "nothing was replaced")
         XCTAssertNil(answer.rows.first?["unchanged"])
         TaskActions.toggleCompletion(trip, in: w.context, now: w.now)

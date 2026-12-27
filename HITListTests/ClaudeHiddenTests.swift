@@ -123,8 +123,8 @@ final class ClaudeHiddenTests: XCTestCase {
             ("delete_tasks", ["ids": [id(2), id(1)]]), ("restore_tasks", ["ids": []]), ("restore_tasks", ["ids": [id(2), id(103)]]), ("get_tasks", ["ids": all]),
             ("delete_lists", ["items": [["kind": "group", "id": id(61)], ["kind": "label", "id": id(62)], ["kind": "switchboard", "id": id(50)], ["kind": "filter", "id": id(63)]]]),
             ("get_overview", [:]), ("find_tasks", ["completed": "any", "limit": 200]),
-            // Last, as a Group with only hidden tasks in it stays out of sight once it is "made".
-            ("save_lists", ["items": [["kind": "group", "name": "Hush", "color": "red", "position": 1]]]),
+            // Last, as a Group with only hidden tasks in it stays out of sight once it is "made", and a filter that names it too.
+            ("save_lists", ["items": [["kind": "filter", "name": "Quiet", "query": "#Hush & p1"], ["kind": "group", "name": "Sheds"], ["kind": "group", "name": "Hush", "color": "red", "position": 1]]]),
         ]
         return questions
     }

@@ -58,7 +58,7 @@ final class ClaudeToolsTests: XCTestCase {
     /// The whole list as a client gets it, once a conversation.
     func testTheListIsNoBurden() {
         let characters = ClaudeTools.all.map(\.json).map { ((try? $0.compactData()) ?? Data()).count }.reduce(0, +)
-        XCTAssertLessThan(characters, 16_000, "\(characters)")
+        XCTAssertLessThan(characters, 17_000, "\(characters)")
     }
 
     // MARK: Every example is one
@@ -68,7 +68,7 @@ final class ClaudeToolsTests: XCTestCase {
 
     func testTheFilterExamplesParse() throws {
         let words = try XCTUnwrap(properties("find_tasks")["filter"]?["description"]?.stringValue)
-        for term in ["today", "tomorrow", "overdue", "7 days", "this week", "due before: jan 5", "no date", "p1", "p4", "#Group", "#\"Two Words\"", "#Inbox", "@label",
+        for term in ["today", "tomorrow", "overdue", "7 days", "this week", "next week", "due before: jan 5", "no date", "p1", "p4", "#Group", "#\"Two Words\"", "#Inbox", "@label",
                      "no labels", "recurring", "created: today", "(today | overdue) & !@waiting"] {
             XCTAssertTrue(words.contains(term) || words.contains("\"\(term)\""), "\(term) is not told")
             XCTAssertNil(FilterQuery.validate(term), term)
@@ -83,7 +83,7 @@ final class ClaudeToolsTests: XCTestCase {
         for tool in ["add_tasks", "update_tasks"] {
             let words = try XCTUnwrap(properties(tool)["tasks"]?["items"]?["properties"]?["due"]?["description"]?.stringValue)
             let examples = quoted(words).filter { !["none", "no time", "no repeat"].contains($0) }
-            XCTAssertEqual(examples, ["2026-12-28", "2026-12-28T15:00", "tomorrow 3pm", "in 2 hours", "every weekday 9am", "every month on the last day"])
+            XCTAssertEqual(examples, ["2026-12-28", "2026-12-28T15:00", "tomorrow 3pm", "in 2 hours", "every weekday 9am", "every 2 weeks on tue", "every month on the last day"])
             for example in examples {
                 let read = parser.parse("x " + (ClaudeDates.quickAddWords(example, calendar: calendar) ?? "?"))
                 XCTAssertEqual(read.title, "x", example)

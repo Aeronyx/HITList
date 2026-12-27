@@ -98,7 +98,7 @@ public enum ClaudeTools {
     // MARK: A task's fields
 
     private static let dates = "ISO 8601, a day (\"2026-12-28\") or a time (\"2026-12-28T15:00\", the user's own clock unless it has an "
-        + "offset), or words: \"tomorrow 3pm\", \"in 2 hours\", \"every weekday 9am\", \"every month on the last day\"."
+        + "offset), or words: \"tomorrow 3pm\", \"in 2 hours\", \"every weekday 9am\", \"every 2 weeks on tue\", \"every month on the last day\"."
 
     /// What add_tasks and update_tasks share, `adding` where the words differ.
     private static func fields(adding: Bool) -> [Property] {
@@ -114,7 +114,8 @@ public enum ClaudeTools {
             fields.append(("title", text("One line, kept exactly as written: nothing is read out of it.")))
             fields.append(("description", text("Replaces the whole description. \"none\" erases it.")))
             fields.append(("due", text("When it is due. " + dates + " What the words leave out stays as it is: a day alone keeps the task's "
-                + "time and repeat, a time alone its day. \"no time\" or \"no repeat\" takes that away, \"none\" the date with both.")))
+                + "time and repeat, a time alone its day. A repeating task moved to another day goes on by its repeat from there. \"no time\" or "
+                + "\"no repeat\" takes that away; \"none\" takes the date, its time and its repeat.")))
             fields.append(("deadline", text("The day it must be done by, where that is not the day it is due. \"none\" removes it.")))
         }
         fields.append(("priority", number(1, 4, "1 is most urgent, 4 is none.")))
@@ -122,7 +123,7 @@ public enum ClaudeTools {
             fields.append(("labels", names("Label names. One that does not exist is made.")))
             fields.append(("group", text("A Group's name; one that does not exist is made. Left out, the task is in the Inbox.")))
             fields.append(("parent_id", text("Makes it a sub-task of the task with this id. A sub-task has only a title and a description.")))
-            fields.append(("subtasks", names("Titles of its sub-tasks, in order.")))
+            fields.append(("subtasks", names("Titles of its sub-tasks (a checklist), in order.")))
         } else {
             fields.append(("labels", names("Replaces the task's labels with these.")))
             fields.append(("add_labels", names("Adds these to the labels it has.")))
@@ -130,16 +131,17 @@ public enum ClaudeTools {
             fields.append(("group", text("Moves it to the Group of this name; one that does not exist is made. \"Inbox\" for no Group.")))
             fields.append(("parent_id", text("Makes it a sub-task, the last one, of the task with this id. It keeps its title and description; its "
                 + "dates, repeat, priority, labels and reminders go.")))
-            fields.append(("subtasks", names("Titles of sub-tasks to add after those it has. A sub-task is changed, completed or deleted by its own id.")))
+            fields.append(("subtasks", names("Titles of sub-tasks (a checklist) to add after those it has. A sub-task is changed, completed or deleted by its own id.")))
         }
         let none = adding ? "" : " \"none\" removes it."
         fields.append(("reminder_minutes_before", ["type": adding ? "integer" : ["integer", "string"], "description": .string("Notifies the user this many "
-            + "minutes before the due time, 0 at the time itself. The task needs a due time." + none)]))
+            + "minutes before the due time, 0 at the time itself. The task needs a due time. Without this, whether a task's time notifies is a setting "
+            + "of the user's; a Flipboard switch's does." + none)]))
         fields.append(("reminder_at", text("Notifies the user once at this moment, whatever the due date: ISO 8601 or words, with a time." + none)))
         fields.append(("location", text("Where it happens, in words." + none)))
-        fields.append(("switchboard", text("Makes it a Flipboard switch, on the Switchboard of this name, or \"Flipboard\" for on none. A switch repeats: "
-            + "without a repeat it gets the board's, or every week." + (adding ? "" : " \"none\" takes it off the Flipboard."))))
-        fields.append(("flips", number(1, ClaudeTaskFields.maxFlips, "For a switch: how many flips make it done for now.")))
+        fields.append(("switchboard", text("Makes it a Flipboard switch, on the Switchboard of this name (one there is: save_lists makes them), or "
+            + "\"Flipboard\" for on none. A switch repeats: without a repeat it gets the board's, or every week." + (adding ? "" : " \"none\" takes it off the Flipboard."))))
+        fields.append(("flips", number(1, ClaudeTaskFields.maxFlips, "For a switch: how many flips make it done for now, such as 2 for twice a day with \"every day\".")))
         return fields
     }
 
@@ -157,7 +159,7 @@ public enum ClaudeTools {
         ("id", text("The id from get_overview, to change that one. Left out, a new one is made.")),
         ("name", text("Its name. A label's is one word: spaces become hyphens.")),
         ("color", text("For a Group, label or filter: \(colors.joined(separator: ", ")), or a hex color, for which the nearest of these is taken.")),
-        ("position", ["type": "integer", "minimum": 1, "description": "Its place among those of its kind, 1 for the first. Labels have none: they are in alphabetical order."]),
+        ("position", ["type": "integer", "minimum": 1, "description": "Its place among those of its kind, 1 for the first; the Inbox, which stands above the Groups, is not counted. Labels have none: they are in alphabetical order."]),
         ("query", text("For a filter: what it finds, in the filter language of find_tasks.")),
         ("cadence", choice(["daily", "weekly"], "For a Switchboard: how often it starts afresh, with its switches due again.")),
         ("reset_time", text("For a Switchboard: the time it does, such as \"04:00\", which a new one has.")),
@@ -193,13 +195,13 @@ public enum ClaudeTools {
                 the completed ones: it moved to its next date.
                 """,
             inputSchema: object([
-                ("filter", text("HITList's filter language: today, tomorrow, overdue, 7 days (today and the next seven), this week, "
+                ("filter", text("HITList's filter language: today, tomorrow, overdue, 7 days (today and the next seven), this week and next week (calendar weeks), "
                     + "due before: jan 5, no date, p1 to p4, #Group, #\"Two Words\", #Inbox, @label, no labels, recurring, created: today, "
                     + "joined with & (and), | (or), ! (not) and parentheses, as in \"(today | overdue) & !@waiting\". Its days are due dates.")),
                 ("search", text("Words that must all be in the title or the description, in any order.")),
-                ("completed", choice(["open", "completed", "any"], "Which tasks: open ones unless this says otherwise.")),
-                ("completed_from", text("Completed on this day or later: \"2026-12-21\", \"yesterday\", \"last monday\", or a time.")),
-                ("completed_to", text("Completed on this day, all of it, or earlier. With neither of the two, completed tasks of any age.")),
+                ("completed", choice(["open", "completed", "any"], "Which tasks: open ones, unless this says otherwise or completed_from or completed_to is given.")),
+                ("completed_from", text("Only tasks completed on this day or later: \"2026-12-21\", \"yesterday\", \"last monday\", or a time.")),
+                ("completed_to", text("Only tasks completed on this day, all of it, or earlier.")),
                 ("limit", number(1, maxLimit, "At most this many rows (\(defaultLimit) unless given).")),
                 ("offset", ["type": "integer", "minimum": 0, "description": .string("How many rows to pass over: next_offset of the answer before. "
                     + "A task changed between two pages may leave the list, and the rows after it move up.")]),

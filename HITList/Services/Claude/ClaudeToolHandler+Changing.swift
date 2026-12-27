@@ -74,7 +74,7 @@ extension ClaudeToolHandler {
                 task = try addTask(fields, lists, unseen: &unseen)
                 lists.learn(task, isVisible: isVisible(task))
             }
-            var row = row(task)
+            var row = row(task, listingSubtasks: !fields.subtasks.isEmpty)
             row.add(notes(on: task, fields))
             return Outcome(row: row, written: [task.id])
         }
@@ -251,7 +251,7 @@ extension ClaudeToolHandler {
             lists.learn(task, isVisible: isVisible(task))
             names.formUnion(fields.names)
             let after = Held(task), previous = before.fields(replacedBy: after, now: now, calendar: calendar)
-            var row = row(task)
+            var row = row(task, listingSubtasks: !fields.subtasks.isEmpty)
             if before == after { row["unchanged"] = true } else if !previous.isEmpty { row["previous"] = .object(previous) }
             row.add(kept)
             row.add(notes(on: task, fields))
@@ -600,9 +600,9 @@ extension ClaudeToolHandler {
                 return SwitchPlace(isSwitch: true, board: board)
             }
             guard Self.isSame(given, ClaudeTaskFields.onFlipboard) else {
-                let names = boards.map { "“\($0.name)”" }.joined(separator: ", ")
-                throw ToolError("No Switchboard is called “\(ClaudeArguments.shown(given))”. " + (names.isEmpty ? "There is none yet: " : "There are \(names); ")
-                    + "\"\(ClaudeTaskFields.onFlipboard)\" is for a switch on none, and save_lists makes a Switchboard.")
+                let names = boards.isEmpty ? "none yet" : boards.map { "“\($0.name)”" }.joined(separator: ", ")
+                throw ToolError("No Switchboard is called “\(ClaudeArguments.shown(given))”. Those there are: \(names). save_lists makes one, and "
+                    + "\"\(ClaudeTaskFields.onFlipboard)\" puts a switch on none.")
             }
             return SwitchPlace(isSwitch: true)
         }
@@ -682,8 +682,6 @@ struct Held: Equatable {
         if title != after.title { fields["title"] = .string(title) }
         if due != after.due || hasTime != after.hasTime || repeats != after.repeats {
             fields["due"] = .string(dueWords(replacedBy: after, calendar: calendar))
-            // The one shape of repeat quick add has no words for ("every 2 weeks on Tue and Thu"): told, to be made in the app.
-            if let rule = rule, rule != after.rule, rule.typedWords == nil { fields["repeats"] = .string(rule.displayText) }
         }
         if deadline != after.deadline { fields["deadline"] = day(deadline) }
         if priority != after.priority { fields["priority"] = .int(priority) }
@@ -713,7 +711,7 @@ struct Held: Equatable {
             words.append(hasTime ? ClaudeDates.moment(due, calendar: calendar) : ClaudeDates.day(due, calendar: calendar))
         }
         if let rule {
-            if rule != after.rule { words += Self.words(of: rule, due: due, calendar: calendar) }
+            if rule != after.rule { words.append(Self.words(of: rule, due: due, calendar: calendar)) }
         } else if after.repeats != nil {
             words.append("no repeat")
         }
@@ -723,10 +721,10 @@ struct Held: Equatable {
 
     /// A monthly or yearly repeat that a short month has brought forward says the day it goes back to: due on Feb 28, "every
     /// month on the 31st" (`RecurrenceRule.anchorDay`).
-    private static func words(of rule: RecurrenceRule, due: Date, calendar: Calendar) -> [String] {
+    private static func words(of rule: RecurrenceRule, due: Date, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.month, .day], from: due)
-        guard rule.place == nil, let day = rule.anchorDay, day != parts.day else { return [rule.typedWords].compactMap { $0 } }
+        guard rule.place == nil, let day = rule.anchorDay, day != parts.day else { return ClaudeDates.words(of: rule) }
         let place: RecurrenceRule.Place = rule.frequency == .yearly ? .date(month: parts.month ?? 1, day: day) : .day(day)
-        return [RecurrenceRule(frequency: rule.frequency, interval: rule.interval, place: place).typedWords].compactMap { $0 }
+        return ClaudeDates.words(of: RecurrenceRule(frequency: rule.frequency, interval: rule.interval, place: place))
     }
 }

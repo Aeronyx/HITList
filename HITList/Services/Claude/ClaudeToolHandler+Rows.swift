@@ -10,17 +10,17 @@ extension ClaudeToolHandler {
 
     // MARK: Rows
 
-    /// One of a list: its description cut short, its sub-tasks counted.
-    func row(_ task: TaskItem) -> ClaudeAnswer.Fields { fields(of: task, whole: false) }
+    /// One of a list: its description cut short, its sub-tasks counted, or each with its id for a call that added some.
+    func row(_ task: TaskItem, listingSubtasks: Bool = false) -> ClaudeAnswer.Fields { fields(of: task, whole: false, listingSubtasks: listingSubtasks) }
 
     /// Everything about it.
-    func whole(_ task: TaskItem) -> ClaudeAnswer.Fields { fields(of: task, whole: true) }
+    func whole(_ task: TaskItem) -> ClaudeAnswer.Fields { fields(of: task, whole: true, listingSubtasks: true) }
 
-    private func fields(of task: TaskItem, whole: Bool) -> ClaudeAnswer.Fields {
+    private func fields(of task: TaskItem, whole: Bool, listingSubtasks: Bool) -> ClaudeAnswer.Fields {
         var row: ClaudeAnswer.Fields = ["title": .string(task.title)]
         if let due = task.dueDate { row["due"] = .string(dateText(due, hasTime: task.hasDueTime)) }
         if isOverdue(task) { row["overdue"] = true }
-        if let rule = task.recurrenceRule { row["repeats"] = .string(Self.words(of: rule)) }
+        if let rule = task.recurrenceRule { row["repeats"] = .string(ClaudeDates.words(of: rule)) }
         if let deadline = task.deadline { row["deadline"] = .string(ClaudeDates.day(deadline, calendar: calendar)) }
         addCompletion(of: task, to: &row)
         if let parent = task.parent {
@@ -36,7 +36,7 @@ extension ClaudeToolHandler {
         if let at = task.reminderDate, !task.isCompleted, at > now { row["reminder_at"] = .string(ClaudeDates.moment(at, calendar: calendar)) }
         if let place = task.locationName { row["location"] = .string(place) }
         if !task.notes.isEmpty { row["description"] = .string(whole ? task.notes : Self.preview(task.notes)) }
-        addSubtasks(of: task, whole: whole, to: &row)
+        addSubtasks(of: task, listed: listingSubtasks, to: &row)
         if whole { row["added"] = .string(ClaudeDates.moment(task.createdAt, calendar: calendar)) }
         row["id"] = .string(task.id.uuidString)
         return row
@@ -59,10 +59,10 @@ extension ClaudeToolHandler {
     }
 
     /// Those Claude may see: one that is @private under a task Claude sees is not counted (brief 216).
-    private func addSubtasks(of task: TaskItem, whole: Bool, to row: inout ClaudeAnswer.Fields) {
+    private func addSubtasks(of task: TaskItem, listed: Bool, to row: inout ClaudeAnswer.Fields) {
         let subtasks = task.orderedSubtasks.filter(isVisible)
         guard !subtasks.isEmpty else { return }
-        guard whole else {
+        guard listed else {
             row["subtasks"] = .string("\(subtasks.filter(\.isCompleted).count) of \(subtasks.count) done")
             return
         }
@@ -81,9 +81,6 @@ extension ClaudeToolHandler {
     func dateText(_ date: Date, hasTime: Bool) -> String {
         hasTime ? ClaudeDates.moment(date, calendar: calendar) : ClaudeDates.day(date, calendar: calendar)
     }
-
-    /// "every 2 weeks": the words `due` takes for it, where quick add has words for it.
-    static func words(of rule: RecurrenceRule) -> String { rule.typedWords ?? rule.displayText }
 
     /// As the filter language's "overdue" has it. A switch is due, never late.
     private func isOverdue(_ task: TaskItem) -> Bool {

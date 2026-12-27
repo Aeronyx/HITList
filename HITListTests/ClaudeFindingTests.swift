@@ -46,7 +46,7 @@ final class ClaudeFindingTests: XCTestCase {
     func testAnEmptyStoreHasAnOverview() {
         XCTAssertEqual(ClaudeToolsWorld().call(ClaudeTools.getOverview)["open_tasks"], ["total": 0, "overdue": 0, "due_today": 0, "no_date": 0])
         let shared = ClaudeToolsWorld(.onlyShared)
-        XCTAssertTrue(shared.call(ClaudeTools.getOverview)["you_see"]?.stringValue?.contains("no open task has it yet") ?? false)
+        XCTAssertTrue(shared.call(ClaudeTools.getOverview)["you_see"]?.stringValue?.hasSuffix("what you add gets it. No open task has it yet") ?? false)
         shared.mayOrganize = false
         XCTAssertEqual(shared.call(ClaudeTools.getOverview)["may_delete_and_organize"], false)
     }
@@ -356,6 +356,34 @@ final class ClaudeFindingTests: XCTestCase {
         let answer = w.call(ClaudeTools.getTasks, on: parent)
         XCTAssertLessThanOrEqual(ClaudeAnswer.length(answer.text), ClaudeAnswer.limit)
         XCTAssertTrue(answer.rows.first?["subtasks"]?.stringValue?.hasPrefix("400, too many") ?? false)
+    }
+
+    /// "What's on today?" has the routines of the Flipboard too, which no list shows: how many there are is said, and the filter
+    /// that is said to have them has them.
+    func testAListSaysWhichSwitchesItLeavesOut() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Buy milk", due: w.day(0))
+        try Flipboard.createSwitch(title: "Meds", rule: .daily, in: w.context, now: w.now)
+        let stretch = try Flipboard.createSwitch(title: "Stretch", rule: .daily, in: w.context, now: w.now), gym = try Flipboard.createSwitch(title: "Gym", rule: .weekly, in: w.context, now: w.now)
+        Flipboard.flip(stretch, in: w.context, now: w.now)
+        try w.insert("Hidden", ["private", "flipboard"], due: w.day(0), repeats: .daily)
+        for (filter, switches) in [("today", ["Meds", "Gym"]), ("today | overdue", ["Meds", "Gym"]), ("", ["Meds", "Gym", "Stretch"]), ("p1", []), ("#Inbox & tomorrow", ["Stretch"])] {
+            let answer = find(w, ["filter": .string(filter)])
+            XCTAssertFalse(answer.titles.contains("Meds"))
+            guard !switches.isEmpty else { XCTAssertNil(answer["note"]); continue }
+            let note = try XCTUnwrap(answer["note"]?.stringValue, filter)
+            XCTAssertTrue(note.hasPrefix(switches.count == 1 ? "A Flipboard switch matches too" : "\(switches.count) Flipboard switches match too"), note)
+            let theirs = try XCTUnwrap(note.firstMatch(of: #/the filter (.+) has (?:it|them)\./#)).1
+            XCTAssertEqual(Set(find(w, ["filter": .string(String(theirs))]).titles), Set(switches), note)
+        }
+        XCTAssertNil(find(w, ["search": "milk"])["note"])
+        XCTAssertNil(find(w, ["filter": "@flipboard"])["note"])
+        XCTAssertNil(find(w, ["completed": "completed"])["note"])
+        XCTAssertNil(find(w, ["offset": 1])["note"], "said once, on the first page")
+        gym.overdueBecomesTask = true
+        try w.context.save()
+        XCTAssertEqual(find(w, ["filter": "today"]).titles, ["Buy milk", "Gym"], "listed among today's tasks, as the person has it")
+        XCTAssertTrue(find(w, ["filter": "today"])["note"]?.stringValue?.hasPrefix("A Flipboard switch matches too") == true)
     }
 
     // MARK: The copy for the connector
