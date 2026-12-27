@@ -1071,11 +1071,13 @@ export class HITListConnector extends DurableObject {
     Object.assign(call, {
       asked: new Map(), // sockets it is on offer to, by their id
       spent: new Set(), // sockets that are of no more use to it
+      passed: new Map(), // sockets that let what waits pass, and when: of no use to it until they are heard again
       given: new Set(), // devices that were told `go`
       taker: null, outcome: null,
     });
     this.calls.set(call.id, call);
-    const isFresh = (socket) => !call.asked.has(socket.id) && !call.spent.has(socket.id);
+    const isFresh = (socket) => !call.asked.has(socket.id) && !call.spent.has(socket.id)
+      && !(this.heardAt(socket) <= call.passed.get(socket.id));
     const isSettled = () => call.outcome || call.taker;
     let comeBy = null;
     try {
@@ -1170,16 +1172,17 @@ export class HITListConnector extends DurableObject {
     call.asked.clear();
   }
 
-  /// What waited is done first, in order. If nobody who is there takes it, they are no use to this call either.
+  /// What waited is done first, in order. If nobody who is there takes it, they are no use to this call either, until they
+  /// are heard again.
   async letWaitingGoFirst(call, end) {
     if (!this.waiting()) return;
     this.drain();
     await this.until(() => call.outcome || !this.draining, end);
-    if (this.waiting()) for (const socket of this.ready()) call.spent.add(socket.id);
+    if (this.waiting()) for (const socket of this.ready()) call.passed.set(socket.id, this.now());
   }
 
-  /// Hands over what waits, oldest first and one at a time, as long as a device takes it. Runs when a device comes and
-  /// when Claude asks something.
+  /// Hands over what waits, oldest first and one at a time, as long as a device takes it. Runs when a device comes, when
+  /// one says `take` too late (it was busy, and isn't any more), and when Claude asks something.
   drain() {
     if (this.draining || !this.waiting() || !this.ready().length) return;
     this.draining = true;
@@ -1363,6 +1366,10 @@ export class HITListConnector extends DurableObject {
           this.stir.fire();
         } else {
           this.send(socket.ws, { type: "gone", id: message.id });
+          // Too late for that offer, but it is there now. Without this a change that waits stayed where it was for as long
+          // as the device stayed connected, if its hands were full for three seconds as it came (review 224).
+          this.drain();
+          this.stir.fire();
         }
         break;
       case "result": {
