@@ -12,14 +12,14 @@ import HITListCore
 /// - A reminder that fell due on the way goes off when it comes, as one of the Stream ring's does.
 /// - Of a description that is replaced there is no copy but the answer, and how a change that waited ended is told in a few words.
 extension ClaudeToolHandler {
-    /// Asked longer ago than this, a call had waited: of a live one the relay despairs after a minute.
-    static let liveFor: TimeInterval = 120
-
     /// The call is read and done as of `moment`, when Claude asked.
     mutating func wasAsked(at moment: Date, clock: Date = Date()) {
-        now = moment
-        cameAt = clock.timeIntervalSince(moment) > Self.liveFor ? clock : nil
+        (now, cameAt) = (moment, clock)
     }
+
+    /// Of a call asked just now the relay despairs after a minute; one asked longer ago than this had to wait for a device.
+    static let liveFor: TimeInterval = 120
+    var hasWaited: Bool { cameAt.map { $0.timeIntervalSince(now) > Self.liveFor } ?? false }
 
     /// What a waiting change's answer has for the words it replaced: the relay tells 1,500 characters of it (`NEWS_LINE`), the task's
     /// own among them.
@@ -27,7 +27,7 @@ extension ClaudeToolHandler {
 
     /// Throws when one of these was changed after Claude asked. Their stamps are moved by every change there is, on any device.
     func checkIsAsItWas<Row: SharedIDModel>(_ rows: [Row]) throws {
-        guard cameAt != nil, let changed = rows.map(\.updatedAt).max(), changed > now else { return }
+        guard hasWaited, let changed = rows.map(\.updatedAt).max(), changed > now else { return }
         throw ToolError("This had to wait for HITList, and was asked for at \(ClaudeDates.moment(now, calendar: calendar)). It has been changed since, at "
             + "\(ClaudeDates.moment(changed, calendar: calendar)), so it was left as it is: look at it now, and ask again if this still holds.")
     }
@@ -41,7 +41,7 @@ extension ClaudeToolHandler {
     /// Does work on these. After a wait, what it wrote to is dated when it was asked for, and never before what it was dated already.
     /// (`kept` saves it.)
     func asOfThen<Row: SharedIDModel, Result>(_ written: @autoclosure () throws -> [Row], _ work: () throws -> Result) throws -> Result {
-        guard cameAt != nil else { return try work() }
+        guard hasWaited else { return try work() }
         let rows = try written(), dates = rows.map(\.updatedAt), result = try work()
         for (row, date) in zip(rows, dates) where row.updatedAt > date { row.updatedAt = max(date, now) }
         return result
@@ -49,16 +49,18 @@ extension ClaudeToolHandler {
 
     /// New ones are dated so too, or the next change that waited would take them for something done since.
     func dateAsAsked(_ new: [TaskItem]) {
-        guard cameAt != nil else { return }
+        guard hasWaited else { return }
         for task in new { task.updatedAt = now }
     }
 
-    /// A reminder this change gave the task, whose moment went by while it waited: it goes off now, and that is said.
+    /// A reminder this change gave the task, whose moment went by before it came ("in a minute", of a phone that took one to wake): it
+    /// goes off now, and that is said.
     func remindIfMissed(_ task: TaskItem, gave: Bool) -> ClaudeAnswer.Fields {
         guard gave, let cameAt, !task.isCompleted else { return [:] }
         let before = task.reminderOffsetMinutes.flatMap { minutes in task.hasDueTime ? task.dueDate?.addingTimeInterval(-Double(minutes) * 60) : nil }
         guard [task.reminderDate, before].contains(where: { $0.map { $0 > now && $0 <= cameAt } ?? false }) else { return [:] }
-        remindLate(NotificationPlan.Arrival(taskID: task.id, saidAt: now, arrivedAt: cameAt))
-        return ["reminder_late": "The moment of its reminder went by while this waited: the user is notified now."]
+        // As it is now: an arrival holds for a task nobody has changed after it.
+        remindLate(NotificationPlan.Arrival(taskID: task.id, saidAt: now, arrivedAt: max(cameAt, task.updatedAt)))
+        return ["reminder_late": "The moment of its reminder went by before this reached HITList: the user is notified now."]
     }
 }

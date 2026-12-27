@@ -44,7 +44,7 @@ final class ConnectorEndToEndTests: XCTestCase {
             settings: settings, relay: { .init(link: link, device: device) },
             perform: { call in
                 var handler = ClaudeToolHandler.live(context: context, rule: settings.rule, door: .account, mayOrganize: settings.mayOrganize)
-                handler.now = call.moment(now: Date())
+                handler.wasAsked(at: call.moment(now: Date()))
                 let result = handler.call(call.tool, call.arguments)
                 print("E2E DID \(call.tool) \(result.isError ? "with an error" : "well"), \(result.text.count) characters")
                 return result

@@ -144,6 +144,28 @@ final class ClaudeReviewTests: XCTestCase {
         XCTAssertEqual(here.orderedSubtasks.map(\.title), ["Ring"])
     }
 
+    /// A repeating task done by mistake: its next date begins with its list open and without its reminder, and "give update_tasks the
+    /// date it had" brought neither back. Which they were is said, and with that all of it can be put back.
+    func testWhatARepeatLosesWhenItIsDoneIsSaid() throws {
+        let w = ClaudeToolsWorld(), clean = try w.insert("Clean", due: w.day(0), repeats: .weekly)
+        let hall = try w.insert("Hall", doneAt: w.day(-1), under: clean), stairs = try w.insert("Stairs", under: clean), cellar = try w.insert("Cellar", doneAt: w.day(0, hour: 9), under: clean)
+        try w.insert("Safe", ["private"], doneAt: w.day(-1), under: clean)
+        clean.reminderDate = w.day(0, hour: 18)
+        try w.context.save()
+        let row = try XCTUnwrap(w.call(ClaudeTools.completeTasks, on: clean).rows.first)
+        XCTAssertEqual(row["subtasks_were_done"], [id(hall), id(cellar)], "not the hidden one")
+        XCTAssertEqual(row["reminder_was_at"], .string(ClaudeDates.moment(w.day(0, hour: 18), calendar: w.calendar)))
+        w.update(clean, ["due": try XCTUnwrap(row["was_due"]), "reminder_at": try XCTUnwrap(row["reminder_was_at"])])
+        w.call(ClaudeTools.completeTasks, ["ids": try XCTUnwrap(row["subtasks_were_done"])])
+        XCTAssertEqual(clean.dueDate.map(w.calendar.startOfDay), w.day(0))
+        XCTAssertEqual(clean.reminderDate, w.day(0, hour: 18))
+        XCTAssertEqual([hall, stairs, cellar].map(\.isCompleted), [true, false, true])
+        // Nothing of it where nothing went.
+        let water = try w.insert("Water", due: w.day(0), repeats: .daily), trip = try w.insert("Trip")
+        try w.insert("Flights", doneAt: w.day(-1), under: trip)
+        for row in w.call(ClaudeTools.completeTasks, on: water, trip).rows { XCTAssertNil(row["subtasks_were_done"] ?? row["reminder_was_at"], "\(row)") }
+    }
+
     // MARK: What `previous` says
 
     /// A switch that went to another board, or takes fewer flips, may move its day, which `due` can't put back. `previous` had an
@@ -415,7 +437,7 @@ final class ClaudeWaitingTests: XCTestCase {
         for (seconds, isWaiting) in [(0.0, false), (55, false), (110, false), (130, true), (3 * 86_400, true)] {
             var handler = w.handler
             handler.wasAsked(at: clock.addingTimeInterval(-seconds), clock: clock)
-            XCTAssertEqual(handler.cameAt != nil, isWaiting, "\(seconds) s")
+            XCTAssertEqual(handler.hasWaited, isWaiting, "\(seconds) s")
             XCTAssertEqual(handler.now, clock.addingTimeInterval(-seconds))
         }
     }
@@ -526,7 +548,7 @@ final class ClaudeWaitingTests: XCTestCase {
         let w = waited()
         let answer = w.add(["title": "Oven", "reminder_at": "in 10 minutes"], ["text": "Call Sam today 11am !30mb"], ["title": "Later", "reminder_at": "today 6pm"], ["title": "Nothing", "due": "today 11am"])
         XCTAssertEqual(answer["added"], 4, answer.text)
-        let late: JSONValue = "The moment of its reminder went by while this waited: the user is notified now."
+        let late: JSONValue = "The moment of its reminder went by before this reached HITList: the user is notified now."
         XCTAssertEqual(answer.rows.map { $0["reminder_late"] }, [late, late, nil, nil], answer.text)
         XCTAssertEqual(w.late.map(\.taskID), [try w.task("Oven").id, try w.task("Call Sam").id])
         XCTAssertEqual(w.late.first, NotificationPlan.Arrival(taskID: try w.task("Oven").id, saidAt: w.now, arrivedAt: try XCTUnwrap(w.cameAt)))
@@ -544,8 +566,17 @@ final class ClaudeWaitingTests: XCTestCase {
         let plan = NotificationPlan.make(tasks: items, now: moment, calendar: w.calendar, arrivals: Dictionary(uniqueKeysWithValues: w.late.map { ($0.taskID, $0) }), everyTimedTask: false)
         XCTAssertEqual(Set(plan.requests.filter { $0.triggerDate == moment }.map(\.title)), ["Oven", "Call Sam", "Old"], "\(plan.requests)")
         XCTAssertEqual(plan.requests.filter { $0.triggerDate != moment }.map(\.title), ["Later"])
-        w.cameAt = nil
-        XCTAssertNil(w.add(["title": "Now", "reminder_at": "in 10 minutes"]).rows.first?["reminder_late"])
+        // "In a minute", asked of a phone that took longer to wake: no change that waited, and a reminder that did.
+        let came = Date()
+        (w.now, w.cameAt) = (came.addingTimeInterval(-75), came)
+        XCTAssertFalse(w.handler.hasWaited)
+        XCTAssertEqual(w.add(["title": "Kettle", "reminder_at": "in 1 minute"]).rows.first?["reminder_late"], late)
+        let kettle = NotificationPlan.Item(try w.task("Kettle"), now: Date()), arrival = try XCTUnwrap(w.late.last)
+        XCTAssertEqual(NotificationPlan.make(tasks: [kettle], now: Date(), arrivals: [arrival.taskID: arrival], everyTimedTask: false).requests.map(\.title), ["Kettle"])
+        for came in [w.now.addingTimeInterval(1), nil] {
+            w.cameAt = came
+            XCTAssertNil(w.add(["title": "Now", "reminder_at": "in 1 minute"]).rows.first?["reminder_late"])
+        }
     }
 
     /// How a change that waited ended is told in 1,500 characters (the relay's `NEWS_LINE`): a description it replaced would be lost.

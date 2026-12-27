@@ -406,7 +406,7 @@ extension ClaudeToolHandler {
 
     /// The same for a list and what is in it, of which only what Claude sees is spoken of.
     private func checkIsAsItWas<List: SharedIDModel>(_ list: [List], _ tasks: [TaskItem]) throws {
-        guard cameAt != nil else { return }
+        guard hasWaited else { return }
         try checkIsAsItWas(list)
         try checkIsAsItWas(tasks.filter(isVisible))
     }

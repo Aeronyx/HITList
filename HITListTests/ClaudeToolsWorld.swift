@@ -18,7 +18,7 @@ final class ClaudeToolsWorld {
     var calendar = ClaudeToolsWorld.calendar
     let deletedURL = FileManager.default.temporaryDirectory.appending(path: "ClaudeToolsWorld-\(UUID().uuidString)/deleted.json")
     var account: String?
-    /// When a change that had waited came: then `now` is when it was asked.
+    /// When the call came, for one asked earlier: then `now` is when it was asked.
     var cameAt: Date?
 
     private(set) var late: [NotificationPlan.Arrival] = []

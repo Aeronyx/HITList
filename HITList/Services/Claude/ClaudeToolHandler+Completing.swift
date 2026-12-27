@@ -118,6 +118,7 @@ extension ClaudeToolHandler {
         return batch(ClaudeTools.completeTasks, named, done: "completed", saved: { undos.forEach(didComplete) }, each: { _, task in
             if task.isCompleted { return Outcome(row: result("already completed", task), written: []) }
             try checkIsAsItWas(withSubtasks(task))
+            let ticked = task.orderedSubtasks.filter { $0.isCompleted && isVisible($0) }, reminder = task.reminderDate
             let (completion, undo) = try asOfThen(family(of: task)) { try complete(task) }
             undos.append(undo)
             var row: ClaudeAnswer.Fields
@@ -130,6 +131,11 @@ extension ClaudeToolHandler {
                 // Done ahead of its day: the person may have ticked today's already.
                 if calendar.startOfDay(for: due) > calendar.startOfDay(for: now) { row["note"] = "It was not due before that day, which is the one now done." }
             }
+            // Its next date begins with its list open, and without the reminder of the last. The app's Undo puts them back for five
+            // seconds; after that only what is said here can.
+            let opened = ticked.filter { !$0.isCompleted }.map { ClaudeAnswer.string($0.id.uuidString) }
+            if !opened.isEmpty { row["subtasks_were_done"] = .array(opened) }
+            if let reminder, reminder > now, task.reminderDate == nil { row["reminder_was_at"] = .string(ClaudeDates.moment(reminder, calendar: calendar)) }
             return Outcome(row: row, written: [task.id])
         }, alongside: { _, task in
             Outcome(row: result(task.isCompleted ? "completed with its task" : "done with its task, which repeats, and open again for its next date", task), written: [task.id])
@@ -155,7 +161,7 @@ extension ClaudeToolHandler {
         }
         guard task.isCompleted else {
             guard task.recurrenceRule != nil else { return Outcome(row: result("already open", task), written: []) }
-            throw ToolError("It is not completed. A repeating task moves to its next date when it is done: to go back, give update_tasks the date it had as due.")
+            throw ToolError("It is not completed. A repeating task moves to its next date when it is done: to go back, give update_tasks the date it had as due, and complete_tasks the sub-tasks that were done.")
         }
         try checkIsAsItWas(withSubtasks(task))
         TaskActions.toggleCompletion(task, in: context, now: now, calendar: calendar)

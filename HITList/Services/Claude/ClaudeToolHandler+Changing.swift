@@ -48,7 +48,7 @@ extension ClaudeToolHandler {
         if changed > 0 {
             let kind = name == "tasks" ? (changed == 1 ? "task" : "tasks") : (changed == 1 ? "list" : "lists")
             var fields = ["tool": tool, "count": String(changed), name: written.map(\.uuidString).joined(separator: ",")]
-            if cameAt != nil { fields["asked"] = ClaudeDates.moment(now, calendar: calendar) }
+            if hasWaited { fields["asked"] = ClaudeDates.moment(now, calendar: calendar) }
             log("Claude \(done) \(changed) \(kind)", fields.merging(logged()) { mine, _ in mine })
             didWrite()
             saved()
@@ -255,7 +255,7 @@ extension ClaudeToolHandler {
         let items = try ClaudeArguments.items(given["tasks"], of: ClaudeTools.updateTasks, "tasks", "tasks")
         guard !items.isEmpty else { throw ToolError("update_tasks needs at least one task.") }
         // HITList has no undo for words that are replaced: they come back in the answer, whole, and this is what it has room for.
-        var room = cameAt == nil ? Self.room - items.count * Self.bones : Self.roomAfterWaiting, unseen: [String] = [], names = Set<String>()
+        var room = hasWaited ? Self.roomAfterWaiting : Self.room - items.count * Self.bones, unseen: [String] = [], names = Set<String>()
         let lists = try lists()
         return batch(ClaudeTools.updateTasks, items, done: "updated", extra: { Self.notSeen(unseen) }, logged: { ["fields": names.sorted().joined(separator: ",")] }) { item in
             let fields = try ClaudeTaskFields(item, adding: false)
@@ -329,7 +329,7 @@ extension ClaudeToolHandler {
         guard notes != task.notes else { return nil }
         let size = Self.size(task.notes)
         guard size <= room else {
-            if cameAt != nil {
+            if hasWaited {
                 throw ToolError("This had to wait for HITList, and of a change that waited you hear too little to have back the description it replaces "
                     + "(\(task.notes.count) characters), for which HITList has no undo. Ask for it again now. Nothing changed.")
             }

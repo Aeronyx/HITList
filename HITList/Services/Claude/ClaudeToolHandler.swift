@@ -29,7 +29,7 @@ struct ClaudeToolHandler {
     var mayOrganize = false
     /// What delete_tasks deleted here, for restore_tasks.
     var deleted: ClaudeDeletedTasks = .live
-    /// When a change that had waited for a device came to this one (`wasAsked`); nil for one asked just now.
+    /// When a call by way of the relay came to this device (`wasAsked`): later than `now`, when it was asked, by what it had to wait.
     var cameAt: Date?
     /// A reminder that fell due while its change waited (`remindIfMissed`).
     var remindLate: (NotificationPlan.Arrival) -> Void = { _ in }
