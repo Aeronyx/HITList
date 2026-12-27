@@ -231,7 +231,8 @@ final class Review218FuzzTests: XCTestCase {
         for task in truth.tasks {
             let id = task.todoistID!
             let mine = here[id] ?? []
-            if mine.count > 1 { found("TWICE", "\(task.title) ×\(mine.count)") }
+            // (A ticked one Undo kept for a line of his is his record: Todoist's open one beside it is not a second.)
+            if mine.filter({ !$0.isCompleted }).count > 1 { found("TWICE", "\(task.title) ×\(mine.count)") }
             if mine.contains(where: { !$0.isCompleted }) { continue }
             func key(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             // One of his (or a kept one) stands in for it: open, the same title and Group, and not already for another.
