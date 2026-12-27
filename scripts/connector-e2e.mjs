@@ -150,11 +150,15 @@ const signedIn = () => Object.assign(claude, JSON.parse(fs.readFileSync(TOKENS, 
 
 async function away() {
   signedIn();
-  const started = Date.now();
-  const [question, change] = await Promise.all([use("get_overview"), use("add_tasks", { tasks: [{ title: "Asked while nobody was there", due: "tomorrow" }] })]);
-  check(`a question with no device there is answered from the copy, and says so (${Math.round((Date.now() - started) / 1000)} s)`,
-    !question.isError && /could not be asked/.test(question.text) && question.text.includes("Finish the quarterly report"), question.text);
-  check("a change waits, and says so", /has not been done yet/.test(change.text) && !change.isError, change.text);
+  const started = Date.now(), seconds = () => Math.round((Date.now() - started) / 1000);
+  let asked = 0;
+  const [question, change] = await Promise.all([
+    use("get_overview").finally(() => { asked = seconds(); }),
+    use("add_tasks", { tasks: [{ title: "Asked while nobody was there", due: "tomorrow" }] }),
+  ]);
+  check(`a question with no device there is answered from the copy, and says so (${asked} s)`,
+    asked < 20 && !question.isError && /could not be asked/.test(question.text) && question.text.includes("Finish the quarterly report"), question.text);
+  check(`a change waits, and says so (${seconds()} s)`, /has not been done yet/.test(change.text) && !change.isError, change.text);
   check("Settings hears that it waits", (await status()).waiting === 1);
 }
 
