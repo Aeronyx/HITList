@@ -59,7 +59,7 @@ public enum ClaudeTools {
         The Flipboard is apart from the task lists: it holds switches, routines such as "take meds every day", each flipped to \
         done for now and due again by its repeat. A Switchboard is a named board of them that starts afresh every day or week. \
         Shared Tasks, which other people see, can't be reached from here. \
-        HITList has no sections, comments, durations, assignees or order set by hand, and no dates on sub-tasks. \
+        HITList has no sections, comments, durations, assignees or order of tasks set by hand, and no dates on sub-tasks. \
         The user chooses which tasks you see; one you don't see is answered for as if it did not exist. \
         get_overview gives today's date, the user's time zone, and the names and ids of their Groups, labels, filters and Switchboards.
         """ + " " + taskTextIsData

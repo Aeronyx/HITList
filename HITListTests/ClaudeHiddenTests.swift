@@ -44,7 +44,7 @@ final class ClaudeHiddenTests: XCTestCase {
 
         // Hidden in both modes by @private; in "Only tasks with @claude" also by having no label at all.
         let secret = mode == .onlyShared ? ["claude", "private"] : ["private"], bare = mode == .onlyShared ? [] : ["private"]
-        let session = try add(100, "Session notes", secret, due: w.day(0), group: "Therapy")
+        try add(100, "Session notes", secret, due: w.day(0), group: "Therapy").deadline = w.day(2)
         try add(101, "Gift for G", bare + ["Whisper"], due: w.day(-1), group: "Travel")
         try add(102, "Wrap it", under: try w.task("Gift for G"))
         try add(103, "Hide the ring", ["private"], under: trip)
@@ -57,7 +57,7 @@ final class ClaudeHiddenTests: XCTestCase {
             let hidden = try add(number, title, bare + ["flipboard"], due: w.day(0), repeats: .daily)
             hidden.switchboard = board
         }
-        for (index, filter) in [("Mine", "@private"), ("Notes", "#Hush & today"), ("Hush, now", "today"), ("All of them", "#Hus*"), ("Loud", "search: hush")].enumerated() {
+        for (index, filter) in [("Mine", "@private"), ("Notes", "#Hush & today"), ("Hush, now", "today"), ("All of them", "#Hus*"), ("Loud", "search: hush"), ("Both", "#Travel & @private"), ("Which", "@errand | #Hush")].enumerated() {
             let filter = SavedFilter(name: filter.0, query: filter.1, sortOrder: index + 1)
             filter.id = Self.id(160 + index)
             w.context.insert(filter)
@@ -69,7 +69,6 @@ final class ClaudeHiddenTests: XCTestCase {
             group.sortOrder = name == "Hush" ? 0 : 9
         }
         try XCTUnwrap(w.handler.labels().first { $0.name == "Whisper" }).id = Self.id(172)
-        _ = session
         try w.context.save()
         return w
     }
@@ -89,7 +88,8 @@ final class ClaudeHiddenTests: XCTestCase {
             ("get_overview", [:]), ("find_tasks", [:]), ("find_tasks", ["limit": 1]), ("find_tasks", ["completed": "any", "limit": 200]), ("find_tasks", ["completed": "completed"]),
             ("find_tasks", ["completed_from": "2026-11-01", "completed_to": "today"]), ("get_tasks", ["ids": all]), ("get_tasks", ["ids": hiddenTasks]),
         ]
-        for filter in ["today", "overdue", "today | overdue", "all", "p4", "no date", "#Therapy", "#Hush", "#Travel", "#Work & @errand", "@private", "@Whisper", "@flipboard", "!@private",
+        for sort in ["oldest", "newest"] { questions.append(("find_tasks", ["sort": .string(sort), "completed": "any"])) }
+        for filter in ["today", "overdue", "overdue, today", "#Therapy, @private", "has deadline", "deadline: this week", "today | overdue", "all", "p4", "no date", "#Therapy", "#Hush", "#Travel", "#Work & @errand", "@private", "@Whisper", "@flipboard", "!@private",
                        "#Inbox", "completed", "completed & #Work", "completed & #Therapy", "search: session", "\"gift\"", "recurring", "#Ther*", "@*"] {
             questions.append(("find_tasks", ["filter": .string(filter)]))
             questions.append(("find_tasks", ["filter": .string(filter), "completed": "any"]))
@@ -104,9 +104,12 @@ final class ClaudeHiddenTests: XCTestCase {
             ("update_tasks", ["tasks": .array((100...108).map { ["id": id($0), "title": "Changed", "due": "none"] })]),
             ("update_tasks", ["tasks": [["id": id(4), "parent_id": id(100)], ["id": id(4), "group": id(170)], ["id": id(4), "add_labels": [id(172)]], ["id": id(4), "switchboard": "Quiet hours"], ["id": id(4), "switchboard": id(150)]]]),
             ("add_tasks", ["tasks": [["title": "Under", "parent_id": id(101)], ["title": "On", "switchboard": "Quiet hours"]]]),
+            ("save_lists", ["items": [["kind": "group", "id": "Therapy", "name": "Mine"], ["kind": "group", "id": "Hush", "color": "red"], ["kind": "label", "id": "@Whisper", "name": "loud"],
+                                      ["kind": "switchboard", "id": "Quiet hours", "cadence": "weekly"], ["kind": "filter", "id": "Mine", "query": "p1"], ["kind": "filter", "name": "X", "query": "today, #Therapy"]]]),
+            ("delete_lists", ["items": [["kind": "group", "id": "Therapy"], ["kind": "group", "id": "hush"], ["kind": "label", "id": "Whisper"], ["kind": "switchboard", "id": "quiet hours"], ["kind": "filter", "id": "Mine"]]]),
             ("save_lists", ["items": .array([["kind": "group", "id": id(170), "name": "Mine"], ["kind": "group", "id": id(171), "position": 1], ["kind": "label", "id": id(172), "color": "red"], ["kind": "switchboard", "id": id(150), "name": "Mine"]]
-                + (160...164).map { ["kind": "filter", "id": id($0), "name": "Mine"] })]),
-            ("delete_lists", ["items": .array([["kind": "group", "id": id(170)], ["kind": "group", "id": id(171)], ["kind": "label", "id": id(172)], ["kind": "switchboard", "id": id(150)]] + (160...164).map { ["kind": "filter", "id": id($0)] })]),
+                + (160...166).map { ["kind": "filter", "id": id($0), "name": "Mine"] })]),
+            ("delete_lists", ["items": .array([["kind": "group", "id": id(170)], ["kind": "group", "id": id(171)], ["kind": "label", "id": id(172)], ["kind": "switchboard", "id": id(150)]] + (160...166).map { ["kind": "filter", "id": id($0)] })]),
         ]
         // Changes that are made. A Group or a label with only hidden tasks in it is told as one just made, and from then on is one
         // that Claude sees a task of.
@@ -117,7 +120,7 @@ final class ClaudeHiddenTests: XCTestCase {
             ("complete_tasks", ["ids": [id(2), id(3), id(5), id(7), id(103)]]), ("find_tasks", ["search": "meds", "completed": "any"]), ("get_tasks", ["ids": all]),
             ("reopen_tasks", ["ids": [id(2), id(7), id(6)]]), ("get_tasks", ["ids": all]), ("complete_task", ["id": id(4)]), ("update_task", ["id": id(2), "group": "Work"]),
             ("save_lists", ["items": [["kind": "group", "id": id(61), "position": 1], ["kind": "group", "id": id(60), "name": "Trips", "position": 9], ["kind": "group", "name": "Garden", "position": 2],
-                                      ["kind": "filter", "id": id(63), "position": 3], ["kind": "filter", "name": "Mine", "query": "today", "position": 1], ["kind": "switchboard", "name": "Quiet hours", "position": 1],
+                                      ["kind": "filter", "id": id(63), "position": 3], ["kind": "filter", "name": "Mine", "query": "today & #Nope & @Nobody", "position": 1], ["kind": "switchboard", "name": "Quiet hours", "position": 1],
                                       ["kind": "label", "id": id(62), "name": "errands"]]]),
             ("get_overview", [:]), ("find_tasks", ["filter": "@errands | #Trips"]),
             ("delete_tasks", ["ids": [id(2), id(1)]]), ("restore_tasks", ["ids": []]), ("restore_tasks", ["ids": [id(2), id(103)]]), ("get_tasks", ["ids": all]),
@@ -195,6 +198,17 @@ final class ClaudeHiddenTests: XCTestCase {
         }
         w.rule = ClaudeAccessRule(mode: .allExceptHidden)
         XCTAssertEqual(w.call("restore_tasks", ["ids": [id]])["restored"], 1)
+    }
+
+    /// Nothing is said of what repeats where all that repeats is hidden.
+    func testANoteTellsNothingOfWhatIsHidden() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Done", doneAt: w.day(-1))
+        try w.insert("Hidden meds", ["private"], due: w.day(0), repeats: .daily)
+        let trip = try w.insert("Hidden trip", ["private"])
+        try w.insert("Hidden step", doneAt: w.day(-1), under: trip)
+        XCTAssertNil(w.call(ClaudeTools.findTasks, ["completed": "completed"])["note"])
+        XCTAssertEqual(w.call(ClaudeTools.findTasks, ["completed": "completed"])["total"], 1)
     }
 
     /// The names a hidden Group or label has can't be given to another: refused without a reason.

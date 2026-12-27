@@ -66,6 +66,8 @@ final class ClaudeFindingTests: XCTestCase {
         try w.insert("Done", doneAt: w.now).deadline = w.day(-1)
         try w.context.save()
         XCTAssertEqual(w.call(ClaudeTools.getOverview)["open_tasks"], ["total": 8, "overdue": 2, "due_today": 2, "no_date": 4, "deadline_passed": 1, "deadline_within_7_days": 2])
+        XCTAssertEqual(find(w, ["filter": "deadline before: today"]).titles, ["Tax"])
+        XCTAssertEqual(Set(find(w, ["filter": "deadline: today..+7 days"]).titles), ["Visa", "Passport"])
     }
 
     /// Each count is the total find_tasks gives for the filter it is named for, on a store with everything in it.
@@ -145,7 +147,7 @@ final class ClaudeFindingTests: XCTestCase {
         Flipboard.setOverdueBecomesTask(true, for: meds, in: w.context)
         XCTAssertTrue(find(w, ["filter": "today"]).titles.contains("Take meds"), "one the person has listed in Today is in it, as in the app")
         for (filter, words) in [("today &", "Expected a term after '&'"), ("todya", "Did you mean 'today'?"), ("(p1", "Missing ')'"),
-                                ("subtask", "A search finds them")] {
+                                ("subtask", "a search finds them"), (String(repeating: "p1 | ", count: 500) + "p1", "at most 2,000 are read")] {
             let answer = find(w, ["filter": .string(filter)])
             XCTAssertTrue(answer.isError, filter)
             XCTAssertTrue(answer.text.contains(words), "\(filter): \(answer.text)")

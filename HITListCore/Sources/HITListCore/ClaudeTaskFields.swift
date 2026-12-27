@@ -308,8 +308,8 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         "sectionname": "sections: a label can stand for one", "duration": "durations: the description can say how long it takes",
         "durationunit": "durations", "assignee": "assignees: the list is one person's", "assigneeid": "assignees: the list is one person's",
         "responsibleuser": "assignees: the list is one person's", "comment": "comments: the description holds notes",
-        "comments": "comments: the description holds notes", "order": "order set by hand", "childorder": "order set by hand",
-        "position": "order set by hand",
+        "comments": "comments: the description holds notes", "order": "order of tasks set by hand", "childorder": "order of tasks set by hand",
+        "position": "order of tasks set by hand",
     ]
 
     /// What is said of names that are no fields here: of all of them at once, so that one more call is enough.
