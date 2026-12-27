@@ -155,6 +155,6 @@ Tasks in Shared Tasks, which other people see, stay out of Claude's reach. Every
 
 What Claude reads is sent to Anthropic as part of your conversation, under your Claude account's terms. Tasks you hide are never given
 to Claude: HITList leaves them out on your device, before anything is sent. The program for Claude Desktop and Claude Code talks only to
-HITList on the same Mac. With your Claude account connected, Claude's requests and HITList's answers pass through your own relay, which
-keeps no answers; it keeps a change that waits for a device until one makes it (three days at the most), and a copy of your open tasks
-only if you ask for that. Turn off Claude integration, or disconnect, to stop.
+HITList on the same Mac. With your Claude account connected, Claude's requests and HITList's answers pass through your own relay. It never keeps
+a question or its answer; it keeps a change until a device has made it (three days at the most), how one that had to wait ended until Claude has
+heard, and a copy of your open tasks only if you ask for that. Turn off Claude integration, or disconnect, to stop.

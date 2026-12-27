@@ -52,10 +52,10 @@ choose, and asks you before each run. (If you let Duet see or control HITList's 
 setting.)
 
 You can also connect your Claude account (Claude Duet, claude.ai, the Claude apps). That needs a relay you set up in a Cloudflare account of
-your own; we have no part in it and cannot see it. Claude's requests and HITList's answers pass through it. It keeps no answers. It keeps a
-change Claude asked for while none of your devices could be reached, until one of them makes it or three days have passed, and, only if you
-turn on "Answer while my devices sleep", a copy of the open tasks Claude may see. Disconnect Claude in HITList deletes both and signs every
-Claude app out. The relay's own page says everything it stores.
+your own; we have no part in it and cannot see it. Claude's requests and HITList's answers pass through it. A question and its answer are never
+kept. A change Claude asks for is kept until one of your devices has made it, or three days have passed; how a change that had to wait ended,
+until Claude has heard, or for a week. Only if you turn on "Answer while my devices sleep", it keeps a copy of the open tasks Claude may see.
+Disconnect Claude in HITList deletes all of that and signs every Claude app out. The relay's own page says everything it stores.
 
 ## Shared Tasks (optional preview, off unless you turn it on)
 
