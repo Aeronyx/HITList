@@ -36,9 +36,9 @@ final class ClaudeOrganizingTests: XCTestCase {
         XCTAssertEqual(boards[0].resetWeekday, 7)
         XCTAssertEqual(boards[1].resetMinutes, SwitchboardSchedule.defaultResetMinutes)
         XCTAssertEqual(answer.rows[1], ["result": "made", "kind": "group", "name": "Trip", "color": "purple", "position": 1, "id": id(try group(w, "Trip").id)], "as it is now")
-        XCTAssertEqual(answer.rows[0]["position"], 1, "the first of one, when it was made")
+        XCTAssertEqual(answer.rows[0]["position"], 2, "the last, once the other is first")
         XCTAssertEqual(answer.rows[3], ["result": "made", "kind": "filter", "name": "Late", "query": "overdue & !@waiting", "color": .string(ClaudeToolHandler.colorName(SavedFilter(name: "", query: "").colorHex)),
-                                        "position": 1, "id": id(try XCTUnwrap(filters(w).first).id)])
+                                        "position": 1, "id": id(try XCTUnwrap(filters(w).first).id), "not_found": ["@waiting"]], "and that a name in it is on nothing")
         XCTAssertEqual(answer.rows[4], ["result": "made", "kind": "switchboard", "name": "Deep Clean", "cadence": "weekly", "reset_time": "18:00", "reset_day": "saturday", "position": 1,
                                         "id": id(try XCTUnwrap(Flipboard.switchboards(in: w.context).first).id)])
         XCTAssertEqual(answer.rows[2]["name"], "for-later", "as it is called now")
@@ -60,7 +60,7 @@ final class ClaudeOrganizingTests: XCTestCase {
             (["kind": "group", "name": "work"], "Another Group is already called “work”."), (["kind": "label", "name": "Errand"], "Another label is already called “Errand”."),
             (["kind": "filter", "name": "focus", "query": "today"], "Another filter is already called “focus”."), (["kind": "switchboard", "name": "before bed"], "Another Switchboard is already called"),
             (["kind": "filter", "name": "Broken", "query": "today &"], "Expected a term after '&'"), (["kind": "group", "name": "Shared Tasks"], "Shared Tasks is HITList's own place"),
-            (["kind": "group", "name": "inbox"], "The Inbox is not a Group"), (["kind": "group", "name": "Blue", "color": "navy"], "color is red, orange"),
+            (["kind": "group", "name": "inbox"], "The Inbox is not a Group"), (["kind": "group", "name": "Blue", "color": "navy"], "color is one of red, orange"),
             (["kind": "label", "name": "Flipboard"], "the Flipboard's own"), (["kind": "label", "name": "private"], "HITList goes by the label @private"),
             (["kind": "label", "name": "Cláude"], "HITList goes by the label @Cláude"), (["kind": "switchboard", "name": "X", "reset_day": "monday"], "with the cadence weekly"),
             (["kind": "switchboard", "name": "X", "reset_time": "later"], "reset_time is a time"), (["kind": "group", "id": id(UUID()), "name": "X"], "No Group with that id."),
@@ -77,6 +77,65 @@ final class ClaudeOrganizingTests: XCTestCase {
         XCTAssertEqual(try filters(w).count, 1)
         XCTAssertTrue(w.call(ClaudeTools.saveLists, ["items": []]).isError)
         XCTAssertTrue(w.call(ClaudeTools.saveLists, ["lists": []]).text.contains("it takes items"))
+    }
+
+    // MARK: By name
+
+    func testAListIsMeantByItsNameToo() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Report", ["errand"], group: "Work")
+        try w.insert("Notes", ["private"], group: "Therapy")
+        w.context.insert(SavedFilter(name: "Focus", query: "p1"))
+        try Flipboard.createSwitchboard(name: "Before Bed", in: w.context)
+        try w.context.save()
+        let answer = save(w, ["kind": "group", "id": "work", "name": "Job"], ["kind": "label", "id": "@errand", "color": "red"], ["kind": "filter", "id": "Focus", "query": "p1 | p2"],
+                          ["kind": "switchboard", "id": "Before Bed", "reset_time": "5am"], ["kind": "group", "id": "Therapy", "name": "X"], ["kind": "group", "id": "Home", "name": "X"], ["kind": "group", "name": "Job"])
+        XCTAssertEqual(answer["saved"], 4, answer.text)
+        XCTAssertEqual(try w.groups(), ["Job", "Therapy"])
+        // A hidden one is told as one that never was.
+        XCTAssertEqual(answer.error(4), "No Group is called “Therapy”. get_overview gives those there are.")
+        XCTAssertEqual(answer.error(5), "No Group is called “Home”. get_overview gives those there are.")
+        XCTAssertEqual(answer.error(6), "Another Group is already called “Job”. To change that one, give its name or its id as id.")
+        // Two of one name, as two devices can make them.
+        w.context.insert(Project(name: "job"))
+        try w.context.save()
+        XCTAssertEqual(save(w, ["kind": "group", "id": "Job", "color": "red"]).error(), "More than one Group is called “Job”: give the id of the one that is meant.")
+        XCTAssertEqual(delete(w, ["kind": "label", "id": "errand"], ["kind": "filter", "id": "focus"], ["kind": "switchboard", "id": "before bed"])["deleted"], 3)
+    }
+
+    /// A filter is no part of the Group it asks for: renamed or deleted, the Group is not found by it any more.
+    func testTheFiltersThatAskForAnOldNameAreNamed() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Report", ["errand"], group: "Work")
+        try w.insert("Notes", ["private"], group: "Therapy")
+        for (index, (name, query)) in [("Soon", "#Work & 7 days"), ("All of them", "#W*"), ("Errands", "@errand | @home"), ("Mine", "#Work & @private"), ("Else", "p1")].enumerated() {
+            w.context.insert(SavedFilter(name: name, query: query, sortOrder: index))
+        }
+        try w.context.save()
+        let renamed = save(w, ["kind": "group", "id": "Work", "name": "Works"], ["kind": "label", "id": "errand", "name": "errands"], ["kind": "group", "name": "New"])
+        XCTAssertEqual(renamed.rows.map { $0["filters_naming_it"] }, [["Soon"], ["Errands"], nil], "one with a wildcard still finds it, and a hidden one is not spoken of")
+        XCTAssertNil(save(w, ["kind": "group", "id": "Works", "color": "red"]).rows.first?["filters_naming_it"])
+        // Mended in the same call, there is nothing to say.
+        XCTAssertNil(save(w, ["kind": "group", "id": "Works", "name": "Work"], ["kind": "filter", "id": "Soon", "query": "#Work & today"]).rows.first?["filters_naming_it"])
+        XCTAssertEqual(delete(w, ["kind": "group", "id": "Work"]).rows.first?["filters_naming_it"], ["Soon", "All of them"])
+        w.add(["title": "Again", "group": "Work"])
+        XCTAssertEqual(delete(w, ["kind": "group", "id": "Work"], ["kind": "filter", "id": "Soon"]).rows.first?["filters_naming_it"], ["All of them"])
+        XCTAssertNil(delete(w, ["kind": "filter", "id": "Else"]).rows.first?["filters_naming_it"])
+    }
+
+    /// Read as "both", "overdue, today" would be an empty list in the person's sidebar for good.
+    func testAFilterWithACommaIsNotSaved() throws {
+        let w = ClaudeToolsWorld()
+        w.context.insert(SavedFilter(name: "Own", query: "today, p1"))
+        try w.context.save()
+        for item in [["kind": "filter", "name": "Late", "query": "overdue, today"], ["kind": "filter", "id": "Own", "query": "overdue,today"]] as [JSONValue] {
+            XCTAssertTrue(save(w, item).error().hasPrefix("A comma means & (and) in a filter: write & or |. With | for or it is: overdue |"), "\(item)")
+        }
+        XCTAssertEqual(try filters(w).map(\.query), ["today, p1"])
+        // One the person wrote so themselves is given back in words that are taken.
+        let answer = save(w, ["kind": "filter", "id": "Own", "query": "p2"])
+        XCTAssertEqual(answer.rows.first?["previous"], ["query": "today & p1"])
+        XCTAssertFalse(save(w, ["kind": "filter", "id": "Own", "query": "today & p1"]).isError)
     }
 
     // MARK: Changing
@@ -130,6 +189,63 @@ final class ClaudeOrganizingTests: XCTestCase {
         }
     }
 
+    /// "Sort my Groups alphabetically", and "undo that": places given in one call are places, in whatever order they come, and
+    /// what each replaced puts the old order back. Hidden Groups between them keep their own places and are not written to.
+    func testPlacesInOneCallAreGivenOutTogetherAndPutBack() throws {
+        var random = TaskActions.SeedRandom(seed: 222)
+        func shuffled<T>(_ items: [T]) -> [T] { items.map { ($0, random.next(1_000_000)) }.sorted { $0.1 < $1.1 }.map(\.0) }
+        for round in 0..<60 {
+            let w = ClaudeToolsWorld(), names = ["A", "B", "C", "D", "E", "F"]
+            for (index, name) in names.enumerated() {
+                try w.insert(name, group: name)
+                if index % 2 == 0 { try w.insert("Secret \(name)", ["private"], group: "Hidden \(name)") }
+            }
+            let hidden = try w.handler.groups().filter { $0.name.hasPrefix("Hidden") }
+            func seen() throws -> [String] { try w.handler.groups().map(\.name).filter { !$0.hasPrefix("Hidden") } }
+            func secrets() -> [String] { hidden.map { "\($0.name) \($0.sortOrder) \($0.updatedAt)" } }
+            // From an order of any kind, not of the names.
+            let start = shuffled(names)
+            _ = w.call(ClaudeTools.saveLists, ["items": .array(try start.enumerated().map { ["kind": "group", "id": id(try group(w, $1).id), "position": .int($0 + 1)] })])
+            XCTAssertEqual(try seen(), start)
+            let secretsBefore = secrets()
+
+            let chosen = Array(shuffled(names).prefix(1 + random.next(6))), places = shuffled(Array(1...6))
+            let moves = zip(chosen, places).map { ($0, $1) }
+            let answer = w.call(ClaudeTools.saveLists, ["items": .array(try moves.map { ["kind": "group", "id": id(try group(w, $0.0).id), "position": .int($0.1)] })])
+            let after = try seen(), what = "round \(round): \(start) with \(moves): \(answer.text)"
+            for (index, (name, position)) in moves.enumerated() {
+                XCTAssertEqual(after.firstIndex(of: name), position - 1, what)
+                XCTAssertEqual(answer.rows[index]["position"], .int(position), what)
+                XCTAssertEqual(answer.rows[index]["previous"]?["position"], after == start ? nil : .int(try XCTUnwrap(start.firstIndex(of: name)) + 1), what)
+                XCTAssertEqual(answer.rows[index]["result"], after == start ? "unchanged" : "changed", what)
+            }
+            XCTAssertEqual(after.filter { !chosen.contains($0) }, start.filter { !chosen.contains($0) }, "the others keep their order: \(what)")
+            // Back, in any order again.
+            let back = shuffled(answer.rows).compactMap { row -> JSONValue? in row["previous"].map { ["kind": "group", "id": row["id"] ?? .null, "position": $0["position"] ?? .null] } }
+            if !back.isEmpty { XCTAssertFalse(w.call(ClaudeTools.saveLists, ["items": .array(back)]).isError) }
+            XCTAssertEqual(try seen(), start, "back: \(what)")
+            XCTAssertEqual(secrets(), secretsBefore, "what is hidden stays where it was")
+        }
+    }
+
+    func testListsMadeAtOnePlaceStandInTheOrderTheyCame() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Report", group: "Work")
+        let answer = save(w, ["kind": "group", "name": "One", "position": 1], ["kind": "group", "name": "Two", "position": 1], ["kind": "group", "name": "Three"], ["kind": "group", "name": "Four", "position": 40],
+                          ["kind": "switchboard", "name": "Morning"], ["kind": "switchboard", "name": "Dawn", "position": 1], ["kind": "filter", "name": "Late", "query": "overdue"])
+        XCTAssertEqual(try w.groups(), ["One", "Two", "Work", "Three", "Four"])
+        XCTAssertEqual(answer.rows.map { $0["position"] }, [1, 2, 4, 5, 2, 1, 1], "as they stand when the call is done")
+        XCTAssertEqual(try Flipboard.switchboards(in: w.context).map(\.name), ["Dawn", "Morning"])
+        XCTAssertTrue(answer.rows.allSatisfy { $0["result"] == "made" && $0["previous"] == nil })
+        // One list named twice in a call: both answers have it as it is.
+        let work = try group(w, "Work"), twice = save(w, ["kind": "group", "id": id(work.id), "name": "Job"], ["kind": "group", "id": id(work.id), "color": "pink", "position": 1])
+        XCTAssertEqual(twice.rows.map { $0["name"] }, ["Job", "Job"])
+        XCTAssertEqual(twice.rows.map { $0["position"] }, [1, 1])
+        XCTAssertEqual(twice.rows[1]["previous"]?["position"], 3)
+        // A deleted one says where it was.
+        XCTAssertEqual(delete(w, ["kind": "group", "id": id(try group(w, "Two").id)], ["kind": "group", "id": id(try group(w, "Four").id)]).rows.map { $0["position"] }, [3, 5])
+    }
+
     func testTheFlipboardsLabelAndTheRulesAreNotTouched() throws {
         for mode in ClaudeAccessRule.Mode.allCases {
             let w = ClaudeToolsWorld(mode)
@@ -171,7 +287,7 @@ final class ClaudeOrganizingTests: XCTestCase {
                             ["kind": "group", "id": id(work.id)], ["kind": "group", "id": "Work"])
         XCTAssertEqual(answer["deleted"], 4, answer.text)
         XCTAssertEqual(answer["failed"], 2)
-        XCTAssertEqual(answer.rows[0], ["result": "deleted", "kind": "group", "name": "Work", "color": .string(ClaudeToolHandler.colorName(HITColorDots.defaultPalette[0].hex)),
+        XCTAssertEqual(answer.rows[0], ["result": "deleted", "kind": "group", "name": "Work", "color": .string(ClaudeToolHandler.colorName(HITColorDots.defaultPalette[0].hex)), "position": 1,
                                         "tasks_now_in_the_inbox": ["open": 1, "completed": 1], "open_task_ids": [id(report.id)], "id": answer.rows[0]["id"] ?? .null], answer.text)
         XCTAssertEqual(answer.rows[1]["tasks_it_came_off"], ["open": 1])
         XCTAssertEqual(answer.rows[2]["query"], "p1")

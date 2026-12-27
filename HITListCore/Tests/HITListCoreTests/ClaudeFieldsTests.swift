@@ -22,7 +22,10 @@ final class ClaudeFieldsTests: XCTestCase {
 
     func testAnArgumentThatIsNotThereIsNamed() throws {
         XCTAssertEqual(trouble(try ClaudeArguments.given(["query": "today"], to: ClaudeTools.findTasks)),
-                       "find_tasks has no \"query\": it takes filter, search, completed, completed_from, completed_to, limit, offset.")
+                       "find_tasks has no \"query\": it takes filter, search, completed, completed_from, completed_to, sort, limit, offset.")
+        // All of them at once; and a task's fields given without the list round them are told what is missing.
+        XCTAssertEqual(trouble(try ClaudeArguments.given(["due": "today", "id": "x", "title": "y"], to: ClaudeTools.updateTasks)),
+                       "update_tasks has no \"due\", \"id\" or \"title\": it takes tasks (a list with one object for each task).")
         XCTAssertEqual(trouble(try ClaudeArguments.given(["filter": "today"], to: ClaudeTools.getOverview)),
                        "get_overview takes no arguments: \"filter\" was given.")
         XCTAssertEqual(try ClaudeArguments.given(["filter": "today", "search": .null], to: ClaudeTools.findTasks), ["filter": "today"], "a null is left out")
@@ -75,6 +78,21 @@ final class ClaudeFieldsTests: XCTestCase {
         XCTAssertNil(read.description)
         XCTAssertNil(read.labels)
         XCTAssertNil(read.group)
+        XCTAssertEqual(read.nulls, ["description", "group", "labels"], "and told apart from one that is not there")
+        XCTAssertEqual(trouble(try ClaudeTaskFields(["id": .string(id), "due": .null], adding: false)),
+                       "Nothing to change: null leaves a field as it is, and \"none\" takes away what it holds.")
+    }
+
+    /// However a model lists them: a label is one word, so a comma is between two.
+    func testLabelsAreReadHoweverTheyAreListed() throws {
+        func labels(_ value: JSONValue) throws -> [String]? { try ClaudeTaskFields(["id": .string(id), "labels": value], adding: false).labels }
+        XCTAssertEqual(try labels(["home", "errand"]), ["home", "errand"])
+        XCTAssertEqual(try labels("home, @errand,"), ["home", "@errand"])
+        XCTAssertEqual(try labels(["home, errand"]), ["home", "errand"])
+        XCTAssertEqual(try labels("two words"), ["two words"])
+        for none in ["none", ["None"], []] as [JSONValue] { XCTAssertEqual(try labels(none), [], "\(none)") }
+        XCTAssertEqual(trouble(try labels(" ")), "labels is empty: give a list of names, [] or \"none\" for none, or leave labels out.")
+        XCTAssertEqual(try ClaudeTaskFields(["id": .string(id), "add_labels": ["none"], "due": "today"], adding: false).addLabels, [])
     }
 
     /// Some models fill in a field they mean to leave alone with nothing. Nothing erases nothing.
@@ -103,6 +121,24 @@ final class ClaudeFieldsTests: XCTestCase {
         XCTAssertTrue(trouble(try ClaudeTaskFields(["title": "x", "id": .string(id)], adding: true)).contains("update_tasks"))
         let all = trouble(try ClaudeTaskFields(["title": "x", "mood": "good"], adding: true))
         XCTAssertTrue(all.hasPrefix("There is no field \"mood\". The fields are title, text, description, due,"), all)
+    }
+
+    /// A task as another connector's tool takes it: one answer names everything that is called otherwise here.
+    func testEveryUnknownFieldIsNamedAtOnce() {
+        XCTAssertEqual(trouble(try ClaudeTaskFields(["content": "Buy milk", "dueString": "tomorrow", "projectId": "7", "labels": ["home"]], adding: true)),
+                       "There is no field \"content\": here it is title. There is no field \"dueString\": here it is due. There is no field \"projectId\": here it is group.")
+        let some = trouble(try ClaudeTaskFields(["title": "x", "mood": "good", "colour": "red", "content": "y"], adding: true))
+        XCTAssertTrue(some.hasPrefix("There is no field \"content\": here it is title. There is no field \"colour\" or \"mood\". The fields are title,"), some)
+    }
+
+    /// What HITList has not is said, and never taken for something else: a "section" read as a Group moved the task out of its own.
+    func testWhatHITListHasNotIsSaid() {
+        for (name, words) in [("section", "HITList has no sections: a label can stand for one."), ("sectionId", "HITList has no sections: a label can stand for one."),
+                              ("duration", "HITList has no durations: the description can say how long it takes."), ("assignee", "HITList has no assignees: the list is one person's."),
+                              ("comment", "HITList has no comments: the description holds notes."), ("child_order", "HITList has no order set by hand.")] {
+            XCTAssertEqual(trouble(try ClaudeTaskFields(["id": .string(id), name: "x"], adding: false)), words)
+        }
+        XCTAssertEqual(trouble(try ClaudeTaskFields(["title": "x", "section_id": "1", "sectionName": "A"], adding: true)), "HITList has no sections: a label can stand for one.", "said once")
     }
 
     func testValuesThatAreNoneSayWhatIsWanted() {
@@ -142,6 +178,14 @@ final class ClaudeFieldsTests: XCTestCase {
         XCTAssertEqual(try ClaudeListFields(["kind": "project", "name": "Trip"], deleting: false).kind, .group)
         let gone = try ClaudeListFields(["kind": "label", "id": .string(id)], deleting: true)
         XCTAssertEqual(gone.id?.uuidString, id)
+        XCTAssertNil(gone.called)
+        // By the name it has, as it is written in a filter too.
+        for (kind, given, name) in [("group", "Work", "Work"), ("group", "#\"Two Words\"", "Two Words"), ("label", " @errand ", "errand"), ("filter", "#1 things", "#1 things"), ("switchboard", "Before Bed", "Before Bed")] {
+            let read = try ClaudeListFields(["kind": .string(kind), "id": .string(given), "color": kind == "switchboard" ? .null : "red", "name": "New"], deleting: false)
+            XCTAssertEqual(read.called, name)
+            XCTAssertNil(read.id)
+            XCTAssertFalse(read.isNew)
+        }
         for (item, deleting, words) in [
             (["kind": "folder", "name": "x"], false, "kind is one of group, label, filter, switchboard."),
             (["name": "x"], false, "kind is one of"),
@@ -154,8 +198,10 @@ final class ClaudeFieldsTests: XCTestCase {
             (["kind": "switchboard", "name": "x", "cadence": "monthly"], false, "cadence is daily or weekly."),
             (["kind": "filter", "name": "x", "filter": "today"], false, "here it is query"),
             (["kind": "group", "id": .string(id)], false, "Nothing to change"),
-            (["kind": "group"], true, "Give the Group's id, from get_overview."),
-            (["kind": "group", "id": "Work"], true, "\"Work\" is not a Group's id."),
+            (["kind": "group"], true, "Give the Group's id, from get_overview, or its name."),
+            (["kind": "switchboard", "name": "flipboard"], false, "“flipboard” can't be the name of a Switchboard: it means a switch that is on none."),
+            (["kind": "group", "name": "None"], false, "“None” can't be a name: it means that there is none."),
+            (["kind": "group", "name": "x", "newName": "y", "emoji": "z"], false, "There is no field \"newName\": here it is name. There is no field \"emoji\". The fields are kind,"),
             (["kind": "group", "id": .string(id), "name": "x"], true, "The fields are kind, id."),
         ] as [(JSONValue, Bool, String)] {
             let message = trouble(try ClaudeListFields(item, deleting: deleting))
@@ -171,6 +217,20 @@ final class ClaudeFieldsTests: XCTestCase {
         XCTAssertEqual(names.labels, ["waiting", "Wait*"])
         XCTAssertTrue(FilterQuery.isNamed("Waiting", by: "wait*"))
         XCTAssertFalse(FilterQuery.isNamed("Work", by: "Wor"))
+    }
+
+    /// "overdue, today" is "either" to whoever writes it, and "both" to HITList: nothing is ever both.
+    func testACommaInAFilterIsFoundWhereItJoins() {
+        for (filter, meant) in [("overdue, today", "overdue | today"), ("#Work,@errand , p1", "#Work |@errand  | p1"), ("(today, p1) & #A", "(today | p1) & #A")] {
+            XCTAssertEqual(FilterQuery.withoutCommas(filter), meant)
+            XCTAssertNil(FilterQuery.validate(meant), meant)
+        }
+        for filter in ["overdue | today", "#\"Milk, eggs\"", "\"a, b\"", "today &", ""] { XCTAssertNil(FilterQuery.withoutCommas(filter), filter) }
+    }
+
+    func testWhichFiltersAskForDueDays() throws {
+        for filter in ["today", "overdue & #Work", "!(p1 | due before: jan 5)", "7 days", "due after: today"] { XCTAssertTrue(try FilterQuery(filter).asksForDueDays, filter) }
+        for filter in ["p1", "#Work & !@waiting", "no date", "created: today", "recurring", "search: today"] { XCTAssertFalse(try FilterQuery(filter).asksForDueDays, filter) }
     }
 
     func testTheLabelsTheRuleGoesBy() {

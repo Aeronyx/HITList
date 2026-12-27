@@ -19,7 +19,7 @@ final class ClaudeToolsTests: XCTestCase {
 
     func testTheArgumentsOfTheContract() throws {
         XCTAssertEqual(try properties("get_overview").count, 0)
-        XCTAssertEqual(Set(try properties("find_tasks").keys), ["filter", "search", "completed", "completed_from", "completed_to", "limit", "offset"])
+        XCTAssertEqual(Set(try properties("find_tasks").keys), ["filter", "search", "completed", "completed_from", "completed_to", "sort", "limit", "offset"])
         for tool in ["get_tasks", "complete_tasks", "reopen_tasks", "delete_tasks", "restore_tasks"] { XCTAssertEqual(Set(try properties(tool).keys), ["ids"], tool) }
         let shared: Set<String> = ["title", "description", "due", "deadline", "priority", "labels", "group", "parent_id", "subtasks", "reminder_minutes_before",
                                    "reminder_at", "location", "switchboard", "flips"]
@@ -58,7 +58,7 @@ final class ClaudeToolsTests: XCTestCase {
     /// The whole list as a client gets it, once a conversation.
     func testTheListIsNoBurden() {
         let characters = ClaudeTools.all.map(\.json).map { ((try? $0.compactData()) ?? Data()).count }.reduce(0, +)
-        XCTAssertLessThan(characters, 17_000, "\(characters)")
+        XCTAssertLessThan(characters, 19_000, "\(characters)")
     }
 
     // MARK: Every example is one
@@ -75,6 +75,16 @@ final class ClaudeToolsTests: XCTestCase {
         }
     }
 
+    /// The deadline's terms come to the filter language on another branch of this round, and are told as they will be.
+    func testTheDeadlineTermsParse() throws {
+        let words = try XCTUnwrap(properties("find_tasks")["filter"]?["description"]?.stringValue)
+        try XCTSkipUnless(FilterQuery.validate("has deadline") == nil, "the filter language has no deadlines yet")
+        for term in ["deadline: today", "deadline before: jan 5", "has deadline", "no deadline"] {
+            XCTAssertTrue(words.contains(term), "\(term) is not told")
+            XCTAssertNil(FilterQuery.validate(term), term)
+        }
+    }
+
     func testTheDateExamplesAreRead() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!
@@ -83,7 +93,8 @@ final class ClaudeToolsTests: XCTestCase {
         for tool in ["add_tasks", "update_tasks"] {
             let words = try XCTUnwrap(properties(tool)["tasks"]?["items"]?["properties"]?["due"]?["description"]?.stringValue)
             let examples = quoted(words).filter { !["none", "no time", "no repeat"].contains($0) }
-            XCTAssertEqual(examples, ["2026-12-28", "2026-12-28T15:00", "tomorrow 3pm", "in 2 hours", "every weekday 9am", "every 2 weeks on tue", "every month on the last day"])
+            XCTAssertEqual(examples, ["2026-12-28", "2026-12-28T15:00", "tomorrow 3pm", "in 2 hours", "every weekday 9am", "every 2 weeks on tue",
+                                      "every month on the last day", "every month on the third friday"])
             for example in examples {
                 let read = parser.parse("x " + (ClaudeDates.quickAddWords(example, calendar: calendar) ?? "?"))
                 XCTAssertEqual(read.title, "x", example)

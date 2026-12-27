@@ -67,7 +67,9 @@ enum ClaudeExport {
         let open = try handler.visibleTasks(openOnly: true)
         let tasks = FilterQuery.defaultSort(open.filter { !$0.isSubtask }, now: handler.now, calendar: handler.calendar, flipboardRule: false)
         var copy: ClaudeAnswer.Fields = [:]
-        for field in ClaudeToolHandler.fitted(overview: try handler.overview(of: open)).all { copy[field.name == "now" ? "as_of" : field.name] = field.value }
+        for field in ClaudeToolHandler.fitted(overview: try handler.overview(of: open)).all {
+            copy[field.name == "now" ? "as_of" : field.name] = field.value
+        }
         var room = max(0, ClaudeToolHandler.room - ClaudeAnswer.length(ClaudeAnswer.object(copy).text))
         var rows = tasks.map { handler.row($0) }
         if ClaudeToolHandler.size(rows) > room {

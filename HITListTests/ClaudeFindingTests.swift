@@ -51,6 +51,23 @@ final class ClaudeFindingTests: XCTestCase {
         XCTAssertEqual(shared.call(ClaudeTools.getOverview)["may_delete_and_organize"], false)
     }
 
+    /// Three tasks are not told as four: one due at 9 this morning is overdue, and not one more that is due today.
+    func testNoTaskIsCountedTwiceAndANearDeadlineIsTold() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Pay rent", due: w.day(-1))
+        try w.insert("Stand-up", due: w.day(0, hour: 9), timed: true)
+        try w.insert("Call Sam", due: w.day(0, hour: 17), timed: true)
+        try w.insert("Buy milk", due: w.day(0))
+        XCTAssertEqual(w.call(ClaudeTools.getOverview)["open_tasks"], ["total": 4, "overdue": 2, "due_today": 2, "no_date": 0], "and of deadlines nothing, where there are none")
+        for (title, day) in [("Tax", -3), ("Visa", 0), ("Passport", 7), ("Visit", 8), ("Hidden", 1)] {
+            let task = try w.insert(title, title == "Hidden" ? ["private"] : [])
+            task.deadline = w.day(day)
+        }
+        try w.insert("Done", doneAt: w.now).deadline = w.day(-1)
+        try w.context.save()
+        XCTAssertEqual(w.call(ClaudeTools.getOverview)["open_tasks"], ["total": 8, "overdue": 2, "due_today": 2, "no_date": 4, "deadline_passed": 1, "deadline_within_7_days": 2])
+    }
+
     /// Each count is the total find_tasks gives for the filter it is named for, on a store with everything in it.
     func testEveryCountIsWhatFindTasksFinds() throws {
         for mode in ClaudeAccessRule.Mode.allCases {
@@ -58,7 +75,7 @@ final class ClaudeFindingTests: XCTestCase {
             try Self.fill(w)
             func total(_ filter: String) -> JSONValue? { find(w, ["filter": .string(filter), "limit": 1])["total"] }
             let overview = w.call(ClaudeTools.getOverview)
-            for (name, filter) in [("total", "all"), ("overdue", "overdue"), ("due_today", "today"), ("no_date", "no date")] {
+            for (name, filter) in [("total", "all"), ("overdue", "overdue"), ("due_today", "today & !overdue"), ("no_date", "no date")] {
                 XCTAssertEqual(overview["open_tasks"]?[name], total(filter), "\(mode) \(name)")
             }
             XCTAssertEqual(find(w, ["limit": 1])["total"], total("all"), "with no filter at all, too")
@@ -128,7 +145,7 @@ final class ClaudeFindingTests: XCTestCase {
         Flipboard.setOverdueBecomesTask(true, for: meds, in: w.context)
         XCTAssertTrue(find(w, ["filter": "today"]).titles.contains("Take meds"), "one the person has listed in Today is in it, as in the app")
         for (filter, words) in [("today &", "Expected a term after '&'"), ("todya", "Did you mean 'today'?"), ("(p1", "Missing ')'"),
-                                ("deadline: friday", "A filter can't ask for deadlines."), ("subtask", "A search finds them")] {
+                                ("subtask", "A search finds them")] {
             let answer = find(w, ["filter": .string(filter)])
             XCTAssertTrue(answer.isError, filter)
             XCTAssertTrue(answer.text.contains(words), "\(filter): \(answer.text)")
@@ -148,9 +165,9 @@ final class ClaudeFindingTests: XCTestCase {
         let row = try XCTUnwrap(answer.rows.first { $0["title"] == "Book FLIGHTS" })
         XCTAssertEqual(row, ["title": "Book FLIGHTS", "parent": ["title": "Plan the trip", "id": .string(trip.id.uuidString)], "id": .string(flights.id.uuidString)])
         XCTAssertEqual(Set(find(w, ["search": "flights", "filter": "#Travel"]).titles), ["Plan the trip", "Book FLIGHTS"], "a sub-task is where its task is")
-        XCTAssertEqual(find(w, ["search": "maud flights"]).titles, ["Plan the trip"], "every word, in any order")
+        for words in ["maud flights", "\"maud flights\"", "“Maud” 'flights'"] { XCTAssertEqual(find(w, ["search": .string(words)]).titles, ["Plan the trip"], "every word, in any order, quotes or not") }
         XCTAssertEqual(find(w, ["search": "FLIGHT home"])["total"], 0)
-        XCTAssertEqual(find(w, ["search": "flight home"])["note"], "1 completed task matches too: completed \"any\" lists it.")
+        XCTAssertEqual(find(w, ["search": "flight home"])["note"], "A completed task matches too: completed \"any\" lists it.")
         XCTAssertNil(find(w, ["search": "flight home", "completed": "open"])["note"], "asked for open ones, in so many words")
         XCTAssertEqual(find(w, ["search": "flight home", "completed": "any"]).titles, ["Flight home"])
         XCTAssertEqual(find(w, ["search": "  "])["total"], 2, "no words are no search")
@@ -199,7 +216,71 @@ final class ClaudeFindingTests: XCTestCase {
         let w = ClaudeToolsWorld()
         let water = try w.insert("Water plants", due: w.day(0), repeats: .daily)
         w.call(ClaudeTools.completeTasks, on: water)
+        let repeats = "Not in this list: tasks and switches that repeat (done, they move on, and HITList keeps no record of it)."
         XCTAssertEqual(find(w, ["completed_from": "today"])["total"], 0)
+        XCTAssertEqual(find(w, ["completed_from": "today"])["note"], .string(repeats))
+        // Sub-tasks are ticked on their own, and are rows only in a search: counted, so that no day looks empty that wasn't.
+        let trip = try w.insert("Plan the trip", ["home"])
+        for (title, day) in [("Flights", 0), ("Hotel", 0), ("Visa", -9)] { try w.insert(title, doneAt: w.day(day, hour: 8), under: trip) }
+        try w.insert("Secret", ["private"], doneAt: w.day(0, hour: 8), under: trip)
+        XCTAssertEqual(find(w, ["completed_from": "today"])["note"], "Not in this list: 2 completed sub-tasks (a search finds them), and tasks and switches that repeat (done, they move on, and HITList keeps no record of it).")
+        XCTAssertEqual(find(w, ["completed_from": "today", "filter": "@home"])["note"]?.stringValue?.hasPrefix("Not in this list: 2 completed sub-tasks"), true, "by the task they are under")
+        XCTAssertEqual(find(w, ["completed": "completed", "filter": "@errand"])["note"], .string(repeats))
+        XCTAssertEqual(find(w, ["completed": "completed", "search": "flights"])["note"], .string(repeats), "a search has them")
+        w.context.delete(water)
+        try w.context.save()
+        XCTAssertEqual(find(w, ["completed_to": "2026-10-31"])["note"], "Not in this list: 1 completed sub-task (a search finds it).")
+        XCTAssertNil(find(w, ["completed_from": "yesterday", "completed_to": "yesterday"])["note"], "nothing of the kind, nothing said")
+        XCTAssertNil(find(w, ["completed": "any"])["note"])
+    }
+
+    /// "Overdue, today" is "either" elsewhere and "both" here. The app's own answer, and what was meant.
+    func testACommaIsSaidToMeanAnd() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Pay rent", due: w.day(-1), priority: 1)
+        try w.insert("Buy milk", due: w.day(0))
+        let answer = find(w, ["filter": "overdue, today"])
+        XCTAssertEqual(answer["total"], 0)
+        XCTAssertEqual(answer["note"], "A comma means \"and\" here. For \"or\" the filter is: overdue | today")
+        XCTAssertEqual(find(w, ["filter": "overdue | today"])["total"], 2)
+        XCTAssertNil(find(w, ["filter": "overdue | today"])["note"])
+    }
+
+    /// The days of a filter are due dates. Asked of completed tasks they find nothing that was done today.
+    func testDaysInAFilterAreNotWhenATaskWasCompleted() throws {
+        let w = ClaudeToolsWorld(), words = "A day in the filter is a due date: completed_from and completed_to ask for when a task was completed."
+        try w.insert("Buy milk", due: w.day(-3), doneAt: w.day(0, hour: 9))
+        for arguments in [["completed": "completed", "filter": "today"], ["completed": "any", "filter": "today"], ["filter": "completed & 7 days"]] as [[String: JSONValue]] {
+            XCTAssertEqual(find(w, arguments)["total"], 0)
+            XCTAssertEqual(find(w, arguments)["note"], .string(words), "\(arguments)")
+        }
+        for arguments in [["completed_from": "today"], ["completed": "completed", "filter": "p4"], ["filter": "today"], ["filter": "today", "completed_from": "today"]] as [[String: JSONValue]] {
+            XCTAssertNil(find(w, arguments)["note"], "\(arguments)")
+        }
+    }
+
+    /// "What's the oldest thing I still haven't done?"
+    func testTheOldestAndTheNewest() throws {
+        let w = ClaudeToolsWorld()
+        for (title, added, due) in [("Third", -10, 1), ("First", -400, 9), ("Second", -30, -2), ("Last", 0, 3)] {
+            let task = try w.insert(title, due: w.day(due))
+            task.createdAt = w.day(added, hour: 8)
+        }
+        let done = try w.insert("Done long ago", doneAt: w.day(-1)), later = try w.insert("Done of late", doneAt: w.day(-2))
+        (done.createdAt, later.createdAt) = (w.day(-500), w.day(-50))
+        try w.context.save()
+        let oldest = find(w, ["sort": "oldest"])
+        XCTAssertEqual(oldest.titles, ["First", "Second", "Third", "Last"])
+        XCTAssertEqual(oldest.rows.first?["added"], .string(ClaudeDates.day(w.day(-400), calendar: w.calendar)))
+        XCTAssertEqual(find(w, ["sort": "newest", "limit": 2]).titles, ["Last", "Third"])
+        XCTAssertEqual(find(w, ["sort": "oldest", "search": "t"]).titles, ["First", "Third", "Last"])
+        XCTAssertEqual(find(w, ["sort": "oldest", "filter": "7 days | overdue"]).titles, ["Second", "Third", "Last"])
+        XCTAssertEqual(find(w, ["sort": "due"]).titles, ["Second", "Third", "Last", "First"])
+        XCTAssertNil(find(w, ["sort": "due"]).rows.first?["added"], "told only where it is the order")
+        XCTAssertEqual(find(w, ["completed": "completed"]).titles, ["Done long ago", "Done of late"])
+        XCTAssertEqual(find(w, ["completed": "completed", "sort": "newest"]).titles, ["Done of late", "Done long ago"])
+        XCTAssertEqual(find(w, ["completed": "any", "sort": "oldest"]).titles, ["First", "Second", "Third", "Last", "Done long ago", "Done of late"], "open ones first all the same")
+        XCTAssertTrue(find(w, ["sort": "priority"]).text.contains("sort is \"due\", \"oldest\" or \"newest\"."))
     }
 
     func testThePagesOfAListAreTheList() throws {
@@ -236,15 +317,15 @@ final class ClaudeFindingTests: XCTestCase {
         let w = ClaudeToolsWorld()
         try w.insert("Report", ["errand"], group: "Work")
         try w.insert("Session notes", ["private"], group: "Therapy")
-        XCTAssertEqual(find(w, ["filter": "#Wrok"])["note"], "No Group is called “Wrok”. get_overview lists those there are.")
-        XCTAssertEqual(find(w, ["filter": "#Therapy"])["note"], "No Group is called “Therapy”. get_overview lists those there are.")
-        XCTAssertEqual(find(w, ["filter": "#Work & @errands"])["note"], "No label is called “errands”. get_overview lists those there are.")
-        XCTAssertNil(find(w, ["filter": "#work & @ERR* & !#Inbox"])["note"], "whatever its case, wildcards and the Inbox")
+        XCTAssertEqual(find(w, ["filter": "#Wrok"])["not_found"], ["#Wrok"])
+        XCTAssertEqual(find(w, ["filter": "#Therapy"])["not_found"], ["#Therapy"])
+        XCTAssertEqual(find(w, ["filter": "(#Work | #Hou*) & @errands & @private"])["not_found"], ["#Hou*", "@errands", "@private"])
+        XCTAssertNil(find(w, ["filter": "#work & @ERR* & !#Inbox"])["not_found"], "whatever its case, wildcards and the Inbox")
     }
 
     func testArgumentsThatAreNotThere() {
         let w = ClaudeToolsWorld()
-        XCTAssertEqual(find(w, ["query": "today"]).text, "find_tasks has no \"query\": it takes filter, search, completed, completed_from, completed_to, limit, offset.")
+        XCTAssertEqual(find(w, ["query": "today"]).text, "find_tasks has no \"query\": it takes filter, search, completed, completed_from, completed_to, sort, limit, offset.")
         XCTAssertTrue(w.call(ClaudeTools.getOverview, ["detail": true]).isError)
         XCTAssertFalse(find(w, ["filter": .null, "search": "", "completed_from": .null]).isError, "nothing given is nothing asked")
     }
@@ -378,7 +459,6 @@ final class ClaudeFindingTests: XCTestCase {
         }
         XCTAssertNil(find(w, ["search": "milk"])["note"])
         XCTAssertNil(find(w, ["filter": "@flipboard"])["note"])
-        XCTAssertNil(find(w, ["completed": "completed"])["note"])
         XCTAssertNil(find(w, ["offset": 1])["note"], "said once, on the first page")
         gym.overdueBecomesTask = true
         try w.context.save()

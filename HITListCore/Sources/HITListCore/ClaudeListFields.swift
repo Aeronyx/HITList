@@ -17,8 +17,10 @@ public struct ClaudeListFields: Equatable, Sendable {
     }
 
     public var kind: Kind
-    /// Nil for a new one.
+    /// The one to change or delete, by its id; or by the name it has (`called`). Neither for a new one.
     public var id: UUID?
+    public var called: String?
+    public var isNew: Bool { id == nil && called == nil }
     /// One line, trimmed; never empty.
     public var name: String?
     public var color: String?
@@ -40,27 +42,43 @@ public struct ClaudeListFields: Equatable, Sendable {
 
     /// `deleting`: an item of delete_lists, which has a kind and an id and nothing else.
     public init(_ item: JSONValue, deleting: Bool) throws {
-        guard let object = item.objectValue else { throw ClaudeInputError("Each item is an object with a kind and \(deleting ? "an id" : "its fields").") }
+        guard let object = item.objectValue else {
+            throw ClaudeInputError("Each item is an object with a kind and \(deleting ? "an id" : "its fields").")
+        }
         let given = object.filter { !$0.value.isNull }
-        guard let word = given["kind"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), let kind = Self.kind(word) else {
+        guard let word = given["kind"]?.stringValue, let kind = Self.kind(word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) else {
             throw ClaudeInputError("kind is one of \(ClaudeTools.kinds.joined(separator: ", ")).")
         }
         self.kind = kind
         let known = deleting ? ["kind", "id"] : ClaudeTools.listFieldNames()
-        for name in given.keys.sorted() where !known.contains(name) {
-            throw ClaudeInputError(name == "filter" ? "There is no field \"filter\": here it is query." : name == "colour" ? "There is no field \"colour\": here it is color."
-                : "There is no field \"\(name)\". The fields are \(known.joined(separator: ", ")).")
+        let strangers = given.keys.sorted().filter { !known.contains($0) }
+        guard strangers.isEmpty else {
+            let renamed = strangers.compactMap { name in Self.elsewhere[name].map { "There is no field \"\(name)\": here it is \($0)." } }
+            let others = strangers.filter { Self.elsewhere[$0] == nil }
+            let fields = known.joined(separator: ", ")
+            let unknown = others.isEmpty ? [] : ["There is no field \(ClaudeArguments.quoted(others)). The fields are \(fields)."]
+            throw ClaudeInputError((renamed + unknown).joined(separator: " "))
         }
         names = given.keys.filter { $0 != "id" && $0 != "kind" }.sorted()
         if let stranger = names.first(where: { Self.only[$0].map { !$0.contains(kind) } ?? false }) {
-            throw ClaudeInputError(stranger == "position" ? "Labels have no position: they are in alphabetical order." : "A \(kind.word) has no \(stranger).")
+            guard stranger != "position" else { throw ClaudeInputError("Labels have no position: they are in alphabetical order.") }
+            throw ClaudeInputError("A \(kind.word) has no \(stranger).")
         }
-        if deleting || given["id"] != nil { id = try ClaudeArguments.id(given["id"], of: kind.word, from: ClaudeTools.getOverview) }
+        if deleting || given["id"] != nil {
+            let words = given["id"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !words.isEmpty else { throw ClaudeInputError("Give the \(kind.word)'s id, from \(ClaudeTools.getOverview), or its name.") }
+            if let id = UUID(uuidString: words) { self.id = id } else { called = Self.bare(words, kind) }
+        }
         if deleting { return }
 
         if let value = given["name"] {
             let name = TaskLimits.clampedTitle(TaskLimits.singleLine(value.stringValue ?? ""))
             guard !name.isEmpty else { throw ClaudeInputError("A \(kind.word) needs a name.") }
+            // Two words mean something in the fields that take such a name, which would never find the one called so.
+            guard !ClaudeTaskFields.isNone(name) else { throw ClaudeInputError("“\(name)” can't be a name: it means that there is none.") }
+            guard kind != .switchboard || name.caseInsensitiveCompare(ClaudeTaskFields.onFlipboard) != .orderedSame else {
+                throw ClaudeInputError("“\(name)” can't be the name of a Switchboard: it means a switch that is on none.")
+            }
             self.name = name
         }
         color = try given["color"].map { try Self.words($0, "color", ClaudeTools.colors.joined(separator: ", ") + ", or a hex color") }
@@ -77,15 +95,28 @@ public struct ClaudeListFields: Equatable, Sendable {
         }
         resetTime = try given["reset_time"].map { try Self.words($0, "reset_time", "a time such as \"04:00\"") }
         resetDay = try given["reset_day"].map { value in
-            guard let day = DateExpressionParser.weekday(named: value.stringValue ?? "") else { throw ClaudeInputError("reset_day is a day of the week, such as \"monday\".") }
+            guard let day = DateExpressionParser.weekday(named: value.stringValue ?? "") else {
+                throw ClaudeInputError("reset_day is a day of the week, such as \"monday\".")
+            }
             return day
         }
-        guard id != nil else {
-            guard name != nil else { throw ClaudeInputError("A new \(kind.word) needs a name. To change one, give its id from \(ClaudeTools.getOverview).") }
+        guard !isNew else {
+            guard name != nil else {
+                throw ClaudeInputError("A new \(kind.word) needs a name. To change one, give its id from \(ClaudeTools.getOverview), or its name, as id.")
+            }
             guard kind != .filter || query != nil else { throw ClaudeInputError("A new filter needs a query, such as \"today & p1\".") }
             return
         }
         guard !names.isEmpty else { throw ClaudeInputError("Nothing to change: give the \(kind.word)'s name or another of its fields.") }
+    }
+
+    /// What another list calls a field, and what it is called here.
+    private static let elsewhere = ["filter": "query", "colour": "color", "new_name": "name", "newName": "name", "order": "position"]
+
+    /// "#Work" is the Group Work, "@errand" the label errand.
+    private static func bare(_ name: String, _ kind: Kind) -> String {
+        guard let mark = [Kind.group: "#", .label: "@"][kind], name.hasPrefix(mark), name.count > 1 else { return name }
+        return String(name.dropFirst()).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
     }
 
     private static func kind(_ word: String) -> Kind? {
@@ -116,7 +147,8 @@ extension FilterQuery {
         var groups: [String] = [], labels: [String] = []
         func walk(_ node: FilterNode) {
             switch node {
-            case .project(let name?): if name.caseInsensitiveCompare(InboxGroup.name) != .orderedSame, !groups.contains(name) { groups.append(name) }
+            case .project(let name?):
+                if name.caseInsensitiveCompare(InboxGroup.name) != .orderedSame, !groups.contains(name) { groups.append(name) }
             case .label(let name?): if !labels.contains(name) { labels.append(name) }
             case .and(let a, let b), .or(let a, let b): walk(a); walk(b)
             case .not(let a): walk(a)
@@ -125,6 +157,31 @@ extension FilterQuery {
         }
         walk(root)
         return (groups, labels)
+    }
+
+    /// Whether it asks for days or times something is due: such a filter is about tasks still to be done, and says nothing of
+    /// when one was completed.
+    public var asksForDueDays: Bool {
+        func walk(_ node: FilterNode) -> Bool {
+            switch node {
+            case .dueOn, .dueBefore, .dueAfter, .overdue: true
+            case .and(let a, let b), .or(let a, let b): walk(a) || walk(b)
+            case .not(let a): walk(a)
+            default: false
+            }
+        }
+        return walk(root)
+    }
+
+    /// `query` with "|" for each comma that joins two of its terms, or nil when none does. A comma means "and" here; in other
+    /// lists' filters it is an "or", and who writes "overdue, today" means that. `sign` "&" says it as it is read.
+    public static func withoutCommas(_ query: String, sign: String = "|") -> String? {
+        guard let tokens = try? FilterTokenizer.tokenize(query) else { return nil }
+        var characters = Array(query).map(String.init)
+        let commas = tokens.filter { $0.token == .and && characters[$0.position] == "," }.map(\.position)
+        guard !commas.isEmpty else { return nil }
+        for position in commas { characters[position] = " " + sign }
+        return characters.joined()
     }
 
     /// Whether `pattern`, a name in a query, means the Group or label called `name`.

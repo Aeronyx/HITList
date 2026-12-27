@@ -44,23 +44,23 @@ extension ClaudeToolHandler {
     /// `batch`, for ids: each task before the sub-tasks that go with it, and the answers in the order asked. `alongside` answers
     /// for a sub-task whose task was done in the same call.
     private func batch(_ tool: String, _ named: Named, done: String, extra: () -> ClaudeAnswer.Fields = { [:] },
-                       each: (_ index: Int, _ task: TaskItem) throws -> Outcome, alongside: (_ index: Int, _ task: TaskItem) throws -> Outcome) -> MCPToolResult {
+                       each: (_ index: Int, _ task: TaskItem) throws -> Outcome,
+                       alongside: (_ index: Int, _ task: TaskItem) throws -> Outcome) -> MCPToolResult {
         var outcomes: [Int: Result<Outcome, Error>] = [:]
         for index in named.order {
             let item = named.items[index]
             outcomes[index] = item.task.flatMap { task in
                 Result {
                     // Where its task came to nothing, a sub-task stands for itself.
-                    if let above = item.above, case .success(let outcome)? = outcomes[above], !outcome.written.isEmpty { return try alongside(index, task) }
-                    return try each(index, task)
+                    guard let above = item.above, case .success(let outcome)? = outcomes[above], !outcome.written.isEmpty else {
+                        return try each(index, task)
+                    }
+                    return try alongside(index, task)
                 }
             }
         }
-        var next = 0
-        return batch(tool, named.items.map(\.given), done: done, extra: extra) { _ in
-            defer { next += 1 }
-            return try outcomes[next]?.get() ?? Outcome(row: [:], written: [])
-        }
+        let inTheOrderAsked = named.items.indices.map { outcomes[$0] ?? .success(Outcome(row: [:], written: [])) }
+        return answer(tool, named.items.map(\.given), inTheOrderAsked, done: done, extra: extra)
     }
 
     /// What became of a task, then the task as it is now. `wasDue`: the date a repeating one had, beside the one it has.
@@ -87,7 +87,8 @@ extension ClaudeToolHandler {
     func complete(_ task: TaskItem) throws -> Completion {
         guard !task.isCompleted else { throw ToolError("That task is already completed.") }
         if Flipboard.isMember(task) { return try flip(task) }
-        let revert: CompletedTask.Revert = if task.recurrenceRule != nil, let due = task.dueDate { .restoreDueDate(due) } else { .uncomplete }
+        let repeats = task.recurrenceRule != nil
+        let revert: CompletedTask.Revert = if repeats, let due = task.dueDate { .restoreDueDate(due) } else { .uncomplete }
         // Taken before the roll-over: Undo puts the reminder and the ticked sub-tasks back too (round 32, brief 157).
         let rollOver: TaskActions.RollOver? = if case .restoreDueDate = revert { TaskActions.RollOver(task) } else { nil }
         let hadTime = task.hasDueTime
@@ -123,11 +124,14 @@ extension ClaudeToolHandler {
             case .moved(let due, let hadTime):
                 row = result("moved to its next date", task, wasDue: dateText(due, hasTime: hadTime))
                 // Done ahead of its day: the person may have ticked today's already.
-                if calendar.startOfDay(for: due) > calendar.startOfDay(for: now) { row["note"] = "It was not due before that day, which is the one now done." }
+                if calendar.startOfDay(for: due) > calendar.startOfDay(for: now) {
+                    row["note"] = "It was not due before that day, which is the one now done."
+                }
             }
             return Outcome(row: row, written: [task.id])
         }, alongside: { _, task in
-            Outcome(row: result(task.isCompleted ? "completed with its task" : "done with its task, which repeats, and open again for its next date", task), written: [task.id])
+            let words = task.isCompleted ? "completed with its task" : "done with its task, which repeats, and open again for its next date"
+            return Outcome(row: result(words, task), written: [task.id])
         })
     }
 
@@ -143,17 +147,22 @@ extension ClaudeToolHandler {
 
     private func reopen(_ task: TaskItem) throws -> Outcome {
         if Flipboard.isMember(task) {
-            guard Flipboard.side(of: task, now: now, calendar: calendar) == .green else { return Outcome(row: result("already due", task), written: []) }
+            guard Flipboard.side(of: task, now: now, calendar: calendar) == .green else {
+                return Outcome(row: result("already due", task), written: [])
+            }
             Flipboard.flipBack(task, in: context, now: now)
             return Outcome(row: result("flipped back to due", task), written: [task.id])
         }
         guard task.isCompleted else {
             guard task.recurrenceRule != nil else { return Outcome(row: result("already open", task), written: []) }
-            throw ToolError("It is not completed. A repeating task moves to its next date when it is done: to go back, give update_tasks the date it had as due.")
+            throw ToolError("It is not completed. A repeating task moves to its next date when it is done: to go back, give update_tasks "
+                + "the date it had as due.")
         }
         TaskActions.toggleCompletion(task, in: context, now: now, calendar: calendar)
         var row = result("open again", task)
-        if task.parent?.isCompleted == true { row["note"] = "Its task is still completed, and only a search finds an open sub-task of a completed task." }
+        if task.parent?.isCompleted == true {
+            row["note"] = "Its task is still completed, and only a search finds an open sub-task of a completed task."
+        }
         return Outcome(row: row, written: [task.id])
     }
 
@@ -177,7 +186,8 @@ extension ClaudeToolHandler {
             throw ToolError("HITList could not keep a copy of what would be deleted, so nothing was deleted: \(error.localizedDescription)")
         }
         let until = ClaudeDates.day(now.addingTimeInterval(ClaudeDeletedTasks.keeps), calendar: calendar)
-        return batch(ClaudeTools.deleteTasks, named, done: "deleted", extra: { ["restorable_until": .string(until)] }, each: { index, task in
+        return batch(ClaudeTools.deleteTasks, named, done: "deleted", extra: { ["restorable_until": .string(until)] },
+                     each: { index, task in
             TaskActions.delete(task, in: context)
             return Outcome(row: rows[index], written: ids[index].map { [$0] } ?? [])
         }, alongside: { index, _ in
@@ -189,7 +199,8 @@ extension ClaudeToolHandler {
 
     /// These tasks and what is under them, as a backup holds them.
     private func entries(for tasks: [TaskItem]) throws -> [ClaudeDeletedTasks.Entry] {
-        let records = Dictionary(try SnapshotBuilder.build(from: context, deviceName: "").tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let all = try SnapshotBuilder.build(from: context, deviceName: "").tasks
+        let records = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return tasks.map { task in
             var family = [task], next = 0, labels: [UUID: [String]] = [:]
             // One level by the app's rule; two devices can make it more, until the next tidying.
@@ -198,8 +209,8 @@ extension ClaudeToolHandler {
                 next += 1
             }
             for task in family { labels[task.id] = Self.labelNames(task) }
-            return ClaudeDeletedTasks.Entry(deletedAt: now, account: deleted.account, tasks: family.compactMap { records[$0.id] }, labels: labels,
-                                            labelsAbove: task.parent.map(Self.labelNames), group: task.project?.name)
+            return ClaudeDeletedTasks.Entry(deletedAt: now, account: deleted.account, tasks: family.compactMap { records[$0.id] },
+                                            labels: labels, labelsAbove: task.parent.map(Self.labelNames), group: task.project?.name)
         }
     }
 
@@ -211,33 +222,51 @@ extension ClaudeToolHandler {
         let ids = try ClaudeArguments.items(given["ids"], of: ClaudeTools.restoreTasks, "ids", "ids")
         // Asked again of the rule as it is today: what the person has hidden since does not come back through Claude.
         let kept = try deleted.entries(now: now).filter(isSeen)
-        guard !ids.isEmpty else { return .answer(.object(restorable(kept.filter { $0.id.map { TaskActions.task(withID: $0, in: context) == nil } ?? false }))) }
+        func isGone(_ entry: ClaudeDeletedTasks.Entry) -> Bool {
+            entry.id.map { TaskActions.task(withID: $0, in: context) == nil } ?? false
+        }
+        guard !ids.isEmpty else { return .answer(.object(restorable(kept.filter(isGone)))) }
         // All of them at once, as the road back reads the whole store.
         let asked = Set(ids.compactMap { try? ClaudeArguments.id($0) })
-        let coming = kept.filter { entry in entry.id.map { asked.contains($0) && TaskActions.task(withID: $0, in: context) == nil } ?? false }
+        let coming = kept.filter { entry in entry.id.map(asked.contains) == true && isGone(entry) }
         do { try bringBack(coming) } catch { throw ToolError("HITList couldn't bring them back: \(error.localizedDescription)") }
         var back = Set<UUID>()
         let answer = batch(ClaudeTools.restoreTasks, ids, done: "restored") { value in
             let id = try ClaudeArguments.id(value)
-            if let entry = coming.first(where: { $0.id == id }), back.insert(id).inserted { return Outcome(row: try told(entry), written: [id]) }
-            if let task = try? visibleTask(id) { return Outcome(row: result(back.contains(id) ? "restored" : "not deleted", task), written: []) }
-            if let whole = kept.first(where: { entry in entry.tasks.contains { $0.id == id } && !(entry.labels[id] ?? []).contains(where: rule.hides(label:)) }) {
-                throw ToolError("It was deleted with its task, and comes back with it: that task's id is \(whole.id?.uuidString ?? "").")
+            if let entry = coming.first(where: { $0.id == id }), back.insert(id).inserted {
+                return Outcome(row: try told(entry), written: [id])
             }
-            throw ToolError("Nothing with that id was deleted by Claude on this device in the last \(ClaudeTools.keptDays) days. An empty list of ids says what can be restored here.")
+            if let task = try? visibleTask(id) {
+                return Outcome(row: result(back.contains(id) ? "restored" : "not deleted", task), written: [])
+            }
+            func isUnder(_ entry: ClaudeDeletedTasks.Entry) -> Bool {
+                entry.tasks.contains { $0.id == id } && !(entry.labels[id] ?? []).contains(where: rule.hides(label:))
+            }
+            if let whole = kept.first(where: isUnder)?.id {
+                throw ToolError("It was deleted with its task, and comes back with it: that task's id is \(whole.uuidString).")
+            }
+            throw ToolError("Nothing with that id was deleted by Claude on this device in the last \(ClaudeTools.keptDays) days, and each "
+                + "device keeps only what it deleted itself. An empty list of ids says what can be restored here.")
         }
         try? deleted.remove(back, now: now)
         return answer
     }
 
-    /// The last deleted first.
+    /// The last deleted first; all of them, or as many as an answer holds, and then how many more there are.
     private func restorable(_ kept: [ClaudeDeletedTasks.Entry]) -> ClaudeAnswer.Fields {
-        let rows = kept.prefix(ClaudeTools.maxItems).compactMap { entry -> ClaudeAnswer? in
-            guard let task = entry.tasks.first else { return nil }
+        var rows: [ClaudeAnswer] = [], room = Self.room
+        for entry in kept {
+            guard let task = entry.tasks.first else { continue }
             let moment = ClaudeDates.moment(entry.deletedAt, calendar: calendar)
-            return ["title": .string(task.title), "deleted": .string(moment), "id": .string(task.id.uuidString)]
+            let row: ClaudeAnswer = ["title": .string(task.title), "deleted": .string(moment), "id": .string(task.id.uuidString)]
+            room -= ClaudeAnswer.length(row.text) + 1
+            guard room > 0 else { break }
+            rows.append(row)
         }
-        return ["restorable": .int(kept.count), "tasks": .array(rows)]
+        var answer: ClaudeAnswer.Fields = ["restorable": .int(kept.count)]
+        if rows.count < kept.count { answer["not_listed"] = .int(kept.count - rows.count) }
+        answer["tasks"] = .array(rows)
+        return answer
     }
 
     private func isSeen(_ entry: ClaudeDeletedTasks.Entry) -> Bool {
@@ -258,15 +287,20 @@ extension ClaudeToolHandler {
             record.updatedAt = back
             return record
         }
-        try SnapshotBuilder.restore(Snapshot(deviceName: "", projects: [], labels: [], tasks: records, filters: []), into: context, now: back)
+        let backup = Snapshot(deviceName: "", projects: [], labels: [], tasks: records, filters: [])
+        try SnapshotBuilder.restore(backup, into: context, now: back)
     }
 
     /// One that is back, and what it was in or had that is there no more.
     private func told(_ entry: ClaudeDeletedTasks.Entry) throws -> ClaudeAnswer.Fields {
-        guard let record = entry.tasks.first, let task = TaskActions.task(withID: record.id, in: context) else { throw ToolError("HITList couldn't bring it back.") }
+        guard let record = entry.tasks.first, let task = TaskActions.task(withID: record.id, in: context) else {
+            throw ToolError("HITList couldn't bring it back.")
+        }
         var notes: [String] = []
         if record.parentID != nil, task.parent == nil { notes.append("The task it was under is gone, so it is a task of its own.") }
-        if record.projectID != nil, task.project == nil { notes.append("Its Group\(entry.group.map { " “\($0)”" } ?? "") is gone, so it is in the Inbox.") }
+        if record.projectID != nil, task.project == nil {
+            notes.append("Its Group\(entry.group.map { " “\($0)”" } ?? "") is gone, so it is in the Inbox.")
+        }
         if record.switchboardID != nil, task.switchboard == nil { notes.append("Its Switchboard is gone, so it is on none.") }
         // What lets Claude see it may have gone with a label, or with the task it was under.
         if !isVisible(task), task.parent == nil, rule.mode == .onlyShared {
@@ -274,7 +308,8 @@ extension ClaudeToolHandler {
             task.touch()
             try context.save()
         }
-        let lost = (entry.labels[record.id] ?? []).filter { name in !Self.labelNames(task).contains { ClaudeAccessRule.isSameLabel($0, name) } }
+        let has = Self.labelNames(task)
+        let lost = (entry.labels[record.id] ?? []).filter { name in !has.contains { ClaudeAccessRule.isSameLabel($0, name) } }
         if !lost.isEmpty { notes.append("No longer a label: \(lost.map { "@" + $0 }.joined(separator: ", ")).") }
         var row = result("restored", task)
         if !notes.isEmpty { row["note"] = .string(notes.joined(separator: " ")) }

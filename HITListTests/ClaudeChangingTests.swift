@@ -75,7 +75,7 @@ final class ClaudeChangingTests: XCTestCase {
             (["title": "F", "reminder_at": "tomorrow"], "with its time"),
             (["title": "G", "deadline": "friday 5pm"], "deadline is a day"),
             (["title": "H", "group": "Shared Tasks"], "Shared tasks can't be added"),
-            (["text": "Buy wine #Shared"], "Shared tasks can't be added"),
+            (["text": "Buy wine #Shared"], "as item 9"),
             (["title": "I", "parent_id": .string(UUID().uuidString)], "parent_id: No task with that id."),
             (["title": "J", "parent_id": .string(sub.id.uuidString)], "sub-tasks go one level deep. Its task has the id \(parent.id.uuidString)."),
             (["title": "K", "parent_id": .string(parent.id.uuidString), "due": "tomorrow"], "A sub-task has only a title and a description: leave out due"),
@@ -127,9 +127,13 @@ final class ClaudeChangingTests: XCTestCase {
 
     func testASubtaskIsAddedUnderItsTask() throws {
         let w = ClaudeToolsWorld(), trip = try w.insert("Plan the trip", group: "Travel")
-        let answer = w.add(["title": "Book flights", "description": "Window seat", "parent_id": .string(trip.id.uuidString)], ["text": "Pack tomorrow", "parent_id": .string(trip.id.uuidString)])
-        XCTAssertEqual(answer["added"], 2, answer.text)
-        XCTAssertEqual(trip.orderedSubtasks.map(\.title), ["Book flights", "Pack tomorrow"], "its words are its own: a checklist's line has no date")
+        let id = JSONValue.string(trip.id.uuidString)
+        let answer = w.add(["title": "Book flights", "description": "Window seat", "parent_id": id], ["text": "Pack the bags", "parent_id": id], ["title": "Pack tomorrow p1", "parent_id": id],
+                           ["text": "Pack tomorrow #Home p1", "parent_id": id])
+        XCTAssertEqual(answer["added"], 3, answer.text)
+        XCTAssertEqual(trip.orderedSubtasks.map(\.title), ["Book flights", "Pack the bags", "Pack tomorrow p1"], "a title is kept as it is")
+        // A line with a date in it is neither kept as a title that says so, nor shorn of it.
+        XCTAssertTrue(answer.error(3).contains("this line says more (tomorrow, #Home, p1): give its words as title"), answer.error(3))
         XCTAssertEqual(trip.orderedSubtasks.first?.notes, "Window seat")
         XCTAssertEqual(trip.orderedSubtasks.first?.project?.name, "Travel")
         XCTAssertEqual(answer.rows.first?["parent"]?["title"], "Plan the trip")
@@ -258,6 +262,114 @@ final class ClaudeChangingTests: XCTestCase {
             XCTAssertEqual(task.hasDueTime, newHasTime, what)
             XCTAssertEqual(task.recurrenceRule?.typedWords, newRepeat, what)
             if let rule = task.recurrenceRule { XCTAssertEqual(rule.time != nil, newHasTime, "the repeat keeps the task's time: \(what)") }
+        }
+    }
+
+    /// A repeat given alone starts from today, never from a date gone by: rent overdue since the 1st, now "every month on the last
+    /// day", is due on the last day of this month. The clock is Wednesday the 4th, 10:00.
+    func testWhereARepeatGivenAloneStarts() throws {
+        let w = ClaudeToolsWorld()
+        // The date it has, its time, the words, and the date it gets.
+        let cases: [(Int?, Int?, String, Int, Int?)] = [
+            // Days of its own: the first from today, however late the task is, or far ahead.
+            (-3, nil, "every month on the last day", 26, nil), (-34, nil, "every month on the 15th", 11, nil), (-10, nil, "every monday", 5, nil), (-1, nil, "every weekday", 0, nil),
+            (20, nil, "every monday", 5, nil), (40, nil, "every month on the last day", 26, nil), (-400, nil, "every year on may 4", 181, nil), (-3, nil, "every 2 weeks on tue and thu", 1, nil),
+            // Unless the date it has is still to come and one of them.
+            (12, nil, "every monday", 12, nil), (0, nil, "every wednesday", 0, nil), (56, nil, "every month on the 30th", 56, nil), (1, nil, "every weekday", 1, nil),
+            // None of its own: the date it has if it is still to come, else today.
+            (-3, nil, "every 3 days", 0, nil), (-3, nil, "every month", 0, nil), (6, nil, "every 3 days", 6, nil), (0, nil, "every week", 0, nil), (nil, nil, "every 3 days", 0, nil), (nil, nil, "every friday", 2, nil),
+            // Its time stays. Where that has gone by today, the next.
+            (-3, 15, "every 3 days", 0, 15), (-3, 9, "every weekday", 1, 9), (-3, 9, "every 3 days", 3, 9), (-7, 9, "every wednesday", 7, 9), (0, 9, "every weekday", 0, 9), (-3, 15, "every weekday 8am", 1, 8),
+            // A day said with it wins.
+            (-3, nil, "every monday 2026-11-11", 7, nil), (6, nil, "every 3 days starting friday", 2, nil), (-3, nil, "every month on the last day starting 2026-12-10", 57, nil),
+        ]
+        for (due, hour, words, day, newHour) in cases {
+            let task = try w.insert("Task", due: due.map { w.day($0, hour: hour) }, timed: hour != nil), answer = w.update(task, ["due": .string(words)])
+            let what = "\(due.map(String.init) ?? "-") \(hour ?? -1) “\(words)”: \(answer.text)"
+            XCTAssertEqual(task.dueDate.map { newHour == nil ? w.calendar.startOfDay(for: $0) : $0 }, w.day(day, hour: newHour), what)
+            XCTAssertEqual(task.hasDueTime, newHour != nil, what)
+            XCTAssertNotNil(task.recurrenceRule, what)
+            let back = w.update(task, try XCTUnwrap(answer.rows.first?["previous"]?.objectValue))
+            XCTAssertEqual(task.dueDate.map(w.calendar.startOfDay), due.map { w.day($0) }, "back: \(back.text)")
+            XCTAssertNil(task.recurrenceRule)
+        }
+        // "Every month" goes on from the day it starts on, not from the one that has gone by.
+        let bill = try w.insert("Bill", due: w.day(-35))
+        w.update(bill, ["due": "every month"])
+        TaskActions.toggleCompletion(bill, in: w.context, now: w.now, calendar: w.calendar)
+        XCTAssertEqual(bill.dueDate.map { ClaudeDates.day($0, calendar: w.calendar) }, "2026-12-04")
+    }
+
+    /// "Rent on the last working day": whether the wording or the idea is the trouble is said, and which repeats there are.
+    func testARepeatThatCannotBeIsAnsweredWithThoseThereAre() throws {
+        let w = ClaudeToolsWorld(), rent = try w.insert("Pay rent", due: w.day(1))
+        for words in ["every month on the last weekday", "every month on the 1st and 15th", "every 2 hours", "every day until jan 5", "monthly on payday", "hourly", "every blue moon"] {
+            let error = w.update(rent, ["due": .string(words)]).error()
+            XCTAssertTrue(error.hasPrefix("\"\(words)\" can't be read as a repeat. There are: every day, every 3 days,"), "\(words): \(error)")
+            XCTAssertTrue(error.hasSuffix("There is none on the last working day, on two days of a month (two tasks do that), by the hour or with an end."))
+        }
+        XCTAssertNil(rent.recurrenceRule)
+        // Those that are named are there.
+        for words in ["every day", "every 3 days", "every weekday", "every mon and thu", "every week", "every 2 weeks on tue", "every month", "every month on the 15th", "every month on the last day",
+                      "every month on the second friday", "every month on the last friday", "every 3 months", "every year on may 4", "every 3 months 9am"] {
+            XCTAssertFalse(w.update(rent, ["due": .string(words)]).isError, words)
+            XCTAssertEqual(rent.recurrenceRule.map(ClaudeDates.words), words.replacingOccurrences(of: " 9am", with: ""))
+        }
+        XCTAssertTrue(w.update(rent, ["due": "whenever"]).error().contains("can't be read as a date"))
+    }
+
+    /// Null is a field left alone. Beside a change that was made it would pass for "taken away".
+    func testNullIsSaidToHaveChangedNothing() throws {
+        let w = ClaudeToolsWorld(), task = try w.insert("Buy milk", ["errand"], due: w.day(0), notes: "Oat")
+        let one = w.update(task, ["title": "Buy oat milk", "due": .null, "deadline": .null])
+        XCTAssertEqual(one.rows.first?["note"], "due was null, which leaves it as it is: \"none\" takes it away.", "of what it holds, and no more")
+        XCTAssertEqual(w.update(task, ["title": "Milk", "due": .null, "description": .null, "labels": .null]).rows.first?["note"],
+                       "description, due and labels were null, which leaves them as they are: \"none\" takes them away.")
+        XCTAssertNotNil(task.dueDate)
+        XCTAssertNil(w.update(try w.insert("Bare"), ["title": "Barer", "due": .null, "group": .null]).rows.first?["note"])
+        w.update(task, ["due": "none", "description": "none", "labels": "none"])
+        XCTAssertNil(task.dueDate)
+        XCTAssertEqual(task.notes, "")
+        XCTAssertEqual(task.labelList, [])
+    }
+
+    /// A description as a list shows it, given back with a line added, would take the rest of it away.
+    func testACutDescriptionIsNotWrittenBack() throws {
+        let w = ClaudeToolsWorld(), whole = (1...80).map { "Step \($0): turn the page." }.joined(separator: "\n"), task = try w.insert("Manual", notes: whole)
+        let row = try XCTUnwrap(w.call(ClaudeTools.findTasks).rows.first), shown = try XCTUnwrap(row["description"]?.stringValue)
+        XCTAssertEqual(row["description_cut"], .string("the first 200 of \(whole.count) characters: get_tasks has it whole"))
+        for given in [shown + "\nAsk Dana.", shown, String(shown.dropLast()), String(whole.prefix(900)) + "… and more"] {
+            let answer = w.update(task, ["description": .string(given), "priority": 1])
+            XCTAssertTrue(answer.error().contains("and the rest would be lost: get_tasks has it whole. Nothing changed."), answer.text)
+            XCTAssertEqual(task.notes, whole)
+            XCTAssertEqual(task.priority, 4)
+        }
+        // Somebody's own words, dots and all.
+        for own in ["Step 1… and so on", "Start over", String(whole.prefix(300)), whole + "\nAsk Dana."] {
+            XCTAssertFalse(w.update(task, ["description": .string(own)]).isError, own)
+            XCTAssertEqual(task.notes, own)
+            w.update(task, ["description": .string(whole)])
+        }
+        XCTAssertNil(w.call(ClaudeTools.getTasks, on: task).rows.first?["description_cut"])
+        XCTAssertNil(w.update(try w.insert("Short", notes: "Few words"), ["priority": 1]).rows.first?["description_cut"])
+    }
+
+    func testAChangeToACompletedTaskSaysThatItStaysSo() throws {
+        let w = ClaudeToolsWorld(), done = try w.insert("Done", doneAt: w.day(-1))
+        XCTAssertEqual(w.update(done, ["due": "tomorrow"]).rows.first?["note"], "It is completed and stays so: reopen_tasks opens it.")
+        XCTAssertTrue(done.isCompleted)
+        XCTAssertNil(w.update(done, ["due": "tomorrow"]).rows.first?["note"], "nothing changed, nothing to say")
+    }
+
+    /// One task named by two items of a call: `previous` of each is what was there before the call, so both put it back.
+    func testATaskTwiceInACallIsPutBackWhole() throws {
+        let w = ClaudeToolsWorld(), task = try w.insert("Call Sam", ["phone"], due: w.day(0)), before = Held(task), id = JSONValue.string(task.id.uuidString)
+        for backwards in [false, true] {
+            let answer = w.call(ClaudeTools.updateTasks, ["tasks": [["id": id, "due": "tomorrow", "title": "Call Samuel"], ["id": id, "due": "friday", "add_labels": ["urgent"]]]])
+            XCTAssertEqual(answer.rows[1]["previous"], ["title": "Call Sam", "due": "2026-11-04", "labels": ["phone"]])
+            let back = answer.rows.compactMap { row in row["previous"]?.objectValue.map { JSONValue.object($0.merging(["id": id]) { $1 }) } }
+            w.call(ClaudeTools.updateTasks, ["tasks": .array(backwards ? back.reversed() : back)])
+            XCTAssertEqual(Held(task), before)
         }
     }
 
@@ -537,8 +649,12 @@ final class ClaudeChangingTests: XCTestCase {
         XCTAssertEqual(labels(), ["home", "shop", "now"])
         w.update(task, ["labels": ["x"], "add_labels": ["y"]])
         XCTAssertEqual(labels(), ["x", "y"])
-        w.update(task, ["labels": []])
-        XCTAssertEqual(labels(), [])
+        for none in [[], ["none"], "none"] as [JSONValue] {
+            w.update(task, ["labels": "x, y"])
+            XCTAssertEqual(labels(), ["x", "y"], "several in one string")
+            w.update(task, ["labels": none])
+            XCTAssertEqual(labels(), [], "\(none)")
+        }
         let id = try XCTUnwrap(w.handler.labels().first { $0.name == "home" }).id
         w.update(task, ["add_labels": [.string(id.uuidString)]])
         XCTAssertEqual(labels(), ["home"], "by its id too")
@@ -586,8 +702,9 @@ final class ClaudeChangingTests: XCTestCase {
         XCTAssertEqual(trip.orderedSubtasks.map(\.title), ["Book flights", "Book a hotel"])
         XCTAssertEqual(hotel.notes, "Near the river")
         XCTAssertNil(hotel.dueDate)
-        XCTAssertEqual(answer.rows.first?["previous"], ["title": "Book the hotel", "due": .string(ClaudeDates.moment(w.day(1, hour: 9), calendar: w.calendar) + " every day"),
-                                                        "priority": 1, "labels": ["home"], "group": "Inbox"])
+        // What can be put back, and what is lost: update_tasks would take none of that for a sub-task.
+        XCTAssertEqual(answer.rows.first?["previous"], ["title": "Book the hotel"])
+        XCTAssertEqual(answer.rows.first?["gone"], ["due": .string(ClaudeDates.moment(w.day(1, hour: 9), calendar: w.calendar) + " every day"), "priority": 1, "labels": ["home"]])
         XCTAssertEqual(answer.rows.first?["note"], "HITList can't make it a task of its own again.")
         XCTAssertTrue(w.update(hotel, ["parent_id": "none"]).error().contains("HITList can't turn a sub-task into a task of its own"))
         XCTAssertTrue(w.update(hotel, ["due": "tomorrow", "priority": 1]).error().contains("due, priority are its task's"))
@@ -596,8 +713,9 @@ final class ClaudeChangingTests: XCTestCase {
         let other = try w.insert("Summer")
         let moved = w.update(hotel, ["parent_id": .string(other.id.uuidString)])
         XCTAssertEqual(hotel.parent?.id, other.id)
-        XCTAssertEqual(moved.rows.first?["previous"], ["group": "Travel", "parent_id": .string(trip.id.uuidString)])
-        w.update(hotel, ["parent_id": .string(trip.id.uuidString)])
+        XCTAssertEqual(moved.rows.first?["previous"], ["parent_id": .string(trip.id.uuidString)])
+        XCTAssertNil(moved.rows.first?["gone"])
+        w.update(hotel, try XCTUnwrap(moved.rows.first?["previous"]?.objectValue))
         XCTAssertEqual(hotel.parent?.id, trip.id)
         for refused in [w.update(trip, ["parent_id": .string(other.id.uuidString)]), w.update(trip, ["parent_id": .string(trip.id.uuidString)])] {
             XCTAssertTrue(refused.error().contains("only a task without sub-tasks goes under another"), refused.text)
@@ -610,8 +728,9 @@ final class ClaudeChangingTests: XCTestCase {
         let answer = w.update(trip, ["subtasks": ["Pack", "Lock up"]])
         XCTAssertEqual(trip.orderedSubtasks.map(\.title), ["Book flights", "Pack", "Lock up"])
         XCTAssertEqual(trip.orderedSubtasks.first?.id, flights.id)
-        XCTAssertEqual(answer.rows.first?["subtasks"]?.arrayValue?.compactMap { $0["id"] }, trip.orderedSubtasks.map { .string($0.id.uuidString) })
-        XCTAssertEqual(w.update(trip, ["priority": 2]).rows.first?["subtasks"], "0 of 3 done", "counted, where none was added")
+        XCTAssertEqual(answer.rows.first?["subtasks"], "0 of 3 done")
+        XCTAssertEqual(answer.rows.first?["added_subtasks"], .array(trip.orderedSubtasks.dropFirst().map { ["title": .string($0.title), "id": .string($0.id.uuidString)] }), "the new ones, with the ids they are ticked by")
+        XCTAssertNil(w.update(trip, ["priority": 2]).rows.first?["added_subtasks"])
         XCTAssertNil(answer.rows.first?["previous"], "nothing was replaced")
         XCTAssertNil(answer.rows.first?["unchanged"])
         TaskActions.toggleCompletion(trip, in: w.context, now: w.now)

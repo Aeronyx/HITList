@@ -14,11 +14,22 @@ public enum ClaudeArguments {
     public static func given(_ arguments: [String: JSONValue], to tool: String) throws -> [String: JSONValue] {
         let names = ClaudeTools.arguments(of: tool)
         let given = arguments.filter { !$0.value.isNull }
-        if let unknown = given.keys.sorted().first(where: { !names.contains($0) }) {
-            guard !names.isEmpty else { throw ClaudeInputError("\(tool) takes no arguments: \"\(unknown)\" was given.") }
-            throw ClaudeInputError("\(tool) has no \"\(unknown)\": it takes \(names.joined(separator: ", ")).")
+        let strangers = given.keys.sorted().filter { !names.contains($0) }
+        guard strangers.isEmpty else {
+            let quoted = Self.quoted(strangers)
+            guard !names.isEmpty else { throw ClaudeInputError("\(tool) takes no arguments: \(quoted) was given.") }
+            // One task's fields given without the list round them are the commonest of these.
+            let shape = ["tasks": " (a list with one object for each task)", "items": " (a list with one object for each)"]
+            throw ClaudeInputError("\(tool) has no \(quoted): it takes \(names.map { $0 + (shape[$0] ?? "") }.joined(separator: ", ")).")
         }
         return given
+    }
+
+    /// "a", "b" or "c".
+    static func quoted(_ names: [String]) -> String {
+        let quoted = names.map { "\"\($0)\"" }
+        guard quoted.count > 1 else { return quoted.first ?? "" }
+        return quoted.dropLast().joined(separator: ", ") + " or " + (quoted.last ?? "")
     }
 
     /// The items of a batch, 1 to `ClaudeTools.maxItems` of them. A list written as a string of JSON, or one item without
@@ -28,7 +39,8 @@ public enum ClaudeArguments {
             throw ClaudeInputError("\(tool) needs \"\(name)\": a list of 1 to \(ClaudeTools.maxItems) \(what).")
         }
         guard items.count <= ClaudeTools.maxItems else {
-            throw ClaudeInputError("At most \(ClaudeTools.maxItems) \(what) to a call, and \(items.count) were given. Nothing was changed: send them in several calls.")
+            throw ClaudeInputError("At most \(ClaudeTools.maxItems) \(what) to a call, and \(items.count) were given. Nothing was "
+                + "changed: send them in several calls.")
         }
         return items
     }
@@ -53,7 +65,8 @@ public enum ClaudeArguments {
             throw ClaudeInputError("Give the \(what)'s id, from \(tool).")
         }
         guard let id = UUID(uuidString: text) else {
-            throw ClaudeInputError("\"\(shown(text))\" is not a \(what)'s id. An id looks like 3F2504E0-4F89-41D3-9A0C-0305E82C3301, and \(tool) gives them.")
+            throw ClaudeInputError("\"\(shown(text))\" is not a \(what)'s id. An id looks like 3F2504E0-4F89-41D3-9A0C-0305E82C3301, "
+                + "and \(tool) gives them.")
         }
         return id
     }
@@ -69,6 +82,18 @@ public enum ClaudeArguments {
         let strings = (list(value) ?? []).map(\.stringValue)
         guard !strings.contains(nil) else { throw ClaudeInputError("\(name) is a list of names, e.g. \(example).") }
         return strings.compactMap { $0 }
+    }
+
+    /// Label names, however they are listed: "home, errand" is two, as a label is one word. "none" is none of them.
+    static func labels(_ value: JSONValue, _ name: String, example: String) throws -> [String] {
+        if let text = value.stringValue, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw ClaudeInputError("\(name) is empty: give a list of names, [] or \"none\" for none, or leave \(name) out.")
+        }
+        let names = try strings(value, name, example: example).flatMap { given -> [String] in
+            let parts = given.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return parts.isEmpty ? [given] : parts
+        }
+        return names.count == 1 && ClaudeTaskFields.isNone(names[0]) ? [] : names
     }
 }
 
@@ -112,6 +137,8 @@ public struct ClaudeTaskFields: Equatable, Sendable {
     public var flips: Int?
     /// The names of the fields given but the id, in order: for the sync log, and to tell a sub-task what it can't have.
     public private(set) var names: [String] = []
+    /// The fields given as null: left alone, and said so where there was something to leave.
+    public private(set) var nulls: [String] = []
 
     /// The fields given that a sub-task has no place for: it has a title, a description and the task it is under. One that says
     /// nothing (priority 4, an empty list) is passed over: nothing of it is lost.
@@ -145,17 +172,22 @@ public struct ClaudeTaskFields: Equatable, Sendable {
             return
         }
         guard let object = item.objectValue else {
-            throw ClaudeInputError(adding ? "Each task is an object with a title or a text." : "Each task is an object with an id and the fields to change.")
+            throw ClaudeInputError("Each task is an object with " + (adding ? "a title or a text." : "an id and the fields to change."))
         }
         let given = object.filter { !$0.value.isNull }
         let known = ClaudeTools.taskFields(adding: adding)
-        for name in given.keys.sorted() where !known.contains(name) {
-            throw ClaudeInputError(Self.unknown(name, adding: adding))
-        }
+        let strangers = given.keys.sorted().filter { !known.contains($0) }
+        guard strangers.isEmpty else { throw ClaudeInputError(Self.unknown(strangers, adding: adding)) }
         names = given.keys.filter { $0 != "id" }.sorted()
+        nulls = object.filter { $0.value.isNull && known.contains($0.key) }.keys.sorted()
         if !adding {
             id = try ClaudeArguments.id(given["id"])
-            guard !names.isEmpty else { throw ClaudeInputError("Nothing to change: give one of \(known.filter { $0 != "id" }.joined(separator: ", ")).") }
+            guard !names.isEmpty else {
+                guard nulls.isEmpty else {
+                    throw ClaudeInputError("Nothing to change: null leaves a field as it is, and \"none\" takes away what it holds.")
+                }
+                throw ClaudeInputError("Nothing to change: give one of \(known.filter { $0 != "id" }.joined(separator: ", ")).")
+            }
         }
 
         text = try given["text"].map { try Self.text($0, "text") }
@@ -167,7 +199,9 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         }
         if adding {
             guard text != nil || title != nil else { throw ClaudeInputError("\(tool) needs a title or a text for each task.") }
-            guard text == nil || title == nil else { throw ClaudeInputError("Give title or text, not both: title is kept as written, text is read as quick add reads it.") }
+            guard text == nil || title == nil else {
+                throw ClaudeInputError("Give title or text, not both: title is kept as written, text is read as quick add reads it.")
+            }
         }
         if let value = given["description"] {
             let words = try Self.text(value, "description").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -177,9 +211,9 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         due = try Self.words(given["due"], "due", "a date such as \"2026-12-28\" or \"tomorrow 3pm\"")
         deadline = try Self.words(given["deadline"], "deadline", "a day such as \"2026-12-28\" or \"friday\"")
         priority = try given["priority"].map(Self.priority)
-        labels = try given["labels"].map { try ClaudeArguments.strings($0, "labels", example: "[\"home\", \"errand\"]") }
-        addLabels = try given["add_labels"].map { try ClaudeArguments.strings($0, "add_labels", example: "[\"errand\"]") } ?? []
-        removeLabels = try given["remove_labels"].map { try ClaudeArguments.strings($0, "remove_labels", example: "[\"errand\"]") } ?? []
+        labels = try given["labels"].map { try ClaudeArguments.labels($0, "labels", example: "[\"home\", \"errand\"]") }
+        addLabels = try given["add_labels"].map { try ClaudeArguments.labels($0, "add_labels", example: "[\"errand\"]") } ?? []
+        removeLabels = try given["remove_labels"].map { try ClaudeArguments.labels($0, "remove_labels", example: "[\"errand\"]") } ?? []
         group = try Self.words(given["group"], "group", "a Group's name, or \"Inbox\"")
         if let value = given["parent_id"] {
             if let words = value.stringValue, Self.isNone(words) {
@@ -191,7 +225,9 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         if let value = given["subtasks"] {
             let titles = try ClaudeArguments.strings(value, "subtasks", example: "[\"Book flights\", \"Pack\"]")
                 .map { TaskLimits.clampedTitle(TaskLimits.singleLine($0)) }
-            guard titles.count <= Self.maxSubtasks else { throw ClaudeInputError("At most \(Self.maxSubtasks) sub-tasks at a time, and \(titles.count) were given.") }
+            guard titles.count <= Self.maxSubtasks else {
+                throw ClaudeInputError("At most \(Self.maxSubtasks) sub-tasks at a time, and \(titles.count) were given.")
+            }
             guard !titles.contains("") else { throw ClaudeInputError("A sub-task needs a title: one of them is empty.") }
             subtasks = titles
         }
@@ -251,30 +287,60 @@ public struct ClaudeTaskFields: Equatable, Sendable {
 
     // MARK: Names that are not there
 
-    /// What another list calls a field, and what it is called here.
+    /// What another list calls a field, in small letters without "_", and what it is called here.
     private static let elsewhere: [String: String] = [
-        "content": "title", "name": "title", "task": "title", "summary": "title",
+        "taskid": "id", "content": "title", "name": "title", "task": "title", "summary": "title",
         "notes": "description", "note": "description", "body": "description", "details": "description",
-        "due_date": "due", "due_string": "due", "duedate": "due", "duestring": "due", "due_datetime": "due", "date": "due", "start": "due", "time": "due",
-        "repeat": "due", "repeats": "due", "recurrence": "due", "recurring": "due",
-        "deadline_date": "deadline", "deadlinedate": "deadline",
-        "project": "group", "project_id": "group", "projectid": "group", "group_id": "group", "list": "group", "section": "group",
-        "label": "labels", "tags": "labels", "tag": "labels",
-        "parent": "parent_id", "parentid": "parent_id", "sub_tasks": "subtasks", "children": "subtasks", "checklist": "subtasks",
-        "reminder": "reminder_minutes_before or reminder_at", "reminders": "reminder_minutes_before or reminder_at", "remind_at": "reminder_at",
-        "place": "location", "board": "switchboard", "p": "priority",
+        "duedate": "due", "duestring": "due", "duedatetime": "due", "date": "due", "when": "due", "start": "due", "startdate": "due",
+        "time": "due", "repeat": "due", "repeats": "due", "recurrence": "due", "recurring": "due", "rrule": "due",
+        "deadlinedate": "deadline",
+        "project": "group", "projectid": "group", "projectname": "group", "groupid": "group", "groupname": "group", "list": "group",
+        "label": "labels", "tags": "labels", "tag": "labels", "labelids": "labels",
+        "parent": "parent_id", "parentid": "parent_id", "children": "subtasks", "checklist": "subtasks",
+        "reminder": "reminder_minutes_before or reminder_at", "reminders": "reminder_minutes_before or reminder_at",
+        "remindat": "reminder_at", "place": "location", "board": "switchboard", "p": "priority",
     ]
 
-    static func unknown(_ name: String, adding: Bool) -> String {
-        switch (name, adding) {
-        case ("id", true): return "A new task gets its id when it is added: use \(ClaudeTools.updateTasks) to change the one with this id."
-        case ("remove_labels", true): return "A new task has no labels to take off: remove_labels is for \(ClaudeTools.updateTasks)."
-        case ("text", false): return "text is for \(ClaudeTools.addTasks): give the fields to change by their names."
-        case ("completed", _), ("done", _), ("is_completed", _), ("status", _):
-            return "There is no field \"\(name)\": \(ClaudeTools.completeTasks) and \(ClaudeTools.reopenTasks) do that."
-        default: break
+    /// What another list has and HITList has not. Never read as something else: a "section" taken for a Group would move the task
+    /// out of the one it is in.
+    private static let absent: [String: String] = [
+        "section": "sections: a label can stand for one", "sectionid": "sections: a label can stand for one",
+        "sectionname": "sections: a label can stand for one", "duration": "durations: the description can say how long it takes",
+        "durationunit": "durations", "assignee": "assignees: the list is one person's", "assigneeid": "assignees: the list is one person's",
+        "responsibleuser": "assignees: the list is one person's", "comment": "comments: the description holds notes",
+        "comments": "comments: the description holds notes", "order": "order set by hand", "childorder": "order set by hand",
+        "position": "order set by hand",
+    ]
+
+    /// What is said of names that are no fields here: of all of them at once, so that one more call is enough.
+    static func unknown(_ names: [String], adding: Bool) -> String {
+        var words: [String] = [], strangers: [String] = []
+        for name in names {
+            let plain = name.lowercased().filter { $0 != "_" && $0 != "-" }
+            if let other = elsewhereDone(name, plain, adding: adding) {
+                if !words.contains(other) { words.append(other) }
+            } else if let here = elsewhere[plain] {
+                words.append("There is no field \"\(name)\": here it is \(here).")
+            } else {
+                strangers.append(name)
+            }
         }
-        if let here = elsewhere[name.lowercased()] { return "There is no field \"\(name)\": here it is \(here)." }
-        return "There is no field \"\(name)\". The fields are \(ClaudeTools.taskFields(adding: adding).joined(separator: ", "))."
+        if !strangers.isEmpty {
+            let fields = ClaudeTools.taskFields(adding: adding).joined(separator: ", ")
+            words.append("There is no field \(ClaudeArguments.quoted(strangers)). The fields are \(fields).")
+        }
+        return words.joined(separator: " ")
+    }
+
+    /// What is done by another tool, or not at all.
+    private static func elsewhereDone(_ name: String, _ plain: String, adding: Bool) -> String? {
+        switch (plain, adding) {
+        case ("id", true): return "A new task gets its id when it is added: use \(ClaudeTools.updateTasks) to change the one with this id."
+        case ("removelabels", true): return "A new task has no labels to take off: remove_labels is for \(ClaudeTools.updateTasks)."
+        case ("text", false): return "text is for \(ClaudeTools.addTasks): give the fields to change by their names."
+        case ("completed", _), ("done", _), ("iscompleted", _), ("checked", _), ("status", _):
+            return "There is no field \"\(name)\": \(ClaudeTools.completeTasks) and \(ClaudeTools.reopenTasks) do that."
+        default: return absent[plain].map { "HITList has no \($0)." }
+        }
     }
 }
