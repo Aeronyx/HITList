@@ -1263,12 +1263,15 @@ final class PopoutTests: XCTestCase {
                              "the popout's toast sits above a list's in the same corner")
     }
 
-    /// Swipe down or sideways puts the toast away; a short or upward drag snaps back.
+    /// A swipe any way sends the toast away (up too, since brief 219); a short drag snaps back.
     func testToastSwipe() {
         typealias M = CompletionMotion
         XCTAssertEqual(M.toastSwipe(translation: .init(width: 4, height: 10), predicted: .init(width: 6, height: 14)), .stay)
-        XCTAssertEqual(M.toastSwipe(translation: .init(width: 0, height: -60), predicted: .init(width: 0, height: -200)), .stay,
-                       "up never dismisses")
+        guard case .away(let up) = M.toastSwipe(translation: .init(width: 0, height: -60), predicted: .init(width: 0, height: -200))
+        else { return XCTFail("a flick up dismisses") }
+        XCTAssertLessThan(up.height, -M.flingDistance)
+        XCTAssertEqual(M.toastSwipe(translation: .init(width: 0, height: -30), predicted: .init(width: 0, height: -40)), .stay,
+                       "a short drag up snaps back")
         guard case .away(let down) = M.toastSwipe(translation: .init(width: 2, height: 30), predicted: .init(width: 2, height: 40))
         else { return XCTFail("a drag down dismisses") }
         XCTAssertGreaterThanOrEqual(down.height, M.flingDistance)

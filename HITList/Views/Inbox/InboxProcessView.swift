@@ -96,8 +96,18 @@ struct InboxProcessView: View {
         .background(Theme.background)
         .overlay(alignment: .bottom) {
             if let pendingDelete {
-                DeletedToast(title: pendingDelete.title, undoShortcut: !editingTitle && editor == nil, onUndo: undoDelete)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                // The completion toast in the hand (brief 219: the whole pill is the Undo and a swipe sends it away, as
+                // everywhere; here only its last word took a tap and nothing took a swipe). Gone, the delete is made.
+                CompletionToast(message: "Deleted ‘\(pendingDelete.title)’", symbol: "trash", symbolColor: HITColor.danger,
+                                hint: "Brings the task back", answersCommandZ: !editingTitle && editor == nil,
+                                onUndo: undoDelete) {
+                    withAnimation(HITMotion.exit(reduceMotion: reduceMotion)) { commitDelete() }
+                }
+                .accessibilityIdentifier("reviewUndo")
+                .frame(maxWidth: 480)
+                .padding(.horizontal, HITSpacing.l)
+                .padding(.bottom, HITSpacing.m)
+                .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
             }
         }
         #if os(macOS)
@@ -787,48 +797,6 @@ enum ReviewPopoverPlace: Equatable {
 final class ReviewFrames {
     var titleBottom: CGFloat = 0
     var actionsTop: CGFloat = .greatestFiniteMagnitude
-}
-
-/// "Deleted ‘Title’ · Undo", styled like the completion toast.
-private struct DeletedToast: View {
-    let title: String
-    var undoShortcut: Bool
-    let onUndo: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "trash").foregroundStyle(HITColor.danger)
-            // The title cut at its end, the quotes and "Deleted" whole (brief 107: cut in the middle it read
-            // "Read t…rticle Alex sent" on a phone).
-            HStack(spacing: 0) {
-                Text("Deleted ‘").fixedSize()
-                Text(title).lineLimit(1).truncationMode(.tail)
-                Text("’").fixedSize()
-            }
-            .accessibilityElement(children: .combine)
-            Text("·").foregroundStyle(Theme.secondaryText)
-            Button("Undo", action: onUndo)
-                .buttonStyle(.plain)
-                .fontWeight(.semibold)
-                .foregroundStyle(Theme.accent)
-                .keyboardShortcut(undoShortcut ? KeyboardShortcut("z", modifiers: .command) : nil)
-                .accessibilityIdentifier("reviewUndo")
-                #if os(macOS)
-                .help("Undo (⌘Z)")
-                #endif
-        }
-        .font(HITType.subheadline)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Theme.elevated, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.separator))
-        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-        .frame(maxWidth: 480)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
-        // The text and a real Undo button, each reachable (a merged element took taps on its middle).
-        .accessibilityElement(children: .contain)
-    }
 }
 
 /// Review Inbox's title edit: a date, priority, #project, @labels and reminders are taken out and set on the task,

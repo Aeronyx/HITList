@@ -45,6 +45,8 @@ struct PopoutHost: ViewModifier {
     /// When "Discard?" was offered: on the Mac one Esc reaches both the ×'s shortcut and the exit command,
     /// and must not ask and discard in the same press.
     @State private var discardOfferedAt = Date.distantPast
+    /// The new task whose toast was tapped while the panel held the next one: opened if that one is discarded.
+    @State private var opensAfterDiscard: PopoutController.AddedToast.Added?
     /// The editor panel's say on a click on its backdrop (`panelDismissGuard`).
     @State private var editorGuard = PanelDismissGuard()
     /// The same for a shared task's editor panel (brief 64).
@@ -154,18 +156,33 @@ struct PopoutHost: ViewModifier {
                         CompletionToast(message: move.message, symbol: "calendar", hint: "Undoes the move") {
                             popouts.undoMove(in: context)
                         } onDismiss: {
-                            popouts.dismissMoveToast()
+                            popouts.dismissSoloToast()
                         }
                         .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
                     }
                 }
                 .frame(maxWidth: style.cornerToasts ? CompletionToast.panelMaxWidth : nil, alignment: .trailing)
-                .padding(style.cornerToasts ? Self.cornerToastInsets(moveShows: popouts.moveToast != nil)
-                         : Self.phoneToastInsets(for: islandPlacement, listMargin: popouts.listToast?.margin))
+                .padding(toastInsets(alone: popouts.moveToast != nil))
             }
             .overlay {
                 if let quickAdd = popouts.state.quickAdd, quickAdd.placement == .floating {
                     floatingQuickAdd(quickAdd.context, card: quickAdd.id)
+                }
+            }
+            // A new task's toast (brief 219), over the quick-add panel's dimmed window: on the Mac and iPad the panel stays
+            // open for the next task, and its toast is the only word that this one was added.
+            .overlay(alignment: style.cornerToasts ? .bottomTrailing : .bottomLeading) {
+                if let shown = popouts.addedToast {
+                    CompletionToast(message: shown.message, symbol: "plus.circle.fill", action: "Open",
+                                    hint: "Opens the new task", answersCommandZ: false) {
+                        openAdded(shown.added)
+                    } onDismiss: {
+                        popouts.dismissSoloToast()
+                    }
+                    .id(shown.generation)
+                    .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
+                    .frame(maxWidth: style.cornerToasts ? CompletionToast.panelMaxWidth : nil, alignment: .trailing)
+                    .padding(toastInsets(alone: true))
                 }
             }
             .overlay {
@@ -195,7 +212,7 @@ struct PopoutHost: ViewModifier {
             .animation(HITMotion.enter(reduceMotion: reduceMotion), value: style.editor == .panel && popouts.state.isSharedTaskOpen)
             .animation(HITMotion.enter(reduceMotion: reduceMotion), value: popouts.state.isFloatingQuickAddOpen)
             .onChange(of: popouts.state.isFloatingQuickAddOpen) { _, open in
-                if !open { confirmingDiscard = false; quickAddHasContent = false }
+                if !open { confirmingDiscard = false; quickAddHasContent = false; opensAfterDiscard = nil }
             }
             // Sticky drafts (brief 28): a card killed with something in it opens again at launch, and in a
             // new Mac window if its own window was closed.
@@ -377,12 +394,35 @@ struct PopoutHost: ViewModifier {
     }
 
     private func resumeDraft() {
+        opensAfterDiscard = nil
         withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = false }
     }
 
     private func discardDraft() {
         popouts.discardQuickAddDraft()
         if usesPanel { popouts.closeQuickAdd() } else { retireQuickAdd() }
+        if let next = opensAfterDiscard {
+            opensAfterDiscard = nil
+            popouts.open(next, in: context)
+        }
+    }
+
+    /// The new task's Open. With the next one already begun in the panel, that card asks Discard first, as it does for ×:
+    /// a card with something in it is never closed by one tap.
+    private func openAdded(_ added: PopoutController.AddedToast.Added) {
+        guard popouts.state.isFloatingQuickAddOpen, !popouts.state.isQuickAddClosing, quickAddHasContent else {
+            popouts.open(added, in: context)
+            return
+        }
+        opensAfterDiscard = added
+        discardOfferedAt = .now
+        withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
+    }
+
+    /// Where the toasts stand (`cornerToastInsets`, `phoneToastInsets`). `alone`: a move's or a new task's.
+    private func toastInsets(alone: Bool) -> EdgeInsets {
+        style.cornerToasts ? Self.cornerToastInsets(moveShows: alone)
+            : Self.phoneToastInsets(for: islandPlacement, listMargin: popouts.listToast?.margin)
     }
 
     @ViewBuilder
@@ -897,7 +937,7 @@ extension PopoutHost {
                    trailing: HITSpacing.l)
     }
 
-    /// Mac and iPad, the corner's toasts. A move's shows alone (brief 213): on the Mac it takes a list's own place in the
+    /// Mac and iPad, the corner's toasts. A move's shows alone (brief 213), a new task's too: on the Mac it takes a list's own place in the
     /// corner (`ListCompletionToast`'s `HITSpacing.l`), the window's corner being the list's; on the iPad it keeps the
     /// popout's place, clear of the floating "+" the list's own toast sits above.
     static func cornerToastInsets(moveShows: Bool) -> EdgeInsets {
@@ -961,10 +1001,10 @@ private struct ListCompletionToast: ViewModifier {
                 AccessibilityNotification.Announcement(words).post()
             }
             .onChange(of: drawnByHost) { _, _ in handOver() }
-            // One toast at a time (brief 213): a move's toast puts this list's away without undoing, and a new one here
-            // (a completion, the Flipboard's delete) takes a move's down.
-            .onChange(of: popouts.moveGeneration) { _, _ in if message != nil { onDismiss() } }
-            .onChange(of: message) { _, new in if new != nil { popouts.dismissMoveToast() } }
+            // One toast at a time (brief 213): a move's toast, or a new task's, puts this list's away without undoing, and a
+            // new one here (a completion, the Flipboard's delete) takes theirs down.
+            .onChange(of: popouts.soloGeneration) { _, _ in if message != nil { onDismiss() } }
+            .onChange(of: message) { _, new in if new != nil { popouts.dismissSoloToast() } }
             // iPhone: the host took the toast down while this list still shows it, which only a swipe
             // does (an expiry or an undo clears the message first).
             .onChange(of: popouts.listToast?.owner) { old, new in

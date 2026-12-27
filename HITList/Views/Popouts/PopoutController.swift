@@ -167,6 +167,7 @@ final class PopoutController {
         _ = toast.takeAll()
         listToast = nil
         moveToast = nil
+        addedToast = nil
     }
     /// The task the task popout shows; kept in step with `state.taskID`. Written only when it changes (`setTask`).
     private(set) var task: TaskItem?
@@ -277,6 +278,8 @@ final class PopoutController {
     /// A fresh card: it starts empty, whatever is stored (only the card that was open gets that back).
     func openQuickAdd(_ context: QuickAddContext? = nil, placement: PopoutState.Placement = .floating) {
         setTask(nil)
+        // The last one's toast goes as the next one is begun.
+        if addedToast != nil { withAnimation(HITMotion.exit) { addedToast = nil } }
         update { $0.openQuickAdd(context ?? listContext, placement: placement) }
     }
 
@@ -442,7 +445,7 @@ final class PopoutController {
     /// "Completed ‘Title’ · Undo" for a completion that has already been saved (from a popout, or by Claude),
     /// gone after `CompletionToastState.lifetime` unless another completion joins it.
     func showToast(_ record: CompletedTask) {
-        dismissMoveToast() // one toast at a time (brief 213)
+        dismissSoloToast() // one toast at a time (brief 213)
         let generation = withAnimation(HITMotion.enter) { toast.add(record) }
         AccessibilityNotification.Announcement(toast.message).post()
         Task {
@@ -488,10 +491,11 @@ final class PopoutController {
     }
 
     private(set) var moveToast: MoveToast?
-    /// Counts the moves' toasts shown: a list's own toast goes when it changes (`ListCompletionToast`), so one shows.
-    private(set) var moveGeneration = 0
-    /// How long a move's toast stays: the completion toast's five seconds; tests pass their own.
-    @ObservationIgnored var moveLifetime: Duration = CompletionToastState.lifetime
+    /// Counts the toasts shown alone, a move's and a new task's: a list's own toast goes when it changes
+    /// (`ListCompletionToast`), so one shows.
+    private(set) var soloGeneration = 0
+    /// How long a move's toast stays, and a new task's: the completion toast's five seconds; tests pass their own.
+    @ObservationIgnored var soloLifetime: Duration = CompletionToastState.lifetime
 
     /// Moves a task's date from outside its card and shows the toast. A Flipboard switch has no move from a row (brief
     /// 196): nothing moves. A move that changes nothing shows no toast. The save plans the reminders again
@@ -529,12 +533,7 @@ final class PopoutController {
         let count = moves.count + shared.count
         guard count > 0 else { return }
         let day: Date? = if let first = moves.first { first.after.dueDate } else { shared.first?.after?.date }
-        moveGeneration += 1
-        let generation = moveGeneration
-        // One toast at a time: the popout's completions go without undoing; the lists put theirs away (`moveGeneration`);
-        // Add to Calendar's notice, drawn where this one sits, goes too (the review's B3).
-        _ = withAnimation(HITMotion.exit) { toast.takeAll() }
-        CalendarAdds.shared.dismiss()
+        let generation = clearForSoloToast()
         let message = Self.moveMessage(to: day, count: count, now: now, calendar: calendar)
         withAnimation(HITMotion.enter) {
             moveToast = MoveToast(message: message, moves: moves, shared: shared, generation: generation)
@@ -542,12 +541,26 @@ final class PopoutController {
         var words = AttributedString(message)
         words.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(words).post()
-        let lifetime = moveLifetime
+        let lifetime = soloLifetime
         Task { [weak self] in
             try? await Task.sleep(for: lifetime)
             guard let self, self.moveToast?.generation == generation else { return }
             withAnimation(HITMotion.exit) { self.moveToast = nil }
         }
+    }
+
+    /// One toast at a time: the popout's completions go without undoing; the lists put theirs away (`soloGeneration`);
+    /// Add to Calendar's notice, drawn where this one sits, goes too (the review's B3); so does the other solo toast. The
+    /// generation the new one shows under.
+    private func clearForSoloToast() -> Int {
+        soloGeneration += 1
+        withAnimation(HITMotion.exit) {
+            _ = toast.takeAll()
+            if moveToast != nil { moveToast = nil }
+            if addedToast != nil { addedToast = nil }
+        }
+        CalendarAdds.shared.dismiss()
+        return soloGeneration
     }
 
     /// The toast's Undo (a tap, ⌘Z on the Mac): each move put back while it still applies (`TaskActions.undo`); one that
@@ -569,15 +582,65 @@ final class PopoutController {
         try? sharedRows.setDue(move.before, row)
     }
 
-    /// The move's toast goes without undoing: swiped away, or replaced by a completion's or by Add to Calendar's notice.
-    func dismissMoveToast() {
-        guard moveToast != nil else { return }
-        withAnimation(HITMotion.exit) { moveToast = nil }
+    /// The move's toast, or the new task's, goes without doing anything: swiped away, or replaced by a completion's or by
+    /// Add to Calendar's notice.
+    func dismissSoloToast() {
+        guard moveToast != nil || addedToast != nil else { return }
+        withAnimation(HITMotion.exit) {
+            moveToast = nil
+            addedToast = nil
+        }
     }
 
-    /// Every window's move toast goes (Add to Calendar's notice replaces it, drawn in the same place; the review's B3).
-    static func dismissMoveToasts() {
-        for controller in controllers.allObjects { controller.dismissMoveToast() }
+    /// Every window's goes (Add to Calendar's notice replaces it, drawn in the same place; the review's B3).
+    static func dismissSoloToasts() {
+        for controller in controllers.allObjects { controller.dismissSoloToast() }
+    }
+
+    // MARK: A new task (brief 219)
+
+    /// "Added to Inbox · Open", after a task is added from a quick-add card (George, 2026-12-26: "adding a task should pop
+    /// up a small toast … in case the user wants to edit it shortly after adding it"): a tap opens it in its editor. Not for
+    /// what comes in some other way (Siri, a share, the ring, Claude, an import), which nobody is looking at here.
+    struct AddedToast: Equatable {
+        enum Added: Equatable {
+            case task(UUID)
+            case shared(SharedTaskRef)
+        }
+
+        let message: String
+        let added: Added
+        let generation: Int
+    }
+
+    private(set) var addedToast: AddedToast?
+
+    /// `group`: the Group it went to, by name. `delay`: the iPhone's card and keyboard go first.
+    func showAdded(_ added: AddedToast.Added, to group: String, after delay: Duration = .zero) {
+        let generation = clearForSoloToast()
+        let lifetime = soloLifetime
+        Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            // Another toast, or another new task, came meanwhile.
+            guard let self, self.soloGeneration == generation else { return }
+            withAnimation(HITMotion.enter) {
+                self.addedToast = AddedToast(message: "Added to \(group)", added: added, generation: generation)
+            }
+            try? await Task.sleep(for: lifetime)
+            guard self.addedToast?.generation == generation else { return }
+            withAnimation(HITMotion.exit) { self.addedToast = nil }
+        }
+    }
+
+    /// The toast's Open. A task that has gone meanwhile (deleted on another device) opens nothing.
+    func open(_ added: AddedToast.Added, in context: ModelContext) {
+        if addedToast?.added == added { withAnimation(HITMotion.exit) { addedToast = nil } }
+        switch added {
+        case .task(let id):
+            if let task = TaskActions.task(withID: id, in: context) { open(task) }
+        case .shared(let ref):
+            if sharedRows.row(ref.taskID) != nil { openShared(ref) }
+        }
     }
 
     /// "Moved to Tomorrow": the day as a row says it (`DueFormatter`: Today, Tomorrow, a weekday inside the coming week,

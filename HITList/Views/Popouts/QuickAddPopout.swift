@@ -48,8 +48,6 @@ struct QuickAddPopout: View {
     @State private var draft: QuickAddDraft
     @State private var openChip: Chip?
     @State private var errorMessage: String?
-    @State private var added: String?
-    @State private var addedGeneration = 0
     /// iPhone: the card has added its task and is on its way out; a second submit in that instant (Return
     /// delivered twice, a tap on the pill during the fade) must not add it again. The draft is left as it
     /// is while the card fades (`closesAfterSave`), so this flag is what makes the save idempotent.
@@ -568,14 +566,6 @@ struct QuickAddPopout: View {
     /// `canAdd`: the text makes a title (the body's one parse says so).
     private func footer(canAdd: Bool) -> some View {
         HStack(spacing: HITSpacing.s) {
-            if let added {
-                Label(added, systemImage: "checkmark.circle.fill")
-                    .font(HITType.caption)
-                    .foregroundStyle(Theme.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .transition(.opacity)
-            }
             Spacer(minLength: HITSpacing.s)
             Button(action: onClose) { Image(systemName: "xmark") }
                 .buttonStyle(HITButtonStyle(.ghost, size: .small, shape: .circle))
@@ -678,9 +668,12 @@ struct QuickAddPopout: View {
         guard !result.title.isEmpty, !hasSavedForClose else { return }
         do {
             let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            let added: PopoutController.AddedToast.Added, place: String
             if group(result.projectName) == .sharedTasks {
                 // Into the shared store, for the people it is shared with (brief 64).
-                try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles)
+                let row = try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles)
+                added = .shared(SharedTaskRef(row))
+                place = SharedTasksGroup.name
             } else {
                 let task = try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext)
                 if !notes.isEmpty {
@@ -689,6 +682,8 @@ struct QuickAddPopout: View {
                     try? modelContext.save()
                 }
                 try TaskActions.addSubtasks(draft.subtaskTitles, to: task, in: modelContext)
+                added = .task(task.id)
+                place = task.project?.name ?? "Inbox"
             }
             errorMessage = nil
             // A task added from the card: the syntax tip has done its work (brief 162).
@@ -696,20 +691,13 @@ struct QuickAddPopout: View {
             if closesAfterSave { hasSavedForClose = true }
             if let cardID, let popouts { QuickAddDraftStore.clear(card: cardID, from: popouts.draftDefaults) }
             if !closesAfterSave {
-                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
-                    draft.reset()
-                    added = "Added ‘\(result.title)’"
-                }
-                addedGeneration += 1
-                let generation = addedGeneration
-                Task {
-                    try? await Task.sleep(for: .seconds(3))
-                    if generation == addedGeneration { withAnimation { added = nil } }
-                }
+                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { draft.reset() }
                 focusedLine = nil
                 titleFocused = true
             }
             onSaved()
+            // "Added to Inbox · Open" (brief 219), on the iPhone once the card and the keyboard have gone.
+            popouts?.showAdded(added, to: place, after: closesAfterSave ? .seconds(PopoutHost.retractDuration + 0.1) : .zero)
             AccessibilityNotification.Announcement("Added \(result.title)").post()
             Task { await NotificationScheduler.reschedule(context: modelContext) }
         } catch {
