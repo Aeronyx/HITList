@@ -46,7 +46,7 @@ final class ClaudeCompletingTests: XCTestCase {
         w.call(ClaudeTools.completeTasks, on: floss, gym)
         let again = w.call(ClaudeTools.completeTasks, on: floss, gym)
         XCTAssertTrue(again.isError)
-        XCTAssertEqual(results(again), Array(repeating: "That Flipboard switch is already done for now.", count: 2))
+        XCTAssertEqual(results(again), ["That Flipboard switch is already done for now.", "as item 1"], "said once")
     }
 
     /// A repeat rolls on once for a call, however often it is named; and one done before its day says so, as the person may
@@ -289,7 +289,7 @@ final class ClaudeCompletingTests: XCTestCase {
         w.call(ClaudeTools.deleteTasks, on: milk)
         w.account = "acct1:two"
         XCTAssertEqual(w.call(ClaudeTools.restoreTasks, ["ids": []])["restorable"], 0, "another person's on the same Mac")
-        XCTAssertTrue(w.call(ClaudeTools.restoreTasks, ["ids": [id]]).error().contains("Nothing with that id was deleted by Claude on this device in the last 30 days."))
+        XCTAssertTrue(w.call(ClaudeTools.restoreTasks, ["ids": [id]]).error().contains("Nothing with that id was deleted by Claude on this device in the last 30 days, and each device keeps only what it deleted itself."))
         w.account = "acct1:one"
         w.now = w.now.addingTimeInterval(30 * 86_400 - 60)
         XCTAssertEqual(w.call(ClaudeTools.restoreTasks, ["ids": []])["restorable"], 1)
@@ -299,6 +299,25 @@ final class ClaudeCompletingTests: XCTestCase {
         // The next delete takes the old ones out of the file.
         w.call(ClaudeTools.deleteTasks, on: try w.insert("Eggs"))
         XCTAssertFalse(try String(contentsOf: w.deletedURL, encoding: .utf8).contains("Milk"))
+    }
+
+    /// However many there are, all of them are listed; and where they are more than an answer holds, how many are not.
+    func testAllThatCanBeRestoredIsListed() throws {
+        let w = ClaudeToolsWorld(), tasks = try (0..<140).map { try w.insert("Task \($0)") }
+        for start in stride(from: 0, to: 140, by: 50) {
+            w.now = w.now.addingTimeInterval(60)
+            w.call(ClaudeTools.deleteTasks, ["ids": .array(tasks[start..<min(start + 50, 140)].map { .string($0.id.uuidString) })])
+        }
+        let answer = w.call(ClaudeTools.restoreTasks, ["ids": []])
+        XCTAssertEqual(answer["restorable"], 140)
+        XCTAssertEqual(answer.rows.count, 140)
+        XCTAssertNil(answer["not_listed"])
+        XCTAssertEqual(answer.titles.first, "Task 100", "the last deleted first")
+        let long = String(repeating: "x", count: 480)
+        for _ in 0..<5 { w.call(ClaudeTools.deleteTasks, ["ids": .array(try (0..<50).map { _ in .string(try w.insert(long).id.uuidString) })]) }
+        let some = w.call(ClaudeTools.restoreTasks, ["ids": []])
+        XCTAssertLessThanOrEqual(ClaudeAnswer.length(some.text), ClaudeAnswer.limit)
+        XCTAssertEqual(some["not_listed"], .int(390 - some.rows.count))
     }
 
     /// With no copy there is no way back, so there is no delete.
@@ -327,6 +346,8 @@ final class ClaudeCompletingTests: XCTestCase {
     func testTheTestsKeepTheirOwnFile() {
         XCTAssertFalse(ClaudeDeletedTasks.live.url.path.contains("Application Support"), ClaudeDeletedTasks.live.url.path)
         XCTAssertTrue(ClaudeDeletedTasks.live.url.lastPathComponent.contains("HITList"))
+        XCTAssertEqual(ClaudeDeletedTasks.live.url, ClaudeDeletedTasks.live.url, "one for the process")
+        XCTAssertNotNil(ClaudeDeletedTasks.live.url.lastPathComponent.firstMatch(of: #/, [0-9A-F-]{36}\)\.json/#), "and no other process's: two test hosts restored each other's")
         XCTAssertFalse(AppGroup.containerURL.map { ClaudeDeletedTasks.live.url.path.hasPrefix($0.path) } ?? false)
     }
 

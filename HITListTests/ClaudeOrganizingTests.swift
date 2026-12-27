@@ -38,7 +38,7 @@ final class ClaudeOrganizingTests: XCTestCase {
         XCTAssertEqual(answer.rows[1], ["result": "made", "kind": "group", "name": "Trip", "color": "purple", "position": 1, "id": id(try group(w, "Trip").id)], "as it is now")
         XCTAssertEqual(answer.rows[0]["position"], 2, "the last, once the other is first")
         XCTAssertEqual(answer.rows[3], ["result": "made", "kind": "filter", "name": "Late", "query": "overdue & !@waiting", "color": .string(ClaudeToolHandler.colorName(SavedFilter(name: "", query: "").colorHex)),
-                                        "position": 1, "id": id(try XCTUnwrap(filters(w).first).id)])
+                                        "position": 1, "id": id(try XCTUnwrap(filters(w).first).id), "not_found": ["@waiting"]], "and that a name in it is on nothing")
         XCTAssertEqual(answer.rows[4], ["result": "made", "kind": "switchboard", "name": "Deep Clean", "cadence": "weekly", "reset_time": "18:00", "reset_day": "saturday", "position": 1,
                                         "id": id(try XCTUnwrap(Flipboard.switchboards(in: w.context).first).id)])
         XCTAssertEqual(answer.rows[2]["name"], "for-later", "as it is called now")
@@ -77,6 +77,65 @@ final class ClaudeOrganizingTests: XCTestCase {
         XCTAssertEqual(try filters(w).count, 1)
         XCTAssertTrue(w.call(ClaudeTools.saveLists, ["items": []]).isError)
         XCTAssertTrue(w.call(ClaudeTools.saveLists, ["lists": []]).text.contains("it takes items"))
+    }
+
+    // MARK: By name
+
+    func testAListIsMeantByItsNameToo() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Report", ["errand"], group: "Work")
+        try w.insert("Notes", ["private"], group: "Therapy")
+        w.context.insert(SavedFilter(name: "Focus", query: "p1"))
+        try Flipboard.createSwitchboard(name: "Before Bed", in: w.context)
+        try w.context.save()
+        let answer = save(w, ["kind": "group", "id": "work", "name": "Job"], ["kind": "label", "id": "@errand", "color": "red"], ["kind": "filter", "id": "Focus", "query": "p1 | p2"],
+                          ["kind": "switchboard", "id": "Before Bed", "reset_time": "5am"], ["kind": "group", "id": "Therapy", "name": "X"], ["kind": "group", "id": "Home", "name": "X"], ["kind": "group", "name": "Job"])
+        XCTAssertEqual(answer["saved"], 4, answer.text)
+        XCTAssertEqual(try w.groups(), ["Job", "Therapy"])
+        // A hidden one is told as one that never was.
+        XCTAssertEqual(answer.error(4), "No Group is called “Therapy”. get_overview gives those there are.")
+        XCTAssertEqual(answer.error(5), "No Group is called “Home”. get_overview gives those there are.")
+        XCTAssertEqual(answer.error(6), "Another Group is already called “Job”. To change that one, give its name or its id as id.")
+        // Two of one name, as two devices can make them.
+        w.context.insert(Project(name: "job"))
+        try w.context.save()
+        XCTAssertEqual(save(w, ["kind": "group", "id": "Job", "color": "red"]).error(), "More than one Group is called “Job”: give the id of the one that is meant.")
+        XCTAssertEqual(delete(w, ["kind": "label", "id": "errand"], ["kind": "filter", "id": "focus"], ["kind": "switchboard", "id": "before bed"])["deleted"], 3)
+    }
+
+    /// A filter is no part of the Group it asks for: renamed or deleted, the Group is not found by it any more.
+    func testTheFiltersThatAskForAnOldNameAreNamed() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Report", ["errand"], group: "Work")
+        try w.insert("Notes", ["private"], group: "Therapy")
+        for (index, (name, query)) in [("Soon", "#Work & 7 days"), ("All of them", "#W*"), ("Errands", "@errand | @home"), ("Mine", "#Work & @private"), ("Else", "p1")].enumerated() {
+            w.context.insert(SavedFilter(name: name, query: query, sortOrder: index))
+        }
+        try w.context.save()
+        let renamed = save(w, ["kind": "group", "id": "Work", "name": "Works"], ["kind": "label", "id": "errand", "name": "errands"], ["kind": "group", "name": "New"])
+        XCTAssertEqual(renamed.rows.map { $0["filters_naming_it"] }, [["Soon"], ["Errands"], nil], "one with a wildcard still finds it, and a hidden one is not spoken of")
+        XCTAssertNil(save(w, ["kind": "group", "id": "Works", "color": "red"]).rows.first?["filters_naming_it"])
+        // Mended in the same call, there is nothing to say.
+        XCTAssertNil(save(w, ["kind": "group", "id": "Works", "name": "Work"], ["kind": "filter", "id": "Soon", "query": "#Work & today"]).rows.first?["filters_naming_it"])
+        XCTAssertEqual(delete(w, ["kind": "group", "id": "Work"]).rows.first?["filters_naming_it"], ["Soon", "All of them"])
+        w.add(["title": "Again", "group": "Work"])
+        XCTAssertEqual(delete(w, ["kind": "group", "id": "Work"], ["kind": "filter", "id": "Soon"]).rows.first?["filters_naming_it"], ["All of them"])
+        XCTAssertNil(delete(w, ["kind": "filter", "id": "Else"]).rows.first?["filters_naming_it"])
+    }
+
+    /// Read as "both", "overdue, today" would be an empty list in the person's sidebar for good.
+    func testAFilterWithACommaIsNotSaved() throws {
+        let w = ClaudeToolsWorld()
+        w.context.insert(SavedFilter(name: "Own", query: "today, p1"))
+        try w.context.save()
+        for item in [["kind": "filter", "name": "Late", "query": "overdue, today"], ["kind": "filter", "id": "Own", "query": "overdue,today"]] as [JSONValue] {
+            XCTAssertTrue(save(w, item).error().hasPrefix("A comma means & (and) in a filter: write & or |. With | for or it is: overdue |"), "\(item)")
+        }
+        XCTAssertEqual(try filters(w).map(\.query), ["today, p1"])
+        // One the person wrote so themselves is given back in words that are taken.
+        let answer = save(w, ["kind": "filter", "id": "Own", "query": "p2"])
+        XCTAssertEqual(answer.rows.first?["previous"], ["query": "today & p1"])
+        XCTAssertFalse(save(w, ["kind": "filter", "id": "Own", "query": "today & p1"]).isError)
     }
 
     // MARK: Changing

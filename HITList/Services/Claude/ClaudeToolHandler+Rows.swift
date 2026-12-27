@@ -10,15 +10,13 @@ extension ClaudeToolHandler {
 
     // MARK: Rows
 
-    /// One of a list: its description cut short, its sub-tasks counted, or each with its id for a call that added some.
-    func row(_ task: TaskItem, listingSubtasks: Bool = false) -> ClaudeAnswer.Fields {
-        fields(of: task, whole: false, listingSubtasks: listingSubtasks)
-    }
+    /// One of a list: its description cut short, its sub-tasks counted.
+    func row(_ task: TaskItem) -> ClaudeAnswer.Fields { fields(of: task, whole: false) }
 
     /// Everything about it.
-    func whole(_ task: TaskItem) -> ClaudeAnswer.Fields { fields(of: task, whole: true, listingSubtasks: true) }
+    func whole(_ task: TaskItem) -> ClaudeAnswer.Fields { fields(of: task, whole: true) }
 
-    private func fields(of task: TaskItem, whole: Bool, listingSubtasks: Bool) -> ClaudeAnswer.Fields {
+    private func fields(of task: TaskItem, whole: Bool) -> ClaudeAnswer.Fields {
         var row: ClaudeAnswer.Fields = ["title": .string(task.title)]
         if let due = task.dueDate { row["due"] = .string(dateText(due, hasTime: task.hasDueTime)) }
         if isOverdue(task) { row["overdue"] = true }
@@ -37,8 +35,8 @@ extension ClaudeToolHandler {
         if let minutes = task.reminderOffsetMinutes, task.hasDueTime { row["reminder_minutes_before"] = .int(minutes) }
         if let at = task.reminderDate, !task.isCompleted, at > now { row["reminder_at"] = .string(dateText(at, hasTime: true)) }
         if let place = task.locationName { row["location"] = .string(place) }
-        if !task.notes.isEmpty { row["description"] = .string(whole ? task.notes : Self.preview(task.notes)) }
-        addSubtasks(of: task, listed: listingSubtasks, to: &row)
+        Self.describe(task.notes, whole: whole, in: &row)
+        addSubtasks(of: task, whole: whole, to: &row)
         if whole { row["added"] = .string(ClaudeDates.moment(task.createdAt, calendar: calendar)) }
         row["id"] = .string(task.id.uuidString)
         return row
@@ -61,17 +59,17 @@ extension ClaudeToolHandler {
     }
 
     /// Those Claude may see: one that is @private under a task Claude sees is not counted (brief 216).
-    private func addSubtasks(of task: TaskItem, listed: Bool, to row: inout ClaudeAnswer.Fields) {
+    private func addSubtasks(of task: TaskItem, whole: Bool, to row: inout ClaudeAnswer.Fields) {
         let subtasks = task.orderedSubtasks.filter(isVisible)
         guard !subtasks.isEmpty else { return }
-        guard listed else {
+        guard whole else {
             row["subtasks"] = .string("\(subtasks.filter(\.isCompleted).count) of \(subtasks.count) done")
             return
         }
         row["subtasks"] = .array(subtasks.map { subtask in
             var line: ClaudeAnswer.Fields = ["title": .string(subtask.title)]
             addCompletion(of: subtask, to: &line)
-            if !subtask.notes.isEmpty { line["description"] = .string(Self.preview(subtask.notes)) }
+            Self.describe(subtask.notes, whole: false, in: &line)
             line["id"] = .string(subtask.id.uuidString)
             return .object(line)
         })
@@ -92,6 +90,14 @@ extension ClaudeToolHandler {
 
     static func preview(_ notes: String) -> String {
         notes.count > previewCharacters ? String(notes.prefix(previewCharacters)) + "…" : notes
+    }
+
+    /// A description, or its beginning and how much of it that is: "…" alone was taken for the end of it, and written back so.
+    private static func describe(_ notes: String, whole: Bool, in row: inout ClaudeAnswer.Fields) {
+        guard !notes.isEmpty else { return }
+        row["description"] = .string(whole ? notes : preview(notes))
+        guard !whole, notes.count > previewCharacters else { return }
+        row["description_cut"] = .string("the first \(previewCharacters) of \(notes.count) characters: get_tasks has it whole")
     }
 
     // MARK: Fitting
@@ -145,8 +151,12 @@ extension ClaudeToolHandler {
             while !kept.isEmpty, size(String(kept)) > longest { kept = kept.dropLast(max(1, kept.count / 20)) }
             var row = rows[index]
             row["description"] = .string(String(kept) + "…")
-            let how = rows.count > 1 ? ": ask for this task alone" : ""
-            row["description_cut"] = .string("the first \(kept.count) of \(words.count) characters" + how)
+            if row["description_cut"] != nil {
+                row["description_cut"] = .string("the first \(kept.count) characters: get_tasks has it whole")
+            } else {
+                let how = rows.count > 1 ? ": ask for this task alone" : ""
+                row["description_cut"] = .string("the first \(kept.count) of \(words.count) characters" + how)
+            }
             return row
         }
     }

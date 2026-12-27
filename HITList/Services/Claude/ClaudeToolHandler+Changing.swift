@@ -26,7 +26,7 @@ extension ClaudeToolHandler {
     /// The answer of a batch from what became of each item.
     func answer(_ tool: String, _ items: [JSONValue], _ outcomes: [Result<Outcome, Error>], done: String, rows name: String = "tasks",
                 extra: () -> ClaudeAnswer.Fields = { [:] }, logged: () -> [String: String] = { [:] }) -> MCPToolResult {
-        var rows: [ClaudeAnswer.Fields] = [], written: [UUID] = [], changed = 0, unchanged = 0
+        var rows: [ClaudeAnswer.Fields] = [], written: [UUID] = [], changed = 0, unchanged = 0, said: [String: Int] = [:]
         for (index, item) in items.enumerated() {
             do {
                 let outcome = try outcomes[index].get()
@@ -34,7 +34,10 @@ extension ClaudeToolHandler {
                 if outcome.written.isEmpty { unchanged += 1 } else { changed += 1 }
                 written += outcome.written.filter { !written.contains($0) }
             } catch {
-                var row: ClaudeAnswer.Fields = ["item": .int(index + 1), "error": .string(Self.message(of: error))]
+                // The same trouble with twenty of them is told once.
+                let words = Self.message(of: error), first = said[words]
+                said[words] = first ?? index + 1
+                var row: ClaudeAnswer.Fields = ["item": .int(index + 1), "error": .string(first.map { "as item \($0)" } ?? words)]
                 if let (name, words) = Self.given(item) { row[name] = .string(ClaudeArguments.shown(words)) }
                 rows.append(row)
             }
@@ -83,8 +86,10 @@ extension ClaudeToolHandler {
                 task = try addTask(fields, lists, unseen: &unseen)
                 lists.learn(task, isVisible: isVisible(task))
             }
-            var row = row(task, listingSubtasks: !fields.subtasks.isEmpty)
-            row.add(notes(on: task, fields))
+            var row = row(task)
+            if !fields.subtasks.isEmpty { row["subtasks"] = Self.told(task.orderedSubtasks) }
+            if !isVisible(task) { Self.note([Self.isHidden(rule)], in: &row) }
+            row.add(cuts(of: fields))
             return Outcome(row: row, written: [task.id])
         }
     }
@@ -93,18 +98,19 @@ extension ClaudeToolHandler {
         names.isEmpty ? [:] : ["not_seen_before": .array(names.map(ClaudeAnswer.string))]
     }
 
-    /// What was cut, and that the task is out of Claude's sight from now on.
-    private func notes(on task: TaskItem, _ fields: ClaudeTaskFields) -> ClaudeAnswer.Fields {
-        var notes: ClaudeAnswer.Fields = [:]
+    private static func isHidden(_ rule: ClaudeAccessRule) -> String { "It has the label @\(rule.hiddenLabel), so you do not see it from now on." }
+
+    /// What was longer than HITList keeps, and so was cut.
+    private func cuts(of fields: ClaudeTaskFields) -> ClaudeAnswer.Fields {
+        var cuts: ClaudeAnswer.Fields = [:]
         if fields.isTitleCut {
             let kept = TaskLimits.titleCharacters
-            notes["title_cut"] = .string("The title was longer than HITList keeps, so only its first \(kept) characters were saved.")
+            cuts["title_cut"] = .string("The title was longer than HITList keeps, so only its first \(kept) characters were saved.")
         }
         if let words = fields.description?.value, words.count > TaskLimits.notesCharacters {
-            notes["description_cut"] = .string(Self.descriptionCut)
+            cuts["description_cut"] = .string(Self.descriptionCut)
         }
-        if !isVisible(task) { notes["note"] = .string("It has the label @\(rule.hiddenLabel), so you do not see it from now on.") }
-        return notes
+        return cuts
     }
 
     /// Under a task, only words: the app reads no date out of a checklist's line, and a sub-task has nowhere to keep one.
@@ -116,11 +122,20 @@ extension ClaudeToolHandler {
         }
         let parent = try parentTask(id)
         guard !parent.isCompleted else { throw ToolError.parentIsCompleted }
-        let title = fields.title ?? TaskLimits.clampedTitle(TaskLimits.singleLine(fields.text ?? ""))
-        guard !title.isEmpty else { throw ToolError("A sub-task needs a title.") }
+        let title = try fields.title ?? plainTitle(fields.text ?? "")
         let subtask = try TaskActions.addSubtask(title, to: parent, in: context)
         try describe(subtask, fields)
         return subtask
+    }
+
+    /// A line for a sub-task: words alone. A date or a label in it is not kept as a title that says it, and not dropped.
+    private func plainTitle(_ text: String) throws -> String {
+        let read = try quickAdd(text, try lists()), more = read.tokens.filter { !$0.isSuperseded }.map(\.text)
+        guard more.isEmpty else {
+            throw ToolError("A sub-task has only a title and a description, and this line says more (\(more.joined(separator: ", "))): give its "
+                + "words as title, or leave out parent_id to add a task of its own.")
+        }
+        return TaskLimits.clampedTitle(read.title)
     }
 
     /// The task a sub-task is to go under: one Claude sees, and in its own right.
@@ -260,26 +275,43 @@ extension ClaudeToolHandler {
         guard !items.isEmpty else { throw ToolError("update_tasks needs at least one task.") }
         // HITList has no undo for words that are replaced: they come back in the answer, whole, and this is what it has room for.
         var room = Self.room - items.count * Self.bones, unseen: [String] = [], names = Set<String>()
+        // As each task was before the call: `previous` puts it back there, also where two items name one task.
+        var asFound: [UUID: Held] = [:]
         let lists = try lists()
         return batch(ClaudeTools.updateTasks, items, done: "updated", extra: { Self.notSeen(unseen) },
                      logged: { ["fields": names.sorted().joined(separator: ",")] }) { item in
             let fields = try ClaudeTaskFields(item, adding: false)
             guard let id = fields.id else { throw ToolError.noTaskThere }
-            let task = try visibleTask(id), before = Held(task)
+            let task = try visibleTask(id), before = Held(task), hadBelow = Set((task.subtasks ?? []).map(\.id))
             let kept = try task.isSubtask ? changeSubtask(task, fields, room: &room)
                 : changeTask(task, fields, lists, room: &room, unseen: &unseen)
             lists.learn(task, isVisible: isVisible(task))
             names.formUnion(fields.names)
-            let after = Held(task), previous = before.fields(replacedBy: after, now: now, calendar: calendar)
-            var row = row(task, listingSubtasks: !fields.subtasks.isEmpty)
-            if before == after { row["unchanged"] = true } else if !previous.isEmpty { row["previous"] = .object(previous) }
-            row.add(kept)
-            row.add(notes(on: task, fields))
-            return Outcome(row: row, written: before == after ? [] : [task.id])
+            let after = Held(task), isChanged = before != after
+            asFound[id] = asFound[id] ?? before
+            var row = row(task)
+            if !fields.subtasks.isEmpty { row["added_subtasks"] = Self.told(task.orderedSubtasks.filter { !hadBelow.contains($0.id) }) }
+            if isChanged { row.add((asFound[id] ?? before).fields(replacedBy: after, now: now, calendar: calendar)) } else { row["unchanged"] = true }
+            var notes = [kept, after.left(alone: fields.nulls)]
+            if isChanged, task.isCompleted { notes.append("It is completed and stays so: reopen_tasks opens it.") }
+            Self.note(notes.compactMap { $0 }, in: &row)
+            row.add(cuts(of: fields))
+            return Outcome(row: row, written: isChanged ? [task.id] : [])
         }
     }
 
-    private func changeSubtask(_ task: TaskItem, _ fields: ClaudeTaskFields, room: inout Int) throws -> ClaudeAnswer.Fields {
+    /// Words beside a row, after those it has.
+    private static func note(_ words: [String], in row: inout ClaudeAnswer.Fields) {
+        let all = [row["note"]?.stringValue].compactMap { $0 } + words
+        if !all.isEmpty { row["note"] = .string(all.joined(separator: " ")) }
+    }
+
+    /// New sub-tasks, each with the id it is ticked by.
+    private static func told(_ subtasks: [TaskItem]) -> ClaudeAnswer {
+        .array(subtasks.map { ["title": .string($0.title), "id": .string($0.id.uuidString)] })
+    }
+
+    private func changeSubtask(_ task: TaskItem, _ fields: ClaudeTaskFields, room: inout Int) throws -> String? {
         let more = fields.beyondASubtask
         guard more.isEmpty else {
             throw ToolError("This is a sub-task, which has only a title and a description: \(more.joined(separator: ", ")) "
@@ -296,7 +328,7 @@ extension ClaudeToolHandler {
         let notes = try newNotes(fields, of: task, room: &room)
         try write(to: task, title: fields.title, notes: notes)
         if let parent { TaskActions.makeSubtask(task, of: parent, in: context, hiddenLabel: rule.hiddenLabel) }
-        return [:]
+        return nil
     }
 
     /// `parent`, when the app's one-level rule lets `task` go under it.
@@ -337,6 +369,10 @@ extension ClaudeToolHandler {
         guard let change = fields.description else { return nil }
         let notes = change.value.map(TaskLimits.clampedNotes) ?? ""
         guard notes != task.notes else { return nil }
+        if let kept = Self.lengthOfTheCut(notes, of: task.notes) {
+            throw ToolError("That has the first \(kept) characters of its description, as an answer cut it, in place of all \(task.notes.count), "
+                + "and the rest would be lost: get_tasks has it whole. Nothing changed.")
+        }
         let size = Self.size(task.notes)
         guard size <= room else {
             guard size > Self.room - Self.bones * 2 else {
@@ -350,12 +386,24 @@ extension ClaudeToolHandler {
         return notes
     }
 
+    /// How much of `whole` stands in `given` as an answer cut it: its beginning, then "…", whatever comes after; or the beginning
+    /// a list shows, alone. Nil when it is no such thing.
+    static func lengthOfTheCut(_ given: String, of whole: String) -> Int? {
+        if whole.count > previewCharacters, given == whole.prefix(previewCharacters) { return previewCharacters }
+        guard let dots = given.firstIndex(of: "…") else { return nil }
+        let start = given[..<dots]
+        // A few letters and "…" are somebody's own words.
+        guard start.count >= 40, whole.count > start.count, whole.hasPrefix(start), !whole.dropFirst(start.count).hasPrefix("…") else { return nil }
+        return start.count
+    }
+
+    /// Nil, or what there is to say of it besides.
     private func changeTask(_ task: TaskItem, _ fields: ClaudeTaskFields, _ lists: Lists, room: inout Int,
-                            unseen: inout [String]) throws -> ClaudeAnswer.Fields {
+                            unseen: inout [String]) throws -> String? {
         if fields.parent != nil, let parent = try newParent(of: task, fields) {
             try write(to: task, title: fields.title, notes: try newNotes(fields, of: task, room: &room))
             TaskActions.makeSubtask(task, of: parent, in: context, hiddenLabel: rule.hiddenLabel)
-            return ["note": "HITList can't make it a task of its own again."]
+            return "HITList can't make it a task of its own again."
         }
         let wasSwitch = Flipboard.isMember(task)
         let labelling = try newLabels(fields, of: task, isSwitch: wasSwitch, lists)
@@ -387,7 +435,8 @@ extension ClaudeToolHandler {
         try TaskActions.addSubtasks(fields.subtasks, to: task, in: context)
         try changeSwitch(task, wasSwitch: wasSwitch, isSwitch: isSwitch, place: place, date: date, flips: fields.flips)
         unseen += names.filter { !unseen.contains($0) }
-        return labelling.note.map { ["note": .string($0)] } ?? [:]
+        guard !isVisible(task) else { return labelling.note }
+        return Self.isHidden(rule)
     }
 
     /// The task it is to go under, for a task of its own; nil when it is one already and is to stay so.
@@ -475,11 +524,11 @@ extension ClaudeToolHandler {
                                        repeats: task.recurrenceRule, calendar: calendar, now: now)
             if let due = phrases.due { (date.due, date.hasTime) = (due.date, due.hasTime) }
             if let rule = phrases.recurrence {
-                date.repeats = rule
-                // "every monday" on a task due on a Thursday is due the Monday after: `due` says when. One that has no days of
-                // its own ("every 2 weeks", "every month") stays on the day the task has.
+                // A day said with it says when it starts.
                 let namesADay = read.result.tokens.contains { !$0.isSuperseded && $0.kind == .date }
-                if !namesADay, let due = date.due { date.due = first(of: rule, onOrAfter: due, hasTime: date.hasTime) }
+                if !namesADay { date.due = start(of: rule, date.due, hasTime: date.hasTime) }
+                let plain = RecurrenceRule(frequency: rule.frequency, interval: rule.interval, weekdays: rule.weekdays, place: rule.place)
+                date.repeats = plain.keepingAnchor(of: task.recurrenceRule, due: date.due, calendar: calendar)
             }
             let reminder = TitlePhrases.savedReminder(offset: phrases.reminderOffsetMinutes, moment: phrases.reminderDate, phrases: phrases,
                                                       due: date.due, hasDueTime: date.hasTime, repeats: date.repeats != nil)
@@ -498,10 +547,18 @@ extension ClaudeToolHandler {
         return date
     }
 
-    private func first(of rule: RecurrenceRule, onOrAfter due: Date, hasTime: Bool) -> Date {
-        let day = calendar.startOfDay(for: due), first = rule.firstOccurrence(onOrAfter: day, calendar: calendar)
-        guard !calendar.isDate(first, inSameDayAs: day) else { return due }
-        return hasTime ? TitlePhrases.day(first, at: due, calendar: calendar) : first
+    /// When a repeat given alone starts. The date the task has stays where it is still to come and, for a repeat with days of its
+    /// own (weekdays, the 15th, the last day), is one of them; else it is the first such day from today, or today for one without
+    /// ("every 3 days"). Counted on from the old date, rent overdue since the 1st was due on the last day of the month after.
+    private func start(of rule: RecurrenceRule, _ due: Date?, hasTime: Bool) -> Date {
+        let today = calendar.startOfDay(for: now), first = rule.firstOccurrence(onOrAfter: today, calendar: calendar)
+        guard let due else { return first }
+        let day = calendar.startOfDay(for: due)
+        if day >= today, calendar.isDate(rule.firstOccurrence(onOrAfter: day, calendar: calendar), inSameDayAs: day) { return due }
+        guard hasTime else { return first }
+        // Where today's time has gone by it is the next, as quick add has it.
+        let at = TitlePhrases.day(first, at: due, calendar: calendar)
+        return at > now ? at : rule.withoutTime.anchored(to: at, calendar: calendar).nextOccurrence(after: at, calendar: calendar)
     }
 
     private func newDate(ofASwitch task: TaskItem, read: QuickAddResult?, taken: ClaudeDates.Taken) throws -> NewDate {
@@ -522,8 +579,10 @@ extension ClaudeToolHandler {
 
     /// A date phrase as quick add reads it, ISO 8601 taken in, with nothing else in it; and the text it was read from.
     func readDate(_ phrase: String, hasTime: Bool = false, hasDay: Bool = false) throws -> (text: String, result: QuickAddResult) {
-        let unreadable = ToolError("\"\(ClaudeArguments.shown(phrase))\" can't be read as a date. Give ISO 8601, \"2026-12-28\" or "
-            + "\"2026-12-28T15:00\", or words such as \"tomorrow 3pm\", \"jan 6\" or \"every monday\".")
+        let given = "\"\(ClaudeArguments.shown(phrase))\"", isARepeat = phrase.contains(#/(?i)\b(every|each|daily|weekly|monthly|yearly|annually|hourly|repeat\w*)\b/#)
+        let unreadable = isARepeat ? ToolError("\(given) can't be read as a repeat. " + Self.repeats)
+            : ToolError("\(given) can't be read as a date. Give ISO 8601, \"2026-12-28\" or \"2026-12-28T15:00\", or words such as "
+                + "\"tomorrow 3pm\", \"jan 6\" or \"every monday\".")
         guard let words = ClaudeDates.quickAddWords(phrase, calendar: calendar) else { throw unreadable }
         var parser = QuickAddParser(now: now, calendar: calendar, weekStart: weekStart)
         parser.dueTimeIsSet = hasTime
@@ -535,6 +594,12 @@ extension ClaudeToolHandler {
         guard result.dueDate != nil, !kinds.isDisjoint(with: [.date, .time, .recurrence]), result.title == "x" else { throw unreadable }
         return (text, result)
     }
+
+    /// The repeats there are, and those that are asked for and are not there: so that a wording is tried again and an idea isn't.
+    static let repeats = "There are: every day, every 3 days, every weekday, every mon and thu, every week, every 2 weeks on tue, every "
+        + "month, every month on the 15th, on the last day or on the second or last friday, every 3 months, every year on may 4, and each "
+        + "with a time, such as 9am. There is none on the last working day, on two days of a month (two tasks do that), by the hour or "
+        + "with an end."
 
     /// A day with nothing more: a deadline.
     private func day(_ words: String, _ name: String) throws -> Date {
@@ -732,8 +797,47 @@ struct Held: Equatable {
         subtasks = task.subtasks?.count ?? 0
     }
 
-    /// The fields that are no longer as they were, each written so that update_tasks puts it back.
+    /// What was replaced: `previous`, each field as update_tasks takes it back; and of a task that is now a sub-task `gone`, what
+    /// it had and can't be given again, as a sub-task has only words and its place.
     func fields(replacedBy after: Held, now: Date, calendar: Calendar) -> ClaudeAnswer.Fields {
+        var previous: ClaudeAnswer.Fields = [:], gone: ClaudeAnswer.Fields = [:], fields: ClaudeAnswer.Fields = [:]
+        for field in replaced(by: after, now: now, calendar: calendar).all {
+            // A sub-task is in its task's Group, wherever it was before.
+            let isNoLoss = field.name == "group" && (parent != nil || group == nil)
+            if after.parent == nil || ["title", "description", "parent_id"].contains(field.name) {
+                previous[field.name] = field.value
+            } else if !isNoLoss {
+                gone[field.name] = field.value
+            }
+        }
+        if !previous.isEmpty { fields["previous"] = .object(previous) }
+        if !gone.isEmpty { fields["gone"] = .object(gone) }
+        return fields
+    }
+
+    /// Of the fields given as null, those that hold something: nothing was done to them, and what would do it.
+    func left(alone nulls: [String]) -> String? {
+        let holding = nulls.filter { name in
+            switch name {
+            case "description": !notes.isEmpty
+            case "due": due != nil
+            case "deadline": deadline != nil
+            case "labels": !labels.isEmpty
+            case "group": group != nil && parent == nil
+            case "reminder_minutes_before": minutes != nil
+            case "reminder_at": moment != nil
+            case "location": place != nil
+            case "switchboard": isSwitch
+            default: false
+            }
+        }
+        guard let last = holding.last else { return nil }
+        guard holding.count > 1 else { return "\(last) was null, which leaves it as it is: \"none\" takes it away." }
+        return holding.dropLast().joined(separator: ", ") + " and \(last) were null, which leaves them as they are: \"none\" takes them away."
+    }
+
+    /// The fields that are no longer as they were, each written so that update_tasks puts it back.
+    private func replaced(by after: Held, now: Date, calendar: Calendar) -> ClaudeAnswer.Fields {
         let none = ClaudeAnswer.string("none")
         func day(_ date: Date?) -> ClaudeAnswer { date.map { .string(ClaudeDates.day($0, calendar: calendar)) } ?? none }
         var fields: ClaudeAnswer.Fields = [:]

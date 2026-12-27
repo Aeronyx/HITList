@@ -48,13 +48,20 @@ extension ClaudeToolHandler {
         return answer
     }
 
-    /// As find_tasks would count them by the filter each is named for.
+    /// As find_tasks would count them. No task is in two of the first: one due at 9 this morning is overdue, and not due today too.
+    /// A deadline is told only where one has passed or is near, as no list by date has it.
     private func counts(of tasks: [TaskItem]) -> ClaudeAnswer.Fields {
         func count(_ filter: String) -> ClaudeAnswer {
             let query = try? FilterQuery(filter, calendar: calendar, now: now)
             return .int(query?.apply(to: tasks, now: now, calendar: calendar).count ?? 0)
         }
-        return ["total": count("all"), "overdue": count("overdue"), "due_today": count("today"), "no_date": count("no date")]
+        var counts: ClaudeAnswer.Fields = ["total": count("all"), "overdue": count("overdue"), "due_today": count("today & !overdue"), "no_date": count("no date")]
+        let today = calendar.startOfDay(for: now), end = calendar.date(byAdding: .day, value: 8, to: today) ?? today
+        let deadlines = tasks.filter(isListed).compactMap { $0.deadline.map { calendar.startOfDay(for: $0) } }
+        let passed = deadlines.filter { $0 < today }.count, near = deadlines.filter { $0 >= today && $0 < end }.count
+        if passed > 0 { counts["deadline_passed"] = .int(passed) }
+        if near > 0 { counts["deadline_within_7_days"] = .int(near) }
+        return counts
     }
 
     /// Whether the app's lists show it as a task (a Flipboard switch only once it is one of today's).
@@ -207,8 +214,11 @@ extension ClaudeToolHandler {
     /// What find_tasks was asked.
     private struct Question {
         enum Scope: String { case open, completed, any }
+        /// By due date, and what is completed by when it was; or by when a task was added.
+        enum Sort: String { case due, oldest, newest }
 
         var query: FilterQuery?
+        var sort = Sort.due
         /// The query as it was given.
         var filter = ""
         var words: [String] = []
@@ -243,7 +253,9 @@ extension ClaudeToolHandler {
         }
         var rows: [ClaudeAnswer] = [], room = Self.room, shown = 0
         for task in page {
-            let row = ClaudeAnswer.object(row(task))
+            var fields = row(task)
+            if question.sort != .due { fields["added"] = .string(ClaudeDates.day(task.createdAt, calendar: calendar)) }
+            let row = ClaudeAnswer.object(fields)
             room -= ClaudeAnswer.length(row.text) + 1
             guard room > 0 else { break }
             rows.append(row)
@@ -255,7 +267,8 @@ extension ClaudeToolHandler {
             answer["shown"] = .string(rows.isEmpty ? "none" : "\(question.offset + 1) to \(question.offset + rows.count)")
         }
         if next < total { answer["next_offset"] = .int(next) }
-        var notes = try notes(on: question)
+        answer["not_found"] = try question.query.flatMap { try notFound(in: $0) }
+        var notes = question.offset == 0 ? try notes(on: question) : []
         if unlisted > 0, question.offset == 0 { notes.append(Self.note(onUnlisted: unlisted, filter: question.filter)) }
         if !notes.isEmpty { answer["note"] = .string(notes.joined(separator: " ")) }
         answer["tasks"] = .array(rows)
@@ -273,7 +286,15 @@ extension ClaudeToolHandler {
         }
         if let value = given["search"] {
             guard let words = value.stringValue else { throw ToolError("search is text: the words to look for.") }
-            question.words = TaskOrdering.searchWords(words)
+            // Quotes stand round what is looked for, and are no letters of it.
+            let quotes = CharacterSet(charactersIn: "\"“”„«»'‘’`")
+            question.words = TaskOrdering.searchWords(words.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: quotes) }.joined(separator: " "))
+        }
+        if let value = given["sort"] {
+            guard let sort = Question.Sort(rawValue: value.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() ?? "") else {
+                throw ToolError("sort is \"due\", \"oldest\" or \"newest\".")
+            }
+            question.sort = sort
         }
         if let value = given["completed"] {
             // "completed": true, as another list's tool has it.
@@ -321,10 +342,7 @@ extension ClaudeToolHandler {
         do {
             return try FilterQuery(filter, calendar: calendar, now: now)
         } catch let error as FilterQueryError {
-            // Two of the parser's reasons are older than what they speak of.
-            if error.message.hasPrefix("HITList has no deadlines") {
-                throw ToolError("A filter can't ask for deadlines. Each row has the task's deadline, and \"due before:\" asks for due dates.")
-            }
+            // This one of the parser's reasons is older than what it speaks of.
             if error.message.hasPrefix("HITList has no sub-tasks") {
                 throw ToolError("A filter can't ask for sub-tasks. A search finds them, and get_tasks gives a task's own.")
             }
@@ -356,8 +374,9 @@ extension ClaudeToolHandler {
         let tasks = open.filter { !$0.isSubtask }
         guard !question.words.isEmpty else {
             // The app's own rule for a list: a Flipboard switch is in it only where the filter names the Flipboard.
-            let listed = question.query.map { $0.apply(to: tasks, now: now, calendar: calendar) }
+            let found = question.query.map { $0.apply(to: tasks, now: now, calendar: calendar) }
                 ?? FilterQuery.defaultSort(tasks.filter(isListed), now: now, calendar: calendar)
+            let listed = Self.sorted(found, question.sort)
             let switches = tasks.filter(Flipboard.isMember)
             let matching = question.query.map { $0.apply(to: switches, now: now, calendar: calendar, flipboardRule: false) } ?? switches
             let ids = Set(listed.map(\.persistentModelID))
@@ -368,7 +387,17 @@ extension ClaudeToolHandler {
         let ids = Set(matching.map(\.persistentModelID))
         let below = open.filter { task in task.parent.map { question.query == nil || ids.contains($0.persistentModelID) } ?? false }
         let found = (matching + below).filter { TaskOrdering.matchesSearch($0, words: question.words) }
-        return (FilterQuery.defaultSort(found, now: now, calendar: calendar, flipboardRule: false), 0)
+        return (Self.sorted(FilterQuery.defaultSort(found, now: now, calendar: calendar, flipboardRule: false), question.sort), 0)
+    }
+
+    /// By when they were added, those of one moment by their due dates still.
+    private static func sorted(_ tasks: [TaskItem], _ sort: Question.Sort) -> [TaskItem] {
+        guard sort != .due else { return tasks }
+        let places = tasks.enumerated().sorted { a, b in
+            guard a.element.createdAt != b.element.createdAt else { return a.offset < b.offset }
+            return (a.element.createdAt < b.element.createdAt) == (sort == .oldest)
+        }
+        return places.map(\.element)
     }
 
     /// "Today" has its routines too, on the Flipboard: a list that leaves them out says so, and how to have them.
@@ -393,9 +422,11 @@ extension ClaudeToolHandler {
         }
     }
 
-    private func completedMatches(_ question: Question) throws -> Completed {
-        let lastFirst = [SortDescriptor(\TaskItem.completedAt, order: .reverse), SortDescriptor(\TaskItem.createdAt, order: .reverse)]
-        var wanted = FetchDescriptor<TaskItem>(predicate: Self.completed(question.words, from: question.from, before: question.before), sortBy: lastFirst)
+    /// `subtasks`: the sub-tasks alone, which are in a list only where words are looked for.
+    private func completedMatches(_ question: Question, subtasks: Bool = false) throws -> Completed {
+        var order = [SortDescriptor(\TaskItem.completedAt, order: .reverse), SortDescriptor(\TaskItem.createdAt, order: .reverse)]
+        if question.sort != .due { order = [SortDescriptor(\TaskItem.createdAt, order: question.sort == .oldest ? .forward : .reverse)] }
+        var wanted = FetchDescriptor<TaskItem>(predicate: Self.completed(question, subtasks: subtasks), sortBy: order)
         // Ids in an order are the store's to give, not those of rows still to be saved; the app saves each as it is made.
         wanted.includePendingChanges = false
         let seen = try seen()
@@ -411,44 +442,56 @@ extension ClaudeToolHandler {
 
     /// Completed, in its own right unless words are looked for, holding every word, and completed in this time. In small steps:
     /// one long expression is more than GitHub's compiler checks.
-    private static func completed(_ words: [String], from: Date?, before: Date?) -> Predicate<TaskItem> {
+    private static func completed(_ question: Question, subtasks: Bool) -> Predicate<TaskItem> {
         var predicate = #Predicate<TaskItem> { task in task.isCompleted }
-        if words.isEmpty {
+        if subtasks {
+            predicate = #Predicate<TaskItem> { task in task.isCompleted && task.parent != nil }
+        } else if question.words.isEmpty {
             predicate = #Predicate<TaskItem> { task in task.isCompleted && task.parent == nil }
         }
-        for word in words {
+        for word in question.words {
             let earlier = predicate
             predicate = #Predicate<TaskItem> { task in
                 earlier.evaluate(task) && (task.title.localizedStandardContains(word) || task.notes.localizedStandardContains(word))
             }
         }
         let never = Date.distantFuture, ever = Date.distantPast
-        if let from {
+        if let from = question.from {
             let earlier = predicate
             predicate = #Predicate<TaskItem> { task in earlier.evaluate(task) && (task.completedAt ?? ever) >= from }
         }
-        if let before {
+        if let before = question.before {
             let earlier = predicate
             predicate = #Predicate<TaskItem> { task in earlier.evaluate(task) && (task.completedAt ?? never) < before }
         }
         return predicate
     }
 
-    /// What the rows alone would leave a reader to guess: a Group or label of the filter that is not there, and completed tasks
-    /// with the words that were looked for among the open ones.
+    /// The Groups and labels a filter names that Claude sees no such of, as they are written in a filter. One with only hidden
+    /// tasks in it is among them, like one that never was. Nil for none.
+    func notFound(in query: FilterQuery, _ known: Known? = nil) throws -> ClaudeAnswer? {
+        let names = query.namesInIt
+        // The name first: only of one that has it are the tasks looked at.
+        let groups = names.groups.isEmpty ? [] : try groups(), labels = names.labels.isEmpty ? [] : try labels()
+        func isThere(_ pattern: String, _ group: Project) -> Bool {
+            FilterQuery.isNamed(group.name, by: pattern) && known.map { $0.groups.contains(group.id) } ?? isSeen(group.tasks)
+        }
+        func isThere(_ pattern: String, _ label: TaskLabel) -> Bool {
+            FilterQuery.isNamed(label.name, by: pattern) && known.map { $0.labels.contains(label.id) } ?? isSeen(label.tasks)
+        }
+        let missing = names.groups.filter { name in !groups.contains { isThere(name, $0) } }.map { "#" + $0 }
+            + names.labels.filter { name in !labels.contains { isThere(name, $0) } }.map { "@" + $0 }
+        return missing.isEmpty ? nil : .array(missing.map(ClaudeAnswer.string))
+    }
+
+    /// What the rows alone would leave a reader to guess, and only where it is so.
     private func notes(on question: Question) throws -> [String] {
         var notes: [String] = []
-        if let names = question.query?.namesInIt {
-            // The name first: only of one that has it are the tasks looked at.
-            let groups = names.groups.isEmpty ? [] : try groups(), labels = names.labels.isEmpty ? [] : try labels()
-            for pattern in names.groups where !groups.contains(where: { FilterQuery.isNamed($0.name, by: pattern) && isSeen($0.tasks) }) {
-                notes.append("No Group is called “\(pattern)”.")
-            }
-            for pattern in names.labels where !labels.contains(where: { FilterQuery.isNamed($0.name, by: pattern) && isSeen($0.tasks) }) {
-                notes.append("No label is called “\(pattern)”.")
-            }
-            if !notes.isEmpty { notes.append("get_overview lists those there are.") }
+        if let meant = FilterQuery.withoutCommas(question.filter) { notes.append("A comma means \"and\" here. For \"or\" the filter is: \(meant)") }
+        if question.scope != .open, question.from == nil, question.before == nil, question.query?.asksForDueDays == true {
+            notes.append("A day in the filter is a due date: completed_from and completed_to ask for when a task was completed.")
         }
+        if question.scope == .completed { try notes += Self.note(onUnlistedOf: question.words.isEmpty ? completedMatches(question, subtasks: true).count : 0, repeats: seesARepeat()) }
         if !question.words.isEmpty, !question.isScopeGiven {
             var asked = question
             asked.scope = .completed
@@ -457,6 +500,19 @@ extension ClaudeToolHandler {
             if count > 1 { notes.append("\(count) completed tasks match too: completed \"any\" lists them.") }
         }
         return notes
+    }
+
+    /// Whether Claude sees anything that repeats, a Flipboard switch too.
+    private func seesARepeat() throws -> Bool {
+        try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted && $0.recurrence != nil })).contains(where: isVisible)
+    }
+
+    /// What was done and is not among the completed tasks.
+    private static func note(onUnlistedOf subtasks: Int, repeats: Bool) -> [String] {
+        var missing: [String] = []
+        if subtasks > 0 { missing.append("\(subtasks) completed sub-task\(subtasks == 1 ? "" : "s") (a search finds \(subtasks == 1 ? "it" : "them"))") }
+        if repeats { missing.append("tasks and switches that repeat (done, they move on, and HITList keeps no record of it)") }
+        return missing.isEmpty ? [] : ["Not in this list: " + missing.joined(separator: ", and ") + "."]
     }
 
     // MARK: get_tasks

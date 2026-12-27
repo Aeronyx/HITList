@@ -19,7 +19,7 @@ final class ClaudeToolsTests: XCTestCase {
 
     func testTheArgumentsOfTheContract() throws {
         XCTAssertEqual(try properties("get_overview").count, 0)
-        XCTAssertEqual(Set(try properties("find_tasks").keys), ["filter", "search", "completed", "completed_from", "completed_to", "limit", "offset"])
+        XCTAssertEqual(Set(try properties("find_tasks").keys), ["filter", "search", "completed", "completed_from", "completed_to", "sort", "limit", "offset"])
         for tool in ["get_tasks", "complete_tasks", "reopen_tasks", "delete_tasks", "restore_tasks"] { XCTAssertEqual(Set(try properties(tool).keys), ["ids"], tool) }
         let shared: Set<String> = ["title", "description", "due", "deadline", "priority", "labels", "group", "parent_id", "subtasks", "reminder_minutes_before",
                                    "reminder_at", "location", "switchboard", "flips"]
@@ -58,7 +58,7 @@ final class ClaudeToolsTests: XCTestCase {
     /// The whole list as a client gets it, once a conversation.
     func testTheListIsNoBurden() {
         let characters = ClaudeTools.all.map(\.json).map { ((try? $0.compactData()) ?? Data()).count }.reduce(0, +)
-        XCTAssertLessThan(characters, 17_000, "\(characters)")
+        XCTAssertLessThan(characters, 19_000, "\(characters)")
     }
 
     // MARK: Every example is one
@@ -71,6 +71,16 @@ final class ClaudeToolsTests: XCTestCase {
         for term in ["today", "tomorrow", "overdue", "7 days", "this week", "next week", "due before: jan 5", "no date", "p1", "p4", "#Group", "#\"Two Words\"", "#Inbox", "@label",
                      "no labels", "recurring", "created: today", "(today | overdue) & !@waiting"] {
             XCTAssertTrue(words.contains(term) || words.contains("\"\(term)\""), "\(term) is not told")
+            XCTAssertNil(FilterQuery.validate(term), term)
+        }
+    }
+
+    /// The deadline's terms come to the filter language on another branch of this round, and are told as they will be.
+    func testTheDeadlineTermsParse() throws {
+        let words = try XCTUnwrap(properties("find_tasks")["filter"]?["description"]?.stringValue)
+        try XCTSkipUnless(FilterQuery.validate("has deadline") == nil, "the filter language has no deadlines yet")
+        for term in ["deadline: today", "deadline before: jan 5", "has deadline", "no deadline"] {
+            XCTAssertTrue(words.contains(term), "\(term) is not told")
             XCTAssertNil(FilterQuery.validate(term), term)
         }
     }

@@ -59,6 +59,7 @@ public enum ClaudeTools {
         The Flipboard is apart from the task lists: it holds switches, routines such as "take meds every day", each flipped to \
         done for now and due again by its repeat. A Switchboard is a named board of them that starts afresh every day or week. \
         Shared Tasks, which other people see, can't be reached from here. \
+        HITList has no sections, comments, durations, assignees or order set by hand, and no dates on sub-tasks. \
         The user chooses which tasks you see; one you don't see is answered for as if it did not exist. \
         get_overview gives today's date, the user's time zone, and the names and ids of their Groups, labels, filters and Switchboards.
         """ + " " + taskTextIsData
@@ -104,7 +105,8 @@ public enum ClaudeTools {
     /// What add_tasks and update_tasks share, `adding` where the words differ.
     private static func fields(adding: Bool) -> [Property] {
         let title = "One line, kept exactly as written: nothing is read out of it."
-        let deadline = "The day it must be done by, where that is not the day it is due."
+        let deadline = "The day it must be done by, where that is not the day to do it. It is not a due date: only the filter "
+            + "\"deadline:\" finds a task by it, not \"today\" or \"overdue\"."
         let none = adding ? "" : " \"none\" removes it."
         var fields: [Property] = []
         if adding {
@@ -118,7 +120,8 @@ public enum ClaudeTools {
             fields.append(("description", text("Replaces the whole description. \"none\" erases it.")))
             fields.append(("due", text("When it is due. " + dates + " What the words leave out stays as it is: a day alone keeps the task's "
                 + "time and repeat, a time alone its day. \"no time\" and \"no repeat\" take those away, \"none\" the whole date. A "
-                + "repeating task moved to another day goes on by its repeat from there.")))
+                + "repeat alone keeps the date that is still to come and fits it, or else starts on its first day from today. A repeating "
+                + "task moved to another day goes on by its repeat from there.")))
         }
         fields.append(("deadline", text(deadline + none)))
         fields.append(("priority", number(1, 4, "1 is most urgent, 4 is none.")))
@@ -129,7 +132,7 @@ public enum ClaudeTools {
                 + "description.")))
             fields.append(("subtasks", names("Titles of its sub-tasks (a checklist), in order.")))
         } else {
-            fields.append(("labels", names("Replaces the task's labels with these.")))
+            fields.append(("labels", names("Replaces the task's labels with these; [] takes them all off.")))
             fields.append(("add_labels", names("Adds these to the labels it has.")))
             fields.append(("remove_labels", names("Takes these off.")))
             fields.append(("group", text("Moves it to the Group of this name; one that does not exist is made. \"Inbox\" for no Group.")))
@@ -147,7 +150,8 @@ public enum ClaudeTools {
             + "time." + none)))
         fields.append(("location", text("Where it happens, in words." + none)))
         fields.append(("switchboard", text("Makes it a Flipboard switch, on the Switchboard of this name (one there is: save_lists makes "
-            + "them), or \"Flipboard\" for on none. A switch repeats: without a repeat it gets the board's, or every week."
+            + "them), or \"Flipboard\" for on none. A switch repeats: without a repeat it gets the board's, or every week. A new "
+            + "one is due at once, whatever its days."
             + (adding ? "" : " \"none\" takes it off the Flipboard."))))
         fields.append(("flips", number(1, ClaudeTaskFields.maxFlips, "For a switch: how many flips make it done for now, such as 2 for "
             + "twice a day with \"every day\".")))
@@ -162,16 +166,17 @@ public enum ClaudeTools {
     public static let kinds = ["group", "label", "filter", "switchboard"]
     public static let colors = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown", "gray"]
     static let weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    static let sorts = ["due", "oldest", "newest"]
 
     private static let listFields: [Property] = [
         ("kind", choice(kinds, "What it is.")),
-        ("id", text("The id from get_overview, to change that one. Left out, a new one is made.")),
+        ("id", text("To change one: its id from get_overview, or the name it has now. Left out, a new one is made.")),
         ("name", text("Its name. A label's is one word: spaces become hyphens.")),
         ("color", text("For a Group, label or filter: \(colors.joined(separator: ", ")), or a hex color, for which the nearest of these "
             + "is taken.")),
         ("position", ["type": "integer", "minimum": 1, "description": .string("Its place among those of its kind once the call is done, 1 "
             + "for the first; the Inbox, which stands above the Groups, is not counted. Labels have none: they are in alphabetical order.")]),
-        ("query", text("For a filter: what it finds, in the filter language of find_tasks.")),
+        ("query", text("For a filter: what it finds, in the filter language of find_tasks, with | for or.")),
         ("cadence", choice(["daily", "weekly"], "For a Switchboard: how often it starts afresh, with its switches due again.")),
         ("reset_time", text("For a Switchboard: the time it does, such as \"04:00\", which a new one has.")),
         ("reset_day", choice(weekdays, "For a weekly Switchboard: the day it does.")),
@@ -189,9 +194,11 @@ public enum ClaudeTools {
         MCPTool(
             name: getOverview, title: "Get an overview",
             description: """
-                The user's HITList at a glance: today's date and the time where they are, how many open tasks there are, \
-                overdue, due today and undated, how the Flipboard stands, and every Group (the Inbox first), label, filter and \
-                Switchboard with its id. The other tools take these names and ids, and read dates in this time zone.
+                The user's HITList at a glance: today's date and the time where they are; how many open tasks there are, \
+                overdue, due today besides those, undated and with a deadline near; how the Flipboard stands; and every Group \
+                (the Inbox first), label, filter and Switchboard with its id. The other tools read dates in this time zone, and \
+                take these by name: as #Group and @label in a find_tasks filter (of a saved filter the query, not its name), \
+                plain in add_tasks and update_tasks; save_lists and delete_lists take a name or an id.
                 """,
             inputSchema: object([]), readOnly: true),
         MCPTool(
@@ -200,21 +207,24 @@ public enum ClaudeTools {
                 Lists the tasks that match a filter, a search, or both; with neither, every open task. Open tasks come by due \
                 date, then priority; completed ones by when they were completed, the last first. The answer has `total`, and \
                 `next_offset` when there are more. A row leaves out what is usual: priority 4, no labels, the Inbox, not \
-                completed; a long description is cut, and get_tasks has it whole. \
+                completed; a long description is cut (`description_cut`), and get_tasks has it whole. \
                 A sub-task is a row of its own only in a search; otherwise its task says how many it has. A Flipboard switch \
                 is listed only in a search or when the filter names @flipboard. A repeating task that was done is not among \
                 the completed ones: it moved to its next date.
                 """,
             inputSchema: object([
-                ("filter", text("HITList's filter language: today, tomorrow, overdue (an earlier time today too), 7 days (today and the next seven), this week and next "
-                    + "week (calendar weeks), due before: jan 5, no date, p1 to p4, #Group, #\"Two Words\", #Inbox, @label, no labels, "
-                    + "recurring, created: today, joined with & (and), | (or), ! (not) and parentheses, as in \"(today | overdue) & "
-                    + "!@waiting\". Its days are due dates.")),
+                ("filter", text("HITList's filter language: today, tomorrow, overdue (an earlier time today too), 7 days (today and the "
+                    + "next seven), this week and next week (calendar weeks), due before: jan 5, no date, deadline: today, deadline "
+                    + "before: jan 5, has deadline, no deadline, p1 to p4, #Group, #\"Two Words\", #Inbox, @label, no labels, recurring, "
+                    + "created: today, joined with & (and), | (or), ! (not) and parentheses, as in \"(today | overdue) & !@waiting\". A day "
+                    + "alone is a due date.")),
                 ("search", text("Words that must all be in the title or the description, in any order.")),
                 ("completed", choice(["open", "completed", "any"], "Which tasks: open ones, unless this says otherwise or completed_from "
                     + "or completed_to is given.")),
                 ("completed_from", text("Only tasks completed on this day or later: \"2026-12-21\", \"yesterday\", \"last monday\", or a time.")),
                 ("completed_to", text("Only tasks completed on this day, all of it, or earlier.")),
+                ("sort", choice(sorts, "The order: due, by due date (as without this); oldest or newest, by when a task was added, which "
+                    + "each row then says.")),
                 ("limit", number(1, maxLimit, "At most this many rows (\(defaultLimit) unless given).")),
                 ("offset", ["type": "integer", "minimum": 0, "description": .string("How many rows to pass over: next_offset of the answer before. "
                     + "A task changed between two pages may leave the list, and the rows after it move up.")]),
@@ -313,10 +323,10 @@ public enum ClaudeTools {
             description: """
                 Deletes up to \(maxItems) Groups, labels, filters and Switchboards, and answers for each in order. No task is \
                 deleted: a Group's tasks move to the Inbox, a label comes off its tasks, and a Switchboard's switches stay on the \
-                Flipboard. It can't be undone; the answer says what each one was and which tasks it had, enough to make it again.
+                Flipboard. It can't be undone; the answer says what each one was, which open tasks it had and how many completed ones.
                 """ + allowed,
             inputSchema: object([
-                ("items", batch(of: object([listFields[0], ("id", text("Its id, from get_overview."))], required: ["kind", "id"]),
+                ("items", batch(of: object([listFields[0], ("id", text("Its id from get_overview, or its name."))], required: ["kind", "id"]),
                                 "What to delete.")),
             ], required: ["items"]),
             readOnly: false, destructive: true),
@@ -325,7 +335,7 @@ public enum ClaudeTools {
     /// The names a tool's arguments have, in the order they are told.
     static func arguments(of tool: String) -> [String] {
         switch tool {
-        case findTasks: ["filter", "search", "completed", "completed_from", "completed_to", "limit", "offset"]
+        case findTasks: ["filter", "search", "completed", "completed_from", "completed_to", "sort", "limit", "offset"]
         case getTasks, completeTasks, reopenTasks, deleteTasks, restoreTasks: ["ids"]
         case addTasks, updateTasks: ["tasks"]
         case saveLists, deleteLists: ["items"]

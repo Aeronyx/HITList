@@ -245,21 +245,28 @@ extension ClaudeToolHandler {
             if let whole = kept.first(where: isUnder)?.id {
                 throw ToolError("It was deleted with its task, and comes back with it: that task's id is \(whole.uuidString).")
             }
-            throw ToolError("Nothing with that id was deleted by Claude on this device in the last \(ClaudeTools.keptDays) days. An empty "
-                + "list of ids says what can be restored here.")
+            throw ToolError("Nothing with that id was deleted by Claude on this device in the last \(ClaudeTools.keptDays) days, and each "
+                + "device keeps only what it deleted itself. An empty list of ids says what can be restored here.")
         }
         try? deleted.remove(back, now: now)
         return answer
     }
 
-    /// The last deleted first.
+    /// The last deleted first; all of them, or as many as an answer holds, and then how many more there are.
     private func restorable(_ kept: [ClaudeDeletedTasks.Entry]) -> ClaudeAnswer.Fields {
-        let rows = kept.prefix(ClaudeTools.maxItems).compactMap { entry -> ClaudeAnswer? in
-            guard let task = entry.tasks.first else { return nil }
+        var rows: [ClaudeAnswer] = [], room = Self.room
+        for entry in kept {
+            guard let task = entry.tasks.first else { continue }
             let moment = ClaudeDates.moment(entry.deletedAt, calendar: calendar)
-            return ["title": .string(task.title), "deleted": .string(moment), "id": .string(task.id.uuidString)]
+            let row: ClaudeAnswer = ["title": .string(task.title), "deleted": .string(moment), "id": .string(task.id.uuidString)]
+            room -= ClaudeAnswer.length(row.text) + 1
+            guard room > 0 else { break }
+            rows.append(row)
         }
-        return ["restorable": .int(kept.count), "tasks": .array(rows)]
+        var answer: ClaudeAnswer.Fields = ["restorable": .int(kept.count)]
+        if rows.count < kept.count { answer["not_listed"] = .int(kept.count - rows.count) }
+        answer["tasks"] = .array(rows)
+        return answer
     }
 
     private func isSeen(_ entry: ClaudeDeletedTasks.Entry) -> Bool {
