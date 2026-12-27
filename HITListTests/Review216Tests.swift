@@ -162,13 +162,41 @@ final class Review216Tests: XCTestCase {
         }
     }
 
-    /// "add “Buy milk” to my list" is read; without the quotes, as it is mostly said, the title is "Buy milk to my list".
-    func testToMyListIsNotTheTitles() throws {
-        for text in ["add Buy milk to my list", "add Buy milk to my to-do list", "Can you add Buy milk to HITList"] {
+    /// "add "Buy milk" to my list" is read; as it is mostly said, without the quotes or with the curly ones a Mac types,
+    /// the words around the title become the title's: "Buy milk to my list", "Buy milk to", "“Buy milk”".
+    func testTheWordsAroundATitleAreNotTheTitles() throws {
+        for text in ["add Buy milk to my list", "add Buy milk to my to-do list", "Can you add Buy milk to HITList", "add Buy milk to #Home",
+                     "add “Buy milk” tomorrow at 5pm"] {
             _ = ask(text)
             XCTAssertEqual(try titles(), ["Buy milk"], text)
             container = ModelContainerFactory.preview()
         }
+    }
+
+    /// The Inbox is where a task without a Group is; "#Inbox" is a filter everywhere. Added with it, a task goes into a
+    /// new Group called "Inbox", which the Inbox doesn't show, and the answer says nothing of a Group.
+    func testInboxIsNotMadeAGroup() throws {
+        let answer = ask("add Buy milk #Inbox")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Project>()).map(\.name), [], answer)
+        XCTAssertTrue(ask("inbox").contains("Buy milk"), answer)
+    }
+
+    /// On the card "#Shared" is Shared Tasks, which the people in it see. From here it makes a private Group called
+    /// "Shared", says "#Shared", and from then on the card's own "#Shared" goes there too (`SharedTasksGroup.resolve`).
+    func testSharedIsNotMadeAPrivateGroup() throws {
+        for text in ["add Buy wine #Shared", "add Buy wine #\"Shared Tasks\""] {
+            let answer = ask(text), groups = try context.fetch(FetchDescriptor<Project>()).map(\.name)
+            XCTAssertFalse(groups.contains(where: SharedTasksGroup.isNamed), "\(groups): \(answer)")
+            container = ModelContainerFactory.preview()
+        }
+    }
+
+    /// "Pay invoice #1042" is the task "Pay invoice" in a new Group called "1042", and the answer, which masks the name,
+    /// can only say "#(number)".
+    func testAnInvoicesNumberIsNotMadeAGroup() throws {
+        let answer = ask("add Pay invoice #1042 tomorrow")
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Project>()).map(\.name), [], answer)
+        XCTAssertTrue(try titles().contains { $0.contains("1042") }, answer)
     }
 
     /// "(number)" stands for words Claude never saw. A rename that would write it is refused; an add writes it, and the
