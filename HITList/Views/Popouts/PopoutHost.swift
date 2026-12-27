@@ -45,8 +45,6 @@ struct PopoutHost: ViewModifier {
     /// When "Discard?" was offered: on the Mac one Esc reaches both the ×'s shortcut and the exit command,
     /// and must not ask and discard in the same press.
     @State private var discardOfferedAt = Date.distantPast
-    /// When Escape or × last answered the question the new task's Open had put (`PopoutController.isAskedByOpen`).
-    @State private var answeredOpenAt = Date.distantPast
     /// The editor panel's say on a click on its backdrop (`panelDismissGuard`).
     @State private var editorGuard = PanelDismissGuard()
     /// The same for a shared task's editor panel (brief 64).
@@ -127,6 +125,7 @@ struct PopoutHost: ViewModifier {
             .accessibilityHidden(true, isEnabled: coversContent)
             // The Duo's editor column (`DuoEditorColumn`) is part of the shell.
             .environment(\.editorCarryOver, carryOver)
+            .environment(\.toastScrolls, coversContent ? .covered : .list)
             .overlay(alignment: style.cornerToasts ? .bottomTrailing : .bottomLeading) {
                 // iPhone: every undo toast is drawn here, the lists' included (`completionToast`), over
                 // the shell, to the left of the oval "+" and centred on it (George, build 13: not above it).
@@ -163,6 +162,7 @@ struct PopoutHost: ViewModifier {
                 }
                 .frame(maxWidth: style.cornerToasts ? CompletionToast.panelMaxWidth : nil, alignment: .trailing)
                 .padding(toastInsets(alone: popouts.moveToast != nil))
+                .environment(\.toastScrolls, coversContent ? .covered : .list)
             }
             .overlay {
                 if let quickAdd = popouts.state.quickAdd, quickAdd.placement == .floating {
@@ -175,14 +175,17 @@ struct PopoutHost: ViewModifier {
                 if let shown = popouts.addedToast {
                     CompletionToast(message: shown.message, symbol: "plus.circle.fill", action: "Open",
                                     hint: "Opens the new task", answersCommandZ: false) {
-                        popouts.openFromToast(shown.added, in: context)
+                        popouts.open(shown.added, in: context)
                     } onDismiss: {
                         popouts.dismissSoloToast()
                     }
+                    .keepsClear(of: popouts.inlineCard)
                     .id(shown.generation)
                     .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))
                     .frame(maxWidth: style.cornerToasts ? CompletionToast.panelMaxWidth : nil, alignment: .trailing)
                     .padding(toastInsets(alone: true))
+                    // Over the panel's dimmed window: a scroll there is nobody's.
+                    .environment(\.toastScrolls, popouts.state.isFloatingQuickAddOpen ? .nobody : .list)
                 }
             }
             .overlay {
@@ -211,14 +214,6 @@ struct PopoutHost: ViewModifier {
             }
             .animation(HITMotion.enter(reduceMotion: reduceMotion), value: style.editor == .panel && popouts.state.isSharedTaskOpen)
             .animation(HITMotion.enter(reduceMotion: reduceMotion), value: popouts.state.isFloatingQuickAddOpen)
-            // The new task's Open with the next one begun in the panel: Discard first, as × asks.
-            .onChange(of: popouts.discardAsks) { _, _ in
-                guard popouts.state.isFloatingQuickAddOpen, !popouts.state.isQuickAddClosing else { return }
-                popouts.discardIsAsked()
-                discardOfferedAt = .now
-                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
-            }
-            .onChange(of: confirmingDiscard) { _, asking in if !asking { popouts.forgetAfterDiscard() } }
             .onChange(of: popouts.state.isFloatingQuickAddOpen) { _, open in
                 if !open { confirmingDiscard = false; quickAddHasContent = false }
             }
@@ -389,14 +384,6 @@ struct PopoutHost: ViewModifier {
     /// × or a tap on the backdrop. With a title typed, "Discard" is offered above the card (iPhone: the
     /// keyboard steps down) and tapping anywhere else keeps editing; an empty card just closes.
     private func requestClose() {
-        if confirmingDiscard, popouts.isAskedByOpen {
-            // One press can come here twice (×'s shortcut and the exit command): the second is part of the first.
-            answeredOpenAt = .now
-            resumeDraft()
-            popouts.forgetAfterDiscard()
-            return
-        }
-        guard Date.now.timeIntervalSince(answeredOpenAt) >= 0.3 else { return }
         switch Self.closeStep(hasContent: quickAddHasContent, confirming: confirmingDiscard,
                               sinceOffered: Date.now.timeIntervalSince(discardOfferedAt)) {
         case .askDiscard:

@@ -209,6 +209,7 @@ struct InlineAddRow: View {
                 .background(shape.fill(Theme.surface))
                 .overlay(shape.strokeBorder(Theme.separator, lineWidth: 1).allowsHitTesting(false))
                 .clipShape(shape)
+                .tellsInlineCard(popouts)
                 // While the card asks, a click anywhere on it means keep editing (its buttons take their own).
                 .contentShape(Rectangle())
                 .onTapGesture { if confirmingDiscard { keepEditing() } }
@@ -251,15 +252,6 @@ struct InlineAddRow: View {
         .onChange(of: popouts.state.isInlineOpen(key)) { _, open in
             if !open { confirmingDiscard = false; hasContent = false; isRetiring = false }
         }
-        // The new task's Open with the next one begun here: "Discard this task?" first, as × asks (brief 219).
-        .onChange(of: popouts.discardAsks) { _, _ in
-            guard popouts.state.isInlineOpen(key), !isRetiring else { return }
-            popouts.discardIsAsked()
-            withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
-        }
-        .onChange(of: confirmingDiscard) { _, asking in
-            if !asking, popouts.state.isInlineOpen(key) { popouts.forgetAfterDiscard() }
-        }
     }
 
     /// × or Escape on the card.
@@ -270,7 +262,7 @@ struct InlineAddRow: View {
         case .askDiscard:
             withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = true }
         case .discard:
-            if popouts.isAskedByOpen { keepEditing() } else { discard() }
+            discard()
         }
     }
 

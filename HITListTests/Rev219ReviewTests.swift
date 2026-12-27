@@ -164,7 +164,7 @@ final class Rev219ReviewTests: XCTestCase {
         return CGPoint(x: frame.midX, y: host.isFlipped ? frame.midY : host.bounds.height - frame.midY)
     }
 
-    // MARK: A card with something typed in it is never closed by one tap
+    // MARK: The toast yields to the next task
 
     private func type(_ words: String, _ window: NSWindow, _ host: NSView, return submits: Bool = false) throws {
         let title = try XCTUnwrap(textView(in: host))
@@ -178,22 +178,20 @@ final class Rev219ReviewTests: XCTestCase {
         spin(0.5)
     }
 
-    /// Adds "Buy milk" in the open card with Return, types the next task, clicks the toast. What is left of the typing.
-    private func addTypeAndOpen(_ window: NSWindow, _ host: NSView, _ popouts: PopoutController) throws -> String? {
+    /// Adds "Buy milk" in the open card with Return and types the next task. What the card holds then.
+    /// (Until the second review Open asked that card "Discard?"; now the toast has gone by the time there is anything to lose.)
+    private func addAndTypeTheNext(_ window: NSWindow, _ host: NSView, _ popouts: PopoutController) throws -> String? {
         try type("Buy milk", window, host, return: true)
         XCTAssertEqual(try context.fetch(FetchDescriptor<TaskItem>()).map(\.title), ["Buy milk"], "added")
         XCTAssertEqual(popouts.addedToast?.message, "Added to Inbox", "and its toast is up")
         try type("Call the plumber about the leak", window, host)
+        XCTAssertNil(popouts.addedToast, "gone as the next task is typed")
         let card = try XCTUnwrap(popouts.state.quickAdd?.id)
-        XCTAssertEqual(QuickAddDraftStore.draft(for: card, from: defaults)?.text, "Call the plumber about the leak")
-        click(window, host, try toastCentre(in: host))
-        spin(0.4)
         return QuickAddDraftStore.draft(for: card, from: defaults)?.text
     }
 
-    /// A list's inline "Add task" card (the Mac): a task added from it, the next one typed, then Open on the toast. The
-    /// panel asks Discard first; this card is closed at once and what was typed is gone.
-    func testOpenAsksBeforeLosingWhatIsTypedInAListsCard() throws {
+    /// A list's inline "Add task" card (the Mac).
+    func testTheToastGoesAsTheNextTaskIsTypedInAListsCard() throws {
         let popouts = controller()
         let key = "list"
         popouts.openQuickAdd(.inbox, placement: .inline(key))
@@ -202,13 +200,11 @@ final class Rev219ReviewTests: XCTestCase {
             .environment(popouts).modelContainer(container).preferredColorScheme(.dark))
         defer { popouts.closeAll(); close(window) }
         spin(0.4)
-        XCTAssertEqual(try addTypeAndOpen(window, host, popouts), "Call the plumber about the leak",
-                       "one click on Open must not throw the next task's typing away")
-        XCTAssertTrue(popouts.state.isInlineOpen(key), "the card stays and asks; instead \(popouts.task?.title ?? "nothing") is open")
+        XCTAssertEqual(try addAndTypeTheNext(window, host, popouts), "Call the plumber about the leak")
+        XCTAssertTrue(popouts.state.isInlineOpen(key))
     }
 
-    /// The same on Upcoming's board, whose own rule is that a click elsewhere with something typed asks first.
-    func testOpenAsksBeforeLosingWhatIsTypedInTheBoardsCard() throws {
+    func testTheToastGoesAsTheNextTaskIsTypedInTheBoardsCard() throws {
         let popouts = controller()
         let today = Calendar.current.startOfDay(for: Date())
         let key = BoardInlineAdd.key(for: today)
@@ -219,19 +215,49 @@ final class Rev219ReviewTests: XCTestCase {
             .environment(popouts).modelContainer(container).preferredColorScheme(.dark))
         defer { popouts.closeAll(); close(window) }
         spin(0.4)
-        XCTAssertEqual(try addTypeAndOpen(window, host, popouts), "Call the plumber about the leak",
-                       "one click on Open must not throw the next task's typing away")
-        XCTAssertTrue(popouts.state.isInlineOpen(key), "the card stays and asks; instead \(popouts.task?.title ?? "nothing") is open")
+        XCTAssertEqual(try addAndTypeTheNext(window, host, popouts), "Call the plumber about the leak")
+        XCTAssertTrue(popouts.state.isInlineOpen(key))
     }
 
-    /// The panel, for comparison: Open asks and keeps the typing.
-    func testThePanelAsksAndKeepsTheTyping() throws {
+    func testTheToastGoesAsTheNextTaskIsTypedInThePanel() throws {
         let popouts = controller()
         let (window, host) = panel(popouts)
         defer { popouts.closeAll(); close(window) }
-        XCTAssertEqual(try addTypeAndOpen(window, host, popouts), "Call the plumber about the leak")
-        XCTAssertTrue(popouts.state.isFloatingQuickAddOpen, "the panel stays and asks")
+        XCTAssertEqual(try addAndTypeTheNext(window, host, popouts), "Call the plumber about the leak")
+        XCTAssertTrue(popouts.state.isFloatingQuickAddOpen)
         XCTAssertNil(popouts.task)
+    }
+
+    /// The next task's first letter on the heels of Return, before anything was drawn: the card is never seen empty, and the
+    /// toast still knows that the next one is begun.
+    func testALetterOnTheHeelsOfReturnIsTheNextTasks() throws {
+        let popouts = controller()
+        let (window, host) = panel(popouts)
+        defer { popouts.closeAll(); close(window) }
+        try type("Buy milk", window, host)
+        let title = try XCTUnwrap(textView(in: host))
+        window.makeFirstResponder(title)
+        window.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: window.windowNumber, context: nil, characters: "\r",
+                                          charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+        title.insertText("e", replacementRange: title.selectedRange())
+        spin(0.6)
+        XCTAssertEqual(title.string, "e")
+        XCTAssertNil(popouts.addedToast, "it would lie over the next task, and its Open would close that card")
+        XCTAssertTrue(popouts.nextTaskIsBegun)
+    }
+
+    /// The card still empty: one click on the toast, and that task is in its editor.
+    func testAClickOnTheToastOpensTheTaskOverTheEmptyPanel() throws {
+        let popouts = controller()
+        let (window, host) = panel(popouts)
+        defer { popouts.closeAll(); close(window) }
+        try type("Buy milk", window, host, return: true)
+        click(window, host, try toastCentre(in: host))
+        spin(0.4)
+        XCTAssertEqual(popouts.task?.title, "Buy milk")
+        XCTAssertFalse(popouts.state.isQuickAddOpen)
+        XCTAssertNil(QuickAddDraftStore.load(from: defaults), "nothing left to come back at the next launch")
     }
 
     private func panel(_ popouts: PopoutController) -> (NSWindow, NSView) {
@@ -241,45 +267,6 @@ final class Rev219ReviewTests: XCTestCase {
             .environment(popouts).modelContainer(container).preferredColorScheme(.dark))
         spin(0.4)
         return (window, host)
-    }
-
-    private func escape(_ window: NSWindow) {
-        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                     windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
-                                     charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
-        if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
-        spin(0.4)
-    }
-
-    /// The panel's "Discard" hangs over its top edge, in its middle.
-    private var discard: CGPoint { CGPoint(x: 450, y: 600 * 0.18 - 10 - 30) }
-
-    /// Open, then Discard: the first task opens and the typing is gone.
-    func testDiscardAfterOpenOpensTheTask() throws {
-        let popouts = controller()
-        let (window, host) = panel(popouts)
-        defer { popouts.closeAll(); close(window) }
-        _ = try addTypeAndOpen(window, host, popouts)
-        XCTAssertNil(popouts.task, "it asks first")
-        click(window, host, discard)
-        spin(0.4)
-        XCTAssertEqual(popouts.task?.title, "Buy milk")
-        XCTAssertFalse(popouts.state.isQuickAddOpen)
-        XCTAssertNil(QuickAddDraftStore.load(from: defaults), "nothing left to come back at the next launch")
-    }
-
-    /// Open, then Escape at the question, as one cancels a question: the typing is not thrown away by that one key (or, if
-    /// Escape means Discard here as it does after ×, the task that was asked for opens, as it does on Discard).
-    func testEscapeAtOpensQuestionDoesNotLoseBoth() throws {
-        let popouts = controller()
-        let (window, host) = panel(popouts)
-        defer { popouts.closeAll(); close(window) }
-        _ = try addTypeAndOpen(window, host, popouts)
-        XCTAssertTrue(popouts.state.isFloatingQuickAddOpen, "it asks")
-        spin(0.4)
-        escape(window)
-        XCTAssertTrue(popouts.state.isFloatingQuickAddOpen || popouts.task != nil,
-                      "one Escape threw the typing away and opened nothing")
     }
 
     /// "Added to Inbox" must be where the task is. A Flipboard switch typed in the card is not in the Inbox: it is on the
@@ -396,8 +383,9 @@ final class Rev219ReviewTests: XCTestCase {
         for slipped in [2.0, 3.0] {
             var swipe = TrackpadSwipe()
             _ = swipe.handle(phase: .began, momentum: [], delta: CGSize(width: slipped, height: 0), time: 1)
-            guard case .ended(let translation, let predicted) = swipe.handle(phase: .ended, momentum: [], delta: .zero, time: 1.05)
-            else { return XCTFail("ended") }
+            let last = swipe.handle(phase: .ended, momentum: [], delta: .zero, time: 1.05)
+            if last == .pass { continue } // never the toast's at all
+            guard case .ended(let translation, let predicted) = last else { return XCTFail("ended") }
             XCTAssertEqual(CompletionMotion.toastSwipe(translation: translation, predicted: predicted), .stay,
                            "\(slipped) pt in 50 ms is about \(Int(slipped / 0.05)) pt a second; it was read as \(Int((predicted.width - translation.width) / TrackpadSwipe.carry))")
         }

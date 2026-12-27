@@ -165,6 +165,7 @@ struct QuickAddPopout: View {
             }
             titleFocused = true
             onDraftChange(draft.hasContent)
+            tellNextTask()
         }
         #if os(macOS)
         .task(claimTitleFocus)
@@ -180,13 +181,17 @@ struct QuickAddPopout: View {
             }
         }
         .onChange(of: draft.hasContent) { _, has in onDraftChange(has) }
-        .onChange(of: draft) { _, _ in storeDraft() }
+        .onChange(of: draft) { _, _ in
+            storeDraft()
+            tellNextTask()
+        }
         // A list that opens or narrows starts on its first row; a list Esc closed stays closed while the caret is in
         // that word.
         .onChange(of: word?.query) { _, _ in listHighlight = 0 }
         .onChange(of: word?.range.location) { _, location in if location != listClosedAt { listClosedAt = nil } }
         .onChange(of: titleFocused) { _, focused in if focused { focusedLine = nil } }
         .onChange(of: openChip) { _, chip in
+            tellNextTask()
             // iPhone: the keyboard steps aside while a chip's popover needs the room, then comes back.
             #if os(iOS)
             if chip != nil {
@@ -648,6 +653,13 @@ struct QuickAddPopout: View {
     }
 
     // MARK: Saving
+
+    /// Whether a task is begun in this card: the last one's toast goes once it is (`PopoutController.nextTask`). Told at every
+    /// change of the draft, not of the answer: letters typed on the heels of Return leave the answer as it was before it.
+    private func tellNextTask() {
+        guard !hasSavedForClose else { return }
+        popouts?.nextTask(isBegun: draft.hasContent || openChip != nil)
+    }
 
     /// Keeps what is in the card, under its id, so a kill in the background loses nothing. Not once the
     /// iPhone card has added its task and is fading (the controller clears it as the card goes).

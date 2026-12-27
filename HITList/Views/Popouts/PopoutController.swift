@@ -350,16 +350,13 @@ final class PopoutController {
         writes += 1
         let after = state.quickAdd?.id
         guard before != after else { return }
+        nextTaskIsBegun = false
+        if inlineCard != nil { inlineCard = nil }
         if let before {
             Self.liveCards.remove(before)
             QuickAddDraftStore.clear(card: before, from: draftDefaults)
         }
         if let after { Self.liveCards.insert(after) }
-        // The card that was asked about has gone: what waited for that opens, if nothing else has.
-        if let waiting = afterDiscard, waiting.card == before {
-            afterDiscard = nil
-            if state.showsAddButton { waiting.open() }
-        }
     }
 
     // MARK: Task
@@ -630,10 +627,26 @@ final class PopoutController {
     /// The generation of a toast still waiting for the iPhone's card to go.
     @ObservationIgnored private var awaitedToast: Int?
 
+    /// The open quick-add card has the next task begun in it: something typed or picked, or a chip's card open.
+    @ObservationIgnored private(set) var nextTaskIsBegun = false
+
+    /// Said by the card at every change. The toast is for "shortly after adding it": with the next task begun it goes, so it
+    /// never lies over what is being typed, and its Open never has a card with typing in it to close (the second review of
+    /// brief 219; until then Open asked that card "Discard?" first, which the card could not always show).
+    func nextTask(isBegun: Bool) {
+        nextTaskIsBegun = isBegun
+        if isBegun { dismissAddedToast() }
+    }
+
+    /// Where the open inline card stands in its window (a list's, a board day's), so the toast keeps clear of it.
+    var inlineCard: CGRect?
+
     /// `group`: the Group it went to, by name. `delay`: the iPhone's card and keyboard go first.
     func showAdded(_ added: AddedToast.Added, to group: String, after delay: Duration = .zero) {
         let generation = clearForSoloToast()
         awaitedToast = generation
+        // What was in the card is this task now (the iPhone's keeps its words while it fades).
+        nextTaskIsBegun = false
         let lifetime = soloLifetime
         // Weak while it sleeps: a window closed under its toast lets its controller go at once, and with it the card that
         // Update and Restart would wait for (`isAnyCardOpen`).
@@ -646,9 +659,9 @@ final class PopoutController {
         }
     }
 
-    /// Not if another toast came meanwhile, or another card or an editor was opened.
+    /// Not if another toast came meanwhile, another card or an editor was opened, or the next task is begun.
     private func putUp(_ toast: AddedToast) -> Bool {
-        guard soloGeneration == toast.generation, awaitedToast == toast.generation else { return false }
+        guard soloGeneration == toast.generation, awaitedToast == toast.generation, !nextTaskIsBegun else { return false }
         withAnimation(HITMotion.enter) { addedToast = toast }
         return true
     }
@@ -660,48 +673,11 @@ final class PopoutController {
         withAnimation(HITMotion.exit) { addedToast = nil }
     }
 
-    /// Counts the times the toast's Open met a card with something typed in it: the card on show (the panel, a list's
-    /// inline card, the board's) asks its "Discard" when this changes.
-    private(set) var discardAsks = 0
-    /// What opens once that card is discarded; forgotten when the person keeps editing.
-    @ObservationIgnored private var afterDiscard: (card: UUID, open: () -> Void)?
-
-    /// The toast's Open. A card with something typed in it is never closed by one tap: with the next task already begun,
-    /// on the Mac, where the card stays open, that card asks Discard first.
-    func openFromToast(_ added: AddedToast.Added, in context: ModelContext) {
-        if let card = state.quickAdd, !card.isClosing,
-           QuickAddDraftStore.draft(for: card.id, from: draftDefaults)?.hasContent == true {
-            afterDiscard = (card.id, { [weak self] in self?.open(added, in: context) })
-            isAsked = false
-            discardAsks += 1
-            // A card that is open but not on screen (the board's, kept while another list shows) can ask nothing.
-            Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(250))
-                guard let self, !self.isAsked, let waiting = self.afterDiscard, waiting.card == card.id else { return }
-                self.afterDiscard = nil
-                waiting.open()
-            }
-        } else {
-            open(added, in: context)
-        }
-    }
-
-    @ObservationIgnored private var isAsked = false
-
-    /// The card on show has put its question up.
-    func discardIsAsked() { isAsked = true }
-
-    /// The card's question was answered with "keep editing" (or went away): nothing waits for it any more.
-    func forgetAfterDiscard() { afterDiscard = nil }
-
-    /// The question on the card came from Open, not from closing the card: Escape or × answers it with "keep editing" the
-    /// first time (after ×'s own question, a second Escape discards; here it would be the first, and lost both the typing
-    /// and the task that was asked for).
-    var isAskedByOpen: Bool { afterDiscard != nil }
-
-    /// A task that has gone meanwhile (deleted on another device) opens nothing.
+    /// The toast's Open. A task that has gone meanwhile (deleted on another device) opens nothing, and a card with the next
+    /// task begun in it is not closed for it (the toast has gone by then: a guard).
     func open(_ added: AddedToast.Added, in context: ModelContext) {
         if addedToast?.added == added { dismissAddedToast() }
+        guard !nextTaskIsBegun else { return }
         switch added {
         case .task(let id):
             if let task = TaskActions.task(withID: id, in: context) { open(task) }

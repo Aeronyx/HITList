@@ -158,35 +158,34 @@ final class AddedToastTests: XCTestCase {
         XCTAssertEqual(popouts.task?.id, b.id)
     }
 
-    // MARK: Open with the next task already begun (the Mac's card stays open)
+    // MARK: The next task begun (the Mac's card stays open)
 
-    /// A card holding something typed is never closed by one tap: Open asks it to ask, and opens once it is discarded.
-    func testOpenAsksACardWithTypingFirst() async throws {
+    /// Something typed or picked in the card, or a chip's card open: the last task's toast goes, and one still waiting never
+    /// shows. So Open never has a card with typing in it to close.
+    func testTheNextTaskTakesItDown() async throws {
         for placement in [PopoutState.Placement.floating, .inline("list"), .inline("board-1")] {
             let popouts = controller()
-            let a = task("A")
+            let a = task("A"), b = task("B")
             popouts.openQuickAdd(.inbox, placement: placement)
             let card = try XCTUnwrap(popouts.state.quickAdd?.id)
-            QuickAddDraftStore.save(QuickAddDraft(context: .inbox, text: "Half a thought"), card: card, to: defaults)
-            popouts.openFromToast(.task(a.id), in: context)
-            popouts.discardIsAsked()
-            XCTAssertEqual(popouts.discardAsks, 1, "\(placement): the card asks")
-            XCTAssertNil(popouts.task, "nothing opened yet")
-            XCTAssertEqual(popouts.state.quickAdd?.id, card, "and the card is still there")
+            popouts.showAdded(.task(a.id), to: "Inbox")
+            await wait { popouts.addedToast != nil }
+            popouts.nextTask(isBegun: false)
+            XCTAssertNotNil(popouts.addedToast, "\(placement): the empty card leaves it")
+            popouts.nextTask(isBegun: true)
+            XCTAssertNil(popouts.addedToast, "\(placement): the first letter takes it down")
 
-            popouts.forgetAfterDiscard() // keep editing
-            popouts.discardQuickAddDraft()
-            popouts.closeQuickAdd()
-            XCTAssertNil(popouts.task, "a card closed later, for another reason, opens nothing")
+            popouts.open(.task(a.id), in: context)
+            XCTAssertNil(popouts.task, "\(placement): a card with the next task begun is not closed for it")
+            XCTAssertEqual(popouts.state.quickAdd?.id, card)
 
-            popouts.openQuickAdd(.inbox, placement: placement)
-            let next = try XCTUnwrap(popouts.state.quickAdd?.id)
-            QuickAddDraftStore.save(QuickAddDraft(context: .inbox, text: "Another"), card: next, to: defaults)
-            popouts.openFromToast(.task(a.id), in: context)
-            popouts.discardIsAsked()
-            popouts.discardQuickAddDraft()
-            popouts.closeQuickAdd()
-            XCTAssertEqual(popouts.task?.id, a.id, "\(placement): discarded: the task opens")
+            popouts.showAdded(.task(b.id), to: "Inbox")
+            await wait { popouts.addedToast != nil }
+            XCTAssertNotNil(popouts.addedToast, "\(placement): that one added too, its own toast")
+            popouts.showAdded(.task(b.id), to: "Inbox", after: .milliseconds(60))
+            popouts.nextTask(isBegun: true)
+            try? await Task.sleep(for: .milliseconds(200))
+            XCTAssertNil(popouts.addedToast, "\(placement): begun while it waited")
             popouts.closeAll()
         }
     }
@@ -195,21 +194,26 @@ final class AddedToastTests: XCTestCase {
         let popouts = controller()
         let a = task("A")
         popouts.openQuickAdd(.inbox)
-        popouts.openFromToast(.task(a.id), in: context)
+        popouts.open(.task(a.id), in: context)
         XCTAssertEqual(popouts.task?.id, a.id)
         XCTAssertNil(popouts.state.quickAdd, "the empty card gives way")
     }
 
-    /// The board keeps its card while another list shows: it cannot ask, so Open opens.
-    func testACardThatIsNotOnScreenCannotHoldOpenBack() async throws {
-        let popouts = controller()
-        let a = task("A")
-        popouts.openQuickAdd(.inbox, placement: .inline("board-1"))
-        let card = try XCTUnwrap(popouts.state.quickAdd?.id)
-        QuickAddDraftStore.save(QuickAddDraft(context: .inbox, text: "Left there"), card: card, to: defaults)
-        popouts.openFromToast(.task(a.id), in: context)
-        await wait { popouts.task != nil }
-        XCTAssertEqual(popouts.task?.id, a.id)
+    // MARK: Clear of the inline card
+
+    /// At the foot of a long list the inline card reaches into the toast's corner: the toast stands above it. Anywhere else it
+    /// keeps its place.
+    func testItStandsAboveACardInItsCorner() {
+        let toast = CGRect(x: 800, y: 576, width: 184, height: 48)
+        XCTAssertEqual(KeepsClearOfCard.lift(toast, over: nil), 0)
+        XCTAssertEqual(KeepsClearOfCard.lift(toast, over: CGRect(x: 268, y: 200, width: 704, height: 150)), 0, "a card higher up")
+        XCTAssertEqual(KeepsClearOfCard.lift(toast, over: CGRect(x: 268, y: 466, width: 500, height: 150)), 0, "a card beside it")
+        let card = CGRect(x: 268, y: 466, width: 704, height: 150)
+        let lift = KeepsClearOfCard.lift(toast, over: card)
+        XCTAssertEqual(toast.offsetBy(dx: 0, dy: -lift).maxY, card.minY - HITSpacing.s, "a gap above the card")
+        let tall = KeepsClearOfCard.lift(toast, over: CGRect(x: 268, y: 40, width: 704, height: 560))
+        XCTAssertEqual(toast.minY - tall, KeepsClearOfCard.top, "never into the window's top")
+        XCTAssertEqual(KeepsClearOfCard.lift(.zero, over: card), 0, "not measured yet")
     }
 
     func testATaskGoneMeanwhileOpensNothing() async throws {
@@ -246,7 +250,8 @@ final class AddedToastTests: XCTestCase {
     func testASwipeSidewaysIsTheToasts() {
         var swipe = TrackpadSwipe()
         let steps = run(&swipe, [(.began, 3, 0), (.changed, 20, 1), (.changed, 40, 2), (.ended, 0, 0)])
-        XCTAssertEqual(steps[0], .moved(CGSize(width: 3, height: 0)))
+        XCTAssertEqual(steps[0], .hold, "three points say nothing yet")
+        XCTAssertEqual(steps[1], .moved(CGSize(width: 23, height: 1)), "and none of them is lost")
         XCTAssertEqual(steps[2], .moved(CGSize(width: 63, height: 3)))
         guard case .ended(let translation, let predicted) = steps[3] else { return XCTFail("ended") }
         XCTAssertEqual(translation, CGSize(width: 63, height: 3))
@@ -263,7 +268,10 @@ final class AddedToastTests: XCTestCase {
     func testAScrollUpOrDownIsTheLists() {
         var swipe = TrackpadSwipe()
         let steps = run(&swipe, [(.began, 1, -4), (.changed, 30, -20), (.changed, 60, -10), (.ended, 0, 0)])
-        XCTAssertEqual(steps, [.pass, .pass, .pass, .pass], "it set out upwards: the list scrolls, whatever it does next")
+        XCTAssertEqual(steps, [.hold, .pass, .pass, .pass], "it set out upwards: the list scrolls, whatever it does next")
+        XCTAssertEqual(run(&swipe, [(.began, 1, 0), (.changed, 0, -12), (.changed, 0, -16), (.ended, 0, 0)]), [.hold, .pass, .pass, .pass],
+                       "a point aside in the first report is not a direction")
+        XCTAssertEqual(run(&swipe, [(.began, 0, -2), (.ended, 0, 0)]), [.hold, .pass], "put down and lifted")
         XCTAssertEqual(swipe.handle(phase: [], momentum: [], delta: CGSize(width: 0, height: 10), time: 2), .pass, "a wheel's click")
     }
 
