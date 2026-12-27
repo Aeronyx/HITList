@@ -18,8 +18,8 @@ Nothing. HITList has no account system of its own, no server that receives anyth
 advertising and no crash-reporting service. The app does not send your tasks, your profile or anything about how
 you use it to us or to anyone else. The only way tasks leave your iCloud is the optional Claude connection
 described below, which you switch on and connect yourself, a relay of your own if you set one up, and the optional Shared Tasks lists,
-which you share with people you invite. The only requests the app makes that are not to Apple are the two described under
-"Looking for a newer version" and "Importing from Todoist" below: neither carries anything of yours to us.
+which you share with people you invite. Besides those to such a relay of yours, the only requests the app makes that are not to Apple are
+the two described under "Looking for a newer version" and "Importing from Todoist" below: neither carries anything of yours to us.
 
 ## Where your data lives
 
