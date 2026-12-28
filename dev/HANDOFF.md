@@ -27,13 +27,14 @@ The memory folder loads into every session in this folder and holds the same rul
 - **1.0.1 is on master, not released** (round 42, `dev/briefs/ROUND-42.md`): HITList as a connector of the Claude account, for Claude Duet, claude.ai and
   Claude's phone apps, through George's own relay; eleven tools; filters that know deadlines. Nothing of it is live until George redeploys the
   relay (`cd relay/stream-inbox && ./setup.sh`, Return at its three questions), releases, and connects it (the steps are in `ROUND-42.md`). The first
-  release run stopped on a test that George's mouse had touched; mended and pushed the same evening.
+  release run stopped on a test that George's mouse had touched; mended and pushed the same evening. Before the next run they sign in to Xcode again
+  (Settings… → Accounts): a build of ours made it drop the account, and `release.sh` checks that first now.
 - George's Mac runs macOS 27.2.1 with Xcode 27.2; his phone is an iPhone 16. Both run TestFlight builds, and so do a
   few friends (internal testers, on iOS and macOS 26 or 27).
 - The next brief is 228, the next round 43, the next release 1.0.2 (each release adds 0.0.1).
 - **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
   large import gains by it; it wants the two reviewers of any change to how a store moves).
-- **CI**: green on `b68f2570` (macOS 26). It takes half an hour once GitHub has a machine, which it often has not: a run that failed with no
+- **CI**: green on `4698501b` (1.0.0, macOS 26); look at the run of the last push. It takes half an hour once GitHub has a machine, which it often has not: a run that failed with no
   step run is started again (`gh run rerun`), not investigated.
 - **Not known here**: Duet itself, claude.ai and Cloudflare with the connector (nobody but George can sign in to them); how the editor feels at
   his own typing speed on his iPhone.
@@ -47,6 +48,9 @@ The memory folder loads into every session in this folder and holds the same rul
 2. **Choices made for him, his to reverse**: `ROUND-42.md`, `ROUND-41.md` and `ROUND-40.md`, "Decided by the supervisor".
 3. **Left for later**: `ROUND-42.md` and `ROUND-41.md`, "Left open". First of it: quick add's sub-task lines at speed, typing dropped from an
    open Mac card by ⌘N or another list, brief 217, Quill's sprites (iterate, never redesign).
+
+4. **The App Store** (George asked on 2026-12-27: unlisted, or public and free, as they mean to use HITList for many years). The facts are in the memory
+   file `hitlist-user-goals`, a draft of the paperwork in the notes folder (`round-39/reviews-1.0/appstore-paperwork.md`). Theirs to decide.
 
 ## How George works
 
