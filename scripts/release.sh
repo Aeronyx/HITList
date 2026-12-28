@@ -62,7 +62,7 @@ KEY_ID="${ASC_KEY_ID:-$(local_setting ASC_KEY_ID)}"
 ISSUER_ID="${ASC_ISSUER_ID:-$(local_setting ASC_ISSUER_ID)}"
 
 PLATFORMS=(ios macos)
-UPLOAD=1; BUMP=1; TESTS=1; QUICK=0; SCHEMA_CHECK=1; NEW_VERSION=""
+UPLOAD=1; BUMP=1; TESTS=1; QUICK=0; SCHEMA_CHECK=1; NEW_VERSION=""; SECOND_TRY=0
 expect_version=0
 for arg in "$@"; do
   if (( expect_version )); then NEW_VERSION="$arg"; expect_version=0; continue; fi
@@ -237,7 +237,8 @@ xcodegen generate >/dev/null
 
 # ---- preflight ----------------------------------------------------------------------------------
 # Nothing is archived until every suite passes: HITListCore, the app tests on the Mac and (unless --quick)
-# on the iPhone simulator. The upload that follows cannot be taken back, so the bump is reverted on failure.
+# on the iPhone simulator. The upload that follows cannot be taken back, so the bump is reverted on failure. A test that
+# fails once and then passes alone (scripts/test.sh, "A second try") does not stop it; the last line of the run says so.
 revert_bump() {
   git checkout -q -- project.yml
   xcodegen generate >/dev/null 2>&1 || true
@@ -245,10 +246,13 @@ revert_bump() {
 if (( TESTS )); then
   SUITES=(core macos ios); (( QUICK )) && SUITES=(core macos)
   step "Preflight tests: ${SUITES[*]}"
+  STARTED=$(mktemp)
   if ! scripts/test.sh "${SUITES[@]}"; then
     revert_bump
     fail "preflight tests failed; nothing was built or uploaded (build number reverted)"
   fi
+  if [[ "$LOGDIR/second-tries.log" -nt "$STARTED" ]]; then SECOND_TRY=1; fi
+  rm -f "$STARTED"
 else
   print -P "%F{yellow}Preflight tests skipped (--skip-tests).%f"
 fi
@@ -399,3 +403,7 @@ Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>"
 fi
 
 print -P "\n%F{green}Done. Version $MARKETING build $NEXT.%f"
+
+if (( SECOND_TRY )); then
+  print -P "\n%F{yellow}Worth telling Claude: a test passed only on its second try. Its name is above, with what it said, and in build.noindex/logs/second-tries.log.%f"
+fi
