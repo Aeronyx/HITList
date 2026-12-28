@@ -77,23 +77,24 @@ public enum ClaudeArguments {
         return line.count > 80 ? String(line.prefix(80)) + "…" : line
     }
 
-    /// A list of names or titles: strings, one of them alone too.
+    /// A list of names or titles: strings, one of them alone too. "none", alone, is none, as in every other field: it made a
+    /// label called “none” of a task that was to have no label (the review of round 42).
     static func strings(_ value: JSONValue, _ name: String, example: String) throws -> [String] {
         let strings = (list(value) ?? []).map(\.stringValue)
         guard !strings.contains(nil) else { throw ClaudeInputError("\(name) is a list of names, e.g. \(example).") }
-        return strings.compactMap { $0 }
+        let names = strings.compactMap { $0 }
+        return names.count == 1 && ClaudeTaskFields.isNone(names[0]) ? [] : names
     }
 
-    /// Label names, however they are listed: "home, errand" is two, as a label is one word. "none" is none of them.
+    /// Label names, however they are listed: "home, errand" is two, as a label is one word.
     static func labels(_ value: JSONValue, _ name: String, example: String) throws -> [String] {
         if let text = value.stringValue, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw ClaudeInputError("\(name) is empty: give a list of names, [] or \"none\" for none, or leave \(name) out.")
         }
-        let names = try strings(value, name, example: example).flatMap { given -> [String] in
+        return try strings(value, name, example: example).flatMap { given -> [String] in
             let parts = given.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             return parts.isEmpty ? [given] : parts
         }
-        return names.count == 1 && ClaudeTaskFields.isNone(names[0]) ? [] : names
     }
 }
 

@@ -269,7 +269,7 @@ final class ClaudeCompletingTests: XCTestCase {
         for board in try Flipboard.switchboards(in: w.context) { w.context.delete(board) }
         try w.context.save()
         let back = w.call(ClaudeTools.restoreTasks, ["ids": [.string(id.uuidString)]])
-        XCTAssertEqual(back.rows.first?["note"], "Its Group “Travel” is gone, so it is in the Inbox. Its Switchboard is gone, so it is on none. No longer a label: @away.")
+        XCTAssertEqual(back.rows.first?["note"], "Its Group “Travel” is gone, so it is in the Inbox. Its Switchboard “Before Bed” is gone, so it is on none. No longer a label: @away.")
         XCTAssertNil(try w.task("Plan the trip").project)
         XCTAssertEqual(try w.task("Plan the trip").labelList.map(\.name), ["home"])
 
@@ -281,6 +281,33 @@ final class ClaudeCompletingTests: XCTestCase {
             XCTAssertEqual(back.rows.first?["note"], "The task it was under is gone, so it is a task of its own.", mode.rawValue)
             XCTAssertTrue(w.handler.isVisible(try w.task("Flights")), "still in Claude's sight: \(mode)")
         }
+    }
+
+    /// "Delete the Personal Group and everything in it. No wait, bring that back": the Group made again is the one it was in.
+    func testATaskComesBackIntoWhatWasMadeAgain() throws {
+        let w = ClaudeToolsWorld(), task = try whole(w), id = JSONValue.string(task.id.uuidString)
+        try Flipboard.add(task, in: w.context, now: w.now)
+        let before = Held(task)
+        w.call(ClaudeTools.deleteTasks, on: task)
+        for (kind, name) in [("group", "Travel"), ("label", "away"), ("switchboard", "Before Bed")] {
+            XCTAssertEqual(w.call(ClaudeTools.deleteLists, ["items": [["kind": .string(kind), "id": .string(name)]]])["deleted"], 1)
+            XCTAssertEqual(w.call(ClaudeTools.saveLists, ["items": [["kind": .string(kind), "name": .string(name)]]])["saved"], 1)
+        }
+        let back = w.call(ClaudeTools.restoreTasks, ["ids": [id]])
+        XCTAssertNil(back.rows.first?["note"], back.text)
+        XCTAssertEqual(Held(try w.task("Plan the trip")), before)
+        XCTAssertEqual(try w.task("Book flights").project?.name, "Travel", "its sub-tasks with it")
+        // A sub-task comes back to where its task is by now.
+        let flights = try w.task("Book flights"), flightsID = JSONValue.string(flights.id.uuidString)
+        w.call(ClaudeTools.deleteTasks, on: flights)
+        w.update(try w.task("Plan the trip"), ["group": "Holidays"])
+        XCTAssertNil(w.call(ClaudeTools.restoreTasks, ["ids": [flightsID]]).rows.first?["note"])
+        XCTAssertEqual(try w.task("Book flights").project?.name, "Holidays")
+        // One of the name that holds only hidden tasks is told as none.
+        w.call(ClaudeTools.deleteTasks, on: try w.task("Plan the trip"))
+        w.call(ClaudeTools.deleteLists, ["items": [["kind": "group", "id": "Holidays"]]])
+        try w.insert("Secret", ["private"], group: "Holidays")
+        XCTAssertEqual(w.call(ClaudeTools.restoreTasks, ["ids": [id]]).rows.first?["note"], "Its Group “Holidays” is gone, so it is in the Inbox.")
     }
 
     func testWhatWasDeletedIsKeptThirtyDaysForThisAccountAlone() throws {

@@ -108,6 +108,18 @@ final class ClaudeFieldsTests: XCTestCase {
         XCTAssertTrue(read.isDescriptionEmpty, "the handler knows whether there was one")
     }
 
+    /// The review of round 42: "none" takes away what every other field has, and of a list of labels it made one called “none”.
+    func testNoneAloneInAListIsNone() throws {
+        for none in ["none", " None ", ["none"], ["NONE"]] as [JSONValue] {
+            let read = try ClaudeTaskFields(["id": .string(id), "labels": none, "add_labels": none, "remove_labels": none, "subtasks": none], adding: false)
+            XCTAssertEqual(read.labels, [], "given, and none")
+            XCTAssertEqual(read.addLabels + read.removeLabels + read.subtasks, [])
+            XCTAssertEqual(try ClaudeTaskFields(["title": "A", "labels": none], adding: true).labels, [])
+        }
+        XCTAssertEqual(try ClaudeTaskFields(["id": .string(id), "labels": ["none", "home"]], adding: false).labels, ["none", "home"], "a name among others")
+        XCTAssertEqual(try ClaudeTaskFields(["id": .string(id), "labels": "@none"], adding: false).labels, ["@none"], "a label of that name, said as one")
+    }
+
     func testAnUnknownFieldIsNamedWithTheOneThatIsMeant() {
         for (name, here) in [("notes", "description"), ("content", "title"), ("due_date", "due"), ("dueString", "due"), ("project", "group"), ("recurrence", "due"),
                              ("parentId", "parent_id"), ("reminder", "reminder_minutes_before or reminder_at")] {

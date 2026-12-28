@@ -100,7 +100,8 @@ public enum ClaudeTools {
 
     private static let dates = "ISO 8601, a day (\"2026-12-28\") or a time (\"2026-12-28T15:00\", the user's own clock unless it has an "
         + "offset), or words: \"tomorrow 3pm\", \"in 2 hours\", \"every weekday 9am\", \"every 2 weeks on tue\", \"every month on the "
-        + "last day\", \"every month on the third friday\"."
+        + "last day\", \"every month on the third friday\". No repeat falls on the last working day or on two days of a month, goes by the "
+        + "hour, or ends."
 
     /// What add_tasks and update_tasks share, `adding` where the words differ.
     private static func fields(adding: Bool) -> [Property] {
@@ -214,7 +215,7 @@ public enum ClaudeTools {
                 """,
             inputSchema: object([
                 ("filter", text("HITList's filter language: today, tomorrow, overdue (an earlier time today too), 7 days (today and the "
-                    + "next seven), this week and next week (calendar weeks), due before: jan 5, no date, deadline: today, deadline "
+                    + "next seven), this week and next week (calendar weeks), due before: jan 5, no date, deadline: this week, deadline "
                     + "before: jan 5, has deadline, no deadline, p1 to p4, #Group, #\"Two Words\", #Inbox, @label, no labels, recurring, "
                     + "created: today, joined with & (and), | (or), ! (not) and parentheses, as in \"(today | overdue) & !@waiting\". A day "
                     + "alone is a due date.")),
@@ -270,9 +271,9 @@ public enum ClaudeTools {
             name: completeTasks, title: "Complete tasks",
             description: """
                 Completes up to \(maxItems) tasks or sub-tasks, as ticking them in the app does, and answers for each in order. A \
-                task's open sub-tasks are completed with it. A repeating task is not marked done but moves to its next date: \
-                `due` is that date and `was_due` the one it had. A Flipboard switch is flipped to done for now, or counts one \
-                flip if it takes several.
+                task's open sub-tasks are completed with it. A repeating task is not marked done but moves to its next date, its \
+                sub-tasks open again: `due` is that date, `was_due` the one it had, and `subtasks_were_done` those that were ticked. \
+                A Flipboard switch is flipped to done for now, or counts one flip if it takes several.
                 """,
             inputSchema: object([("ids", ids)], required: ["ids"]), readOnly: false, destructive: true),
         MCPTool(
@@ -281,7 +282,7 @@ public enum ClaudeTools {
                 Opens up to \(maxItems) completed tasks or sub-tasks again, as unticking them in the app does, and answers for \
                 each in order. Sub-tasks completed together with their task open again with it. A Flipboard switch that is done \
                 for now is flipped back to due. A repeating task that moved to its next date is not completed, so there is \
-                nothing to reopen: update_tasks can give it the date it had.
+                nothing to reopen: update_tasks can give it the date it had, and complete_tasks tick what was ticked.
                 """,
             inputSchema: object([("ids", ids)], required: ["ids"]), readOnly: false, destructive: true),
     ]
@@ -299,7 +300,7 @@ public enum ClaudeTools {
             name: restoreTasks, title: "Restore deleted tasks",
             description: """
                 Brings back tasks that delete_tasks deleted in the last \(keptDays) days, by the ids they had: with their \
-                sub-tasks, dates, labels and board, and into their Group if it is still there. An empty list of ids changes \
+                sub-tasks, dates, labels and board, and into their Group if there is one of its name. An empty list of ids changes \
                 nothing and says what can be restored.
                 """ + allowed,
             inputSchema: object([
@@ -323,7 +324,8 @@ public enum ClaudeTools {
             description: """
                 Deletes up to \(maxItems) Groups, labels, filters and Switchboards, and answers for each in order. No task is \
                 deleted: a Group's tasks move to the Inbox, a label comes off its tasks, and a Switchboard's switches stay on the \
-                Flipboard. It can't be undone; the answer says what each one was, which open tasks it had and how many completed ones.
+                Flipboard. One that also holds tasks hidden from you stays in the user's app for those. It can't be undone; the answer \
+                says what each one was, which open tasks it had and how many completed ones.
                 """ + allowed,
             inputSchema: object([
                 ("items", batch(of: object([listFields[0], ("id", text("Its id from get_overview, or its name."))], required: ["kind", "id"]),

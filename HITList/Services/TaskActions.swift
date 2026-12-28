@@ -35,8 +35,23 @@ enum TaskActions {
             task.locationName = location
         }
         context.insert(task)
-        try context.save()
+        try context.saveUnlessHeld()
         return task
+    }
+
+    // MARK: One save for many
+
+    /// Inside `savingOnce`: the actions here and the Flipboard's leave the save to whoever began it.
+    fileprivate static var holdsSaves = false
+
+    /// Work on many tasks by the actions made for one, saved once by the caller when it is done. Each save draws the lists on screen
+    /// anew before it returns: fifty tasks completed one after another held the main thread for five seconds with a store grown for
+    /// years, and one save for all of them holds it for a fifth of one (the review of round 42).
+    static func savingOnce<T>(_ work: () throws -> T) rethrows -> T {
+        let held = holdsSaves
+        holdsSaves = true
+        defer { holdsSaves = held }
+        return try work()
     }
 
     // MARK: Shared Tasks (brief 64)
@@ -173,7 +188,7 @@ enum TaskActions {
         }
         task.touch()
         followParent(task, wasCompleted: wasCompleted, closedAt: closedAt)
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     /// A repeating task's own reminder moment after its roll-over, asked of the date the task has when the roll is over.
@@ -298,7 +313,7 @@ enum TaskActions {
         context.insert(subtask)
         subtask.parent = parent
         parent.touch()
-        try context.save()
+        try context.saveUnlessHeld()
         return subtask
     }
 
@@ -335,7 +350,7 @@ enum TaskActions {
         task.priority = Priority.p4.rawValue
         task.labels = (task.labels ?? []).filter { ClaudeAccessRule.isSameLabel($0.name, hiddenLabel) }
         task.touch()
-        try? context.save()
+        try? context.saveUnlessHeld()
         return true
     }
 
@@ -347,7 +362,7 @@ enum TaskActions {
             subtask.touch()
         }
         task.touch()
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     /// Puts a subtask at `index` in its parent's checklist (clamped) and numbers the checklist 0, 1, 2…
@@ -415,7 +430,7 @@ enum TaskActions {
         }
         syncRepeatTime(of: task)
         task.touch()
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     /// Every stored field `reschedule` writes (brief 213), read before and after a move so the toast's Undo can put them
@@ -489,7 +504,7 @@ enum TaskActions {
 
     static func delete(_ task: TaskItem, in context: ModelContext) {
         context.delete(task)
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     /// The task with this id in `context`'s store (or waiting to be inserted), nil when there is none: what an action
@@ -884,6 +899,14 @@ enum TaskActions {
     enum ActionError: LocalizedError {
         case emptyTitle
         var errorDescription: String? { "A task needs a title." }
+    }
+}
+
+extension ModelContext {
+    /// `save()`, but for work done inside `TaskActions.savingOnce`, which is saved whole at its end.
+    @MainActor
+    func saveUnlessHeld() throws {
+        if !TaskActions.holdsSaves { try save() }
     }
 }
 

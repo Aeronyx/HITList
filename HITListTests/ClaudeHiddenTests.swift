@@ -35,10 +35,13 @@ final class ClaudeHiddenTests: XCTestCase {
         evening.id = Self.id(50)
         let meds = try add(7, "Take meds", seen + ["flipboard"], due: w.day(0), repeats: .daily)
         meds.switchboard = evening
-        w.context.insert(SavedFilter(name: "Focus", query: "p1 | today", sortOrder: 0))
+        for (number, name, query) in [(63, "Focus", "p1 | today"), (64, "Work soon", "#Work & 7 days")] {
+            let filter = SavedFilter(name: name, query: query, sortOrder: number - 63)
+            filter.id = Self.id(number)
+            w.context.insert(filter)
+        }
         for (number, name) in [(60, "Travel"), (61, "Work")] { try XCTUnwrap(w.handler.groups().first { $0.name == name }).id = Self.id(number) }
         try XCTUnwrap(w.handler.labels().first { $0.name == "errand" }).id = Self.id(62)
-        try XCTUnwrap(w.context.fetch(FetchDescriptor<SavedFilter>()).first).id = Self.id(63)
         try w.context.save()
         guard withHidden else { return w }
 
@@ -58,7 +61,7 @@ final class ClaudeHiddenTests: XCTestCase {
             hidden.switchboard = board
         }
         for (index, filter) in [("Mine", "@private"), ("Notes", "#Hush & today"), ("Hush, now", "today"), ("All of them", "#Hus*"), ("Loud", "search: hush"), ("Both", "#Travel & @private"), ("Which", "@errand | #Hush")].enumerated() {
-            let filter = SavedFilter(name: filter.0, query: filter.1, sortOrder: index + 1)
+            let filter = SavedFilter(name: filter.0, query: filter.1, sortOrder: index + 2)
             filter.id = Self.id(160 + index)
             w.context.insert(filter)
         }
@@ -124,7 +127,8 @@ final class ClaudeHiddenTests: XCTestCase {
                                       ["kind": "label", "id": id(62), "name": "errands"]]]),
             ("get_overview", [:]), ("find_tasks", ["filter": "@errands | #Trips"]),
             ("delete_tasks", ["ids": [id(2), id(1)]]), ("restore_tasks", ["ids": []]), ("restore_tasks", ["ids": [id(2), id(103)]]), ("get_tasks", ["ids": all]),
-            ("delete_lists", ["items": [["kind": "group", "id": id(61)], ["kind": "label", "id": id(62)], ["kind": "switchboard", "id": id(50)], ["kind": "filter", "id": id(63)]]]),
+            // A Group with hidden tasks in it, and the filter that names it.
+            ("delete_lists", ["items": [["kind": "group", "id": id(61)], ["kind": "label", "id": id(62)], ["kind": "switchboard", "id": id(50)], ["kind": "filter", "id": id(63)], ["kind": "filter", "id": id(64)]]]),
             ("get_overview", [:]), ("find_tasks", ["completed": "any", "limit": 200]),
             // Last, as a Group with only hidden tasks in it stays out of sight once it is "made", and a filter that names it too.
             ("save_lists", ["items": [["kind": "filter", "name": "Quiet", "query": "#Hush & p1"], ["kind": "group", "name": "Sheds"], ["kind": "group", "name": "Hush", "color": "red", "position": 1]]]),
@@ -198,6 +202,37 @@ final class ClaudeHiddenTests: XCTestCase {
         }
         w.rule = ClaudeAccessRule(mode: .allExceptHidden)
         XCTAssertEqual(w.call("restore_tasks", ["ids": [id]])["restored"], 1)
+    }
+
+    /// Which filters a call may speak of is settled as it begins. What the call does on the way changes what they speak of: a Group it
+    /// deletes stays for hidden tasks, or one it makes is there already with only hidden ones in it. "No such filter", or a name that is
+    /// taken by one Claude can't see, told of those.
+    func testTheFiltersOfACallAreSettledAsItBegins() throws {
+        let calls: [(String, [JSONValue])] = [
+            (ClaudeTools.deleteLists, [["kind": "group", "id": "Work"], ["kind": "filter", "id": "Work soon"], ["kind": "label", "id": "errand"], ["kind": "filter", "id": "Shopping"], ["kind": "group", "id": "work"]]),
+            (ClaudeTools.deleteLists, [["kind": "filter", "id": "Work soon"], ["kind": "group", "id": "Work"], ["kind": "label", "id": "errand"]]),
+            (ClaudeTools.saveLists, [["kind": "group", "name": "Hush"], ["kind": "filter", "name": "Quiet", "query": "p1"], ["kind": "group", "id": "Work", "name": "Job"], ["kind": "filter", "id": "Work soon", "query": "#Job"]]),
+            (ClaudeTools.saveLists, [["kind": "filter", "id": "Work soon", "query": "#Hush"], ["kind": "filter", "id": "Work soon", "color": "red", "position": 2], ["kind": "group", "id": "Work", "name": "Job"]]),
+        ]
+        for mode in ClaudeAccessRule.Mode.allCases {
+            for (number, (tool, items)) in calls.enumerated() {
+                let answers = try [true, false].map { withHidden -> ClaudeToolsWorld.Answer in
+                    let w = ClaudeToolsWorld(mode), seen = mode == .onlyShared ? ["claude", "errand"] : ["errand"]
+                    try w.insert("Report", seen, group: "Work")
+                    if withHidden { try w.insert("Secret", ["private", "errand"], group: "Work") }
+                    if withHidden { try w.insert("Sealed", ["private"], group: "Hush") }
+                    for (order, filter) in [("Work soon", "#Work & 7 days"), ("Shopping", "@errand")].enumerated() { w.context.insert(SavedFilter(name: filter.0, query: filter.1, sortOrder: order)) }
+                    if withHidden { w.context.insert(SavedFilter(name: "Quiet", query: "#Hush", sortOrder: 2)) }
+                    try w.context.save()
+                    return w.call(tool, ["items": .array(items)])
+                }
+                XCTAssertEqual(plain(answers[0].text), plain(answers[1].text), "\(mode), call \(number)")
+                let failed = number == 0 ? 1 : 0
+                XCTAssertEqual(answers[0]["failed"] ?? 0, .int(failed), "\(mode), call \(number): \(answers[0].text)")
+                // One that goes in the same call isn't named as left behind.
+                if number == 1 { XCTAssertEqual(answers[0].rows.map { $0["filters_naming_it"] }, [nil, nil, ["Shopping"]]) }
+            }
+        }
     }
 
     /// Nothing is said of what repeats where all that repeats is hidden.
