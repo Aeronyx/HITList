@@ -28,15 +28,27 @@ extension ClaudeToolHandler {
     func deleteLists(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
         try askMayOrganize()
         let items = try listItems(arguments, of: ClaudeTools.deleteLists)
-        var known = try known(), stayed = 0
+        let known = try known()
+        var call = Deleting(known: known, filters: try visibleFilters(known))
         // Why one is still in the app, for the person's own log.
-        return batch(ClaudeTools.deleteLists, items, done: "deleted", rows: "items", logged: { stayed > 0 ? ["stayedForHiddenTasks": String(stayed)] : [:] }) { item in
+        return batch(ClaudeTools.deleteLists, items, done: "deleted", rows: "items",
+                     logged: { call.stayed > 0 ? ["stayedForHiddenTasks": String(call.stayed)] : [:] }) { item in
             let fields = try ClaudeListFields(item, deleting: true)
             guard let id = fields.id else { throw ToolError.noList(fields.kind) }
-            var row = try delete(fields.kind, id, &known, &stayed)
+            var row = try delete(fields.kind, id, &call)
             row["id"] = .string(id.uuidString)
             return Outcome(row: row, written: [id])
         }
+    }
+
+    /// What is still there for Claude in a call of delete_lists.
+    private struct Deleting {
+        var known: Known
+        /// Settled as the call begins. A Group that stays for its hidden tasks is one Claude doesn't see from then on, and a filter that
+        /// names such a one is out of its sight too: "delete the Group and its filter" did half, and gave away why.
+        var filters: [SavedFilter]
+        /// How many stay for the tasks in them that Claude doesn't see.
+        var stayed = 0
     }
 
     private func listItems(_ arguments: [String: JSONValue], of tool: String) throws -> [JSONValue] {
@@ -345,11 +357,11 @@ extension ClaudeToolHandler {
     /// them, nobody could put them back (the review of round 42: a Group with one task for Claude and ninety-nine others took all of
     /// them to the Inbox, for good). Claude's own leave it, and from then on it is one of which Claude sees no task, and knows nothing:
     /// all as if there were none but its own.
-    private func delete(_ kind: ClaudeListFields.Kind, _ id: UUID, _ known: inout Known, _ stayed: inout Int) throws -> ClaudeAnswer.Fields {
+    private func delete(_ kind: ClaudeListFields.Kind, _ id: UUID, _ call: inout Deleting) throws -> ClaudeAnswer.Fields {
         var row: ClaudeAnswer.Fields = ["result": "deleted", "kind": .string(kind.rawValue)]
         switch kind {
         case .group:
-            guard known.groups.contains(id), let group = try groups().first(where: { $0.id == id }) else { throw ToolError.noList(kind) }
+            guard call.known.groups.contains(id), let group = try groups().first(where: { $0.id == id }) else { throw ToolError.noList(kind) }
             let tasks = group.tasks ?? []
             try checkIsAsItWas([group], tasks)
             row["name"] = .string(group.name)
@@ -361,13 +373,13 @@ extension ClaudeToolHandler {
                     task.project = nil
                     task.touch()
                 }
-                stayed += 1
+                call.stayed += 1
             } else {
                 context.delete(group)
             }
-            known.groups.remove(id)
+            call.known.groups.remove(id)
         case .label:
-            guard known.labels.contains(id), let label = try labels().first(where: { $0.id == id }) else { throw ToolError.noList(kind) }
+            guard call.known.labels.contains(id), let label = try labels().first(where: { $0.id == id }) else { throw ToolError.noList(kind) }
             try checkIsTheirs(label.name, id: label.id)
             let tasks = label.tasks ?? []
             try checkIsAsItWas([label], tasks)
@@ -379,14 +391,15 @@ extension ClaudeToolHandler {
                     task.labels = (task.labels ?? []).filter { $0.persistentModelID != label.persistentModelID }
                     task.touch()
                 }
-                stayed += 1
+                call.stayed += 1
             } else {
                 context.delete(label)
             }
-            known.labels.remove(id)
+            call.known.labels.remove(id)
         case .filter:
-            guard let filter = try visibleFilters(known).first(where: { $0.id == id }) else { throw ToolError.noList(kind) }
+            guard let filter = call.filters.first(where: { $0.id == id }) else { throw ToolError.noList(kind) }
             try checkIsAsItWas([filter])
+            call.filters.removeAll { $0.id == id }
             row["name"] = .string(filter.name)
             row["query"] = .string(filter.query)
             row["color"] = .string(Self.colorName(filter.colorHex))
@@ -399,7 +412,7 @@ extension ClaudeToolHandler {
             row.add(told(switches, as: "switches_still_on_the_flipboard"))
             if holdsHidden(switches) {
                 for task in switches where isVisible(task) { Flipboard.move(task, to: nil, in: context, now: now, save: false) }
-                stayed += 1
+                call.stayed += 1
             } else {
                 Flipboard.deleteSwitchboard(board, deletingSwitches: false, in: context, now: now)
             }
