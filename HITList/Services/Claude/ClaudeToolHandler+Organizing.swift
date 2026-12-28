@@ -43,8 +43,9 @@ extension ClaudeToolHandler {
         let items = try listItems(arguments, of: ClaudeTools.deleteLists), known = try known()
         var call = Deleting(known: known, orders: try orders(known))
         // Why one is still in the app, for the person's own log.
-        let logged = { call.stayed > 0 ? ["stayedForHiddenTasks": String(call.stayed)] : [:] }
-        return batch(ClaudeTools.deleteLists, items, done: "deleted", rows: "items", logged: logged) {
+        let logged = { call.stayed.isEmpty ? [:] : ["stayedForHiddenTasks": String(call.stayed.count)] }
+        return batch(ClaudeTools.deleteLists, items, done: "deleted", rows: "items", logged: logged,
+                     saved: { try? deleted.add(stayed: call.stayed, now: now) }) {
             let deleted = try items.map { item in try attempt { try delete(ClaudeListFields(item, deleting: true), &call) } }
             // Asked once all are gone, as a filter may be among them.
             return try deleted.map { deleted in
@@ -135,8 +136,8 @@ extension ClaudeToolHandler {
         /// The Groups and labels it knows of, but for those the call has deleted: one of them may stay for tasks it doesn't see.
         var known: Known
         let orders: [ClaudeListFields.Kind: Order]
-        /// How many stay for such tasks.
-        var stayed = 0
+        /// Those that stay for such tasks.
+        var stayed: [ClaudeDeletedTasks.StayedList] = []
     }
 
     /// What one item came to. How the list is now is told once the whole call is done.
@@ -480,6 +481,9 @@ extension ClaudeToolHandler {
             row.add(settings)
             row["position"] = position.map(ClaudeAnswer.int)
         }
+        func stay(_ name: String) {
+            call.stayed.append(.init(deletedAt: now, account: deleted.account, kind: fields.kind.rawValue, name: name))
+        }
         switch fields.kind {
         case .group:
             let group = try found(fields, in: try groups(), \.name) { call.known.groups.contains($0.id) }, tasks = group.tasks ?? []
@@ -495,7 +499,7 @@ extension ClaudeToolHandler {
                         task.touch()
                     }
                 }
-                call.stayed += 1
+                stay(group.name)
             } else {
                 context.delete(group)
             }
@@ -514,7 +518,7 @@ extension ClaudeToolHandler {
                         task.touch()
                     }
                 }
-                call.stayed += 1
+                stay(label.name)
             } else {
                 context.delete(label)
             }
@@ -534,7 +538,7 @@ extension ClaudeToolHandler {
             try asOfThen(switches) {
                 guard holdsHidden(switches) else { return Flipboard.deleteSwitchboard(board, deletingSwitches: false, in: context, now: now) }
                 for task in switches where isVisible(task) { Flipboard.move(task, to: nil, in: context, now: now, save: false) }
-                call.stayed += 1
+                stay(board.name)
             }
         }
         row["id"] = .string(id.uuidString)

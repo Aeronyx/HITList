@@ -154,10 +154,15 @@ extension ClaudeToolHandler {
     }
 
     /// The saved filters that speak of nothing Claude can't see: neither the query nor the name has a Group or a label in it
-    /// that holds only hidden tasks.
+    /// that holds only hidden tasks. One that Claude deleted, and that stays for such tasks, is no secret by its name: Claude was told
+    /// which filters ask for it, and "no such filter" was the answer when it went on to mend one.
     func visibleFilters(_ known: Known) throws -> [SavedFilter] {
-        let hiddenGroups = try groups().filter { !known.groups.contains($0.id) }.map(\.name)
-        let hiddenLabels = try labels().filter { !known.labels.contains($0.id) }.map(\.name) + [rule.hiddenLabel]
+        func hidden(_ names: [String], _ kind: ClaudeListFields.Kind) -> [String] {
+            let stayed = names.isEmpty ? [] : deleted.stayed(kind, now: now)
+            return names.filter { name in !stayed.contains { Self.isSameName($0, name) } }
+        }
+        let hiddenGroups = hidden(try groups().filter { !known.groups.contains($0.id) }.map(\.name), .group)
+        let hiddenLabels = hidden(try labels().filter { !known.labels.contains($0.id) }.map(\.name), .label) + [rule.hiddenLabel]
         func isNamed(_ hidden: [String], in patterns: [String]) -> Bool {
             patterns.contains { pattern in hidden.contains { FilterQuery.isNamed($0, by: pattern) } }
         }

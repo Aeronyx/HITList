@@ -127,9 +127,11 @@ final class ClaudeHiddenTests: XCTestCase {
                                       ["kind": "label", "id": id(62), "name": "errands"]]]),
             ("get_overview", [:]), ("find_tasks", ["filter": "@errands | #Trips"]),
             ("delete_tasks", ["ids": [id(2), id(1)]]), ("restore_tasks", ["ids": []]), ("restore_tasks", ["ids": [id(2), id(103)]]), ("get_tasks", ["ids": all]),
-            // A Group with hidden tasks in it, and the filter that names it.
-            ("delete_lists", ["items": [["kind": "group", "id": id(61)], ["kind": "label", "id": id(62)], ["kind": "switchboard", "id": id(50)], ["kind": "filter", "id": id(63)], ["kind": "filter", "id": id(64)]]]),
-            ("get_overview", [:]), ("find_tasks", ["completed": "any", "limit": 200]),
+            // A Group with hidden tasks in it, for which it stays; and then the filter that asks for it, as the answer names it.
+            ("delete_lists", ["items": [["kind": "group", "id": id(61)], ["kind": "label", "id": id(62)], ["kind": "switchboard", "id": id(50)], ["kind": "filter", "id": id(63)]]]),
+            ("get_overview", [:]), ("find_tasks", ["filter": "#Work | @errands", "completed": "any"]), ("find_tasks", ["completed": "any", "limit": 200]),
+            ("save_lists", ["items": [["kind": "filter", "id": "Work soon", "query": "7 days"], ["kind": "filter", "id": id(64), "query": "#Work & 7 days", "color": "red"]]]),
+            ("delete_lists", ["items": [["kind": "filter", "id": "Work soon"]]]),
             // Last, as a Group with only hidden tasks in it stays out of sight once it is "made", and a filter that names it too.
             ("save_lists", ["items": [["kind": "filter", "name": "Quiet", "query": "#Hush & p1"], ["kind": "group", "name": "Sheds"], ["kind": "group", "name": "Hush", "color": "red", "position": 1]]]),
         ]
@@ -233,6 +235,41 @@ final class ClaudeHiddenTests: XCTestCase {
                 if number == 1 { XCTAssertEqual(answers[0].rows.map { $0["filters_naming_it"] }, [nil, nil, ["Shopping"]]) }
             }
         }
+    }
+
+    /// The name of a list that stayed is known for as long as what was deleted is, and to the account it was deleted under.
+    func testTheFiltersOfAListThatStayedAreStillThereToBeMended() throws {
+        for kind in ["group", "label", "both"] {
+            let w = ClaudeToolsWorld()
+            w.account = "acct1:one"
+            try w.insert("Report", ["errand"], group: "Work")
+            try w.insert("Secret", ["private", "errand"], group: "Work")
+            try w.insert("Sealed", ["private", "Whisper"], group: "Therapy")
+            for (name, query) in [("Mine", "#Work | @errand"), ("Work & more", "#Work & #Therapy"), ("Errands @Whisper", "@errand")] { w.context.insert(SavedFilter(name: name, query: query)) }
+            try w.context.save()
+            func filters() -> [JSONValue?] { w.call(ClaudeTools.getOverview)["filters"]?.arrayValue?.map { $0["name"] } ?? [] }
+            XCTAssertEqual(filters(), ["Mine"])
+            var lists: [JSONValue] = [["kind": "group", "id": "Work"], ["kind": "label", "id": "errand"]]
+            if kind != "both" { lists.removeAll { $0["kind"] != .string(kind) } }
+            let answer = w.call(ClaudeTools.deleteLists, ["items": .array(lists)])
+            XCTAssertEqual(answer.rows.map { $0["filters_naming_it"] }, lists.map { _ in ["Mine"] })
+            XCTAssertEqual(filters(), ["Mine"], "\(kind): and none that names what Claude never saw")
+            w.account = "acct1:two"
+            XCTAssertEqual(filters(), [])
+            w.account = "acct1:one"
+            w.now = w.now.addingTimeInterval(30 * 86_400 - 60)
+            XCTAssertEqual(filters(), ["Mine"])
+            w.now = w.now.addingTimeInterval(120)
+            XCTAssertEqual(filters(), [])
+        }
+        // A Group of the name of a label that stayed is another thing.
+        let w = ClaudeToolsWorld()
+        try w.insert("Report", ["work"])
+        try w.insert("Secret", ["private", "work"], group: "Work")
+        w.context.insert(SavedFilter(name: "Mine", query: "#Work"))
+        try w.context.save()
+        XCTAssertEqual(w.call(ClaudeTools.deleteLists, ["items": [["kind": "label", "id": "work"]]])["deleted"], 1)
+        XCTAssertNil(w.call(ClaudeTools.getOverview)["filters"])
     }
 
     /// Nothing is said of what repeats where all that repeats is hidden.
