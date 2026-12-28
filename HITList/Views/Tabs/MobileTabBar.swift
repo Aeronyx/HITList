@@ -229,7 +229,7 @@ enum BarColumnBudget {
 /// HITList's bottom bar on iPhone (not the system `TabView` look): a floating capsule inset
 /// `IslandMetrics.sideInset` from the screen sides and `bottomGap` above the home indicator, four icons
 /// with Inter labels, the selected one in accent on a faint pill. The pill is one view that slides to the
-/// tapped tab (`HITMotion.tabPill`, along whichever axis the island runs; it jumps under Reduce Motion), as
+/// tapped tab (`IslandPill`, along whichever axis the island runs; it jumps under Reduce Motion), as
 /// in George's Todoist recording (brief 58). Tapping the selected tab again calls
 /// `onReselect` (the shell pops that tab to its root). The island is Liquid Glass tinted slate on iOS 26
 /// (`hitGlass`), plain `Theme.surface` before that and under Reduce Transparency / Reduce Effects.
@@ -242,8 +242,6 @@ struct MobileTabBar: View {
     var axis: Axis = .horizontal
     var onReselect: (MobileTab) -> Void = { _ in }
 
-    /// The pill's namespace: each tab's cell is a source, the one pill follows the selected cell.
-    @Namespace private var pillSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -299,7 +297,6 @@ struct MobileTabBar: View {
             }
             .buttonStyle(TabItemPressStyle(preparesSelectionHaptic: true))
             .frame(height: axis == .vertical ? IslandMetrics.sideItemHeight : nil)
-            .matchedGeometryEffect(id: tab, in: pillSpace)
             .accessibilityLabel(tab.title)
             .accessibilityAddTraits(selection == tab ? [.isButton, .isSelected] : .isButton)
             .accessibilityIdentifier("tab-\(tab.rawValue)")
@@ -312,22 +309,11 @@ struct MobileTabBar: View {
     }
 
     /// The selected tab's pill: one capsule, inset `pillInset` across the island so its curve is concentric
-    /// with the island's, taking the selected cell's frame. A new selection moves it on `HITMotion.tabPill`
-    /// and stretches it a little along its travel mid-way (`HITMotion.TabPill`).
+    /// with the island's, in the selected cell's place (`IslandPill`).
     private var pill: some View {
-        // Plain values for the animator's Sendable closure.
-        let still = reduceMotion, horizontal = axis == .horizontal
-        return Capsule(style: .continuous)
-            .fill(Theme.accent.opacity(IslandMetrics.pillOpacity))
-            .padding(axis == .vertical ? .horizontal : .vertical, IslandMetrics.pillInset)
-            .matchedGeometryEffect(id: selection, in: pillSpace, properties: .frame, isSource: false)
-            .keyframeAnimator(initialValue: CGFloat(1), trigger: selection) { content, stretch in
-                let s = still ? 1 : stretch
-                content.scaleEffect(x: horizontal ? s : 1, y: horizontal ? 1 : s)
-            } keyframes: { _ in
-                HITMotion.tabPillStretchKeyframes()
-            }
-            .animation(HITMotion.tabPill(reduceMotion: reduceMotion), value: selection)
+        IslandPill(place: IslandPillPlace(index: MobileTab.allCases.firstIndex(of: selection) ?? 0,
+                                          count: MobileTab.allCases.count, axis: axis),
+                   color: Theme.accent.opacity(IslandMetrics.pillOpacity), still: reduceMotion)
             .accessibilityHidden(true)
     }
 
@@ -340,9 +326,6 @@ struct MobileTabBar: View {
                     Image(systemName: tab.symbol)
                         .font(.system(size: 19, weight: selected ? .semibold : .regular))
                         .symbolVariant(selected ? .fill : .none)
-                        // The outline fills in place (Magic Replace where the symbols allow) rather than
-                        // swapping glyphs.
-                        .contentTransition(.symbolEffect(.replace))
                 }
             }
             .frame(height: 24)
@@ -356,15 +339,120 @@ struct MobileTabBar: View {
         .foregroundStyle(selected ? Theme.accent : Theme.secondaryText)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .animation(Self.itemAnimation(selected: selected, reduceMotion: reduceMotion), value: selected)
-    }
-
-    /// The tab gaining the selection takes the accent and its filled icon on the pill's spring, so they arrive
-    /// together; the tab losing it lets go in `quick` (100 ms), so no frame shows two tabs selected.
-    static func itemAnimation(selected: Bool, reduceMotion: Bool) -> Animation? {
-        selected ? HITMotion.tabPill(reduceMotion: reduceMotion) : HITMotion.quick(reduceMotion: reduceMotion)
+        // The tapped tab is lit and the last one grey in the first frame after the tap, with no animation of ours: the frames
+        // after it are the new page's to build (`MobileShell.turn(to:)`), and one begun here stood still until that was done.
     }
 }
+
+/// Where the island's pill is: under cell `index` of `count` equal ones along `axis`.
+struct IslandPillPlace: Equatable {
+    var index = 0
+    var count = 1
+    var axis = Axis.horizontal
+
+    /// The pill's frame in cells `size` large together: its cell's, inset `pillInset` across the island, its edges on whole
+    /// pixels as SwiftUI sets the cells themselves.
+    func frame(in size: CGSize, rightToLeft: Bool = false, scale: CGFloat = 1) -> CGRect {
+        func onAPixel(_ x: CGFloat) -> CGFloat { (x * scale).rounded() / scale }
+        let inset = IslandMetrics.pillInset, along = axis == .vertical ? size.height : size.width
+        let cell = CGFloat(axis == .horizontal && rightToLeft ? count - 1 - index : index), length = along / CGFloat(max(1, count))
+        let start = onAPixel(length * cell), end = onAPixel(length * (cell + 1))
+        if axis == .vertical { return CGRect(x: inset, y: start, width: max(0, size.width - 2 * inset), height: end - start) }
+        return CGRect(x: start, y: inset, width: end - start, height: max(0, size.height - 2 * inset))
+    }
+}
+
+#if os(iOS)
+/// The pill, slid from cell to cell by Core Animation (round 43): the system moves it, so it keeps moving while the app builds the
+/// page that was asked for. Drawn by SwiftUI it began with the page, a fifth of a second or more after the tap.
+private struct IslandPill: UIViewRepresentable {
+    let place: IslandPillPlace
+    let color: Color
+    /// Reduce Motion: it jumps.
+    let still: Bool
+
+    func makeUIView(context: Context) -> IslandPillView { IslandPillView() }
+
+    func updateUIView(_ view: IslandPillView, context: Context) {
+        view.color = UIColor(color)
+        view.go(to: place, still: still)
+    }
+}
+
+final class IslandPillView: UIView {
+    /// The capsule SwiftUI draws (`Capsule(style: .continuous)`), which a corner radius does not quite.
+    final class Shape: UIView {
+        override class var layerClass: AnyClass { CAShapeLayer.self }
+        var shape: CAShapeLayer? { layer as? CAShapeLayer }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            shape?.path = Capsule(style: .continuous).path(in: bounds).cgPath
+        }
+    }
+
+    let pill = Shape()
+    private(set) var place = IslandPillPlace()
+    private var laidOut = CGSize.zero
+    var color = UIColor.clear {
+        didSet { if color != oldValue { pill.shape?.fillColor = color.cgColor } }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        pill.shape?.fillColor = color.cgColor
+        addSubview(pill)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    private var target: CGRect {
+        place.frame(in: bounds.size, rightToLeft: effectiveUserInterfaceLayoutDirection == .rightToLeft, scale: max(1, traitCollection.displayScale))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != laidOut else { return }
+        laidOut = bounds.size
+        UIView.performWithoutAnimation { pill.frame = target }
+    }
+
+    func go(to new: IslandPillPlace, still: Bool) {
+        guard new != place else { return }
+        let moves = new.axis == place.axis && new.count == place.count && window != nil && laidOut == bounds.size && !still
+        place = new
+        guard moves else {
+            laidOut = .zero
+            setNeedsLayout()
+            return
+        }
+        let spring = HITMotion.SpringSpec.tabPill, target = target
+        UIView.animate(springDuration: spring.response, bounce: 1 - spring.damping, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.pill.center = CGPoint(x: target.midX, y: target.midY)
+            self.pill.bounds.size = target.size
+        }
+        // A little longer along its way half-way there, and its own size as it arrives.
+        let stretch = CAKeyframeAnimation(keyPath: new.axis == .horizontal ? "transform.scale.x" : "transform.scale.y")
+        let out = HITMotion.TabPill.stretchDuration, back = HITMotion.TabPill.settleDuration
+        stretch.values = [1, HITMotion.TabPill.stretch, 1]
+        stretch.keyTimes = [0, NSNumber(value: out / (out + back)), 1]
+        stretch.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+        stretch.duration = out + back
+        pill.layer.add(stretch, forKey: "stretch")
+    }
+}
+#else
+/// The Mac has no island; only this file's measurements are tested there.
+private struct IslandPill: View {
+    let place: IslandPillPlace
+    let color: Color
+    let still: Bool
+
+    var body: some View { Color.clear }
+}
+#endif
 
 /// Todoist's Today icon: a calendar page whose face is today's day number.
 struct TodayTabIcon: View {
@@ -407,7 +495,8 @@ enum TabTap: Equatable {
 }
 
 /// A soft dip while a tab is pressed; no system highlight. A tab readies the selection tick as the finger
-/// lands, so it plays on time when the finger lifts.
+/// lands, so it plays on time when the finger lifts. It dips softly and comes back at once: what follows the finger's lift
+/// (a page, a card) holds the frames an animation back would need, and the tab stayed dim meanwhile.
 private struct TabItemPressStyle: ButtonStyle {
     var preparesSelectionHaptic = false
 
@@ -415,7 +504,7 @@ private struct TabItemPressStyle: ButtonStyle {
         configuration.label
             .opacity(configuration.isPressed ? 0.6 : 1)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(HITMotion.quick, value: configuration.isPressed)
+            .animation(configuration.isPressed ? HITMotion.quick : nil, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed && preparesSelectionHaptic { TapHaptic.prepareSelection() }
             }

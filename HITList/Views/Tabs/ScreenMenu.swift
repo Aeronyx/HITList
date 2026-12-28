@@ -106,7 +106,7 @@ private struct ScreenChrome<Options: View, Items: View>: ViewModifier {
     /// The magnifying glass pushes Browse; the gear opens Settings.
     private func topControlTapped(_ control: MobileTopControl) {
         switch control {
-        case .browse: mobileChrome?.openBrowse()
+        case .browse: mobileChrome?.browse?.open()
         case .settings: openAppSettings()
         }
     }
@@ -538,10 +538,19 @@ enum MobileTopControl: Equatable {
 }
 
 /// Set by `MobileShell` on each screen it shows; nil on iPad and the Mac, which show the gear on every screen.
-struct MobileChrome {
+struct MobileChrome: Equatable {
     var control: MobileTopControl
-    /// Pushes Browse onto the current tab's stack.
-    var openBrowse: () -> Void = {}
+    /// The way to Browse, which the magnifying glass takes. The shell's own object, not a closure: an environment value with a
+    /// closure in it is never the same twice, and the toolbar was built again each time the shell was drawn (round 43).
+    var browse: BrowseOpener?
+
+    static func == (a: Self, b: Self) -> Bool { a.control == b.control && a.browse === b.browse }
+}
+
+/// Pushes Browse onto the stack of the tab on show (`MobileShell` says how).
+@MainActor
+final class BrowseOpener {
+    var open: () -> Void = {}
 }
 
 extension EnvironmentValues {

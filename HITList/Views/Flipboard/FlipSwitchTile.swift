@@ -63,30 +63,49 @@ struct FlipSwitchTile: View {
     private var flipping: Bool { landing != nil }
     /// The switch's clock (brief 72): its interval, or its Switchboard's day; and whether it has a time.
     private var clock: Flipboard.Clock { Flipboard.Clock(task) }
-    private var rule: RecurrenceRule { clock.rule }
     private var target: Int { Flipboard.clampedTarget(task.flipTarget) }
     private var charge: Flipboard.Charge { landing ?? Flipboard.Charge(task) }
-    private var side: Flipboard.Side { clock.side(charge.due, now: now) }
-    /// The breathing light: a loose switch past its day, or a switch past its time.
-    private var isOverdue: Bool { clock.isLate(charge.due, now: now) }
-    private var count: Int { Flipboard.effectiveCount(charge, target: target, clock: clock, now: now) }
-    private var tilt: Double { dip ?? (side == .green ? 1 : -1) }
-    private var started: Bool {
-        clock.board != nil || Flipboard.hasStarted(due: charge.due, createdAt: task.createdAt) || count > 0
+
+    /// What the tile shows and offers, worked out once a drawing (round 43). Each of these was asked of the task again wherever
+    /// it was read, its repeat decoded and its board's day counted some thirty times a tile: half of the time the Flipboard took to open.
+    private struct Reading {
+        let clock: Flipboard.Clock
+        let target: Int
+        let side: Flipboard.Side
+        let isOverdue: Bool
+        let count: Int
+        let fraction: Double
+        let caption: String
+        /// A green switch that a tap can't flip again: a charged charger, or a switch done for its board day.
+        let isDoneForNow: Bool
+        let canFlipBack: Bool
+
+        @MainActor
+        init(_ task: TaskItem, landing: Flipboard.Charge?, now: Date) {
+            let clock = Flipboard.Clock(task), target = Flipboard.clampedTarget(task.flipTarget)
+            let stored = Flipboard.Charge(task), charge = landing ?? stored
+            let side = clock.side(charge.due, now: now)
+            let count = Flipboard.effectiveCount(charge, target: target, clock: clock, now: now)
+            let started = clock.board != nil || Flipboard.hasStarted(due: charge.due, createdAt: task.createdAt) || count > 0
+            (self.clock, self.target, self.side, self.count) = (clock, target, side, count)
+            isOverdue = clock.isLate(charge.due, now: now)
+            fraction = started ? Flipboard.elapsedFraction(clock: clock, due: charge.due, now: now) : 0
+            caption = Flipboard.caption(clock: clock, due: charge.due, started: started, count: count, target: target, now: now)
+            isDoneForNow = side == .green && (target > 1 || clock.board != nil)
+            canFlipBack = Flipboard.canFlipBack(stored, target: target, clock: clock, now: now)
+        }
     }
-    private var fraction: Double { started ? Flipboard.elapsedFraction(clock: clock, due: charge.due, now: now) : 0 }
-    private var caption: String {
-        Flipboard.caption(clock: clock, due: charge.due, started: started, count: count, target: target, now: now)
-    }
-    /// A green switch that a tap can't flip again: a charged charger, or a switch done for its board day.
-    private var isDoneForNow: Bool { side == .green && (target > 1 || clock.board != nil) }
+
+    /// As it is now, for a tap or a menu's choice.
+    private var reading: Reading { Reading(task, landing: landing, now: now) }
 
     var body: some View {
-        FlipSwitchFace(title: task.title, ruleText: Self.detailLine(rule: rule, onBoard: clock.board != nil,
-                                                                     time: Flipboard.time(of: task)), target: target,
-                       lamps: lampsOverride ?? count, side: side, isOverdue: isOverdue, fraction: fraction,
-                       caption: caption, reduceMotion: reduceMotion) {
-            rocker
+        let shown = reading, items = menuItems(shown)
+        FlipSwitchFace(title: task.title, ruleText: Self.detailLine(rule: shown.clock.rule, onBoard: shown.clock.board != nil,
+                                                                     time: Flipboard.time(of: task)), target: shown.target,
+                       lamps: lampsOverride ?? shown.count, side: shown.side, isOverdue: shown.isOverdue, fraction: shown.fraction,
+                       caption: shown.caption, reduceMotion: reduceMotion) {
+            rocker(shown, items)
         }
         // One element per tile for tests and VoiceOver's rotor; the rocker inside stays the button.
         .accessibilityElement(children: .contain)
@@ -108,10 +127,10 @@ struct FlipSwitchTile: View {
             return SwitchDrag.provider(for: task)
         }
         .modifier(SwitchDragEndWatch(onEnd: onDragEnd))
-        .contextMenu { menuButtons }
+        .contextMenu { menuButtons(items) }
         #if os(macOS)
         .popover(isPresented: $showMenuPanel, arrowEdge: .trailing) {
-            FlipSwitchMenuPanel(items: menuItems) { showMenuPanel = false }
+            FlipSwitchMenuPanel(items: items) { showMenuPanel = false }
         }
         #endif
         .confirmationDialog("Mark “\(task.title)” done early?", isPresented: $confirmEarly, titleVisibility: .visible) {
@@ -125,16 +144,16 @@ struct FlipSwitchTile: View {
             FlipHaptic.prepare()
             noteLamps(firstAppearance: true)
         }
-        .onChange(of: side) { noteLamps(firstAppearance: false) }
+        .onChange(of: shown.side) { noteLamps(firstAppearance: false) }
         .onChange(of: charge) { noteLamps(firstAppearance: false) }
     }
 
     /// "Take meds, off, Due 9:00" (brief 94): a switch is off until it is flipped.
-    private var accessibilityValue: String { side == .red ? "off, \(caption)" : "on, \(caption)" }
-    private var accessibilityHint: String {
-        if side == .red { return target > 1 ? "Counts one flip" : "Flips the switch back to green" }
-        if clock.board != nil { return "Done for now" }
-        return target > 1 ? "Already charged" : "Marks it done early"
+    private func accessibilityValue(_ shown: Reading) -> String { shown.side == .red ? "off, \(shown.caption)" : "on, \(shown.caption)" }
+    private func accessibilityHint(_ shown: Reading) -> String {
+        if shown.side == .red { return shown.target > 1 ? "Counts one flip" : "Flips the switch back to green" }
+        if shown.clock.board != nil { return "Done for now" }
+        return shown.target > 1 ? "Already charged" : "Marks it done early"
     }
 
     /// The line under the title (brief 72): the interval ("every 3 days"), with the switch's time after it ("every 3
@@ -149,8 +168,8 @@ struct FlipSwitchTile: View {
     }
 
     /// The rocker takes taps only; the long press goes to the tile's menu.
-    private var rocker: some View {
-        RockerSwitch(tilt: tilt)
+    private func rocker(_ shown: Reading, _ items: [FlipMenuItem]) -> some View {
+        RockerSwitch(tilt: dip ?? (shown.side == .green ? 1 : -1))
             .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
             .brightness(pressed ? -0.04 : 0)
             .contentShape(Rectangle())
@@ -158,10 +177,10 @@ struct FlipSwitchTile: View {
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(task.title)
-            .accessibilityValue(accessibilityValue)
-            .accessibilityHint(accessibilityHint)
+            .accessibilityValue(accessibilityValue(shown))
+            .accessibilityHint(accessibilityHint(shown))
             .accessibilityAction { tapped() }
-            .accessibilityActions { menuButtons }
+            .accessibilityActions { menuButtons(items) }
             .accessibilityActions {
                 ForEach(moves) { move in
                     Button(move.title) { onMove(move.target) }
@@ -178,9 +197,10 @@ struct FlipSwitchTile: View {
         }
         guard !flipping else { return }
         press()
-        if side == .red {
+        let shown = reading
+        if shown.side == .red {
             flip()
-        } else if isDoneForNow {
+        } else if shown.isDoneForNow {
             bounce()
         } else {
             confirmEarly = true
@@ -247,7 +267,7 @@ struct FlipSwitchTile: View {
 
     /// The flip that turns the switch green. A charger snaps harder and blooms, with the bubble.
     private func chargeUp(to next: Flipboard.Charge, markDone: Bool) {
-        let wasGreen = side == .green
+        let wasGreen = reading.side == .green
         let isCharger = target > 1
         let spring: Animation = reduceMotion ? .easeInOut(duration: 0.2)
             : isCharger ? .spring(response: 0.3, dampingFraction: 0.42) : .spring(response: 0.35, dampingFraction: 0.52)
@@ -317,14 +337,15 @@ struct FlipSwitchTile: View {
     /// count falls on its own and the lamps drain the same way.
     private func noteLamps(firstAppearance: Bool) {
         guard target > 1, !flipping else { return }
-        if side == .green {
+        let shown = reading
+        if shown.side == .green {
             FlipDrainMemory.recordFull(task.id, due: task.dueDate)
             return
         }
         let recorded = FlipDrainMemory.recordedDue(for: task.id)
         FlipDrainMemory.forget(task.id)
         guard firstAppearance, !reduceMotion,
-              Flipboard.shouldDrain(recordedDue: recorded, due: task.dueDate, count: count, now: now, clock: clock) else { return }
+              Flipboard.shouldDrain(recordedDue: recorded, due: task.dueDate, count: shown.count, now: now, clock: shown.clock) else { return }
         lampsOverride = target
         Task {
             try? await Task.sleep(for: .milliseconds(450))
@@ -336,25 +357,23 @@ struct FlipSwitchTile: View {
 
     /// Brief 59's order: Flip (or Mark done), Flip back to red, Edit task…, Edit switch… (the interval, flips
     /// and name, brief 69), Duplicate (brief 96), then Remove from Flipboard and Delete.
-    private var menuItems: [FlipMenuItem] {
-        let canFlipBack = Flipboard.canFlipBack(Flipboard.Charge(task), target: target, clock: clock, now: now)
-        let chargedCharger = isDoneForNow
+    private func menuItems(_ shown: Reading) -> [FlipMenuItem] {
         var items: [FlipMenuItem] = []
-        if side == .red {
+        if shown.side == .red {
             // A charger's flip counts one; "Mark done" charges it at once.
             items.append(FlipMenuItem(id: "flip", title: "Flip", systemImage: "switch.2", isDisabled: flipping) { flip() })
-            if target > 1 {
+            if shown.target > 1 {
                 items.append(FlipMenuItem(id: "done", title: "Mark done", systemImage: "checkmark.circle",
                                           isDisabled: flipping) { markDone() })
             }
         } else {
             // Green: a plain switch can be done early (chosen from a menu, so no question first).
             items.append(FlipMenuItem(id: "done", title: "Mark done", systemImage: "checkmark.circle",
-                                      isDisabled: flipping || chargedCharger) { markDone() })
+                                      isDisabled: flipping || shown.isDoneForNow) { markDone() })
         }
         items += [
             FlipMenuItem(id: "back", title: "Flip back to red", systemImage: "arrow.uturn.backward",
-                         isDisabled: !canFlipBack || flipping) { flipBack() },
+                         isDisabled: !shown.canFlipBack || flipping) { flipBack() },
             FlipMenuItem(id: "open", title: "Edit task…", systemImage: "square.and.pencil") { onOpen() },
             // Name, interval and flips in the switch card (brief 69; it replaced "Edit interval…" and "Flips per
             // interval…", which opened a sheet).
@@ -368,10 +387,10 @@ struct FlipSwitchTile: View {
         return items
     }
 
-    @ViewBuilder private var menuButtons: some View {
-        ForEach(Array(menuItems.enumerated()), id: \.element.id) { index, item in
+    @ViewBuilder private func menuButtons(_ items: [FlipMenuItem]) -> some View {
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
             // One divider before the destructive group.
-            if item.role == .destructive, index > 0, menuItems[index - 1].role != .destructive { Divider() }
+            if item.role == .destructive, index > 0, items[index - 1].role != .destructive { Divider() }
             Button(role: item.role, action: item.action) { Label(item.title, systemImage: item.systemImage) }
                 .disabled(item.isDisabled)
         }

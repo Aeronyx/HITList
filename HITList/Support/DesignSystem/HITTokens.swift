@@ -344,8 +344,8 @@ enum HITMotion {
 
     // MARK: The iPhone island (brief 58, after George's Todoist recording)
 
-    /// The selected tab's pill sliding to the tapped tab (`MobileTabBar`): within 2% of its place in 200 ms,
-    /// settled without a bounce. The icon and label of the new tab take the accent on the same spring.
+    /// The selected tab's pill sliding to the tapped tab (`IslandPill`, by Core Animation): within 2% of its place in 200 ms,
+    /// settled without a bounce. The icon and label of the new tab are lit in its first frame (round 43).
     static let tabPill = Animation.spring(response: SpringSpec.tabPill.response, dampingFraction: SpringSpec.tabPill.damping)
     /// Under Reduce Motion the pill jumps (nil: no animation).
     static func tabPill(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : tabPill }
@@ -357,24 +357,18 @@ enum HITMotion {
         static let settleDuration: TimeInterval = 0.16
     }
 
-    /// The pill's stretch keyframes (`TabPill`), played on each change of tab.
-    @KeyframesBuilder<CGFloat>
-    static func tabPillStretchKeyframes() -> some Keyframes<CGFloat> {
-        CubicKeyframe(TabPill.stretch, duration: TabPill.stretchDuration)
-        CubicKeyframe(1.0, duration: TabPill.settleDuration)
-    }
-
     /// The iPhone screens on a change of tab (`MobileShell`): the outgoing screen fades out while the incoming
     /// one fades in and rises `rise` points into place, over `duration`; no slide, no scale (the Todoist frames
-    /// show none). Reduce Motion: a plain crossfade over `reducedDuration`.
+    /// show none). Reduce Motion: a plain crossfade over `reducedDuration`. Quick at the start, and shorter than the 0.2 s it was
+    /// until round 43: by then the new screen has been waited for already, while it was built.
     enum TabSwitch {
-        static let duration: TimeInterval = 0.2
-        static let reducedDuration: TimeInterval = 0.15
+        static let duration: TimeInterval = 0.16
+        static let reducedDuration: TimeInterval = 0.12
         static let rise: CGFloat = 6
     }
 
     static func tabSwitch(reduceMotion: Bool) -> Animation {
-        .easeInOut(duration: reduceMotion ? TabSwitch.reducedDuration : TabSwitch.duration)
+        .easeOut(duration: reduceMotion ? TabSwitch.reducedDuration : TabSwitch.duration)
     }
 
     static func tabSwitchTransition(reduceMotion: Bool) -> AnyTransition {

@@ -68,6 +68,22 @@ Simulator tool using that UDID, and run iOS tests as `SIMULATOR=HITList-NN scrip
 `xcrun simctl shutdown <UDID>` then `xcrun simctl delete <UDID>`, and say so in the report. Never touch another
 session's simulator, never quit George's `/Applications/HITList.app`, and quit any Debug Mac app you started.
 
+## Round 43 record (2026-12-28, night; the supervisor alone, for 1.0.2): what a session must know now
+
+`ROUND-43.md` has the numbers and what was tried and dropped. For a session that comes after it:
+
+- **After a save that failed: `context.takeBack()`, never `rollback()`, on the main context.** Before iOS and macOS 27 the first fetch
+  after a save that failed still brings what was taken back; `readAfterAFailedSave()` where nothing is to be taken back.
+- **A page holds no `Binding` to something outside it** (`PopoutController.selectedTask` instead), and no environment value holds a closure
+  (`MobileChrome`, `BrowseOpener`): SwiftUI can't tell that either has not changed, and draws the page again with all its rows.
+- **A list's row is one view to SwiftUI**: what branches or opens a pop-up goes inside `TaskRowBox`, the list's own things (insets, background, menu,
+  swipes, tag) outside. Run a new list once with `-LogForEachSlowPath YES` and read the log for "Unable to determine number of views per
+  element". `PageBuildingTests` does it for the lists there are.
+- **What answers a tap is drawn before what the tap asks for**, and what moves meanwhile is moved by Core Animation (`MobileShell.turn(to:)`,
+  `IslandPill`). A SwiftUI animation stands still while the app builds a page.
+- **Pages out of sight are not kept**: tried twice (rounds 34 and 43), each save took two to three times as long.
+- **macOS 26 is asked by a temporary branch** `probe/…` with a workflow of its own (`ROUND-43.md`), never by guessing.
+
 ## Round 42 record (2026-12-27, evening; briefs 221 to 227 for 1.0.1): what a session must know now
 
 HITList is a connector of the Claude account. `ROUND-42.md` has the contract and how the round went. Round 41's block below still holds

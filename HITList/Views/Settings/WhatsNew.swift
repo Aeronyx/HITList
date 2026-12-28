@@ -20,6 +20,11 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
+        // 1.0.2 (round 43): the iPhone's bottom bar, and a failed save on iOS and macOS 26.
+        Entry(version: "1.0.2", items: [
+            "iPhone: the bar at the bottom answers the moment you tap it, and its pages open faster.",
+            "iOS 26 and macOS 26: a change by Claude that can’t be saved, on a full disk for one, is undone completely. Before, HITList could quit.",
+        ]),
         // 1.0.1 (round 42): HITList as a connector of the Claude account. The account's lines are for someone with a relay, which a
         // friend has not: said as what it needs. The tools are everyone's who uses Claude on a Mac.
         Entry(version: "1.0.1", items: [

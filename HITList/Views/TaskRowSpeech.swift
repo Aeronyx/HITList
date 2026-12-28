@@ -70,8 +70,9 @@ enum PriorityWords {
 
 extension View {
     /// A task row as one VoiceOver stop (`TaskRowSpeech`). `canToggle` false (a shared task you may only read) leaves
-    /// the completing action out.
-    func taskRowSpeech(label: String, value: String, actionName: String, canToggle: Bool = true,
+    /// the completing action out. `value` is put together only where it is read out: with VoiceOver off every row of a list
+    /// had its sentence made, dates and all, for nobody (round 43).
+    func taskRowSpeech(label: String, value: @autoclosure @escaping () -> String, actionName: String, canToggle: Bool = true,
                        toggle: @escaping () -> Void) -> some View {
         modifier(TaskRowSpeechModifier(label: label, value: value, actionName: actionName, canToggle: canToggle,
                                        toggle: toggle))
@@ -80,7 +81,7 @@ extension View {
 
 private struct TaskRowSpeechModifier: ViewModifier {
     let label: String
-    let value: String
+    let value: () -> String
     let actionName: String
     let canToggle: Bool
     let toggle: () -> Void
@@ -91,7 +92,7 @@ private struct TaskRowSpeechModifier: ViewModifier {
             content
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(label)
-                .accessibilityValue(value)
+                .accessibilityValue(value())
                 .accessibilityIdentifier("taskRow")
                 .accessibilityActions {
                     if canToggle { Button(actionName, action: toggle) }

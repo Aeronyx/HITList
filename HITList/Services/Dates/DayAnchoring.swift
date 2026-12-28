@@ -252,7 +252,7 @@ enum DayAnchoring {
             syncLog("Days anchored on the first run of this build: \(count.description)\(count.leftAloneSuffix)", .notice, fields)
             return .rewrote(count, backup: backup)
         } catch {
-            context.rollback()
+            context.takeBack()
             log.error("First-run day pass failed and was rolled back: \(error.localizedDescription, privacy: .public)")
             syncLog("Anchoring days failed and was undone; tried again next launch", .error, SyncLogFormat.errorFields(error))
             return .failed(error.localizedDescription)
@@ -384,7 +384,7 @@ enum DayAnchoring {
             }
             return count
         } catch {
-            context.rollback()
+            context.takeBack()
             log.error("Import day pass failed and was rolled back: \(error.localizedDescription, privacy: .public)")
             syncLog("Anchoring days after an import failed and was undone; tried again after the next import", .error,
                     SyncLogFormat.errorFields(error))

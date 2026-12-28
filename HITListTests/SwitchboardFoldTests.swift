@@ -69,7 +69,7 @@ final class SwitchboardFoldTests: XCTestCase {
     func testAnEmptyStoreForgetsNoFoldAndABoardThatComesBackIsFoldedAsLeft() throws {
         SwitchboardFolds.save(SwitchboardFolds().setting(bed, folded: true))
         let empty = ModelContainerFactory.preview()
-        var window: AnyObject? = show(FlipboardView(selectedTask: .constant(nil)).environment(PopoutController()).modelContainer(empty))
+        var window: AnyObject? = show(FlipboardView().environment(PopoutController()).modelContainer(empty))
         spin()
         XCTAssertTrue(SwitchboardFolds.load().isFolded(bed), "the Flipboard on an empty store forgot a fold")
         window = nil
@@ -78,7 +78,7 @@ final class SwitchboardFoldTests: XCTestCase {
         let back = try Flipboard.createSwitchboard(name: "Before Bed", in: refilled.mainContext)
         back.id = bed
         try refilled.mainContext.save()
-        window = show(FlipboardView(selectedTask: .constant(nil)).environment(PopoutController()).modelContainer(refilled))
+        window = show(FlipboardView().environment(PopoutController()).modelContainer(refilled))
         spin()
         XCTAssertTrue(SwitchboardFolds.load().isFolded(bed), "the board came back folded as it was left")
         XCTAssertNotNil(window)

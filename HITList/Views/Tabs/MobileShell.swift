@@ -26,8 +26,11 @@ struct MobileShell: View {
     /// The system's bar column, measured: on the Duo's outer display it is the trailing safe area.
     @State private var bar = BarColumn()
     @Binding var place: ShellPlace
-    /// Settings → General → Start screen at launch (through `place`); Today unless chosen otherwise.
+    /// The page on show. Settings → General → Start screen at launch (through `place`); Today unless chosen otherwise.
     @State private var tab: MobileTab
+    /// The tab the island shows, a frame ahead of the page (`turn(to:)`).
+    @State private var chosen: MobileTab
+    @State private var nextFrame = NextFrame()
     /// The pushed screens of the tab on show: `MobileDestination.browse` and the `SidebarItem` lists pushed
     /// from Browse. A tab left for another goes back to its first screen (`popToRoot`); only the start place
     /// (`place`, handed over by a fold) arrives with screens already pushed.
@@ -35,6 +38,8 @@ struct MobileShell: View {
     /// The same screens as values (`PhoneStack`): a `NavigationPath` can't be read back.
     @State private var stacks: [MobileTab: PhoneStack]
     @State private var now = Date()
+    /// What the magnifying glass on a tab's first screen does.
+    @State private var browse = BrowseOpener()
     /// The on-screen keyboard is up: the upright island and its "+" step aside (`IslandPlacement.showsChrome`).
     @State private var keyboardUp = false
 
@@ -43,6 +48,7 @@ struct MobileShell: View {
         let start = place.wrappedValue
         let stack = PhoneStack(start.routes)
         _tab = State(initialValue: start.tab)
+        _chosen = State(initialValue: start.tab)
         _paths = State(initialValue: start.routes.isEmpty ? [:] : [start.tab: stack.path])
         _stacks = State(initialValue: start.routes.isEmpty ? [:] : [start.tab: stack])
     }
@@ -79,10 +85,15 @@ struct MobileShell: View {
         // The quick-add card docks above the keyboard; the island stays put underneath it.
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onGeometryChange(for: BarColumn.self) { BarColumn($0) } action: { bar = $0 }
+        .onChange(of: chosen) { _, new in
+            // What is open goes with the tap. A card opened after it, before the page has turned, is the person's next step.
+            popouts.closeAll()
+            turn(to: new)
+        }
         // Leaving a tab takes it back to its first screen (brief 63, George: Browse opened on a tab should be
         // gone when you come back to it). Its stack is still fading out, and keeps the frame it left on.
-        .onChange(of: tab) { left, _ in
-            popouts.closeAll()
+        .onChange(of: tab) { left, new in
+            if chosen != new { chosen = new } // a page Siri, a link or a widget asked for: at once, as the app may not be in front yet
             popToRoot(left)
             report()
         }
@@ -99,8 +110,13 @@ struct MobileShell: View {
         }
         // Siri / Shortcuts "Open Today / Inbox / Upcoming" (brief 46).
         .intentRouting(tab: $tab)
+        .onAppear {
+            // By the bindings alone: a closure over the shell would hold the opener that holds it.
+            let paths = $paths, tab = $tab
+            browse.open = { paths.wrappedValue[tab.wrappedValue, default: NavigationPath()].append(MobileDestination.browse) }
+        }
         #if DEBUG || RESPONSE_PROBE
-        .modifier(ProbeHooks(tab: $tab, open: probeOpen))
+        .modifier(ProbeHooks(tab: $chosen, open: probeOpen))
         #endif
     }
 
@@ -250,7 +266,7 @@ struct MobileShell: View {
     }
 
     private func tabBar(axis: Axis) -> some View {
-        MobileTabBar(selection: $tab, day: Calendar.current.component(.day, from: now), axis: axis) { reselected in
+        MobileTabBar(selection: $chosen, day: Calendar.current.component(.day, from: now), axis: axis) { reselected in
             // Tapping the current tab again goes back to its first screen.
             popToRoot(reselected)
             report()
@@ -277,6 +293,14 @@ struct MobileShell: View {
         report()
     }
 
+    /// Shows the page of the tab just tapped, one frame after the island has shown the tap (round 43). Building a page takes
+    /// the main thread a tenth of a second and more, in which nothing the app draws moves: with the two together the tap looked
+    /// unheard for that long. The island is drawn first and its pill is on its way by itself (`IslandPill`).
+    private func turn(to new: MobileTab) {
+        guard new != tab else { return }
+        nextFrame.run { if chosen == new { tab = new } }
+    }
+
     /// Hands `ContentView` where this shell is.
     private func report() {
         let now = ShellPlace(tab: tab, routes: stacks[tab]?.routes ?? [])
@@ -287,9 +311,7 @@ struct MobileShell: View {
     private func stack(for tab: MobileTab) -> some View {
         NavigationStack(path: path(tab)) {
             root(tab)
-                .environment(\.mobileChrome, MobileChrome(control: .forScreen(atTabRoot: true)) {
-                    paths[tab, default: NavigationPath()].append(MobileDestination.browse)
-                })
+                .environment(\.mobileChrome, MobileChrome(control: .forScreen(atTabRoot: true), browse: browse))
                 .navigationDestination(for: SidebarItem.self) { item in
                     ListScreen(item: item)
                         .environment(\.mobileChrome, MobileChrome(control: .forScreen(atTabRoot: false)))
@@ -330,5 +352,33 @@ struct MobileShell: View {
         }
     }
 }
-#endif
 
+/// Runs something once what has just been changed is on its way to the screen.
+@MainActor
+final class NextFrame {
+    private var link: CADisplayLink?
+    private var ticks = 0
+    private var work: (() -> Void)?
+
+    /// `work` in the frame after the one that shows what was changed before this call, in place of any still waiting.
+    func run(_ work: @escaping () -> Void) {
+        self.work = work
+        ticks = 0
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    /// The first tick can still come before the change is drawn, in the same frame (it did every other time); the second can't.
+    @objc private func tick() {
+        ticks += 1
+        guard ticks > 1 else { return }
+        link?.invalidate()
+        link = nil
+        let work = work
+        self.work = nil
+        work?()
+    }
+}
+#endif

@@ -737,6 +737,15 @@ final class PopoutController {
         Task { await NotificationScheduler.reschedule(context: context) }
     }
 
+    /// The task on show, for a page that opens one or closes the one it deletes. A page asks here and is handed no `Binding` for
+    /// it: SwiftUI can't tell that a binding to something outside the page has not changed, so it drew such a page again, rows and
+    /// all, at every step of its coming up and once more as it was left (round 43: Upcoming's 25 rows 92 times and the
+    /// Flipboard's 8 switches 40 times for one tap on the bottom bar).
+    var selectedTask: TaskItem? {
+        get { task }
+        set { if let newValue { open(newValue) } else { closeTask() } }
+    }
+
     /// For lists that select rows (`List(selection:)`): selecting a row presents its popout, and the
     /// selection reads back as the task on show, so the row stays highlighted while it is open.
     var selection: Binding<TaskItem?> {

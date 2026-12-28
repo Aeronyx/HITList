@@ -56,31 +56,18 @@ struct TaskRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: TaskRowMetrics.checkGap) {
-            TaskRowCheckbox(isChecked: isChecked, color: checkColor, completing: completionPhase == .pending,
-                            accessibilityLabel: isChecked ? "Mark incomplete" : isSwitch ? "Flip switch" : "Complete task",
-                            action: onToggleCompletion)
-
-            VStack(alignment: .leading, spacing: ListMetrics.rowLineGap) {
-                TaskRowTitle(title: task.title, isChecked: isChecked)
-                // The description's first line, Todoist style; the popout shows the rest.
-                TaskRowNotes(notes: task.notes)
-                metaLine
-            }
-            #if os(iOS)
-            // To the row's trailing inset, where the headers, the hairline and the toolbar end (brief 115): a trailing
-            // Spacer took the stack's 12 pt check gap before it, so every Group stopped 12 pt short of them.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            #endif
-            #if os(macOS)
-            // Priority shows as the checkbox's colour alone; no "P1" badge.
-            Spacer(minLength: 0)
-            #endif
+        TaskRowBox {
+            row
+                .separatorClearsTheBarColumn()
+                .taskRowSpeech(label: task.title, value: TaskRowSpeech.value(speechParts),
+                               actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: isSwitch),
+                               toggle: onToggleCompletion)
+                // Pick Date…: the app's calendar on the row, the task's day ringed; a day moves it there, No date removes it.
+                // Fitted as the editor's date card is (brief 196).
+                .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.dueDate, now: now,
+                             onPick: { move(to: $0) }, onRemove: { move(to: nil) })
         }
         .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion)
-        .taskRowSpeech(label: task.title, value: TaskRowSpeech.value(speechParts),
-                       actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: isSwitch),
-                       toggle: onToggleCompletion)
         .contextMenu {
             Menu("Priority") {
                 ForEach(Priority.allCases, id: \.self) { p in
@@ -102,12 +89,33 @@ struct TaskRow: View {
                 Self.deleteFromMenu(task, popouts: popouts, in: context, then: onDelete)
             } label: { Label("Delete", systemImage: "trash") }
         }
-        // Pick Date…: the app's calendar on the row, the task's day ringed; a day moves it there, No date removes it.
-        // Fitted as the editor's date card is (brief 196).
-        .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.dueDate, now: now,
-                     onPick: { move(to: $0) }, onRemove: { move(to: nil) })
         // The list's swipes (`taskRowSwipes`) leave out Tomorrow and Pick Date on a switch's row (brief 196).
         .preference(key: TaskRowMovesDateKey.self, value: movesDate)
+    }
+
+    /// What the row draws: the check circle, the title, the description's first line and the meta line.
+    private var row: some View {
+        HStack(alignment: .top, spacing: TaskRowMetrics.checkGap) {
+            TaskRowCheckbox(isChecked: isChecked, color: checkColor, completing: completionPhase == .pending,
+                            accessibilityLabel: isChecked ? "Mark incomplete" : isSwitch ? "Flip switch" : "Complete task",
+                            action: onToggleCompletion)
+
+            VStack(alignment: .leading, spacing: ListMetrics.rowLineGap) {
+                TaskRowTitle(title: task.title, isChecked: isChecked)
+                // The description's first line, Todoist style; the popout shows the rest.
+                TaskRowNotes(notes: task.notes)
+                metaLine
+            }
+            #if os(iOS)
+            // To the row's trailing inset, where the headers, the hairline and the toolbar end (brief 115): a trailing
+            // Spacer took the stack's 12 pt check gap before it, so every Group stopped 12 pt short of them.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            #endif
+            #if os(macOS)
+            // Priority shows as the checkbox's colour alone; no "P1" badge.
+            Spacer(minLength: 0)
+            #endif
+        }
     }
 
     /// Whether this row offers a move of its date: not on a Flipboard switch's (`TaskRescheduling.movesDate`).
@@ -466,6 +474,21 @@ struct TaskRowNotes: View {
     }
 }
 
+/// A list row's content in one container (round 43): what branches (the separator beside the bar column, VoiceOver's reading) and
+/// what opens over the row (its calendar, outside the branches so that it stays open when one of them turns) go in here, what the
+/// list itself reads (insets, background, menu, swipes) outside.
+///
+/// Not for looks: it changes no pixel. A list asks each kind of row how many views it is. With a menu, swipes and a branch or a
+/// pop-up side by side on the outside SwiftUI can't tell without building the row, so it built every row of the list each time
+/// the list was opened, not the dozen on screen. `-LogForEachSlowPath YES` names the lists it can't tell of.
+struct TaskRowBox<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 0) { content }
+    }
+}
+
 extension View {
     /// A task row's place in its list: its own insets (the same above and below, and the same on every list, so rows
     /// are equal heights and sit the same distance under every header), the hairline, and the slide toward the
@@ -474,7 +497,6 @@ extension View {
         let slide = completionPhase == .animating && !calmMotion ? CompletionMotion.slideDistance : 0
         return self
             .listRowInsetsOnMargin(compact: compact) // the list's margin, the system's on iPhone (brief 99)
-            .separatorClearsTheBarColumn()
             .listRowSeparatorTint(Theme.separator)
             .contentShape(Rectangle())
             .offset(x: slide)

@@ -39,7 +39,9 @@ final class ScreenPillUITests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchEnvironment["HITLIST_STORE_SUFFIX"] = "uitest-184-\(UUID().uuidString.prefix(8))"
-        app.launchArguments += ["-disableCloudKit", "YES", "-hideTips", "-seedDemoData", "YES", "-upcomingLayout", "tasks"]
+        // Upcoming as it is on a new store, in its list. Not by `-upcomingLayout tasks`: an argument beats what the menu writes, and Week
+        // showed all the same only as long as the page was drawn again for nothing (until 1.0.2).
+        app.launchArguments += ["-disableCloudKit", "YES", "-hideTips", "-seedDemoData", "YES"]
     }
 
     // MARK: - The walk

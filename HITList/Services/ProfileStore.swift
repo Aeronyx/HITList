@@ -242,7 +242,7 @@ struct ProfileStore {
             try context.save()
             log(message, .info, fields)
         } catch {
-            context.rollback()
+            context.takeBack()
             log("\(message) failed to save: \(error.localizedDescription)", .error, SyncLogFormat.errorFields(error))
             throw error
         }

@@ -5,6 +5,22 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 1.0.2
+
+Round 43 (`dev/briefs/ROUND-43.md`), the night George moved in. "On mobile, moving between pages using the bottom bar is quite
+slow/unreactive; could you try and fix that too please?"
+
+- **iPhone: the bar at the bottom answers at once.** A tap lights its tab and sets the pill moving in the next frame; the page follows. Until
+  now nothing on the screen moved before the new page was built. The system moves the pill now, so the app being busy can't hold it up.
+- **iPhone: its pages open faster**, with about half the work. Inbox, Upcoming and the Flipboard were drawn three to five times over as they
+  opened, and the page being left once or twice more (92 drawings of a row for the 25 that Upcoming had on screen, 40 of a switch for the
+  Flipboard's 8); every row of a list was built, not the dozen on screen; each switch worked out its clock some thirty times; VoiceOver's sentence
+  for every row was put together with VoiceOver off; and the sounds were loaded before the first page showed. Each is done once now, or when
+  it is needed. Lists on the Mac and the iPad build only the rows they show, too.
+- **iOS 26 and macOS 26: a change that can't be saved is taken back whole.** With the disk full, a task Claude could not add stayed in the list, so
+  asking again made two, and HITList could quit. New in 1.0.1, and found by its tests on GitHub's macOS 26; iOS 27 and macOS 27 never had it. The
+  same goes for a change of profile, the merging of duplicates and the pass over the dates.
+
 ## 1.0.1 — build 39, 2026-12-27
 
 HITList as a connector of the Claude account (round 42, `dev/briefs/ROUND-42.md`). George, the afternoon of 1.0: "I was hoping for a more

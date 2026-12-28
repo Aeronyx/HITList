@@ -1,0 +1,32 @@
+import SwiftData
+
+/// After a save that failed (a full disk, for one). Before iOS and macOS 27 SwiftData needs more than its own `rollback()` then.
+extension ModelContext {
+    /// Takes back everything since the last save: new rows go, changed and deleted ones are what the store has, and what is read next is
+    /// that. Use it on the main context in place of `rollback()`, which is not enough by itself, on two counts:
+    /// - A new row stays on the Group it was put in, and the next save writes it as a blank task (`TodoistImporter`): the new rows
+    ///   are deleted by hand first.
+    /// - Before 27 what was taken back is still read once more (`readAfterAFailedSave`): a task that could not be added or renamed was
+    ///   there all the same, and reading a Group that had been made with it ended the app (round 43, GitHub's macOS 26: "This model
+    ///   instance was invalidated").
+    ///
+    /// Ten kinds of change were tried both ways, each in a process of its own: on macOS 26 a `rollback()` with nothing read after it
+    /// was right for none of them, this for all ten, and on macOS 27 both were (`TakeBackTests` has the same ten).
+    func takeBack() {
+        let new = insertedModelsArray
+        for model in new { delete(model) }
+        rollback()
+        let gone = Set(new.map(\.persistentModelID))
+        readAfterAFailedSave { if gone.contains($0.persistentModelID) { delete($0) } }
+    }
+
+    /// Reads each kind of row once. Before iOS and macOS 27 the first fetch after a save that failed is not of what there is: a new row
+    /// that still waits to be saved comes twice, and what was rolled back comes again; the fetch after it is right (macOS 26.7.3).
+    /// `each` is given every row that came.
+    func readAfterAFailedSave(_ each: (any PersistentModel) -> Void = { _ in }) {
+        func read<Model: PersistentModel>(_ type: Model.Type) {
+            for model in (try? fetch(FetchDescriptor<Model>())) ?? [] { each(model) }
+        }
+        for type in HITListSchema.models { read(type) }
+    }
+}

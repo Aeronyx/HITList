@@ -1,6 +1,6 @@
-# HITList handoff (2026-12-27)
+# HITList handoff (2026-12-28)
 
-For the chat that takes over as HITList's supervisor: an Opus 5.6 chat from this date (a Fable 5.2 chat ran rounds 16
+For the chat that takes over as HITList's supervisor: an Opus 5.6 chat since 2026-12-26 (a Fable 5.2 chat ran rounds 16
 to 40). This page is the short way in. The handbook, `dev/SUPERVISOR.md`, has the reasons and the detail, and wins
 wherever the two differ. When a round ends, bring "Where things stand" and "Open" below up to date with the handbook's
 section 8.
@@ -11,27 +11,25 @@ section 8.
 2. `dev/SUPERVISOR.md`, sections 1 to 3 (the app and George, the environment, the rules that must never break), 6
    (releases), 7 (what he has decided: never re-ask) and 8 (where things stand). Sections 4 and 5 (a round step by
    step, who owns which files) when you start a round. Everything from "8-39" down is history: open one when you need it.
-3. `dev/briefs/COMMON.md`: its two top sections, the Round 42 record and the Round 41 block and record. Every delegated session
+3. `dev/briefs/COMMON.md`: its two top sections, the Round 43 and 42 records and the Round 41 block. Every delegated session
    reads this file, so a rule for them goes there.
-4. `dev/briefs/ROUND-42.md` (the last round: what was asked, decided, proven and left open), then `ROUND-41.md` for
-   what it inherited.
+4. `dev/briefs/ROUND-43.md` (the last round: what was asked, found, measured and left open), then `ROUND-42.md` for
+   the connector.
 5. `dev/SYNC-ENGINE.md` only for sync work (section 14 for the friends' move).
 
 The memory folder loads into every session in this folder and holds the same rules in shorter form.
 
 ## Where things stand
 
-- **1.0.0 (build 38) is released** (2026-12-27; tags `v1.0.0` and `build-38`, pushed) and on George's Mac and iPhone. That afternoon they brought
-  everything over from Todoist for the last time ("Import successful"): **HITList is their main app now**, with Todoist kept a few weeks as a
-  fallback. Friends get 1.0.0 from TestFlight.
-- **1.0.1 is on master, not released** (round 42, `dev/briefs/ROUND-42.md`): HITList as a connector of the Claude account, for Claude Duet, claude.ai and
-  Claude's phone apps, through George's own relay; eleven tools; filters that know deadlines. Nothing of it is live until George redeploys the
-  relay (`cd relay/stream-inbox && ./setup.sh`, Return at its three questions), releases, and connects it (the steps are in `ROUND-42.md`). The first
-  release run stopped on a test that George's mouse had touched; mended and pushed the same evening. Before the next run they sign in to Xcode again
-  (Settings… → Accounts): a build of ours made it drop the account, and `release.sh` checks that first now.
+- **1.0.1 (build 39) is released** (2026-12-27, late; tags `v1.0.1` and `build-39`, pushed) and on George's Mac and iPhone with Claude
+  integration on: HITList as a connector of the Claude account, through their own relay (round 42). **HITList is their main app** since they brought
+  everything over from Todoist on 1.0.0 that afternoon; they went on in Todoist for one evening more and were about to import once more
+  (Undo last import, then import), connect Duet, and be done with Todoist. Ask how it went. Friends get it from TestFlight.
+- **1.0.2 is on master, not released** (round 43, `dev/briefs/ROUND-43.md`): the iPhone's bottom bar answers at once and its pages open with about half
+  the work; a change that can't be saved is taken back whole on iOS and macOS 26. `scripts/release.sh --version 1.0.2 --quick`, then the push.
 - George's Mac runs macOS 27.2.1 with Xcode 27.2; his phone is an iPhone 16. Both run TestFlight builds, and so do a
   few friends (internal testers, on iOS and macOS 26 or 27).
-- The next brief is 228, the next round 43, the next release 1.0.2 (each release adds 0.0.1).
+- The next brief is 228, the next round 44, the next release 1.0.2, then 1.0.3 (each release adds 0.0.1).
 - **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
   large import gains by it; it wants the two reviewers of any change to how a store moves).
 - **CI**: green on `4698501b` (1.0.0, macOS 26); look at the run of the last push. It takes half an hour once GitHub has a machine, which it often has not: a run that failed with no
@@ -45,7 +43,7 @@ The memory folder loads into every session in this folder and holds the same rul
    CloudKit Console, and each device then backs up, moves itself and merges. Owed first: every device of every friend on
    0.9.23 or later, and one rehearsal on iCloud's Development side with his iPhone as the second device, with him near. He
    has said he will wait until that is ready. 1.0 does not wait for it.
-2. **Choices made for him, his to reverse**: `ROUND-42.md`, `ROUND-41.md` and `ROUND-40.md`, "Decided by the supervisor".
+2. **Choices made for him, his to reverse**: `ROUND-43.md`, `ROUND-42.md`, `ROUND-41.md` and `ROUND-40.md`, "Decided by the supervisor".
 3. **Left for later**: `ROUND-42.md` and `ROUND-41.md`, "Left open". First of it: quick add's sub-task lines at speed, typing dropped from an
    open Mac card by ⌘N or another list, brief 217, Quill's sprites (iterate, never redesign).
 

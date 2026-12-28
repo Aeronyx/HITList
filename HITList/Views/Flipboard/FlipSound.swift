@@ -31,6 +31,17 @@ enum FlipSound {
         chargedPlayer.prepare()
     }
 
+    /// `prepare()` once the board is drawn and at rest (`CompletionFeedback.prepareSoon`). A flip before then loads its own.
+    static func prepareSoon() {
+        guard waiting == nil else { return }
+        waiting = Task {
+            try? await Task.sleep(for: CompletionFeedback.afterThePage)
+            waiting = nil
+            prepare()
+        }
+    }
+    private static var waiting: Task<Void, Never>?
+
     static func play() {
         guard isEnabled else { return }
         player.play()
