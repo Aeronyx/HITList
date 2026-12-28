@@ -110,7 +110,7 @@ He releases 0.9.20 and redeploys the relay.
 The road to 1.0, as George was told on 2026-11-20 and again on 2026-11-30: his own days on the engine (since
 2026-11-20, no fault reported), his word for his friends (stage 6 below: the `HLRollout` record), two weeks with no
 sync report, then the release that removes the mirror (stage 7); App Store paperwork beside it (support and privacy
-URLs, privacy answers, screenshots); the iPhone's tab switches (the structural fix owed since round 34); and what
+URLs, privacy answers, screenshots); (the iPhone's tab switches, owed since round 34, are done: round 43); and what
 was never proven (iOS 18 and macOS 15, Shared Tasks with two accounts, VoiceOver with a person, the share extension
 and the window on a real Mac).
 

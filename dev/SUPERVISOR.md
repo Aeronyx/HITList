@@ -59,6 +59,11 @@ How George works with you:
   under it, and George's lay in the corner where the tests open their windows. A test that needs a mouse uses `MadeUpMouse.move(over:to:)`.
 - **A failed app test gets a second try, alone** (`scripts/test.sh`, since 1.0.1): up to three, never after a crash or a failed build. The summary and
   `build.noindex/logs/second-tries.log` name them. Look at each one: 1.0.1's was the app's own fault.
+- **macOS 26 answers a question in a minute** (round 43): this Mac has none, so push a branch `probe/<name>` that carries a workflow of its own
+  (`on: push: branches: ['probe/**']`, `runs-on: macos-26`) and runs one program or a few test classes. Begin its script with `set +e`: GitHub's shell
+  ends at the first error, before what you wanted printed. Delete the branch when it has answered.
+- **Two simulators at a time.** Four, two of them new, took this Mac's load to 700, and tests failed because the app could not start. One that boots
+  for the first time is busy for minutes by itself.
 - **A split of the Mac's suite of your own is whole only when it counts what `scripts/test.sh macos` counts**: round 42's left out
   `HITListTests/SyncEngine`, 290 tests, and "every test passed" was not so.
 - Tests: `scripts/test.sh` (core under two minutes, the Mac about twenty, iOS about ten), or `scripts/test.sh core`,
@@ -1553,7 +1558,24 @@ through his own relay, and Claude can do there what he can**. The supervisor's c
 switch, off until switched on, on each device; Shared Tasks stay out of Claude's reach; the relay keeps a copy of the open tasks only if he asks for
 one; a change that finds no device waits three days.
 
-## 8. Where things stand (2026-12-27, evening: 1.0.1 on master, not released)
+## 8. Where things stand (2026-12-28, night: 1.0.1 released; 1.0.2 on master, not released)
+
+**1.0.1 (build 39) is released** and on George's Mac and iPhone, with Claude integration on. It is their main app; they were about to redo the import from
+Todoist once more and to connect Duet, and had the steps for both.
+
+**1.0.2 is on master** (round 43, `dev/briefs/ROUND-43.md`; the supervisor alone): the iPhone's bottom bar answers a tap in the next frame and its pages
+open with about half the work, and a change that can't be saved is taken back whole on iOS and macOS 26 (GitHub's macOS 26 had found it in 1.0.1).
+**No model and no record changed since 0.9.21**: nothing to migrate, no schema to deploy.
+
+**Proven**: `ROUND-43.md`, "Proof". Not proven: the bar and the pages on George's own iPhone, with iCloud at work (all of it was measured on a simulator).
+
+**What George does**: `scripts/release.sh --version 1.0.2 --quick`; when the macOS build shows Ready to Test, `git push origin master --tags`; the update on both
+devices.
+
+**Open with them**: how the last import and Duet went; whether the bar feels right on their iPhone; Shared Tasks, which stay out of Claude's reach; the App
+Store, theirs to decide; the word for their friends (the rehearsal first). The next brief number is 228, the next round 44.
+
+## 8-42. Round 42's state (2026-12-27, evening: 1.0.1 on master, not released; kept for the record)
 
 **1.0.0 (build 38) is released** and on George's Mac and iPhone; that afternoon they brought everything over from Todoist and made HITList their main app.
 **1.0.1 is on master** (round 42, `dev/briefs/ROUND-42.md`): HITList as a connector of the Claude account. Three parts, each built by one and read by
