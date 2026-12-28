@@ -332,7 +332,6 @@ private struct BalancedSplit: ViewModifier {
 /// The screen for a sidebar item: the Mac and iPad detail column, and every iPhone tab and pushed screen.
 struct ListScreen: View {
     let item: SidebarItem
-    @Environment(PopoutController.self) private var popouts
 
     var body: some View {
         #if os(macOS)
@@ -352,12 +351,12 @@ struct ListScreen: View {
             SearchScreen()
         case .flipboard:
             // Adding from the Flipboard has no defaults (switches are added with its own "+").
-            FlipboardView(selectedTask: popouts.selection)
+            FlipboardView()
                 .quickAddEntry(.plain, showsButton: false)
         case .inbox:
-            InboxView(selectedTask: popouts.selection)
+            InboxView()
         case .upcoming:
-            UpcomingView(selectedTask: popouts.selection)
+            UpcomingView()
         default:
             TaskListView(selection: item)
         }

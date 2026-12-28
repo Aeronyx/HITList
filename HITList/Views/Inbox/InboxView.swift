@@ -10,12 +10,11 @@ import HITListCore
 /// Shared tasks with a date are rows here too, among yours (brief 62); sorted by Group they are one section, Shared
 /// Tasks, after your Groups and before "Ungrouped" (brief 64).
 struct InboxView: View {
-    @Binding var selectedTask: TaskItem?
     /// Here, not in the list, so the list's query can follow it (review 154, finding 2(a)).
     @State private var showCompleted = false
 
     var body: some View {
-        InboxContent(selectedTask: $selectedTask, showCompleted: $showCompleted)
+        InboxContent(showCompleted: $showCompleted)
             #if DEBUG || RESPONSE_PROBE
             // Brief 193: the autopilot's Show completed, as the view options' switch sets it.
             .onChange(of: ProbeDriver.shared.order) { _, order in
@@ -28,7 +27,6 @@ struct InboxView: View {
 /// The Inbox's screen (`InboxView`): its rows held between bodies (`ListCache`) and worked out from its own query, the
 /// Inbox's tasks as `TaskListView.tasks(for: .inbox, …)` fetches them (top level; open ones unless Show completed).
 private struct InboxContent: View {
-    @Binding var selectedTask: TaskItem?
     @Binding var showCompleted: Bool
 
     @Environment(\.modelContext) private var context
@@ -60,8 +58,7 @@ private struct InboxContent: View {
     /// The store's predicate for the Inbox's completed tasks while Show completed's rows are cut (brief 211).
     private let completedPredicate: Predicate<TaskItem>?
 
-    init(selectedTask: Binding<TaskItem?>, showCompleted: Binding<Bool>) {
-        _selectedTask = selectedTask
+    init(showCompleted: Binding<Bool>) {
         _showCompleted = showCompleted
         let windowed = showCompleted.wrappedValue && ShowCompletedWindow.isOn
         let predicate = windowed ? ShowCompletedWindow.completedPredicate(for: .inbox, day: Date(), groupID: nil) : nil
@@ -194,13 +191,13 @@ private struct InboxContent: View {
             if let title = InboxText.reviewMenuItem(count: listed.reviewCount) { Button { processing = true } label: { Label(title, systemImage: "tray.and.arrow.down") } }
         }
         .sheet(isPresented: $processing) {
-            InboxProcessView(selectedTask: $selectedTask)
+            InboxProcessView(selectedTask: popouts.selection)
         }
         // No clock at rest (review 154, finding 3): drawn again at the next moment a row changes by itself.
         .listClock(listed.moment, now: $now)
         .onReceive(CalendarChange.moments) { now = $0 } // brief 82's follow-up: a new zone or day shows at once, not at the next minute
         .onAppear {
-            CompletionFeedback.shared.prepare()
+            CompletionFeedback.shared.prepareSoon()
             sharedRows.start()
         }
     }
@@ -209,11 +206,10 @@ private struct InboxContent: View {
         List(selection: popouts.listSelection) {
             ForEach(sections, id: \.key) { section in
                 Section {
-                    ForEach(section.tasks) { item in
-                        switch item.kind {
-                        case .own(let task): row(task, hidesDay: Self.namesDay(section.key))
-                        case .shared(let shared): sharedRow(shared, hidesDay: Self.namesDay(section.key))
-                        }
+                    ListRowsForEach(rows: section.tasks) { task in
+                        row(task, hidesDay: Self.namesDay(section.key))
+                    } shared: { shared in
+                        sharedRow(shared, hidesDay: Self.namesDay(section.key))
                     }
                 } header: {
                     if section.key != .all {
@@ -263,7 +259,7 @@ private struct InboxContent: View {
                 popouts.move(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now), in: context)
             }, delete: {
                 popouts.requestSwipeDelete(task) {
-                    if selectedTask?.id == task.id { selectedTask = nil }
+                    if popouts.selectedTask?.id == task.id { popouts.selectedTask = nil }
                     TaskActions.delete(task, in: context)
                 }
             })

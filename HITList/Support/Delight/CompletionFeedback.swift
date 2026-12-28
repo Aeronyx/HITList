@@ -29,6 +29,7 @@ final class CompletionFeedback {
     private let defaults: UserDefaults
     private let sound: FeedbackOutput
     private let haptics: FeedbackOutput
+    private var waiting: Task<Void, Never>?
 
     /// Nil outputs mean the real sound and haptic (default arguments can't build main-actor objects).
     init(defaults: UserDefaults = AppGroup.defaults, sound: FeedbackOutput? = nil, haptics: FeedbackOutput? = nil) {
@@ -49,6 +50,20 @@ final class CompletionFeedback {
         if isSoundEnabled { sound.prepare() }
         if areHapticsEnabled { haptics.prepare() }
     }
+
+    /// `prepare()` once the page that has just come up is drawn and at rest: loading the sound held the first page's first frame
+    /// (round 43). A completion before then loads it itself.
+    func prepareSoon() {
+        guard waiting == nil else { return }
+        waiting = Task { [weak self] in
+            try? await Task.sleep(for: Self.afterThePage)
+            self?.waiting = nil
+            self?.prepare()
+        }
+    }
+
+    /// Longer than a page takes to come up (`HITMotion.TabSwitch`), shorter than a person takes to complete something on it.
+    static let afterThePage = Duration.milliseconds(500)
 
     /// The ▶ button in Settings: plays the selected sound even while it isn't otherwise played.
     func previewSound() {

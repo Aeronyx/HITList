@@ -255,7 +255,7 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         Self.keptContainers.append(container)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: AnyView(FlipboardView(selectedTask: .constant(nil), initialCard: .add)
+        let host = NSHostingView(rootView: AnyView(FlipboardView(initialCard: .add)
             .environment(PopoutController()).modelContainer(container)))
         window.contentView = host
         host.layoutSubtreeIfNeeded()

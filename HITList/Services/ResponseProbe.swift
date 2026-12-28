@@ -80,6 +80,12 @@ enum ResponseProbe {
         return (lengths.reduce(0, +), lengths.max() ?? 0, span.count)
     }
 
+    /// The main thread's runs of 3 ms and more between two moments, each as its start and end in milliseconds after the first.
+    fileprivate static func spans(from: CFTimeInterval, to: CFTimeInterval) -> String {
+        allRuns.filter { $0.1 > from && $0.0 < to && $0.1 - $0.0 >= 0.003 }
+            .map { String(format: "%.0f-%.0f", max(0, $0.0 - from) * 1000, ($0.1 - from) * 1000) }.joined(separator: " ")
+    }
+
     /// When the longest main-thread run between two moments ended.
     fileprivate static func longestRunEnd(from: CFTimeInterval, to: CFTimeInterval) -> CFTimeInterval? {
         allRuns.filter { $0.1 > from && $0.0 < to }.max { ($0.1 - $0.0) < ($1.1 - $1.0) }?.1
@@ -190,6 +196,8 @@ enum ResponseProbe {
 /// - `work`: the main thread's work in that time; `busy` and `longest`: its work, and its longest run, in the step's
 ///   window (the motion included);
 /// - `worst` and `slow`: the longest gap between two frames in the window, and how many gaps were over 32 ms.
+/// Before it, `runs <name> <from>-<to> …`: the main thread's runs of 3 ms and more in the step's first 0.6 s. The first ones, end
+/// to end, are the new screen being built, in which nothing the app draws moves; `frame` goes by the longest of them alone.
 /// `rest <name> <s> busy <ms> longest <ms> wakes <n>` is a screen left alone; `memory <name> <MB>` the footprint;
 /// `time <name> <ms>` a piece of work timed where it runs; `close`/`reopen` lines are described at `MacWindowSteps`.
 @MainActor
@@ -475,6 +483,7 @@ enum ResponseAutopilot {
         let built = ResponseProbe.longestRunEnd(from: t0, to: t0 + window) ?? t0
         let first = ticker.ticks.first(where: { $0.at >= built }) ?? ticker.ticks.first ?? (t0, t0)
         let toFrame = ResponseProbe.work(from: t0, to: first.at)
+        say("runs \(name(label)) " + ResponseProbe.spans(from: t0, to: t0 + 0.6))
         say(String(format: "step %@ frame %.0f work %.0f busy %.0f longest %.0f worst %.0f slow %d", name(label),
                    // A tick that comes late carries a target already past: the frame is then no sooner than the tick.
                    (max(first.target, first.at) - t0) * 1000, toFrame.busy * 1000, all.busy * 1000, all.longest * 1000,

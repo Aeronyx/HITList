@@ -7,8 +7,6 @@ import HITListCore
 /// you scroll. Mac (and a full-width iPad): a board of seven day columns (`UpcomingBoard`). Shared tasks with a
 /// date are rows, dots and cards among yours (brief 62).
 struct UpcomingView: View {
-    @Binding var selectedTask: TaskItem?
-
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The open tasks, oldest first (review 154, finding 2(a)): Upcoming schedules only open ones
@@ -209,7 +207,7 @@ struct UpcomingView: View {
                    now: $now)
         .onReceive(CalendarChange.moments) { now = $0 } // brief 82: a new zone or day moves the days (and the Mac board) at once
         .onAppear {
-            CompletionFeedback.shared.prepare()
+            CompletionFeedback.shared.prepareSoon()
             sharedRows.start()
             calendarEvents.start()
             coverEvents()
@@ -358,13 +356,13 @@ struct UpcomingView: View {
                 Section {
                     overdueHeader(schedule.overdue).headerRow()
                     if overdueExpanded {
-                        ForEach(schedule.overdue) { row($0) }
+                        ListRowsForEach(rows: schedule.overdue) { row($0) } shared: { sharedRow($0) }
                     }
                 }
                 #else
                 Section {
                     if overdueExpanded {
-                        ForEach(schedule.overdue) { row($0) }
+                        ListRowsForEach(rows: schedule.overdue) { row($0) } shared: { sharedRow($0) }
                     }
                 } header: {
                     // Outermost, like `headerRow()`: zero insets so the header text starts over the checkboxes.
@@ -380,13 +378,13 @@ struct UpcomingView: View {
                 Section {
                     dayHeader(day).headerRow()
                     eventRows(day.date)
-                    ForEach(day.items) { row($0) }
+                    ListRowsForEach(rows: day.items) { row($0) } shared: { sharedRow($0) }
                     addRow(day.date, isEmpty: day.items.isEmpty)
                 }
                 #else
                 Section {
                     eventRows(day.date)
-                    ForEach(day.items) { row($0) }
+                    ListRowsForEach(rows: day.items) { row($0) } shared: { sharedRow($0) }
                     addRow(day.date, isEmpty: day.items.isEmpty)
                 } header: {
                     dayHeader(day).listRowInsets(EdgeInsets())
@@ -421,21 +419,13 @@ struct UpcomingView: View {
         }
     }
 
-    @ViewBuilder
-    private func row(_ entry: Entry) -> some View {
-        switch entry.kind {
-        case .own(let task): row(task)
-        case .shared(let shared): sharedRow(shared)
-        }
-    }
-
     private func row(_ task: TaskItem) -> some View {
         let phase = completions.phase(of: task.id)
         // The row's own menu and calendar (brief 183: one menu for a task row everywhere), opened here by the swipe's
         // Pick Date too, and moving through this list's way (animated).
         return TaskRow(task: task, now: now, completionPhase: phase,
                        pickingDate: pickingDate(task.id), onMove: { move(task, to: $0) },
-                       onDelete: { if selectedTask?.id == task.id { selectedTask = nil } },
+                       onDelete: { if popouts.selectedTask?.id == task.id { popouts.selectedTask = nil } },
                        onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.task(task))
@@ -444,7 +434,7 @@ struct UpcomingView: View {
                 move(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now, calendar: calendar))
             }, pickDate: { pickingDateFor = task.id }, delete: {
                 popouts.requestSwipeDelete(task) {
-                    if selectedTask?.id == task.id { selectedTask = nil }
+                    if popouts.selectedTask?.id == task.id { popouts.selectedTask = nil }
                     TaskActions.delete(task, in: context)
                 }
             })
@@ -660,7 +650,7 @@ struct UpcomingView: View {
 
     private func open(_ entry: Entry) {
         switch entry.kind {
-        case .own(let task): selectedTask = task
+        case .own(let task): popouts.selectedTask = task
         case .shared(let row): popouts.openShared(SharedTaskRef(row))
         }
     }

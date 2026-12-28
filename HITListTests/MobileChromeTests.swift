@@ -37,14 +37,84 @@ final class MobileChromeTests: XCTestCase {
                                  "the stretch is over by the time the pill arrives")
     }
 
-    func testTheNewTabArrivesWithThePillAndTheOldOneLetsGoFirst() {
-        XCTAssertEqual(MobileTabBar.itemAnimation(selected: true, reduceMotion: false), HITMotion.tabPill)
-        XCTAssertEqual(MobileTabBar.itemAnimation(selected: false, reduceMotion: false), HITMotion.quick,
-                       "the outgoing tab is grey within 100 ms: never two tabs selected")
-        XCTAssertLessThan(HITMotion.Role.quick.arrival, 0.2)
-        XCTAssertNil(MobileTabBar.itemAnimation(selected: true, reduceMotion: true))
-        XCTAssertNil(MobileTabBar.itemAnimation(selected: false, reduceMotion: true))
+    /// Round 43: the island answers a tap in its next frame, however long the page takes to build. Its icons change at once, with no
+    /// animation that would stand still meanwhile, and Core Animation slides the pill.
+    func testThePillIsUnderItsCellWhicheverWayTheIslandRuns() {
+        // An iPhone 16's island: 393 pt less the sides and the pill's inset, at 3x, its cells 87.25 pt each on whole pixels.
+        let cells = CGSize(width: 393 - 2 * IslandMetrics.sideInset - 2 * IslandMetrics.pillInset, height: IslandMetrics.height)
+        let frames = (0..<4).map { IslandPillPlace(index: $0, count: 4).frame(in: cells, scale: 3) }
+        XCTAssertEqual(frames.first?.minX, 0)
+        XCTAssertEqual(frames.last?.maxX, cells.width)
+        for (a, b) in zip(frames, frames.dropFirst()) { XCTAssertEqual(a.maxX, b.minX, accuracy: 0.001, "side by side") }
+        for frame in frames {
+            XCTAssertEqual(frame.minX * 3, (frame.minX * 3).rounded(), accuracy: 0.001, "on a whole pixel")
+            XCTAssertEqual(frame.width, cells.width / 4, accuracy: 0.34)
+            XCTAssertEqual(frame.minY, IslandMetrics.pillInset)
+            XCTAssertEqual(frame.height, IslandMetrics.pillHeight)
+        }
+        XCTAssertEqual(IslandPillPlace(index: 0, count: 4).frame(in: cells, rightToLeft: true, scale: 3), frames[3], "read from the right")
+
+        let upright = CGSize(width: IslandMetrics.sideWidth, height: 4 * IslandMetrics.sideItemHeight)
+        let third = IslandPillPlace(index: 2, count: 4, axis: .vertical).frame(in: upright, scale: 3)
+        XCTAssertEqual(third, CGRect(x: IslandMetrics.pillInset, y: 2 * IslandMetrics.sideItemHeight, width: IslandMetrics.sidePillWidth,
+                                     height: IslandMetrics.sideItemHeight))
+        XCTAssertEqual(IslandPillPlace(index: 2, count: 4, axis: .vertical).frame(in: upright, rightToLeft: true, scale: 3), third)
     }
+
+    #if os(iOS)
+    func testThePillIsMovedByTheSystemAndJumpsUnderReduceMotion() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let island = IslandPillView(frame: CGRect(x: 22, y: 700, width: 349, height: 64))
+        window.addSubview(island)
+        func place(_ index: Int) -> IslandPillPlace { IslandPillPlace(index: index, count: 4) }
+        func frame(_ index: Int) -> CGRect { place(index).frame(in: island.bounds.size, scale: island.traitCollection.displayScale) }
+        func isUnder(_ index: Int, _ why: String, line: UInt = #line) {
+            let there = frame(index), pill = island.pill.frame
+            for (a, b) in [(pill.minX, there.minX), (pill.minY, there.minY), (pill.width, there.width), (pill.height, there.height)] {
+                XCTAssertEqual(a, b, accuracy: 0.001, why, line: line)
+            }
+        }
+        island.go(to: place(1), still: false)
+        island.layoutIfNeeded()
+        isUnder(1, "in its place when it is first laid out, with nothing to slide from")
+        XCTAssertTrue((island.pill.layer.animationKeys() ?? []).isEmpty)
+
+        island.go(to: place(3), still: false)
+        XCTAssertTrue((island.pill.layer.animationKeys() ?? []).contains { $0.hasPrefix("position") }, "Core Animation has it, whatever the app does next")
+        XCTAssertNotNil(island.pill.layer.animation(forKey: "stretch"))
+        XCTAssertEqual(island.pill.center.x, frame(3).midX, accuracy: 0.001)
+
+        island.pill.layer.removeAllAnimations()
+        island.go(to: place(0), still: true)
+        island.layoutIfNeeded()
+        isUnder(0, "in its place")
+        XCTAssertTrue((island.pill.layer.animationKeys() ?? []).isEmpty, "Reduce Motion: it jumps")
+
+        island.frame.size.width = 400
+        island.layoutIfNeeded()
+        isUnder(0, "an island of another size puts it in its place there")
+    }
+
+    /// The page is built in the frame after the one that shows the tap, and of two taps in a row only the last one's.
+    func testThePageComesAFrameAfterTheTap() {
+        let frames = NextFrame()
+        var done: [String] = []
+        frames.run { done.append("first") }
+        XCTAssertEqual(done, [], "not in the frame of the tap")
+        frames.run { done.append("second") }
+        let deadline = Date().addingTimeInterval(1)
+        while done.isEmpty, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(done, ["second"])
+        frames.run { done.append("third") }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(done, ["second", "third"], "and it goes on doing so")
+    }
+    #endif
 
     func testOnlyAChangeOfTabTicks() {
         XCTAssertEqual(TabTap(tapped: .inbox, selected: .today), .change)
@@ -59,11 +129,12 @@ final class MobileChromeTests: XCTestCase {
     }
 
     func testScreensCrossfadeWithASmallRiseAndNoSlide() {
-        XCTAssertEqual(HITMotion.TabSwitch.duration, 0.2)
+        // Round 43: 0.2 s and ease-in-out until then. The new screen has been waited for while it was built, so it comes quickly.
+        XCTAssertEqual(HITMotion.TabSwitch.duration, 0.16)
         XCTAssertEqual(HITMotion.TabSwitch.rise, 6)
-        XCTAssertEqual(HITMotion.TabSwitch.reducedDuration, 0.15, "Reduce Motion: opacity only, a little quicker")
-        XCTAssertEqual(HITMotion.tabSwitch(reduceMotion: false), .easeInOut(duration: 0.2))
-        XCTAssertEqual(HITMotion.tabSwitch(reduceMotion: true), .easeInOut(duration: 0.15))
+        XCTAssertEqual(HITMotion.TabSwitch.reducedDuration, 0.12, "Reduce Motion: opacity only, a little quicker")
+        XCTAssertEqual(HITMotion.tabSwitch(reduceMotion: false), .easeOut(duration: 0.16))
+        XCTAssertEqual(HITMotion.tabSwitch(reduceMotion: true), .easeOut(duration: 0.12))
         XCTAssertLessThanOrEqual(HITMotion.TabSwitch.duration, 0.25, "within the motion system's 250 ms")
     }
 

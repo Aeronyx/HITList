@@ -22,6 +22,10 @@ struct HITListApp: App {
         // Unit tests run hosted in the app; keep them off the real store and CloudKit.
         isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if isTesting {
+            #if DEBUG
+            // SwiftUI logs a list whose rows it has to build to count them; it reads this once, before the test bundle is loaded.
+            UserDefaults.standard.register(defaults: ["LogForEachSlowPath": true]) // `PageBuildingTests` listens
+            #endif
             container = ModelContainerFactory.preview()
             return
         }

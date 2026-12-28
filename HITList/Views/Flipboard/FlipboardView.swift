@@ -12,7 +12,6 @@ import HITListCore
 /// time, then the rest, and the Add switch outline last. Every tile on the screen is one size. Each board folds away to
 /// its header as Ungrouped does, per board, on this device (brief 182, `SwitchboardFolds`).
 struct FlipboardView: View {
-    @Binding var selectedTask: TaskItem?
     /// Tests (brief 186): the switch card open from the start, read at appear. Nil in the app.
     var initialCard: SwitchCardRequest? = nil
 
@@ -28,7 +27,11 @@ struct FlipboardView: View {
     @Query private var allBoards: [Switchboard]
     @State private var now = FlipboardView.clockNow()
     /// The board's whole width; `width` is what is left inside its margins.
-    @State private var boardWidth: CGFloat = 0
+    /// It begins as wide as the last board was, so a page opened again is laid out once, not at no width and then at its own.
+    @State private var boardWidth: CGFloat = FlipboardView.lastWidth
+    private static var lastWidth: CGFloat = 0
+    /// Narrower than any board is: one iPhone tile.
+    private static let narrowest: CGFloat = 150
     /// The board's side margin: the large title's (the system's, `followsSystemListMargin`), never under 16. 16 on an
     /// iPhone 16, the iPad and the Mac, as before; 20 on the Duo's outer display, where a fixed 16 set the tiles and
     /// the Switchboards' names 4 pt left of "Flipboard" (brief 115).
@@ -222,7 +225,12 @@ struct FlipboardView: View {
                 if next != margin { margin = next }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { boardWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            // Coming up, the page is first measured at a width of the system's own (63 pt on an iPhone 16), then at its own.
+            guard width >= Self.narrowest else { return }
+            boardWidth = width
+            Self.lastWidth = width
+        }
         #if os(macOS)
         .countsAsOpenCard(hasInlineCard) // brief 186: the app never ends or relaunches itself over this card
         .onAppear { if inlineCard == nil, let initialCard { inlineCard = initialCard } }
@@ -267,8 +275,10 @@ struct FlipboardView: View {
         .onReceive(clock) { _ in now = Self.clockNow() }
         .onReceive(CalendarChange.moments) { _ in now = Self.clockNow() } // brief 82: a board resets at its hour where you are
         .onAppear {
-            now = Self.clockNow()
-            FlipSound.prepare()
+            // Coming back to a board that was left standing; one just made has its moment already.
+            let moment = Self.clockNow()
+            if abs(moment.timeIntervalSince(now)) > 1 { now = moment }
+            FlipSound.prepareSoon()
             #if DEBUG
             FlipboardDebug.seedStatesIfRequested(in: context)
             FlipboardDebug.seedRowsIfRequested(in: context)
@@ -731,14 +741,14 @@ struct FlipboardView: View {
         Task { await NotificationScheduler.reschedule(context: context) }
     }
 
-    /// Opens the task popout (`selectedTask` is `PopoutController.selection`).
-    private func open(_ task: TaskItem) { selectedTask = task }
+    /// Opens the task popout.
+    private func open(_ task: TaskItem) { popouts?.selectedTask = task }
 
     /// "Delete" from a switch's menu (brief 59): gone from the store at once, sub-tasks too, so the delete
     /// syncs now and Today, Spotlight and the other devices drop it; the toast offers Undo for its lifetime.
     private func delete(_ task: TaskItem) {
         let perform = {
-            if selectedTask?.id == task.id { selectedTask = nil }
+            if popouts?.selectedTask?.id == task.id { popouts?.selectedTask = nil }
             let gone = withAnimation(.snappy) { Flipboard.delete(task, in: context) }
             deleteGeneration += 1
             let generation = deleteGeneration

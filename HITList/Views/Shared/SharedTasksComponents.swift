@@ -135,6 +135,21 @@ struct SharedTaskListRow: View {
     }
 
     var body: some View {
+        TaskRowBox {
+            content
+                .taskRowSpeech(label: task.title.value, value: speechValue,
+                               actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false),
+                               canToggle: row.canWrite, toggle: onToggleCompletion)
+                // Pick Date…: the app's calendar on the row, as on a row of yours (brief 183), fitted as the editor's (brief 196).
+                .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.due.value?.date, now: now,
+                             onPick: { move(to: $0) }, onRemove: { move(to: nil) })
+        }
+        .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion)
+        .contextMenu { menu }
+    }
+
+    /// What the row draws, as `TaskRow`'s.
+    private var content: some View {
         HStack(alignment: .top, spacing: TaskRowMetrics.checkGap) {
             TaskRowCheckbox(isChecked: isChecked, color: checkColor, completing: completionPhase == .pending,
                             accessibilityLabel: isChecked ? "Mark incomplete" : "Complete task", action: onToggleCompletion)
@@ -152,14 +167,6 @@ struct SharedTaskListRow: View {
             Spacer(minLength: 0)
             #endif
         }
-        .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion)
-        .taskRowSpeech(label: task.title.value, value: speechValue,
-                       actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false),
-                       canToggle: row.canWrite, toggle: onToggleCompletion)
-        .contextMenu { menu }
-        // Pick Date…: the app's calendar on the row, as on a row of yours (brief 183), fitted as the editor's (brief 196).
-        .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.due.value?.date, now: now,
-                     onPick: { move(to: $0) }, onRemove: { move(to: nil) })
     }
 
     private var pickDateShown: Binding<Bool> { pickingDate ?? $picksDate }

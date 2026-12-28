@@ -673,13 +673,11 @@ private struct TaskListContent: View {
                             }
                             ForEach(groups) { group in
                                 Section {
-                                    ForEach(group.rows) { row in
-                                        switch row.kind {
-                                        case .own(let task):
-                                            taskRow(task, in: group)
-                                                .onAppear { completedRowAppeared(task.id, in: group) }
-                                        case .shared(let shared): sharedRow(shared, in: group)
-                                        }
+                                    ListRowsForEach(rows: group.rows) { task in
+                                        taskRow(task, in: group)
+                                            .onAppear { completedRowAppeared(task.id, in: group) }
+                                    } shared: { shared in
+                                        sharedRow(shared, in: group)
                                     }
                                 } header: {
                                     if let people = group.people {
@@ -794,7 +792,7 @@ private struct TaskListContent: View {
                    now: $now)
         .onReceive(CalendarChange.moments) { now = $0 } // brief 82: a new zone or day regroups Today and Overdue at once
         .onAppear {
-            CompletionFeedback.shared.prepare()
+            CompletionFeedback.shared.prepareSoon()
             sharedRows.start()
             calendarEvents.start()
         }
