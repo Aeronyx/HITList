@@ -332,12 +332,13 @@ final class ClaudeChangingTests: XCTestCase {
     /// "Every Monday from January 4": quick add has one word for it, `due` takes them all.
     func testARepeatStartsOnTheDayThatIsSaid() throws {
         let w = ClaudeToolsWorld()
+        let first = moment(w, try XCTUnwrap(w.calendar.date(from: DateComponents(year: 2027, month: 1, day: 4, hour: 9))))
         for words in ["every monday 9am starting jan 4", "every monday 9am from jan 4", "every monday 9am, beginning 2027-01-04", "every monday 9am as of 4 jan", "every monday starting on 2027-01-04T09:00"] {
             let row = try XCTUnwrap(w.add(["title": "Standup", "due": .string(words)]).rows.first)
-            XCTAssertEqual(row["due"], "2027-01-04T09:00-05:00", "\(words): \(row)")
+            XCTAssertEqual(row["due"], first, "\(words): \(row)")
             XCTAssertEqual(row["repeats"], "every mon", words)
             let task = try w.insert("Old", due: w.day(-2), repeats: .daily), changed = w.update(task, ["due": .string(words)])
-            XCTAssertEqual(changed.rows.first?["due"], "2027-01-04T09:00-05:00", "\(words): \(changed.text)")
+            XCTAssertEqual(changed.rows.first?["due"], first, "\(words): \(changed.text)")
             XCTAssertEqual(changed.rows.first?["repeats"], "every mon", words)
         }
         XCTAssertTrue(w.add(["title": "X", "due": "from jan 4"]).error().contains("can't be read as a date"), "without a repeat they are words like any other")
@@ -353,7 +354,7 @@ final class ClaudeChangingTests: XCTestCase {
         TaskActions.toggleCompletion(rent, in: w.context, now: w.now, calendar: w.calendar)
         XCTAssertEqual(rent.dueDate.map { ClaudeDates.day($0, calendar: w.calendar) }, "2026-11-30", "as it is")
         let water = try w.insert("Water plants", due: w.day(0, hour: 8), timed: true, repeats: .daily)
-        XCTAssertEqual(w.update(water, ["due": "friday"]).rows.first?["next"], "2026-11-07T08:00-05:00")
+        XCTAssertEqual(w.update(water, ["due": "friday"]).rows.first?["next"], moment(w, w.day(3, hour: 8)), "Saturday, after the Friday")
         // Not where the day is as it was, nor of what doesn't repeat, nor of a switch, whose days are its flips'.
         let vacuum = try Flipboard.createSwitch(title: "Vacuum", rule: .weekly, in: w.context, now: w.now), milk = try w.insert("Milk", due: w.day(0))
         for (task, change) in [(water, ["due": "9am"]), (water, ["title": "Water"]), (water, ["due": "every 3 days"]), (milk, ["due": "friday"]), (vacuum, ["due": "every 3 days"]), (water, ["due": "friday no repeat"])] as [(TaskItem, [String: JSONValue])] {
@@ -367,7 +368,7 @@ final class ClaudeChangingTests: XCTestCase {
     func testAReminderWhoseMomentHasGoneIsSaidToHave() throws {
         let w = ClaudeToolsWorld()
         w.now = w.day(0, hour: 18).addingTimeInterval(600)
-        let gone = "The moment of its reminder, 2026-11-04T18:00-05:00, has gone by", now = JSONValue.string(gone + ": the user is notified now.")
+        let gone = "The moment of its reminder, \(ClaudeDates.moment(w.day(0, hour: 18), calendar: w.calendar)), has gone by", now = JSONValue.string(gone + ": the user is notified now.")
         let answer = w.add(["title": "Film", "due": "today 8pm", "reminder_minutes_before": 120], ["text": "Play today 8pm !2hb"], ["title": "Swim", "due": "every day 8pm", "reminder_minutes_before": 120],
                            ["title": "Lunch", "due": "2026-11-04T18:05", "reminder_minutes_before": 5], ["title": "Pills", "due": "every day 6pm starting 2026-11-04", "reminder_minutes_before": 0],
                            ["title": "Other", "due": "today 8pm", "reminder_minutes_before": 60], ["title": "None", "due": "2026-11-04T18:00"])
