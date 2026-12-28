@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 import HITListCore
 
 // The reminder list on "!" (brief 175, George 2026-11-23, after Todoist's: "when the user types an exclamation point on
@@ -22,7 +25,7 @@ struct ReminderListRequest {
     /// That word is a reminder already whole as typed (`ReminderSuggestions.BangWord.typed`): its own row's pick keeps it.
     var wordIsWhole = false
     var onPick: (ReminderSuggestion) -> Void
-    /// The mouse over a row (Mac): it takes the highlight.
+    /// The mouse moved over a row (Mac): it takes the highlight. One at rest under the list does not (`RestingMouse`).
     var onHighlight: (Int) -> Void = { _ in }
     /// ↑, ↓, Return and Esc while the list is open (Mac); true if the list took the key.
     var onKey: (ReminderListKey) -> Bool = { _ in false }
@@ -42,6 +45,28 @@ struct ReminderListRequest {
 enum ReminderListKey: Equatable {
     case up, down, pick, dismiss
 }
+
+#if os(macOS)
+/// Tells a mouse that moves over the list from one that only lies where the list opened, narrowed or scrolled. SwiftUI
+/// reports both as over a row, and the row under a mouse at rest took the highlight from the first: "!1" and Return wrote
+/// "!1 hour before" for "!10 minutes before" (found by 1.0.1's preflight, 2026-12-27; so since brief 175).
+@MainActor final class RestingMouse {
+    /// Where the mouse is, in the screen's coordinates; the tests stand in for it.
+    static var location: () -> CGPoint = { NSEvent.mouseLocation }
+    /// A knock on the desk or a palm on the trackpad is not a move.
+    static let slack: CGFloat = 3
+
+    private var place = RestingMouse.location()
+
+    /// Whether the mouse has moved since the list opened, or since this was last true.
+    func hasMoved() -> Bool {
+        let now = Self.location()
+        guard hypot(now.x - place.x, now.y - place.y) > Self.slack else { return false }
+        place = now
+        return true
+    }
+}
+#endif
 
 extension ReminderSuggestion.Kind {
     /// A clock before the time, a calendar with a clock for "in", a clock with a forward arrow for Later.
@@ -64,6 +89,10 @@ struct ReminderSuggestionList: View {
 
     @State private var rowHeight: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
+    #if os(macOS)
+    /// The list's own while it is open, through every keystroke that narrows it.
+    @State private var mouse = RestingMouse()
+    #endif
 
     #if os(macOS)
     static let iconSize: CGFloat = 15
@@ -159,7 +188,11 @@ struct ReminderSuggestionList: View {
         }
         .buttonStyle(.plain)
         #if os(macOS)
-        .onHover { inside in if inside { request.onHighlight(index) } }
+        // Continuous, so a mouse that lay on a row when the list opened takes it once it moves, without leaving it first.
+        .onContinuousHover { phase in
+            guard case .active = phase, mouse.hasMoved(), index != request.highlighted else { return }
+            request.onHighlight(index)
+        }
         #endif
         .accessibilityLabel(row.spokenLabel)
         .accessibilityAddTraits(highlighted ? .isSelected : [])

@@ -374,8 +374,130 @@ final class PickerTests: XCTestCase {
     /// typed (it wrote "!10 minutes before" before the brief); with the caret after a "!1" still being typed, the same
     /// Return writes the first row.
     func testReturnOnTheMacLeavesAWholeReminderAsTyped() throws {
+        try withQuickAddCard { card in
+            card.type("Call mom 5pm !1", caret: 15)
+            XCTAssertTrue(card.host.model.isList)
+            card.pressReturn()
+            XCTAssertEqual(card.title.string, "Call mom 5pm !10 minutes before ", "being typed: Return writes the first row")
+            XCTAssertEqual(try card.tasks().count, 0, "and adds nothing")
+
+            // Round 2: the caret moved back into a whole reminder, its own row alone: Return adds the task as typed.
+            card.type("Call mom 5pm !1 hour before", caret: 15)
+            XCTAssertTrue(card.host.model.isList, "the list is open for the reminder the caret is in")
+            card.pressReturn()
+            let added = try card.tasks()
+            XCTAssertEqual(added.map(\.title), ["Call mom"], "added as typed, never \"!10 minutes before\" written")
+            XCTAssertEqual(added.first?.reminderOffsetMinutes, 60)
+        }
+    }
+
+    /// The list opens over whatever place the mouse lies on. At rest it takes no row, so Return writes the first; it did
+    /// take one, and wrote "!1 hour before" for "!10 minutes before" (1.0.1's preflight: the person's own mouse lay in the
+    /// corner of the screen where the test above opens its window). Once it moves, the row under it is Return's.
+    func testTheMouseTakesARowOnlyOnceItMoves() throws {
+        try XCTSkipUnless(MadeUpMouse.isFelt, "this macOS gives SwiftUI no hover for a made-up event")
+        let first = "Call mom 5pm !10 minutes before "
+        try withQuickAddCard { card in
+            // Where the second row will be: the card stays where it is, so every list of "!1" opens there.
+            card.type("Call mom 5pm !1", caret: 15)
+            let second = card.place(ofRow: 1, of: 4)
+            card.pressReturn()
+
+            /// What Return writes when the mouse lies on the second row as the list opens and then goes `along`.
+            @MainActor func written(along: [CGFloat]) -> String {
+                card.moveMouse(to: second)
+                card.type("Call mom 5pm !1", caret: 15)
+                for x in along { card.moveMouse(to: CGPoint(x: second.x + x, y: second.y)) }
+                card.pressReturn()
+                return card.title.string
+            }
+            XCTAssertEqual(written(along: []), first, "at rest where the list opened")
+            XCTAssertEqual(written(along: [2, 3, 1]), first, "a knock on the desk")
+            XCTAssertEqual(written(along: [2, 30]), "Call mom 5pm !1 hour before ", "it moved: the row under it")
+
+            // Over a row it had moved to, the typing goes on: the first row is Return's again.
+            card.type("Call mom 5pm !", caret: 14)
+            card.moveMouse(to: CGPoint(x: second.x + 60, y: second.y))
+            card.type("Call mom 5pm !1", caret: 15)
+            card.pressReturn()
+            XCTAssertEqual(card.title.string, first, "narrowed under a mouse at rest")
+            XCTAssertEqual(try card.tasks().count, 0, "and never a task")
+        }
+    }
+
+    /// The mouse's part of the list, without a window: how far counts as moved, and from where.
+    func testAMouseHasMovedFromWhereItLastTookARow() {
+        let real = RestingMouse.location
+        defer { RestingMouse.location = real }
+        var place = CGPoint(x: 100, y: 100)
+        RestingMouse.location = { place }
+        let mouse = RestingMouse()
+        XCTAssertFalse(mouse.hasMoved(), "where it lay as the list opened")
+        place = CGPoint(x: 102, y: 102)
+        XCTAssertFalse(mouse.hasMoved(), "a knock")
+        place = CGPoint(x: 100, y: 104)
+        XCTAssertTrue(mouse.hasMoved())
+        XCTAssertFalse(mouse.hasMoved(), "at rest again, where it is now")
+        place = CGPoint(x: 100, y: 101)
+        XCTAssertFalse(mouse.hasMoved(), "measured from there")
+        place = CGPoint(x: 96, y: 104)
+        XCTAssertTrue(mouse.hasMoved())
+    }
+
+    @MainActor private final class Mouse { var place = CGPoint.zero }
+
+    /// The real quick-add card on the screen, and what a person does to it.
+    @MainActor private struct QuickAddCard {
+        let window: NSWindow
+        let title: HighlightNSTextView
+        let host: PickerLayerHost
+        let container: ModelContainer
+        let mouse: Mouse
+        let spin: (TimeInterval) -> Void
+
+        func type(_ text: String, caret: Int) {
+            title.selectAll(nil)
+            title.insertText(text, replacementRange: title.selectedRange())
+            spin(0.3)
+            title.setSelectedRange(NSRange(location: caret, length: 0))
+            spin(0.4)
+        }
+
+        func pressReturn() {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                         windowNumber: window.windowNumber, context: nil, characters: "\r",
+                                         charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+            NSApp.sendEvent(event)
+            spin(0.5)
+        }
+
+        /// The middle of a row of the open list, on the screen.
+        func place(ofRow row: Int, of rows: Int) -> CGPoint {
+            let list = host.model.cardFrame, inset = ReminderSuggestionList.inset
+            let y = list.minY + inset + (CGFloat(row) + 0.5) * (list.height - 2 * inset) / CGFloat(rows)
+            return window.convertPoint(toScreen: host.convert(NSPoint(x: list.midX - 80, y: y), to: nil))
+        }
+
+        func moveMouse(to place: CGPoint) {
+            mouse.place = place
+            MadeUpMouse.move(over: host, to: host.convert(window.convertPoint(fromScreen: place), from: nil))
+            spin(0.15)
+        }
+
+        func tasks() throws -> [TaskItem] { try container.mainContext.fetch(FetchDescriptor<TaskItem>()) }
+    }
+
+    /// Opens the card, its title the key view. Its mouse is made up (`MadeUpMouse`), and the list asks it for its place.
+    private func withQuickAddCard(_ body: @MainActor (QuickAddCard) throws -> Void) throws {
+        let mouse = Mouse(), real = RestingMouse.location
+        RestingMouse.location = { mouse.place }
+        defer {
+            RestingMouse.location = real
+            MadeUpMouse.leave()
+        }
         // Kept for the process: SwiftUI may keep a query of this card past the window, and a later test's save reaches it.
         let container = Self.returnTestContainer
+        try container.mainContext.delete(model: TaskItem.self)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -397,34 +519,8 @@ final class PickerTests: XCTestCase {
         let title = try XCTUnwrap(Self.textViews(in: try XCTUnwrap(window.contentView)).first)
         window.makeFirstResponder(title)
         spin(0.3)
-        func type(_ text: String, caret: Int) {
-            title.selectAll(nil)
-            title.insertText(text, replacementRange: title.selectedRange())
-            spin(0.3)
-            title.setSelectedRange(NSRange(location: caret, length: 0))
-            spin(0.4)
-        }
-        func pressReturn() {
-            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                         windowNumber: window.windowNumber, context: nil, characters: "\r",
-                                         charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
-            NSApp.sendEvent(event)
-            spin(0.5)
-        }
-        let host = try XCTUnwrap(PickerLayerHost.host(in: window))
-        type("Call mom 5pm !1", caret: 15)
-        XCTAssertTrue(host.model.isList)
-        pressReturn()
-        XCTAssertEqual(title.string, "Call mom 5pm !10 minutes before ", "being typed: Return writes the first row")
-        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<TaskItem>()), 0, "and adds nothing")
-
-        // Round 2: the caret moved back into a whole reminder, its own row alone: Return adds the task as typed.
-        type("Call mom 5pm !1 hour before", caret: 15)
-        XCTAssertTrue(host.model.isList, "the list is open for the reminder the caret is in")
-        pressReturn()
-        let added = try container.mainContext.fetch(FetchDescriptor<TaskItem>())
-        XCTAssertEqual(added.map(\.title), ["Call mom"], "added as typed, never \"!10 minutes before\" written")
-        XCTAssertEqual(added.first?.reminderOffsetMinutes, 60)
+        try body(QuickAddCard(window: window, title: title, host: try XCTUnwrap(PickerLayerHost.host(in: window)),
+                              container: container, mouse: mouse, spin: spin))
     }
 
     private static let returnTestContainer = ModelContainerFactory.preview()

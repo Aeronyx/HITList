@@ -33,6 +33,9 @@ Found on the way, for everybody:
 - **"Created" looks back** in filters: `created: november` is the last November, not the next, and `created: monday` the Monday gone by.
 - **"This Friday" is never last Friday.** Said once that day of the week had gone by, on a Sunday, it filed the task in the past; "this weekend" on a
   Sunday gave Saturday. A filter's `this friday` is still this week's.
+- **Mac: a mouse that only lies there picks no reminder.** The list on "!" opens over whatever place the mouse is at, and the row under it took the
+  highlight: "!1" and Return wrote "!1 hour before" for "!10 minutes before", in quick add and in the editor. Return takes the first row now, until the
+  mouse moves over another. Found by this version's first release run, which stopped on it.
 
 ## 1.0.0 — build 38, 2026-12-27
 

@@ -29,6 +29,7 @@ enum WhatsNew {
             "Filters and search can ask for deadlines: “deadline: today”, “deadline before: +7 days”, “no deadline”.",
             "Rename a Group or a label, and your saved filters follow.",
             "“This Friday”, typed on a weekend, is the coming Friday.",
+            "Mac: in the list that opens on “!”, Return picks the first reminder even when the mouse happens to lie on another.",
         ]),
         // 1.0.0 (round 41): George's notes on 0.9.23 and what the reviews of them found. A friend may import a second time too, and
         // the Duet line is for a Mac.
