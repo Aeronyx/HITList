@@ -37,9 +37,15 @@ struct ClaudeDeletedTasks {
     }
 
     /// What the file holds.
-    private struct Contents: Codable {
+    private struct Contents: Codable, Equatable {
         var tasks: [Entry] = []
         var stayed: [StayedList] = []
+
+        /// Without what is older than `keeps`.
+        func young(_ now: Date) -> Contents {
+            func isYoung(_ deletedAt: Date) -> Bool { now.timeIntervalSince(deletedAt) < ClaudeDeletedTasks.keeps }
+            return Contents(tasks: tasks.filter { isYoung($0.deletedAt) }, stayed: stayed.filter { isYoung($0.deletedAt) })
+        }
     }
 
     let url: URL
@@ -65,14 +71,12 @@ struct ClaudeDeletedTasks {
     private func all(now: Date) throws -> Contents {
         guard FileManager.default.fileExists(atPath: url.path) else { return Contents() }
         let data = try Data(contentsOf: url)
-        guard var all = try? JSONDecoder().decode(Contents.self, from: data) else {
+        guard let all = try? JSONDecoder().decode(Contents.self, from: data) else {
             let aside = url.deletingPathExtension().appendingPathExtension("unreadable \(Int(now.timeIntervalSince1970)).json")
             try FileManager.default.moveItem(at: url, to: aside)
             return Contents()
         }
-        all.tasks.removeAll { now.timeIntervalSince($0.deletedAt) >= Self.keeps }
-        all.stayed.removeAll { now.timeIntervalSince($0.deletedAt) >= Self.keeps }
-        return all
+        return all.young(now)
     }
 
     /// This account's, the last deleted first.
@@ -107,8 +111,15 @@ struct ClaudeDeletedTasks {
         try write(all)
     }
 
+    /// Lets go of what is older than `keeps`, which else would lie there until Claude deletes something again. Once a launch.
+    func clearOld(now: Date = Date()) {
+        guard let data = try? Data(contentsOf: url), let all = try? JSONDecoder().decode(Contents.self, from: data) else { return }
+        let young = all.young(now)
+        if young != all { try? write(young) }
+    }
+
     private func write(_ all: Contents) throws {
-        guard !(all.tasks.isEmpty && all.stayed.isEmpty) else {
+        guard all != Contents() else {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
             return
         }

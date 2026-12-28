@@ -116,7 +116,7 @@ enum ClaudeAccountWords {
     static let organizeTitle = "Let Claude delete and organize"
     static let organizeSubtitle = "Delete tasks; make, change and delete Groups, labels, filters and Switchboards"
     static let organizeGroup = "What Claude Can Do"
-    static let organizeFooter = "Claude can always read, add, change, complete and reopen the tasks it sees. This lets it do the rest. What it deletes can be brought back for 30 days: ask Claude to restore it."
+    static let organizeFooter = "Claude can always read, add, change, complete and reopen the tasks it sees. This lets it do the rest. A task it deletes can be brought back for 30 days: ask Claude to restore it."
 
     /// What went wrong, for the page.
     static func words(_ problem: StreamInboxProblem) -> String {

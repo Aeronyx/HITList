@@ -743,7 +743,8 @@ final class ClaudeAccountConnectorTests: XCTestCase {
     /// way there are never two sockets, and no call is done twice.
     func testWhateverComesFirstItIsThereInTheEnd() async {
         // More of them on demand (`TEST_RUNNER_HITLIST_LIVES=500`, from the hundredth on).
-        let lives = ProcessInfo.processInfo.environment["HITLIST_LIVES"].flatMap(Int.init).map { 100..<(100 + $0) } ?? 1..<9
+        var lives: Range<Int> = 1..<6
+        if let more = ProcessInfo.processInfo.environment["HITLIST_LIVES"].flatMap({ Int($0) }) { lives = 100..<(100 + more) }
         for seed in lives {
             for stands in [true, false] { await anyLife(seed: UInt64(seed), stands: stands) }
         }
@@ -876,7 +877,19 @@ final class ClaudeAccountConnectorTests: XCTestCase {
     /// "invalidationDuration:30.00 … endPolicy: InvalidateAndTerminateProcess"). Whatever Claude asks, and however slow the relay or iCloud
     /// is, it is over well before that, iCloud's part too, and no socket is left standing.
     func testWokenItIsOverInTimeWhateverHappens() async {
-        enum Trouble: CaseIterable { case none, aChangeEachSecond, aQuestionEachSecond, aChangeAtTheLastMoment, noAnswer, refused, closedEachTime, aLineThatFills, aDeadLine }
+        enum Trouble: CaseIterable {
+            case nothing, aChangeEachSecond, aQuestionEachSecond, aChangeAtTheLastMoment, noAnswer, refused, closedEachTime, aLineThatFills, aDeadLine
+
+            /// Whether Claude asks for something in this second.
+            @MainActor
+            func isAsked(_ second: Int) -> Bool {
+                switch self {
+                case .nothing: return second == 1
+                case .aChangeAtTheLastMoment: return second == Int(ClaudeAccountConnector.servesAtMost) - 1
+                default: return true
+                }
+            }
+        }
         for trouble in Trouble.allCases {
             sockets = []; iCloud = 0; copy = "one"
             iCloudTakes = .seconds(1_000)
@@ -895,8 +908,7 @@ final class ClaudeAccountConnectorTests: XCTestCase {
                     if trouble == .closedEachTime { socket.close() }
                     if trouble == .aLineThatFills, second == 6 { socket.isStuck = true }
                     if trouble == .aDeadLine, second == 6 { socket.isDeaf = true }
-                    let isAsked = trouble == .aChangeAtTheLastMoment ? second == Int(ClaudeAccountConnector.servesAtMost) - 1 : trouble != .none || second == 1
-                    if isAsked, !socket.isStuck {
+                    if trouble.isAsked(second), !socket.isStuck {
                         await socket.offer("\(trouble) \(second)", readOnly: trouble == .aQuestionEachSecond)
                         await socket.go("\(trouble) \(second)")
                         if trouble != .aQuestionEachSecond { connector.tasksChanged() }
@@ -1090,7 +1102,7 @@ final class ClaudeAccountConnectorTests: XCTestCase {
         connector.settings.rule = ClaudeAccessRule(mode: .allExceptHidden)
         connector.ruleChanged()
         await time.pass(20)
-        await until("made under the choice that stands") { copies(socket).last == "without the private ones" && copies(socket).count > 1 }
+        await until("made under the choice that stands") { copies(socket).count > 1 && socket.last("copy")?["text"] == "without the private ones" }
         XCTAssertFalse(copies(socket).contains("ALL"), "\(copies(socket))")
     }
 

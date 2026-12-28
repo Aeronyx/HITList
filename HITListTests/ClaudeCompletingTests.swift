@@ -328,6 +328,24 @@ final class ClaudeCompletingTests: XCTestCase {
         XCTAssertFalse(try String(contentsOf: w.deletedURL, encoding: .utf8).contains("Milk"))
     }
 
+    /// Nor does it wait for the next: what is too old goes at a launch, whoever deleted it, and the rest stays.
+    func testWhatIsTooOldGoesAtALaunch() throws {
+        let w = ClaudeToolsWorld()
+        w.call(ClaudeTools.deleteTasks, on: try w.insert("Milk"))
+        w.now = w.now.addingTimeInterval(20 * 86_400)
+        w.call(ClaudeTools.deleteTasks, on: try w.insert("Eggs"))
+        let kept = ClaudeDeletedTasks(url: w.deletedURL, account: "acct1:another")
+        kept.clearOld(now: w.now)
+        XCTAssertEqual(try String(contentsOf: w.deletedURL, encoding: .utf8).contains("Milk"), true)
+        kept.clearOld(now: w.now.addingTimeInterval(11 * 86_400))
+        let left = try String(contentsOf: w.deletedURL, encoding: .utf8)
+        XCTAssertFalse(left.contains("Milk"))
+        XCTAssertTrue(left.contains("Eggs"))
+        kept.clearOld(now: w.now.addingTimeInterval(40 * 86_400))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: w.deletedURL.path))
+        kept.clearOld() // with no file there is nothing to do
+    }
+
     /// However many there are, all of them are listed; and where they are more than an answer holds, how many are not.
     func testAllThatCanBeRestoredIsListed() throws {
         let w = ClaudeToolsWorld(), tasks = try (0..<140).map { try w.insert("Task \($0)") }

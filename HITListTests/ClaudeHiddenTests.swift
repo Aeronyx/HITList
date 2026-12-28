@@ -270,6 +270,9 @@ final class ClaudeHiddenTests: XCTestCase {
             XCTAssertEqual(filters(), ["Mine"])
             w.now = w.now.addingTimeInterval(120)
             XCTAssertEqual(filters(), [])
+            XCTAssertTrue(FileManager.default.fileExists(atPath: w.deletedURL.path))
+            ClaudeDeletedTasks(url: w.deletedURL, account: nil).clearOld(now: w.now)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: w.deletedURL.path), "and at a launch it goes from the file")
         }
         // A Group of the name of a label that stayed is another thing.
         let w = ClaudeToolsWorld()

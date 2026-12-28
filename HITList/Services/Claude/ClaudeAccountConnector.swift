@@ -218,6 +218,7 @@ final class ClaudeAccountConnector {
             try? await Task.sleep(for: StreamInbox.launchDelay)
             self?.isSettled = true
             self?.refresh()
+            ClaudeDeletedTasks.live.clearOld()
         }
     }
 
