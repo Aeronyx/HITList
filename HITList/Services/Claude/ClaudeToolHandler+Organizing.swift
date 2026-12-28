@@ -308,8 +308,13 @@ extension ClaudeToolHandler {
             return outcome("made", .switchboard, made.id, try settingsAndPlace(of: made))
         }
         let before = settings(of: board)
-        Flipboard.update(board, name: fields.name ?? board.name, cadence: cadence, resetMinutes: time ?? board.resetMinutes,
-                         resetWeekday: fields.resetDay ?? board.resetWeekday, overdueBecomesTask: board.overdueBecomesTask, in: context, now: now)
+        // The card's Save dates the board anew whatever was changed; and the day it has already, given again, would no longer follow
+        // the start of the week.
+        let day = fields.resetDay.flatMap { $0 == board.resetWeekdayValue(weekStart: weekStart) && board.cadenceValue == .weekly ? nil : $0 } ?? board.resetWeekday
+        if (fields.name ?? board.name) != board.name || cadence != board.cadenceValue || (time ?? board.resetMinutes) != board.resetMinutes || day != board.resetWeekday {
+            Flipboard.update(board, name: fields.name ?? board.name, cadence: cadence, resetMinutes: time ?? board.resetMinutes,
+                             resetWeekday: day, overdueBecomesTask: board.overdueBecomesTask, in: context, now: now)
+        }
         let after = settings(of: board)
         var previous: ClaudeAnswer.Fields = [:]
         for field in before.all where after[field.name] != field.value { previous[field.name] = field.value }
