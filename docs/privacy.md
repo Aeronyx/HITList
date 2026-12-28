@@ -42,7 +42,7 @@ Settings → Claude → Claude integration and connect Claude yourself. While it
 your privacy setting allows (everything except tasks labelled `@private`, or only tasks labelled `@claude`; one labelled `@private` is
 hidden either way); hidden tasks are never shown to it. Deleting tasks and changing your Groups, labels, filters and Switchboards is a
 second switch, off until you turn it on; HITList keeps a task Claude deleted for 30 days, on the device that deleted it, so that it can be
-brought back. An edit replaces what it changes, so HITList's reply to Claude carries a title or description that was replaced, and a
+brought back (and the name of a Group, label or Switchboard it deleted that stayed for tasks hidden from Claude). An edit replaces what it changes, so HITList's reply to Claude carries a title or description that was replaced, and a
 description with text in it is erased only when Claude asks for that in so many words. What Claude does with what it reads is covered by
 Anthropic's terms and privacy policy, between you and Anthropic: HITList sends nothing to us or to Anthropic on its own. With the
 integration on, "Copy for Claude" only puts the allowed tasks on your clipboard for you to paste wherever you choose.
