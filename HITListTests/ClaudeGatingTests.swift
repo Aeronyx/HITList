@@ -90,6 +90,111 @@ final class ClaudeGatingTests: XCTestCase {
         XCTAssertFalse(on.isAsking, "already on: no question")
     }
 
+    /// Claude integration was switched off with the account connected: switched on again that one is there at once, and "HITList sends
+    /// nothing on its own" would not be true.
+    func testTheQuestionNamesAnAccountStillConnected() {
+        for mac in [true, false] {
+            let again = ClaudeIntegration.confirmation(rule: ClaudeAccessRule(), mac: mac, account: true).message
+            XCTAssertTrue(again.contains("Your Claude account is still connected here"), again)
+            XCTAssertFalse(again.contains("sends nothing"), again)
+            XCTAssertTrue(again.hasSuffix("Turn this off at any time."), again)
+            XCTAssertFalse(ClaudeIntegration.confirmation(rule: ClaudeAccessRule(), mac: mac).message.contains("still connected"))
+        }
+        XCTAssertTrue(ClaudeIntegration.confirmation(rule: ClaudeAccessRule(), mac: false).message.contains("HITList sends nothing on its own"))
+    }
+
+    #if os(macOS)
+    /// The label's field on the real page, in a window of the test's, typed into a letter at a time.
+    private final class LabelField {
+        let window: NSWindow
+        let field: NSTextField
+        var editor: NSTextView { field.currentEditor() as! NSTextView }
+
+        @MainActor
+        init(_ settings: ClaudeSettings, labelRests: Duration) throws {
+            let page = ClaudeSettingsSection(settings: settings, labelRests: labelRests).frame(width: 640)
+                .modelContainer(ModelContainerFactory.preview()).preferredColorScheme(.dark)
+            let controller = NSHostingController(rootView: page)
+            controller.sizingOptions = []
+            window = NSWindow(contentViewController: controller)
+            window.isReleasedWhenClosed = false
+            window.setFrame(NSRect(x: -4000, y: -4000, width: 700, height: 1400), display: true)
+            window.makeKeyAndOrderFront(nil)
+            EventLoop.wait(0.5)
+            func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+            field = try XCTUnwrap(views(window.contentView!).compactMap { $0 as? NSTextField }.first(where: \.isEditable), "the label's field")
+            window.makeFirstResponder(field)
+            EventLoop.wait(0.1)
+        }
+
+        /// Types over what is there; `each` after every letter, once the page has had its turn.
+        @MainActor
+        func type(_ name: String, each: () -> Void = {}) {
+            editor.selectAll(nil)
+            editor.deleteBackward(nil)
+            for letter in name {
+                EventLoop.wait(0.05)
+                each()
+                editor.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+            EventLoop.wait(0.05)
+            each()
+        }
+
+        @MainActor
+        func close() {
+            window.contentViewController = nil
+            window.close()
+        }
+    }
+
+    private func hiding(_ label: String = "private") -> ClaudeSettings {
+        let settings = ClaudeSettings(defaults: defaults, storeSuffix: nil)
+        settings.isAllowed = true
+        settings.rule = ClaudeAccessRule(mode: .allExceptHidden, hiddenLabel: label)
+        return settings
+    }
+
+    private func until(_ isSo: () -> Bool) { for _ in 0..<200 where !isSo() { EventLoop.wait(0.05) } }
+
+    /// "privat" is no label of anybody's: with every letter taken for the name, one backspace in it and Claude saw every private task.
+    func testALabelHalfTypedChangesNothing() throws {
+        let settings = hiding(), page = try LabelField(settings, labelRests: .seconds(3_600))
+        defer { page.close() }
+        var names = Set<String>()
+        page.type("secret") { names.insert(settings.rule.hiddenLabel) }
+        XCTAssertEqual(names, ["private"])
+        // Return, or a click elsewhere: it is whole.
+        page.window.makeFirstResponder(nil)
+        until { settings.rule.hiddenLabel == "secret" }
+        XCTAssertEqual(settings.rule.hiddenLabel, "secret")
+        // Emptied it is no name, and the page shows the one that holds.
+        page.window.makeFirstResponder(page.field)
+        EventLoop.wait(0.1)
+        page.type("")
+        page.window.makeFirstResponder(nil)
+        until { page.field.stringValue == "secret" }
+        XCTAssertEqual(page.field.stringValue, "secret")
+        XCTAssertEqual(settings.rule.hiddenLabel, "secret")
+    }
+
+    /// Nobody has to press Return: a name that stands is taken, and so is one the page is left with.
+    func testALabelThatStandsIsTaken() throws {
+        let settings = hiding(), page = try LabelField(settings, labelRests: .milliseconds(20))
+        page.type("@Secret ")
+        until { settings.rule.hiddenLabel == "Secret" }
+        XCTAssertEqual(settings.rule.hiddenLabel, "Secret")
+        page.close()
+
+        let left = hiding(), other = try LabelField(left, labelRests: .seconds(3_600))
+        other.type("secret")
+        XCTAssertEqual(left.rule.hiddenLabel, "private")
+        other.close()
+        until { left.rule.hiddenLabel == "secret" }
+        XCTAssertEqual(left.rule.hiddenLabel, "secret")
+    }
+    #endif
+
     func testTheQuestionSaysWhatClaudeSeesAndDoes() {
         let mac = ClaudeIntegration.confirmation(rule: ClaudeAccessRule(), mac: true)
         XCTAssertEqual(mac.confirm, "Turn On")

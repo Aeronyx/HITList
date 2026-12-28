@@ -108,14 +108,16 @@ enum ClaudeIntegration {
         let confirm: String
     }
 
-    static func confirmation(rule: ClaudeAccessRule, mac: Bool) -> Confirmation {
+    /// `account`: "Connect your Claude account" is on from before, so that one asks again as soon as this is on, and gets its copy.
+    static func confirmation(rule: ClaudeAccessRule, mac: Bool, account: Bool = false) -> Confirmation {
         let sees = switch rule.mode {
         case .allExceptHidden: "all tasks but those with @\(rule.hiddenLabel)"
         case .onlyShared: "only tasks with @\(rule.sharedLabel)"
         }
+        let again = "Your Claude account is still connected here through your relay, and can do so at once."
         let message = mac
-            ? "Claude Desktop, Claude Code and Claude Duet on this Mac will be able to read your tasks, add tasks, complete them and change them, each once you connect it. Claude deletes nothing unless you allow that too. It sees \(sees); you can change that next. What Claude reads goes to Anthropic under your Claude account's terms. Turn this off at any time."
-            : "Copy for Claude will copy \(sees) as text, for you to paste into a chat with Claude or any other assistant, and the Ask HITList action in Shortcuts will be able to read, add, complete and change the same tasks; you can change which tasks next. HITList sends nothing on its own. Turn this off at any time."
+            ? "Claude Desktop, Claude Code and Claude Duet on this Mac will be able to read your tasks, add tasks, complete them and change them, each once you connect it. \(account ? again + " " : "")Claude deletes nothing unless you allow that too. It sees \(sees); you can change that next. What Claude reads goes to Anthropic under your Claude account's terms. Turn this off at any time."
+            : "Copy for Claude will copy \(sees) as text, for you to paste into a chat with Claude or any other assistant, and the Ask HITList action in Shortcuts will be able to read, add, complete and change the same tasks; you can change which tasks next. \(account ? again : "HITList sends nothing on its own.") Turn this off at any time."
         return Confirmation(title: "Turn On Claude Integration?", message: message, confirm: "Turn On")
     }
 

@@ -32,8 +32,11 @@ enum ClaudeAccountWords {
         var trouble = false
     }
 
-    static func line(_ state: ClaudeAccountConnector.State, status: ConnectorStatus?, now: Date) -> Line {
-        switch state {
+    /// `problem`: the relay didn't say how it stands just now. With its socket open, and its word from before, that is no more than a
+    /// moment's silence.
+    static func line(_ state: ClaudeAccountConnector.State, status: ConnectorStatus?, problem: StreamInboxProblem? = nil, now: Date) -> Line {
+        if let problem, state != .ready || status == nil { return Line(title: "Not connected", detail: words(problem), trouble: true) }
+        return switch state {
         case .off: Line(title: "Off")
         case .noRelay: Line(title: "Not connected", detail: words(.notALink), trouble: true)
         case .connecting, .asleep: Line(title: "Connecting…")
@@ -57,9 +60,10 @@ enum ClaudeAccountWords {
         return [since, used(app.lastUsedAt, now: now)].compactMap(\.self).joined(separator: " · ")
     }
 
-    /// Changes that wait on the relay for a device.
-    static func waiting(_ count: Int) -> String {
-        count == 1 ? "1 change waits and will be made in a moment" : "\(count) changes wait and will be made in a moment"
+    /// Changes that wait on the relay for a device: this one, if it is there (`isReady`).
+    static func waiting(_ count: Int, isReady: Bool) -> String {
+        let when = isReady ? "and will be made in a moment" : "until HITList is connected"
+        return count == 1 ? "1 change waits \(when)" : "\(count) changes wait \(when)"
     }
 
     /// What this device lets Claude see, as the choice above the group is worded.
@@ -117,12 +121,28 @@ enum ClaudeAccountWords {
     /// What went wrong, for the page.
     static func words(_ problem: StreamInboxProblem) -> String {
         switch problem {
+        case .unreachable, .timedOut, .relayTrouble: reason(problem) + " HITList keeps trying."
+        default: reason(problem)
+        }
+    }
+
+    /// The same where nothing tries it again but the person: a code, Disconnect.
+    static func line(_ failure: ClaudeAccountConnector.Failure) -> Line {
+        let title = switch failure.asked {
+        case .code: "Couldn't get a code"
+        case .disconnect: "Claude is still connected"
+        }
+        return Line(title: title, detail: reason(failure.problem) + " Try again.", trouble: true)
+    }
+
+    private static func reason(_ problem: StreamInboxProblem) -> String {
+        switch problem {
         case .offline: "This device is offline."
-        case .unreachable: "Couldn't reach your relay. HITList keeps trying."
-        case .timedOut: "Your relay didn't answer in time. HITList keeps trying."
+        case .unreachable: "Couldn't reach your relay."
+        case .timedOut: "Your relay didn't answer in time."
         case .keyRefused: "Your relay didn't accept this device's key. Connect again in Settings → Stream Ring."
         case .notARelay, .relayTooOld: "Your relay is from before this. Run its setup.sh again to update it."
-        case .relayTrouble(let code): "Your relay had a problem (error \(code)). HITList keeps trying."
+        case .relayTrouble(let code): "Your relay had a problem (error \(code))."
         case .unreadable: "Your relay's answer couldn't be read. Run its setup.sh again to update it."
         case .keychain, .keyUnavailable: "This device's Keychain can't be read until it is unlocked."
         case .notALink: "This device isn't connected to a relay. Settings → Stream Ring connects it."
@@ -135,4 +155,5 @@ enum ClaudeAccountWords {
 
     static let noStore = "HITList couldn't open the user's tasks on this device, so nothing was read or changed."
     static let tooLong = "The answer is too long to send. Ask for fewer tasks at a time."
+    static let doneTooLong = "HITList did this, but the answer that says so is too long to send. Don't ask for it again: look at the tasks to see how it went."
 }

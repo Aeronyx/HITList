@@ -54,6 +54,7 @@ final class ConnectorEndToEndTests: XCTestCase {
             log: { line, _ in print("E2E LOG \(line)") })
         print("E2E PID \(ProcessInfo.processInfo.processIdentifier)")
         connector.refresh()
+        connector.hearChanges(of: container)
         for _ in 0..<150 where connector.state != .ready { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(connector.state, .ready)
         await connector.refreshStatus()

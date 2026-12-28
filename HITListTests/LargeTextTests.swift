@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import HITListCore
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -66,6 +67,23 @@ final class LargeTextTests: XCTestCase {
             XCTAssertLessThanOrEqual(height(words, width: 200, min(size, HITType.controlSizeCap)), chipHeight,
                                      "a chip's words are taller than the chip at \(size)")
         }
+    }
+
+    /// The steps that add HITList to Claude (round 42): beside its button "Type the code" had room for one letter in each line.
+    func testTheStepsForClaudeHaveRoomForTheirWords() async throws {
+        let suite = "large-text-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = ClaudeSettings(defaults: defaults, storeSuffix: nil)
+        settings.isAllowed = true
+        settings.isAccountOn = true
+        PretendConnectorRelay.status = #"{"address":"https://relay.example.workers.dev/mcp"}"#
+        let link = try XCTUnwrap(InboxLink("https://relay.example.workers.dev/#0123456789abcdef0123456789abcdef"))
+        let connector = ClaudeAccountConnector(settings: settings, relay: { .init(link: link, device: "iPhone-1") }, client: .live(protocolClasses: [PretendConnectorRelay.self]),
+                                               makeSocket: { ClaudeAccountConnectorTests.PretendSocket($0) }, perform: { _ in MCPToolResult(text: "{}") },
+                                               standsInTheBackground: true, log: { _, _ in })
+        await connector.refreshStatus()
+        let tall = height(ClaudeAccountGroups(connector: connector, rule: settings.rule), width: 361, .accessibility5)
+        XCTAssertLessThan(tall, 6_000, "8,782 with the buttons beside the words, 5,341 with them under")
     }
     #endif
 }

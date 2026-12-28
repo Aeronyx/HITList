@@ -895,8 +895,9 @@ final class StreamInbox {
         (userInfo["hitlist"] as? [AnyHashable: Any])?["inbox"] != nil
     }
 
-    /// How long a wake-up's check may hold the push handler: iOS allows about 30 s.
-    static let wakeLimit: Duration = .seconds(25)
+    /// How long a wake-up's check may hold the push handler: iOS gives a push 30 s, a launch that comes first among them, and then ends
+    /// the app. (Claude's questions, which the same handler waits for, have as long: `ClaudeAccountConnector.wokenAtMost`.)
+    static let wakeLimit: Duration = .seconds(23)
     /// This inbox's limit (the tests' is shorter).
     @ObservationIgnored var wakeLimit: Duration = StreamInbox.wakeLimit
 

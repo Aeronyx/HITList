@@ -157,3 +157,72 @@ had thirty requests to do.
 - **A phone that had just left was not woken**: it lingers 9 s after an answer, and the relay woke a device at most every 20 s.
 - **The filter language said "HITList has no deadlines"**, and `no deadline` meant `no date`; and "this friday" on a Sunday was the one gone by. Both
   found by the trial of the tools, both mended for everybody.
+
+## Reviews
+
+**224, the relay** (410 checks in `test/connector.sh`, 390 before; a random run of 3,950 changes with 1,100 cut lines and 260 restarts did none
+twice and lost none). Broken and mended: a phone that had answered and left was not woken again; a change that waited stayed behind a device
+that was busy as it came; anybody who knew the address could keep the owner from signing in with a wrong code every two seconds; a double
+click on Connect lost the sign-in; a question waited 35 s beside a copy that could answer it; sockets nobody hung up shut every device out.
+
+**225, HITList's side.** Broken and mended: **a label's name took hold with every letter typed, so one backspace in "private" made a copy of every
+@private task and sent it**; a farewell over a dead line had no end, and the app was not there again until it was started anew; a device that
+keeps no copy took the other's away at each launch; a copy that was to go stayed when the relay couldn't be told; a relay that welcomes and
+closes was asked every second for ever; a change whose answer is too long was said to have failed; the page asked the relay often while nobody
+looked. What a push starts is over in 23 s.
+
+**226, what the tools do to data.** Broken and mended: fifty tasks completed in one call were saved, and the lists drawn anew, fifty times (five
+seconds with a store grown for years; a fifth of one now); a save that failed was "completed" all the same; deleting a Group, a label or a
+Switchboard took the tasks hidden from Claude out of it, and nobody was told; a change that had waited was done over what the person had done
+since; a restored task did not find its Group again by name; a hidden sub-task came back seen; `previous` was refused in two cases.
+
+**227, used by somebody who knew nothing else**: thirty requests, most right at the first try; 28 things mended, first of them answers that said
+"done" or gave an empty list and were not what was asked (a comma in a filter, a name that is on nothing, deadlines no list shows, a repeat
+that counted on from a date gone by).
+
+## Decided by the supervisor, George's to reverse
+
+- **Deleting and organizing are a switch of their own**, off until switched on, on each device: up to 1.0.0 the page promised that Claude never
+  deletes a task.
+- **Shared Tasks stay out of Claude's reach**, reading too: other people see them.
+- **The copy for while the devices sleep is off** until asked for: it lies on George's own Cloudflare account, without @private tasks.
+- **A change that finds no device waits three days**, then is dropped and Claude hears so. What the person changed meanwhile stands.
+- **A list that holds hidden tasks stays for those when Claude deletes it**, and Claude is not told why it is still there.
+- **A code ends after a thousand wrong tries**, not five, and the page never closes: there are 282 billion codes, and a low number only let a
+  stranger lock the owner out.
+- **"This friday" is the coming one** where a task is given a date; a filter's is this week's.
+- The seven tools of before still answer but are not listed.
+
+## Proof on the merged tree
+
+@@PROOF@@
+
+Not proven, because only George can: the relay on Cloudflare itself, the sign-in from Duet and claude.ai, Apple's delivery of the push that wakes the
+iPhone (the ring's is proven, and is the same but for one word), the real iCloud beneath a change made in the background.
+
+## What George does (also given in chat)
+
+1. The relay: `cd ~/Desktop/HITList/relay/stream-inbox && ./setup.sh`, and Return at each of its three questions. The ring goes on as it was.
+2. The release: `cd ~/Desktop/HITList && scripts/release.sh --version 1.0.1 --quick`; when the macOS build shows Ready to Test,
+   `git push origin master --tags`. Then the update on the Mac and the iPhone.
+3. On both devices, Settings → Claude: Claude integration on, the same choice under What Claude Sees, Let Claude delete and organize, Connect your
+   Claude account.
+4. On the Mac: Copy (the address); in Duet, Connections → Add Custom Connector…, paste, name it HITList, connect; the page asks for a code:
+   Show Code in HITList. The Ask HITList shortcut can go from Duet (Settings → This Mac → Shortcuts).
+
+The way back, if the connector isn't wanted: Disconnect Claude, and the switch off. An older relay can't be put back over this one.
+
+## Left open
+
+- **Renaming or deleting a Group or label leaves saved filters asking for the old name**, for the person as for Claude (Claude is told which).
+- How a waiting change ended is told once: if that very answer is lost on its way, nobody hears it. HITList's sync log has it.
+- There are no sections, no order set by hand, no dates on sub-tasks and no comments: what the trial said a person would miss from Todoist.
+- What `ROUND-41.md` left open.
+
+## Lessons
+
+- **Give the tools to somebody who knows nothing else.** Six reviews of code would not have found that every model writes a comma for "or".
+- **Three simulators, five builds and two suites at once ran this Mac down on its charger**: it slept for ten minutes at 1 %. One heavy thing at a time
+  while others work.
+- A script that ends "whatever listens on that port" ends somebody else's work: note what was started, and end that.
+- A white card in the Mac's pictures is the selector's glass, which only a screen draws.
