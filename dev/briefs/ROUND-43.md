@@ -87,13 +87,17 @@ turned on its side could lose an open one. And two tests that proved less than t
 On the final code (the commit before the merge) unless it says otherwise:
 
 - **The Mac's suite**, in six parts at once: 3,592 tests, 0 failures, 16 skipped, before the review's mends; whole and from the main folder after the
-  merge: MACFINAL.
+  merge: 3,593 tests, 15 skipped, one failure that passed alone (below).
 - **The iPhone's suite** on a simulator: 3,390 tests, 0 failures, 11 skipped, before the review's mends; the classes they touch again after them.
-- **macOS 26.7.3 on GitHub**, the seven classes this is about: GHFINAL.
+- **macOS 26.7.3 on GitHub**, in the whole suite: the run of the merge, 52246876637 (its first try got no machine and tested nothing).
 - **Screen tests** on two iPhone 16, an iPhone 17 and a folded iPhone Duo: rows and their swipes, tabs, shared tasks, the Flipboard and its Switchboards,
   the Week layout, sorting, Show completed, search, insets, the Duo's column: 87 tests, 13 skipped (they are run by hand). Two failed for their own
   sake: `ScreenPillUITests` fixed the layout by a launch argument, which beats what the menu writes, and passed only while the page was drawn
   for nothing (argument taken out, ten of ten since); `UpcomingWeekUITests.testWeekPictures` drags the hours into view and misses now and then,
   on 1.0.1 as well (one of two).
+- **The failure**: `PickerTests.testTheMouseTakesARowOnlyOnceItMoves`, with the person at the trackpad. SwiftUI did not hear of the made-up mouse's
+  move. Not found again in some hundred runs alone: not with mouse events of others in the queue, nor with the app held up for a second, nor
+  under another window, nor with the real mouse lying over the window. The app hears of a real mouse at every point it passes; the test
+  moves up to three times now. That a mouse at rest takes no row is as strict as before.
 - **Pictures**: the four pages on the iPhone 16 and on the folded Duo, six on the Mac, laid over 1.0.1's: no pixel differs but the pill's edge.
 - Four simulators at once were too many for this Mac: tests failed because the app could not start. Two or three.
