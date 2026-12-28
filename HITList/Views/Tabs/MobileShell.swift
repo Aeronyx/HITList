@@ -85,12 +85,15 @@ struct MobileShell: View {
         // The quick-add card docks above the keyboard; the island stays put underneath it.
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onGeometryChange(for: BarColumn.self) { BarColumn($0) } action: { bar = $0 }
+        .onChange(of: chosen) { _, new in
+            // What is open goes with the tap. A card opened after it, before the page has turned, is the person's next step.
+            popouts.closeAll()
+            turn(to: new)
+        }
         // Leaving a tab takes it back to its first screen (brief 63, George: Browse opened on a tab should be
         // gone when you come back to it). Its stack is still fading out, and keeps the frame it left on.
-        .onChange(of: chosen) { _, new in turn(to: new) }
         .onChange(of: tab) { left, new in
-            if chosen != new { chosen = new } // a page asked for by Siri or a link
-            popouts.closeAll()
+            if chosen != new { chosen = new } // a page Siri, a link or a widget asked for: at once, as the app may not be in front yet
             popToRoot(left)
             report()
         }
@@ -107,7 +110,11 @@ struct MobileShell: View {
         }
         // Siri / Shortcuts "Open Today / Inbox / Upcoming" (brief 46).
         .intentRouting(tab: $tab)
-        .onAppear { browse.open = { paths[tab, default: NavigationPath()].append(MobileDestination.browse) } }
+        .onAppear {
+            // By the bindings alone: a closure over the shell would hold the opener that holds it.
+            let paths = $paths, tab = $tab
+            browse.open = { paths.wrappedValue[tab.wrappedValue, default: NavigationPath()].append(MobileDestination.browse) }
+        }
         #if DEBUG || RESPONSE_PROBE
         .modifier(ProbeHooks(tab: $chosen, open: probeOpen))
         #endif

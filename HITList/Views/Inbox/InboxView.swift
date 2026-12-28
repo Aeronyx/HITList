@@ -203,10 +203,11 @@ private struct InboxContent: View {
     }
 
     private func list(_ sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool) -> some View {
-        List(selection: popouts.listSelection) {
+        let mixes = !sharedRows.rows.isEmpty
+        return List(selection: popouts.listSelection) {
             ForEach(sections, id: \.key) { section in
                 Section {
-                    ListRowsForEach(rows: section.tasks) { task in
+                    ListRowsForEach(rows: section.tasks, mixes: mixes) { task in
                         row(task, hidesDay: Self.namesDay(section.key))
                     } shared: { shared in
                         sharedRow(shared, hidesDay: Self.namesDay(section.key))

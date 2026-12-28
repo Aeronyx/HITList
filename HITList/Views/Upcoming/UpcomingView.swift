@@ -350,19 +350,20 @@ struct UpcomingView: View {
     }
 
     private func list(_ schedule: UpcomingSchedule<Entry>) -> some View {
-        List(selection: popouts.listSelection) {
+        let mixes = !sharedRows.rows.isEmpty
+        return List(selection: popouts.listSelection) {
             if !schedule.overdue.isEmpty {
                 #if os(iOS)
                 Section {
                     overdueHeader(schedule.overdue).headerRow()
                     if overdueExpanded {
-                        ListRowsForEach(rows: schedule.overdue) { row($0) } shared: { sharedRow($0) }
+                        ListRowsForEach(rows: schedule.overdue, mixes: mixes) { row($0) } shared: { sharedRow($0) }
                     }
                 }
                 #else
                 Section {
                     if overdueExpanded {
-                        ListRowsForEach(rows: schedule.overdue) { row($0) } shared: { sharedRow($0) }
+                        ListRowsForEach(rows: schedule.overdue, mixes: mixes) { row($0) } shared: { sharedRow($0) }
                     }
                 } header: {
                     // Outermost, like `headerRow()`: zero insets so the header text starts over the checkboxes.
@@ -378,13 +379,13 @@ struct UpcomingView: View {
                 Section {
                     dayHeader(day).headerRow()
                     eventRows(day.date)
-                    ListRowsForEach(rows: day.items) { row($0) } shared: { sharedRow($0) }
+                    ListRowsForEach(rows: day.items, mixes: mixes) { row($0) } shared: { sharedRow($0) }
                     addRow(day.date, isEmpty: day.items.isEmpty)
                 }
                 #else
                 Section {
                     eventRows(day.date)
-                    ListRowsForEach(rows: day.items) { row($0) } shared: { sharedRow($0) }
+                    ListRowsForEach(rows: day.items, mixes: mixes) { row($0) } shared: { sharedRow($0) }
                     addRow(day.date, isEmpty: day.items.isEmpty)
                 } header: {
                     dayHeader(day).listRowInsets(EdgeInsets())

@@ -137,6 +137,7 @@ struct SharedTaskListRow: View {
     var body: some View {
         TaskRowBox {
             content
+                .separatorClearsTheBarColumn()
                 .taskRowSpeech(label: task.title.value, value: speechValue,
                                actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false),
                                canToggle: row.canWrite, toggle: onToggleCompletion)

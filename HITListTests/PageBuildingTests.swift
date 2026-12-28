@@ -46,7 +46,12 @@ final class PageBuildingTests: XCTestCase {
         struct Known: Identifiable { let id: Int }
         show(List { ForEach((0..<5).map(Known.init)) { AnyView(Text("\($0.id)")) } })
         for item in [SidebarItem.inbox, .today, .completed, .project(group.id), .label(label.id), .upcoming] {
-            show(NavigationStack { ListScreen(item: item) }.environment(PopoutController()).modelContainer(container))
+            show(NavigationStack { ListScreen(item: item) }.environment(PopoutController()).modelContainer(container)) { root in
+                #if os(macOS)
+                if item == .upcoming { return } // the Mac's is a board, whose cards are no list's rows
+                #endif
+                XCTAssertGreaterThan(Self.rowsOnScreen(in: root), 5, "\(item) shows its rows")
+            }
         }
         let said = try OSLogStore(scope: .currentProcessIdentifier)
             .getEntries(at: OSLogStore(scope: .currentProcessIdentifier).position(date: began), matching: NSPredicate(format: "subsystem == %@", "com.apple.SwiftUI"))
@@ -55,13 +60,34 @@ final class PageBuildingTests: XCTestCase {
         for line in said where line.contains("Array<TaskItem>") || line.contains("Array<ListRow<") { XCTFail(line) }
     }
 
-    private func show(_ view: some View) {
+    #if os(macOS)
+    private typealias PlatformView = NSView
+    #else
+    private typealias PlatformView = UIView
+    #endif
+
+    private static func all(_ view: PlatformView) -> [PlatformView] { [view] + view.subviews.flatMap(all) }
+
+    /// The rows its longest list has on screen.
+    private static func rowsOnScreen(in root: PlatformView) -> Int {
+        #if os(macOS)
+        all(root).compactMap { $0 as? NSTableView }.map { $0.rows(in: $0.visibleRect).length }.max() ?? 0
+        #else
+        all(root).compactMap { ($0 as? UICollectionView)?.visibleCells.count }.max() ?? 0
+        #endif
+    }
+
+    private func show(_ view: some View) { show(view) { _ in } }
+
+    private func show(_ view: some View, while check: (PlatformView) throws -> Void) rethrows {
         #if os(macOS)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view)
-        window.contentView?.layoutSubtreeIfNeeded()
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
         spin()
+        try check(host)
         window.contentView = nil
         window.close()
         #else
@@ -72,6 +98,7 @@ final class PageBuildingTests: XCTestCase {
         window.isHidden = false
         window.layoutIfNeeded()
         spin()
+        try check(window)
         window.isHidden = true
         window.rootViewController = nil
         #endif
@@ -83,10 +110,47 @@ final class PageBuildingTests: XCTestCase {
         while Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     }
 
-    /// A list with none but your own tasks is given them as they are; with a shared one among them each row says which it is.
-    func testAListWithNothingSharedIsATasksList() throws {
+    /// Your own tasks are given to a list as they are, in their order; a shared one among them is never left out.
+    func testASharedTaskIsNeverLostAmongYourOwn() throws {
         let tasks = try context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.title)])).prefix(3)
-        XCTAssertEqual(ListRowsForEach<EmptyView, EmptyView>.ownTasks(tasks.map { .own($0) })?.map(\.id), tasks.map(\.id), "in the order given")
-        XCTAssertEqual(ListRowsForEach<EmptyView, EmptyView>.ownTasks([])?.count, 0)
+        let own = tasks.map { TaskListRow.own($0) }
+        typealias Rows = ListRowsForEach<EmptyView, EmptyView>
+        XCTAssertEqual(Rows.ownTasks(own)?.map(\.id), tasks.map(\.id))
+        XCTAssertEqual(Rows.ownTasks([])?.count, 0)
+        let store = SharedTasksStore(persistence: .memory)
+        store.setMe("_me000000000000000000000000000000")
+        let trip = try store.createList(title: "Trip", colorHex: "#F2A65A"), shared = try store.addTask(to: trip.id, title: "Tickets", due: nil)
+        XCTAssertNil(Rows.ownTasks(own + [.shared(SharedRow(task: shared, list: trip, people: []))]), "then each row says which it is")
+    }
+
+    /// The row of the open task is lit, and lets go when it is closed. Inbox and Upcoming no longer hold the open task themselves.
+    func testTheRowOfTheOpenTaskIsLitUntilItIsClosed() throws {
+        let task = try XCTUnwrap(context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.title == "Task 0" })).first)
+        #if os(macOS)
+        let pages = [SidebarItem.inbox, .today]
+        #else
+        let pages = [SidebarItem.inbox, .today, .upcoming]
+        #endif
+        for item in pages {
+            let popouts = PopoutController()
+            try show(NavigationStack { ListScreen(item: item) }.environment(popouts).modelContainer(container)) { root in
+                @MainActor func lit() -> Int {
+                    #if os(macOS)
+                    Self.all(root).compactMap { $0 as? NSTableView }.map(\.numberOfSelectedRows).max() ?? 0
+                    #else
+                    Self.all(root).compactMap { ($0 as? UICollectionView)?.indexPathsForSelectedItems?.count }.max() ?? 0
+                    #endif
+                }
+                XCTAssertEqual(lit(), 0, "\(item)")
+                for turn in ["once", "and again"] {
+                    popouts.selectedTask = task
+                    spin()
+                    XCTAssertEqual(lit(), 1, "\(item): lit while it is open, \(turn)")
+                    popouts.selectedTask = nil
+                    spin()
+                    XCTAssertEqual(lit(), 0, "\(item): and no longer, \(turn)")
+                }
+            }
+        }
     }
 }

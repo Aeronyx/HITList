@@ -106,12 +106,15 @@ final class MobileChromeTests: XCTestCase {
         frames.run { done.append("first") }
         XCTAssertEqual(done, [], "not in the frame of the tap")
         frames.run { done.append("second") }
-        let deadline = Date().addingTimeInterval(1)
-        while done.isEmpty, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        func wait(for count: Int) {
+            let deadline = Date().addingTimeInterval(5)
+            while done.count < count, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1)) // and no more come after
+        }
+        wait(for: 1)
         XCTAssertEqual(done, ["second"])
         frames.run { done.append("third") }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        wait(for: 2)
         XCTAssertEqual(done, ["second", "third"], "and it goes on doing so")
     }
     #endif

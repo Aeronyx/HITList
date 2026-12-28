@@ -58,6 +58,7 @@ struct TaskRow: View {
     var body: some View {
         TaskRowBox {
             row
+                .separatorClearsTheBarColumn()
                 .taskRowSpeech(label: task.title, value: TaskRowSpeech.value(speechParts),
                                actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: isSwitch),
                                toggle: onToggleCompletion)
@@ -474,7 +475,8 @@ struct TaskRowNotes: View {
 }
 
 /// A list row's content in one container (round 43): what branches (the separator beside the bar column, VoiceOver's reading) and
-/// what opens over the row (its calendar) go in here, what the list itself reads (insets, background, menu, swipes) outside.
+/// what opens over the row (its calendar, outside the branches so that it stays open when one of them turns) go in here, what the
+/// list itself reads (insets, background, menu, swipes) outside.
 ///
 /// Not for looks: it changes no pixel. A list asks each kind of row how many views it is. With a menu, swipes and a branch or a
 /// pop-up side by side on the outside SwiftUI can't tell without building the row, so it built every row of the list each time
@@ -483,7 +485,7 @@ struct TaskRowBox<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(spacing: 0) { content.separatorClearsTheBarColumn() }
+        HStack(spacing: 0) { content }
     }
 }
 

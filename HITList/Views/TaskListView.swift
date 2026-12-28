@@ -621,6 +621,7 @@ private struct TaskListContent: View {
                 case .success(let taskGroups):
                     let events = todayEvents
                     let groups = withDayHeader(taskGroups, events: events)
+                    let mixes = showsSharedRows && !sharedRows.rows.isEmpty
                     if isSharedTasks, !SharedTasksCenter.shared.isOn {
                         // Off: what sharing is, and one button to switch it on and invite (brief 64).
                         SharedTasksOff {
@@ -673,7 +674,7 @@ private struct TaskListContent: View {
                             }
                             ForEach(groups) { group in
                                 Section {
-                                    ListRowsForEach(rows: group.rows) { task in
+                                    ListRowsForEach(rows: group.rows, mixes: mixes) { task in
                                         taskRow(task, in: group)
                                             .onAppear { completedRowAppeared(task.id, in: group) }
                                     } shared: { shared in
