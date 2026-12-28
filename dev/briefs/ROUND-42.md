@@ -236,10 +236,14 @@ George ran `scripts/release.sh --version 1.0.1 --quick` at 20:40. It stopped aft
 - **`scripts/test.sh` gives up to three failed tests a second try, alone**, where the run went through to its end; a crash, a failed build, more failures or
   a second failure stop it as before. It names them in the summary and in `build.noindex/logs/second-tries.log`, and `release.sh` says so in its last line.
   1.0.0's first run stopped on one such test too. Checked case by case with a stand-in for `xcodebuild`.
+- **The next stop was already waiting**: the 1.0.0 archive of that afternoon lay in Xcode's folder, an archive built on top of it leaves Siri's phrase
+  data out, and `release.sh` would have stopped at its check once the tests were through. Every round before had emptied that folder by hand, and this one
+  had not. `release.sh` archives from an empty folder of its own now.
 - **The supervisor had said that every test passed, and that was not so.** The script that split the Mac's suite in three read only the files directly in
   `HITListTests`, not those in `HITListTests/SyncEngine`: 290 tests in 20 classes. They ran on the simulators, and on the Mac in this release run, and passed.
   A split of one's own is compared with the number `scripts/test.sh` prints.
-- @@MAC@@
+- **Proof**: `scripts/test.sh core macos` from the main folder, as the release runs it, on `089a895a`: core 1,731 tests, the Mac 3,578, none failed (4 and 15
+  skipped; the check of Production's schema is one, and runs in a release). @@REST@@
 
 ## What George does (also given in chat)
 
