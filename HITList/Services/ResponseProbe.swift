@@ -175,6 +175,33 @@ enum ResponseProbe {
     #endif
 }
 
+#if os(iOS)
+/// Round 43: the moment of each step in a film of the run (`xcrun simctl io <udid> recordVideo`): a square in the window's top corner goes
+/// from black to white or back, on the screen in the next frame whatever the app does then. What a finger would see is counted from it:
+/// how long after the tap the bar changed, and the page.
+@MainActor
+private enum ProbeMarker {
+    private static let square = CALayer()
+    private static var isWhite = false
+
+    static func flip() {
+        guard UserDefaults.standard.bool(forKey: "autopilotMarker"),
+              let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if square.superlayer == nil {
+            square.frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+            square.zPosition = 1000
+            window.layer.addSublayer(square)
+        }
+        isWhite.toggle()
+        square.backgroundColor = (isWhite ? UIColor.white : UIColor.black).cgColor
+        CATransaction.commit()
+        CATransaction.flush()
+    }
+}
+#endif
+
 /// Brief 168 (round 34): the app drives itself, so it can be measured with nobody's finger and no XCUITest (whose
 /// accessibility queries keep the app's main thread busy). With `-responseAutopilot YES` it runs a plan, chosen with
 /// `-autopilotPlan`:
@@ -196,6 +223,7 @@ enum ResponseProbe {
 /// - `work`: the main thread's work in that time; `busy` and `longest`: its work, and its longest run, in the step's
 ///   window (the motion included);
 /// - `worst` and `slow`: the longest gap between two frames in the window, and how many gaps were over 32 ms.
+/// With `-autopilotMarker YES` (iPhone) a square in the window's corner changes the moment a step begins (`ProbeMarker`), for a film.
 /// Before it, `runs <name> <from>-<to> …`: the main thread's runs of 3 ms and more in the step's first 0.6 s. The first ones, end
 /// to end, are the new screen being built, in which nothing the app draws moves; `frame` goes by the longest of them alone.
 /// `rest <name> <s> busy <ms> longest <ms> wakes <n>` is a screen left alone; `memory <name> <MB>` the footprint;
@@ -469,6 +497,9 @@ enum ResponseAutopilot {
 
     fileprivate static func step(_ label: String, window: Double = 1.2, _ action: () -> Void) async {
         let ticker = Ticker()
+        #if os(iOS)
+        ProbeMarker.flip()
+        #endif
         let t0 = CACurrentMediaTime()
         action()
         ticker.start()

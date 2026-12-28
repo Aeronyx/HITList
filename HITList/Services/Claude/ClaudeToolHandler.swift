@@ -112,7 +112,10 @@ struct ClaudeToolHandler {
     /// Claude's, and can be taken back.
     private func settle() throws {
         guard context.hasChanges else { return }
-        do { try context.save() } catch { throw ToolError("HITList can't save on this device just now, so nothing was changed: \(error.localizedDescription)") }
+        do { try context.save() } catch {
+            context.readAfterAFailedSave() // theirs stays, and is there once
+            throw ToolError("HITList can't save on this device just now, so nothing was changed: \(error.localizedDescription)")
+        }
     }
 
     /// Does a call's work and saves it once, or takes all of it back. The app's own actions keep a save that failed to themselves: a
