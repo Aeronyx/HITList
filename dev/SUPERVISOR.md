@@ -1543,7 +1543,22 @@ through his own relay, and Claude can do there what he can**. The supervisor's c
 switch, off until switched on, on each device; Shared Tasks stay out of Claude's reach; the relay keeps a copy of the open tasks only if he asks for
 one; a change that finds no device waits three days.
 
-@@EIGHT@@
+## 8. Where things stand (2026-12-27, evening: 1.0.1 on master, not released)
+
+**1.0.0 (build 38) is released** and on George's Mac and iPhone; that afternoon they brought everything over from Todoist and made HITList their main app.
+**1.0.1 is on master** (round 42, `dev/briefs/ROUND-42.md`): HITList as a connector of the Claude account. Three parts, each built by one and read by
+another told to break it: the relay (221, 224), the tools (222, 226, and 227, used by somebody who knew nothing else), HITList's side (223, 225).
+Also in it, for everybody: filters that know deadlines, and "this friday" that is never last Friday. **No model and no record changed since 0.9.21**: nothing
+to migrate, no schema to deploy.
+
+**Proven on the final tree**: `ROUND-42.md`, "Proof on the merged tree". Not proven, because only George can: the relay on Cloudflare, the sign-in from Duet and
+claude.ai, Apple's delivery of the push that wakes the iPhone for Claude.
+
+**What George does**: `ROUND-42.md`, "What George does": the relay's `setup.sh`, the release and the push, then the connector on both devices and in Duet.
+Nothing is live before.
+
+**Open with him**: how it went with Duet; Shared Tasks, which stay out of Claude's reach; and from before, the word for his friends (the rehearsal first). The
+next brief number is 228, the next round 43.
 
 ## 8-41. Round 41's state (2026-12-27, afternoon: 1.0.0 released; kept for the record)
 
