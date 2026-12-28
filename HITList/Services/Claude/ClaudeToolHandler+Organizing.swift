@@ -25,7 +25,7 @@ extension ClaudeToolHandler {
         var saved = switch fields.kind {
         case .group: try asOfThen(groups()) { try saveGroup(fields, &call) }
         case .label: try asOfThen(labels()) { try saveLabel(fields, &call) }
-        case .filter: try asOfThen(filters()) { try saveFilter(fields, call.known) }
+        case .filter: try asOfThen(filters()) { try saveFilter(fields, call) }
         case .switchboard: try asOfThen(Flipboard.switchboards(in: context)) { try saveBoard(fields) }
         }
         saved.isChanged = !saved.previous.isEmpty
@@ -46,26 +46,35 @@ extension ClaudeToolHandler {
         // Why one is still in the app, for the person's own log.
         let logged = { stayed > 0 ? ["stayedForHiddenTasks": String(stayed)] : [:] }
         return batch(ClaudeTools.deleteLists, items, done: "deleted", rows: "items", logged: logged) {
-            let before = try known(), orders = try orders(before)
-            var known = before
+            var known = try known()
+            let orders = try orders(known)
             let deleted = try items.map { item in try attempt { try delete(ClaudeListFields(item, deleting: true), &known, orders, &stayed) } }
             // Asked once all are gone, as a filter may be among them.
             return try deleted.map { deleted in
                 try deleted.mapped { outcome in
                     var outcome = outcome
                     let kind = outcome.row["kind"]?.stringValue.flatMap(ClaudeListFields.Kind.init(rawValue:))
-                    if let kind, let name = outcome.row["name"]?.stringValue { outcome.row["filters_naming_it"] = try filtersNaming(name, kind, before) }
+                    if let kind, let name = outcome.row["name"]?.stringValue { outcome.row["filters_naming_it"] = try filtersNaming(name, kind, orders) }
                     return outcome
                 }
             }
         }
     }
 
-    /// The saved filters that ask for a Group or a label by a name it has no more, of those Claude may know of: they stay as they
-    /// are, and find nothing of it. Nil for none.
-    private func filtersNaming(_ name: String, _ kind: ClaudeListFields.Kind, now: String? = nil, _ known: Known) throws -> ClaudeAnswer? {
+    /// The filters a call may speak of, in the app's order: those Claude saw as it began, and what it has made since. That is settled
+    /// once. A Group the call deletes may stay for tasks Claude doesn't see, and to ask again which filters it sees would leave out
+    /// the ones that name it: "no such filter" would tell of those tasks.
+    private func filters(of orders: [ClaudeListFields.Kind: Order]) throws -> [SavedFilter] {
+        let ids = orders[.filter]?.now ?? []
+        return try filters().filter { ids.contains($0.id) }
+    }
+
+    /// The saved filters that ask for a Group or a label by a name it has no more: they stay as they are, and find nothing of it.
+    /// Nil for none.
+    private func filtersNaming(_ name: String, _ kind: ClaudeListFields.Kind, now: String? = nil,
+                               _ orders: [ClaudeListFields.Kind: Order]) throws -> ClaudeAnswer? {
         guard kind == .group || kind == .label else { return nil }
-        let naming = try visibleFilters(known).filter { filter in
+        let naming = try filters(of: orders).filter { filter in
             guard let names = try? FilterQuery(filter.query, calendar: calendar, now: self.now).namesInIt else { return false }
             return (kind == .group ? names.groups : names.labels).contains { pattern in
                 FilterQuery.isNamed(name, by: pattern) && !(now.map { FilterQuery.isNamed($0, by: pattern) } ?? false)
@@ -226,7 +235,7 @@ extension ClaudeToolHandler {
         row["id"] = .string(saved.id.uuidString)
         row["not_found"] = try saved.query.flatMap { try notFound(in: $0, call.known) }
         if let old = saved.previous["name"]?.stringValue {
-            row["filters_naming_it"] = try filtersNaming(old, saved.kind, now: settings["name"]?.stringValue, call.known)
+            row["filters_naming_it"] = try filtersNaming(old, saved.kind, now: settings["name"]?.stringValue, call.orders)
         }
         if !saved.isNew, !previous.isEmpty { row["previous"] = .object(previous) }
         return Outcome(row: row, written: result == "unchanged" ? [] : [saved.id])
@@ -364,9 +373,9 @@ extension ClaudeToolHandler {
 
     // MARK: Filters
 
-    private func saveFilter(_ fields: ClaudeListFields, _ known: Known) throws -> Saved {
+    private func saveFilter(_ fields: ClaudeListFields, _ call: Saving) throws -> Saved {
         // One that speaks of something hidden is not there for Claude; nor is its name taken, as two may share one.
-        let all = try visibleFilters(known), names = all.map { ($0.id, $0.name, true) }
+        let all = try filters(of: call.orders), names = all.map { ($0.id, $0.name, true) }
         let read = try fields.query.map(self.query), query = fields.query
         // Saved as "both", it would be an empty list for good, in the person's sidebar.
         if let meant = query.flatMap({ FilterQuery.withoutCommas($0) }) {
@@ -432,10 +441,15 @@ extension ClaudeToolHandler {
                                                        resetWeekday: fields.resetDay ?? 0, in: context)
             return Saved(kind: .switchboard, id: made.id, isNew: true)
         }
-        let before = settings(of: board)
-        Flipboard.update(board, name: fields.name ?? board.name, cadence: cadence, resetMinutes: time ?? board.resetMinutes,
-                         resetWeekday: fields.resetDay ?? board.resetWeekday, overdueBecomesTask: board.overdueBecomesTask,
-                         in: context, now: now)
+        let before = settings(of: board), name = fields.name ?? board.name, minutes = time ?? board.resetMinutes
+        // The day it has already is no new one: given again, it would no longer follow the start of the week.
+        var day = board.resetWeekday
+        if let given = fields.resetDay, board.cadenceValue != .weekly || given != board.resetWeekdayValue(weekStart: weekStart) { day = given }
+        // As it is, it is left alone: the card's Save dates it anew whatever was changed, and that beats another device's change.
+        if name != board.name || cadence != board.cadenceValue || minutes != board.resetMinutes || day != board.resetWeekday {
+            Flipboard.update(board, name: name, cadence: cadence, resetMinutes: minutes, resetWeekday: day,
+                             overdueBecomesTask: board.overdueBecomesTask, in: context, now: now)
+        }
         let after = settings(of: board)
         var saved = Saved(kind: .switchboard, id: board.id)
         for field in before.all where after[field.name] != field.value { saved.previous[field.name] = field.value }
@@ -452,7 +466,7 @@ extension ClaudeToolHandler {
     /// One that also holds tasks Claude doesn't see stays for those: gone, it would change them, and as nobody could tell Claude of
     /// them, nobody could put them back (the review of round 42: a Group with one task for Claude and ninety-nine others took all of
     /// them to the Inbox, for good). Claude's own leave it, and from then on it is one of which Claude sees no task, and knows nothing:
-    /// all as if there were none but its own.
+    /// all as if there were none but its own. `known`: the Groups and labels Claude knows of, but for those the call has deleted.
     private func delete(_ fields: ClaudeListFields, _ known: inout Known, _ orders: [ClaudeListFields.Kind: Order], _ stayed: inout Int) throws -> Outcome {
         var row: ClaudeAnswer.Fields = ["result": "deleted", "kind": .string(fields.kind.rawValue)]
         let id: UUID
@@ -500,7 +514,7 @@ extension ClaudeToolHandler {
             }
             known.labels.remove(id)
         case .filter:
-            let filter = try found(fields, in: try visibleFilters(known), \.name)
+            let filter = try found(fields, in: try filters(of: orders), \.name)
             try checkIsAsItWas([filter])
             id = filter.id
             add(Self.settings(name: filter.name, query: filter.query, color: filter.colorHex), orders[.filter]?.place(of: id))

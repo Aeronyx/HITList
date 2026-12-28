@@ -87,6 +87,25 @@ final class ClaudeReviewTests: XCTestCase {
         }
     }
 
+    /// "unchanged", said of a list that was dated anew all the same: a Switchboard was, whatever it was given.
+    func testAListThatStaysAsItIsIsNotDatedAnew() throws {
+        let w = ClaudeToolsWorld()
+        try w.insert("Report", ["errand"], group: "Work")
+        w.context.insert(SavedFilter(name: "Focus", query: "p1"))
+        let clean = try Flipboard.createSwitchboard(name: "Deep Clean", cadence: .weekly, in: w.context)
+        let work = try XCTUnwrap(w.handler.groups().first), errand = try XCTUnwrap(w.handler.labels().first), focus = try XCTUnwrap(w.handler.filters().first), stamp = w.day(-3)
+        (work.updatedAt, errand.updatedAt, focus.updatedAt, clean.updatedAt) = (stamp, stamp, stamp, stamp)
+        try w.context.save()
+        let same: [JSONValue] = [["kind": "group", "id": id(work), "name": "Work", "position": 1], ["kind": "label", "id": id(errand), "name": "errand"], ["kind": "filter", "id": id(focus), "query": "p1", "position": 1],
+                                 ["kind": "switchboard", "id": id(clean), "position": 1], ["kind": "switchboard", "id": id(clean), "name": "Deep Clean", "cadence": "weekly", "reset_time": "04:00", "reset_day": "monday"]]
+        let answer = w.call(ClaudeTools.saveLists, ["items": .array(same)])
+        XCTAssertEqual(answer["unchanged"], 5, answer.text)
+        XCTAssertEqual([work.updatedAt, errand.updatedAt, focus.updatedAt, clean.updatedAt], [stamp, stamp, stamp, stamp])
+        XCTAssertEqual(clean.resetWeekday, 0, "it still follows the start of the week")
+        XCTAssertEqual(w.call(ClaudeTools.saveLists, ["items": [["kind": "switchboard", "id": id(clean), "reset_day": "tuesday"]]])["saved"], 1)
+        XCTAssertEqual(clean.resetWeekday, 3)
+    }
+
     // MARK: Coming back
 
     /// The very Group, board and labels are gone, and others of their names are there: two devices' became one on the mirror, or they were
