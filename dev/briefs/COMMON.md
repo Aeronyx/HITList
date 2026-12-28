@@ -86,6 +86,8 @@ for how a session works. For a session that comes after it:
 - **`ClaudeAccessRule` before everything**: also in errors, counts, positions, names that are taken, and the copy the relay may keep.
 - **Filters know deadlines** (`deadline: today`, `no deadline`), and `DateExpressionParser.thisIsAhead` makes "this friday" the coming one
   where a task is given a date; a question keeps this week's.
+- **No time zone in a test**: `ClaudeToolsWorld` and most others run in the zone of whoever runs them, so an expected "…-05:00" is green here and red on
+  GitHub, which is in UTC. Work the time out with the test's calendar, and run your classes once with `TEST_RUNNER_TZ=UTC` before you report.
 - **A Mac test sees no mouse** but one it makes itself (`MadeUpMouse`), and what is hovered must never change what a key does: only a mouse that
   moves may (`RestingMouse`).
 - **A type inside a test class of the main actor is not on the main actor by itself**: a pretend clock whose list two threads changed ended runs of

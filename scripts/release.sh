@@ -206,6 +206,26 @@ if (( SCHEMA_CHECK && UPLOAD )); then
   fi
 fi
 
+# ---- signing (before anything slow or changed) ------------------------------------------------------
+# The export for the App Store needs George's developer account in Xcode, and it comes last: that the account was gone would
+# have shown after half an hour of tests and builds (2026-12-27: a build that started as the Mac woke, its keychain still
+# locked, made Xcode drop the account). So the last run's iPhone archive is exported once more first, to nowhere: half a minute.
+LAST_ARCHIVE="$ROOT/build.noindex/archives/HITList-ios.xcarchive"
+if [[ -d "$LAST_ARCHIVE" ]]; then
+  step "Signing check"
+  SIGNING=$(mktemp -d)
+  if ! xcodebuild -exportArchive -archivePath "$LAST_ARCHIVE" -exportOptionsPlist ExportOptions.plist \
+       -exportPath "$SIGNING/out" -allowProvisioningUpdates > "$SIGNING/export.log" 2>&1; then
+    grep -E "^error:|^  [A-Z]" "$SIGNING/export.log" | sort -u | head -8
+    if grep -q "No Accounts" "$SIGNING/export.log"; then
+      print -P "%F{yellow}Xcode has no developer account. Open Xcode → Settings… → Accounts, add your Apple Account (+), sign in, and run this again.%f"
+    fi
+    fail "Xcode can't sign for the App Store (nothing was changed here; log: $SIGNING/export.log)"
+  fi
+  rm -rf "$SIGNING"
+  echo "Xcode signs for the App Store (tried on the last archive)."
+fi
+
 # ---- build number -------------------------------------------------------------------------------
 CURRENT=$(grep -E '^[[:space:]]+CURRENT_PROJECT_VERSION:' project.yml | awk '{print $2}')
 MARKETING=$(grep -E '^[[:space:]]+MARKETING_VERSION:' project.yml | awk '{print $2}' | tr -d '"')

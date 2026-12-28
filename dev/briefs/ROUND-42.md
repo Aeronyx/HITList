@@ -243,7 +243,10 @@ George ran `scripts/release.sh --version 1.0.1 --quick` at 20:40. It stopped aft
   `HITListTests`, not those in `HITListTests/SyncEngine`: 290 tests in 20 classes. They ran on the simulators, and on the Mac in this release run, and passed.
   A split of one's own is compared with the number `scripts/test.sh` prints.
 - **Proof**: `scripts/test.sh core macos` from the main folder, as the release runs it, on `089a895a`: core 1,731 tests, the Mac 3,578, none failed (4 and 15
-  skipped; the check of Production's schema is one, and runs in a release). @@REST@@
+  skipped; the check of Production's schema is one, and runs in a release).
+- **The Mac's suite once more in São Paulo's zone, from three minutes to midnight to four past**: 3,578 tests, and three failed at any hour there. This round's
+  tests of the tools had New York's "-05:00" written in: green here, red on GitHub. They work out their times now, and pass in seven zones.
+- @@PACKAGE@@
 
 ## What George does (also given in chat)
 
@@ -273,3 +276,5 @@ The way back, if the connector isn't wanted: Disconnect Claude, and the switch o
 - A white card in the Mac's pictures is the selector's glass, which only a screen draws.
 - **A test that fails on George's Mac and passes here says what is different there**: the mouse, this time. Ask that first, before calling it flaky.
 - **Count.** "All tests pass" is a number, and it has to be the number of tests there are.
+- **Run the Mac's suite in another zone, across midnight, before a push** (`TEST_RUNNER_TZ`; the notes folder's `round-42/mac-parts-run.sh` with
+  `TZ_FOR_TESTS`): seven minutes that say what GitHub says after forty.

@@ -1020,6 +1020,9 @@ files" is obeyed; one that does not produces merge conflicts.
   a build nobody can install). **To withdraw a release**: put `docs/version.json` back to the build before
   (`git checkout <the release before's tag> -- docs/version.json`), commit, push; a Mac that already heard keeps
   its dot until its next day's check. Say both in the hand-over's release steps.
+- **`release.sh` checks that Xcode can sign for the App Store before anything slow** (since 1.0.1): it exports the last run's iPhone archive once more, to
+  nowhere. Xcode drops George's developer account when a build starts while the keychain is locked, as right after the Mac wakes from hibernation (2026-12-27,
+  18:30, after the round's own load had drained the Mac); only George can sign in again (Xcode → Settings… → Accounts).
 - **`release.sh` archives from an empty folder of its own** (`build.noindex/archive-build`, since 1.0.1) and stops when the iPhone
   app carries no Siri phrase data (`Metadata.appintents/nlu`, round 39): an incremental build after any Swift edit leaves it
   out (Xcode's doing), and Siri then knows none of the app's phrases. Any build put on George's phone to try Siri is built
