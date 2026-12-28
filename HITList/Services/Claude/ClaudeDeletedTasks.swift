@@ -96,10 +96,8 @@ struct ClaudeDeletedTasks {
         return all
     }
 
-    /// The names of the lists of this kind that stayed, for this account.
-    func stayed(_ kind: ClaudeListFields.Kind, now: Date) -> [String] {
-        ((try? all(now: now)) ?? Contents()).stayed.filter { $0.kind == kind.rawValue && $0.account == account }.map(\.name)
-    }
+    /// This account's lists that stayed.
+    func stayed(now: Date) -> [StayedList] { ((try? all(now: now)) ?? Contents()).stayed.filter { $0.account == account } }
 
     func add(stayed lists: [StayedList], now: Date) throws {
         guard !lists.isEmpty else { return }

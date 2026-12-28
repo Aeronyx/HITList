@@ -257,6 +257,10 @@ final class ClaudeHiddenTests: XCTestCase {
             w.account = "acct1:two"
             XCTAssertEqual(filters(), [])
             w.account = "acct1:one"
+            // The label that hides now is hidden, whatever was deleted.
+            w.rule = ClaudeAccessRule(mode: .allExceptHidden, hiddenLabel: "errand")
+            XCTAssertFalse(filters().contains("Mine"))
+            w.rule = ClaudeAccessRule(mode: .allExceptHidden)
             w.now = w.now.addingTimeInterval(30 * 86_400 - 60)
             XCTAssertEqual(filters(), ["Mine"])
             w.now = w.now.addingTimeInterval(120)

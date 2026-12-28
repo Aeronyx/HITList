@@ -157,19 +157,25 @@ extension ClaudeToolHandler {
     /// that holds only hidden tasks. One that Claude deleted, and that stays for such tasks, is no secret by its name: Claude was told
     /// which filters ask for it, and "no such filter" was the answer when it went on to mend one.
     func visibleFilters(_ known: Known) throws -> [SavedFilter] {
-        func hidden(_ names: [String], _ kind: ClaudeListFields.Kind) -> [String] {
-            let stayed = names.isEmpty ? [] : deleted.stayed(kind, now: now)
-            return names.filter { name in !stayed.contains { Self.isSameName($0, name) } }
+        let hiddenGroups = try groups().filter { !known.groups.contains($0.id) }.map(\.name)
+        let hiddenLabels = try labels().filter { !known.labels.contains($0.id) }.map(\.name) + [rule.hiddenLabel]
+        // Read only where a filter speaks of a hidden one.
+        lazy var stayed = deleted.stayed(now: now)
+        func isSecret(_ name: String, _ kind: ClaudeListFields.Kind) -> Bool {
+            if kind == .label, rule.hides(label: name) { return true }
+            return !stayed.contains { $0.kind == kind.rawValue && Self.isSameName($0.name, name) }
         }
-        let hiddenGroups = hidden(try groups().filter { !known.groups.contains($0.id) }.map(\.name), .group)
-        let hiddenLabels = hidden(try labels().filter { !known.labels.contains($0.id) }.map(\.name), .label) + [rule.hiddenLabel]
-        func isNamed(_ hidden: [String], in patterns: [String]) -> Bool {
-            patterns.contains { pattern in hidden.contains { FilterQuery.isNamed($0, by: pattern) } }
+        func tells(_ filter: SavedFilter, _ hidden: [String], _ kind: ClaudeListFields.Kind, askedFor patterns: [String]) -> Bool {
+            hidden.contains { name in
+                let isSpokenOf = patterns.contains { FilterQuery.isNamed(name, by: $0) }
+                    || Self.speaks(of: name, filter.name) || Self.speaks(of: name, filter.query)
+                return isSpokenOf && isSecret(name, kind)
+            }
         }
         return try filters().filter { filter in
-            if let names = try? FilterQuery(filter.query, calendar: calendar, now: now).namesInIt,
-               isNamed(hiddenGroups, in: names.groups) || isNamed(hiddenLabels, in: names.labels) { return false }
-            return !(hiddenGroups + hiddenLabels).contains { Self.speaks(of: $0, filter.name) || Self.speaks(of: $0, filter.query) }
+            let names = try? FilterQuery(filter.query, calendar: calendar, now: now).namesInIt
+            return !tells(filter, hiddenGroups, .group, askedFor: names?.groups ?? [])
+                && !tells(filter, hiddenLabels, .label, askedFor: names?.labels ?? [])
         }
     }
 
