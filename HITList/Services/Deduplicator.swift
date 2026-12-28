@@ -173,7 +173,7 @@ enum Deduplicator {
             }
             return .ran(report)
         } catch {
-            context.rollback()
+            context.takeBack()
             log.error("dedupe after \(trigger, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             syncLog("Merging duplicates after \(trigger) failed; tried again after the next import",
                     .error, SyncLogFormat.errorFields(error))

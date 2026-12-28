@@ -565,7 +565,7 @@ enum TaskActions {
             try context.save()
             defaults.set(true, forKey: didSeedDefaultsKey)
         } catch {
-            context.rollback()
+            context.takeBack()
             print("seedDefaults failed: \(error)")
         }
     }

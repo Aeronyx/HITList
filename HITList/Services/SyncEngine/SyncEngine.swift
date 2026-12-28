@@ -561,7 +561,7 @@ final class SyncEngine {
             unmerged.count = nil
             return true
         } catch {
-            context.rollback()
+            context.takeBack()
             say("Merging rows that share an id failed (\(trigger)): \(error.localizedDescription)")
             return false
         }

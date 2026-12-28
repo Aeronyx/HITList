@@ -124,12 +124,7 @@ struct ClaudeToolHandler {
             if context.hasChanges { try context.save() }
             return result
         } catch {
-            if context.hasChanges {
-                // New rows by hand first: a `rollback` alone leaves them on the Group they were put in, and the next save writes them as
-                // blank tasks (`TodoistImporter`).
-                for model in context.insertedModelsArray { context.delete(model) }
-                context.rollback()
-            }
+            if context.hasChanges { context.takeBack() }
             throw error
         }
     }
