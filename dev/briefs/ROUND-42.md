@@ -199,12 +199,12 @@ of the same title that is there already, and saved filters that follow a renamed
 
 ## Proof on the merged tree
 
-On the final code (macOS 27.2.1, Xcode 27.2, iOS 27.2 simulators), none failed:
+On the code as handed over (macOS 27.2.1, Xcode 27.2, iOS 27.2 simulators), none failed:
 
 | What | Tests | Skipped |
 |---|---|---|
 | Core, `swift test` | 1,731 | 4 |
-| The Mac's suite, whole, in three parts | 3,286 | 16 |
+| The Mac's suite, in three parts of the supervisor's own: **not whole**, 290 tests of the sync engine were left out (see below) | 3,286 | 16 |
 | The iPhone's suite, whole, on two simulators | 3,374 | 11 |
 | The relay: `test.sh`, `test/connector.sh`, `test/upgrade.sh`, `test/setup-dry.sh` | 252, 410, 104, 21 checks | |
 | `scripts/connector-e2e.sh`, with `AWAY=1 IDLE=75`: the real relay, HITList's real socket and tools, a pretend Claude | 45 checks | |
@@ -219,6 +219,27 @@ On the final code (macOS 27.2.1, Xcode 27.2, iOS 27.2 simulators), none failed:
 
 Not proven, because only George can: the relay on Cloudflare itself, the sign-in from Duet and claude.ai, Apple's delivery of the push that wakes the
 iPhone (the ring's is proven, and is the same but for one word), the real iCloud beneath a change made in the background.
+
+## The first release run, and what came of it (the same evening)
+
+George ran `scripts/release.sh --version 1.0.1 --quick` at 20:40. It stopped after twenty minutes on one Mac test of 3,576,
+`PickerTests.testReturnOnTheMacLeavesAWholeReminderAsTyped`: Return wrote "!1 hour before" where the list's first row is "!10 minutes before".
+
+- **It was the app.** The test opens its window in the bottom left corner of the screen, and George's mouse lay there. SwiftUI reports a mouse at rest
+  over a row that appears under it, and the row took the highlight (`ReminderSuggestionList`, since brief 175). Anybody typing "!" with the mouse in the
+  wrong place had the wrong reminder. Shown by opening the old list under the real pointer. Now a row takes the highlight only once the mouse has moved
+  (`RestingMouse`), in quick add and the editor.
+- **No Mac test sees the mouse of whoever runs it any more** (`MadeUpMouse.swift`, the test bundle's principal class): every window answers that it is far
+  away, and a test that needs a mouse makes its own up. Tried with the 676 tests of the 53 classes that
+  show views, every window laid under George's real pointer, all but invisible. A made-up mouse at rest over every window had found one more:
+  `ProfileMenuTests` tells an open card by two pixels, and a hovered sidebar row passed for one.
+- **`scripts/test.sh` gives up to three failed tests a second try, alone**, where the run went through to its end; a crash, a failed build, more failures or
+  a second failure stop it as before. It names them in the summary and in `build.noindex/logs/second-tries.log`, and `release.sh` says so in its last line.
+  1.0.0's first run stopped on one such test too. Checked case by case with a stand-in for `xcodebuild`.
+- **The supervisor had said that every test passed, and that was not so.** The script that split the Mac's suite in three read only the files directly in
+  `HITListTests`, not those in `HITListTests/SyncEngine`: 290 tests in 20 classes. They ran on the simulators, and on the Mac in this release run, and passed.
+  A split of one's own is compared with the number `scripts/test.sh` prints.
+- @@MAC@@
 
 ## What George does (also given in chat)
 
@@ -246,3 +267,5 @@ The way back, if the connector isn't wanted: Disconnect Claude, and the switch o
   while others work.
 - A script that ends "whatever listens on that port" ends somebody else's work: note what was started, and end that.
 - A white card in the Mac's pictures is the selector's glass, which only a screen draws.
+- **A test that fails on George's Mac and passes here says what is different there**: the mouse, this time. Ask that first, before calling it flaky.
+- **Count.** "All tests pass" is a number, and it has to be the number of tests there are.

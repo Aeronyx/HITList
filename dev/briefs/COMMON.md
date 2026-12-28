@@ -86,6 +86,8 @@ for how a session works. For a session that comes after it:
 - **`ClaudeAccessRule` before everything**: also in errors, counts, positions, names that are taken, and the copy the relay may keep.
 - **Filters know deadlines** (`deadline: today`, `no deadline`), and `DateExpressionParser.thisIsAhead` makes "this friday" the coming one
   where a task is given a date; a question keeps this week's.
+- **A Mac test sees no mouse** but one it makes itself (`MadeUpMouse`), and what is hovered must never change what a key does: only a mouse that
+  moves may (`RestingMouse`).
 - **A type inside a test class of the main actor is not on the main actor by itself**: a pretend clock whose list two threads changed ended runs of
   the tests now and then. Write `@MainActor` on it.
 - **A push that wakes the iPhone** gets 30 seconds, a cold launch included, and then iOS ends the app. A simulator can't be woken so

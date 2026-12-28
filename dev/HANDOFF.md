@@ -26,7 +26,8 @@ The memory folder loads into every session in this folder and holds the same rul
   fallback. Friends get 1.0.0 from TestFlight.
 - **1.0.1 is on master, not released** (round 42, `dev/briefs/ROUND-42.md`): HITList as a connector of the Claude account, for Claude Duet, claude.ai and
   Claude's phone apps, through George's own relay; eleven tools; filters that know deadlines. Nothing of it is live until George redeploys the
-  relay (`cd relay/stream-inbox && ./setup.sh`, Return at its three questions), releases, and connects it (the steps are in `ROUND-42.md`).
+  relay (`cd relay/stream-inbox && ./setup.sh`, Return at its three questions), releases, and connects it (the steps are in `ROUND-42.md`). The first
+  release run stopped on a test that George's mouse had touched; mended and pushed the same evening.
 - George's Mac runs macOS 27.2.1 with Xcode 27.2; his phone is an iPhone 16. Both run TestFlight builds, and so do a
   few friends (internal testers, on iOS and macOS 26 or 27).
 - The next brief is 228, the next round 43, the next release 1.0.2 (each release adds 0.0.1).
