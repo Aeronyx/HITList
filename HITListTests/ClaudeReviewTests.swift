@@ -87,6 +87,29 @@ final class ClaudeReviewTests: XCTestCase {
         }
     }
 
+    /// "Delete the Group and its filter", in one call. A Group that stays for its hidden tasks goes out of Claude's sight, and the filter
+    /// that names it went with it before its turn came: it was not deleted, and "no filter with that id" gave away that something is there.
+    func testAFilterGoesInTheSameCallAsWhatItNames() throws {
+        var answers: [String] = []
+        for withHidden in [true, false] {
+            let w = ClaudeToolsWorld()
+            try w.insert("Report", ["errand"], group: "Work")
+            if withHidden { try w.insert("Secret", ["errand", "private"], group: "Work") }
+            let office = SavedFilter(name: "Office", query: "#Work & today", sortOrder: 0), out = SavedFilter(name: "Out", query: "@errand", sortOrder: 1)
+            for filter in [office, out] { w.context.insert(filter) }
+            try w.context.save()
+            let work = try XCTUnwrap(w.handler.groups().first), errand = try XCTUnwrap(w.handler.labels().first { $0.name == "errand" })
+            var items: [JSONValue] = [["kind": "group", "id": id(work)], ["kind": "label", "id": id(errand)]]
+            items += [office, out, office].map { ["kind": "filter", "id": id($0)] }
+            let answer = w.call(ClaudeTools.deleteLists, ["items": .array(items)])
+            XCTAssertEqual(answer["deleted"], 4, answer.text)
+            XCTAssertEqual(answer.error(4), "No filter with that id. get_overview gives those there are.", "named twice")
+            XCTAssertEqual(try w.handler.filters().count, 0)
+            answers.append(answer.text.replacing(#/[0-9A-F-]{36}/#, with: "<id>"))
+        }
+        XCTAssertEqual(answers[0], answers[1])
+    }
+
     /// "unchanged", said of a list that was dated anew all the same: a Switchboard was, whatever it was given.
     func testAListThatStaysAsItIsIsNotDatedAnew() throws {
         let w = ClaudeToolsWorld()
