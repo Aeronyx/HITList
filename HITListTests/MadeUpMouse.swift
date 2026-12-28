@@ -1,0 +1,81 @@
+import Foundation
+#if os(macOS)
+import AppKit
+import SwiftUI
+#endif
+
+/// Made once, as the test bundle loads (its principal class, `project.yml`).
+@objc(HITListTestsStart) final class HITListTestsStart: NSObject {
+    override init() {
+        super.init()
+        #if os(macOS)
+        MainActor.assumeIsolated { MadeUpMouse.keepThePersonsOut() }
+        #endif
+    }
+}
+
+#if os(macOS)
+/// The mouse of the Mac's tests.
+///
+/// They open windows on the screen of whoever runs them, and SwiftUI asks a window where the mouse is whenever it lays out,
+/// also in an app that is not in front: the row under the person's own mouse was hovered. 1.0.1's release stopped on that
+/// (`PickerTests`, Return and the "!" list), and a hovered sidebar row passes for an open card (`ProfileMenuTests`). So to the
+/// tests that mouse is far from every window, and a test that needs one brings this.
+@MainActor enum MadeUpMouse {
+    private static weak var window: NSWindow?
+    private static var place = NSPoint.zero
+    private static let farAway = NSPoint(x: -100_000, y: -100_000)
+
+    /// Every window of the test app says where the made-up mouse is, if it is in it, and else that it is far away.
+    static func keepThePersonsOut() {
+        guard let method = class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.mouseLocationOutsideOfEventStream)) else { return }
+        let answer: @convention(block) (NSWindow) -> NSPoint = { asked in
+            MainActor.assumeIsolated { asked === window ? place : farAway }
+        }
+        method_setImplementation(method, imp_implementationWithBlock(answer))
+    }
+
+    static func leave() { window = nil }
+
+    /// Moves to `point` of a hosting view (its own coordinates), as AppKit tells it: into its tracking area, then there. It
+    /// stays there, and what opens under it later finds it at rest.
+    static func move(over view: NSView, to point: NSPoint) {
+        guard let window = view.window, let area = view.trackingAreas.first(where: { $0.owner === view }) else { return }
+        let place = view.convert(point, to: nil), now = ProcessInfo.processInfo.systemUptime
+        self.window = window
+        self.place = place
+        // The window finds the area of an "entered" event by this number: the area's own address, as real events have it
+        // (macOS 27.2). An event without it reaches nobody.
+        let number = Int(bitPattern: Unmanaged.passUnretained(area).toOpaque())
+        if let entered = NSEvent.enterExitEvent(with: .mouseEntered, location: place, modifierFlags: [], timestamp: now,
+                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                trackingNumber: number, userData: nil) {
+            window.sendEvent(entered)
+        }
+        if let moved = NSEvent.mouseEvent(with: .mouseMoved, location: place, modifierFlags: [], timestamp: now,
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+            view.mouseMoved(with: moved)
+        }
+    }
+
+    /// Whether SwiftUI's hover answers it on this macOS: a test that needs it skips where it does not.
+    static let isFelt: Bool = {
+        final class Heard { var it = false }
+        let heard = Heard()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 80), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: Color.clear.frame(width: 80, height: 80).contentShape(Rectangle())
+            .onContinuousHover { if case .active = $0 { heard.it = true } })
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { leave(); window.close() }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        heard.it = false
+        for step in 0..<5 where !heard.it {
+            move(over: host, to: NSPoint(x: 20 + 8 * step, y: 40))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        return heard.it
+    }()
+}
+#endif

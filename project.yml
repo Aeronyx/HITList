@@ -326,6 +326,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.trammells.hitlist.tests
         GENERATE_INFOPLIST_FILE: YES
+        # Made once as the bundle loads: keeps the mouse of whoever runs the Mac's tests out of them (MadeUpMouse.swift).
+        INFOPLIST_KEY_NSPrincipalClass: HITListTestsStart
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/HITList.app/HITList"
         "TEST_HOST[sdk=macosx*]": "$(BUILT_PRODUCTS_DIR)/HITList.app/Contents/MacOS/HITList"
         BUNDLE_LOADER: "$(TEST_HOST)"

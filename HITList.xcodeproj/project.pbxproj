@@ -632,6 +632,7 @@
 		CE285710C8305B23E51788EF /* DeviceStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AA6C475B0D12D60B6D3D07E /* DeviceStateTests.swift */; };
 		CEB71333D59B52E195073154 /* HITField.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3DE63E2D5D5BA8429AB8933 /* HITField.swift */; };
 		CED84F0594ACCA40882C224A /* QuickAddGuideEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 015B0BBB9676EC56211CFBEE /* QuickAddGuideEntry.swift */; };
+		D02B769FC1D188A0F468B292 /* MadeUpMouse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E13C9B06EFBAC8EAC001A84 /* MadeUpMouse.swift */; };
 		D0451E85BE585DB14C789677 /* SidebarSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBCF524064D04B8A6FAF40DA /* SidebarSearch.swift */; };
 		D0827A9ABB8605ECDB463CD3 /* DuoOuterListsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F12A242C481EB8100BA636 /* DuoOuterListsTests.swift */; };
 		D0CF03CDB88DA7D879DFEE22 /* Review220Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A91F0B3AAAF66F39B9D47F6 /* Review220Tests.swift */; };
@@ -1224,6 +1225,7 @@
 		7CB85DA6DE63807E72172494 /* MacAppearanceSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAppearanceSection.swift; sourceTree = "<group>"; };
 		7D21D0E06EFF2DB073B59D10 /* SyncTransportProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncTransportProbe.swift; sourceTree = "<group>"; };
 		7D2EEF094F367D8777D59100 /* SwitchboardFold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwitchboardFold.swift; sourceTree = "<group>"; };
+		7E13C9B06EFBAC8EAC001A84 /* MadeUpMouse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadeUpMouse.swift; sourceTree = "<group>"; };
 		7ECCCCDE80E7D2656DBCC66D /* TodoistLastImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoistLastImportTests.swift; sourceTree = "<group>"; };
 		7F38EDF888144D224A88014C /* SyncWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncWordsTests.swift; sourceTree = "<group>"; };
 		7F3E4AD4D3A2631F86168556 /* LaunchScreenProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchScreenProbe.swift; sourceTree = "<group>"; };
@@ -2363,6 +2365,7 @@
 				53515B8CC6A5FF8A70336C46 /* MacSearchTests.swift */,
 				6F47544BF23E1A61CD9357EA /* MacSettingsTests.swift */,
 				D602B5549E437715D1FED2E9 /* MacWindowKeeperTests.swift */,
+				7E13C9B06EFBAC8EAC001A84 /* MadeUpMouse.swift */,
 				5144DA93AF367608CA17BD2E /* MobileChromeTests.swift */,
 				6EF88A334EDC934AD5D23005 /* MotionPolishTests.swift */,
 				096A9B3BB23E6316AD1D7EF9 /* MoveUndoTests.swift */,
@@ -3768,6 +3771,7 @@
 				277AD3B42C5742E0F45ABC92 /* MacSearchTests.swift in Sources */,
 				D99264CADBBCB47980A5D5A4 /* MacSettingsTests.swift in Sources */,
 				366DA9DC5D158572CF7907C3 /* MacWindowKeeperTests.swift in Sources */,
+				D02B769FC1D188A0F468B292 /* MadeUpMouse.swift in Sources */,
 				48B5F9A8831978AD2FD46F36 /* MobileChromeTests.swift in Sources */,
 				2F18D2CB7947C9CC9B80F69C /* MotionPolishTests.swift in Sources */,
 				69A27CD0F53ECC4D8DE39D1A /* MoveRedTeamTests.swift in Sources */,
@@ -4079,6 +4083,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSPrincipalClass = HITListTestsStart;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -4366,6 +4371,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSPrincipalClass = HITListTestsStart;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

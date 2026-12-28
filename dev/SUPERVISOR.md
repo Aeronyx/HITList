@@ -55,7 +55,13 @@ How George works with you:
   -b swift test --skip-build --package-path HITListCore`. Several such runs go side by side when each has
   `TEST_RUNNER_HITLIST_STORE_SUFFIX=<a name>`; five tests want the plain name and fail then (`AppGroupTests` three, `SeedingTests`
   one, `SyncRecoveryTests` one): run those classes without it.
-- Tests: `scripts/test.sh` (all three suites, about three minutes), or `scripts/test.sh core`,
+- **No Mac test sees the mouse of whoever runs it** (`HITListTests/MadeUpMouse.swift`, since 1.0.1): SwiftUI reports a mouse at rest over what appears
+  under it, and George's lay in the corner where the tests open their windows. A test that needs a mouse uses `MadeUpMouse.move(over:to:)`.
+- **A failed app test gets a second try, alone** (`scripts/test.sh`, since 1.0.1): up to three, never after a crash or a failed build. The summary and
+  `build.noindex/logs/second-tries.log` name them. Look at each one: 1.0.1's was the app's own fault.
+- **A split of the Mac's suite of your own is whole only when it counts what `scripts/test.sh macos` counts**: round 42's left out
+  `HITListTests/SyncEngine`, 290 tests, and "every test passed" was not so.
+- Tests: `scripts/test.sh` (core under two minutes, the Mac about twenty, iOS about ten), or `scripts/test.sh core`,
   `scripts/test.sh macos`, `scripts/test.sh ios`. Counts at 0.9.21: core 1,323 (the sync engine's brain, rules and simulation are most of it), Mac 2,691, iOS 2,575, and 230 UI tests (about 80 of them on demand or for the Duo simulator only)
   (`scripts/test.sh ui`, 75 minutes, fifteen of them one Flipboard test whose long presses never report idle; run it on the merged tree, not only per branch; the Duo's own, `DuoColumnUITests`, `CompanionIslandUITests`, `DuoCardsUITests` and `ScreenInsetsUITests`' Browse check, run on an `iPhone Duo` simulator; `CardInsetsUITests` measures every card over a list on whatever it runs on). CI
   (`.github/workflows`) runs core + Mac on `macos-26`; its red runs are usually "no runner available"
@@ -1550,6 +1556,9 @@ one; a change that finds no device waits three days.
 another told to break it: the relay (221, 224), the tools (222, 226, and 227, used by somebody who knew nothing else), HITList's side (223, 225).
 Also in it, for everybody: filters that know deadlines, and "this friday" that is never last Friday. **No model and no record changed since 0.9.21**: nothing
 to migrate, no schema to deploy.
+
+**George's first release run stopped** on one Mac test (20:40): his mouse lay where the "!" list opened, and Return took the row under it. The app's fault,
+mended the same evening (`ROUND-42.md`, "The first release run").
 
 **Proven on the final tree**: `ROUND-42.md`, "Proof on the merged tree". Not proven, because only George can: the relay on Cloudflare, the sign-in from Duet and
 claude.ai, Apple's delivery of the push that wakes the iPhone for Claude.
