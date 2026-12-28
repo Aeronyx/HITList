@@ -125,7 +125,7 @@ public enum ClaudeTools {
             fields.append(("due", text("When it is due. " + dates + " What the words leave out stays as it is: a day alone keeps the task's "
                 + "time and repeat, a time alone its day. \"no time\" and \"no repeat\" take those away, \"none\" the whole date. A "
                 + "repeat alone keeps the date that is still to come and fits it, or else starts on its first day from today. A repeating "
-                + "task moved to another day goes on by its repeat from there.")))
+                + "task moved to another day goes on by its repeat from there: `next` in the answer is the day after it.")))
         }
         fields.append(("deadline", text(deadline + none)))
         fields.append(("priority", number(1, 4, "1 is most urgent, 4 is none.")))

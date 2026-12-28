@@ -259,7 +259,7 @@ extension ClaudeToolHandler {
             row["filters_naming_it"] = try filtersNaming(old, saved.kind, now: settings["name"]?.stringValue, call.orders)
         }
         if !saved.isNew, !previous.isEmpty { row["previous"] = .object(previous) }
-        return Outcome(row: row, written: result == "unchanged" ? [] : [saved.id])
+        return Outcome(row: row, written: result == "unchanged" ? [] : [saved.id] + saved.followed.sorted { $0.uuidString < $1.uuidString })
     }
 
     private func settings(of kind: ClaudeListFields.Kind, _ id: UUID) throws -> ClaudeAnswer.Fields {

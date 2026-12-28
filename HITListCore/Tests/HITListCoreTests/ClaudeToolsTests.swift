@@ -76,6 +76,20 @@ final class ClaudeToolsTests: XCTestCase {
         }
     }
 
+    /// What a model that had never seen HITList took wrongly (the second trial of round 42), and is told now.
+    func testTheTrapsAreTold() throws {
+        let filter = try XCTUnwrap(properties("find_tasks")["filter"]?["description"]?.stringValue)
+        XCTAssertTrue(filter.contains("A day without a year is the next one to come"))
+        let text = try XCTUnwrap(properties("add_tasks")["tasks"]?["items"]?["properties"]?["text"]?["description"]?.stringValue)
+        XCTAssertTrue(text.contains("It reads no deadline, and may take words of a title for a date"))
+        // As it is.
+        let read = QuickAddParser().parse("Read Tomorrow, and Tomorrow deadline friday")
+        XCTAssertNil(read.deadline)
+        XCTAssertNotEqual(read.title, "Read Tomorrow, and Tomorrow deadline friday")
+        XCTAssertTrue(ClaudeTools.instructions.contains("keeps no history of changes"))
+        XCTAssertEqual(try properties("find_tasks")["sort"]?["enum"], ["due", "priority", "oldest", "newest"])
+    }
+
     func testTheDateExamplesAreRead() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!
