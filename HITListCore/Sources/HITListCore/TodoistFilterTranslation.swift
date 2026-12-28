@@ -161,11 +161,7 @@ public enum TodoistFilterTranslation {
     // MARK: Names
 
     /// A name as HITList's filter language writes it: bare when it is one plain word, else in quotes.
-    static func quoted(_ name: String) -> String {
-        let plain = !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || "-_.'".contains($0) }
-        if plain { return name }
-        return "\"" + name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
-    }
+    static func quoted(_ name: String) -> String { FilterSyntax.written(name) }
 
     /// Brief 188 (from brief 193's flaky run): two queries are the same filter when they differ only in the order of a
     /// run of Group alternatives this translation writes for a name several projects share, "(#A | #B | #Inbox)". The

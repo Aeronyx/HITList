@@ -214,7 +214,7 @@ The way back, if the connector isn't wanted: Disconnect Claude, and the switch o
 
 ## Left open
 
-- **Renaming or deleting a Group or label leaves saved filters asking for the old name**, for the person as for Claude (Claude is told which).
+- Deleting a Group or label leaves saved filters asking for it (Claude is told which); a rename carries them along since this round.
 - How a waiting change ended is told once: if that very answer is lost on its way, nobody hears it. HITList's sync log has it.
 - There are no sections, no order set by hand, no dates on sub-tasks and no comments: what the trial said a person would miss from Todoist.
 - What `ROUND-41.md` left open.

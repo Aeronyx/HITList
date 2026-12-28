@@ -29,6 +29,8 @@ Found on the way, for everybody:
 
 - **Filters know deadlines**: `deadline: today`, `deadline before: +7 days`, `deadline after:`, `no deadline`, `has deadline`, in filters, in the
   search field and in what comes from Todoist. Until now they said that HITList has none, and `no deadline` meant `no date`.
+- **Saved filters follow a Group or label that gets another name.** They went on asking for the old one, found nothing, and nobody said so.
+- **"Created" looks back** in filters: `created: november` is the last November, not the next, and `created: monday` the Monday gone by.
 - **"This Friday" is never last Friday.** Said once that day of the week had gone by, on a Sunday, it filed the task in the past; "this weekend" on a
   Sunday gave Saturday. A filter's `this friday` is still this week's.
 
