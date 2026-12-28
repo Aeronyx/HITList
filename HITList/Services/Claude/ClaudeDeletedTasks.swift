@@ -74,6 +74,13 @@ struct ClaudeDeletedTasks {
         try write(all(now: now).filter { entry in entry.id.map { !ids.contains($0) } ?? false })
     }
 
+    /// Lets go of what is older than `keeps`, which else would lie there until Claude deletes something again. Once a launch.
+    func clearOld(now: Date = Date()) {
+        guard let data = try? Data(contentsOf: url), let kept = try? JSONDecoder().decode([Entry].self, from: data) else { return }
+        let young = kept.filter { now.timeIntervalSince($0.deletedAt) < Self.keeps }
+        if young.count < kept.count { try? write(young) }
+    }
+
     private func write(_ entries: [Entry]) throws {
         guard !entries.isEmpty else {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
