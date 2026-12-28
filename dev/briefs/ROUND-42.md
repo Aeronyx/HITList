@@ -160,6 +160,8 @@ had thirty requests to do.
 
 ## Reviews
 
+Each found what its builder had not, and each fault was made to happen before it was mended.
+
 **224, the relay** (410 checks in `test/connector.sh`, 390 before; a random run of 3,950 changes with 1,100 cut lines and 260 restarts did none
 twice and lost none). Broken and mended: a phone that had answered and left was not woken again; a change that waited stayed behind a device
 that was busy as it came; anybody who knew the address could keep the owner from signing in with a wrong code every two seconds; a double
@@ -178,7 +180,9 @@ since; a restored task did not find its Group again by name; a hidden sub-task c
 
 **227, used by somebody who knew nothing else**: thirty requests, most right at the first try; 28 things mended, first of them answers that said
 "done" or gave an empty list and were not what was asked (a comma in a filter, a name that is on nothing, deadlines no list shows, a repeat
-that counted on from a date gone by).
+that counted on from a date gone by). **The second trial**, on the mended tools: "overdue & due before: oct 27", asked in December, is about next October and gave every late
+task; the answer says now how a day without its year was read. Also since: `add_to_description`, a sort by priority, the day after a repeat that was moved, a word on a task
+of the same title that is there already, and saved filters that follow a renamed Group or label, in the app too.
 
 ## Decided by the supervisor, George's to reverse
 
@@ -195,7 +199,23 @@ that counted on from a date gone by).
 
 ## Proof on the merged tree
 
-@@PROOF@@
+On the final code (macOS 27.2.1, Xcode 27.2, iOS 27.2 simulators), none failed:
+
+| What | Tests | Skipped |
+|---|---|---|
+| Core, `swift test` | 1,731 | 4 |
+| The Mac's suite, whole, in three parts | 3,286 | 16 |
+| The iPhone's suite, whole, on two simulators | 3,374 | 11 |
+| The relay: `test.sh`, `test/connector.sh`, `test/upgrade.sh`, `test/setup-dry.sh` | 252, 410, 104, 21 checks | |
+| `scripts/connector-e2e.sh`, with `AWAY=1 IDLE=75`: the real relay, HITList's real socket and tools, a pretend Claude | 45 checks | |
+
+- **Fast enough**: half of 56 calls answered within 28 ms through the whole chain. On a store of 400 open and 4,800 completed tasks fifty tasks are completed in 41 ms.
+- **The Debug app itself, hidden**, held at background priority by App Nap for eight minutes: an answer within 0.4 s each time.
+- **The iPhone app itself, in a simulator**: answers in front, takes its leave as it goes, comes back and makes the change that had waited. What a push starts, from
+  `handleWakePush` on, with the real socket: a question over in 9.2 s, the worst in 23.0 s.
+- **Two trials by models that knew only what the connector says** (thirty requests, then twenty-one others): the second found one trap and a few silences, all mended
+  since; there was no third.
+- A Release build of each platform; nothing uploaded.
 
 Not proven, because only George can: the relay on Cloudflare itself, the sign-in from Duet and claude.ai, Apple's delivery of the push that wakes the
 iPhone (the ring's is proven, and is the same but for one word), the real iCloud beneath a change made in the background.
