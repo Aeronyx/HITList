@@ -202,7 +202,8 @@ struct InlineAddRow: View {
                                    onSaved: { popouts.didSave() },
                                    onDraftChange: { hasContent = $0 })
                     if confirmingDiscard {
-                        InlineDiscardRow(padding: QuickAddPopout.padding, onKeepEditing: keepEditing, onDiscard: discard)
+                        InlineDiscardRow(padding: QuickAddPopout.Metrics.inline.sides, bottom: QuickAddPopout.Metrics.inline.bottom,
+                                         onKeepEditing: keepEditing, onDiscard: discard)
                             .transition(.opacity)
                     }
                 }

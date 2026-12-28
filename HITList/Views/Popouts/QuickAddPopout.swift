@@ -5,7 +5,7 @@ import HITListCore
 
 /// The quick-add card, the same everywhere: on iPhone a detached oval floating just above the keyboard
 /// over a dimmed screen (`PopoutHost`), on the Mac the 560 pt panel near the top of the window, or
-/// expanded in place of a list's "Add task" row.
+/// expanded in place of a list's "Add task" row. How tall it is and what shares a line: `Metrics`.
 ///
 /// "Task Name" in `HITType.taskName` (Inter bold, a step above `body`: 19 pt on iPhone), then one slim horizontally scrolling bar of
 /// compact chips: "+" (Description, Labels, Location, Deadline, Repeat, Subtasks), Date, Priority, Reminder,
@@ -20,8 +20,37 @@ struct QuickAddPopout: View {
 
     /// The iPhone oval's corner radius.
     static let cardRadius: CGFloat = 28
-    /// Inside the card: generous, on every side.
+    /// Inside the Flipboard's cards (`SwitchCard`, `SwitchboardCard`), on every side. Quick add has measures of its own (`Metrics`).
     static let padding: CGFloat = 20
+
+    /// The card's measures (round 44; George: "the task box should probably be a bit smaller/not as tall"). Until 1.0.2 the × and the
+    /// pill had a line to themselves under the chips on every device: on the Mac a 66 pt band with nothing at its left, in a card
+    /// 151 pt tall. There and on the iPad they stand at the end of the chips' line now, so a card is its title and one line: 87 pt in
+    /// a list and 97 as the ⌘N panel. The iPhone and the board's 270 pt card keep two lines, closer together: one line would leave
+    /// the chips two thirds of the row they have.
+    struct Metrics: Equatable {
+        /// From the card's border to its words and controls. Never under 12 (the floors of round 22).
+        var sides: CGFloat, top: CGFloat, bottom: CGFloat
+        /// Between the card's lines.
+        var gap: CGFloat
+        /// The chips, the × and the pill share the last line.
+        var isOneLine: Bool
+
+        static let inline = Metrics(sides: 16, top: 12, bottom: 12, gap: 8, isOneLine: true)
+        static let panel = Metrics(sides: 16, top: 16, bottom: 16, gap: 10, isOneLine: true)
+        static let phone = Metrics(sides: 16, top: 16, bottom: 14, gap: 8, isOneLine: false)
+        static let compact = Metrics(sides: CompactQuickAddCard.padding, top: CompactQuickAddCard.padding,
+                                     bottom: CompactQuickAddCard.padding, gap: 8, isOneLine: false)
+
+        /// `closesAfterSave` is the iPhone's docked card, which goes after each task; the panel of the Mac and the iPad stays.
+        static func of(_ style: Style, isDocked: Bool) -> Metrics {
+            switch style {
+            case .inline: inline
+            case .compact: compact
+            case .floating: isDocked ? phone : panel
+            }
+        }
+    }
 
     let context: QuickAddContext
     var style: Style = .floating
@@ -108,7 +137,8 @@ struct QuickAddPopout: View {
         let result = draft.result(parser, parsed: parsed)
         let chips = draft.chips(parser, parsed: parsed, result: result)
         let word = bangWord
-        VStack(alignment: .leading, spacing: HITSpacing.m) {
+        let metrics = Metrics.of(style, isDocked: closesAfterSave)
+        VStack(alignment: .leading, spacing: metrics.gap) {
             TokenHighlightField(placeholder: "Task Name", text: $draft.text, tokens: parsed.tokens,
                                 priority: parsed.priority, focus: $titleFocused, bordered: false,
                                 onDisable: { token in
@@ -147,13 +177,12 @@ struct QuickAddPopout: View {
                     .transition(.opacity)
                     .accessibilityIdentifier("quickAddLocation")
             }
-            optionBar(chips, parser: parser)
             if let errorMessage {
                 Text(errorMessage).font(HITType.caption).foregroundStyle(HITColor.danger)
             }
-            footer(canAdd: !result.title.isEmpty)
+            foot(chips, parser: parser, metrics: metrics, canAdd: !result.title.isEmpty)
         }
-        .padding(style == .compact ? CompactQuickAddCard.padding : Self.padding)
+        .padding(EdgeInsets(top: metrics.top, leading: metrics.sides, bottom: metrics.bottom, trailing: metrics.sides))
         // The chips' picker cards (inside the window on the Mac).
         .pickerOverlay()
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: draft.extras)
@@ -566,30 +595,52 @@ struct QuickAddPopout: View {
         return projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map { Color(hex: $0.colorHex) } ?? PopoutTint.project
     }
 
-    // MARK: Footer
+    // MARK: The foot: the chips, the × and the pill
 
-    /// `canAdd`: the text makes a title (the body's one parse says so).
-    private func footer(canAdd: Bool) -> some View {
-        HStack(spacing: HITSpacing.s) {
-            Spacer(minLength: HITSpacing.s)
-            Button(action: onClose) { Image(systemName: "xmark") }
-                .buttonStyle(HITButtonStyle(.ghost, size: .small, shape: .circle))
-                // Its glyph grew past its circle and against the Add pill at the largest size (brief 173).
-                .dynamicTypeSize(...HITType.controlSizeCap)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close")
-                .help("Close (Esc)")
-            // Hollow and faded while there is nothing to add; filled with the accent from the first
-            // character (George, build 11). A pill, so it never reads as a second "+".
-            // The same pill as the editor's Confirm (`ConfirmPill`, brief 36).
-            ConfirmPill(kind: canAdd ? .primary : .secondary) { TapHaptic.play(); save() }
+    /// One line or two (`Metrics.isOneLine`). With the description open there are always two: its formatting stands at the second line's
+    /// start (`footLeading`). One layout that changes, never two of them, so the chips' row stays the same view and keeps its place.
+    private func foot(_ chips: QuickAddChips, parser: QuickAddParser, metrics: Metrics, canAdd: Bool) -> some View {
+        let isOneLine = metrics.isOneLine && !draft.shows(.description)
+        let layout = isOneLine ? AnyLayout(HStackLayout(spacing: HITSpacing.s))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: metrics.gap))
+        return layout {
+            optionBar(chips, parser: parser)
+            HStack(spacing: HITSpacing.s) {
+                if !isOneLine {
+                    footLeading
+                    Spacer(minLength: 0)
+                }
+                closeButton
+                addButton(canAdd: canAdd)
+            }
+        }
+    }
+
+    /// At the start of the second line: empty but for what the description needs while it is written in.
+    @ViewBuilder
+    private var footLeading: some View { EmptyView() }
+
+    private var closeButton: some View {
+        Button(action: onClose) { Image(systemName: "xmark") }
+            .buttonStyle(HITButtonStyle(.ghost, size: .small, shape: .circle))
+            // Its glyph grew past its circle and against the Add pill at the largest size (brief 173).
+            .dynamicTypeSize(...HITType.controlSizeCap)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel("Close")
+            .help("Close (Esc)")
+    }
+
+    /// `canAdd`: the text makes a title (the body's one parse says so). Hollow and faded while there is nothing to add; filled with the
+    /// accent from the first character (George, build 11). A pill, so it never reads as a second "+": the same as the editor's Confirm
+    /// (`ConfirmPill`, brief 36).
+    private func addButton(canAdd: Bool) -> some View {
+        ConfirmPill(kind: canAdd ? .primary : .secondary) { TapHaptic.play(); save() }
             .opacity(canAdd ? 1 : 0.55)
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: canAdd)
             .disabled(!canAdd)
             .accessibilityLabel("Add task")
             .accessibilityIdentifier("quickAddSave")
             .help("Add task (Return)")
-        }
     }
 
     // MARK: Subtask lines (brief 32)

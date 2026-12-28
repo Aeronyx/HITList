@@ -57,8 +57,10 @@ struct CompactQuickAddCard: View {
 /// card it is about (HIG: a popover is not for warnings). The iPhone's docked card keeps `DiscardBubble`.
 /// Escape or × on the card again also discards; Keep editing or a click on the card goes back to typing.
 struct InlineDiscardRow: View {
-    /// The card's own inner padding, so the row's edges line up with the title's and the footer's.
+    /// The card's own inner padding at its sides, so the row's edges line up with the title's and the footer's.
     let padding: CGFloat
+    /// Under the buttons, where the card's own differs from its sides'.
+    var bottom: CGFloat?
     var onKeepEditing: () -> Void
     var onDiscard: () -> Void
 
@@ -87,7 +89,7 @@ struct InlineDiscardRow: View {
             // Under the buttons the card's own padding, as above its title, so they sit clear of its rounded foot
             // (brief 114; the Switchboard card's Discard and Delete rows match, brief 115).
             .padding(.top, HITSpacing.m)
-            .padding(.bottom, padding)
+            .padding(.bottom, bottom ?? padding)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Self.question)
