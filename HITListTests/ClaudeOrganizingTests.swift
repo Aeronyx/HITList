@@ -103,7 +103,7 @@ final class ClaudeOrganizingTests: XCTestCase {
         XCTAssertEqual(delete(w, ["kind": "label", "id": "errand"], ["kind": "filter", "id": "focus"], ["kind": "switchboard", "id": "before bed"])["deleted"], 3)
     }
 
-    /// A filter is no part of the Group it asks for: renamed or deleted, the Group is not found by it any more.
+    /// A filter is no part of the Group it asks for: renamed, the Group has its filters follow; deleted, it is not found by them any more.
     func testTheFiltersThatAskForAnOldNameAreNamed() throws {
         let w = ClaudeToolsWorld()
         try w.insert("Report", ["errand"], group: "Work")
@@ -113,10 +113,18 @@ final class ClaudeOrganizingTests: XCTestCase {
         }
         try w.context.save()
         let renamed = save(w, ["kind": "group", "id": "Work", "name": "Works"], ["kind": "label", "id": "errand", "name": "errands"], ["kind": "group", "name": "New"])
-        XCTAssertEqual(renamed.rows.map { $0["filters_naming_it"] }, [["Soon"], ["Errands"], nil], "one with a wildcard still finds it, and a hidden one is not spoken of")
-        XCTAssertNil(save(w, ["kind": "group", "id": "Works", "color": "red"]).rows.first?["filters_naming_it"])
-        // Mended in the same call, there is nothing to say.
-        XCTAssertNil(save(w, ["kind": "group", "id": "Works", "name": "Work"], ["kind": "filter", "id": "Soon", "query": "#Work & today"]).rows.first?["filters_naming_it"])
+        XCTAssertEqual(renamed.rows.map { $0["filters_changed"] }, [["Soon"], ["Errands"], nil], "one with a wildcard still finds it, and a hidden one is not spoken of")
+        XCTAssertEqual(renamed.rows.map { $0["filters_naming_it"] }, [nil, nil, nil], "none is left behind")
+        XCTAssertEqual(try filters(w).map(\.query), ["#Works & 7 days", "#W*", "@errands | @home", "#Works & @private", "p1"], "the hidden one too")
+        XCTAssertNil(save(w, ["kind": "group", "id": "Works", "color": "red"]).rows.first?["filters_changed"])
+        // One that is given another query in the same call: `previous` has the one it had before, and all of them together put it back.
+        let both = save(w, ["kind": "group", "id": "Works", "name": "Job"], ["kind": "filter", "id": "Soon", "query": "#Job & today"])
+        XCTAssertEqual(both.rows.first?["filters_changed"], ["Soon"])
+        XCTAssertEqual(both.rows.first?["filters_naming_it"], ["All of them"], "a wildcard finds what it finds")
+        XCTAssertEqual(both.rows.last?["previous"], ["query": "#Works & 7 days"])
+        save(w, ["kind": "group", "id": "Job", "name": "Works"], ["kind": "filter", "id": "Soon", "query": "#Works & 7 days"])
+        XCTAssertEqual(try filters(w).map(\.query), ["#Works & 7 days", "#W*", "@errands | @home", "#Works & @private", "p1"])
+        save(w, ["kind": "group", "id": "Works", "name": "Work"])
         XCTAssertEqual(delete(w, ["kind": "group", "id": "Work"]).rows.first?["filters_naming_it"], ["Soon", "All of them"])
         w.add(["title": "Again", "group": "Work"])
         XCTAssertEqual(delete(w, ["kind": "group", "id": "Work"], ["kind": "filter", "id": "Soon"]).rows.first?["filters_naming_it"], ["All of them"])

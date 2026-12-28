@@ -318,6 +318,124 @@ final class ClaudeChangingTests: XCTestCase {
         XCTAssertTrue(w.update(rent, ["due": "whenever"]).error().contains("can't be read as a date"))
     }
 
+    /// Those there are fill six lines: once in an answer is enough.
+    func testTheRepeatsThereAreAreSaidOnceInAnAnswer() throws {
+        let w = ClaudeToolsWorld()
+        let answer = w.add(["title": "A", "due": "every 2 hours"], ["title": "B", "due": "tomorrow"], ["title": "C", "due": "every blue moon"], ["title": "D", "due": "every 2 hours"], ["title": "E", "due": "hourly"])
+        XCTAssertEqual(answer["added"], 1)
+        XCTAssertTrue(answer.error(0).hasSuffix("by the hour or with an end."), answer.error(0))
+        XCTAssertEqual(answer.error(2), "\"every blue moon\" can't be read as a repeat. Item 1 says which there are.")
+        XCTAssertEqual(answer.error(3), "as item 1")
+        XCTAssertEqual(answer.error(4), "\"hourly\" can't be read as a repeat. Item 1 says which there are.")
+    }
+
+    /// "Every Monday from January 4": quick add has one word for it, `due` takes them all.
+    func testARepeatStartsOnTheDayThatIsSaid() throws {
+        let w = ClaudeToolsWorld()
+        for words in ["every monday 9am starting jan 4", "every monday 9am from jan 4", "every monday 9am, beginning 2027-01-04", "every monday 9am as of 4 jan", "every monday starting on 2027-01-04T09:00"] {
+            let row = try XCTUnwrap(w.add(["title": "Standup", "due": .string(words)]).rows.first)
+            XCTAssertEqual(row["due"], "2027-01-04T09:00-05:00", "\(words): \(row)")
+            XCTAssertEqual(row["repeats"], "every mon", words)
+            let task = try w.insert("Old", due: w.day(-2), repeats: .daily), changed = w.update(task, ["due": .string(words)])
+            XCTAssertEqual(changed.rows.first?["due"], "2027-01-04T09:00-05:00", "\(words): \(changed.text)")
+            XCTAssertEqual(changed.rows.first?["repeats"], "every mon", words)
+        }
+        XCTAssertTrue(w.add(["title": "X", "due": "from jan 4"]).error().contains("can't be read as a date"), "without a repeat they are words like any other")
+    }
+
+    /// The rent, due on the 31st, was moved to the 29th, and once it was paid came back on the 31st.
+    func testARepeatMovedToAnotherDaySaysTheDayAfter() throws {
+        let w = ClaudeToolsWorld(), rent = try w.insert("Pay rent", due: w.day(26), repeats: RecurrenceRule(frequency: .monthly, place: .lastDay))
+        let moved = try XCTUnwrap(w.update(rent, ["due": "2026-11-27"]).rows.first)
+        XCTAssertEqual(moved["due"], "2026-11-27")
+        XCTAssertEqual(moved["next"], "2026-11-30")
+        XCTAssertTrue(w.update(rent, ["due": "2026-11-28"]).text.contains(#""repeats":"every month on the last day","next":"2026-11-30""#), "beside its repeat")
+        TaskActions.toggleCompletion(rent, in: w.context, now: w.now, calendar: w.calendar)
+        XCTAssertEqual(rent.dueDate.map { ClaudeDates.day($0, calendar: w.calendar) }, "2026-11-30", "as it is")
+        let water = try w.insert("Water plants", due: w.day(0, hour: 8), timed: true, repeats: .daily)
+        XCTAssertEqual(w.update(water, ["due": "friday"]).rows.first?["next"], "2026-11-07T08:00-05:00")
+        // Not where the day is as it was, nor of what doesn't repeat, nor of a switch, whose days are its flips'.
+        let vacuum = try Flipboard.createSwitch(title: "Vacuum", rule: .weekly, in: w.context, now: w.now), milk = try w.insert("Milk", due: w.day(0))
+        for (task, change) in [(water, ["due": "9am"]), (water, ["title": "Water"]), (water, ["due": "every 3 days"]), (milk, ["due": "friday"]), (vacuum, ["due": "every 3 days"]), (water, ["due": "friday no repeat"])] as [(TaskItem, [String: JSONValue])] {
+            let answer = w.update(task, change)
+            XCTAssertFalse(answer.isError, answer.text)
+            XCTAssertNil(answer.rows.first?["next"], "\(change): \(answer.text)")
+        }
+    }
+
+    /// Due today at eight, two hours before, said at ten past six. What is said of it is what the plan of the reminders does.
+    func testAReminderWhoseMomentHasGoneIsSaidToHave() throws {
+        let w = ClaudeToolsWorld()
+        w.now = w.day(0, hour: 18).addingTimeInterval(600)
+        let gone = "The moment of its reminder, 2026-11-04T18:00-05:00, has gone by", now = JSONValue.string(gone + ": the user is notified now.")
+        let answer = w.add(["title": "Film", "due": "today 8pm", "reminder_minutes_before": 120], ["text": "Play today 8pm !2hb"], ["title": "Swim", "due": "every day 8pm", "reminder_minutes_before": 120],
+                           ["title": "Lunch", "due": "2026-11-04T18:05", "reminder_minutes_before": 5], ["title": "Pills", "due": "every day 6pm starting 2026-11-04", "reminder_minutes_before": 0],
+                           ["title": "Other", "due": "today 8pm", "reminder_minutes_before": 60], ["title": "None", "due": "2026-11-04T18:00"])
+        XCTAssertEqual(answer["added"], 7, answer.text)
+        XCTAssertEqual(answer.rows.map { $0["note"] }, [now, now, now, .string(gone + ", and its due time too: it will not ring."), .string(gone + ", and its due time too: it will not ring this time."), nil, nil], answer.text)
+        let items = try w.context.fetch(FetchDescriptor<TaskItem>()).map { NotificationPlan.Item($0, now: w.now, calendar: w.calendar) }
+        // ("in 1 hr 50 min · Film")
+        func titles(_ requests: [NotificationPlan.Request]) -> [String] { requests.compactMap { $0.title.components(separatedBy: " · ").last }.sorted() }
+        let plan = NotificationPlan.make(tasks: items, now: w.now, calendar: w.calendar, everyTimedTask: false)
+        XCTAssertEqual(titles(plan.requests.filter { $0.triggerDate == w.now }), ["Film", "Play", "Swim"], "at once, and those alone")
+        XCTAssertEqual(titles(plan.requests.filter { $0.triggerDate != w.now }), ["Other"])
+        // Given to a task there is, or carried there by its due date; and not said again of one that is left as it was.
+        let film = try w.insert("Dinner", due: w.day(0, hour: 20), timed: true)
+        XCTAssertEqual(w.update(film, ["reminder_minutes_before": 120]).rows.first?["note"], now)
+        XCTAssertNil(w.update(film, ["priority": 1]).rows.first?["note"])
+        XCTAssertNil(w.update(film, ["due": "tomorrow"]).rows.first?["note"])
+        XCTAssertEqual(w.update(film, ["due": "today"]).rows.first?["note"], now)
+        XCTAssertNil(w.update(film, ["reminder_minutes_before": "none"]).rows.first?["note"])
+        // Asked before and done after: by the clock it is then.
+        w.cameAt = w.day(0, hour: 19)
+        XCTAssertEqual(w.add(["title": "Late", "due": "today 6:30pm", "reminder_minutes_before": 30]).rows.first?["note"], .string(gone + ", and its due time too: it will not ring."))
+    }
+
+    /// A second one is added, as it may be meant, and said to be one.
+    func testATaskOfTheSameTitleIsNamed() throws {
+        let w = ClaudeToolsWorld(), milk = try w.insert("Buy milk", group: "Shop"), trip = try w.insert("Trip"), socks = try w.insert("Socks", under: trip)
+        try w.insert("Buy eggs", doneAt: w.day(-1))
+        try w.insert("Gift for G", ["private"])
+        let same = JSONValue.string("An open task with this title was there already: its id is \(milk.id.uuidString).")
+        let answer = w.add(["title": " buy  MILK "], ["text": "Buy eggs tomorrow"], ["title": "Gift for G"], ["title": "Socks"], ["title": "Socks", "parent_id": .string(trip.id.uuidString)], ["title": "Tea"], ["title": "Tea"])
+        XCTAssertEqual(answer["added"], 7)
+        XCTAssertEqual(answer.rows.map { $0["note"] }, [same, nil, nil, nil, .string("An open sub-task with this title was there already: its id is \(socks.id.uuidString)."), nil,
+                                                        .string("An open task with this title was there already: its id is \(answer.rows[5]["id"]?.stringValue ?? "").")], "one that is done, one that is hidden and one of another place are none")
+        XCTAssertTrue(w.add(["title": "Buy milk"]).rows.first?["note"]?.stringValue?.hasPrefix("2 open tasks with this title were there already: ") ?? false)
+        XCTAssertEqual(try w.titles().filter { $0.lowercased().hasPrefix("buy") && $0.lowercased().hasSuffix("milk") }.count, 3)
+    }
+
+    // MARK: Words after a description
+
+    /// One more line of a long description cost all of it twice, and put it at risk.
+    func testWordsAreAddedToADescription() throws {
+        let w = ClaudeToolsWorld(), long = String(repeating: "Lisbon. ", count: 600)
+        let trip = try w.insert("Trip", notes: long), short = try w.insert("Short", notes: "Two words"), bare = try w.insert("Bare"), line = try w.insert("Line", notes: "A", under: trip)
+        let answer = w.update(trip, ["add_to_description": "Ask Dana.\nAnd Sam."])
+        XCTAssertEqual(trip.notes, long + "\nAsk Dana.\nAnd Sam.")
+        XCTAssertNil(answer.rows.first?["previous"], "nothing was replaced")
+        XCTAssertEqual(answer.rows.first?["note"], "The words are after the 4800 characters its description had, which are as they were. To take them back, give description all of it without them: get_tasks has it.")
+        XCTAssertLessThan(answer.text.count, 1_000)
+        for (task, notes, before) in [(short, "Two words\nMore", "Two words"), (bare, "More", "none"), (line, "A\nMore", "A")] {
+            let answer = w.update(task, ["add_to_description": "More"])
+            XCTAssertEqual(task.notes, notes)
+            XCTAssertEqual(answer.rows.first?["previous"], ["description": .string(before)], "a short one is given back")
+            XCTAssertNil(answer.rows.first?["note"])
+            w.update(task, try XCTUnwrap(answer.rows.first?["previous"]?.objectValue))
+            XCTAssertEqual(task.notes, before == "none" ? "" : before)
+        }
+        // Twice in a call, and then replaced: what it had is given back whole, once.
+        let id = JSONValue.string(trip.id.uuidString), had = trip.notes
+        let twice = w.call(ClaudeTools.updateTasks, ["tasks": [["id": id, "add_to_description": "B"], ["id": id, "add_to_description": "C"], ["id": id, "description": "New"]]])
+        XCTAssertEqual(twice.rows.map { $0["previous"]?["description"]?.stringValue }, [nil, nil, had])
+        XCTAssertEqual(trip.notes, "New")
+        // More than a task keeps is not cut: nothing of it is added.
+        trip.notes = String(repeating: "x", count: 99_998)
+        XCTAssertEqual(w.update(trip, ["add_to_description": "yy"]).error(), "With these words its description would have 100001 characters, and HITList keeps 100000. Nothing changed.")
+        XCTAssertFalse(w.update(trip, ["add_to_description": "y"]).isError)
+        XCTAssertEqual(trip.notes.count, 100_000)
+    }
+
     /// Null is a field left alone. Beside a change that was made it would pass for "taken away".
     func testNullIsSaidToHaveChangedNothing() throws {
         let w = ClaudeToolsWorld(), task = try w.insert("Buy milk", ["errand"], due: w.day(0), notes: "Oat")

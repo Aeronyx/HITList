@@ -32,7 +32,7 @@ extension ClaudeToolHandler {
                logged: () -> [String: String] = { [:] }, saved: () -> Void = {}, all: () throws -> [Result<Outcome, Error>]) -> MCPToolResult {
         let outcomes: [Result<Outcome, Error>]
         do { outcomes = try kept(all) } catch { outcomes = items.map { _ in .failure(error) } }
-        var rows: [ClaudeAnswer.Fields] = [], written: [UUID] = [], changed = 0, unchanged = 0, said: [String: Int] = [:]
+        var rows: [ClaudeAnswer.Fields] = [], written: [UUID] = [], changed = 0, unchanged = 0, said: [String: Int] = [:], helped: [String: Int] = [:]
         for (index, outcome) in outcomes.enumerated() {
             switch outcome {
             case .success(let outcome):
@@ -40,10 +40,17 @@ extension ClaudeToolHandler {
                 if outcome.written.isEmpty { unchanged += 1 } else { changed += 1 }
                 written += outcome.written.filter { !written.contains($0) }
             case .failure(let error):
-                // The same trouble with twenty of them is told once.
-                let words = Self.message(of: error), first = said[words]
-                said[words] = first ?? index + 1
-                var row: ClaudeAnswer.Fields = ["item": .int(index + 1), "error": .string(first.map { "as item \($0)" } ?? words)]
+                // The same trouble with twenty of them is told once, and so is what helps with several.
+                var words = Self.message(of: error)
+                if let item = said[words] {
+                    words = "as item \(item)"
+                } else {
+                    said[words] = index + 1
+                    if let error = error as? ToolError, let help = error.help {
+                        if let item = helped[help] { words = error.message + " Item \(item) says which there are." } else { helped[help] = index + 1 }
+                    }
+                }
+                var row: ClaudeAnswer.Fields = ["item": .int(index + 1), "error": .string(words)]
                 if let (name, words) = Self.given(items[index]) { row[name] = .string(ClaudeArguments.shown(words)) }
                 rows.append(row)
             }
@@ -89,7 +96,7 @@ extension ClaudeToolHandler {
         let given = try ClaudeArguments.given(arguments, to: ClaudeTools.addTasks)
         let items = try ClaudeArguments.items(given["tasks"], of: ClaudeTools.addTasks, "tasks", "tasks")
         guard !items.isEmpty else { throw ToolError("add_tasks needs at least one task.") }
-        var unseen: [String] = []
+        var unseen: [String] = [], open = try openByTitle()
         let lists = try lists()
         return batch(ClaudeTools.addTasks, items, done: "added", extra: { Self.notSeen(unseen) }) { item in
             let fields = try ClaudeTaskFields(item, adding: true)
@@ -102,11 +109,51 @@ extension ClaudeToolHandler {
             }
             var row = row(task)
             if !fields.subtasks.isEmpty { row["subtasks"] = Self.told(task.orderedSubtasks) }
-            if !isVisible(task) { Self.note([Self.isHidden(rule)], in: &row) }
+            var notes = [reminderHasGone(task), Self.note(onTheSame: open[SameTitle(task), default: []].filter(isVisible))]
+            if !isVisible(task) { notes.append(Self.isHidden(rule)) }
+            Self.note(notes.compactMap { $0 }, in: &row)
+            open[SameTitle(task), default: []].append(task)
             row.add(cuts(of: fields))
             row.add(remindIfMissed(task, gave: true))
             return Outcome(row: row, written: [task.id])
         }
+    }
+
+    /// What a new task is one more of: its title, whatever its case, and the task it is under.
+    private struct SameTitle: Hashable {
+        let title: String
+        let parent: UUID?
+
+        @MainActor
+        init(_ task: TaskItem) {
+            title = task.title.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            parent = task.parent?.id
+        }
+    }
+
+    /// Every open task by its title, those Claude doesn't see too: only of the few that are asked for is that looked up.
+    private func openByTitle() throws -> [SameTitle: [TaskItem]] {
+        var wanted = FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted })
+        wanted.relationshipKeyPathsForPrefetching = [\.parent]
+        return Dictionary(grouping: try context.fetch(wanted)) { SameTitle($0) }
+    }
+
+    /// A second one is added all the same, as it may be meant.
+    private static func note(onTheSame tasks: [TaskItem]) -> String? {
+        guard let first = tasks.first else { return nil }
+        let what = first.isSubtask ? "sub-task" : "task", ids = tasks.prefix(3).map(\.id.uuidString).joined(separator: ", ")
+        guard tasks.count > 1 else { return "An open \(what) with this title was there already: its id is \(ids)." }
+        return "\(tasks.count) open \(what)s with this title were there already: \(ids)\(tasks.count > 3 ? " and more" : "")."
+    }
+
+    /// A reminder so many minutes before the due time that its moment is past. The app makes up for it at once while the due time is
+    /// ahead, and not after that (`NotificationPlan`, `.early`). (Of one whose moment went by on the way here `remindIfMissed` speaks.)
+    private func reminderHasGone(_ task: TaskItem) -> String? {
+        guard !task.isCompleted, task.hasDueTime, let due = task.dueDate, let minutes = task.reminderOffsetMinutes else { return nil }
+        let moment = due.addingTimeInterval(-Double(minutes) * 60), gone = "The moment of its reminder, \(dateText(moment, hasTime: true)), has gone by"
+        guard moment <= now else { return nil }
+        guard due <= cameAt ?? now else { return gone + ": the user is notified now." }
+        return gone + ", and its due time too: it will not ring\(task.recurrenceRule == nil ? "" : " this time")."
     }
 
     private static func notSeen(_ names: [String]) -> ClaudeAnswer.Fields {
@@ -306,16 +353,27 @@ extension ClaudeToolHandler {
             lists.learn(task, isVisible: isVisible(task))
             names.formUnion(fields.names)
             let after = Held(task), isChanged = before != after
-            var row = row(task)
+            // Moved, a repeat may come sooner than is meant: the rent of the 31st, paid on the 29th, is due again on the 31st.
+            var row = row(task, sayingNext: before.repeats != nil && !after.isSwitch && !after.isOnTheDay(of: before, calendar: calendar))
             if !fields.subtasks.isEmpty { row["added_subtasks"] = Self.told(task.orderedSubtasks.filter { !hadBelow.contains($0.id) }) }
+            var notes = [said, after.left(alone: fields.nulls)]
             if isChanged {
                 let first = asFound[id] ?? before
                 asFound[id] = first
-                row.add(first.fields(replacedBy: after, but: &givenBack[id, default: []], now: now, calendar: calendar))
+                var told = givenBack[id, default: []]
+                // Nothing of a description is replaced by words after it: a long one is not said again.
+                let isAddedTo = fields.addToDescription != nil && before.notes.count > Self.previewCharacters && told.insert("description").inserted
+                row.add(first.fields(replacedBy: after, but: &told, now: now, calendar: calendar))
+                if isAddedTo {
+                    told.remove("description")
+                    notes.append("The words are after the \(before.notes.count) characters its description had, which are as they were. To take them "
+                        + "back, give description all of it without them: get_tasks has it.")
+                }
+                givenBack[id] = told
             } else {
                 row["unchanged"] = true
             }
-            var notes = [said, after.left(alone: fields.nulls)]
+            if before.minutes != after.minutes || before.due != after.due { notes.append(reminderHasGone(task)) }
             if isChanged, task.isCompleted { notes.append("It is completed and stays so: reopen_tasks opens it.") }
             Self.note(notes.compactMap { $0 }, in: &row)
             row.add(cuts(of: fields))
@@ -386,6 +444,15 @@ extension ClaudeToolHandler {
         if fields.location != nil { room -= Self.size(task.locationName ?? "") }
         if fields.labels != nil || !fields.addLabels.isEmpty || !fields.removeLabels.isEmpty {
             room -= Self.labelNames(task).reduce(0) { $0 + Self.size($1) + 1 }
+        }
+        if let words = fields.addToDescription {
+            let notes = task.notes.isEmpty ? words : task.notes + "\n" + words
+            guard notes.count <= TaskLimits.notesCharacters else {
+                throw ToolError("With these words its description would have \(notes.count) characters, and HITList keeps "
+                    + "\(TaskLimits.notesCharacters). Nothing changed.")
+            }
+            if task.notes.count <= Self.previewCharacters { room -= Self.size(task.notes) }
+            return notes
         }
         guard let change = fields.description else { return nil }
         let notes = change.value.map(TaskLimits.clampedNotes) ?? ""
@@ -605,10 +672,11 @@ extension ClaudeToolHandler {
     /// A date phrase as quick add reads it, ISO 8601 taken in, with nothing else in it; and the text it was read from.
     func readDate(_ phrase: String, hasTime: Bool = false, hasDay: Bool = false) throws -> (text: String, result: QuickAddResult) {
         let given = "\"\(ClaudeArguments.shown(phrase))\"", isARepeat = phrase.contains(#/(?i)\b(every|each|daily|weekly|monthly|yearly|annually|hourly|repeat\w*)\b/#)
-        let unreadable = isARepeat ? ToolError("\(given) can't be read as a repeat. " + Self.repeats)
+        let unreadable = isARepeat ? ToolError("\(given) can't be read as a repeat.", help: Self.repeats)
             : ToolError("\(given) can't be read as a date. Give ISO 8601, \"2026-12-28\" or \"2026-12-28T15:00\", or words such as "
                 + "\"tomorrow 3pm\", \"jan 6\" or \"every monday\".")
-        guard let words = ClaudeDates.quickAddWords(phrase, calendar: calendar) else { throw unreadable }
+        let said = isARepeat ? ClaudeDates.startsAsQuickAddSaysThem(phrase) : phrase
+        guard let words = ClaudeDates.quickAddWords(said, calendar: calendar) else { throw unreadable }
         var parser = QuickAddParser(now: now, calendar: calendar, weekStart: weekStart)
         parser.dueTimeIsSet = hasTime
         parser.dueDayIsSet = hasDay
@@ -623,8 +691,8 @@ extension ClaudeToolHandler {
     /// The repeats there are, and those that are asked for and are not there: so that a wording is tried again and an idea isn't.
     static let repeats = "There are: every day, every 3 days, every weekday, every mon and thu, every week, every 2 weeks on tue, every "
         + "month, every month on the 15th, on the last day or on the second or last friday, every 3 months, every year on may 4, and each "
-        + "with a time, such as 9am. There is none on the last working day, on two days of a month (two tasks do that), by the hour or "
-        + "with an end."
+        + "with a time, such as 9am, and with its first day, such as starting jan 4. There is none on the last working day, on two days of "
+        + "a month (two tasks do that), by the hour or with an end."
 
     /// A day with nothing more: a deadline.
     private func day(_ words: String, _ name: String) throws -> Date {
@@ -860,6 +928,12 @@ struct Held: Equatable {
         guard let last = holding.last else { return nil }
         guard holding.count > 1 else { return "\(last) was null, which leaves it as it is: \"none\" takes it away." }
         return holding.dropLast().joined(separator: ", ") + " and \(last) were null, which leaves them as they are: \"none\" takes them away."
+    }
+
+    /// Whether it is due on the day `other` was; without a date neither is on one.
+    func isOnTheDay(of other: Held, calendar: Calendar) -> Bool {
+        guard let due, let old = other.due else { return due == other.due }
+        return calendar.isDate(due, inSameDayAs: old)
     }
 
     /// The fields that are no longer as they were, each written so that update_tasks puts it back.

@@ -27,7 +27,7 @@ final class ClaudeToolsTests: XCTestCase {
             Set(try XCTUnwrap(properties(tool)[list]?["items"]?["properties"]?.objectValue).keys)
         }
         XCTAssertEqual(try fields("add_tasks", "tasks"), shared.union(["text"]))
-        XCTAssertEqual(try fields("update_tasks", "tasks"), shared.union(["id", "add_labels", "remove_labels"]))
+        XCTAssertEqual(try fields("update_tasks", "tasks"), shared.union(["id", "add_labels", "remove_labels", "add_to_description"]))
         XCTAssertEqual(try fields("save_lists", "items"), ["kind", "id", "name", "color", "position", "query", "cadence", "reset_time", "reset_day"])
         XCTAssertEqual(try fields("delete_lists", "items"), ["kind", "id"])
         // What is told is what is read.
@@ -76,6 +76,20 @@ final class ClaudeToolsTests: XCTestCase {
         }
     }
 
+    /// What a model that had never seen HITList took wrongly (the second trial of round 42), and is told now.
+    func testTheTrapsAreTold() throws {
+        let filter = try XCTUnwrap(properties("find_tasks")["filter"]?["description"]?.stringValue)
+        XCTAssertTrue(filter.contains("A day without a year is the next one to come"))
+        let text = try XCTUnwrap(properties("add_tasks")["tasks"]?["items"]?["properties"]?["text"]?["description"]?.stringValue)
+        XCTAssertTrue(text.contains("It reads no deadline, and may take words of a title for a date"))
+        // As it is.
+        let read = QuickAddParser().parse("Read Tomorrow, and Tomorrow deadline friday")
+        XCTAssertNil(read.deadline)
+        XCTAssertNotEqual(read.title, "Read Tomorrow, and Tomorrow deadline friday")
+        XCTAssertTrue(ClaudeTools.instructions.contains("keeps no history of changes"))
+        XCTAssertEqual(try properties("find_tasks")["sort"]?["enum"], ["due", "priority", "oldest", "newest"])
+    }
+
     func testTheDateExamplesAreRead() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!
@@ -84,8 +98,8 @@ final class ClaudeToolsTests: XCTestCase {
         for tool in ["add_tasks", "update_tasks"] {
             let words = try XCTUnwrap(properties(tool)["tasks"]?["items"]?["properties"]?["due"]?["description"]?.stringValue)
             let examples = quoted(words).filter { !["none", "no time", "no repeat"].contains($0) }
-            XCTAssertEqual(examples, ["2026-12-28", "2026-12-28T15:00", "tomorrow 3pm", "in 2 hours", "every weekday 9am", "every 2 weeks on tue",
-                                      "every month on the last day", "every month on the third friday"])
+            XCTAssertEqual(examples, ["2026-12-28", "2026-12-28T15:00", "tomorrow 3pm", "in 2 hours", "every weekday 9am", "every monday 9am starting jan 4",
+                                      "every 2 weeks on tue", "every month on the last day", "every month on the third friday"])
             for example in examples {
                 let read = parser.parse("x " + (ClaudeDates.quickAddWords(example, calendar: calendar) ?? "?"))
                 XCTAssertEqual(read.title, "x", example)

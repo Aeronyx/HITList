@@ -11,7 +11,8 @@ extension ClaudeToolHandler {
     func saveLists(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
         try askMayOrganize()
         let items = try listItems(arguments, of: ClaudeTools.saveLists), known = try known()
-        var call = Saving(known: known, orders: try orders(known))
+        let queries = Dictionary(try filters().map { ($0.id, $0.query) }, uniquingKeysWith: { first, _ in first })
+        var call = Saving(known: known, orders: try orders(known), queries: queries)
         return batch(ClaudeTools.saveLists, items, done: "saved", rows: "items") {
             let saved = try items.map { item in try attempt { try save(ClaudeListFields(item, deleting: false), &call) } }
             // The places last, once everything is there: each list then has the one it was given, in whatever order they came.
@@ -43,8 +44,9 @@ extension ClaudeToolHandler {
         let items = try listItems(arguments, of: ClaudeTools.deleteLists), known = try known()
         var call = Deleting(known: known, orders: try orders(known))
         // Why one is still in the app, for the person's own log.
-        let logged = { call.stayed > 0 ? ["stayedForHiddenTasks": String(call.stayed)] : [:] }
-        return batch(ClaudeTools.deleteLists, items, done: "deleted", rows: "items", logged: logged) {
+        let logged = { call.stayed.isEmpty ? [:] : ["stayedForHiddenTasks": String(call.stayed.count)] }
+        return batch(ClaudeTools.deleteLists, items, done: "deleted", rows: "items", logged: logged,
+                     saved: { try? deleted.add(stayed: call.stayed, now: now) }) {
             let deleted = try items.map { item in try attempt { try delete(ClaudeListFields(item, deleting: true), &call) } }
             // Asked once all are gone, as a filter may be among them.
             return try deleted.map { deleted in
@@ -66,8 +68,14 @@ extension ClaudeToolHandler {
         return try filters().filter { ids.contains($0.id) }
     }
 
+    /// Every saved filter that asks for a Group or a label by the name it had asks for it by its new one, those too that Claude doesn't
+    /// see.
+    private func follow(_ what: FilterQuery.Named, from old: String, to new: String) throws -> Set<UUID> {
+        try asOfThen(filters()) { Set(FilterNames.follow(what, from: old, to: new, in: context).map(\.id)) }
+    }
+
     /// The saved filters that ask for a Group or a label by a name it has no more: they stay as they are, and find nothing of it.
-    /// Nil for none.
+    /// (Renamed, one with a wildcard may be left of these.) Nil for none.
     private func filtersNaming(_ name: String, _ kind: ClaudeListFields.Kind, now: String? = nil,
                                _ orders: [ClaudeListFields.Kind: Order]) throws -> ClaudeAnswer? {
         guard kind == .group || kind == .label else { return nil }
@@ -126,6 +134,8 @@ extension ClaudeToolHandler {
         /// What is made on the way holds nothing, and is one Claude may know of.
         var known: Known
         var orders: [ClaudeListFields.Kind: Order]
+        /// What every filter asked for before the call.
+        let queries: [UUID: String]
         /// The fields of a list that were replaced before in the call: said once, with what was there before the call.
         var givenBack: [UUID: Set<String>] = [:]
     }
@@ -135,8 +145,8 @@ extension ClaudeToolHandler {
         /// The Groups and labels it knows of, but for those the call has deleted: one of them may stay for tasks it doesn't see.
         var known: Known
         let orders: [ClaudeListFields.Kind: Order]
-        /// How many stay for such tasks.
-        var stayed = 0
+        /// Those that stay for such tasks.
+        var stayed: [ClaudeDeletedTasks.StayedList] = []
     }
 
     /// What one item came to. How the list is now is told once the whole call is done.
@@ -152,6 +162,8 @@ extension ClaudeToolHandler {
         var previous: ClaudeAnswer.Fields = [:]
         /// The query a filter was given.
         var query: FilterQuery?
+        /// The filters that ask for it by its new name.
+        var followed: Set<UUID> = []
     }
 
     /// The lists of a kind in their order, those Claude sees, as a call finds them and as it leaves them.
@@ -240,11 +252,14 @@ extension ClaudeToolHandler {
         row.add(settings)
         row["id"] = .string(saved.id.uuidString)
         row["not_found"] = try saved.query.flatMap { try notFound(in: $0, call.known) }
+        row["note"] = note(onDaysOf: saved.query).map(ClaudeAnswer.string)
+        let followed = saved.followed.isEmpty ? [] : try filters(of: call.orders).filter { saved.followed.contains($0.id) }
+        if !followed.isEmpty { row["filters_changed"] = .array(followed.map { .string($0.name) }) }
         if let old = saved.previous["name"]?.stringValue {
             row["filters_naming_it"] = try filtersNaming(old, saved.kind, now: settings["name"]?.stringValue, call.orders)
         }
         if !saved.isNew, !previous.isEmpty { row["previous"] = .object(previous) }
-        return Outcome(row: row, written: result == "unchanged" ? [] : [saved.id])
+        return Outcome(row: row, written: result == "unchanged" ? [] : [saved.id] + saved.followed.sorted { $0.uuidString < $1.uuidString })
     }
 
     private func settings(of kind: ClaudeListFields.Kind, _ id: UUID) throws -> ClaudeAnswer.Fields {
@@ -325,7 +340,12 @@ extension ClaudeToolHandler {
         if let name = fields.name { try checkName(name, .group, among: names, editing: group.id, opened: group.name) }
         let color = try fields.color.map(Self.colorHex)
         var saved = Saved(kind: .group, id: group.id)
-        if let name = fields.name, name != group.name { saved.previous["name"] = .string(group.name); group.name = name }
+        if let name = fields.name, name != group.name {
+            let old = group.name
+            saved.previous["name"] = .string(old)
+            group.name = name
+            saved.followed = try follow(.group, from: old, to: name)
+        }
         if let color, color != group.colorHex { saved.previous["color"] = .string(Self.colorName(group.colorHex)); group.colorHex = color }
         if !saved.previous.isEmpty { group.touch() }
         return saved
@@ -371,7 +391,12 @@ extension ClaudeToolHandler {
         if let new { try checkName(new, .label, among: names, editing: label.id, opened: label.name) }
         let color = try fields.color.map(Self.colorHex)
         var saved = Saved(kind: .label, id: label.id)
-        if let new, new != label.name { saved.previous["name"] = .string(label.name); label.name = new }
+        if let new, new != label.name {
+            let old = label.name
+            saved.previous["name"] = .string(old)
+            label.name = new
+            saved.followed = try follow(.label, from: old, to: new)
+        }
         if let color, color != label.colorHex { saved.previous["color"] = .string(Self.colorName(label.colorHex)); label.colorHex = color }
         if !saved.previous.isEmpty { label.touch() }
         return saved
@@ -402,8 +427,10 @@ extension ClaudeToolHandler {
         var saved = Saved(kind: .filter, id: filter.id, query: read)
         if let name = fields.name, name != filter.name { saved.previous["name"] = .string(filter.name); filter.name = name }
         if let query, query != filter.query {
-            // A comma of the person's own, said as it is read: with it the old query would be refused.
-            saved.previous["query"] = .string(FilterQuery.withoutCommas(filter.query, sign: "&") ?? filter.query)
+            // As it was before the call, which may have renamed what it asks for. A comma of the person's own is said as it is read:
+            // with it the old query would be refused.
+            let old = call.queries[filter.id] ?? filter.query
+            saved.previous["query"] = .string(FilterQuery.withoutCommas(old, sign: "&") ?? old)
             filter.query = query
         }
         if let color, color != filter.colorHex { saved.previous["color"] = .string(Self.colorName(filter.colorHex)); filter.colorHex = color }
@@ -480,6 +507,9 @@ extension ClaudeToolHandler {
             row.add(settings)
             row["position"] = position.map(ClaudeAnswer.int)
         }
+        func stay(_ name: String) {
+            call.stayed.append(.init(deletedAt: now, account: deleted.account, kind: fields.kind.rawValue, name: name))
+        }
         switch fields.kind {
         case .group:
             let group = try found(fields, in: try groups(), \.name) { call.known.groups.contains($0.id) }, tasks = group.tasks ?? []
@@ -495,7 +525,7 @@ extension ClaudeToolHandler {
                         task.touch()
                     }
                 }
-                call.stayed += 1
+                stay(group.name)
             } else {
                 context.delete(group)
             }
@@ -514,7 +544,7 @@ extension ClaudeToolHandler {
                         task.touch()
                     }
                 }
-                call.stayed += 1
+                stay(label.name)
             } else {
                 context.delete(label)
             }
@@ -534,7 +564,7 @@ extension ClaudeToolHandler {
             try asOfThen(switches) {
                 guard holdsHidden(switches) else { return Flipboard.deleteSwitchboard(board, deletingSwitches: false, in: context, now: now) }
                 for task in switches where isVisible(task) { Flipboard.move(task, to: nil, in: context, now: now, save: false) }
-                call.stayed += 1
+                stay(board.name)
             }
         }
         row["id"] = .string(id.uuidString)

@@ -27,6 +27,27 @@ struct ClaudeDeletedTasks {
         var id: UUID? { tasks.first?.id }
     }
 
+    /// A list that Claude deleted and that stays in the app for tasks it doesn't see, by the name Claude knew: a filter that asks for
+    /// it tells Claude nothing new (`ClaudeToolHandler.visibleFilters`).
+    struct StayedList: Codable, Equatable {
+        var deletedAt: Date
+        var account: String?
+        var kind: String
+        var name: String
+    }
+
+    /// What the file holds.
+    private struct Contents: Codable, Equatable {
+        var tasks: [Entry] = []
+        var stayed: [StayedList] = []
+
+        /// Without what is older than `keeps`.
+        func young(_ now: Date) -> Contents {
+            func isYoung(_ deletedAt: Date) -> Bool { now.timeIntervalSince(deletedAt) < ClaudeDeletedTasks.keeps }
+            return Contents(tasks: tasks.filter { isYoung($0.deletedAt) }, stayed: stayed.filter { isYoung($0.deletedAt) })
+        }
+    }
+
     let url: URL
     var account: String?
 
@@ -47,46 +68,62 @@ struct ClaudeDeletedTasks {
 
     /// Everything the file has that is not too old, whoever deleted it. One that can't be read (a later build's) is set aside
     /// under another name, not written over: what it holds stays on the device.
-    private func all(now: Date) throws -> [Entry] {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+    private func all(now: Date) throws -> Contents {
+        guard FileManager.default.fileExists(atPath: url.path) else { return Contents() }
         let data = try Data(contentsOf: url)
-        guard let entries = try? JSONDecoder().decode([Entry].self, from: data) else {
+        guard let all = try? JSONDecoder().decode(Contents.self, from: data) else {
             let aside = url.deletingPathExtension().appendingPathExtension("unreadable \(Int(now.timeIntervalSince1970)).json")
             try FileManager.default.moveItem(at: url, to: aside)
-            return []
+            return Contents()
         }
-        return entries.filter { now.timeIntervalSince($0.deletedAt) < Self.keeps }
+        return all.young(now)
     }
 
     /// This account's, the last deleted first.
     func entries(now: Date) throws -> [Entry] {
-        try all(now: now).filter { $0.account == account }.sorted { $0.deletedAt > $1.deletedAt }
+        try all(now: now).tasks.filter { $0.account == account }.sorted { $0.deletedAt > $1.deletedAt }
     }
 
     /// Takes these down; what is too old goes. One deleted before is held as it is now.
     func add(_ entries: [Entry], now: Date) throws {
-        let ids = Set(entries.compactMap(\.id))
-        try write(all(now: now).filter { entry in entry.id.map { !ids.contains($0) } ?? false } + entries)
+        var all = try without(Set(entries.compactMap(\.id)), now: now)
+        all.tasks += entries
+        try write(all)
     }
 
     /// Forgets the ones with these ids: back in the store, or never gone.
-    func remove(_ ids: Set<UUID>, now: Date) throws {
-        try write(all(now: now).filter { entry in entry.id.map { !ids.contains($0) } ?? false })
+    func remove(_ ids: Set<UUID>, now: Date) throws { try write(without(ids, now: now)) }
+
+    private func without(_ ids: Set<UUID>, now: Date) throws -> Contents {
+        var all = try all(now: now)
+        all.tasks.removeAll { entry in entry.id.map(ids.contains) ?? true }
+        return all
+    }
+
+    /// This account's lists that stayed.
+    func stayed(now: Date) -> [StayedList] { ((try? all(now: now)) ?? Contents()).stayed.filter { $0.account == account } }
+
+    func add(stayed lists: [StayedList], now: Date) throws {
+        guard !lists.isEmpty else { return }
+        var all = try all(now: now)
+        all.stayed.removeAll { old in lists.contains { $0.kind == old.kind && $0.name == old.name && $0.account == old.account } }
+        all.stayed += lists
+        try write(all)
     }
 
     /// Lets go of what is older than `keeps`, which else would lie there until Claude deletes something again. Once a launch.
     func clearOld(now: Date = Date()) {
-        guard let data = try? Data(contentsOf: url), let kept = try? JSONDecoder().decode([Entry].self, from: data) else { return }
-        let young = kept.filter { now.timeIntervalSince($0.deletedAt) < Self.keeps }
-        if young.count < kept.count { try? write(young) }
+        guard let data = try? Data(contentsOf: url), let all = try? JSONDecoder().decode(Contents.self, from: data) else { return }
+        let young = all.young(now)
+        if young != all { try? write(young) }
     }
 
-    private func write(_ entries: [Entry]) throws {
-        guard !entries.isEmpty else {
+    private func write(_ all: Contents) throws {
+        guard all != Contents() else {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
             return
         }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(entries).write(to: url, options: .atomic)
+        try JSONEncoder().encode(all).write(to: url, options: .atomic)
     }
 }

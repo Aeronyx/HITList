@@ -164,7 +164,21 @@ final class ClaudeFieldsTests: XCTestCase {
         XCTAssertEqual(trouble(try ClaudeTaskFields(["title": "x"], adding: false)), "Give the task's id, from find_tasks.")
         XCTAssertEqual(trouble(try ClaudeTaskFields(["id": "7", "title": "x"], adding: false)),
                        "\"7\" is not a task's id. An id looks like 3F2504E0-4F89-41D3-9A0C-0305E82C3301, and find_tasks gives them.")
-        XCTAssertTrue(trouble(try ClaudeTaskFields(["id": .string(id)], adding: false)).hasPrefix("Nothing to change: give one of title, description, due,"))
+        XCTAssertTrue(trouble(try ClaudeTaskFields(["id": .string(id)], adding: false)).hasPrefix("Nothing to change: give one of title, description, add_to_description, due,"))
+    }
+
+    func testWordsAreAddedToADescription() throws {
+        let read = try ClaudeTaskFields(["id": .string(id), "add_to_description": " Ask Dana.\nAnd Sam. "], adding: false)
+        XCTAssertEqual(read.addToDescription, "Ask Dana.\nAnd Sam.")
+        XCTAssertNil(read.description)
+        XCTAssertEqual(read.names, ["add_to_description"])
+        XCTAssertEqual(read.beyondASubtask, [], "a sub-task has a description")
+        for nothing in ["", "  ", "none"] {
+            XCTAssertEqual(trouble(try ClaudeTaskFields(["id": .string(id), "add_to_description": .string(nothing)], adding: false)), "add_to_description is empty: give the words to add, or leave it out.")
+        }
+        XCTAssertTrue(trouble(try ClaudeTaskFields(["id": .string(id), "add_to_description": "x", "description": "y"], adding: false)).hasPrefix("Give description or add_to_description, not both"))
+        XCTAssertEqual(trouble(try ClaudeTaskFields(["title": "A", "add_to_description": "x"], adding: true)), "A new task has no description to add to: give it as description.")
+        XCTAssertEqual(trouble(try ClaudeTaskFields(["id": .string(id), "append_description": "x"], adding: false)), "There is no field \"append_description\": here it is add_to_description.")
     }
 
     func testANewTaskHasATitleOrAText() throws {
@@ -238,6 +252,23 @@ final class ClaudeFieldsTests: XCTestCase {
             XCTAssertNil(FilterQuery.validate(meant), meant)
         }
         for filter in ["overdue | today", "#\"Milk, eggs\"", "\"a, b\"", "today &", ""] { XCTAssertNil(FilterQuery.withoutCommas(filter), filter) }
+    }
+
+    /// A task is in one Group at most, so "both" is nothing; with a wildcard two names may be one Group's.
+    func testTwoGroupsAtOnce() throws {
+        for (filter, groups) in [("#Work & #Home", ["#Work", "#Home"]), ("today & (#Work & p1) & #\"Two Words\"", ["#Work", "#\"Two Words\""]), ("p1 | (#A & #B & #a)", ["#A", "#B"]),
+                                 ("#Inbox & #Work", ["#Inbox", "#Work"]), ("no project & #Work", ["#Inbox", "#Work"]), ("!(#A & #B)", ["#A", "#B"])] {
+            XCTAssertEqual(try FilterQuery(filter).groupsAtOnce, groups, filter)
+        }
+        for filter in ["#Work | #Home", "#Work & @home", "#Work & #work", "#W* & #Work", "#Work & !#Home", "(#A | #B) & #C", "today"] { XCTAssertEqual(try FilterQuery(filter).groupsAtOnce, [], filter) }
+    }
+
+    func testASearchWithSignsBetweenItsWords() {
+        for (search, filter) in [("milk | eggs", "search: milk | search: eggs"), ("milk|eggs", "search: milk | search: eggs"), ("oat milk || rye bread", "search: oat milk | search: rye bread"),
+                                 ("salt & pepper", "search: salt & search: pepper"), ("| milk", "search: milk"), ("a | b & c", "search: a | search: b & search: c")] {
+            XCTAssertEqual(FilterQuery.meant(bySearch: search), filter, search)
+        }
+        for search in ["R&D", "milk eggs", "Q&A today", "", "|", "&"] { XCTAssertNil(FilterQuery.meant(bySearch: search), search) }
     }
 
     func testWhichFiltersAskForDueDays() throws {

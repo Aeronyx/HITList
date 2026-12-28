@@ -10,17 +10,25 @@ extension ClaudeToolHandler {
 
     // MARK: Rows
 
-    /// One of a list: its description cut short, its sub-tasks counted.
-    func row(_ task: TaskItem) -> ClaudeAnswer.Fields { fields(of: task, whole: false) }
+    /// One of a list: its description cut short, its sub-tasks counted. `sayingNext`: with the date a repeating one gets when it is
+    /// done, `next`.
+    func row(_ task: TaskItem, sayingNext: Bool = false) -> ClaudeAnswer.Fields { fields(of: task, whole: false, sayingNext: sayingNext) }
 
     /// Everything about it.
     func whole(_ task: TaskItem) -> ClaudeAnswer.Fields { fields(of: task, whole: true) }
 
-    private func fields(of task: TaskItem, whole: Bool) -> ClaudeAnswer.Fields {
+    private func fields(of task: TaskItem, whole: Bool, sayingNext: Bool = false) -> ClaudeAnswer.Fields {
         var row: ClaudeAnswer.Fields = ["title": .string(task.title)]
         if let due = task.dueDate { row["due"] = .string(dateText(due, hasTime: task.hasDueTime)) }
         if isOverdue(task) { row["overdue"] = true }
-        if let rule = task.recurrenceRule { row["repeats"] = .string(ClaudeDates.words(of: rule)) }
+        if let rule = task.recurrenceRule {
+            row["repeats"] = .string(ClaudeDates.words(of: rule))
+            if sayingNext, let due = task.dueDate {
+                // As completing it has it (`TaskActions.toggleCompletion`).
+                let next = rule.rolledOver(from: due, hasTime: task.hasDueTime, now: now, calendar: calendar).due
+                row["next"] = .string(dateText(next, hasTime: task.hasDueTime))
+            }
+        }
         if let deadline = task.deadline { row["deadline"] = .string(ClaudeDates.day(deadline, calendar: calendar)) }
         addCompletion(of: task, to: &row)
         if let parent = task.parent {
