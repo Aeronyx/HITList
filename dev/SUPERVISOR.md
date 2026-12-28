@@ -1020,10 +1020,11 @@ files" is obeyed; one that does not produces merge conflicts.
   a build nobody can install). **To withdraw a release**: put `docs/version.json` back to the build before
   (`git checkout <the release before's tag> -- docs/version.json`), commit, push; a Mac that already heard keeps
   its dot until its next day's check. Say both in the hand-over's release steps.
-- **`release.sh` stops when the iPhone app carries no Siri phrase data** (`Metadata.appintents/nlu`, round 39): an
-  incremental build after any Swift edit leaves it out (Xcode's doing), and Siri then knows none of the app's
-  phrases. The cure it names: delete the derived data folder and run it again. Any build put on George's phone to
-  try Siri is built from a clean derived-data folder for the same reason.
+- **`release.sh` archives from an empty folder of its own** (`build.noindex/archive-build`, since 1.0.1) and stops when the iPhone
+  app carries no Siri phrase data (`Metadata.appintents/nlu`, round 39): an incremental build after any Swift edit leaves it
+  out (Xcode's doing), and Siri then knows none of the app's phrases. Any build put on George's phone to try Siri is built
+  from a clean derived-data folder for the same reason. Prove the package before a hand-over with
+  `scripts/release.sh --no-upload --no-bump --skip-tests --skip-schema-check` (about ten minutes, both platforms, nothing uploaded).
 - **A build-only release** (two builds of one version, as 0.9.0 (20) and (21)) is still possible with
   `scripts/release.sh --quick`: it needs a `## X.Y.Z (N)` section in `CHANGELOG.md` (unstamped; the script stamps the
   date), an `Entry(version:build:items:)` in `WhatsNew.swift` and the pin `current.label == "X.Y.Z (N)"`; the

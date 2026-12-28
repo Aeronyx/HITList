@@ -259,8 +259,13 @@ fi
 
 # ---- archive / export / verify ------------------------------------------------------------------
 # .noindex: Spotlight must not offer these app copies when George types "HITList".
+# Each release builds from an empty folder of its own, never on top of the last one's: an incremental build after a Swift edit
+# leaves Siri's phrase data out of the iPhone app (round 39), and the check below then stopped a run whose tests had taken
+# half an hour. Until 1.0.1 whoever prepared a release emptied Xcode's folder by hand.
 ARCHIVES="$ROOT/build.noindex/archives"
+ARCHIVE_BUILD="$ROOT/build.noindex/archive-build"
 mkdir -p "$ARCHIVES"
+rm -rf "$ARCHIVE_BUILD"
 for p in $PLATFORMS; do
   case $p in
     ios)   DEST='generic/platform=iOS';   OUT="$ROOT/build.noindex/ios";   ARTIFACT="$OUT/HITList.ipa" ;;
@@ -271,7 +276,7 @@ for p in $PLATFORMS; do
 
   step "Archive $p"
   if ! xcodebuild archive -project HITList.xcodeproj -scheme HITList -destination "$DEST" \
-       -archivePath "$ARCHIVE" -allowProvisioningUpdates > "$LOGDIR/archive-$p.log" 2>&1; then
+       -derivedDataPath "$ARCHIVE_BUILD" -archivePath "$ARCHIVE" -allowProvisioningUpdates > "$LOGDIR/archive-$p.log" 2>&1; then
     grep -E "error:|failed with exit code|The following build commands failed" -A2 "$LOGDIR/archive-$p.log" | head -30
     tail -12 "$LOGDIR/archive-$p.log"
     fail "archive $p failed (log: $LOGDIR/archive-$p.log)"
@@ -300,12 +305,12 @@ for p in $PLATFORMS; do
   if [[ $p == macos ]]; then
     echo "$ENT" | grep -q "com.apple.security.app-sandbox</key><true" || fail "macOS build is not sandboxed"
   fi
-  # Siri's phrases (round 39, brief 189's review): Xcode trains them in a build step of its own, and an incremental
-  # build that skips the step ships an app whose phrases Siri cannot match, HITList's own included. The iPhone app
-  # must carry the trained data (the Mac's build has no such step).
+  # Siri's phrases (round 39, brief 189's review): Xcode trains them in a build step of its own, and a build that skips
+  # the step ships an app whose phrases Siri cannot match, HITList's own included. The iPhone app must carry the trained
+  # data (the Mac's build has no such step).
   if [[ $p == ios ]]; then
     [[ -e "$APP/Metadata.appintents/nlu" || -e "$APP/Metadata.appintents/nlu.lzfse" ]] \
-      || fail "ios: the app carries no Siri phrase data (Metadata.appintents/nlu): delete the derived data folder and run this again"
+      || fail "ios: the app carries no Siri phrase data (Metadata.appintents/nlu), although it was built from an empty folder (log: $LOGDIR/archive-$p.log)"
   fi
   # The extensions ship inside the app: the widgets (0.9.1, brief 74) and the share sheet's "Add to HITList"
   # (0.9.3, brief 90). Each has the app's version and build, its own app group (and sandbox on the Mac), and none
@@ -344,6 +349,7 @@ for p in $PLATFORMS; do
   fi
   echo "ok: $(ls -la "$ARTIFACT" | awk '{print $5}') bytes"
 done
+rm -rf "$ARCHIVE_BUILD"
 
 # ---- upload -------------------------------------------------------------------------------------
 if (( UPLOAD )); then
