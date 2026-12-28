@@ -122,6 +122,28 @@ final class ClaudeAnswerTests: XCTestCase {
         }
     }
 
+    /// The ways there are to say where a repeat starts, in `due` alone: quick add has one word for it.
+    func testARepeatStartsOnADayHoweverThatIsSaid() throws {
+        let newYork = calendar("America/New_York")
+        let now = try XCTUnwrap(newYork.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 16)))
+        func read(_ phrase: String) -> (title: String, due: String?, repeats: String?) {
+            let words = ClaudeDates.quickAddWords(ClaudeDates.startsAsQuickAddSaysThem(phrase), calendar: newYork) ?? "?"
+            let read = QuickAddParser(now: now, calendar: newYork, weekStart: 2).parse("x " + words)
+            return (read.title, read.dueDate.map { read.hasDueTime ? ClaudeDates.moment($0, calendar: newYork) : ClaudeDates.day($0, calendar: newYork) }, read.recurrence.map(ClaudeDates.words))
+        }
+        for words in ["starting", "starting on", "starting from", "from", "From", "beginning", "beginning on", "beginning from", "as of"] {
+            for (day, timed) in [("jan 4", true), ("2027-01-04", true), ("4 jan 2027", true), ("2027-01-04T09:00", false)] {
+                let phrase = "every monday " + (timed ? "9am " : "") + words + " " + day, found = read(phrase)
+                XCTAssertEqual(found.title, "x", phrase)
+                XCTAssertEqual(found.due, "2027-01-04T09:00-05:00", phrase)
+                XCTAssertEqual(found.repeats, "every mon", phrase)
+            }
+        }
+        XCTAssertEqual(read("every 2 weeks from friday").due, "2027-01-01")
+        XCTAssertEqual(read("every month on the 15th, beginning feb 1").due, "2027-02-15", "on the first such day from there")
+        for phrase in ["tomorrow 3pm", "every weekday 9am", "every monday starting jan 4"] { XCTAssertEqual(ClaudeDates.startsAsQuickAddSaysThem(phrase), phrase) }
+    }
+
     func testWordsThatTakeAway() {
         XCTAssertEqual(ClaudeDates.taken(from: "tomorrow 3pm"), .init(phrase: "tomorrow 3pm"))
         XCTAssertEqual(ClaudeDates.taken(from: "no time"), .init(phrase: "", time: true))

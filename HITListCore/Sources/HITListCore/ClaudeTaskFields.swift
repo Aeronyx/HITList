@@ -119,6 +119,8 @@ public struct ClaudeTaskFields: Equatable, Sendable {
     /// As given, its ends trimmed. An empty one is `isDescriptionEmpty`: it erases nothing.
     public var description: Change<String>?
     public var isDescriptionEmpty = false
+    /// Words to put after the description a task has.
+    public var addToDescription: String?
     public var due: Change<String>?
     public var deadline: Change<String>?
     public var priority: Int?
@@ -146,7 +148,7 @@ public struct ClaudeTaskFields: Equatable, Sendable {
     public var beyondASubtask: [String] {
         names.filter { name in
             switch name {
-            case "title", "text", "description", "parent_id": false
+            case "title", "text", "description", "add_to_description", "parent_id": false
             case "priority": priority != 4
             case "labels": labels?.isEmpty != true
             case "add_labels": !addLabels.isEmpty
@@ -208,6 +210,16 @@ public struct ClaudeTaskFields: Equatable, Sendable {
             let words = try Self.text(value, "description").trimmingCharacters(in: .whitespacesAndNewlines)
             isDescriptionEmpty = words.isEmpty
             if !words.isEmpty { description = Self.isNone(words) ? .removed : .set(words) }
+        }
+        if let value = given["add_to_description"] {
+            guard given["description"] == nil else {
+                throw ClaudeInputError("Give description or add_to_description, not both: the one replaces all of it, the other adds to it.")
+            }
+            let words = try Self.text(value, "add_to_description").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !words.isEmpty, !Self.isNone(words) else {
+                throw ClaudeInputError("add_to_description is empty: give the words to add, or leave it out.")
+            }
+            addToDescription = words
         }
         due = try Self.words(given["due"], "due", "a date such as \"2026-12-28\" or \"tomorrow 3pm\"")
         deadline = try Self.words(given["deadline"], "deadline", "a day such as \"2026-12-28\" or \"friday\"")
@@ -292,6 +304,7 @@ public struct ClaudeTaskFields: Equatable, Sendable {
     private static let elsewhere: [String: String] = [
         "taskid": "id", "content": "title", "name": "title", "task": "title", "summary": "title",
         "notes": "description", "note": "description", "body": "description", "details": "description",
+        "appenddescription": "add_to_description", "appendtodescription": "add_to_description", "adddescription": "add_to_description",
         "duedate": "due", "duestring": "due", "duedatetime": "due", "date": "due", "when": "due", "start": "due", "startdate": "due",
         "time": "due", "repeat": "due", "repeats": "due", "recurrence": "due", "recurring": "due", "rrule": "due",
         "deadlinedate": "deadline",
@@ -338,6 +351,8 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         switch (plain, adding) {
         case ("id", true): return "A new task gets its id when it is added: use \(ClaudeTools.updateTasks) to change the one with this id."
         case ("removelabels", true): return "A new task has no labels to take off: remove_labels is for \(ClaudeTools.updateTasks)."
+        case ("addtodescription", true), ("appenddescription", true), ("appendtodescription", true), ("adddescription", true):
+            return "A new task has no description to add to: give it as description."
         case ("text", false): return "text is for \(ClaudeTools.addTasks): give the fields to change by their names."
         case ("completed", _), ("done", _), ("iscompleted", _), ("checked", _), ("status", _):
             return "There is no field \"\(name)\": \(ClaudeTools.completeTasks) and \(ClaudeTools.reopenTasks) do that."

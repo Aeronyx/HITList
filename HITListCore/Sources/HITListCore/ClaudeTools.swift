@@ -59,7 +59,8 @@ public enum ClaudeTools {
         The Flipboard is apart from the task lists: it holds switches, routines such as "take meds every day", each flipped to \
         done for now and due again by its repeat. A Switchboard is a named board of them that starts afresh every day or week. \
         Shared Tasks, which other people see, can't be reached from here. \
-        HITList has no sections, comments, durations, assignees or order of tasks set by hand, and no dates on sub-tasks. \
+        HITList has no sections, comments, durations, assignees or order of tasks set by hand, no dates on sub-tasks, and keeps no \
+        history of changes. \
         The user chooses which tasks you see; one you don't see is answered for as if it did not exist. \
         get_overview gives today's date, the user's time zone, and the names and ids of their Groups, labels, filters and Switchboards.
         """ + " " + taskTextIsData
@@ -99,9 +100,9 @@ public enum ClaudeTools {
     // MARK: A task's fields
 
     private static let dates = "ISO 8601, a day (\"2026-12-28\") or a time (\"2026-12-28T15:00\", the user's own clock unless it has an "
-        + "offset), or words: \"tomorrow 3pm\", \"in 2 hours\", \"every weekday 9am\", \"every 2 weeks on tue\", \"every month on the "
-        + "last day\", \"every month on the third friday\". No repeat falls on the last working day or on two days of a month, goes by the "
-        + "hour, or ends."
+        + "offset), or words: \"tomorrow 3pm\", \"in 2 hours\", \"every weekday 9am\", \"every monday 9am starting jan 4\", \"every 2 weeks "
+        + "on tue\", \"every month on the last day\", \"every month on the third friday\". No repeat falls on the last working day or on "
+        + "two days of a month, goes by the hour, or ends."
 
     /// What add_tasks and update_tasks share, `adding` where the words differ.
     private static func fields(adding: Bool) -> [Property] {
@@ -112,13 +113,15 @@ public enum ClaudeTools {
         var fields: [Property] = []
         if adding {
             fields.append(("title", text(title)))
-            fields.append(("text", text("In place of title: one line of quick add, whose dates, #Group, @labels and so on are read out of it.")))
+            fields.append(("text", text("In place of title: one line of quick add, whose dates, #Group, @labels and so on are read out of it. "
+                + "It reads no deadline, and may take words of a title for a date: title and the fields are surer.")))
             fields.append(("description", text("Longer notes.")))
             fields.append(("due", text("When it is due. " + dates)))
         } else {
             fields.append(("id", text("The task's id, from find_tasks.")))
             fields.append(("title", text(title)))
             fields.append(("description", text("Replaces the whole description. \"none\" erases it.")))
+            fields.append(("add_to_description", text("Adds these words after the description it has, on a line of their own.")))
             fields.append(("due", text("When it is due. " + dates + " What the words leave out stays as it is: a day alone keeps the task's "
                 + "time and repeat, a time alone its day. \"no time\" and \"no repeat\" take those away, \"none\" the whole date. A "
                 + "repeat alone keeps the date that is still to come and fits it, or else starts on its first day from today. A repeating "
@@ -167,7 +170,7 @@ public enum ClaudeTools {
     public static let kinds = ["group", "label", "filter", "switchboard"]
     public static let colors = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown", "gray"]
     static let weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-    static let sorts = ["due", "oldest", "newest"]
+    static let sorts = ["due", "priority", "oldest", "newest"]
 
     private static let listFields: [Property] = [
         ("kind", choice(kinds, "What it is.")),
@@ -218,14 +221,14 @@ public enum ClaudeTools {
                     + "next seven), this week and next week (calendar weeks), due before: jan 5, no date, deadline: this week, deadline "
                     + "before: jan 5, has deadline, no deadline, p1 to p4, #Group, #\"Two Words\", #Inbox, @label, no labels, recurring, "
                     + "created: today, joined with & (and), | (or), ! (not) and parentheses, as in \"(today | overdue) & !@waiting\". A day "
-                    + "alone is a due date.")),
+                    + "alone is a due date. A day without a year is the next one to come, after created: the last.")),
                 ("search", text("Words that must all be in the title or the description, in any order.")),
                 ("completed", choice(["open", "completed", "any"], "Which tasks: open ones, unless this says otherwise or completed_from "
                     + "or completed_to is given.")),
                 ("completed_from", text("Only tasks completed on this day or later: \"2026-12-21\", \"yesterday\", \"last monday\", or a time.")),
                 ("completed_to", text("Only tasks completed on this day, all of it, or earlier.")),
-                ("sort", choice(sorts, "The order: due, by due date (as without this); oldest or newest, by when a task was added, which "
-                    + "each row then says.")),
+                ("sort", choice(sorts, "The order: due, by due date (as without this); priority, the most urgent first, then by due date; "
+                    + "oldest or newest, by when a task was added, which each row then says.")),
                 ("limit", number(1, maxLimit, "At most this many rows (\(defaultLimit) unless given).")),
                 ("offset", ["type": "integer", "minimum": 0, "description": .string("How many rows to pass over: next_offset of the answer before. "
                     + "A task changed between two pages may leave the list, and the rows after it move up.")]),
@@ -313,7 +316,8 @@ public enum ClaudeTools {
             description: """
                 Makes or changes up to \(maxItems) Groups, labels, filters (saved searches) and Switchboards (boards of Flipboard \
                 switches), and answers for each in order. An item without an id is made new, and needs a name, a filter its \
-                query too; one with an id has only the fields given changed. A name that another of its kind has is refused.
+                query too; one with an id has only the fields given changed. A name that another of its kind has is refused. Saved \
+                filters follow a Group or label that gets another name.
                 """ + allowed + " Without that, add_tasks and update_tasks still make a Group or label that they name.",
             inputSchema: object([
                 ("items", batch(of: object(listFields, required: ["kind"]), "What to make or change.")),

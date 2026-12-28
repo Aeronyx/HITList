@@ -184,6 +184,53 @@ extension FilterQuery {
         return characters.joined()
     }
 
+    /// Two Groups or more that are asked for at once ("#Work & #Home"), as a filter writes them: a task is in one at most, so nothing
+    /// matches that. Empty for none. A name with a wildcard is left out, as two of those may be one Group's.
+    public var groupsAtOnce: [String] {
+        func joined(_ node: FilterNode) -> [String] {
+            switch node {
+            case .and(let a, let b): joined(a) + joined(b)
+            case .project(let name): [name ?? InboxGroup.name]
+            default: []
+            }
+        }
+        func walk(_ node: FilterNode) -> [String] {
+            switch node {
+            case .and(let a, let b):
+                var names: [String] = []
+                for name in joined(node) where !name.contains("*") {
+                    if !names.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) { names.append(name) }
+                }
+                guard names.count < 2 else { return names }
+                let first = walk(a)
+                return first.isEmpty ? walk(b) : first
+            case .or(let a, let b):
+                let first = walk(a)
+                return first.isEmpty ? walk(b) : first
+            case .not(let a): return walk(a)
+            default: return []
+            }
+        }
+        return walk(root).map { "#" + FilterSyntax.written($0) }
+    }
+
+    /// The filter that a search with "|" or "&" between its words may be meant as: "milk | eggs" is "search: milk | search: eggs". Nil for
+    /// a search without one; in "R&D" it is a letter.
+    public static func meant(bySearch search: String) -> String? {
+        let words = search.replacing("|", with: " | ").split(whereSeparator: \.isWhitespace).map(String.init)
+        var filter = "", term: [String] = [], isJoined = false
+        func close() { if !term.isEmpty { filter += "search: " + term.joined(separator: " "); term = [] } }
+        for word in words {
+            guard word == "|" || word.allSatisfy({ $0 == "&" }) else { term.append(word); continue }
+            isJoined = true
+            close()
+            if !filter.isEmpty, filter.last != " " { filter += " \(word.prefix(1)) " }
+        }
+        close()
+        guard isJoined, FilterQuery.validate(filter) == nil else { return nil }
+        return filter
+    }
+
     /// Whether `pattern`, a name in a query, means the Group or label called `name`.
     public static func isNamed(_ name: String, by pattern: String) -> Bool { Glob.matches(pattern, name) }
 }

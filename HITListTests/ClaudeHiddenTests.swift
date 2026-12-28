@@ -91,9 +91,9 @@ final class ClaudeHiddenTests: XCTestCase {
             ("get_overview", [:]), ("find_tasks", [:]), ("find_tasks", ["limit": 1]), ("find_tasks", ["completed": "any", "limit": 200]), ("find_tasks", ["completed": "completed"]),
             ("find_tasks", ["completed_from": "2026-11-01", "completed_to": "today"]), ("get_tasks", ["ids": all]), ("get_tasks", ["ids": hiddenTasks]),
         ]
-        for sort in ["oldest", "newest"] { questions.append(("find_tasks", ["sort": .string(sort), "completed": "any"])) }
+        for sort in ["oldest", "newest", "priority"] { questions.append(("find_tasks", ["sort": .string(sort), "completed": "any"])) }
         for filter in ["today", "overdue", "overdue, today", "#Therapy, @private", "has deadline", "deadline: this week", "today | overdue", "all", "p4", "no date", "#Therapy", "#Hush", "#Travel", "#Work & @errand", "@private", "@Whisper", "@flipboard", "!@private",
-                       "#Inbox", "completed", "completed & #Work", "completed & #Therapy", "search: session", "\"gift\"", "recurring", "#Ther*", "@*"] {
+                       "#Inbox", "#Travel & #Therapy", "due before: oct 5", "completed", "completed & #Work", "completed & #Therapy", "search: session", "\"gift\"", "recurring", "#Ther*", "@*"] {
             questions.append(("find_tasks", ["filter": .string(filter)]))
             questions.append(("find_tasks", ["filter": .string(filter), "completed": "any"]))
         }
@@ -127,6 +127,11 @@ final class ClaudeHiddenTests: XCTestCase {
                                       ["kind": "label", "id": id(62), "name": "errands"]]]),
             ("get_overview", [:]), ("find_tasks", ["filter": "@errands | #Trips"]),
             ("delete_tasks", ["ids": [id(2), id(1)]]), ("restore_tasks", ["ids": []]), ("restore_tasks", ["ids": [id(2), id(103)]]), ("get_tasks", ["ids": all]),
+            // Its filters follow a Group, those too that Claude doesn't see; and titles that hidden tasks have, beside them.
+            ("save_lists", ["items": [["kind": "group", "id": id(61), "name": "Job"], ["kind": "filter", "id": id(64), "color": "teal"]]]), ("get_overview", [:]),
+            ("save_lists", ["items": [["kind": "group", "id": id(61), "name": "Work"]]]),
+            ("add_tasks", ["tasks": [["title": "Session notes"], ["title": "Gift for G"], ["title": "Hide the ring", "parent_id": id(2)], ["title": "Read"]]]),
+            ("find_tasks", ["search": "e", "completed_from": "2026-01-01"]),
             // A Group with hidden tasks in it, for which it stays; and then the filter that asks for it, as the answer names it.
             ("delete_lists", ["items": [["kind": "group", "id": id(61)], ["kind": "label", "id": id(62)], ["kind": "switchboard", "id": id(50)], ["kind": "filter", "id": id(63)]]]),
             ("get_overview", [:]), ("find_tasks", ["filter": "#Work | @errands", "completed": "any"]), ("find_tasks", ["completed": "any", "limit": 200]),

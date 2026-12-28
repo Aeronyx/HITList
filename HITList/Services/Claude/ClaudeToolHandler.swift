@@ -36,7 +36,9 @@ struct ClaudeToolHandler {
 
     struct ToolError: Error {
         let message: String
-        init(_ message: String) { self.message = message }
+        /// What helps with every trouble of the kind, and is said once in an answer (`batch`).
+        let help: String?
+        init(_ message: String, help: String? = nil) { (self.message, self.help) = (message, help) }
         static let noTask = ToolError("No task with that id. List tasks to get current ids.")
         static let onlySyntax = ToolError("That text is all syntax: give the task a title too.")
         static let alreadyFlipped = ToolError("That Flipboard switch is already done for now.")
@@ -134,7 +136,7 @@ struct ClaudeToolHandler {
 
     static func message(of error: Error) -> String {
         switch error {
-        case let error as ToolError: error.message
+        case let error as ToolError: error.help.map { error.message + " " + $0 } ?? error.message
         case let error as ClaudeInputError: error.message
         default: "HITList couldn't do that: \(error.localizedDescription)"
         }

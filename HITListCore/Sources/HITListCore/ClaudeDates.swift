@@ -48,6 +48,13 @@ public enum ClaudeDates {
         return TimeZone(secondsFromGMT: offset.hasPrefix("-") ? -seconds : seconds)
     }
 
+    /// `phrase` with the ways there are to say where a repeat starts in quick add's one word for it: "every monday from jan 4" and
+    /// "every monday beginning jan 4" are "every monday starting jan 4". Only where there is a date and nothing else, as in `due`: in a
+    /// title "from" and "beginning" are words like any other.
+    public static func startsAsQuickAddSaysThem(_ phrase: String) -> String {
+        phrase.replacing(#/(?i)\b(?:(?:starting|beginning)(?:\s+(?:on|from))?|from|as\s+of)\s+/#) { _ in "starting " }
+    }
+
     /// The words that take something away from a task's date, in a phrase or alone.
     public struct Taken: Equatable, Sendable {
         /// The phrase without them.
