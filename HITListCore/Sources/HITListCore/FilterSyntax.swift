@@ -111,6 +111,13 @@ public enum FilterSyntax {
         "november", "december",
     ]
 
+    /// A Group's or label's name as a query has it after its "#" or "@": bare when it is one plain word, else in quotes.
+    static func written(_ name: String) -> String {
+        let plain = !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || "-_.'".contains($0) }
+        if plain { return name }
+        return "\"" + name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
     /// The closest candidate within a small edit distance, for "Did you mean …?" hints.
     static func closest(to word: String, in candidates: [String] = vocabulary) -> String? {
         let w = word.lowercased()
