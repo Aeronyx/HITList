@@ -68,6 +68,23 @@ Simulator tool using that UDID, and run iOS tests as `SIMULATOR=HITList-NN scrip
 `xcrun simctl shutdown <UDID>` then `xcrun simctl delete <UDID>`, and say so in the report. Never touch another
 session's simulator, never quit George's `/Applications/HITList.app`, and quit any Debug Mac app you started.
 
+## Round 44 (2026-12-28, evening, for 1.0.3; briefs 228 to 239 in parallel; `ROUND-44.md` says why and who owns what)
+
+1.0.2 (build 40) is released and is what everyone runs. George lives in HITList since yesterday: what you build is used tomorrow morning.
+
+- **Base**: the branch `round-44` (not `master`): first command `git merge --ff-only round-44`. Its groundwork: quick add's card in its new measures (`QuickAddPopout.Metrics`), `hitHover`, the contract of
+  `HITListCore/Sources/HITListCore/Notes/`, the project's keys for Live Activities and the microphone, the sounds.
+- **Commits** end `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. A commit per part, each of which builds. **Never commit `HITList.xcodeproj`** (the supervisor generates it at the merge; run `xcodegen` for yourself). No `@Model`
+  change, no new record type, no new entitlement or Info.plist key but the ones your brief names (in `project.yml`, with the generated `Info.plist`).
+- **Ten others work in the same files.** Keep to what your brief owns; elsewhere make the smallest change in one place, do not move or reformat what is not yours, and put new code in new files.
+- **The machine is shared**: build, test and use a simulator only through the tool your prompt names, which queues the heavy work (three builds or Mac runs, two simulators at a time). A first build takes a minute, a class of
+  tests seconds: run the classes your change touches while you work and the ones that pin what you changed at the end, **not the whole suites**: the supervisor runs those once, on everything together.
+- **George may be at this Mac**: no window on the screen but a hosted test's, no synthetic mouse or key event outside your own process, nothing of the system's settings.
+- **Hover** goes through `hitHover`, never `onHover`. **After a failed save** `takeBack()`. A test waits with `EventLoop`, never by the clock alone.
+- **Words on the screen**: plain, short, sentence case, no jargon, no blame; what George quoted stays recognisable. Never write a real task's title, a place, a name or an address into a test, a picture or a commit.
+- **Report** (your final message): the branch and its last commit, what changed per commit, the choices you made that George might reverse, how each point of the brief was proven (numbers, tests by name, pictures by path), what is not
+  proven, what you left out, and the lines you would put into the changelog and What's New (you do not edit those files).
+
 ## Round 43 record (2026-12-28, night; the supervisor alone, for 1.0.2): what a session must know now
 
 `ROUND-43.md` has the numbers and what was tried and dropped. For a session that comes after it:

@@ -101,6 +101,10 @@ targets:
         # Brief 81: fetch for the widgets' background refresh (WidgetRefresh), beside the silent pushes.
         UIBackgroundModes: [remote-notification, fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.trammells.hitlist.widget-refresh]
+        # Round 44 (brief 236): a task shown on the Lock Screen and in the Dynamic Island.
+        NSSupportsLiveActivities: true
+        # Round 44 (brief 237): quick add's microphone. Asked for at its first press, never before.
+        NSMicrophoneUsageDescription: "HITList listens only after you press the microphone in quick add, and writes what you say into the task. Your words are read on this device, and no recording is kept."
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -184,6 +188,7 @@ targets:
       - HITList/Support/DesignSystem/HITTokens.swift
       - HITList/Support/DesignSystem/HITCalendar.swift
       - HITList/Support/DesignSystem/HITButtonStyle.swift
+      - HITList/Support/DesignSystem/HITHover.swift
       - HITList/Services/DeepLinks/DeepLink.swift
       # Brief 81: a row's check and a red pill's flip. The intent is the same type in both targets, so the system can
       # run it in the app (iPhone, iPad) or here (the Mac); each target has its own WidgetIntentRoad.
@@ -251,6 +256,7 @@ targets:
       - HITList/Support/Formatting.swift
       - HITList/Support/DesignSystem/HITTokens.swift
       - HITList/Support/DesignSystem/HITButtonStyle.swift
+      - HITList/Support/DesignSystem/HITHover.swift
       - HITList/Support/DesignSystem/HITField.swift
       - HITList/Services/Share/ShareBell.swift
       - path: HITList/Resources/Fonts/Inter/static
