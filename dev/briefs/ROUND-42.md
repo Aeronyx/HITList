@@ -246,10 +246,15 @@ George ran `scripts/release.sh --version 1.0.1 --quick` at 20:40. It stopped aft
   skipped; the check of Production's schema is one, and runs in a release).
 - **The Mac's suite once more in São Paulo's zone, from three minutes to midnight to four past**: 3,578 tests, and three failed at any hour there. This round's
   tests of the tools had New York's "-05:00" written in: green here, red on GitHub. They work out their times now, and pass in seven zones.
-- @@PACKAGE@@
+- **The package, rehearsed** (`scripts/release.sh --no-upload --no-bump --skip-tests --skip-schema-check`): Xcode had no developer account any more, and the
+  export failed. A build of this round had started at 18:30:29, eight seconds after the Mac woke from the hibernation this round's load had caused; it could
+  not read the account's credentials, and Xcode dropped the account. Only George can sign in again. `release.sh` tries the export on the last archive before
+  anything slow now, and stops within seconds. The iPhone's archive from the empty folder carries Siri's phrase data, and the Mac's archive builds; their
+  exports wait for the sign-in.
 
 ## What George does (also given in chat)
 
+0. Xcode → Settings… → Accounts: sign in to the Apple Account again (see above).
 1. The relay: `cd ~/Desktop/HITList/relay/stream-inbox && ./setup.sh`, and Return at each of its three questions. The ring goes on as it was.
 2. The release: `cd ~/Desktop/HITList && scripts/release.sh --version 1.0.1 --quick`; when the macOS build shows Ready to Test,
    `git push origin master --tags`. Then the update on the Mac and the iPhone.
@@ -276,5 +281,6 @@ The way back, if the connector isn't wanted: Disconnect Claude, and the switch o
 - A white card in the Mac's pictures is the selector's glass, which only a screen draws.
 - **A test that fails on George's Mac and passes here says what is different there**: the mouse, this time. Ask that first, before calling it flaky.
 - **Count.** "All tests pass" is a number, and it has to be the number of tests there are.
+- **Rehearse the package before the hand-over, not only the tests.** Two of the three things that would have stopped this release came after them.
 - **Run the Mac's suite in another zone, across midnight, before a push** (`TEST_RUNNER_TZ`; the notes folder's `round-42/mac-parts-run.sh` with
   `TZ_FOR_TESTS`): seven minutes that say what GitHub says after forty.
