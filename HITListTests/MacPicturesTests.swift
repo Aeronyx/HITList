@@ -106,6 +106,7 @@ final class MacPicturesTests: XCTestCase {
     }
 
     /// Settings → Claude with a relay, in each state of the account's connector (round 42).
+    /// A card with a selector in it (`HITSegmented`) comes out white: its highlight is the system's glass, which only a screen draws.
     func testPicturesOfTheClaudePage() async throws {
         let suite = "claude-pictures", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
