@@ -30,16 +30,7 @@ enum SnapshotBuilder {
             deviceName: deviceName,
             projects: projects.map { .init(id: $0.id, name: $0.name, colorHex: $0.colorHex, sortOrder: $0.sortOrder, createdAt: $0.createdAt, updatedAt: $0.updatedAt) },
             labels: labels.map { .init(id: $0.id, name: $0.name, colorHex: $0.colorHex, createdAt: $0.createdAt, updatedAt: $0.updatedAt) },
-            tasks: tasks.map {
-                .init(id: $0.id, title: $0.title, notes: $0.notes, priority: $0.priority, dueDate: $0.dueDate, hasDueTime: $0.hasDueTime,
-                      isCompleted: $0.isCompleted, completedAt: $0.completedAt, recurrence: $0.recurrence, sortOrder: $0.sortOrder,
-                      projectID: $0.project?.id, labelIDs: ($0.labels ?? []).map(\.id), createdAt: $0.createdAt, updatedAt: $0.updatedAt,
-                      reminderOffsetMinutes: $0.reminderOffsetMinutes, deadline: $0.deadline, locationName: $0.locationName,
-                      flipTarget: $0.flipTarget, flipCount: $0.flipCount, flipPeriodStart: $0.flipPeriodStart,
-                      parentID: $0.parent?.id, reminderDate: $0.reminderDate,
-                      schemaVersion: Snapshot.TaskRecord.currentSchemaVersion,
-                      switchboardID: $0.switchboard?.id, overdueBecomesTask: $0.overdueBecomesTask)
-            },
+            tasks: tasks.map(record),
             filters: filters.map { .init(id: $0.id, name: $0.name, query: $0.query, colorHex: $0.colorHex, sortOrder: $0.sortOrder, createdAt: $0.createdAt, updatedAt: $0.updatedAt) },
             switchboards: switchboards.map {
                 .init(id: $0.id, name: $0.name, sortOrder: $0.sortOrder, cadence: $0.cadence, resetMinutes: $0.resetMinutes,
@@ -47,6 +38,18 @@ enum SnapshotBuilder {
                       updatedAt: $0.updatedAt)
             }
         )
+    }
+
+    /// One task as a backup holds it.
+    nonisolated static func record(of task: TaskItem) -> Snapshot.TaskRecord {
+        .init(id: task.id, title: task.title, notes: task.notes, priority: task.priority, dueDate: task.dueDate, hasDueTime: task.hasDueTime,
+              isCompleted: task.isCompleted, completedAt: task.completedAt, recurrence: task.recurrence, sortOrder: task.sortOrder,
+              projectID: task.project?.id, labelIDs: (task.labels ?? []).map(\.id), createdAt: task.createdAt, updatedAt: task.updatedAt,
+              reminderOffsetMinutes: task.reminderOffsetMinutes, deadline: task.deadline, locationName: task.locationName,
+              flipTarget: task.flipTarget, flipCount: task.flipCount, flipPeriodStart: task.flipPeriodStart,
+              parentID: task.parent?.id, reminderDate: task.reminderDate,
+              schemaVersion: Snapshot.TaskRecord.currentSchemaVersion,
+              switchboardID: task.switchboard?.id, overdueBecomesTask: task.overdueBecomesTask)
     }
 
     /// What a backup holds that this device does not (by id): perhaps made elsewhere and never synced here, perhaps

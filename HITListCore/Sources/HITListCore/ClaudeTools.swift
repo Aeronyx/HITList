@@ -324,7 +324,8 @@ public enum ClaudeTools {
             description: """
                 Deletes up to \(maxItems) Groups, labels, filters and Switchboards, and answers for each in order. No task is \
                 deleted: a Group's tasks move to the Inbox, a label comes off its tasks, and a Switchboard's switches stay on the \
-                Flipboard. It can't be undone; the answer says what each one was, which open tasks it had and how many completed ones.
+                Flipboard. One that also holds tasks hidden from you stays in the user's app for those. It can't be undone; the answer \
+                says what each one was, which open tasks it had and how many completed ones.
                 """ + allowed,
             inputSchema: object([
                 ("items", batch(of: object([listFields[0], ("id", text("Its id from get_overview, or its name."))], required: ["kind", "id"]),

@@ -139,7 +139,7 @@ final class ClaudeAccountConnector {
             perform: { call in
                 guard !ModelContainerFactory.isRunningInMemory else { return .error(ClaudeAccountWords.noStore) }
                 var handler = ClaudeToolHandler.live(context: context, rule: settings.rule, door: .account, mayOrganize: settings.mayOrganize)
-                handler.now = call.moment(now: Date())
+                handler.wasAsked(at: call.moment(now: Date()))
                 return handler.call(call.tool, call.arguments)
             },
             copyText: {
