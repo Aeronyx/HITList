@@ -14,8 +14,6 @@ public enum ConnectorAPI {
     /// The most of a tool's answer that goes back: Claude takes about 150,000 characters, and the relay may add a few
     /// thousand of its own (how changes that waited have ended).
     public static let maxAnswer = 140_000
-    /// The most the relay keeps as the copy it answers from while every device sleeps.
-    public static let maxCopy = 400_000
 
     public enum Endpoint: String, CaseIterable, Sendable {
         case status = "/connector/status"
