@@ -5,7 +5,7 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
-## 1.0.1
+## 1.0.1 — build 39, 2026-12-27
 
 HITList as a connector of the Claude account (round 42, `dev/briefs/ROUND-42.md`). George, the afternoon of 1.0: "I was hoping for a more
 official Connector/Integration like Todoist or Gmail has if possible, allowing it to create, manage, and move tasks around as
