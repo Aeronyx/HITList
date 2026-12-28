@@ -583,12 +583,17 @@ final class ClaudeWaitingTests: XCTestCase {
         let w = waited()
         for name in ["A", "B"] { try w.insert(name, group: name) }
         for group in try w.handler.groups() { group.updatedAt = w.day(-1) }
+        let filter = SavedFilter(name: "Soon", query: "@travel & 7 days")
+        filter.updatedAt = w.day(-1)
+        w.context.insert(filter)
         XCTAssertEqual(w.add(["title": "Pack", "group": "Trip", "labels": ["travel"], "subtasks": ["Socks"]])["added"], 1)
         w.now = w.now.addingTimeInterval(60)
         let lists: [JSONValue] = [["kind": "group", "id": "Trip", "color": "green", "position": 1], ["kind": "label", "id": "travel", "name": "trips"], ["kind": "group", "name": "New", "position": 2]]
         XCTAssertEqual(w.call(ClaudeTools.saveLists, ["items": .array(lists)])["saved"], 3)
         XCTAssertEqual(try w.groups(), ["Trip", "New", "A", "B"])
         XCTAssertEqual(try w.handler.groups().map(\.updatedAt), Array(repeating: w.now, count: 4), "those that made room are dated so too")
+        XCTAssertEqual(filter.query, "@trips & 7 days")
+        XCTAssertEqual(filter.updatedAt, w.now, "and a filter that followed")
         let pack = try w.task("Pack"), socks = try w.task("Socks"), other = try w.insert("Other"), stamp = other.updatedAt
         XCTAssertEqual(w.update(socks, ["parent_id": .string(other.id.uuidString)])["updated"], 1)
         XCTAssertEqual([pack.updatedAt, socks.updatedAt, other.updatedAt], [w.now.addingTimeInterval(-60), w.now, stamp], "the one that moved, and neither task it was under or is")
