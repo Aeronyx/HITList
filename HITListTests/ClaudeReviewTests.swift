@@ -65,6 +65,28 @@ final class ClaudeReviewTests: XCTestCase {
         }
     }
 
+    /// What there is to say of a deleted list beside it, its filters and its place, is the same whether it stays for hidden tasks or is gone.
+    func testNothingTellsAListThatStayedFromOneThatIsGone() throws {
+        for mode in ClaudeAccessRule.Mode.allCases {
+            let answers = try [true, false].map { withHidden -> String in
+                let w = ClaudeToolsWorld(mode), seen = mode == .onlyShared ? ["claude"] : []
+                for name in ["Home", "Work", "Garden"] { try w.insert("In \(name)", seen + ["errand"], group: name) }
+                if withHidden { try w.insert("Secret", ["private", "errand"], group: "Work") }
+                for (index, query) in ["#Work & 7 days", "@errand | p1", "today"].enumerated() { w.context.insert(SavedFilter(name: "F\(index)", query: query, sortOrder: index)) }
+                try w.context.save()
+                let answer = w.call(ClaudeTools.deleteLists, ["items": [["kind": "group", "id": "Work"], ["kind": "label", "id": "errand"], ["kind": "group", "id": "work"]]])
+                XCTAssertEqual(answer.rows.map { $0["filters_naming_it"] }, [["F0"], ["F1"], nil], answer.text)
+                XCTAssertEqual(answer.rows[0]["position"], 2)
+                XCTAssertEqual(answer.error(2), "No Group is called “work”. get_overview gives those there are.")
+                // Made again under the name, it is told as new, in both.
+                let again = w.call(ClaudeTools.saveLists, ["items": [["kind": "group", "name": "Work", "color": "red", "position": 1]]])
+                XCTAssertEqual(again.rows.first?["result"], "made")
+                return (answer.text + again.text).replacing(#/[0-9A-F-]{36}/#, with: "<id>")
+            }
+            XCTAssertEqual(answers[0], answers[1], mode.rawValue)
+        }
+    }
+
     // MARK: Coming back
 
     /// The very Group, board and labels are gone, and others of their names are there: two devices' became one on the mirror, or they were
@@ -511,6 +533,24 @@ final class ClaudeWaitingTests: XCTestCase {
         XCTAssertEqual(deleted["deleted"], 0, deleted.text)
         XCTAssertEqual(try w.groups().sorted(), ["Garden", "Job"])
         XCTAssertEqual(rake.project?.name, "Garden", "put there since, it is not in the Inbox")
+    }
+
+    /// Two that waited, one after the other: the first makes a Group and a label on the way, the second names them. Dated when they
+    /// were made, they had been "changed since" the second was asked for.
+    func testWhatAWaitingChangeMadeIsThereForTheNext() throws {
+        let w = waited()
+        for name in ["A", "B"] { try w.insert(name, group: name) }
+        for group in try w.handler.groups() { group.updatedAt = w.day(-1) }
+        XCTAssertEqual(w.add(["title": "Pack", "group": "Trip", "labels": ["travel"], "subtasks": ["Socks"]])["added"], 1)
+        w.now = w.now.addingTimeInterval(60)
+        let lists: [JSONValue] = [["kind": "group", "id": "Trip", "color": "green", "position": 1], ["kind": "label", "id": "travel", "name": "trips"], ["kind": "group", "name": "New", "position": 2]]
+        XCTAssertEqual(w.call(ClaudeTools.saveLists, ["items": .array(lists)])["saved"], 3)
+        XCTAssertEqual(try w.groups(), ["Trip", "New", "A", "B"])
+        XCTAssertEqual(try w.handler.groups().map(\.updatedAt), Array(repeating: w.now, count: 4), "those that made room are dated so too")
+        let pack = try w.task("Pack"), socks = try w.task("Socks"), other = try w.insert("Other"), stamp = other.updatedAt
+        XCTAssertEqual(w.update(socks, ["parent_id": .string(other.id.uuidString)])["updated"], 1)
+        XCTAssertEqual([pack.updatedAt, socks.updatedAt, other.updatedAt], [w.now.addingTimeInterval(-60), w.now, stamp], "the one that moved, and neither task it was under or is")
+        XCTAssertEqual(w.call(ClaudeTools.deleteLists, ["items": [["kind": "group", "id": "New"], ["kind": "group", "id": "Trip"]]])["deleted"], 2)
     }
 
     /// What waited is dated when it was asked for, never before what the task was dated already: two that waited for one task are both
