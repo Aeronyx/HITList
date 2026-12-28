@@ -25,8 +25,8 @@ HITList is in beta on TestFlight.
   `every first Monday`, `every year on Mar 3`. Typing `!` opens a list of reminders to pick from, and
   reminders and times read as people say them, aloud too: `remind me 30 minutes before`, `Remind me to call mom at 5`,
   `tomorrow at four`, `every two weeks`.
-- **Filters.** `(p1 | p2) & next 7 days & !@waiting`, `#Work & no date`, `due before: next mon`. A saved
-  filter is a list like any other.
+- **Filters.** `(p1 | p2) & next 7 days & !@waiting`, `#Work & no date`, `due before: next mon`,
+  `deadline: this week`. A saved filter is a list like any other.
 - **Views.** Inbox, Today, Upcoming (a list on iPhone, a seven-day board on Mac and iPad), Browse, and
   Flipboard: a wall of switches for recurring chores that turn red again when they come due, grouped into
   Switchboards that scroll sideways with a light for every switch and fold away to their lights.
@@ -37,9 +37,10 @@ HITList is in beta on TestFlight.
 - **Coming from Todoist.** Paste your Todoist API token and HITList reads the account once, on your device: tasks on
   Todoist's own dates, repeats, reminders, filters, colours and comments, with a preview of what comes and what stays,
   a backup first, and Undo. A backup file works too. Nothing is written to Todoist and the token is kept nowhere.
-- **Claude connector.** An MCP server inside the Mac app lets Claude Desktop or Claude Code list, add,
-  complete and edit the tasks you choose to expose, and an Ask HITList action in Shortcuts does the same for Claude
-  Duet, in plain words. It is off by default and cannot delete anything.
+- **Claude connector.** HITList can be a connector of your Claude account: Claude Duet, claude.ai and Claude's phone apps
+  list, add, plan, move, complete and edit the tasks you choose to expose, through a small relay of your own, while HITList on your Mac or
+  iPhone does the work. For Claude Desktop and Claude Code an MCP server inside the Mac app does the same with nothing in between. It is
+  off by default, and deleting and organizing need a second switch.
 - **Widgets.** Today, Upcoming and the Flipboard on the Home Screen, the Lock Screen and the Mac's
   desktop. A task checked on a widget stays there, ticked, until iCloud has it.
 - **System integration.** Siri and Shortcuts, Spotlight, local notifications, calendar events beside

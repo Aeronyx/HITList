@@ -16,19 +16,29 @@ enum ClaudeIntegration {
         case master
         /// Which tasks Claude sees: Only tasks with @claude / All tasks but @private, the label, Visible now.
         case privacy
+        /// Whether Claude may delete and organize (round 42): where something of Claude's can ask at all.
+        case permission
+        /// The connector of the Claude account (round 42): on a device that has a relay (Settings → Stream Ring).
+        case account
         /// Copy for Claude and Share….
         case export
         /// Mac: the Claude Desktop and Claude Code snippets.
         case setup
         /// Mac: Test connection, of those two.
         case test
-        /// Mac: the steps for Claude Duet (brief 216).
+        /// Mac: the steps for Claude Duet by way of a shortcut (brief 216), where Duet can't have the account's connector.
         case duet
     }
 
-    static func parts(enabled: Bool, mac: Bool) -> [Part] {
+    static func parts(enabled: Bool, mac: Bool, relay: Bool = false) -> [Part] {
         guard enabled else { return [.master] }
-        return mac ? [.master, .privacy, .export, .setup, .test, .duet] : [.master, .privacy, .export]
+        var parts: [Part] = [.master, .privacy]
+        if mac || relay { parts.append(.permission) }
+        if relay { parts.append(.account) }
+        parts.append(.export)
+        if mac { parts += [.setup, .test] }
+        if mac, !relay { parts.append(.duet) }
+        return parts
     }
 
     /// Whether anything outside Settings may offer Copy for Claude (a menu, a share sheet, Browse). Nothing
@@ -44,19 +54,25 @@ enum ClaudeIntegration {
     }
 
     /// The sentence under the switch: what the integration does, on this device.
-    static func summary(mac: Bool) -> String {
-        mac
+    static func summary(mac: Bool, relay: Bool = false) -> String {
+        relay
+            ? "Lets Claude read and update the tasks you choose: Claude Duet, claude.ai and its phone apps once you connect your account\(mac ? ", and Claude Desktop and Claude Code on this Mac" : "")."
+            : mac
             ? "Lets Claude Desktop, Claude Code and Claude Duet on this Mac read and update the tasks you choose."
             : "Lets you copy the tasks you choose for Claude or any other assistant, and lets the Ask HITList action in Shortcuts read and update them."
     }
 
     /// Under What Claude Sees: what the label does, and who goes by it on this device.
-    static func accessFooter(rule: ClaudeAccessRule, mac: Bool) -> String {
+    static func accessFooter(rule: ClaudeAccessRule, mac: Bool, relay: Bool = false) -> String {
         let label = switch rule.mode {
         case .allExceptHidden: "Label a task @\(rule.hiddenLabel) to keep it from Claude."
         // Since brief 216's second round @private hides here too; with one name for both labels it can't.
         case .onlyShared: "Label a task @\(rule.sharedLabel) to share it with Claude; tasks Claude adds get the label too."
             + (rule.allows(labelNames: [rule.sharedLabel, rule.hiddenLabel]) ? "" : " One that is @\(rule.hiddenLabel) as well stays hidden.")
+        }
+        // Round 42: with the account's connector any of the devices may answer, each by its own choice.
+        if relay {
+            return "\(label) A hidden task's subtasks are hidden with it. Every Claude app follows this choice, and none reaches HITList while Claude integration is off. Each of your devices has its own choice: make it the same on all."
         }
         return mac
             ? "\(label) A hidden task's subtasks are hidden with it. With Claude integration off, Claude Desktop, Claude Code and Ask HITList get nothing."
@@ -92,14 +108,16 @@ enum ClaudeIntegration {
         let confirm: String
     }
 
-    static func confirmation(rule: ClaudeAccessRule, mac: Bool) -> Confirmation {
+    /// `account`: "Connect your Claude account" is on from before, so that one asks again as soon as this is on, and gets its copy.
+    static func confirmation(rule: ClaudeAccessRule, mac: Bool, account: Bool = false) -> Confirmation {
         let sees = switch rule.mode {
         case .allExceptHidden: "all tasks but those with @\(rule.hiddenLabel)"
         case .onlyShared: "only tasks with @\(rule.sharedLabel)"
         }
+        let again = "Your Claude account is still connected here through your relay, and can do so at once."
         let message = mac
-            ? "Claude Desktop, Claude Code and Claude Duet on this Mac will be able to read your tasks, add tasks, complete them and change them, each once you connect it. Claude never deletes a task. It sees \(sees); you can change that next. What Claude reads goes to Anthropic under your Claude account's terms. Turn this off at any time."
-            : "Copy for Claude will copy \(sees) as text, for you to paste into a chat with Claude or any other assistant, and the Ask HITList action in Shortcuts will be able to read, add, complete and change the same tasks; you can change which tasks next. HITList sends nothing on its own. Turn this off at any time."
+            ? "Claude Desktop, Claude Code and Claude Duet on this Mac will be able to read your tasks, add tasks, complete them and change them, each once you connect it. \(account ? again + " " : "")Claude deletes nothing unless you allow that too. It sees \(sees); you can change that next. What Claude reads goes to Anthropic under your Claude account's terms. Turn this off at any time."
+            : "Copy for Claude will copy \(sees) as text, for you to paste into a chat with Claude or any other assistant, and the Ask HITList action in Shortcuts will be able to read, add, complete and change the same tasks; you can change which tasks next. \(account ? again : "HITList sends nothing on its own.") Turn this off at any time."
         return Confirmation(title: "Turn On Claude Integration?", message: message, confirm: "Turn On")
     }
 

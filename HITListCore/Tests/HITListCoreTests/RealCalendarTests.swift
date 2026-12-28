@@ -160,7 +160,8 @@ final class RealCalendarTests: XCTestCase {
         assertWall(p.parse("next week")?.date, 2026, 11, 2)
         assertWall(p.parse("next mon")?.date, 2026, 11, 2)
         assertWall(p.parse("end of week")?.date, 2026, 11, 1)
-        assertWall(p.parse("this mon")?.date, 2026, 10, 26)
+        // This week's Monday has gone by: for a task being given a date, the coming one (round 42).
+        assertWall(p.parse("this mon")?.date, 2026, 11, 2)
         // Sunday weeks: today starts the week.
         p = parser(now: sunday, weekStart: 1).dateParser
         assertWall(p.parse("next week")?.date, 2026, 11, 8)

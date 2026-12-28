@@ -68,6 +68,29 @@ Simulator tool using that UDID, and run iOS tests as `SIMULATOR=HITList-NN scrip
 `xcrun simctl shutdown <UDID>` then `xcrun simctl delete <UDID>`, and say so in the report. Never touch another
 session's simulator, never quit George's `/Applications/HITList.app`, and quit any Debug Mac app you started.
 
+## Round 42 record (2026-12-27, evening; briefs 221 to 227 for 1.0.1): what a session must know now
+
+HITList is a connector of the Claude account. `ROUND-42.md` has the contract and how the round went. Round 41's block below still holds
+for how a session works. For a session that comes after it:
+
+- **Three parts, one contract** (`ROUND-42.md`): the relay (`relay/stream-inbox/connector.js`, plain JavaScript, George's to deploy) signs
+  Claude in and hands each call to one device; `ClaudeAccountConnector` (app) with `ConnectorSession` (core, pure) keeps the socket and does
+  the call after the relay's `go`, once; `ClaudeToolHandler` does it by the app's own code. A change to any of the three goes through
+  `scripts/connector-e2e.sh`, which runs them all on this Mac (`AWAY=1`, `IDLE=75`, `HOLD=600` to try things by hand).
+- **The eleven tools** are in core's `ClaudeTools` (their words, written for a model that reads them once) and `ClaudeToolHandler+*`. The seven of
+  before 1.0.1 still answer, unlisted: Ask HITList is made of them. What a tool's answer says must be so: a list that leaves something out,
+  a change that did less than was asked, a name that is on nothing says it in its `note`. Try a change of their words on somebody who knows
+  nothing else (brief 227 is how).
+- **Two permissions**: Claude integration, and "Let Claude delete and organize" (`ClaudeSettings.mayOrganize`), off until switched on, on each
+  device. What Claude deleted lies 30 days in a file of the device that did it (`ClaudeDeletedTasks`), never in the App Group or iCloud.
+- **`ClaudeAccessRule` before everything**: also in errors, counts, positions, names that are taken, and the copy the relay may keep.
+- **Filters know deadlines** (`deadline: today`, `no deadline`), and `DateExpressionParser.thisIsAhead` makes "this friday" the coming one
+  where a task is given a date; a question keeps this week's.
+- **A type inside a test class of the main actor is not on the main actor by itself**: a pretend clock whose list two threads changed ended runs of
+  the tests now and then. Write `@MainActor` on it.
+- **A push that wakes the iPhone** gets 30 seconds, a cold launch included, and then iOS ends the app. A simulator can't be woken so
+  (`simctl push` hands over no payload in the background).
+
 ## Round 41 (2026-12-26, night, to 1.0; `ROUND-41.md` says why)
 0.9.23 (build 37) is released and is what everyone runs. This round is **1.0**: George starts living in HITList on it
 tomorrow, and his friends get it too. The supervisor is an Opus 5.6 chat; builders and reviewers are Opus 5.6 agents in

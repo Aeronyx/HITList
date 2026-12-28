@@ -11,9 +11,9 @@ section 8.
 2. `dev/SUPERVISOR.md`, sections 1 to 3 (the app and George, the environment, the rules that must never break), 6
    (releases), 7 (what he has decided: never re-ask) and 8 (where things stand). Sections 4 and 5 (a round step by
    step, who owns which files) when you start a round. Everything from "8-39" down is history: open one when you need it.
-3. `dev/briefs/COMMON.md`: its two top sections and the Round 41 block and record. Every delegated session reads this
-   file, so a rule for them goes there.
-4. `dev/briefs/ROUND-41.md` (the last round: what was asked, decided, proven and left open), then `ROUND-40.md` for
+3. `dev/briefs/COMMON.md`: its two top sections, the Round 42 record and the Round 41 block and record. Every delegated session
+   reads this file, so a rule for them goes there.
+4. `dev/briefs/ROUND-42.md` (the last round: what was asked, decided, proven and left open), then `ROUND-41.md` for
    what it inherited.
 5. `dev/SYNC-ENGINE.md` only for sync work (section 14 for the friends' move).
 
@@ -21,19 +21,21 @@ The memory folder loads into every session in this folder and holds the same rul
 
 ## Where things stand
 
-- **1.0.0 (build 38) is released** (2026-12-27, round 41; tags `v1.0.0` and `build-38`, pushed) and on George's Mac and iPhone.
-  Friends get it from TestFlight; before it everyone ran 0.9.23 (build 37). The release's first try (13:09) stopped at a test that waited by the clock on a busy Mac:
-  nothing was uploaded, the test is mended, the app is the same (`ROUND-41.md`, "The release's first try").
-- That afternoon George wipes HITList's old tasks and brings everything over from Todoist "for the final time" (the steps were given in
-  chat; `ROUND-41.md` has them).
+- **1.0.0 (build 38) is released** (2026-12-27; tags `v1.0.0` and `build-38`, pushed) and on George's Mac and iPhone. That afternoon they brought
+  everything over from Todoist for the last time ("Import successful"): **HITList is their main app now**, with Todoist kept a few weeks as a
+  fallback. Friends get 1.0.0 from TestFlight.
+- **1.0.1 is on master, not released** (round 42, `dev/briefs/ROUND-42.md`): HITList as a connector of the Claude account, for Claude Duet, claude.ai and
+  Claude's phone apps, through George's own relay; eleven tools; filters that know deadlines. Nothing of it is live until George redeploys the
+  relay (`cd relay/stream-inbox && ./setup.sh`, Return at its three questions), releases, and connects it (the steps are in `ROUND-42.md`).
 - George's Mac runs macOS 27.2.1 with Xcode 27.2; his phone is an iPhone 16. Both run TestFlight builds, and so do a
   few friends (internal testers, on iOS and macOS 26 or 27).
-- The next brief is 221, the next round 42, the next release 1.0.1 (each release adds 0.0.1).
+- The next brief is 228, the next round 43, the next release 1.0.2 (each release adds 0.0.1).
 - **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
   large import gains by it; it wants the two reviewers of any change to how a store moves).
-- **CI is green again** (`b68f2570`, macOS 26, the first time since 0.9.20). It takes half an hour once GitHub has a machine, which
-  it often has not: a run that failed with no step run is started again (`gh run rerun`), not investigated.
-- **Not known here**: how the editor feels at his own typing speed on his iPhone; Duet itself, which nobody has run.
+- **CI**: green on `b68f2570` (macOS 26). It takes half an hour once GitHub has a machine, which it often has not: a run that failed with no
+  step run is started again (`gh run rerun`), not investigated.
+- **Not known here**: Duet itself, claude.ai and Cloudflare with the connector (nobody but George can sign in to them); how the editor feels at
+  his own typing speed on his iPhone.
 
 ## Open
 
@@ -41,8 +43,8 @@ The memory folder loads into every session in this folder and holds the same rul
    CloudKit Console, and each device then backs up, moves itself and merges. Owed first: every device of every friend on
    0.9.23 or later, and one rehearsal on iCloud's Development side with his iPhone as the second device, with him near. He
    has said he will wait until that is ready. 1.0 does not wait for it.
-2. **Choices made for him, his to reverse**: `ROUND-41.md` and `ROUND-40.md`, "Decided by the supervisor".
-3. **Left for later**: `ROUND-41.md`, "Left open". First of it: quick add's sub-task lines at speed, typing dropped from an
+2. **Choices made for him, his to reverse**: `ROUND-42.md`, `ROUND-41.md` and `ROUND-40.md`, "Decided by the supervisor".
+3. **Left for later**: `ROUND-42.md` and `ROUND-41.md`, "Left open". First of it: quick add's sub-task lines at speed, typing dropped from an
    open Mac card by ⌘N or another list, brief 217, Quill's sprites (iterate, never redesign).
 
 ## How George works
@@ -74,8 +76,8 @@ The memory folder loads into every session in this folder and holds the same rul
   reading the finished code, before any change to how a store moves ships.
 - **Todoist**: no session reads a real account, handles a token or sends a request to todoist.com: fixtures and a
   stubbed `URLProtocol` only. A Todoist connector among your tools changes nothing; he imports on his Mac himself.
-- **The ring's relay**: never deploy it, sign in to its host, run its `setup.sh` for real, send it a request or print
-  a key.
+- **George's relay** (the ring's inbox, and since 1.0.1 HITList's connector for Claude): never deploy it, sign in to its host, run its
+  `setup.sh` for real, send it a request, print a key or write its address anywhere.
 - **His iPhone** carries a Debug build only with his say-so for that round. Never delete the app on it; never run
   `SweepPolishUITests`, `SiriPhraseUITests` or a class that asks a permission on it. Tell him the moment a build is
   installed and the moment he can take the phone back.
@@ -102,6 +104,7 @@ Sign your commits with the attribution line your session gives you (your own mod
 
 ## Tools left behind
 
+- `scripts/connector-e2e.sh` (the relay, HITList and a pretend Claude, together, on this Mac).
 - `scripts/test.sh core|macos|ios|ui` (`SIMULATOR`, `HITLIST_TEST_LOGS`); `scripts/window-shot.sh` and
   `window-drive.sh` (captures of a Debug Mac app: waiting on the dialog above).
 - The last supervisor's notes folder,

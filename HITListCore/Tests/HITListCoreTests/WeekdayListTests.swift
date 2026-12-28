@@ -223,4 +223,28 @@ final class WeekdayListTests: XCTestCase {
         XCTAssertEqual(r.recurrence, .daily)
         XCTAssertEqual(r.title, "vacuum tue thu")
     }
+
+    /// "This friday", said once Friday has gone by, is the coming one: on a Sunday it filed the task two days back (round 42).
+    func testThisWeekdayIsNeverADayGoneBy() {
+        // Sunday, October 25, 2026; weeks start on Monday, so all but Sunday has gone by.
+        let sunday = Fixed.date(2026, 10, 25, 18)
+        func due(_ typed: String, _ now: Date, weekStart: Int = 2) -> Date? {
+            QuickAddParser(now: now, calendar: Fixed.calendar, weekStart: weekStart).parse(typed).dueDate
+        }
+        assertDate(due("call mom this friday", sunday), 2026, 10, 30)
+        assertDate(due("call mom this monday", sunday), 2026, 10, 26)
+        assertDate(due("call mom this sunday", sunday), 2026, 10, 25)
+        assertDate(due("mow the lawn this weekend", sunday), 2026, 10, 25)
+        assertDate(due("mow the lawn weekend", sunday), 2026, 10, 25)
+        // Where Sunday begins the week, Friday was ahead all along.
+        assertDate(due("call mom this friday", sunday, weekStart: 1), 2026, 10, 30)
+        // A Wednesday: Friday is ahead, Monday gone by, and next Friday the one after.
+        assertDate(due("call mom this friday", Fixed.now), 2026, 10, 23)
+        assertDate(due("call mom this monday", Fixed.now), 2026, 10, 26)
+        assertDate(due("call mom next friday", Fixed.now), 2026, 10, 30)
+        // A question is about this week, gone by or not.
+        let asking = DateExpressionParser(calendar: Fixed.calendar, now: sunday)
+        assertDate(asking.parse("this friday")?.date, 2026, 10, 23)
+        assertDate(asking.parse("this weekend")?.date, 2026, 10, 24)
+    }
 }

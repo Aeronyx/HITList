@@ -294,7 +294,7 @@ enum Flipboard {
         task.flipCount = next.count
         task.flipPeriodStart = next.periodStart
         task.touch()
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     // MARK: Completing a switch's row (brief 59)
@@ -368,7 +368,7 @@ enum Flipboard {
         task.flipCount = next.count
         task.flipPeriodStart = next.periodStart
         task.touch()
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     /// Sets "flips per interval", 1 to `maxFlipTarget` (see `afterTargetChange`).
@@ -384,7 +384,7 @@ enum Flipboard {
         }
         task.flipTarget = target
         task.touch()
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     static func effectiveCount(_ task: TaskItem, now: Date = Date()) -> Int {
@@ -707,7 +707,7 @@ enum Flipboard {
         let label = try label(in: context)
         if !(task.labels ?? []).contains(where: { $0.id == label.id }) { task.labels = (task.labels ?? []) + [label] }
         task.touch()
-        try context.save()
+        try context.saveUnlessHeld()
     }
 
     /// Takes a task off the board. It keeps its repeat and due date; the label goes, and so does its Switchboard
@@ -717,7 +717,7 @@ enum Flipboard {
         task.labels = (task.labels ?? []).filter { $0.name.caseInsensitiveCompare(labelName) != .orderedSame }
         task.switchboard = nil
         task.touch()
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 
     // MARK: Deleting (brief 59)
@@ -858,7 +858,7 @@ enum Flipboard {
         if let board { task.switchboard = board; changed = true }
         if overdueBecomesTask { task.overdueBecomesTask = true; changed = true }
         if changed { task.touch() } // brief 143: the fields set after the create carry their own moment
-        if changed { try context.save() }
+        if changed { try context.saveUnlessHeld() }
         return task
     }
 
@@ -891,7 +891,7 @@ enum Flipboard {
             guard !keptAClock else { return } // already the board's cadence, on the board's clock
             land(task, side: Clock(task).side(task.dueDate, now: now), on: board, now: now)
             task.touch()
-            try? context.save()
+            try? context.saveUnlessHeld()
             return
         }
         if keptAClock { takeOffClock(task, side: Clock(task).side(task.dueDate, now: now), now: now) }
@@ -904,7 +904,7 @@ enum Flipboard {
         // A timed switch keeps its time in the rule (brief 72), as any timed repeat.
         task.recurrenceRule = rule.timed(to: task.dueDate, hasTime: task.hasDueTime)
         task.touch()
-        try? context.save()
+        try? context.saveUnlessHeld()
     }
 }
 

@@ -5,6 +5,35 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 1.0.1
+
+HITList as a connector of the Claude account (round 42, `dev/briefs/ROUND-42.md`). George, the afternoon of 1.0: "I was hoping for a more
+official Connector/Integration like Todoist or Gmail has if possible, allowing it to create, manage, and move tasks around as
+needed […] It should have full capabilities inside HITList."
+
+- **Claude Duet, claude.ai and Claude's phone apps reach HITList** as they reach any service: a connector added by its address, with a
+  sign-in. Until now only Claude Desktop and Claude Code on the Mac could, and Duet had a shortcut. Claude's servers talk to the person's
+  own relay (the one the Stream ring uses, `relay/stream-inbox`), which asks HITList: on the Mac over a socket it keeps open, or on the
+  iPhone, woken for a few seconds. The relay signs Claude in and passes words on; it knows nothing about tasks. Settings → Claude → Claude
+  Account has the switch, the address and the code. Off until switched on, and shown only where there is a relay.
+- **Eleven tools instead of seven, and in batches**: an overview, finding by filter, words or date of completion, adding and changing up to
+  fifty tasks at once with every field a task has, reopening, sub-tasks. For Claude Desktop and Claude Code too.
+- **"Let Claude delete and organize"**, off until switched on: deleting tasks, and making, changing and deleting Groups, labels, filters and
+  Switchboards. A task Claude deleted can be brought back for 30 days.
+- **A change is made once.** A device does nothing before the relay says it is its own to do, and what Claude changed is what it sees next. With
+  no device awake a change waits on the relay and is made when one is; "Answer while my devices sleep" lets Claude read a copy of the open tasks
+  meanwhile.
+- What is hidden from Claude is left out on the device, in every tool, count, answer and copy.
+
+Found on the way, for everybody:
+
+- **Filters know deadlines**: `deadline: today`, `deadline before: +7 days`, `deadline after:`, `no deadline`, `has deadline`, in filters, in the
+  search field and in what comes from Todoist. Until now they said that HITList has none, and `no deadline` meant `no date`.
+- **Saved filters follow a Group or label that gets another name.** They went on asking for the old one, found nothing, and nobody said so.
+- **"Created" looks back** in filters: `created: november` is the last November, not the next, and `created: monday` the Monday gone by.
+- **"This Friday" is never last Friday.** Said once that day of the week had gone by, on a Sunday, it filed the task in the past; "this weekend" on a
+  Sunday gave Saturday. A filter's `this friday` is still this week's.
+
 ## 1.0.0 — build 38, 2026-12-27
 
 The version George lives in, and the one his friends get as 1.0. His notes on 0.9.23 (2026-12-26), what was left open

@@ -414,6 +414,7 @@ final class StreamInbox {
         wakeState = nil
         armLook()
         log("Stream ring: this device connected to its relay (as \(deviceID ?? "?"))", .notice)
+        if isLive { ClaudeAccountConnector.shared?.refresh() } // the same relay, the same key (round 42)
         if checkAfter { Task { await check(.connected) } }
         return nil
     }
@@ -426,6 +427,7 @@ final class StreamInbox {
         settings.origin = nil
         forgetConnection()
         log("Stream ring: this device disconnected from its relay", .notice)
+        if isLive { ClaudeAccountConnector.shared?.refresh() }
     }
 
     /// The "starts with Task" switch: the rule is the relay's, the same for every device (review, finding 8), so it is
@@ -893,8 +895,9 @@ final class StreamInbox {
         (userInfo["hitlist"] as? [AnyHashable: Any])?["inbox"] != nil
     }
 
-    /// How long a wake-up's check may hold the push handler: iOS allows about 30 s.
-    static let wakeLimit: Duration = .seconds(25)
+    /// How long a wake-up's check may hold the push handler: iOS gives a push 30 s, a launch that comes first among them, and then ends
+    /// the app. (Claude's questions, which the same handler waits for, have as long: `ClaudeAccountConnector.wokenAtMost`.)
+    static let wakeLimit: Duration = .seconds(23)
     /// This inbox's limit (the tests' is shorter).
     @ObservationIgnored var wakeLimit: Duration = StreamInbox.wakeLimit
 
@@ -1004,18 +1007,18 @@ extension StreamInbox.WakeResult {
 }
 #endif
 
-/// The iPhone's background time around a check: the app stays awake until the check ends (or the system's time
-/// does), whatever moved it to the background meanwhile. Nothing on the Mac.
+/// The iPhone's background time around a check, or around Claude's questions (`ClaudeAccountConnector`): the app stays awake
+/// until it ends (or the system's time does), whatever moved it to the background meanwhile. Nothing on the Mac.
 @MainActor
-private final class BackgroundTime {
+final class BackgroundTime {
     #if os(iOS)
     private var identifier: UIBackgroundTaskIdentifier = .invalid
     #endif
 
-    init(holds: Bool) {
+    init(holds: Bool, name: String = "Stream ring inbox") {
         #if os(iOS)
         guard holds else { return }
-        identifier = UIApplication.shared.beginBackgroundTask(withName: "Stream ring inbox") { [weak self] in
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
             MainActor.assumeIsolated { self?.end() }
         }
         #endif

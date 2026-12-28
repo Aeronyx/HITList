@@ -99,7 +99,11 @@ struct ProjectEditorView: View {
             }
             let newName = OpenedField.edited(trimmedName, from: openedName)
             let newColor = OpenedField.edited(colorHex, from: openedColorHex)
-            if let newName { p.name = newName }
+            let old = p.name
+            if let newName {
+                p.name = newName
+                FilterNames.follow(.group, from: old, to: newName, in: context)
+            }
             if let newColor { p.colorHex = newColor }
             if newName != nil || newColor != nil { p.touch() }
         } else {
@@ -160,7 +164,11 @@ struct LabelEditorView: View {
             }
             let newName = OpenedField.edited(trimmedName, from: openedName)
             let newColor = OpenedField.edited(colorHex, from: openedColorHex)
-            if let newName { l.name = newName }
+            let old = l.name
+            if let newName {
+                l.name = newName
+                FilterNames.follow(.label, from: old, to: newName, in: context)
+            }
             if let newColor { l.colorHex = newColor }
             if newName != nil || newColor != nil { l.touch() }
         } else {

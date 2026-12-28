@@ -154,6 +154,7 @@ extension FlipboardSwitch {
         public var filterLabelNames: [String] { base.filterLabelNames }
         public var filterIsRecurring: Bool { base.filterIsRecurring }
         public var filterCreatedDate: Date? { base.filterCreatedDate }
+        public var filterDeadline: Date? { base.filterDeadline }
         public var filterIsSubtask: Bool { base.filterIsSubtask }
         public var filterSwitchOptedIn: Bool { isListedToday || base.filterSwitchOptedIn }
         public var filterSwitchboard: SwitchboardSchedule? { isListedToday ? nil : base.filterSwitchboard }

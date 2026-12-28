@@ -86,7 +86,8 @@ Relay → device:
 - **Claude sees its own changes.** The device that did the last change is asked first for ten minutes; then a Mac; then the one
   heard last. (Two devices agree only once iCloud has carried the change.)
 - **Nobody connected**: every device with a push token is woken at once (the ring's register and key; the body gains `"claude":1`
-  beside `"inbox":1`, so an older HITList takes it for the ring's), and the call waits up to 35 s for one.
+  beside `"inbox":1`, so an older HITList takes it for the ring's), and the call waits up to 35 s for one; a question that the copy can
+  answer, 12 s. A device that has been there since it was last woken is woken again at once; one that hasn't, after 20 s (review 224).
 - **Still nobody**: a change is kept three days and Claude is told that it waits; a question is answered from the copy, with its
   moment, or with a plain sentence that HITList cannot be reached.
 - What waited is offered first and in order when a device comes. How it ended is told to Claude with the next answer.
@@ -128,3 +129,120 @@ by itself.
 - A test never waits by the clock alone (`EventLoop`, COMMON's Round 41 record).
 - The repository is public: no address of George's relay, no key, no name.
 - Refer to George as they.
+
+---
+
+# Record (2026-12-27, afternoon and evening)
+
+## How it went
+
+The contract first, then three pieces at once: the relay (221) and the tools (222) by Opus 5.6 builders in worktrees, HITList's side (223)
+by the supervisor. Joined on `brief-223-connector-app` as they came, tried whole at once (`scripts/connector-e2e.sh`), then four briefs told to
+break or use it: 224 the relay, 225 HITList's side, 226 what the tools do to data, 227 somebody who knew nothing but what the connector says and
+had thirty requests to do.
+
+## What was found on the way
+
+- **Duet has "Add Custom Connector…"** on its Connections page, and takes connectors from the Claude account. A connector there is the same
+  thing as a listed one; only the listing needs Anthropic's review, and a server for everybody.
+- **A sign-in's way back to Claude can't be a redirect of the form**: Chrome holds a form's whole way on to the page's `form-action`, and Claude's
+  callback goes on to `claude://`. It dropped it in silence, the code spent. The page refreshes itself instead.
+- **Claude Code and Claude Desktop never give up a client id** a server has forgotten, and are stuck. So the relay's ids carry what was
+  registered and nothing is kept.
+- **A hidden Mac app answers.** The Debug app, launched hidden, held at background priority by App Nap: eight minutes, an answer within 0.4 s
+  each time.
+- **`simctl push` on iOS 27.2 hands a `content-available` push over as a plain background fetch**, without its payload (and refuses one with
+  nothing to show). The delivery of the relay's wake-up can't be proved in a simulator.
+- **iOS gives a push 30 seconds and then ends the app** (runningboardd's own words). What a wake-up does must fit, a cold launch included.
+- **A phone that had just left was not woken**: it lingers 9 s after an answer, and the relay woke a device at most every 20 s.
+- **The filter language said "HITList has no deadlines"**, and `no deadline` meant `no date`; and "this friday" on a Sunday was the one gone by. Both
+  found by the trial of the tools, both mended for everybody.
+
+## Reviews
+
+Each found what its builder had not, and each fault was made to happen before it was mended.
+
+**224, the relay** (410 checks in `test/connector.sh`, 390 before; a random run of 3,950 changes with 1,100 cut lines and 260 restarts did none
+twice and lost none). Broken and mended: a phone that had answered and left was not woken again; a change that waited stayed behind a device
+that was busy as it came; anybody who knew the address could keep the owner from signing in with a wrong code every two seconds; a double
+click on Connect lost the sign-in; a question waited 35 s beside a copy that could answer it; sockets nobody hung up shut every device out.
+
+**225, HITList's side.** Broken and mended: **a label's name took hold with every letter typed, so one backspace in "private" made a copy of every
+@private task and sent it**; a farewell over a dead line had no end, and the app was not there again until it was started anew; a device that
+keeps no copy took the other's away at each launch; a copy that was to go stayed when the relay couldn't be told; a relay that welcomes and
+closes was asked every second for ever; a change whose answer is too long was said to have failed; the page asked the relay often while nobody
+looked. What a push starts is over in 23 s.
+
+**226, what the tools do to data.** Broken and mended: fifty tasks completed in one call were saved, and the lists drawn anew, fifty times (five
+seconds with a store grown for years; a fifth of one now); a save that failed was "completed" all the same; deleting a Group, a label or a
+Switchboard took the tasks hidden from Claude out of it, and nobody was told; a change that had waited was done over what the person had done
+since; a restored task did not find its Group again by name; a hidden sub-task came back seen; `previous` was refused in two cases.
+
+**227, used by somebody who knew nothing else**: thirty requests, most right at the first try; 28 things mended, first of them answers that said
+"done" or gave an empty list and were not what was asked (a comma in a filter, a name that is on nothing, deadlines no list shows, a repeat
+that counted on from a date gone by). **The second trial**, on the mended tools: "overdue & due before: oct 27", asked in December, is about next October and gave every late
+task; the answer says now how a day without its year was read. Also since: `add_to_description`, a sort by priority, the day after a repeat that was moved, a word on a task
+of the same title that is there already, and saved filters that follow a renamed Group or label, in the app too.
+
+## Decided by the supervisor, George's to reverse
+
+- **Deleting and organizing are a switch of their own**, off until switched on, on each device: up to 1.0.0 the page promised that Claude never
+  deletes a task.
+- **Shared Tasks stay out of Claude's reach**, reading too: other people see them.
+- **The copy for while the devices sleep is off** until asked for: it lies on George's own Cloudflare account, without @private tasks.
+- **A change that finds no device waits three days**, then is dropped and Claude hears so. What the person changed meanwhile stands.
+- **A list that holds hidden tasks stays for those when Claude deletes it**, and Claude is not told why it is still there.
+- **A code ends after a thousand wrong tries**, not five, and the page never closes: there are 282 billion codes, and a low number only let a
+  stranger lock the owner out.
+- **"This friday" is the coming one** where a task is given a date; a filter's is this week's.
+- The seven tools of before still answer but are not listed.
+
+## Proof on the merged tree
+
+On the final code (macOS 27.2.1, Xcode 27.2, iOS 27.2 simulators), none failed:
+
+| What | Tests | Skipped |
+|---|---|---|
+| Core, `swift test` | 1,731 | 4 |
+| The Mac's suite, whole, in three parts | 3,286 | 16 |
+| The iPhone's suite, whole, on two simulators | 3,374 | 11 |
+| The relay: `test.sh`, `test/connector.sh`, `test/upgrade.sh`, `test/setup-dry.sh` | 252, 410, 104, 21 checks | |
+| `scripts/connector-e2e.sh`, with `AWAY=1 IDLE=75`: the real relay, HITList's real socket and tools, a pretend Claude | 45 checks | |
+
+- **Fast enough**: half of 56 calls answered within 28 ms through the whole chain. On a store of 400 open and 4,800 completed tasks fifty tasks are completed in 41 ms.
+- **The Debug app itself, hidden**, held at background priority by App Nap for eight minutes: an answer within 0.4 s each time.
+- **The iPhone app itself, in a simulator**: answers in front, takes its leave as it goes, comes back and makes the change that had waited. What a push starts, from
+  `handleWakePush` on, with the real socket: a question over in 9.2 s, the worst in 23.0 s.
+- **Two trials by models that knew only what the connector says** (thirty requests, then twenty-one others): the second found one trap and a few silences, all mended
+  since; there was no third.
+- A Release build of each platform; nothing uploaded.
+
+Not proven, because only George can: the relay on Cloudflare itself, the sign-in from Duet and claude.ai, Apple's delivery of the push that wakes the
+iPhone (the ring's is proven, and is the same but for one word), the real iCloud beneath a change made in the background.
+
+## What George does (also given in chat)
+
+1. The relay: `cd ~/Desktop/HITList/relay/stream-inbox && ./setup.sh`, and Return at each of its three questions. The ring goes on as it was.
+2. The release: `cd ~/Desktop/HITList && scripts/release.sh --version 1.0.1 --quick`; when the macOS build shows Ready to Test,
+   `git push origin master --tags`. Then the update on the Mac and the iPhone.
+3. On both devices, Settings → Claude: Claude integration on, the same choice under What Claude Sees, Let Claude delete and organize, Connect your
+   Claude account.
+4. On the Mac: Copy (the address); in Duet, Connections → Add Custom Connector…, paste, name it HITList, connect; the page asks for a code:
+   Show Code in HITList. The Ask HITList shortcut can go from Duet (Settings → This Mac → Shortcuts).
+
+The way back, if the connector isn't wanted: Disconnect Claude, and the switch off. An older relay can't be put back over this one.
+
+## Left open
+
+- Deleting a Group or label leaves saved filters asking for it (Claude is told which); a rename carries them along since this round.
+- How a waiting change ended is told once: if that very answer is lost on its way, nobody hears it. HITList's sync log has it.
+- There are no sections, no order set by hand, no dates on sub-tasks and no comments: what the trial said a person would miss from Todoist.
+- What `ROUND-41.md` left open.
+
+## Lessons
+
+- **Give the tools to somebody who knows nothing else.** Six reviews of code would not have found that every model writes a comma for "or".
+- **Three simulators, five builds and two suites at once ran this Mac down on its charger**: it slept for ten minutes at 1 %. One heavy thing at a time
+  while others work.
+- A script that ends "whatever listens on that port" ends somebody else's work: note what was started, and end that.
+- A white card in the Mac's pictures is the selector's glass, which only a screen draws.

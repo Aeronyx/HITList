@@ -26,7 +26,8 @@ import Foundation
 /// | `search:`, `"text"` | not brought | HITList's search reads the notes too, which hold Todoist's comments and dates |
 /// | `created …` | not brought | a task's creation in HITList is the day it was imported |
 /// | `assigned …`, `added by:`, `shared`, `workspace:` | not brought | HITList is one person's |
-/// | `subtask`, `deadline …`, `no deadline`, `uncompletable` | not brought | HITList's filters cannot say them |
+/// | `deadline: X`, `deadline before: X`, `deadline after: X`, `no deadline` | the same | since 1.0.1: a deadline comes in as one |
+/// | `subtask`, `uncompletable` | not brought | HITList's filters cannot say them |
 /// | `*` anywhere | not brought | wildcards match names HITList made differently |
 /// | anything else | not brought | |
 public enum TodoistFilterTranslation {
@@ -160,11 +161,7 @@ public enum TodoistFilterTranslation {
     // MARK: Names
 
     /// A name as HITList's filter language writes it: bare when it is one plain word, else in quotes.
-    static func quoted(_ name: String) -> String {
-        let plain = !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || "-_.'".contains($0) }
-        if plain { return name }
-        return "\"" + name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
-    }
+    static func quoted(_ name: String) -> String { FilterSyntax.written(name) }
 
     /// Brief 188 (from brief 193's flaky run): two queries are the same filter when they differ only in the order of a
     /// run of Group alternatives this translation writes for a name several projects share, "(#A | #B | #Inbox)". The
@@ -320,7 +317,7 @@ public enum TodoistFilterTranslation {
                 throw Refused(reason: "HITList’s tasks are created on the day they are imported")
             case "assigned to", "assigned by", "added by": throw Refused(reason: "it asks about other people, and HITList is one person’s")
             case "workspace": throw Refused(reason: "HITList has no workspaces")
-            case "deadline", "deadline before", "deadline after": throw Refused(reason: "HITList’s filters cannot ask for a deadline")
+            case "deadline", "deadline before", "deadline after": hitList = field + ":"
             default: throw Refused(reason: "HITList does not read “\(raw)”")
             }
             let date = try dateValue(value, raw: raw)
@@ -330,7 +327,7 @@ public enum TodoistFilterTranslation {
         switch phrase {
         case "assigned", "shared": throw Refused(reason: "it asks about other people, and HITList is one person’s")
         case "subtask": throw Refused(reason: "HITList’s filters cannot ask for sub-tasks")
-        case "no deadline": throw Refused(reason: "HITList’s filters cannot ask for a deadline")
+        case "no deadline": return "no deadline"
         case "uncompletable": throw Refused(reason: "HITList has no uncompletable tasks")
         case "this week", "next week", "weekend", "this weekend", "next weekend":
             throw Refused(reason: "Todoist’s “\(raw)” is not HITList’s: Todoist’s next week is the one day its Settings name")

@@ -191,6 +191,9 @@ How George works with you:
   Everything is proved on this Mac (`test.sh`: a pretend Stream, a pretend Apple). A change to the relay is live for
   him the minute he redeploys, on the database the deployed version wrote: rehearse that upgrade and keep a way
   back (round 37, brief 178).
+- **The same relay is HITList's connector for his Claude account** (round 42), and so open to the whole internet: `connector.js`. Nothing of
+  it may be changed without `test/connector.sh`, `scripts/connector-e2e.sh` and a reviewer told to break in. Its address is as private as
+  before. HITList's side and the tools go out with a release, the relay with his `setup.sh`; each must work with the other's last version.
 - **On the engine the bolt shows a session, not every status** (`SyncEngineSteadiness`, round 35; George's rule in
   section 7). Only what is shown is steadied: whatever decides anything reads the engine's status or
   `CloudSyncMonitor.rawState`, and a report quotes `stateForReports`. A change to these rules goes to a reviewer
@@ -941,6 +944,11 @@ files" is obeyed; one that does not produces merge conflicts.
   `SwitchboardRules.swift` (boards; `move`, `land`, `takeOffClock`, `update`), `SwitchDraft.swift` and
   `SwitchboardDraft.swift` (the cards as values), core `FlipboardSwitch` and `SwitchboardSchedule` (the board's
   clock, and `resets`: which switches keep it). `dev/briefs/ROUND-30.md` says how a board's reset became a default.
+- Claude (briefs 43, 200, 216, round 42): the relay's `connector.js` and `test/connector.sh`; core `ConnectorProtocol`, `ClaudeTools`,
+  `ClaudeTaskFields`, `ClaudeListFields`, `ClaudeDates`, `ClaudeAnswer`, `ClaudeAccess`; app `Services/Claude/` (`ClaudeAccountConnector` = the
+  socket, the wake-up, the copy; `ClaudeToolHandler` and its `+` files = the tools; `ClaudeConnector` = the Mac's own door for Claude Desktop
+  and Claude Code; `ClaudeAsk` = the Ask HITList shortcut) and `Views/Settings/ClaudeAccountGroups`, `ClaudeSettingsSection`.
+  `scripts/connector-e2e.sh` runs the relay, HITList and a pretend Claude together.
 - The Stream ring (round 36; hardened in round 37): `relay/stream-inbox/` is George's own relay on Cloudflare
   (`worker.js` = one Worker with one SQLite Durable Object: Stream's signed webhook, the poll of Stream's MCP, claims
   and acks, wake-up pushes; `setup.sh` = his to run, it deploys; `test.sh` and `test/` = everything proved on this
@@ -1528,7 +1536,31 @@ editor's keyboard goes for a chip's card and stays away until the text is tapped
 the new task's toast goes as the next task is begun, and has no ×; one tap on a misspelled word places the caret, two offer
 its spelling; @private wins over @claude in both modes; "#Inbox" is the Inbox; brief 217 waits for after 1.0.
 
-## 8. Where things stand (2026-12-27, afternoon: 1.0.0 released; George's last import is next)
+**Round 42 (2026-12-27), quoted in `dev/briefs/ROUND-42.md`**: "I was hoping for a more official Connector/Integration like Todoist or Gmail has if
+possible, allowing it to create, manage, and move tasks around as needed (I've given my Duet it's own rules about how and when it is
+allowed to do this). […] It should have full capabilities inside HITList." Decided by that: **HITList is a connector of the Claude account,
+through his own relay, and Claude can do there what he can**. The supervisor's choices, his to reverse: deleting and organizing are a second
+switch, off until switched on, on each device; Shared Tasks stay out of Claude's reach; the relay keeps a copy of the open tasks only if he asks for
+one; a change that finds no device waits three days.
+
+## 8. Where things stand (2026-12-27, evening: 1.0.1 on master, not released)
+
+**1.0.0 (build 38) is released** and on George's Mac and iPhone; that afternoon they brought everything over from Todoist and made HITList their main app.
+**1.0.1 is on master** (round 42, `dev/briefs/ROUND-42.md`): HITList as a connector of the Claude account. Three parts, each built by one and read by
+another told to break it: the relay (221, 224), the tools (222, 226, and 227, used by somebody who knew nothing else), HITList's side (223, 225).
+Also in it, for everybody: filters that know deadlines, and "this friday" that is never last Friday. **No model and no record changed since 0.9.21**: nothing
+to migrate, no schema to deploy.
+
+**Proven on the final tree**: `ROUND-42.md`, "Proof on the merged tree". Not proven, because only George can: the relay on Cloudflare, the sign-in from Duet and
+claude.ai, Apple's delivery of the push that wakes the iPhone for Claude.
+
+**What George does**: `ROUND-42.md`, "What George does": the relay's `setup.sh`, the release and the push, then the connector on both devices and in Duet.
+Nothing is live before.
+
+**Open with him**: how it went with Duet; Shared Tasks, which stay out of Claude's reach; and from before, the word for his friends (the rehearsal first). The
+next brief number is 228, the next round 43.
+
+## 8-41. Round 41's state (2026-12-27, afternoon: 1.0.0 released; kept for the record)
 
 **1.0.0 (build 38) was released and pushed on 2026-12-27** and is on George's Mac and iPhone (round 41, `dev/briefs/ROUND-41.md`): briefs 216, 218, 219
 and 220, each read by a reviewer told to break it, two or three times over. Brief 217 is finished and parked on

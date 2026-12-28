@@ -29,11 +29,22 @@ public struct DateExpressionParser: Sendable {
     public var now: Date
     /// Calendar weekday that starts a week for "next week" / "this week". 2 = Monday.
     public var weekStart: Int
+    /// "this friday" and "this weekend", said once that day has gone by. For a task being given a date it is the coming one:
+    /// on a Sunday "this friday" filed it two days back (found in round 42). For a question, of what is due or was done,
+    /// it is this week's, gone by or not (the default).
+    public var thisIsAhead: Bool
 
-    public init(calendar: Calendar = .current, now: Date = Date(), weekStart: Int = 2) {
+    public init(calendar: Calendar = .current, now: Date = Date(), weekStart: Int = 2, thisIsAhead: Bool = false) {
         self.calendar = calendar
         self.now = now
         self.weekStart = weekStart
+        self.thisIsAhead = thisIsAhead
+    }
+
+    /// The first day of this weekend; for a task being given a date never one gone by (on Sunday: Sunday).
+    private var weekendDay: Date {
+        let first = spanWeekend().start
+        return thisIsAhead ? max(first, today) : first
     }
 
     // MARK: - Calendar helpers
@@ -267,10 +278,10 @@ public struct DateExpressionParser: Sendable {
         case "this":
             guard let n = next else { return nil }
             if let wd = Self.weekdayNames[n] {
-                let weekStartDate = startOfWeek(containing: today)
-                return (d(nextWeekday(wd, after: weekStartDate, inclusive: true)), 2)
+                let day = nextWeekday(wd, after: startOfWeek(containing: today), inclusive: true)
+                return (d(thisIsAhead && day < today ? self.day(7, from: day) : day), 2)
             }
-            if n == "weekend" { return (d(spanWeekend().start), 2) }
+            if n == "weekend" { return (d(weekendDay), 2) }
             return nil
         case "end":
             if next == "of", let n2 = next2 {
@@ -290,7 +301,7 @@ public struct DateExpressionParser: Sendable {
             }
             return nil
         case "weekend":
-            return (d(spanWeekend().start), 1)
+            return (d(weekendDay), 1)
         case "last":
             // "last monday": the latest Monday before today (a week ago when today is one). Only a weekday: "last
             // week" and "last month" are words people put in a task's name. Without this, "last" stayed in the

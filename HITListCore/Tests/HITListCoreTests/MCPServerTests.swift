@@ -8,9 +8,9 @@ final class MCPServerTests: XCTestCase {
 
     private func server() -> MCPServer {
         MCPServer(name: ClaudeTools.serverName, title: ClaudeTools.serverTitle, version: "0.6.0 (16)",
-                  instructions: ClaudeTools.instructions, tools: ClaudeTools.all) { [unowned self] name, arguments in
+                  instructions: ClaudeTools.instructions, tools: ClaudeTools.all, unlisted: ClaudeTools.old) { [unowned self] name, arguments in
             calls.append((name, arguments))
-            return name == ClaudeTools.completeTask ? .error("No task with that id.") : MCPToolResult(text: "[]")
+            return name == ClaudeTools.completeTasks ? .error("No task with that id.") : MCPToolResult(text: "[]")
         }
     }
 
@@ -58,7 +58,15 @@ final class MCPServerTests: XCTestCase {
     func testInitializeOffersTheLatestForAnUnknownVersion() throws {
         let reply = try XCTUnwrap(send(server(), #"{"jsonrpc":"2.0","id":"a","method":"initialize","params":{"protocolVersion":"2099-01-01"}}"#))
         XCTAssertEqual(reply["id"], "a", "string ids come back as strings")
-        XCTAssertEqual(reply["result"]?["protocolVersion"], "2025-06-18")
+        XCTAssertEqual(reply["result"]?["protocolVersion"], "2025-11-25")
+    }
+
+    /// Brief 222: the version of 2025-11-25 too, and every one before it as before.
+    func testEveryVersionIsAgreedTo() throws {
+        for version in ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] {
+            let line = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"\#(version)"}}"#
+            XCTAssertEqual(try send(server(), line)?["result"]?["protocolVersion"], .string(version))
+        }
     }
 
     func testNotificationsAndResponsesGetNoReply() throws {
@@ -74,21 +82,32 @@ final class MCPServerTests: XCTestCase {
 
     // MARK: Tools
 
-    func testToolsListOffersTheSevenTools() throws {
+    func testToolsListOffersTheElevenTools() throws {
         let reply = try XCTUnwrap(send(server(), #"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#))
         let tools = try XCTUnwrap(reply["result"]?["tools"]?.arrayValue)
-        XCTAssertEqual(tools.compactMap { $0["name"]?.stringValue },
-                       ["list_tasks", "get_task", "add_task", "complete_task", "update_task", "list_groups", "list_labels"])
+        XCTAssertEqual(tools.compactMap { $0["name"]?.stringValue }, ClaudeTools.all.map(\.name))
+        XCTAssertEqual(tools.count, 11)
         for tool in tools {
             XCTAssertEqual(tool["inputSchema"]?["type"], "object")
             XCTAssertFalse(tool["description"]?.stringValue?.isEmpty ?? true)
+            XCTAssertEqual(tool["annotations"]?["title"], tool["title"])
         }
         let readOnly = tools.filter { $0["annotations"]?["readOnlyHint"] == true }.compactMap { $0["name"]?.stringValue }
-        XCTAssertEqual(readOnly, ["list_tasks", "get_task", "list_groups", "list_labels"])
+        XCTAssertEqual(readOnly, ["get_overview", "find_tasks", "get_tasks"])
         // Brief 159, item 2: the tools that change or complete what is there say so; adding takes nothing away.
         let destructive = tools.filter { $0["annotations"]?["destructiveHint"] == true }.compactMap { $0["name"]?.stringValue }
-        XCTAssertEqual(destructive, ["complete_task", "update_task"])
-        XCTAssertEqual(tools[2]["inputSchema"]?["required"], ["text"])
+        XCTAssertEqual(destructive, ["update_tasks", "complete_tasks", "reopen_tasks", "delete_tasks", "save_lists", "delete_lists"])
+        XCTAssertEqual(tools[3]["inputSchema"]?["required"], ["tasks"])
+    }
+
+    /// The seven names of 0.6.0 to 1.0.0 are called by a conversation that began before the update. They are not listed.
+    func testTheOldNamesStillAnswer() throws {
+        let s = server()
+        for name in ["list_tasks", "get_task", "add_task", "complete_task", "update_task", "list_groups", "list_labels"] {
+            let reply = try XCTUnwrap(send(s, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"\#(name)"}}"#))
+            XCTAssertNil(reply["error"], name)
+            XCTAssertEqual(calls.last?.0, name)
+        }
     }
 
     func testToolsCallPassesArgumentsAndWrapsTheResult() throws {
@@ -101,7 +120,7 @@ final class MCPServerTests: XCTestCase {
     }
 
     func testAToolFailureIsAResultNotAProtocolError() throws {
-        let reply = try XCTUnwrap(send(server(), #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"complete_task","arguments":{"id":"x"}}}"#))
+        let reply = try XCTUnwrap(send(server(), #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"complete_tasks","arguments":{"ids":["x"]}}}"#))
         XCTAssertNil(reply["error"])
         XCTAssertEqual(reply["result"]?["isError"], true)
         XCTAssertEqual(reply["result"]?["content"]?.arrayValue?.first?["text"], "No task with that id.")

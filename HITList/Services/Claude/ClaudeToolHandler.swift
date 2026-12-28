@@ -2,14 +2,20 @@ import Foundation
 import SwiftData
 import HITListCore
 
-/// Runs the connector's tools (brief 43) on the app's main context, through `TaskActions`, as a tap would.
+/// Runs the connector's tools on the app's main context, through `TaskActions`, as a tap would.
 /// The privacy rule comes first: every tool works on the visible tasks only, so a hidden task can't be
 /// listed, counted, searched, read, completed or changed, and asking for one by id gets the same answer
 /// as an id that never existed. Task ids are the snapshot JSON's (`TaskItem.id`).
+///
+/// This file holds what they share and the seven tools of 0.6.0 to 1.0.0 (brief 43), which Ask HITList is made of and which
+/// still answer to their names. The eleven of brief 222 are in the files beside it: `+Finding`, `+Changing`, `+Completing`,
+/// `+Organizing`, and `+Rows`, how a task is told.
 @MainActor
 struct ClaudeToolHandler {
     let context: ModelContext
     let rule: ClaudeAccessRule
+    /// The moment Claude asked: "tomorrow" is the day after it, and what is done is done as of then. For a call that waited to
+    /// be answered (ROUND-42's `askedAt`) whoever runs it sets that moment.
     var now: Date = Date()
     var calendar: Calendar = .current
     var weekStart: Int = Preferences.weekStartWeekday()
@@ -17,17 +23,50 @@ struct ClaudeToolHandler {
     var log: (_ message: String, _ fields: [String: String]) -> Void = { _, _ in }
     /// After any write (reminders are rescheduled).
     var didWrite: () -> Void = {}
-    /// After `complete_task`, so the app can offer its Undo toast.
+    /// After a completion, so the app can offer its Undo toast.
     var didComplete: (CompletedTask) -> Void = { _ in }
+    /// "Let Claude delete and organize", which the last four of the eleven tools need (`ClaudeSettings.mayOrganize`).
+    var mayOrganize = false
+    /// What delete_tasks deleted here, for restore_tasks.
+    var deleted: ClaudeDeletedTasks = .live
+    /// When a call by way of the relay came to this device (`wasAsked`): later than `now`, when it was asked, by what it had to wait.
+    var cameAt: Date?
+    /// A reminder that fell due while its change waited (`remindIfMissed`).
+    var remindLate: (NotificationPlan.Arrival) -> Void = { _ in }
 
     struct ToolError: Error {
         let message: String
-        init(_ message: String) { self.message = message }
+        /// What helps with every trouble of the kind, and is said once in an answer (`batch`).
+        let help: String?
+        init(_ message: String, help: String? = nil) { (self.message, self.help) = (message, help) }
         static let noTask = ToolError("No task with that id. List tasks to get current ids.")
         static let onlySyntax = ToolError("That text is all syntax: give the task a title too.")
         static let alreadyFlipped = ToolError("That Flipboard switch is already done for now.")
         static let sharedTasks = ToolError("Shared tasks can't be added or filed from here: the user does that in HITList. Nothing changed.")
         static let notOnlyADate = ToolError("due is a date and nothing else: give a priority, labels or a Group in their own fields. Nothing changed.")
+
+        // The eleven tools' (brief 222).
+        static let noTaskThere = ToolError("No task with that id. find_tasks gives the ids there are.")
+        static let dateAndMore = ToolError("due is a date and nothing else: priority, labels and group are fields of their own.")
+        static let reminderWithoutATime = ToolError("reminder_minutes_before counts from a due time, and the task has none: give due a "
+            + "time, such as \"tomorrow 3pm\", or use reminder_at.")
+        static let parentIsCompleted = ToolError("The task it would go under is completed: reopen_tasks opens that again first.")
+        static let staysASubtask = ToolError("HITList can't turn a sub-task into a task of its own: add_tasks can add one with its "
+            + "title, and the sub-task be completed or deleted.")
+        static let flipsWithoutASwitch = ToolError("flips is for a Flipboard switch: give switchboard too, a Switchboard's name or "
+            + "\"Flipboard\".")
+        static let switchBothWays = ToolError("switchboard and the label @flipboard say opposite things here: one puts it on the "
+            + "Flipboard, the other takes it off. Give one of them.")
+        static let switchHasNoDay = ToolError("A Flipboard switch is due by its repeat, and moves on when it is flipped (complete_tasks), "
+            + "so due takes no day for it: only a repeat and a time, such as \"every 3 days\" or \"every day 9pm\".")
+        static let switchNeedsItsRepeat = ToolError("A Flipboard switch keeps its repeat: switchboard \"none\" takes it off the "
+            + "Flipboard, and then its date and repeat can go.")
+        static let notAllowed = ToolError("The user has not allowed Claude to delete and organize on this device. They can allow it in "
+            + "HITList: Settings, Claude, \"Let Claude delete and organize\". Nothing was changed.")
+
+        static func noList(_ kind: ClaudeListFields.Kind) -> ToolError {
+            ToolError("No \(kind.word) with that id. get_overview gives those there are.")
+        }
     }
 
     /// Said in a reply's `description_cut` when a description was longer than a task keeps (brief 200, review round 1,
@@ -36,20 +75,70 @@ struct ClaudeToolHandler {
 
     func call(_ tool: String, _ arguments: [String: JSONValue]) -> MCPToolResult {
         do {
+            if !Self.questions.contains(tool) { try settle() }
             switch tool {
+            case ClaudeTools.getOverview: return try getOverview(arguments)
+            case ClaudeTools.findTasks: return try findTasks(arguments)
+            case ClaudeTools.getTasks: return try getTasks(arguments)
+            case ClaudeTools.addTasks: return try addTasks(arguments)
+            case ClaudeTools.updateTasks: return try updateTasks(arguments)
+            case ClaudeTools.completeTasks: return try completeTasks(arguments)
+            case ClaudeTools.reopenTasks: return try reopenTasks(arguments)
+            case ClaudeTools.deleteTasks: return try deleteTasks(arguments)
+            case ClaudeTools.restoreTasks: return try restoreTasks(arguments)
+            case ClaudeTools.saveLists: return try saveLists(arguments)
+            case ClaudeTools.deleteLists: return try deleteLists(arguments)
             case ClaudeTools.listTasks: return try listTasks(arguments)
             case ClaudeTools.getTask: return .json(json(try task(arguments["id"]), full: true))
-            case ClaudeTools.addTask: return try addTask(arguments)
+            case ClaudeTools.addTask: return try kept { try addTask(arguments) }
             case ClaudeTools.completeTask: return try completeTask(arguments)
-            case ClaudeTools.updateTask: return try updateTask(arguments)
+            case ClaudeTools.updateTask: return try kept { try updateTask(arguments) }
             case ClaudeTools.listGroups: return try listGroups()
             case ClaudeTools.listLabels: return try listLabels()
             default: return .error("Unknown tool: \(tool)")
             }
-        } catch let error as ToolError {
-            return .error(error.message)
         } catch {
-            return .error("HITList couldn't do that: \(error.localizedDescription)")
+            return .error(Self.message(of: error))
+        }
+    }
+
+    // MARK: What is said is what is stored
+
+    /// The tools that change nothing.
+    private static let questions: Set<String> = [ClaudeTools.getOverview, ClaudeTools.findTasks, ClaudeTools.getTasks, ClaudeTools.listTasks, ClaudeTools.getTask,
+                                                 ClaudeTools.listGroups, ClaudeTools.listLabels]
+
+    /// What the person has pending goes in first, as autosave would have it a moment later: from here on all that is pending is
+    /// Claude's, and can be taken back.
+    private func settle() throws {
+        guard context.hasChanges else { return }
+        do { try context.save() } catch { throw ToolError("HITList can't save on this device just now, so nothing was changed: \(error.localizedDescription)") }
+    }
+
+    /// Does a call's work and saves it once, or takes all of it back. The app's own actions keep a save that failed to themselves: a
+    /// view shows what is in memory, and the next save stores it. An answer said "completed" of what was not stored, and "couldn't" of
+    /// a task that was stored after all with the next save, beside the one Claude then added again (the review of round 42).
+    func kept<T>(_ work: () throws -> T) throws -> T {
+        do {
+            let result = try TaskActions.savingOnce(work)
+            if context.hasChanges { try context.save() }
+            return result
+        } catch {
+            if context.hasChanges {
+                // New rows by hand first: a `rollback` alone leaves them on the Group they were put in, and the next save writes them as
+                // blank tasks (`TodoistImporter`).
+                for model in context.insertedModelsArray { context.delete(model) }
+                context.rollback()
+            }
+            throw error
+        }
+    }
+
+    static func message(of error: Error) -> String {
+        switch error {
+        case let error as ToolError: error.help.map { error.message + " " + $0 } ?? error.message
+        case let error as ClaudeInputError: error.message
+        default: "HITList couldn't do that: \(error.localizedDescription)"
         }
     }
 
@@ -62,10 +151,13 @@ struct ClaudeToolHandler {
     }
 
     /// Every task Claude may see, subtasks included; `openOnly` leaves the completed ones in the store, most of it after
-    /// an import, unread.
+    /// an import, unread. What the rule asks of each, and a row says, comes in the same fetch.
     func visibleTasks(openOnly: Bool = false) throws -> [TaskItem] {
         var wanted = FetchDescriptor<TaskItem>()
-        if openOnly { wanted.predicate = #Predicate { !$0.isCompleted } }
+        if openOnly {
+            wanted.predicate = #Predicate { !$0.isCompleted }
+            wanted.relationshipKeyPathsForPrefetching = [\.labels, \.parent, \.project, \.subtasks]
+        }
         return rule.visible(try context.fetch(wanted), labelNames: Self.labelNames, parent: { $0.parent })
     }
 
@@ -102,7 +194,7 @@ struct ClaudeToolHandler {
         }
         // `apply` leaves out subtasks (they come inside their task) and completed tasks unless asked.
         // Claude sees every Flipboard switch, green ones too, as the task it is (brief 59).
-        let matched = query.apply(to: try visibleTasks(), now: now, calendar: calendar, flipboardRule: false)
+        let matched = query.apply(to: try visibleTasks(openOnly: !query.mentionsCompleted), now: now, calendar: calendar, flipboardRule: false)
         let limit = min(max(arguments["limit"]?.intValue ?? ClaudeTools.defaultLimit, 1), ClaudeTools.maxLimit)
         let shown = matched.prefix(limit)
         return .json([
@@ -149,25 +241,12 @@ struct ClaudeToolHandler {
     private func addTask(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
         let text = TaskLimits.singleLine(arguments["text"]?.stringValue ?? "")
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { throw ToolError("add_task needs text: the task's title and any quick-add syntax.") }
-        let projects = try context.fetch(FetchDescriptor<Project>())
-        let labels = try context.fetch(FetchDescriptor<TaskLabel>())
-        let parser = QuickAddParser(now: now, calendar: calendar, knownProjects: projects.map(\.name) + [SharedTasksGroup.name],
-                                    knownLabels: labels.map(\.name), weekStart: weekStart)
-        // The quick-add card's own path (no list defaults: the plain card).
-        var draft = QuickAddDraft(context: .plain, text: text)
-        // "Pay invoice #1042" holds a number, not a Group, but where Claude sees a Group of that name ("#2027").
-        for token in draft.parsed(parser, .final).tokens where token.kind == .project && Self.isANumber(token.text) {
-            let name = token.text.filter(\.isNumber)
-            if !projects.contains(where: { $0.name == name && isSeen($0.tasks) }) { draft.disable(token) }
-        }
-        var parsed = draft.result(parser)
-        guard !parsed.title.isEmpty else { throw ToolError.onlySyntax }
+        let lists = try lists()
+        var parsed = try quickAdd(text, lists)
         // On the card "#Shared" is Shared Tasks, which the people in it see. A task from here is the person's alone.
-        guard SharedTasksGroup.resolve(parsed.projectName, groups: projects.filter { isSeen($0.tasks) }.map(\.name)) != .sharedTasks else {
-            throw ToolError.sharedTasks
-        }
-        let unseen = unseenNames(of: parsed, projects: projects, labels: labels)
-        parsed.labelNames = asTheyAreSpelled(rule.labelsKeepingAccess(parsed.labelNames), labels)
+        guard !isSharedTasks(parsed.projectName, lists) else { throw ToolError.sharedTasks }
+        let unseen = unseenNames(of: parsed, lists)
+        parsed.labelNames = asTheyAreSpelled(rule.labelsKeepingAccess(parsed.labelNames), lists)
         let task = try TaskActions.create(from: parsed, defaultProject: nil, defaultLabel: nil, in: context)
         var cut = false
         if let notes = arguments["description"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
@@ -175,8 +254,8 @@ struct ClaudeToolHandler {
             task.notes = TaskLimits.clampedNotes(notes)
             cut = task.notes.count < notes.count
             task.touch() // brief 143: the notes carry their own moment
-            try context.save()
         }
+        try context.save()
         log("Claude added a task", ["tool": ClaudeTools.addTask, "task": task.id.uuidString])
         didWrite()
         var reply: [String: JSONValue] = ["added": json(task, full: true)]
@@ -189,83 +268,104 @@ struct ClaudeToolHandler {
     }
 
     /// "#1042", the punctuation of its sentence after it or not. In quotes ("#"2027"") it is a name.
-    private static func isANumber(_ token: String) -> Bool {
+    static func isANumber(_ token: String) -> Bool {
         token.wholeMatch(of: #/#\d+[.,;:!?)]*/#) != nil
     }
 
-    /// Whether a Group or a label with these tasks is one Claude may know of (`list_groups`, `list_labels`).
-    private func isSeen(_ tasks: [TaskItem]?) -> Bool {
+    /// Whether a Group, a label or a Switchboard with these tasks is one Claude may know of: it has none, or one Claude sees.
+    func isSeen(_ tasks: [TaskItem]?) -> Bool {
         rule.showsContainer(holding: tasks ?? [], labelNames: Self.labelNames, parent: { $0.parent })
+    }
+
+    /// The Groups and labels there are as a call finds them, and which of them Claude may know of: read once, however many
+    /// tasks the call has, and only of those that are asked about. What the call makes is added to them (`learn`).
+    @MainActor
+    final class Lists {
+        private(set) var groups: [Project]
+        private(set) var labels: [TaskLabel]
+        private var seen: [UUID: Bool] = [:]
+        private let isSeen: ([TaskItem]?) -> Bool
+
+        init(groups: [Project], labels: [TaskLabel], isSeen: @escaping ([TaskItem]?) -> Bool) {
+            self.groups = groups
+            self.labels = labels
+            self.isSeen = isSeen
+        }
+
+        func isSeen(_ group: Project) -> Bool { known(group.id) { group.tasks } }
+        func isSeen(_ label: TaskLabel) -> Bool { known(label.id) { label.tasks } }
+
+        private func known(_ id: UUID, _ tasks: () -> [TaskItem]?) -> Bool {
+            if let known = seen[id] { return known }
+            let known = isSeen(tasks())
+            seen[id] = known
+            return known
+        }
+
+        /// `task` was written to: its Group and labels may be new, and with a task Claude sees they are ones it may know of.
+        func learn(_ task: TaskItem, isVisible: Bool) {
+            if let group = task.project {
+                if !groups.contains(where: { $0.id == group.id }) { groups.append(group) }
+                if isVisible { seen[group.id] = true }
+            }
+            for label in task.labels ?? [] {
+                if !labels.contains(where: { $0.id == label.id }) { labels.append(label) }
+                if isVisible { seen[label.id] = true }
+            }
+        }
+    }
+
+    func lists() throws -> Lists {
+        Lists(groups: try context.fetch(FetchDescriptor<Project>()), labels: try context.fetch(FetchDescriptor<TaskLabel>()),
+              isSeen: isSeen)
     }
 
     /// Label names as the person's own labels spell them, where there is one ("NotforClaude" → "Not for Claude"), so that no
     /// second label is made of the same words. Of a label Claude sees no task of, nothing more is told than before.
-    private func asTheyAreSpelled(_ names: [String], _ labels: [TaskLabel]) -> [String] {
+    func asTheyAreSpelled(_ names: [String], _ lists: Lists) -> [String] {
         var kept = Set<String>()
         return names.map { name in
-            labels.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.name
-                ?? labels.first { ClaudeAccessRule.isSameLabel($0.name, name) && (isTheRules(name) || isSeen($0.tasks)) }?.name ?? name
+            if let own = lists.labels.first(where: { Self.isSame($0.name, name) }) { return own.name }
+            let isTold = rule.goesBy(label: name)
+            return lists.labels.first { ClaudeAccessRule.isSameLabel($0.name, name) && (isTold || lists.isSeen($0)) }?.name ?? name
         }.filter { kept.insert($0.lowercased()).inserted }
     }
 
-    /// The label that hides, or the one that shares.
-    private func isTheRules(_ name: String) -> Bool {
-        [rule.hiddenLabel, rule.sharedLabel].contains { ClaudeAccessRule.isSameLabel(name, $0) }
-    }
+    static func isSame(_ a: String, _ b: String?) -> Bool { b.map { a.caseInsensitiveCompare($0) == .orderedSame } ?? false }
 
     /// The Group and labels of a new task that Claude could not know of ("#Home", "@post"): made now, or there with
     /// nothing but hidden tasks in them. Which of the two is not told apart. The labels the rule itself goes by are left
     /// out. As they are spelled where they exist.
-    private func unseenNames(of parsed: QuickAddResult, projects: [Project], labels: [TaskLabel]) -> [String] {
-        func isSame(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+    func unseenNames(of parsed: QuickAddResult, _ lists: Lists) -> [String] {
         var names: [String] = []
-        if let name = parsed.projectName, !InboxGroup.isNamed(name, groups: projects.map(\.name)) {
-            let own = projects.first { isSame($0.name, name) }
-            if own.map({ !isSeen($0.tasks) }) ?? true { names.append("#" + (own?.name ?? name)) }
+        if let name = parsed.projectName, !InboxGroup.isNamed(name, groups: lists.groups.map(\.name)) {
+            let own = lists.groups.first { Self.isSame($0.name, name) }
+            if own.map({ !lists.isSeen($0) }) ?? true { names.append("#" + (own?.name ?? name)) }
         }
-        for name in parsed.labelNames where !isTheRules(name) {
-            let own = labels.first { isSame($0.name, name) }
-            if own.map({ !isSeen($0.tasks) }) ?? true { names.append("@" + (own?.name ?? name)) }
+        for name in parsed.labelNames where !rule.goesBy(label: name) {
+            let own = lists.labels.first { Self.isSame($0.name, name) }
+            if own.map({ !lists.isSeen($0) }) ?? true { names.append("@" + (own?.name ?? name)) }
         }
         return names
     }
 
     private func completeTask(_ arguments: [String: JSONValue]) throws -> MCPToolResult {
-        let task = try self.task(arguments["id"])
-        guard !task.isCompleted else { throw ToolError("That task is already completed.") }
-        if Flipboard.isMember(task) { return try flip(task) }
-        let revert: CompletedTask.Revert = if task.recurrenceRule != nil, let due = task.dueDate { .restoreDueDate(due) } else { .uncomplete }
-        // Taken before the roll-over: Undo puts the reminder and the ticked sub-tasks back too (round 32, brief 157).
-        let rollOver: TaskActions.RollOver? = if case .restoreDueDate = revert { TaskActions.RollOver(task) } else { nil }
-        // The handler's own calendar, as for everything else it reads and writes: a repeat rolls on from the start of
-        // its day in that zone (brief 92), which CI's UTC runner told apart from the device's.
-        TaskActions.toggleCompletion(task, in: context, now: now, calendar: calendar)
+        let task = try self.task(arguments["id"]), (completion, undo) = try kept { try complete(task) }
         log("Claude completed a task", ["tool": ClaudeTools.completeTask, "task": task.id.uuidString])
         didWrite()
-        didComplete(CompletedTask(id: task.id, title: task.title, revert: revert, rollOver: rollOver))
-        if case .restoreDueDate = revert {
-            return .json(["completed": false, "repeats": true, "next_due": dueJSON(task) ?? .null,
-                          "note": "A repeating task moves to its next date instead of being marked done.", "task": json(task, full: false)])
+        didComplete(undo)
+        var reply: [String: JSONValue]
+        switch completion {
+        case .done: reply = ["completed": true]
+        case .moved:
+            reply = ["completed": false, "repeats": true, "next_due": dueJSON(task) ?? .null,
+                     "note": "A repeating task moves to its next date instead of being marked done."]
+        case .flipped, .counted:
+            reply = ["completed": false, "flipped": true, "repeats": true, "next_due": dueJSON(task) ?? .null,
+                     "note": "A Flipboard switch is flipped to done for now instead of being marked done."]
         }
-        return .json(["completed": true, "task": json(task, full: false)])
-    }
-
-    /// A Flipboard switch flips, as a tap on its row, a widget or Siri flips it (brief 216): its interval restarts from
-    /// today, a charger counts one flip, and one that is done for now stays as it is. Rolled over like any other repeat, a
-    /// charger was done at the first flip, and a switch never flipped was marked completed and gone from the Flipboard.
-    private func flip(_ task: TaskItem) throws -> MCPToolResult {
-        let record = Flipboard.completion(for: task)
-        let outcome = Flipboard.flip(task, in: context, now: now)
-        guard outcome != .ignored else { throw ToolError.alreadyFlipped }
-        log("Claude completed a task", ["tool": ClaudeTools.completeTask, "task": task.id.uuidString])
-        didWrite()
-        didComplete(record)
-        var reply: [String: JSONValue] = [
-            "completed": false, "flipped": true, "repeats": true, "next_due": dueJSON(task) ?? .null,
-            "note": "A Flipboard switch is flipped to done for now instead of being marked done.",
-        ]
-        if case .counted(let flips) = outcome {
-            reply["flips"] = .string("\(flips) of \(Flipboard.clampedTarget(task.flipTarget))")
+        if case .counted(let flips, let target) = completion {
+            reply["flips"] = .string("\(flips) of \(target)")
             reply["note"] = "This Flipboard switch takes several flips: one more is counted, and it is still due."
         }
         reply["task"] = json(task, full: false)
@@ -313,7 +413,7 @@ struct ClaudeToolHandler {
         let labelNames = try arguments["labels"].map { value -> [String] in
             guard let items = value.arrayValue else { throw ToolError("labels is a list of names, e.g. [\"home\", \"errand\"].") }
             let names = items.compactMap(\.stringValue).map { ClaudeAccessRule.normalized($0, fallback: "") }.filter { !$0.isEmpty }
-            return asTheyAreSpelled(rule.labelsKeepingAccess(names), try context.fetch(FetchDescriptor<TaskLabel>()))
+            return asTheyAreSpelled(rule.labelsKeepingAccess(names), try lists())
         }
         let groupName = try arguments["group"].map { value -> String? in
             guard let name = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw ToolError("group is a Group's name.") }
@@ -354,10 +454,10 @@ struct ClaudeToolHandler {
             task.labels = labels
         }
         task.touch()
-        try context.save()
         if let groupName {
             TaskActions.setProject(try groupName.map { try TaskActions.findOrCreateProject(named: $0, in: context) }, of: task, in: context)
         }
+        try context.save()
         log("Claude changed a task", ["tool": ClaudeTools.updateTask, "task": task.id.uuidString,
                                       "fields": fields.sorted().joined(separator: ",")])
         didWrite()

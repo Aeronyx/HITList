@@ -100,6 +100,26 @@ public indirect enum DateTerm: Sendable, Hashable {
     case expression(String)
 }
 
+extension DateTerm {
+    /// A day or month given without its year ("jan 5", "10/31", "october"): the next there is.
+    var hasNoYear: Bool {
+        switch self {
+        case .month: return true
+        case .expression(let phrase):
+            let words = phrase.split(separator: " ")
+            let isADay = words.contains { DateExpressionParser.monthNames[String($0)] != nil || $0.wholeMatch(of: #/\d{1,2}/\d{1,2}/#) != nil }
+            return isADay && !words.contains { $0.wholeMatch(of: #/\d{4}/#) != nil }
+        default: return false
+        }
+    }
+
+    /// "monday": the one to come.
+    var isWeekdayAlone: Bool {
+        if case .expression(let phrase) = self { return DateExpressionParser.weekdayNames[phrase] != nil }
+        return false
+    }
+}
+
 public indirect enum FilterNode: Sendable, Equatable {
     case all
     case and(FilterNode, FilterNode)
@@ -123,6 +143,10 @@ public indirect enum FilterNode: Sendable, Equatable {
     case createdOn(DateTerm)
     case createdBefore(DateTerm)
     case createdAfter(DateTerm)
+    case deadlineOn(DateTerm)
+    case deadlineBefore(DateTerm)
+    case deadlineAfter(DateTerm)
+    case noDeadline
 }
 
 // MARK: - Tokenizer
@@ -426,9 +450,8 @@ struct FilterParser {
         "shared": "HITList is single-user, so nothing is shared",
         "added": "HITList is single-user, so every task is added by you",
         "workspace": "HITList has no workspaces; use a project instead",
-        "subtask": "HITList has no sub-tasks",
-        "subtasks": "HITList has no sub-tasks",
-        "deadline": "HITList has no deadlines; use 'due before:' instead",
+        "subtask": "Sub-tasks stay inside their task, so a filter lists none",
+        "subtasks": "Sub-tasks stay inside their task, so a filter lists none",
         "uncompletable": "HITList has no uncompletable tasks",
     ]
 
@@ -457,8 +480,9 @@ struct FilterParser {
         case "recurring", "repeating": return .recurring
         case "no": return try parseNo(first: first)
         case "has": return try parseHas(first: first)
-        case "due", "date": return try parseDateField(w, created: false, first: first)
-        case "created": return try parseDateField(w, created: true, first: first)
+        case "due", "date": return try parseDateField(w, .due, first: first)
+        case "created": return try parseDateField(w, .created, first: first)
+        case "deadline": return try parseDateField(w, .deadline, first: first)
         case "search", "q":
             try expectColon(after: w)
             let words = collectWords()
@@ -473,9 +497,8 @@ struct FilterParser {
     }
 
     private mutating func parseNo(first: Int) throws -> FilterNode {
-        let options = ["date", "time", "project", "labels", "priority"]
         guard let n = peekWord() else {
-            throw error("Expected date, time, project, labels or priority after 'no'", from: first)
+            throw error("Expected date, time, deadline, project, labels or priority after 'no'", from: first)
         }
         advance()
         switch n {
@@ -483,7 +506,8 @@ struct FilterParser {
         case "due":
             if peekWord() == "date" { advance() }
             return .noDate
-        case "deadline": return .noDate // accepted since 0.1; HITList has no separate deadlines
+        // It read as "no date" until 1.0.1, from before a task had a deadline of its own.
+        case "deadline", "deadlines": return .noDeadline
         case "time": return .hasTime(false)
         case "project", "projects": return .project(nil)
         case "label", "labels": return .label(nil)
@@ -491,33 +515,40 @@ struct FilterParser {
         case "section", "sections": throw error("HITList has no sections", from: first)
         default:
             var message = "Unknown keyword 'no \(n)'"
-            if let s = FilterSyntax.closest(to: n, in: options) { message += ". Did you mean 'no \(s)'?" }
+            if let s = FilterSyntax.closest(to: n, in: Self.havings) { message += ". Did you mean 'no \(s)'?" }
             throw error(message, from: first)
         }
     }
 
+    /// What a task can be without, or have.
+    private static let havings = ["date", "time", "deadline", "project", "labels", "priority"]
+
     private mutating func parseHas(first: Int) throws -> FilterNode {
         guard let n = peekWord() else {
-            throw error("Expected date, time, project, labels or priority after 'has'", from: first)
+            throw error("Expected date, time, deadline, project, labels or priority after 'has'", from: first)
         }
         advance()
         switch n {
         case "time": return .hasTime(true)
         case "date", "due": return .not(.noDate)
+        case "deadline": return .not(.noDeadline)
         case "project": return .not(.project(nil))
         case "label", "labels": return .not(.label(nil))
         case "priority": return .not(.priority(.eq, 4))
         default:
             var message = "Unknown keyword 'has \(n)'"
-            if let s = FilterSyntax.closest(to: n, in: ["date", "time", "project", "labels", "priority"]) {
+            if let s = FilterSyntax.closest(to: n, in: Self.havings) {
                 message += ". Did you mean 'has \(s)'?"
             }
             throw error(message, from: first)
         }
     }
 
-    /// `due: x`, `due before: x`, `date after: x`, `created: x` and friends.
-    private mutating func parseDateField(_ keyword: String, created: Bool, first: Int) throws -> FilterNode {
+    /// Which of a task's dates a field asks about.
+    private enum DateField { case due, created, deadline }
+
+    /// `due: x`, `due before: x`, `date after: x`, `created: x`, `deadline before: x` and friends.
+    private mutating func parseDateField(_ keyword: String, _ field: DateField, first: Int) throws -> FilterNode {
         var kind = "on"
         var label = keyword
         if let n = peekWord() {
@@ -537,13 +568,16 @@ struct FilterParser {
         guard let term = Self.dateTerm(phrase, parser: dateParser) else {
             throw dateError(phrase, from: phraseStart)
         }
-        switch (kind, created) {
-        case ("before", false): return .dueBefore(term)
-        case ("after", false): return .dueAfter(term)
-        case ("before", true): return .createdBefore(term)
-        case ("after", true): return .createdAfter(term)
-        case (_, true): return .createdOn(term)
-        default: return .dueOn(term)
+        switch (field, kind) {
+        case (.due, "before"): return .dueBefore(term)
+        case (.due, "after"): return .dueAfter(term)
+        case (.due, _): return .dueOn(term)
+        case (.created, "before"): return .createdBefore(term)
+        case (.created, "after"): return .createdAfter(term)
+        case (.created, _): return .createdOn(term)
+        case (.deadline, "before"): return .deadlineBefore(term)
+        case (.deadline, "after"): return .deadlineAfter(term)
+        case (.deadline, _): return .deadlineOn(term)
         }
     }
 
@@ -750,6 +784,28 @@ public struct FilterQuery: Sendable, Equatable {
             return s
         }
 
+        /// The same for a day something was created on, which is never one to come: "created: november", asked in December, is the
+        /// November before, and "created after: monday" the Monday gone by (until 1.0.1 they found nothing).
+        func pastSpan(for term: DateTerm) -> DateSpan? {
+            switch term {
+            case .range(let a, let b):
+                guard let a = pastSpan(for: a), let b = pastSpan(for: b), a.start < b.end else { return nil }
+                return DateSpan(start: a.start, end: b.end)
+            case .shifted(let n, let unit, let base):
+                return pastSpan(for: base).flatMap { offset(n, unit, from: $0.start) }
+            default:
+                guard let span = span(for: term), span.start > parser.now else { return span(for: term) }
+                if term.hasNoYear { return back(span, .year, 1) }
+                return term.isWeekdayAlone ? back(span, .day, 7) : span
+            }
+        }
+
+        private func back(_ span: DateSpan, _ unit: Calendar.Component, _ count: Int) -> DateSpan? {
+            guard let start = parser.calendar.date(byAdding: unit, value: -count, to: span.start),
+                  let end = parser.calendar.date(byAdding: unit, value: -count, to: span.end) else { return nil }
+            return DateSpan(start: start, end: end)
+        }
+
         private func instant(_ date: Date) -> DateSpan { DateSpan(start: date, end: date.addingTimeInterval(60)) }
 
         private func offset(_ n: Int, _ unit: DateUnit, from base: Date) -> DateSpan? {
@@ -796,8 +852,17 @@ public struct FilterQuery: Sendable, Equatable {
         TaskOrdering.dueOrderKey(task, calendar: ctx.parser.calendar)
     }
 
+    /// A deadline is a day, stored and read as a due date with no time is (`DayAnchor`).
+    private static func deadlineKey(_ task: FilterableTask, _ ctx: EvalContext) -> Date? {
+        task.filterDeadline.map { ctx.parser.calendar.startOfDay(for: $0) }
+    }
+
     private static func compare(_ date: Date?, _ term: DateTerm, _ how: DateComparison, _ ctx: EvalContext) -> Bool {
-        guard let date, let span = ctx.span(for: term) else { return false }
+        compare(date, ctx.span(for: term), how)
+    }
+
+    private static func compare(_ date: Date?, _ span: DateSpan?, _ how: DateComparison) -> Bool {
+        guard let date, let span else { return false }
         switch how {
         case .on: return span.contains(date)
         case .before: return date < span.start
@@ -815,9 +880,13 @@ public struct FilterQuery: Sendable, Equatable {
         case .dueOn(let term): return compare(dueKey(t, ctx), term, .on, ctx)
         case .dueBefore(let term): return compare(dueKey(t, ctx), term, .before, ctx)
         case .dueAfter(let term): return compare(dueKey(t, ctx), term, .after, ctx)
-        case .createdOn(let term): return compare(t.filterCreatedDate, term, .on, ctx)
-        case .createdBefore(let term): return compare(t.filterCreatedDate, term, .before, ctx)
-        case .createdAfter(let term): return compare(t.filterCreatedDate, term, .after, ctx)
+        case .createdOn(let term): return compare(t.filterCreatedDate, ctx.pastSpan(for: term), .on)
+        case .createdBefore(let term): return compare(t.filterCreatedDate, ctx.pastSpan(for: term), .before)
+        case .createdAfter(let term): return compare(t.filterCreatedDate, ctx.pastSpan(for: term), .after)
+        case .deadlineOn(let term): return compare(deadlineKey(t, ctx), term, .on, ctx)
+        case .deadlineBefore(let term): return compare(deadlineKey(t, ctx), term, .before, ctx)
+        case .deadlineAfter(let term): return compare(deadlineKey(t, ctx), term, .after, ctx)
+        case .noDeadline: return t.filterDeadline == nil
         case .overdue:
             guard let due = t.filterDueDate, !t.filterIsCompleted else { return false }
             return t.filterHasDueTime ? due < ctx.parser.now : due < ctx.parser.today
@@ -835,6 +904,59 @@ public struct FilterQuery: Sendable, Equatable {
         case .completed(let wanted): return t.filterIsCompleted == wanted
         case .recurring: return t.filterIsRecurring
         }
+    }
+}
+
+// MARK: - Days without a year, and names that change
+
+extension FilterQuery {
+    /// The days asked for without their year, as due dates and deadlines are read: the next there is. "due before: oct 27", asked in
+    /// December, is about October of the year to come, and finds every task that is late.
+    public func daysWithoutAYear(now: Date = Date(), calendar: Calendar = .current) -> [(words: String, day: Date)] {
+        let context = EvalContext(parser: DateExpressionParser(calendar: calendar, now: now))
+        var days: [(words: String, day: Date)] = []
+        func look(_ term: DateTerm) {
+            switch term {
+            case .range(let a, let b): look(a); look(b)
+            case .shifted(_, _, let base): look(base)
+            default:
+                guard term.hasNoYear, let day = context.span(for: term)?.start else { return }
+                let words = if case .expression(let phrase) = term { phrase } else { FilterDescriber.name(term) }
+                if !days.contains(where: { $0.words == words }) { days.append((words, day)) }
+            }
+        }
+        func walk(_ node: FilterNode) {
+            switch node {
+            case .and(let a, let b), .or(let a, let b): walk(a); walk(b)
+            case .not(let a): walk(a)
+            case .dueOn(let term), .dueBefore(let term), .dueAfter(let term), .deadlineOn(let term), .deadlineBefore(let term), .deadlineAfter(let term): look(term)
+            default: break
+            }
+        }
+        walk(root)
+        return days
+    }
+
+    /// What a name in a query is the name of.
+    public enum Named: Sendable { case group, label }
+
+    /// `source` with the Group or label that was called `old` under its new name, wherever the query has its whole name. A wildcard
+    /// ("#Home*") goes on finding what it finds, and a query that can't be read stays as it is.
+    public static func renaming(_ what: Named, _ old: String, to new: String, in source: String) -> String {
+        guard !(what == .group && old.caseInsensitiveCompare("inbox") == .orderedSame), let tokens = try? FilterTokenizer.tokenize(source) else { return source }
+        var characters = Array(source)
+        // From the end, so that the places of those before stay as they are.
+        for token in tokens.reversed() {
+            let name: String
+            switch (what, token.token) {
+            case (.group, .project(let given)), (.label, .label(let given)): name = given
+            default: continue
+            }
+            guard name.caseInsensitiveCompare(old) == .orderedSame else { continue }
+            let sign = characters[token.position..<token.end].prefix { "#@%".contains($0) }
+            characters.replaceSubrange(token.position..<token.end, with: Array(String(sign) + FilterSyntax.written(new)))
+        }
+        return String(characters)
     }
 }
 
@@ -883,7 +1005,7 @@ enum FilterDescriber {
             for kid in kids {
                 var text = render(kid, .inOr)
                 if let previous = parts.last {
-                    for prefix in ["due ", "created "] where previous.hasPrefix(prefix) && text.hasPrefix(prefix) {
+                    for prefix in ["due ", "created ", "with a deadline "] where previous.hasPrefix(prefix) && text.hasPrefix(prefix) {
                         text = String(text.dropFirst(prefix.count))
                     }
                 }
@@ -949,6 +1071,10 @@ enum FilterDescriber {
         case .createdOn(let t): return "created " + onPhrase(t)
         case .createdBefore(let t): return "created before " + name(t)
         case .createdAfter(let t): return "created after " + name(t)
+        case .deadlineOn(let t): return "with a deadline " + onPhrase(t)
+        case .deadlineBefore(let t): return "with a deadline before " + name(t)
+        case .deadlineAfter(let t): return "with a deadline after " + name(t)
+        case .noDeadline: return "no deadline"
         case .overdue: return "overdue"
         case .noDate: return "no due date"
         case .hasTime(true): return "with a due time"
@@ -970,6 +1096,7 @@ enum FilterDescriber {
     static func negated(_ inner: FilterNode) -> String {
         switch inner {
         case .noDate: return "with a due date"
+        case .noDeadline: return "with a deadline"
         case .project(nil): return "in a project"
         case .label(nil): return "with labels"
         case .project(let p?):
