@@ -5,7 +5,7 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
-## 1.0.2
+## 1.0.2 — build 40, 2026-12-28
 
 Round 43 (`dev/briefs/ROUND-43.md`), the night George moved in. "On mobile, moving between pages using the bottom bar is quite
 slow/unreactive; could you try and fix that too please?"
