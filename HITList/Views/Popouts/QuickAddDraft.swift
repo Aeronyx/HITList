@@ -518,7 +518,8 @@ extension QuickAddDraft {
     /// card and the tap-away "Discard?" question both key off it (final review, decision 1).
     var hasContent: Bool {
         let blank: (String) -> Bool = { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        return !blank(text) || !blank(notes) || !blank(locationName) || deadline != nil || !subtaskTitles.isEmpty
+        // A list begun and left empty is nothing to ask about.
+        return !blank(text) || !TaskNotes.savedParts(notes).kept.isEmpty || !blank(locationName) || deadline != nil || !subtaskTitles.isEmpty
     }
 }
 

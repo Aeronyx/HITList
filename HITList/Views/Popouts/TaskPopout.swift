@@ -60,7 +60,9 @@ struct TaskPopout: View {
     /// Not `@FocusState`: the title is a native text view whose own bridge moves its keyboard
     /// (`TokenHighlightField.focus`).
     @State private var titleFocused = false
-    @FocusState private var notesFocused: Bool
+    /// Nor is the description's, for the same reason (`NotesField`).
+    @State private var notesFocused = false
+    @State private var notesFormatter = NotesFormatter()
     /// The title's caret, for the reminder list on "!" (brief 175, as in the quick-add card).
     @State private var caret: Int?
     @State private var caretRequest: HighlightCaretRequest?
@@ -370,12 +372,8 @@ struct TaskPopout: View {
                         // The reminder list on "!", as in the quick-add card (brief 175).
                         .reminderList(reminderList(shown: shown))
                     if showsNotes {
-                        TextField("Description", text: $draft.notes, axis: .vertical)
-                            .textFieldStyle(.plain)
-                            .font(HITType.callout)
-                            .foregroundStyle(HITColor.text.opacity(0.85))
-                            .lineLimit(1...12)
-                            .focused($notesFocused)
+                        NotesField(placeholder: "Description", text: $draft.notes, focus: $notesFocused, formatter: notesFormatter,
+                                   onSubmit: confirm)
                             .transition(.opacity)
                             .accessibilityIdentifier("editorDescription")
                     }
@@ -586,7 +584,7 @@ struct TaskPopout: View {
     }
 
     private var descriptionPill: some View {
-        let hasNotes = !draft.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasNotes = !TaskNotes.savedParts(draft.notes).kept.isEmpty
         return HITChip("Description", systemImage: "text.alignleft", tint: hasNotes ? Theme.accent : Theme.secondaryText,
                        isSelected: hasNotes,
                        size: .compact) {
@@ -747,10 +745,11 @@ struct TaskPopout: View {
     // MARK: Footer
 
     /// Just Confirm, on the editor's ground: no divider and no "Created" line (brief 36; the dates are in
-    /// the "…" menu).
+    /// the "…" menu); at its start the description's formatting while it is written in.
     private var footer: some View {
-        HStack(spacing: HITSpacing.m) {
-            Spacer(minLength: HITSpacing.s)
+        HStack(spacing: 0) {
+            NotesFormatBar(formatter: notesFormatter)
+            Spacer(minLength: HITSpacing.m)
             // The quick-add card's send pill (George: "ideally the same as the Confirm add task button").
             ConfirmPill(action: confirm)
             .keyboardShortcut(.return, modifiers: .command)

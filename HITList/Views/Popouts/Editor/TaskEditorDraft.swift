@@ -126,12 +126,17 @@ struct TaskEditorDraft: Equatable {
     private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func notesToSave(for task: TaskItem) -> String? {
-        let typed = Self.trimmed(notes)
-        // Not typed in: whatever the task holds now stands.
-        guard typed != Self.trimmed(openedNotes) else { return nil }
+        Self.notesToSave(notes, opened: openedNotes, current: task.notes)
+    }
+
+    /// The description as Confirm saves it, without the blank space and the empty items of a list at its end (`TaskNotes.savedParts`); nil
+    /// for one nobody typed in: whatever the task holds now stands. A task's and a shared task's.
+    static func notesToSave(_ edited: String, opened: String, current: String) -> String? {
+        let typed = TaskNotes.savedParts(edited).kept
+        guard edited != opened, typed != TaskNotes.savedParts(opened).kept else { return nil }
         // Cut to the limit a record can carry (round 32, brief 157; `TaskLimits.notesCharacters`).
         let notes = TaskLimits.clampedNotes(typed)
-        return notes == Self.trimmed(task.notes) ? nil : notes
+        return notes == TaskNotes.savedParts(current).kept ? nil : notes
     }
 
     private func renameToSave(for task: TaskItem) -> (subtask: TaskItem, title: String)? {
@@ -220,7 +225,7 @@ struct TaskEditorDraft: Equatable {
     /// Leaving the app with the editor open (iOS may end it there; the data review's B9): Confirm's own save
     /// (`commit`, not confirming), so nothing typed is lost and ×, Discard and the phrases mean afterwards what they
     /// always mean. One thing differs from Confirm: the person may come back to go on typing, so the space they had
-    /// typed last (in the description, the line break too) stays in the field. Without it "Call Sam about " came
+    /// typed last (in the description, the line break and the empty item of a list too) stays in the field. Without it "Call Sam about " came
     /// back as "Call Sam about" and the next word ran into it (round 35).
     ///
     /// Round 35 also tried storing the title as typed and leaving the draft alone, so that a half-typed "at 1" was
@@ -230,7 +235,7 @@ struct TaskEditorDraft: Equatable {
     @MainActor
     @discardableResult
     mutating func commitOnLeaving(to task: TaskItem, in context: ModelContext, parser: QuickAddParser? = nil) throws -> Bool {
-        let titleTail = Self.trailingWhitespace(title), notesTail = Self.trailingWhitespace(notes)
+        let titleTail = Self.trailingWhitespace(title), notesTail = TaskNotes.savedParts(notes).tail
         let changed = try commit(to: task, in: context, parser: parser, confirming: false)
         if !title.isEmpty { title += titleTail }
         if !notes.isEmpty { notes += notesTail }
