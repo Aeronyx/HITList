@@ -68,10 +68,13 @@ XCTESTRUN=("$DD"/Build/Products/*macosx*.xctestrun(Nom[1]))
 (( ${#XCTESTRUN} )) || { print "✘ macos: nothing is built in $DD"; exit 1; }
 
 # ---- the bundle's own word on which tests it has ----
-if ! xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "$DEST" -derivedDataPath "$RUN/dd-list" -enumerate-tests \
+# Asked every time, but for named tests of a bundle that has not been built again since it was asked.
+LIST="$DD/tests-of-the-bundle.txt"; BINARY=("$DD"/Build/Products/*/HITList.app/Contents/PlugIns/HITListTests.xctest/Contents/MacOS/HITListTests(N))
+if (( ! BUILD && ${#only} )) && [[ -s "$LIST" && ${#BINARY} == 1 && "$LIST" -nt "$BINARY" ]]; then cp "$LIST" "$RUN/list.txt"
+elif ! xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "$DEST" -derivedDataPath "$RUN/dd-list" -enumerate-tests \
      -test-enumeration-style flat -test-enumeration-format text -test-enumeration-output-path "$RUN/list.txt" > "$RUN/list.log" 2>&1; then
   print "✘ macos: could not list the tests (log: $RUN/list.log)"; exit 1
-fi
+else cp "$RUN/list.txt" "$LIST"; fi
 sed -nE "s#^[[:space:]]*HITListTests/([^/]+)/([^/()]+)(\(\))?[[:space:]]*\$#\1$TAB\2#p" "$RUN/list.txt" | sort -u > "$RUN/expected.tsv"
 expected=$(wc -l < "$RUN/expected.tsv" | tr -d ' ')
 if (( expected == 0 || expected != $(grep -c "HITListTests/" "$RUN/list.txt") )); then

@@ -13,7 +13,7 @@ trap 'exit 130' INT TERM HUP
 mkdir -p "$LAB/bin" "$LAB/repo" "$LAB/said"
 
 # ---- the pretend Xcode ----------------------------------------------------------------------------
-# PRETEND_…: FAIL and LEAVE_OUT once (not when run again), ALWAYS_FAIL and NEVER_TOLD each time, TWICE, CRASH, each a "Class/test";
+# PRETEND_…: FAIL and LEAVE_OUT once (not when run again), ALWAYS_FAIL and NEVER_TOLD each time, TWICE, CRASH, HANGS, each a "Class/test";
 # ODD_EXIT, NO_BUILD, NO_LIST; ARCHIVE_ios and ARCHIVE_macos: compile, stopped (once), gone (each time), late or hangs; NO_SIRI, OLD_BUILD, OLD_WIDGET, SANDBOX, SIGNING.
 cat > "$LAB/bin/pretend-tests" <<'P'
 #!/bin/zsh
@@ -28,6 +28,7 @@ for what in $@; do for t in $(grep -E "^$what(/|\$)" $all); do
   if has PRETEND_CRASH; then print "Fatal error: Index out of range"; [[ $bundle == HITListTests ]] || exit 133
     print "\nRestarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.\n"; bad=1; continue; fi
   has PRETEND_NEVER_TOLD && continue
+  has PRETEND_HANGS && { print $$ > $NOTES/hangs; sleep 60; }
   (( ! again )) && has PRETEND_LEAVE_OUT && { print "Test Case $name pas2026-12-28 18:58:50.1-0500 HITList[1:2] [sync] something\nsed (0.030 seconds)."; continue; }
   if has PRETEND_ALWAYS_FAIL || { (( ! again )) && has PRETEND_FAIL; }; then
     print "/made/up/${t%/*}.swift:12: error: -[$bundle.${t%/*} ${t#*/}] : XCTAssertEqual failed"; print "Test Case $name failed (0.020 seconds)."; bad=1; continue; fi
@@ -141,6 +142,14 @@ clean() { [[ -z "$(git status --porcelain)" && "$(<HITList.xcodeproj/project.pbx
 no_archive() { [[ -e "$NOTES/archive-ios" || -e "$NOTES/archive-macos" ]] && no "an archive was begun"; return 0; }
 exported() { [[ "$(grep -c "^export .*/build.noindex/archives" "$NOTES/xcode")" == "$1" ]] || no "exported $(grep -c '^export' "$NOTES/xcode"), not $1"; }
 
+# A release in a process group of its own, as a terminal's is, that hears Ctrl-C once something in it hangs; nothing of it may go on.
+ctrl_c() {
+  perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV' scripts/release.sh --version 1.0.1 --quick > "$NOTES/out" 2>&1 & local pid=$! i
+  for i in {1..400}; do [[ -s "$NOTES/hangs" ]] && break; sleep 0.1; done
+  sleep 0.5; kill -INT -- -$pid; wait $pid; code=$?; sleep 1
+  kill -0 $(<"$NOTES/hangs") 2>/dev/null && no "something goes on"; return 0
+}
+
 typeset -A CASE
 CASE=(
 # the Mac's tests
@@ -203,9 +212,8 @@ CASE=(
 "release: an archive stopped from outside" 'export PRETEND_ARCHIVE_macos=stopped; run scripts/release.sh --version 1.0.1 --quick; ends 0; says "once more, alone"; uploads "ios macos "; exported 2; [[ "$(wc -l < $NOTES/archive-macos | tr -d " ")" == 2 ]] || no "not tried again"
   grep "archive .* begins" $NOTES/xcode | grep -qv "folder holds 0" && no "the second try was not from an empty folder"'
 "release: an archive stopped twice" 'export PRETEND_ARCHIVE_macos=gone; run scripts/release.sh --version 1.0.1 --quick; ends 1; exported 0; uploads ""; clean'
-"release: Ctrl-C in the archives" 'export PRETEND_ARCHIVE_macos=hangs PRETEND_ARCHIVE_ios=hangs; scripts/release.sh --version 1.0.1 --quick > $NOTES/out 2>&1 & pid=$!
-  for i in {1..300}; do [[ -s $NOTES/hangs ]] && break; sleep 0.1; done; sleep 0.5; kill -TERM $pid; wait $pid; code=$?; ends 130; says "interrupted"; sleep 0.5
-  kill -0 $(<$NOTES/hangs) 2>/dev/null && no "an archive goes on"; uploads ""; clean'
+"release: Ctrl-C in the archives" 'export PRETEND_ARCHIVE_macos=hangs PRETEND_ARCHIVE_ios=hangs; ctrl_c; ends 130; says "Archive ios and macos"; says "interrupted"; uploads ""; clean'
+"release: Ctrl-C in the tests" 'export PRETEND_HANGS="GammaTests/testOne"; ctrl_c; ends 130; says "Preflight tests"; says "interrupted"; no_archive; uploads ""; clean'
 "release: Production lacks a field" 'grep -v "title" dev/cloudkit/sync-engine.ckdb > $NOTES/less.ckdb; export PRETEND_SCHEMA=$NOTES/less.ckdb; run scripts/release.sh --version 1.0.1 --quick; ends 1; says "Production lacks what the sync engine sends"; no_archive; uploads ""; clean'
 "release: no account" 'mkdir -p build.noindex/archives/HITList-ios.xcarchive; export PRETEND_SIGNING=1; run scripts/release.sh --version 1.0.1 --quick; ends 1; says "Xcode has no developer account"; no_archive; uploads ""; clean'
 "release: no phrase data" 'export PRETEND_NO_SIRI=1; run scripts/release.sh --version 1.0.1 --quick; ends 1; says "no Siri phrase data"; uploads ""; clean'
