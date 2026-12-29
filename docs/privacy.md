@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # HITList Privacy Policy
 
-Effective 2026-12-27.
+Effective 2026-12-29.
 
 ## Who we are
 
@@ -69,11 +69,22 @@ sharing at any time. Switching Shared Tasks off keeps your lists in iCloud.
 ## Siri and Shortcuts
 
 HITList's Siri phrases and Shortcuts actions run on your device and use the same data as the app. What you say
-to Siri is handled by Apple under Apple's privacy policy.
+to Siri is handled by Apple under Apple's privacy policy. When you ask Siri to add or change a task, HITList gives it
+the names of your Groups and the tasks that match your words, so that it can tell which one you mean.
 
 "Add to HITList" in the share sheet keeps only what you share with it (a page's address and title, or the text you
 chose) in HITList's own folder on your device until HITList opens and saves it as a task like any other; it uses no
 network and reads nothing else from the app you shared from.
+
+## Speaking a task and pasting (only when you press for it)
+
+The microphone in quick add listens from the moment you press it until you press again, type, or stay quiet, and never
+otherwise. Your device asks you first. What you say is turned into text on your device with Apple's speech recognition:
+the sound is sent to no one and no recording is kept. The words go into the task's title, and nothing is added until you
+add it. The first time, your device may fetch your language's speech model from Apple.
+
+Paste in quick add's "+" menu reads your clipboard when you choose it, and not before: until then HITList asks your
+device only whether there is any text on it. You can withdraw either permission in your device's settings.
 
 ## Your calendars (optional, off unless you turn them on)
 
@@ -91,12 +102,14 @@ only to add events, not to read them. It never changes or deletes an event after
 the "Added" message right away. Switching events off stops the reading; you can also withdraw access in your
 device's settings under Privacy & Security → Calendars.
 
-## Your companion's local time and weather (optional, asked once)
+## Your companion's local time and weather (optional)
 
 After you add your first task, HITList asks once to use your location while the app is in use, and only an
 approximate one (about the size of a town). It uses it for two things only: to keep your companion on local time
 where you are, and to dress it for the weather there. If you choose Don't Allow, nothing else changes, HITList
-does not ask again, and your companion keeps your device's time without weather.
+does not ask again, and your companion keeps your device's time without weather. If your device holds no answer at
+all (the question was closed without one, you chose Allow Once, or your device has lost it), HITList may ask once
+more, at most every thirty days; Settings → Extras → Weather says so too, and lets you answer there.
 
 When the app comes to the front, at most once an hour, HITList gets that approximate location from your device
 and makes two requests with it, both handled by Apple under [Apple's Privacy

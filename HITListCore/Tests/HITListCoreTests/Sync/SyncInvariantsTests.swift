@@ -470,7 +470,8 @@ final class SyncInvariantsTests: XCTestCase {
     /// design cannot keep (an edit or a deletion a merge without a memory may settle) is not held to account, and
     /// everything else still holds. (Account changes are left to wave 2: a correct brain removes what was synced at
     /// sign-out, section 10, and this one does not.)
-    func testABrainThatKeepsTheRulesGetsNoFindingsWhenMemoriesAreLostToo() async {
+    func testABrainThatKeepsTheRulesGetsNoFindingsWhenMemoriesAreLostToo() async throws {
+        try TestDepth.onlyWhole("the test brain; `SyncCoreSimulationTests` plays the same seeds with the app's own")
         for kinds in [[SimFaultKind.ledgerLost], [.zoneDeleted, .zoneReset]] {
             // Seeds 1 and 4 once showed what a merge without a memory may lose (before the model knew it).
             for seed in UInt64(1)...4 {
@@ -532,7 +533,8 @@ final class SyncInvariantsTests: XCTestCase {
     }
 
     /// Every kept seed with the brain under test: no findings. (Wave 2: the same list with `SyncCore`.)
-    func testKeptSeeds() async {
+    func testKeptSeeds() async throws {
+        try TestDepth.onlyWhole("the test brain; `SyncCoreSimulationTests` plays the same seeds with the app's own")
         for kept in SyncInvariantsTests.keptSeeds {
             let report = await SyncSimulation.randomRun(seed: kept.seed, devices: 3, steps: kept.steps,
                                                         config: SyncInvariantsTests.config(kept.faults), brain: MergingBrain.make)
@@ -629,6 +631,8 @@ final class SyncInvariantsTests: XCTestCase {
         XCTAssertLessThan(used, 5.0, "the simulation must stay cheap enough to run thousands of seeds")
     }
 
+    /// The processor time this process has used. For every bound in core's tests (round 44): on a Mac that ten others built on, a
+    /// request that takes two seconds took thirty-five by the clock.
     static func cpuSeconds() -> Double {
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)

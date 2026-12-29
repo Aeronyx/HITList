@@ -3,7 +3,7 @@ import SwiftUI
 /// One keyboard shortcut the app answers to, where it works, and what it does.
 struct HITShortcut: Identifiable, Equatable {
     enum Context: String, CaseIterable, Identifiable {
-        case anywhere, lists, cards, calendar, editors, inboxReview
+        case anywhere, lists, cards, notes, calendar, editors, inboxReview
 
         var id: String { rawValue }
 
@@ -12,6 +12,7 @@ struct HITShortcut: Identifiable, Equatable {
             case .anywhere: "Anywhere"
             case .lists: "Task lists"
             case .cards: "Task and quick-add cards"
+            case .notes: "Descriptions"
             case .calendar: "Calendar card"
             case .editors: "Editors (Group, label, filter)"
             case .inboxReview: "Inbox review"
@@ -70,6 +71,19 @@ enum HITShortcuts {
     static let closeCard = HITShortcut("closeCard", "Close the picker, then the card", .cards, KeyboardShortcut(.escape, modifiers: []))
     static let intoPicker = HITShortcut("intoPicker", "Move into the open picker", .cards,
                                         KeyboardShortcut(.tab, modifiers: []))
+    // Descriptions (`NotesKey` reads these)
+    static let notesBold = HITShortcut("notesBold", "Bold", .notes, KeyboardShortcut("b", modifiers: .command))
+    static let notesItalic = HITShortcut("notesItalic", "Italic", .notes, KeyboardShortcut("i", modifiers: .command))
+    static let notesUnderline = HITShortcut("notesUnderline", "Underline", .notes, KeyboardShortcut("u", modifiers: .command))
+    static let notesStrikethrough = HITShortcut("notesStrikethrough", "Strikethrough", .notes,
+                                                KeyboardShortcut("x", modifiers: [.command, .shift]))
+    static let notesBullets = HITShortcut("notesBullets", "Bulleted list", .notes, KeyboardShortcut("8", modifiers: [.command, .shift]))
+    static let notesNumbers = HITShortcut("notesNumbers", "Numbered list", .notes, KeyboardShortcut("7", modifiers: [.command, .shift]))
+    static let notesIndent = HITShortcut("notesIndent", "Move in a level", .notes, KeyboardShortcut(.tab, modifiers: []))
+    static let notesOutdent = HITShortcut("notesOutdent", "Move out a level", .notes, KeyboardShortcut(.tab, modifiers: .shift))
+    static let notesPasteLetters = HITShortcut("notesPasteLetters", "Paste without formatting", .notes,
+                                               KeyboardShortcut("v", modifiers: [.command, .option, .shift]))
+    static let notesConfirm = HITShortcut("notesConfirm", "Save or add the task", .notes, KeyboardShortcut(.return, modifiers: .command))
     // Calendar
     static let calendarMove = HITShortcut("calendarMove", "Move the selected day", .calendar, keys: ["←", "→", "↑", "↓"])
     static let calendarPick = HITShortcut("calendarPick", "Pick the selected day", .calendar,
@@ -96,6 +110,8 @@ enum HITShortcuts {
         newTask, settings,
         showCompleted, undoCompletion,
         dayEarlier, dayLater, addAndContinue, closeCard, intoPicker,
+        notesBold, notesItalic, notesUnderline, notesStrikethrough, notesBullets, notesNumbers, notesIndent, notesOutdent,
+        notesPasteLetters, notesConfirm,
         calendarMove, calendarPick,
         editorSave, editorCancel,
         reviewToday, reviewTomorrow, reviewPickDate, reviewGroup, reviewLabel, reviewSkip, reviewDelete,

@@ -158,7 +158,8 @@ extension HITListSchemaV6 {
 
 extension TaskItem: FilterableTask {
     var filterTitle: String { title }
-    var filterNotes: String { notes }
+    /// The description as it reads, without Markdown's marks (round 44): search and filters look for what is seen.
+    var filterNotes: String { TaskNotes.searchable(notes) }
     var filterPriority: Int { priority }
     var filterDueDate: Date? { dueDate }
     var filterHasDueTime: Bool { hasDueTime }
@@ -169,6 +170,8 @@ extension TaskItem: FilterableTask {
     var filterCreatedDate: Date? { createdAt }
     var filterDeadline: Date? { deadline }
     var filterIsSubtask: Bool { parent != nil }
+    /// `sortOrder`, which is a sub-task's place in its checklist, is any other task's in a list sorted by hand (round 44).
+    var filterManualOrder: Int { parent == nil ? sortOrder : 0 }
     /// Brief 72: "Overdue becomes task", by the switch's own toggle or its Switchboard's.
     var filterSwitchOptedIn: Bool { overdueBecomesTask || (switchboard?.overdueBecomesTask ?? false) }
     /// The clock of the Switchboard the switch resets with (brief 72; round 30: only a switch whose repeat is the

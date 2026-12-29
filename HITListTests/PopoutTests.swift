@@ -1531,4 +1531,19 @@ final class PopoutTests: XCTestCase {
         draft.newSubtask = "Eggs"
         XCTAssertEqual(draft.closeStep(for: task, asking: false), .askDiscard, "a sub-task in the field")
     }
+
+    /// A view that draws itself in the middle of a change reads what was before it, and is told again once the change stands (round 44:
+    /// "Add task" at the foot of a list opened a card that nobody saw, in one of ten).
+    func testAViewDrawnInTheMiddleOfAChangeHearsOfItAfterwards() {
+        let popouts = PopoutController()
+        var isOpen: Bool?
+        func draw() {
+            withObservationTracking { isOpen = popouts.state.isInlineOpen("list") } onChange: { MainActor.assumeIsolated { draw() } }
+        }
+        draw()
+        popouts.openQuickAdd(.today, placement: .inline("list"))
+        XCTAssertEqual(isOpen, true)
+        popouts.closeInline("list")
+        XCTAssertEqual(isOpen, false)
+    }
 }

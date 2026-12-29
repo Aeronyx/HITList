@@ -5,7 +5,18 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 1.0.1, Claude in HITList (round 42, 2026-12-27)
+## Now: 1.0.3, the first day as the main app (round 44, 2026-12-28 to 29)
+
+George's notes after a day of living in it (`dev/briefs/ROUND-44.md`, briefs 228 to 239): "Add task" and lists that keep still, a text editor for descriptions,
+places that are kept, the row under the mouse and sorting by hand, rain on the Mac's creature, a sound, Settings at the top right of every iPhone page, a task on
+the Lock Screen, speech, paste, Siri in one breath; and tests and a release that take a fraction of the time. On master, waiting for their release.
+
+After it, theirs to say: "Use with Siri Requests" (finished, needs the App ID's Siri capability); sections in a Group, if they are missed; the friends' move to
+the new sync engine, as below.
+
+## Before: 1.0.2, the bottom bar answers at once (round 43, 2026-12-28)
+
+## Before: 1.0.1, Claude in HITList (round 42, 2026-12-27)
 
 The afternoon of 1.0, with everything over from Todoist: "I want Claude Duet to have a clean and seamless way of interacting fully with
 HITList just like it could with Todoist … a more official Connector/Integration … It should have full capabilities inside HITList."

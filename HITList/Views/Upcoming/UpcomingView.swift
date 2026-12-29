@@ -51,12 +51,12 @@ struct UpcomingView: View {
     @State private var now = Date()
     /// The board's seven days (Mac, iPad).
     @State private var window = UpcomingWindow()
-    @State private var dayCount = UpcomingView.pageDays
+    @State private var dayCount = max(UpcomingView.pageDays, PagePlaces.shared.place(of: .upcoming)?.days ?? 0)
     @State private var overdueExpanded = true
     /// The week strip's page, in weeks from the current one.
-    @State private var visibleWeek: Int? = 0
+    @State private var visibleWeek: Int? = UpcomingView.keptWeek
     /// The day whose header is at the top of the list.
-    @State private var focusedDay: Date?
+    @State private var focusedDay: Date? = UpcomingView.keptDay
     /// The toolbar's "Jump to today": bumped there, acted on inside the ScrollViewReader.
     @State private var jumpToTodayRequest = 0
     /// The day a dragged task is hovering over, in the strip or on a header.
@@ -80,6 +80,15 @@ struct UpcomingView: View {
     /// The strip's pages: a month back, a year ahead.
     private static let weeks = -4...52
     private let strip = WeekStrip(weekStart: Preferences.weekStartWeekday())
+
+    /// The day and week the strip stood on when the list was left where it opens again (`keepsPlace`), so it need not slide there.
+    private static var keptDay: Date? {
+        PagePlaces.shared.place(of: .upcoming)?.focus.flatMap { Calendar.current.date(byAdding: .day, value: $0, to: Calendar.current.startOfDay(for: Date())) }
+    }
+    private static var keptWeek: Int {
+        let now = Date()
+        return WeekStrip(weekStart: Preferences.weekStartWeekday()).weekOffset(of: keptDay ?? now, from: now)
+    }
 
     private var calendar: Calendar { strip.calendar }
     private var today: Date { calendar.startOfDay(for: now) }
@@ -409,7 +418,30 @@ struct UpcomingView: View {
         #endif
         .environment(\.defaultMinListHeaderHeight, 0)
         .slateList()
+        #if os(iOS) // the Mac's Upcoming is the board, which always opens on today
+        .keepsPlace(.upcoming, now: now, days: dayCount,
+                    focus: focusedDay.flatMap { calendar.dateComponents([.day], from: today, to: $0).day }) { placeSections(schedule) }
+        #endif
     }
+
+    #if os(iOS)
+    /// The list's sections and rows as it draws them: a day's header is its first row.
+    private func placeSections(_ schedule: UpcomingSchedule<Entry>) -> [PlaceSection] {
+        var sections: [PlaceSection] = []
+        if !schedule.overdue.isEmpty {
+            let rows = overdueExpanded ? schedule.overdue.map(\.id.uuidString) : []
+            sections.append(PlaceSection(id: "overdue", hasHeader: false, rows: ["day-overdue"] + rows))
+        }
+        for day in schedule.days {
+            let name = PagePlaces.day(day.date, calendar: calendar)
+            var rows = ["day-\(name)"] + events(on: day.date).map { "event-\($0.id)-\(name)" } + day.items.map(\.id.uuidString)
+            if !isCompact || day.items.isEmpty { rows.append("add-\(name)") }
+            sections.append(PlaceSection(id: name, hasHeader: false, rows: rows))
+        }
+        if dayCount < maxDays { sections.append(PlaceSection(id: "more", hasHeader: false, rows: ["more"])) }
+        return sections
+    }
+    #endif
 
     /// The day's calendar events above its tasks (brief 77): read-only rows, nothing to select, swipe or drag.
     private func eventRows(_ day: Date) -> some View {
@@ -743,7 +775,7 @@ struct UpcomingView: View {
         }
         let token = withAnimation(HITMotion.quick) { completions.begin(row.id, anchor: row.filterDueDate) }
         CompletionFeedback.shared.taskCompleted()
-        Task { await collapse(row.id, token: token) }
+        Task { await finishCompletion(of: row.id, token: token) }
         showToast(CompletedTask(id: row.id, title: row.filterTitle, revert: .uncomplete))
     }
 
@@ -774,7 +806,7 @@ struct UpcomingView: View {
         let token = withAnimation(HITMotion.quick) { completions.begin(task.id, anchor: task.dueDate) }
         TaskActions.toggleCompletion(task, in: context)
         CompletionFeedback.shared.taskCompleted()
-        Task { await finishCompletion(of: task, token: token) }
+        Task { await finishCompletion(of: task.id, token: token) }
         showToast(CompletedTask(id: task.id, title: task.title, revert: revert, rollOver: rollOver))
     }
 
@@ -813,29 +845,12 @@ struct UpcomingView: View {
         }
     }
 
-    /// Check, strike and flash, then the row fades and the gap closes. A recurring task, which is still
-    /// open on its next date, just moves to that day instead.
-    private func finishCompletion(of task: TaskItem, token: Int) async {
-        let id = task.id
-        try? await Task.sleep(for: CompletionMotion.hold)
-        if !task.isCompleted, task.dueDate != nil {
-            withAnimation(reduceMotion ? nil : .snappy) { _ = completions.remove(id, token: token) }
-            return
-        }
-        await collapse(id, token: token, waited: true)
-    }
-
-    /// The row fades and the gap closes (`waited`: the check and flash have already had their moment).
-    private func collapse(_ id: UUID, token: Int, waited: Bool = false) async {
-        if !waited { try? await Task.sleep(for: CompletionMotion.hold) }
-        guard withAnimation(HITMotion.exit, { completions.collapse(id, token: token) }) else { return }
-        try? await Task.sleep(for: CompletionMotion.collapseSettle)
-        if reduceMotion {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { _ = completions.remove(id, token: token) }
-        } else {
-            withAnimation(HITMotion.standard) { _ = completions.remove(id, token: token) }
+    /// Once its check has been seen (`Binding.finish`) the row leaves. A recurring task, which is still open on its next date, just
+    /// moves to that day instead; a shared one never repeats.
+    private func finishCompletion(of id: UUID, token: Int) async {
+        await $completions.finish(id, token: token, reduceMotion: reduceMotion) { id in
+            guard let task = context.storedTask(id), !task.isCompleted, task.dueDate != nil else { return .leaves }
+            return .movesOn
         }
     }
 }

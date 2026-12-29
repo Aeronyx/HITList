@@ -5,6 +5,59 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 1.0.3
+
+The first day with HITList as the main app (round 44, `dev/briefs/ROUND-44.md`).
+
+Adding and completing:
+
+- **Mac: "Add task" at the foot of a list opens in full view, and the list keeps still.** There is room under the row now; the card opens there whole. At
+  the foot of a long list the card stays where it is and the tasks above it move up. The card is lower: its buttons share the chips' line on the Mac and
+  the iPad, and the iPhone's is shorter too.
+- **Lists are calmer.** A new task slides in; a completed one fades and closes in one movement; several checked quickly leave together, so the next one
+  does not move away under a finger. The rows under a completed task no longer tremble at the foot of a list on the Mac.
+- **Adding a task has a small sound**: Extras → Adding a task (Drop, Tap or None).
+- **Speak a task**: with nothing typed, quick add's button is a microphone. The words appear as they are said, date and time lit; nothing is added until the
+  arrow is pressed. Speech becomes text on the device.
+- **Paste a list**: several pasted lines ask "Add 7 tasks" or "Keep as one"; one Undo takes them back. On the iPhone, Paste is in quick add's "+" menu too.
+
+Descriptions:
+
+- **A description is a small text editor**, in the editor, quick add and shared tasks: bold, italic, underline, strikethrough, code, links, and bullets and
+  numbers in five levels. Return makes a new line on the Mac (it used to select the whole text); ⌘Return saves. Lists go on by themselves and end on an empty
+  item; Tab and Shift-Tab change the level. The buttons stand beside the arrow while you write; the keys are ⌘B, ⌘I, ⌘U, ⇧⌘X, ⇧⌘8 and ⇧⌘7. Pasted text keeps
+  its styles and lists. Undo goes through every step.
+- It is kept as Markdown in the field it always had. A device on an earlier version shows the marks as letters, and nothing is lost.
+- Editing a shared task no longer writes an old description over one that another member changed meanwhile.
+
+Moving about:
+
+- **Today opens at today's tasks.** What is overdue lies above them, and "↑ 12 overdue" in the header goes there.
+- **Every page keeps its place**, between tabs and lists and across a restart.
+- **iPhone: a calm change of page.** The new page fades in over the old one, in its place from the first frame; until now it rose by 6 points and laid itself
+  out again on the way.
+
+On the Mac, under the mouse:
+
+- **The task under the mouse shows a handle, Edit and Reschedule.** Drag it, or a card in Upcoming, onto Inbox, Today or a Group in the sidebar. In a sorted
+  list a dragged task flies back and a message says why: "Can't move: this list is sorted by priority".
+- **Sort by hand**: the Inbox and each Group can be put in an order of your own, on the iPhone and the iPad too (hold, then move).
+- **Nothing lights up under a card, a sheet or a menu** that lies over it.
+- **It rains on the Mac's creature again.** A Mac that has no answer about location asks for it once more, and Settings says why there is no weather.
+
+On the iPhone:
+
+- **Settings is always at the very top right**, on every page, with Browse beside it and the page's own button before them, closer together than before.
+- **Show on Lock Screen**, in a task's menu: the task stays on the Lock Screen, in the Dynamic Island and in StandBy with its time and a check that completes
+  it. Settings → Reminders → Show on the Lock Screen first does so by itself an hour ahead (off until switched on).
+- **Settings → General → On this iPhone** says whether background refresh, Live Activities and the microphone are on, and what waits while they are off.
+- The background refresh no longer stops until the next opening when iOS cuts one short, and plans reminders and the badge even when nothing new came.
+- **Siri takes a task in one sentence** on iOS 27 and macOS 27 with Apple Intelligence: "Remind me to buy dog food in HITList", "Add milk to my Home list in
+  HITList", "Mark buy milk as done in HITList".
+
+For whoever works on it: `scripts/test.sh core macos` runs its tests side by side, in two to three minutes instead of more than twenty; `release.sh` makes both
+archives at once, says how long each step took, and takes the build number back whenever it stops before the upload.
+
 ## 1.0.2 — build 40, 2026-12-28
 
 Round 43 (`dev/briefs/ROUND-43.md`), the night George moved in. "On mobile, moving between pages using the bottom bar is quite

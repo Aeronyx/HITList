@@ -188,7 +188,8 @@ final class TodoistCompletedUITests: XCTestCase {
 
     /// 5,022 completed tasks with the open ones in one run (`-todoistAPIFixtureManyCompleted`): the import's progress is
     /// caught from the Mac (`xcrun simctl io <device> screenshot` in a loop while this runs), as XCUITest waits for idle.
-    func testFiveThousandInOneRun() {
+    func testFiveThousandInOneRun() throws {
+        try OnDemand.whole("`TodoistCompletedScaleTests` holds the numbers")
         app.launchArguments = ["-disableCloudKit", "YES", "-hideTips", "-todoistAPIFixture", "-todoistAPIFixtureManyCompleted"]
         app.launch()
         openICloudAndData()
@@ -263,7 +264,6 @@ final class TodoistCompletedUITests: XCTestCase {
 
     private func openICloudAndData() {
         tab("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
         let gear = app.buttons["settingsButton"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()

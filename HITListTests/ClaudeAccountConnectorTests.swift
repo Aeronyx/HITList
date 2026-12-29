@@ -743,7 +743,7 @@ final class ClaudeAccountConnectorTests: XCTestCase {
     /// way there are never two sockets, and no call is done twice.
     func testWhateverComesFirstItIsThereInTheEnd() async {
         // More of them on demand (`TEST_RUNNER_HITLIST_LIVES=500`, from the hundredth on).
-        var lives: Range<Int> = 1..<6
+        var lives: Range<Int> = 1..<TestDepth.of(3, whole: 6)
         if let more = ProcessInfo.processInfo.environment["HITLIST_LIVES"].flatMap({ Int($0) }) { lives = 100..<(100 + more) }
         for seed in lives {
             for stands in [true, false] { await anyLife(seed: UInt64(seed), stands: stands) }

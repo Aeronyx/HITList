@@ -147,8 +147,8 @@ struct GroupSectionHeader: View {
     }
 }
 
-/// The view options' "Sort by" (brief 61): Priority · Group · Date on the Inbox, Priority · Group on Today, a
-/// submenu that shows the choice.
+/// The view options' "Sort by" (brief 61): Priority · Group · Date · By hand on the Inbox, Priority · Group on Today, Date · By hand
+/// on a Group's own list, a submenu that shows the choice.
 struct SortPicker: View {
     @Binding var selection: ListSort
     let choices: [ListSort]

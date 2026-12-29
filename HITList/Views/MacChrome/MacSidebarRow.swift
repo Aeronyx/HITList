@@ -161,7 +161,7 @@ struct MacSidebarRow<Icon: View, Trailing: View>: View {
         .preference(key: MacSidebarSelection.HasSelectedRow.self, value: isSelected)
         .contentShape(Rectangle())
         .padding(.horizontal, M.rowInset)
-        .onHover { isHovered = $0 }
+        .hitHover { isHovered = $0 }
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -280,10 +280,13 @@ struct SidebarDropTarget: Equatable {
     var below: Bool
 }
 
+#if os(macOS)
 extension View {
     /// Drag this row to a new place among its kind (Groups, Filters), with a line where it would land, as the list's
-    /// `.onMove` did. `perform` gets the dragged row and whether it was dropped below this one.
-    func reorderable(_ item: SidebarItem, index: Int, dragging: Binding<SidebarItem?>, target: Binding<SidebarDropTarget?>,
+    /// `.onMove` did. `perform` gets the dragged row and whether it was dropped below this one. `takes`: the row is a place for a
+    /// dragged task too (a Group's).
+    func reorderable(_ item: SidebarItem, index: Int, takes place: TaskDropPlace? = nil,
+                     dragging: Binding<SidebarItem?>, target: Binding<SidebarDropTarget?>,
                      accepts: @escaping (SidebarItem) -> Bool,
                      perform: @escaping (_ source: SidebarItem, _ below: Bool) -> Void) -> some View {
         self
@@ -300,8 +303,8 @@ extension View {
                 dragging.wrappedValue = item
                 return NSItemProvider(object: "\(item)" as NSString)
             }
-            .onDrop(of: [.text], delegate: SidebarRowDrop(item: item, dragging: dragging, target: target,
-                                                          accepts: accepts, perform: perform))
+            .modifier(SidebarDrop(place: place, rows: SidebarRowDrop(item: item, dragging: dragging, target: target,
+                                                                     accepts: accepts, perform: perform)))
     }
 }
 
@@ -340,6 +343,7 @@ private struct SidebarRowDrop: DropDelegate {
         return true
     }
 }
+#endif
 
 /// Dragging a Group or Filter onto another row: the half of the row it is over says above or below, and the move is
 /// the one `.onMove` gave (`Array.move(fromOffsets:toOffset:)`), nil where the row would land where it already is.

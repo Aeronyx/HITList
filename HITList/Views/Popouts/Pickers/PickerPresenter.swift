@@ -420,13 +420,15 @@ final class PickerChipRevealView: NSView {
 }
 
 private struct PickerOverlayModifier: ViewModifier {
+    @Environment(\.hoverCovers) private var covers
+
     func body(content: Content) -> some View {
         content
             .overlayPreferenceValue(PickerRequestKey.self) { request in
                 GeometryReader { proxy in
                     PickerPortal(request: request.map {
                         PickerPortal.Resolved(kind: $0.kind, anchor: proxy[$0.anchor], dismiss: $0.dismiss, card: $0.card,
-                                              list: $0.list)
+                                              list: $0.list, ground: covers.grounds.first)
                     })
                 }
                 .allowsHitTesting(false)
@@ -447,6 +449,8 @@ struct PickerPortal: NSViewRepresentable {
         let dismiss: () -> Void
         let card: AnyView
         var list: PickerListMode? = nil
+        /// The window's (`hoverWindow`): the card covers all of it, wherever in it the chip is.
+        var ground: HoverGround? = nil
     }
 
     let request: Resolved?
@@ -524,7 +528,7 @@ final class PickerPortalView: NSView {
         }
         layerHost = host
         host.show(owner: self, kind: request.kind, anchor: host.convert(request.anchor, from: self),
-                  card: request.card, dismiss: request.dismiss, list: request.list)
+                  card: request.card, dismiss: request.dismiss, list: request.list, ground: request.ground)
     }
 
     func releaseLayer() {
@@ -553,10 +557,23 @@ final class PickerLayerModel {
     var listWidth: CGFloat?
     /// The reminder list's keys.
     @ObservationIgnored var listKeys: ((ReminderListKey) -> Bool)?
+    /// The window under the layer, for what is hovered there (`HITHover.swift`); nil where nothing asks.
+    @ObservationIgnored var ground: HoverGround? {
+        didSet { if oldValue !== ground { oldValue?.set(false, by: ObjectIdentifier(self)) } }
+    }
 
     var isList: Bool { listWidth != nil }
 
     func dismissCard() { dismiss?() }
+
+    /// Whether the layer lies over the window's controls just now, for the mouse.
+    func coverWindow(_ isUp: Bool) { ground?.set(isUp, by: ObjectIdentifier(self)) }
+
+    /// The reminder list covers only what it lies on: the title and the chips beside it go on answering the mouse. A list that
+    /// has gone since (`generation`) has no say.
+    func listIsHovered(_ isHovered: Bool, generation: Int) {
+        if isList, generation == self.generation { coverWindow(isHovered) }
+    }
 
     /// Escape: the card's own (a dropdown inside it) if it has one, else close the card.
     func escapeCard() {
@@ -643,7 +660,7 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
     }
 
     func show(owner: PickerPortalView, kind: PickerKind, anchor: CGRect, card: AnyView, dismiss: @escaping () -> Void,
-              list: PickerListMode? = nil) {
+              list: PickerListMode? = nil, ground: HoverGround? = nil) {
         refreshBounds()
         let isNew = model.card == nil || ownerID != ObjectIdentifier(owner) || model.kind != kind || model.isList != (list != nil)
         if isNew, isFreshlyAttached {
@@ -666,6 +683,8 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
         model.listKeys = list?.onKey
         if model.anchor != anchor { model.anchor = anchor }
         model.card = card
+        model.ground = ground
+        if list == nil { model.coverWindow(true) } else if isNew { model.coverWindow(false) }
         installMonitor()
     }
 
@@ -679,6 +698,7 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
         model.listWidth = nil
         model.listKeys = nil
         model.cardFrame = .zero
+        model.coverWindow(false)
         removeMonitor()
         restoreKeyboard()
     }
@@ -795,8 +815,8 @@ struct PickerLayerRoot: View {
         ZStack(alignment: .topLeading) {
             // The reminder list has no backdrop: the title beside it goes on taking its typing and clicks (brief 175).
             if model.card != nil, !model.isList {
-                // Holds the hover and scroll of what is underneath while a card is open (clicks outside
-                // are the event monitor's).
+                // Holds the scroll of what is underneath while a card is open (clicks outside are the event monitor's, and
+                // the hover ends through the window's ground: no view ends it in another hosting view, `HITHover.swift`).
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { model.dismissCard() }
@@ -807,7 +827,9 @@ struct PickerLayerRoot: View {
                     SwiftUI.Group {
                         if let width = model.listWidth {
                             // The list draws its own surface, hairline and shadow.
+                            let generation = model.generation
                             card.frame(width: width)
+                                .hitHover { model.listIsHovered($0, generation: generation) }
                         } else {
                             card.pickerCardChrome(width: model.kind.width)
                         }

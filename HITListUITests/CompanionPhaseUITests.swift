@@ -22,6 +22,7 @@ final class CompanionPhaseUITests: XCTestCase {
     }
 
     func testPhaseInEveryLookOnMocha() throws {
+        try OnDemand.pictures()
         launch(["-companionHour", "12"])
         chooseTheme("Mocha")
         snapshot("Phase by day on Mocha")

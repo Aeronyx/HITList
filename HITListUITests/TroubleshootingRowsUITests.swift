@@ -81,14 +81,14 @@ final class TroubleshootingRowsUITests: XCTestCase {
     /// Every text on the iCloud & data page of a friend's device, on the earlier sync and the new one, read from the
     /// screen while scrolling to its foot: none says CloudKit, environment, Production, Development, engine, zone,
     /// mirror, ledger or transport.
-    func testAFriendsPageSaysNoDeveloperWords() {
+    func testAFriendsPageSaysNoDeveloperWords() throws {
         for demo in [nil, "synced", "waiting3", "refused2"] as [String?] {
             launch(demo: demo)
             openICloudFromTheBolt()
             var seen: Set<String> = []
             for _ in 0..<10 {
-                for text in app.staticTexts.allElementsBoundByIndex where text.exists { seen.insert(text.label) }
-                for button in app.buttons.allElementsBoundByIndex where button.exists { seen.insert(button.label) }
+                // The screen read once, not each label asked for by itself: that took eight minutes (round 44).
+                seen.formUnion(words(of: try app.snapshot()))
                 let before = app.screenshot().pngRepresentation
                 dragUp()
                 if app.screenshot().pngRepresentation == before { break }
@@ -104,6 +104,12 @@ final class TroubleshootingRowsUITests: XCTestCase {
             }
             app.terminate()
         }
+    }
+
+    /// What every text and button in it says.
+    private func words(of element: XCUIElementSnapshot) -> [String] {
+        let own = [.staticText, .button].contains(element.elementType) ? [element.label] : []
+        return own + element.children.flatMap { words(of: $0) }
     }
 
     // MARK: Pictures

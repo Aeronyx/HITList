@@ -290,9 +290,15 @@ final class SyncCoreSimulationTests: XCTestCase {
         return seeds
     }
 
-    func testKeptSeeds() async {
+    // In four, so that they can be played side by side.
+    func testKeptSeeds1() async { await playKeptSeeds(0) }
+    func testKeptSeeds2() async { await playKeptSeeds(1) }
+    func testKeptSeeds3() async { await playKeptSeeds(2) }
+    func testKeptSeeds4() async { await playKeptSeeds(3) }
+
+    private func playKeptSeeds(_ part: Int) async {
         var tally = SimTally()
-        for kept in Self.keptSeeds {
+        for (index, kept) in Self.keptSeeds.enumerated() where index % 4 == part {
             let report = await Self.run(seed: kept.seed, steps: kept.steps, faults: kept.faults, tally: &tally)
             XCTAssertEqual(report.findings, [], "seed \(kept.seed) (\(kept.faults)), which found: \(kept.found)\n\(report.description)")
         }

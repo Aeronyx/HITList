@@ -1,21 +1,22 @@
 import SwiftUI
 
-/// Every screen's trailing toolbar, in one place so the same three things sit in the same order on every
-/// screen and every platform: the small sync bolt (`SyncBolt`) alone in the empty space, then two
+/// Every screen's trailing toolbar, in one place so the same things sit in the same order on every
+/// screen and every platform: the small sync bolt (`SyncBolt`) alone in the empty space, then the
 /// controls in one pill (our `ToolbarPill` on the Mac; the system's toolbar group on iPhone and iPad, each glyph a
-/// `PillGlyph` image of one width): the screen's main control (`viewOptions`: the filter-lines view options on a task
-/// list and Upcoming, New… on Browse, the flip sound on the Flipboard) and the way to Settings. Every screen passes **one**
-/// control for the first slot (brief 184: Upcoming's Layout is a choice inside its view options, not a button beside
-/// them), so the pill is the same on every screen of a device (`ScreenPillUITests` and `MacScreenPillTests` measure
-/// each).
+/// `PillGlyph` image of one width). First the screen's main control (`viewOptions`: the filter-lines view options on a
+/// task list and Upcoming, New… on Browse, the flip sound on the Flipboard), on the iPhone then Browse (`BrowseButton`),
+/// and last the gear that opens Settings at once (`SettingsGearButton`; brief 99: George, "the top right (...) button on
+/// Mac should just be the Settings button"). Every screen passes **one** control for the first slot (brief 184: Upcoming's
+/// Layout is a choice inside its view options, not a button beside them), so the pill is the same on every screen of a
+/// device (`ScreenPillUITests` and `MacScreenPillTests` measure each).
+///
+/// The iPhone's three (brief 234; George: "Settings should always be top right and I don't want to move the Browse button
+/// around inconsistently"): Settings is always the last and Browse always the one before it, on a tab, on Browse and on
+/// every list pushed from it. Until 1.0.2 one place held both, the magnifying glass on a tab and the gear from Browse on.
 ///
 /// The screen's `menu` items (Review Inbox…, Edit Group…, Jump to today, Add Switch…) live in its
 /// view-options control, under a divider (`ViewOptionsMenu` and `ScreenOptionButton` read them from
-/// `screenMenuItems`), on every platform. The second control is a gear that opens Settings at once
-/// (`SettingsGearButton`) on the Mac and iPad (brief 99: George, "the top right (...) button on Mac should just
-/// be the Settings button"; the version line it held is in Settings → About). On iPhone (inside `MobileShell`,
-/// brief 35) it is `MobileTopControl`: a magnifying glass that pushes Browse on a tab's first screen and the
-/// same gear on Browse and the lists pushed from it.
+/// `screenMenuItems`), on every platform.
 ///
 /// Where the system's bars run down one edge (the iPhone Duo's outer display, `ScreenControlsPlacement.titleRow`, brief
 /// 106) the three leave the system's column for the large title's row: the column is the system's status, Back, the tab
@@ -103,27 +104,26 @@ private struct ScreenChrome<Options: View, Items: View>: ViewModifier {
         ScreenControlsPlacement(islandPlacement: islandPlacement, isPhoneShell: mobileChrome != nil)
     }
 
-    /// The magnifying glass pushes Browse; the gear opens Settings.
-    private func topControlTapped(_ control: MobileTopControl) {
-        switch control {
-        case .browse: mobileChrome?.browse?.open()
-        case .settings: openAppSettings()
+    /// The pill's controls, always in this order: the screen's own, Browse on the iPhone, Settings.
+    @ViewBuilder
+    private var pillControls: some View {
+        viewOptions()
+            .environment(\.screenMenuItems, AnyView(menu()))
+        if let mobileChrome {
+            BrowseButton(screen: mobileChrome.screen) { mobileChrome.browse?.open(mobileChrome.screen) }
         }
+        SettingsGearButton(action: openAppSettings)
+    }
+
+    /// The bolt in the system's bar, with the place Browse's first-run tip hangs from.
+    private var toolbarBolt: some View {
+        SyncBolt(action: openSyncSettings)
+            .background { if mobileChrome?.screen == .tabRoot { BrowseTipAnchor() } }
     }
 
     /// The bolt and the pill in the large title's row (brief 106), for `.titleRow`.
-    @ViewBuilder
     private var titleRowControls: some View {
-        if let mobileChrome {
-            TitleRowControls {
-                SyncBolt(action: openSyncSettings)
-            } options: {
-                viewOptions()
-                    .environment(\.screenMenuItems, AnyView(menu()))
-            } top: {
-                MobileTopButton(control: mobileChrome.control) { topControlTapped(mobileChrome.control) }
-            }
-        }
+        TitleRowControls { SyncBolt(action: openSyncSettings) } controls: { pillControls }
     }
 
     @ToolbarContentBuilder
@@ -143,24 +143,16 @@ private struct ScreenChrome<Options: View, Items: View>: ViewModifier {
             // The bolt stands apart from the controls: on iOS 26 that means outside the toolbar's shared glass;
             // before, toolbar items have no shared background anyway.
             if #available(iOS 26, *) {
-                ToolbarItem(placement: trailing) { SyncBolt(action: openSyncSettings) }
+                ToolbarItem(placement: trailing) { toolbarBolt }
                     .sharedBackgroundVisibility(.hidden)
             } else {
-                ToolbarItem(placement: trailing) { SyncBolt(action: openSyncSettings) }
+                ToolbarItem(placement: trailing) { toolbarBolt }
             }
             // The system's own group (its glass, taps, hover, Large Content Viewer and plain glyphs without glass), each
             // glyph on one width of image (`PillGlyph`, brief 184) so the system makes every control, and the pill, one width.
             ToolbarItemGroup(placement: trailing) {
-                viewOptions()
-                    .environment(\.screenMenuItems, AnyView(menu()))
+                pillControls
                     .environment(\.pillGlyphs, true)
-                if let mobileChrome {
-                    MobileTopButton(control: mobileChrome.control) { topControlTapped(mobileChrome.control) }
-                        .environment(\.pillGlyphs, true)
-                } else {
-                    SettingsGearButton(action: openAppSettings)
-                        .environment(\.pillGlyphs, true)
-                }
             }
         }
     }
@@ -214,10 +206,9 @@ struct ViewOptionsMenu<Content: View>: View {
     }
 }
 
-/// The gear beside the view options on the Mac and iPad (brief 99; it was a "…" holding the screen's actions,
-/// Settings… and the version): Settings at once, no menu. iPhone's gear on Browse (`MobileTopControl.settings`)
-/// in look, words and identifier; in the menus' accent on the Mac, so the pill reads as it did with the "…". ⌘, and
-/// the sidebar's own Settings row are unchanged.
+/// The gear, the pill's last control on every platform (brief 99; it was a "…" holding the screen's actions,
+/// Settings… and the version): Settings at once, no menu. In the menus' accent on the Mac, so the pill reads as it did
+/// with the "…". ⌘, and the sidebar's own Settings row are unchanged.
 struct SettingsGearButton: View {
     let action: () -> Void
     private let control = MobileTopControl.settings
@@ -231,6 +222,9 @@ struct SettingsGearButton: View {
             PillIcon(title: control.title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
             #endif
         }
+        #if os(iOS)
+        .largeContent(control.symbol, control.title)
+        #endif
         .accessibilityLabel(control.title)
         .accessibilityIdentifier(control.identifier)
         .help(control.title)
@@ -272,30 +266,6 @@ struct PillIcon: View {
     }
 }
 
-/// A pill control's glyph as a bare image, for a control that carries a popover tip (the magnifying glass): in the
-/// toolbar group `PillGlyph.paddedImage`, elsewhere the symbol, as 0.9.20 drew it.
-struct TipCarryingIcon: View {
-    let systemImage: String
-    @Environment(\.pillGlyphs) private var pillGlyphs
-    #if os(iOS)
-    @Environment(\.legibilityWeight) private var legibilityWeight
-    @Environment(\.displayScale) private var displayScale
-    #endif
-
-    var body: some View {
-        #if os(iOS)
-        if pillGlyphs {
-            Image(uiImage: PillGlyph.paddedImage(systemImage, look: PillGlyph.Look(
-                role: .button, bold: legibilityWeight == .bold, scale: displayScale, accent: UIColor(Theme.accent))))
-        } else {
-            Image(systemName: systemImage)
-        }
-        #else
-        Image(systemName: systemImage)
-        #endif
-    }
-}
-
 /// How 0.9.20's toolbar group drew a pill glyph.
 enum PillGlyphRole: Hashable {
     /// A menu's glyph (the screen's control): medium weight, in the system's paler tint (a template image gets it).
@@ -314,10 +284,10 @@ extension EnvironmentValues {
 /// consistent width"). The system's toolbar group makes each control as wide as its image's alignment rectangle plus
 /// 14 pt (on an iPhone 16 the filter lines 41.3, the magnifying glass 39.7, the gear 41, Browse's New 44.7, the flip
 /// speaker 45), and it ignores a frame given to an item, but it keeps an image's alignment rectangle. So each glyph is
-/// the symbol itself, as the system drew it, its alignment rectangle widened to the widest glyph's (the speaker's,
-/// 31 pt): every control is 45 pt and the pill the same on every screen. Being the symbol, it is drawn by the system at
-/// the screen's scale, takes Bold Text's step as a symbol does, and shows large in the Large Content Viewer; the system
-/// keeps its glass, taps, hover and what it draws without glass.
+/// the symbol itself, as the system drew it, on an alignment rectangle of one width: every control is as wide as the
+/// next and the pill the same on every screen. A glyph wider than its rectangle hangs over it evenly, into the system's
+/// 14 pt. Being the symbol, it is drawn by the system at the screen's scale, takes Bold Text's step as a symbol does, and
+/// shows large in the Large Content Viewer; the system keeps its glass, taps, hover and what it draws without glass.
 enum PillGlyph {
     /// Every glyph that stands in the pill, and its role.
     static let glyphs: [(name: String, role: PillGlyphRole)] = [
@@ -326,10 +296,16 @@ enum PillGlyph {
     ]
     /// The toolbar's glyph size.
     static let pointSize: CGFloat = 17
+    /// From the middle of one glyph to the middle of the next (brief 234; George: "spaced slightly too far apart"). It was
+    /// 61. The one number to change, and 52 is as close as the system's group goes: it makes no control narrower than
+    /// 36 pt and keeps 16 between two (with its margins removed, iOS 27's `contentMarginsRemoved`, 44 and 8: 52 again).
+    static let spacing: CGFloat = 52
+    /// What the system keeps between two controls of a group.
+    static let systemGap: CGFloat = 16
     /// What the system adds to an image's alignment width for a toolbar item (41.33 for the filter lines' 27.33).
     static let itemPadding: CGFloat = 14
-    /// Every control's width: the widest 0.9.20 drew, the flip speaker's.
-    static let itemWidth: CGFloat = 45
+    /// Every control's width. (Its half of the gaps beside it takes taps too: 52 pt in all.)
+    static var itemWidth: CGFloat { spacing - systemGap }
     /// The alignment rectangle's width every glyph is centred in.
     static var alignmentWidth: CGFloat { itemWidth - itemPadding }
 
@@ -384,8 +360,8 @@ enum PillGlyph {
 
     static func symbol(_ name: String, role: PillGlyphRole) -> UIImage? { symbol(name, look: Look(role: role)) }
 
-    /// How far the symbol's alignment rectangle is widened on its left and right to reach `alignmentWidth`, the left on
-    /// the screen's pixel grid (so the glyph is drawn as sharp as before) and the right taking the rest.
+    /// How far the symbol's alignment rectangle is widened on its left and right to reach `alignmentWidth` (narrowed, where
+    /// negative), the left on the screen's pixel grid (so the glyph is drawn as sharp as before) and the right taking the rest.
     static func widening(of symbol: UIImage, scale: CGFloat) -> (left: CGFloat, right: CGFloat) {
         let insets = symbol.alignmentRectInsets
         let alignment = symbol.size.width - insets.left - insets.right
@@ -399,8 +375,6 @@ enum PillGlyph {
     struct CacheKey: Hashable {
         let name: String
         let look: Look
-        /// `paddedImage`'s, not `image`'s.
-        var padded = false
     }
 
     /// Whether `name` in `look` has been drawn and kept.
@@ -424,31 +398,6 @@ enum PillGlyph {
 
     static func image(_ name: String, role: PillGlyphRole, accent: UIColor) -> UIImage {
         image(name, look: Look(role: role, accent: accent))
-    }
-
-    /// `name` drawn on an image that is itself `alignmentWidth` wide, the symbol centred on it by its alignment
-    /// rectangle, on the screen's pixel grid: for a control that carries a popover tip (the magnifying glass). Such a
-    /// control's label must be a bare image, as 0.9.20's was: a bar button whose label is a `Label` takes no popover tip
-    /// (TipKit never showed "Find anything"), and for a bare image the system sizes the control by the image's own size,
-    /// not by its alignment rectangle. 45 pt either way, and the glyph where it was.
-    static func paddedImage(_ name: String, look: Look) -> UIImage {
-        let key = CacheKey(name: name, look: look, padded: true)
-        if let cached = cache[key] { return cached }
-        guard let symbol = symbol(name, look: look) else { return UIImage() }
-        let insets = symbol.alignmentRectInsets
-        let widening = widening(of: symbol, scale: look.scale)
-        let size = CGSize(width: alignmentWidth, height: symbol.size.height)
-        let format = UIGraphicsImageRendererFormat.preferred()
-        format.scale = look.scale
-        format.preferredRange = .standard
-        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            symbol.withTintColor(look.role == .button ? look.accent : .black)
-                .draw(at: CGPoint(x: widening.left - insets.left, y: 0))
-        }
-        .withRenderingMode(look.role == .button ? .alwaysOriginal : .alwaysTemplate)
-        .withAlignmentRectInsets(UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0))
-        cache[key] = drawn
-        return drawn
     }
 }
 #endif
@@ -504,15 +453,11 @@ extension View {
     }
 }
 
-// MARK: - iPhone top-right control (brief 35)
+// MARK: - Browse and Settings at the top right (briefs 35 and 234)
 
-/// What the iPhone's top-right control is on a screen: the magnifying glass that pushes Browse on each tab's
-/// first screen, the gear that opens Settings on Browse and everything pushed from it (a screen inside
-/// Browse never pushes a second Browse).
+/// The iPhone's two controls that are the same on every screen, and the gear of every platform: their look and words.
 enum MobileTopControl: Equatable {
     case browse, settings
-
-    static func forScreen(atTabRoot: Bool) -> MobileTopControl { atTabRoot ? .browse : .settings }
 
     var symbol: String {
         switch self {
@@ -537,20 +482,33 @@ enum MobileTopControl: Equatable {
     }
 }
 
-/// Set by `MobileShell` on each screen it shows; nil on iPad and the Mac, which show the gear on every screen.
+/// Which of the iPhone's screens this is.
+enum MobileScreenKind: Equatable {
+    /// A tab's first screen.
+    case tabRoot
+    case browse
+    /// A list pushed from Browse.
+    case list
+}
+
+/// Set by `MobileShell` on each screen it shows; nil on iPad and the Mac, whose sidebar stands where Browse would.
 struct MobileChrome: Equatable {
-    var control: MobileTopControl
+    var screen: MobileScreenKind
     /// The way to Browse, which the magnifying glass takes. The shell's own object, not a closure: an environment value with a
     /// closure in it is never the same twice, and the toolbar was built again each time the shell was drawn (round 43).
     var browse: BrowseOpener?
 
-    static func == (a: Self, b: Self) -> Bool { a.control == b.control && a.browse === b.browse }
+    static func == (a: Self, b: Self) -> Bool { a.screen == b.screen && a.browse === b.browse }
 }
 
-/// Pushes Browse onto the stack of the tab on show (`MobileShell` says how).
-@MainActor
+/// The magnifying glass's way to Browse, from wherever on the tab's stack it is tapped (`MobileShell` says how, by
+/// `PhoneStack.browseStep`): Browse is pushed, gone back to, or, on Browse itself, asked for its search field.
+@MainActor @Observable
 final class BrowseOpener {
-    var open: () -> Void = {}
+    @ObservationIgnored var open: (MobileScreenKind) -> Void = { _ in }
+    /// Counts the times the magnifying glass was tapped on Browse itself, for its search field to take the caret
+    /// (`HITField.focusRequests`). Only Browse reads it.
+    var searchRequests = 0
 }
 
 extension EnvironmentValues {
@@ -559,36 +517,64 @@ extension EnvironmentValues {
     @Entry var screenMenuItems: AnyView?
 }
 
-/// The magnifying glass or gear, a plain toolbar image in the toolbar's shared group.
-private struct MobileTopButton: View {
-    let control: MobileTopControl
+#if os(iOS)
+/// The magnifying glass, always the one before Settings: to Browse, and on Browse to its search field.
+private struct BrowseButton: View {
+    let screen: MobileScreenKind
     let action: () -> Void
+    private let control = MobileTopControl.browse
+    @Environment(\.pillGlyphs) private var inToolbarGroup
 
     var body: some View {
-        Button(action: action) {
-            if control == .browse {
-                // It carries Browse's first-run tip: a bare image, as in 0.9.20 (`PillGlyph.paddedImage`).
-                TipCarryingIcon(systemImage: control.symbol)
-            } else {
-                PillIcon(title: control.title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
-            }
+        // On Browse the tap goes to the search field, and that is what VoiceOver says there.
+        let title = screen == .browse ? "Search" : control.title
+        Button {
+            // Whoever uses it needs no telling.
+            if screen == .tabRoot { HITTip(.browse).invalidate(reason: .actionPerformed) }
+            action()
+        } label: {
+            PillIcon(title: title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
         }
-        .hitTip(control == .browse ? HITTip(.browse) : nil)
-        // Held at the accessibility text sizes: the glyph large with its name, as the other controls' viewers show (a
-        // bare image's own viewer showed a small glyph and no name).
-        .accessibilityShowsLargeContentViewer {
-            Image(systemName: control.symbol)
-            Text(control.title)
-        }
-        .accessibilityLabel(control.title)
+        .hitTip(screen == .tabRoot && !inToolbarGroup ? HITTip(.browse) : nil)
+        .largeContent(control.symbol, title)
+        .accessibilityLabel(title)
         .accessibilityIdentifier(control.identifier)
-        .help(control.title)
+        .help(title)
     }
 }
 
+/// Where Browse's first-run tip hangs in the system's bar: an empty place as large as the magnifying glass's control, lying
+/// under it. The button can't carry the tip itself: TipKit shows none on a bar button with a `Label`, and with a bare
+/// image, which it takes, the system goes by the image's full width and the glass came out wider than its neighbours. So
+/// the tip belongs to the bolt, which is a view of ours in the same bar, two places before the glass.
+private struct BrowseTipAnchor: View {
+    /// On its side the Duo's outer display stacks the same items down a column: the glass is two places below the bolt.
+    @Environment(\.barColumnSide) private var column
+
+    var body: some View {
+        let toTheGlass = 2 * PillGlyph.spacing
+        Color.clear
+            .frame(width: PillGlyph.itemWidth, height: PillGlyph.itemWidth)
+            .hitTip(HITTip(.browse))
+            .offset(x: column.stops == nil ? toTheGlass : 0, y: column.stops == nil ? 0 : toTheGlass)
+            .accessibilityHidden(true)
+    }
+}
+
+private extension View {
+    /// Held at the accessibility text sizes: the glyph large with its name, as the other controls' viewers show.
+    func largeContent(_ symbol: String, _ title: String) -> some View {
+        accessibilityShowsLargeContentViewer {
+            Image(systemName: symbol)
+            Text(title)
+        }
+    }
+}
+#endif
+
 // MARK: - The title row's controls (brief 106)
 
-/// Where a screen's own controls (the bolt, the view options and the magnifying glass or gear) stand.
+/// Where a screen's own controls (the bolt, the view options, the magnifying glass and the gear) stand.
 enum ScreenControlsPlacement: Equatable {
     /// In the system's toolbar: the top bar on every iPhone, the toolbar on the iPad and the Mac.
     case toolbar
@@ -619,16 +605,18 @@ extension EnvironmentValues {
     @Entry var titleRowLeading: AnyView? = nil
 }
 
-/// The title row's controls, measured (`MobileChromeTests` pins them). The pill is the system's toolbar group at its
-/// iPhone size: two 44 pt targets in a glass capsule, the glyphs at the toolbar's 17 pt.
+/// The title row's controls, measured (`MobileChromeTests` pins them). The pill is the toolbar's, drawn by us: three
+/// targets side by side in a glass capsule, the glyphs at the toolbar's 17 pt.
 enum TitleRowControlMetrics {
-    /// Each control's target, as a toolbar item's.
-    static let control: CGFloat = 44
+    static let controls = 3
+    /// Each control's target. 40 pt wide rather than 44: the targets touch, so nothing lies between them to miss, and
+    /// three of 44 left the longest titles ("Completed", 183 pt) no room beside them.
+    static let control = CGSize(width: 40, height: 44)
     /// Inside the capsule, before the first glyph's target and after the last.
     static let pillPadding: CGFloat = 4
-    static var pillWidth: CGFloat { 2 * control + 2 * pillPadding }
-    static var pillHeight: CGFloat { control }
-    /// From the bolt's frame to the pill: the bolt reads as the pill's neighbour, not a third control in it.
+    static var pillWidth: CGFloat { CGFloat(controls) * control.width + 2 * pillPadding }
+    static var pillHeight: CGFloat { control.height }
+    /// From the bolt's frame to the pill: the bolt reads as the pill's neighbour, not a control in it.
     static let boltGap: CGFloat = 6
     /// After the pill, inside the item: the system sets the title row's last item against the bar column's edge, 3 pt
     /// from the island; this keeps the pill on the rows' trailing side instead.
@@ -643,10 +631,9 @@ enum TitleRowControlMetrics {
 /// The bolt and the pill (`ScreenControlsPlacement.titleRow`): the system's title-row item, so the system lays it out
 /// beside the large title (shortening a long title before it), takes its taps and reads it to VoiceOver after Back and
 /// the title. The pill is glass, as the island and the system's own controls in the column are.
-struct TitleRowControls<Bolt: View, Options: View, Top: View>: View {
+struct TitleRowControls<Bolt: View, Controls: View>: View {
     @ViewBuilder var bolt: Bolt
-    @ViewBuilder var options: Options
-    @ViewBuilder var top: Top
+    @ViewBuilder var controls: Controls
     /// A screen's own first control (Browse's profile picture), the bolt's gap before the bolt.
     @Environment(\.titleRowLeading) private var leading
 
@@ -657,10 +644,7 @@ struct TitleRowControls<Bolt: View, Options: View, Top: View>: View {
             bolt
                 // The bolt is drawn `SyncBolt.nudge` right of its slot for the toolbar's spacing; here it has our own.
                 .offset(x: -SyncBolt.nudge)
-            HStack(spacing: 0) {
-                options
-                top
-            }
+            HStack(spacing: 0) { controls }
             .menuStyle(.button)
             .buttonStyle(TitleRowControlStyle())
             .padding(.horizontal, TitleRowControlMetrics.pillPadding)
@@ -673,7 +657,7 @@ struct TitleRowControls<Bolt: View, Options: View, Top: View>: View {
     }
 }
 
-/// Each control in the title row's pill: its glyph at the toolbar's size in the accent, a 44 pt target, a soft dip while
+/// Each control in the title row's pill: its glyph at the toolbar's size in the accent, its target, a soft dip while
 /// pressed. Used for the menus too (`.menuStyle(.button)`), so no system bezel is drawn around them.
 private struct TitleRowControlStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -681,7 +665,7 @@ private struct TitleRowControlStyle: ButtonStyle {
             .font(.system(size: TitleRowControlMetrics.glyphSize))
             .imageScale(.medium)
             .foregroundStyle(Theme.accent)
-            .frame(width: TitleRowControlMetrics.control, height: TitleRowControlMetrics.control)
+            .frame(width: TitleRowControlMetrics.control.width, height: TitleRowControlMetrics.control.height)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.5 : 1)
             .animation(HITMotion.quick, value: configuration.isPressed)

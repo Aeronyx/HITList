@@ -103,6 +103,8 @@ struct SearchScreen: View {
                 #endif
                 .environment(\.defaultMinListHeaderHeight, 0)
                 .slateList()
+                // A filter's tasks by date, a text's open matches by priority.
+                .taskRowTools(sortedBy: model.query == nil ? .priority : .date)
                 .accessibilityIdentifier("searchResults")
             }
         }
@@ -113,6 +115,7 @@ struct SearchScreen: View {
     private func row(_ task: TaskItem) -> some View {
         TaskRow(task: task, now: now) { toggles.toggle(task, in: context) }
             .tag(task)
+            .dragsTask(task)
             // The lists' row background: on the Duo's inner display (brief 108) the open result was the system's bright
             // selection fill, its meta line blue on blue; the Mac keeps its selection.
             .completionRowBackground(flashing: false)

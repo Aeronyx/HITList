@@ -173,7 +173,7 @@ struct SubtaskChecklist: View {
         .padding(.vertical, (EditorMetrics.rowHeight - EditorMetrics.subtaskLine) / 2)
         .background(dropTarget == subtask.id ? Theme.elevated : .clear)
         .contentShape(Rectangle())
-        .onHover { inside in
+        .hitHover { inside in
             if inside { hoveredRow = subtask.id } else if hoveredRow == subtask.id { hoveredRow = nil }
         }
         .contextMenu {

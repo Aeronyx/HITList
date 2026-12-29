@@ -25,6 +25,11 @@ unstyled `Text` is Inter. The Mac draws text without font smoothing (`HITFont.sm
 | Section header (`listSectionHeader`) | Inter 14 bold | Inter 16 semibold |
 | Title baseline to second line's | 22 pt (`rowLineGap` 5.5) | 20.9 pt (`rowLineGap` 4) |
 
+On the Mac the row under the mouse shows `TaskRowTools`: six dots 6 pt outside the check circle, and Edit and Reschedule ending where
+the Group's dot does; opacity alone, on `quick`, and never over the title. A list has them by `taskRowTools(sortedBy:)`. What takes a
+dragged task (`takesDraggedTasks`, a day in Upcoming) lights only where the drop would change something: the accent at 22% under a
+1.5 pt accent outline; between two rows, a 2 pt accent line.
+
 The Mac row matches George's target (Todoist's Mac row, SF Pro 14 over 12 drawn without smoothing) in width and
 weight; the iPhone row is the size the Duo's outer display used since brief 63, now every iPhone's.
 
@@ -43,9 +48,10 @@ Six roles; pick by what is happening. Nothing outside `celebrate` bounces or tak
 | `enter` | 200 ms ease-out | something appearing: toast, popout, revealed field |
 | `exit` | 150 ms ease-in | something leaving: a completed row sliding away, a toast expiring |
 | `emphasis` | spring, response 0.28, damping 0.8 (arrives in ~233 ms, 1.5% overshoot) | moving parts: toggle thumb, segment highlight |
+| `CompletionMotion.gap` | 220 ms ease-in-out, begun 80 ms into the row's fade (a Mac list: its own 250 ms) | a list closing over completed rows; those checked quickly one after another go together (`Binding.finish`, one for every list) |
 | `celebrate` | scale to 1.2 in 90 ms, spring settle (0.3 / 0.62) | the completion check, nothing else |
 | `tabPill` | spring, response 0.28, damping 0.86 (no visible bounce; the pill stretches 10% mid-way) | the island's pill sliding to the tapped tab, and the tab's icon and label with it |
-| `tabSwitch` | 200 ms ease-in-out (150 ms plain fade with Reduce Motion) | the crossfade between tab screens, the new one rising 6 pt |
+| `tabSwitch` | 160 ms ease-out (120 ms with Reduce Motion) | the iPhone's change of tab: the new screen fades in, as one picture, over the old one, which stays opaque underneath (`tabSwitchTransition`) |
 
 Each has a `(reduceMotion:)` variant (`HITMotion.emphasis(reduceMotion:)`): `quick`/`standard` become instant,
 `enter`/`exit`/`emphasis` a 100 ms ease, `celebrate` nil. Pass `@Environment(\.accessibilityReduceMotion)`, or
@@ -70,6 +76,18 @@ Built on the roles (round 17, brief 75; each measured frame by frame on the simu
 - **The Mac sidebar's selection**: `macSidebarSelectionGlide(selection)` on a column of `MacSidebarRow`s draws one
   fill that glides to the selected row on `tabPill`, as the iPhone island's pill does.
 - **Numbers** that change in place roll (`.contentTransition(.numericText(value:))` on `standard`).
+
+## Hover (`HITHover.swift`)
+`hitHover { isHovered = $0 }`, never `onHover`: what lies under an open card, a calendar, a toast or a sheet is not hovered, though
+the mouse is over it. On the Mac the sidebar, each list row and each toolbar button follow the mouse on their own, whatever is drawn
+over them, so a layer has to say that it is up:
+- **A layer over part of the window**: `hoverCovered(by: isUp)` on the content under it, before the `overlay` that draws the layer.
+- **Something small that floats** in the window (a toast, a tip): `hoverCoversWhileHovered()` on it. Never on what a popover shows: it
+  covers nothing, and closing under the mouse it would leave its cover behind.
+- **A new sheet**: `slateSheet()`, which has `hoverWindow()`. Without it nothing in the sheet is ever hovered.
+- **A control in the Mac's toolbar**: `hitHover(in: .toolbar)`. The toolbar stays in use under a panel, so its buttons still light there.
+
+`HoverSourcesTests` holds the sources to it, and `HoverCoverTests` moves a made-up mouse under each layer.
 
 ## Material (`HITMaterial.swift`)
 `hitGlass(in:tint:interactive:fallback:)` is the one way to draw Liquid Glass: glass on iOS 26 / macOS 26 when
@@ -111,6 +129,7 @@ every theme. Every text/surface pair passes WCAG AA (`ThemeTests`).
 | Date, priority, project, label, reminder tokens | `HITChip`, several in `HITChipRow` (wraps) |
 | A chip as a `Menu` label | `HITChipLabel` |
 | Text input | `HITField` (single or `axis: .vertical`); a `TextField` you can't replace: `.textFieldStyle(HITTextFieldStyle())` |
+| A task's description | `NotesField` with a `NotesFormatter`, and `NotesFormatBar` at the start of the card's last line (below) |
 | 2-4 exclusive options (P1-P4, date presets, a filter) | `HITSegmented` + `HITSegment`; `size: .small` (28 pt in all) beside small buttons |
 | Colour choice | `HITColorDots(selection: $hex)` |
 | A day (due date, deadline) | `HITCalendar` (never the system `DatePicker`) |
@@ -147,6 +166,7 @@ Menu { projectButtons } label: { HITChipLabel("Inbox", systemImage: "tray") }
 HITField("Task name", text: $title, autofocus: true).onSubmit(save)
 HITField("Description", text: $notes, axis: .vertical, lineLimit: 1...6)
 HITField("Search projects", text: $search, systemImage: "magnifyingglass", clearable: true)
+HITField("Search", text: $search, focusRequests: searches)   // `searches += 1` puts the caret in it (Browse's magnifying glass)
 
 // Segmented
 HITSegmented(selection: $priority, segments: Priority.allCases.map {
@@ -203,15 +223,15 @@ There is no detail column: tasks are added and opened in two popouts, presented 
 
 | Popout | iPhone | Mac (and iPad) |
 |---|---|---|
-| `QuickAddPopout` (new task) | detached oval (`ovalCardChrome()`: 28 pt continuous corners, slate `Theme.surface`, hairline border, shadow) inset 12 pt from the screen edges, floating 12 pt above the keyboard over a black 0.5 backdrop that closes on tap; 20 pt padding; opened by the oval accent "+" above the tab bar's right end (`MobileShell`; iPad keeps the floating "+") | the same contents in the 560 pt panel centred ~18% from the top over a dimmed backdrop; opened by ⌘N and the toolbar "+" |
-| Inline add (same card, in place) | the "Add task" row opens the oval card | the "Add task" row at the end of a list expands into the card |
+| `QuickAddPopout` (new task) | detached oval (`ovalCardChrome()`: 28 pt continuous corners, slate `Theme.surface`, hairline border, shadow) inset 12 pt from the screen edges, floating 12 pt above the keyboard over a black 0.5 backdrop that closes on tap; opened by the oval accent "+" above the tab bar's right end (`MobileShell`; iPad keeps the floating "+") | the same contents in the 560 pt panel centred ~18% from the top over a dimmed backdrop; opened by ⌘N and the toolbar "+" |
+| Inline add (same card, in place) | the "Add task" row opens the oval card | the "Add task" row at the end of a list expands into the card, in view and without the list moving (`InlineCardInView`; the row has `ListMetrics.addRowRoom` under it) |
 | `TaskPopout` (open a task) | bottom sheet, medium/large detents, grabber: a title card (check circle, title, Group row, date row), value pills (Description, Priority, Reminder, Labels, Repeat, Deadline, Location), the Sub-tasks checklist, and one Confirm pill that saves typing and closes (brief 32) | the same top-centred panel; ⌘Return confirms |
 
 ```swift
 // A list that tasks can be added into: ⌘N context, floating "+" (iOS) or toolbar "+" (Mac).
 content.quickAddEntry(.project(name: project.name))
 // The last row of the list.
-Section { InlineAddRow(context: .today, key: "list") }
+Section { InlineAddRow(context: .today, key: "list", room: ListMetrics.addRowRoom) }
 // Opening a task: select its row in a List(selection: popouts.selection), or
 popouts.open(task)
 ```
@@ -222,8 +242,14 @@ popouts.open(task)
   Location fields, then one slim horizontally scrolling bar of `HITChip(size: .compact)` chips (30 pt capsules; an untitled chip is a 30 pt icon
   circle): **"+"**, **Date** ("Today" in green from Today, "Date" elsewhere), **Priority**, **Reminder**
   ("11:00 AM · 15 min before"), **Group** (its name, or "Inbox"), then **Labels**, **Deadline**,
-  **Repeat** once set or picked from "+". Last, × and the send button; the toast says where the task went ("Added to Inbox · Open").
-- **"+"** is a menu: Description, Labels, Location, Deadline, Repeat. Picking one reveals it in the card
+  **Repeat** once set or picked from "+". Last, × and the pill: at the end of the chips' line on the Mac and the iPad, on a
+  line of their own on the iPhone and the board (`QuickAddPopout.Metrics`: 87 pt in a list, 97 as the Mac's panel, 151 on the
+  iPhone, 127 on the board). The toast says where the task went ("Added to Inbox · Open").
+- **The pill** (`QuickAddPill`, brief 237): the arrow that adds from the first letter on; with nothing to add the microphone (`waveform`,
+  accent on the hollow pill); while it listens, stop with four bars that follow the voice. `SpeechListener` writes the words into the title
+  and never adds. What went wrong is one line under the title (`QuickAddNoticeLine`).
+- **Several pasted lines** (`PastedTasksQuestion`): in the chips' place the first three tasks with their days, then × · Keep as one · Add 7 tasks.
+- **"+"** is a menu: Paste (while the clipboard holds text), Description, Labels, Location, Deadline, Repeat. Picking one reveals it in the card
   (`QuickAddDraft.reveal`): Description and Location are fields that take the cursor; Labels, Deadline and
   Repeat add their chip to the bar and open its popover. Deadline and Location have no text token; they
   live in `QuickAddDraft` (`deadline`, `locationName`) and reach `QuickAddResult` and `TaskActions.create`.
@@ -262,6 +288,34 @@ popouts.open(task)
   Deadline in its `…` menu.
 - Return saves and keeps the card open and empty; Esc, × or a tap on the backdrop closes. Completing in
   `TaskPopout` plays the usual completion feedback, closes it, and shows the undo toast.
+
+## Descriptions (`HITList/Views/Popouts/NotesField/`, round 44)
+`NotesField` is a small text editor: bold, italic, underline, strikethrough, code, links, bullets and numbers of five
+levels. It shows words and never a mark, and speaks Markdown with its owner (`TaskItem.notes`; core's `Notes/` reads,
+writes and edits it without a view). Return makes a line, ⌘Return is the owner's `onSubmit`, Esc the card's.
+- `NotesEditor` is what both platforms' text views share: a new rule for a key goes into core's `NotesEditing`, never into a
+  view. `NotesLook` has every font, colour and distance; `NotesTextStack.restyle` makes them from two attributes of ours, so
+  nothing else a letter carries is ever stored. Never set a text view's `font`: it takes the styles from every letter.
+- Undo is whole states (`NotesHistory` says why the system's was no use).
+- `NotesFormatBar` shows only while the description is written in, in room that is empty otherwise, so nothing moves. It
+  alone reads the `NotesFormatter`: a card that read it would be drawn again at every move of the caret.
+- The keys are `NotesKey`; their combinations stand once, in `HITShortcuts`.
+
+```swift
+@State private var isWriting = false // plain, as the title's
+@State private var formatter = NotesFormatter()
+NotesField(placeholder: "Description", text: $draft.notes, focus: $isWriting, formatter: formatter, onSubmit: confirm)
+HStack(spacing: 0) { NotesFormatBar(formatter: formatter); Spacer(minLength: HITSpacing.m); ConfirmPill(action: confirm) }
+```
+
+## Places (`HITList/Views/Places/`)
+Every list and the Flipboard open where they were left: `.keepsPlace(page, now:, opening:) { sections }` on a `List`,
+`.keepsScrollPlace(page, now:)` on a `ScrollView`. A list's place is its top rows by name and offset, so what is completed
+or synced meanwhile moves nothing; it is set in the page's first layout, in the collection view or the table underneath,
+since SwiftUI's own scroll positions do nothing to a `List`. Name every section and row the list draws, in order: with one
+missing the keeper does nothing and the page opens at its top (`ListPlaceKeeperTests.testEveryPageNamesTheRowsItDraws`).
+Today opens at the day (`PageOpening.section`), "↑ 12 overdue" (`OverdueAbove`) in its header. What is kept, and for
+how long: `PagePlaces`. Screen tests that open one store more than once pass `-forgetPlaces`.
 
 ## Notes for builders
 - `HITMenuRow("Title") { … }` with a statement closure is a tappable row; a closure that returns a

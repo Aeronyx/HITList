@@ -131,10 +131,10 @@ final class MobileChromeTests: XCTestCase {
         }
     }
 
-    func testScreensCrossfadeWithASmallRiseAndNoSlide() {
+    /// `TabSwitchTests` watches it, frame by frame.
+    func testTheNewScreenFadesInQuickly() {
         // Round 43: 0.2 s and ease-in-out until then. The new screen has been waited for while it was built, so it comes quickly.
         XCTAssertEqual(HITMotion.TabSwitch.duration, 0.16)
-        XCTAssertEqual(HITMotion.TabSwitch.rise, 6)
         XCTAssertEqual(HITMotion.TabSwitch.reducedDuration, 0.12, "Reduce Motion: opacity only, a little quicker")
         XCTAssertEqual(HITMotion.tabSwitch(reduceMotion: false), .easeOut(duration: 0.16))
         XCTAssertEqual(HITMotion.tabSwitch(reduceMotion: true), .easeOut(duration: 0.12))
@@ -209,16 +209,22 @@ final class MobileChromeTests: XCTestCase {
                              "a tab's first screen without a call just cleared it, as the supervisor saw")
     }
 
-    func testTheTitleRowsControlsAreTheToolbarsGroupAtItsIPhoneSize() {
-        XCTAssertEqual(TitleRowControlMetrics.control, 44, "a toolbar item's target")
-        XCTAssertEqual(TitleRowControlMetrics.pillWidth, 2 * 44 + 2 * 4)
+    /// Three controls side by side in the title's row of the Duo's outer display (brief 234), 40 pt wide so that the longest
+    /// titles keep their size beside them.
+    func testTheTitleRowsControlsAreThreeTargetsSideBySide() {
+        XCTAssertEqual(TitleRowControlMetrics.controls, 3, "the screen's own, Browse, Settings")
+        XCTAssertEqual(TitleRowControlMetrics.control, CGSize(width: 40, height: 44))
+        XCTAssertEqual(TitleRowControlMetrics.pillWidth, 3 * 40 + 2 * 4)
         XCTAssertEqual(TitleRowControlMetrics.pillHeight, 44)
         XCTAssertEqual(TitleRowControlMetrics.glyphSize, 17, "the system toolbar's glyphs")
-        XCTAssertEqual(TitleRowControlMetrics.width, SyncBolt.frame.width + 6 + 96 + 12, "the bolt, its gap, the pill, the room after it")
-        // The content keeps the 382 pt left of the 84 pt column: the longest built-in title ("Shared Tasks", 224 pt in
-        // Inter Bold 34) after the 20 pt margin, then the item, fit with 8 pt between; the system shortens a longer
-        // Group's name before the bolt.
-        XCTAssertLessThanOrEqual(20 + 224 + 8 + TitleRowControlMetrics.width, 382)
+        XCTAssertEqual(TitleRowControlMetrics.width, SyncBolt.frame.width + 6 + 128 + 12, "the bolt, its gap, the pill, the room after it")
+        // The content keeps the 382 pt left of the 84 pt column. After the 20 pt margin the title, 8 pt and the item: "Upcoming"
+        // (171 pt in Inter Bold 34) and "Completed" (183) fit, and Browse's (125) with its picture. "Shared Tasks" (224) does
+        // not any more; the system shrinks it, as it does a long Group's name.
+        let titles: [CGFloat] = [171, 183, 125 + 28 + 6]
+        for title in titles {
+            XCTAssertLessThanOrEqual(20 + title + 8 + TitleRowControlMetrics.width, 382)
+        }
         // The title's row stays while the list scrolls: only there, and a point is all it takes.
         XCTAssertTrue(ScreenControlsPlacement.titleRow.pinsTitleRow)
         XCTAssertFalse(ScreenControlsPlacement.toolbar.pinsTitleRow, "every other iPhone folds its large title as before")
@@ -329,22 +335,35 @@ final class MobileChromeTests: XCTestCase {
 
     // MARK: Top-right control (brief 35)
 
-    func testTopRightIsSearchOnATabAndAGearFromBrowseOn() {
-        XCTAssertEqual(MobileTopControl.forScreen(atTabRoot: true), .browse, "Inbox, Today, Flipboard, Upcoming")
-        XCTAssertEqual(MobileTopControl.forScreen(atTabRoot: false), .settings,
-                       "Browse and the lists pushed from it never push a second Browse")
+    /// The second tap of a double tap, with the list on its way off Browse: the path is one shorter, the routes may or may not be.
+    func testASecondTapOnALeavingListPushesNoSecondBrowse() {
+        let work = MobileRoute.list(.project(UUID()))
+        XCTAssertNil(PhoneStack([.browse, work]).browseStep(from: .list, depth: 1), "routes not cut yet")
+        XCTAssertNil(PhoneStack([.browse]).browseStep(from: .list, depth: 1), "routes cut")
+        XCTAssertEqual(PhoneStack([work]).browseStep(from: .list, depth: 1), .push, "a list that Browse is not under")
+    }
+
+    /// Brief 234: Browse is second from the right on every screen, so its magnifying glass is there on Browse and on the lists
+    /// inside it too. There is never a second Browse on a stack.
+    func testTheMagnifyingGlassOpensBrowseGoesBackToItOrToItsSearch() {
+        let work = MobileRoute.list(.project(UUID()))
+        XCTAssertEqual(PhoneStack().browseStep(from: .tabRoot, depth: 0), .push, "a tab's first screen")
+        XCTAssertNil(PhoneStack().browseStep(from: .tabRoot, depth: 1), "the second tap of a double tap, Browse on its way in")
+        XCTAssertEqual(PhoneStack([.browse]).browseStep(from: .browse, depth: 1), .search)
+        XCTAssertEqual(PhoneStack([.browse, work]).browseStep(from: .list, depth: 2), .back(1))
+        XCTAssertEqual(PhoneStack([.browse]).browseStep(from: .list, depth: 2), .back(1), "a list that has not come to rest yet")
+        XCTAssertEqual(PhoneStack([.browse, work, .list(.completed)]).browseStep(from: .list, depth: 3), .back(2))
+        XCTAssertEqual(PhoneStack([work]).browseStep(from: .list, depth: 1), .push, "a list no Browse led to")
     }
 
     #if os(iOS)
     /// Brief 184: the system's toolbar group makes a control as wide as its image's alignment rectangle plus 14 pt. Every
-    /// pill glyph's image has the same alignment width, the widest glyph's (the flip speaker's at medium weight, 31 pt), so
-    /// every control is 45 pt, the widest 0.9.20 drew.
+    /// pill glyph's image has the same alignment width, so every control is one width: since brief 234 the narrowest the
+    /// system makes, 36 pt, which with its gap of 16 sets the glyphs 52 pt apart (they stood 61 apart).
     func testEveryPillGlyphHasOneAlignmentWidth() throws {
-        XCTAssertEqual(PillGlyph.itemWidth, 45, "the flip speaker's item in 0.9.20")
-        XCTAssertEqual(PillGlyph.alignmentWidth, 31)
-        let speaker = try XCTUnwrap(PillGlyph.symbol("speaker.wave.2", role: .menu))
-        XCTAssertEqual(speaker.size.width - speaker.alignmentRectInsets.left - speaker.alignmentRectInsets.right,
-                       PillGlyph.alignmentWidth, accuracy: 0.01, "the widest glyph sets the width")
+        XCTAssertEqual(PillGlyph.spacing, 52)
+        XCTAssertEqual(PillGlyph.itemWidth, 36)
+        XCTAssertEqual(PillGlyph.alignmentWidth, 22)
         for (name, role) in PillGlyph.glyphs {
             for bold in [false, true] {
                 for scale in [CGFloat(2), 3] {
@@ -358,9 +377,9 @@ final class MobileChromeTests: XCTestCase {
     }
 
     /// Each glyph is the symbol itself (so the system draws it at the screen's scale and shows it large in the Large
-    /// Content Viewer), its alignment rectangle widened on the screen's pixel grid and centred on the symbol's, so the
-    /// glyph stands where the system set it.
-    func testPillGlyphsAreTheSymbolsWidenedOnThePixelGrid() throws {
+    /// Content Viewer), its alignment rectangle set on the screen's pixel grid and centred on the symbol's, so the
+    /// glyph stands in the middle of its control.
+    func testPillGlyphsAreTheSymbolsCentredOnThePixelGrid() throws {
         for (name, role) in PillGlyph.glyphs {
             for bold in [false, true] {
                 for scale in [CGFloat(2), 3] {
@@ -375,10 +394,9 @@ final class MobileChromeTests: XCTestCase {
                     XCTAssertEqual((widening.left * scale).rounded(), widening.left * scale, accuracy: 0.001,
                                    "\(what) on the pixel grid")
                     XCTAssertEqual(widening.left, widening.right, accuracy: 1 / scale + 0.001, "\(what) centred")
-                    // A glyph wider than the rectangle (the speaker under Bold Text, 35.33 pt) overhangs it evenly, and
-                    // keeps 4 pt either side inside its 45 pt control.
+                    // The widest (the speaker under Bold Text, 35.33 pt) still keeps to its own control, 16 pt from the next.
                     let insets = symbol.alignmentRectInsets
-                    XCTAssertLessThanOrEqual(symbol.size.width - insets.left - insets.right, PillGlyph.itemWidth - 8, what)
+                    XCTAssertLessThanOrEqual(symbol.size.width - insets.left - insets.right, PillGlyph.itemWidth, what)
                 }
             }
         }
@@ -465,60 +483,111 @@ final class MobileChromeTests: XCTestCase {
         XCTAssertEqual(PillGlyph.image("gearshape", look: PillGlyph.Look(role: .button, scale: 2)).scale, 2)
     }
 
-    /// The magnifying glass carries Browse's first-run tip, and a bar button takes a popover tip only when its label is a
-    /// bare image; for a bare image the system sizes the control by the image's own width. So its image is itself the
-    /// alignment width (45 pt with the system's 14), the glyph centred on it and wholly on it, in both weights and scales.
-    func testTheTipCarryingImageIsTheAlignmentWidthItself() throws {
-        for bold in [false, true] {
-            for scale in [CGFloat(2), 3] {
-                let look = PillGlyph.Look(role: .button, bold: bold, scale: scale, accent: .systemBlue)
-                let what = "\(bold ? "bold " : "")at \(Int(scale))x"
-                let image = PillGlyph.paddedImage(MobileTopControl.browse.symbol, look: look)
-                XCTAssertEqual(image.size.width, PillGlyph.alignmentWidth, accuracy: 0.001, what)
-                XCTAssertEqual(image.size.width + PillGlyph.itemPadding, PillGlyph.itemWidth, accuracy: 0.001, what)
-                XCTAssertEqual(image.scale, scale, what)
-                XCTAssertEqual(image.renderingMode, .alwaysOriginal, "drawn in the accent, \(what)")
-                let symbol = try XCTUnwrap(PillGlyph.symbol(MobileTopControl.browse.symbol, look: look))
-                let left = PillGlyph.widening(of: symbol, scale: scale).left - symbol.alignmentRectInsets.left
-                XCTAssertGreaterThanOrEqual(left, 0, "not clipped on the left, \(what)")
-                XCTAssertLessThanOrEqual(left + symbol.size.width, image.size.width + 0.001, "nor on the right, \(what)")
+    /// Every screen keeps its three controls in the system's own bar, each 36 pt with 16 pt between (brief 234), from the
+    /// narrowest bar (an iPhone 16 with Display Zoom) to the widest: one that does not fit goes into the system's "…". Each
+    /// screen is hosted in a window as the iPhone shows it and its bar's buttons are measured.
+    func testEveryScreenKeepsItsThreeControlsInTheBar() throws {
+        let container = ModelContainerFactory.preview()
+        let profile = Profile()
+        container.mainContext.insert(profile)
+        func check(_ name: String, _ screen: some View, _ kind: MobileScreenKind?, width: CGFloat) throws {
+            let window = try host(screen, kind, width: width, container: container)
+            defer { window.isHidden = true }
+            let buttons = barButtons(in: window)
+            XCTAssertEqual(buttons.count, kind == nil ? 2 : 3, "\(name) at \(width) keeps its controls in the bar: \(buttons)")
+            for frame in buttons { XCTAssertEqual(frame.width, PillGlyph.itemWidth, accuracy: 0.5, "\(name) at \(width): \(frame)") }
+            for (a, b) in zip(buttons, buttons.dropFirst()) {
+                XCTAssertEqual(b.midX - a.midX, PillGlyph.spacing, accuracy: 0.5, "\(name) at \(width)")
             }
         }
-        XCTAssertFalse(PillGlyph.paddedImage("magnifyingglass", look: PillGlyph.Look(role: .button))
-                           === PillGlyph.image("magnifyingglass", look: PillGlyph.Look(role: .button)),
-                       "kept apart from the widened symbol in the cache")
+        try check("Today", ListScreen(item: .today), .tabRoot, width: 375)
+        try check("Flipboard", ListScreen(item: .flipboard), .tabRoot, width: 393)
+        try check("Completed", ListScreen(item: .completed), .list, width: 375)
+        // The iPad and the open Duo have two, at the same distance: their sidebar stands where Browse would.
+        try check("An iPad's Today", ListScreen(item: .today), nil, width: 700)
+        // Browse, whose bar holds the profile as well, with the longest name it shows at each width.
+        for width in [CGFloat(320), 375, 393, 402, 430, 440] {
+            let names = (1...20).map { String(repeating: "n", count: $0) }
+            profile.displayName = names.last { nameFit($0, bar: width) == .name($0) } ?? ""
+            try check("Browse, \(profile.displayName),", BrowseView(), .browse, width: width)
+        }
     }
 
-    /// Brief 184 (N5): each control is 45 pt in the system's own bar, and Browse keeps both of its controls in it (a
-    /// wider control pushed the gear into the system's overflow menu). Browse is hosted in a window as the iPhone shows
-    /// it and its bar's buttons are measured.
-    func testEachControlIs45PtAndBrowseKeepsBoth() throws {
-        let container = ModelContainerFactory.preview()
-        let root = NavigationStack {
-            BrowseView()
-                .environment(\.mobileChrome, MobileChrome(control: .settings))
+    /// Browse's profile button at the top left of a bar `width` wide.
+    private func nameFit(_ name: String?, bar width: CGFloat) -> BrowseProfileButton.Fit {
+        let room = BrowseProfileButton.room(barWidth: width) - BrowseProfileButton.pictureWidth - HITSpacing.s
+        return BrowseProfileButton.fit(name: name, maxWidth: room, width: BrowseProfileButton.textWidth)
+    }
+
+    /// Brief 234: the magnifying glass on Browse itself puts the caret in the search field, every time it is tapped.
+    func testTheMagnifyingGlassOnBrowsePutsTheCaretInTheSearchField() throws {
+        let opener = BrowseOpener()
+        let window = try host(BrowseView(), .browse, opener: opener, width: 393, container: ModelContainerFactory.preview())
+        defer { window.isHidden = true }
+        let field = try XCTUnwrap(all(window).compactMap { $0 as? UITextField }.first, "the search field")
+        XCTAssertFalse(field.isFirstResponder, "not before it is asked")
+        for time in ["the first time", "again"] {
+            opener.searchRequests += 1
+            XCTAssertTrue(wait { field.isFirstResponder }, time)
+            field.resignFirstResponder()
+            XCTAssertTrue(wait { !field.isFirstResponder })
         }
-        .environment(PopoutController())
-        .modelContainer(container)
+    }
+
+    private struct Host: View {
+        let screen: AnyView
+        @State var path: [Int]
+        var body: some View {
+            NavigationStack(path: $path) {
+                SwiftUI.Group { if path.isEmpty { screen } else { Color.clear } }
+                    .navigationDestination(for: Int.self) { _ in screen }
+            }
+        }
+    }
+
+    /// `screen` in a window `width` wide, on a tab's first screen or pushed (with Back), or as the iPad shows it (nil), once
+    /// its bar has settled.
+    private func host(_ screen: some View, _ kind: MobileScreenKind?, opener: BrowseOpener? = nil, width: CGFloat,
+                      container: ModelContainer) throws -> UIWindow {
+        let shown = AnyView(screen.environment(\.mobileChrome, kind.map { MobileChrome(screen: $0, browse: opener) }))
+        let root = Host(screen: shown, path: kind == .browse || kind == .list ? [1] : [])
+            .environment(PopoutController())
+            .modelContainer(container)
         // A window in the test host's own scene: a window with none shows no bar.
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 852)
         window.rootViewController = UIHostingController(rootView: root)
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
-        let bar = try XCTUnwrap(all(window).compactMap { $0 as? UINavigationBar }.first, "Browse's bar")
-        let identified = all(bar).filter { ["browseNew", "settingsButton"].contains($0.accessibilityIdentifier ?? "") }
-        let buttons = all(bar).filter { String(describing: type(of: $0)).contains("ButtonBarButton") }
-            .map { $0.convert($0.bounds, to: window) }
-            .filter { $0.minX > 200 && $0.width > 30 }
-        XCTAssertEqual(buttons.count, 2, "Browse keeps both controls in its bar: \(buttons), \(identified)")
-        for frame in buttons {
-            XCTAssertEqual(frame.width, PillGlyph.itemWidth, accuracy: 0.5, "\(frame)")
+        // Settled: the same buttons in the same places at three looks in a row.
+        var last: [CGRect] = [], same = 0
+        _ = wait {
+            let now = barButtons(in: window)
+            same = !now.isEmpty && now == last ? same + 1 : 0
+            last = now
+            return same >= 3
         }
+        return window
+    }
+
+    /// The pill's buttons in `window`'s bar, left to right.
+    private func barButtons(in window: UIWindow) -> [CGRect] {
+        guard let bar = all(window).compactMap({ $0 as? UINavigationBar }).last else { return [] }
+        return all(bar).filter { String(describing: type(of: $0)).contains("ButtonBarButton") }
+            .map { $0.convert($0.bounds, to: window) }
+            .filter { $0.minX > window.frame.width / 2 - 40 && $0.width > 30 }
+            .sorted { $0.minX < $1.minX }
+    }
+
+    private func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+
+    private func wait(_ done: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            if done() { return true }
+        }
+        return false
     }
 
     /// The glyphs are `PillGlyph`'s only in the toolbar group; the Duo's title row and the Mac keep the symbol.
@@ -626,15 +695,21 @@ final class MobileChromeTests: XCTestCase {
         let long = BrowseProfileButton.textWidth("Alexandria")
         XCTAssertGreaterThan(short, 0)
         XCTAssertGreaterThan(long, short)
-        // Measured on an iPhone 17 (2026-11-04): the name's first ten characters (80 pt) kept Browse's New and gear, its
-        // first eleven (94 pt) pushed the gear into a "…" overflow. The room leaves a margin for an iPhone 16.
-        func real(_ name: String?) -> BrowseProfileButton.Fit {
-            BrowseProfileButton.fit(name: name, maxWidth: BrowseProfileButton.maxNameWidth, width: BrowseProfileButton.textWidth)
+    }
+
+    /// Beside three controls (brief 234) the name stands only where it fits: a wider one pushed the gear into the system's
+    /// "…" (`testEveryScreenKeepsItsThreeControlsInTheBar` asks the bar itself).
+    func testBrowsesBarLeavesTheNameWhatIsLeft() {
+        XCTAssertEqual(nameFit("Joanna", bar: 440), .name("Joanna"), "an iPhone Pro Max")
+        XCTAssertEqual(nameFit(nil, bar: 440), .prompt("Add name"))
+        XCTAssertEqual(nameFit("Joanna", bar: 393), .avatarOnly, "an iPhone 16")
+        XCTAssertEqual(nameFit("Al", bar: 393), .name("Al"))
+        XCTAssertEqual(nameFit(nil, bar: 393), .avatarOnly)
+        XCTAssertEqual(nameFit("Joanna", bar: 375), .avatarOnly)
+        for bar in [CGFloat(375), 393, 402, 430, 440] {
+            XCTAssertGreaterThanOrEqual(BrowseProfileButton.room(barWidth: bar), BrowseProfileButton.pictureWidth, "the picture at \(bar)")
         }
-        XCTAssertLessThan(BrowseProfileButton.maxNameWidth, 80)
-        XCTAssertEqual(real("George"), .name("George"))
-        XCTAssertEqual(real("George Thornton"), .name("George"))
-        XCTAssertEqual(real(nil), .prompt("Add name"))
+        XCTAssertLessThan(BrowseProfileButton.room(barWidth: 320), BrowseProfileButton.pictureWidth, "Display Zoom: the controls go first")
     }
     #endif
 }

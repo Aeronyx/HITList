@@ -18,6 +18,8 @@ struct TaskRow: View {
     var onMove: ((Date?) -> Void)? = nil
     /// What the list does when the menu's Delete goes through, before the task goes (Upcoming clears its selection).
     var onDelete: (() -> Void)? = nil
+    /// The list it is in, where that is sorted by hand: the row can be put in another place, by a drag or by VoiceOver.
+    var byHand: HandSort? = nil
     /// Completes or un-completes the task; the list owns this so it can animate the row out.
     var onToggleCompletion: () -> Void
     @State private var picksDate = false
@@ -32,6 +34,11 @@ struct TaskRow: View {
     @Environment(\.taskMetaWraps) private var metaWraps
     /// Beside the upright island (the Duo's outer display) the title and meta line are a step larger.
     @Environment(\.listIslandPlacement) private var islandPlacement
+    #if os(macOS)
+    @Environment(\.showsTaskRowTools) private var showsTools
+    #else
+    private let showsTools = false
+    #endif
     @HITEffectsSetting private var effects
     /// Settings → Accessibility → Display → Differentiate Without Colour: the priority, otherwise only the check
     /// circle's colour, is written on the second line too (brief 94).
@@ -61,13 +68,19 @@ struct TaskRow: View {
                 .separatorClearsTheBarColumn()
                 .taskRowSpeech(label: task.title, value: TaskRowSpeech.value(speechParts),
                                actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: isSwitch),
-                               toggle: onToggleCompletion)
+                               step: byHand.map { hand in { hand.step(task.id, by: $0) } }, toggle: onToggleCompletion)
+                #if os(macOS)
+                .modifier(TaskRowTools(choice: TaskRowToolChoice(task, byHand: byHand != nil), id: task.id, byHand: byHand, title: task.title,
+                                       group: showProject ? task.project.map { ($0.name, $0.colorHex) } : nil,
+                                       compact: compactRows, isHeld: pickDateShown.wrappedValue,
+                                       edit: { popouts?.open(task) }, reschedule: { calendar.toggle(pickDateShown) }))
+                #endif
                 // Pick Date…: the app's calendar on the row, the task's day ringed; a day moves it there, No date removes it.
                 // Fitted as the editor's date card is (brief 196).
                 .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.dueDate, now: now,
                              onPick: { move(to: $0) }, onRemove: { move(to: nil) })
         }
-        .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion)
+        .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion, reaches: showsTools)
         .contextMenu {
             Menu("Priority") {
                 ForEach(Priority.allCases, id: \.self) { p in
@@ -84,6 +97,9 @@ struct TaskRow: View {
             // One event on the calendar, by choice (brief 136); only for a dated task. A switch's too, as its editor offers:
             // it puts one event on the switch's due day and changes nothing in the task.
             AddToCalendarButton(task: task)
+            #if os(iOS)
+            LiveTaskButton(task: task) // Show on Lock Screen (brief 236)
+            #endif
             Divider()
             Button(role: .destructive) {
                 Self.deleteFromMenu(task, popouts: popouts, in: context, then: onDelete)
@@ -150,7 +166,7 @@ struct TaskRow: View {
     }
 
     /// What the row shows, for VoiceOver (`TaskRowSpeech`): the day or time as the meta line has it.
-    private var speechParts: TaskRowSpeech.Parts {
+    var speechParts: TaskRowSpeech.Parts {
         var parts = TaskRowSpeech.Parts(completed: task.isCompleted, isSwitch: isSwitch, priority: task.priorityValue)
         if !isSwitch, let due = task.dueDate {
             if !hidesDay {
@@ -165,7 +181,7 @@ struct TaskRow: View {
         parts.checklist = task.subtaskProgress
         parts.labels = task.labelList.map(\.name)
         if showProject { parts.group = task.project?.name }
-        parts.notes = task.notes.isEmpty ? nil : TaskLimits.firstLine(of: task.notes)
+        parts.notes = TaskNotes.firstLine(of: task.notes)
         return parts
     }
 
@@ -458,18 +474,18 @@ struct TaskRowTitle: View {
     }
 }
 
-/// The description's first line under the title, Todoist style; nothing without one.
+/// The description's first line under the title, Todoist style, as words: no list's marker and no Markdown (round 44); nothing without one.
 struct TaskRowNotes: View {
     let notes: String
 
     var body: some View {
-        if !notes.isEmpty {
-            Text(TaskLimits.firstLine(of: notes))
+        if let line = TaskNotes.firstLine(of: notes) {
+            Text(line)
                 .font(HITType.subheadline)
                 .foregroundStyle(Theme.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .accessibilityLabel("Description: \(TaskLimits.firstLine(of: notes))")
+                .accessibilityLabel("Description: \(line)")
         }
     }
 }
@@ -493,12 +509,18 @@ extension View {
     /// A task row's place in its list: its own insets (the same above and below, and the same on every list, so rows
     /// are equal heights and sit the same distance under every header), the hairline, and the slide toward the
     /// trailing edge while the list fades it out (`CompletionMotion`), a render offset only so the layout doesn't move.
-    func taskRowChrome(compact: Bool, completionPhase: CompletionPhase?, calmMotion: Bool) -> some View {
+    ///
+    /// `reaches` (the Mac's lists): the mouse finds the row in its insets too (`TaskRowReach`).
+    func taskRowChrome(compact: Bool, completionPhase: CompletionPhase?, calmMotion: Bool, reaches: Bool = false) -> some View {
         let slide = completionPhase == .animating && !calmMotion ? CompletionMotion.slideDistance : 0
         return self
             .listRowInsetsOnMargin(compact: compact) // the list's margin, the system's on iPhone (brief 99)
             .listRowSeparatorTint(Theme.separator)
+            #if os(macOS)
+            .contentShape(TaskRowReach(isOn: reaches, compact: compact))
+            #else
             .contentShape(Rectangle())
+            #endif
             .offset(x: slide)
             .animation(CompletionMotion.slideAway(calmMotion: calmMotion), value: slide)
     }

@@ -24,6 +24,9 @@ struct HighlightTextField: NSViewRepresentable {
     var onCaretChange: ((Int?) -> Void)? = nil
     /// Where the caret goes with the owner's next text (`TokenHighlightField.caretRequest`).
     var caretRequest: HighlightCaretRequest? = nil
+    /// Several lines on their way in, and words of the owner's (`TokenHighlightField.onLines`, `.insertion`).
+    var onLines: ((_ lines: String, _ range: NSRange) -> Bool)? = nil
+    var insertion: HighlightInsertion? = nil
     var onSubmit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -69,6 +72,10 @@ struct HighlightTextField: NSViewRepresentable {
             }
         }
         textView.highlightLayout.runs = runs
+        // After this update: it changes the text, which the owner is then told.
+        if let insertion = context.coordinator.newInsertion() {
+            DispatchQueue.main.async { textView.insertFromOwner(insertion) }
+        }
         textView.onSubmit = { [weak coordinator = context.coordinator, weak textView] in
             // What the owner makes of the text now is its own (the card empties for the next task), never an older text.
             if let textView { coordinator?.agreement.agree(textView.string) }
@@ -119,6 +126,8 @@ struct HighlightTextField: NSViewRepresentable {
         let undoManager = UndoManager()
         /// The last caret ask applied (`HighlightCaretRequest.serial`).
         var appliedCaretSerial: Int?
+        /// The last insertion applied (`HighlightInsertion.serial`).
+        private var appliedInsertion: Int?
         /// The caret last told to the owner, so only a move is told.
         private var lastCaret: Int??
         /// What the field and its owner agree the text is, and what the field has told since (brief 220).
@@ -132,6 +141,13 @@ struct HighlightTextField: NSViewRepresentable {
             guard let ask = parent.caretRequest, ask.serial != appliedCaretSerial else { return nil }
             appliedCaretSerial = ask.serial
             return ask.offset
+        }
+
+        /// The owner's insertion, if it is a new one; asked for once.
+        func newInsertion() -> HighlightInsertion? {
+            guard let ask = parent.insertion, ask.serial != appliedInsertion else { return nil }
+            appliedInsertion = ask.serial
+            return ask
         }
 
         func takeOwnersText(_ text: String, into textView: HighlightNSTextView) {
@@ -391,17 +407,35 @@ final class HighlightNSTextView: NSTextView {
         nextResponder?.tryToPerform(#selector(NSResponder.cancelOperation(_:)), with: sender)
     }
 
-    /// A paste, drop or dictation with line breaks lands as the same words on one line, still undoable.
+    /// A paste, drop or dictation with line breaks is the owner's to ask about (`onLines`), else it lands as the same words on one
+    /// line, still undoable.
     override func shouldChangeText(in range: NSRange, replacementString replacement: String?) -> Bool {
         guard let replacement, replacement.contains(where: \.isNewline), !hasMarkedText() else {
             return super.shouldChangeText(in: range, replacementString: replacement)
         }
-        let text = string as NSString
-        let before = range.location > 0 ? Character(text.substring(with: NSRange(location: range.location - 1, length: 1))) : nil
-        let after = NSMaxRange(range) < text.length ? Character(text.substring(with: NSRange(location: NSMaxRange(range), length: 1))) : nil
-        let single = TitleReturn.singleLine(replacement, before: before, after: after)
-        insertText(single, replacementRange: range)
+        if coordinator?.parent.onLines?(replacement, range) != true { insertOnOneLine(replacement, over: range) }
         return false
+    }
+
+    /// Words of the owner's where the caret is, as a paste puts them there: undoable, and the owner is told the text as for typing.
+    func insertFromOwner(_ insertion: HighlightInsertion) {
+        guard !hasMarkedText() else { return }
+        let range = selectedRange(), (before, after) = neighbours(of: range)
+        if insertion.asksAboutLines, coordinator?.parent.onLines?(insertion.text, range) == true { return }
+        insertText(insertion.words(before: before, after: after), replacementRange: range)
+    }
+
+    /// Pasted `lines` over `range`, their line breaks made spaces.
+    private func insertOnOneLine(_ lines: String, over range: NSRange) {
+        let (before, after) = neighbours(of: range)
+        insertText(TitleReturn.singleLine(lines, before: before, after: after), replacementRange: range)
+    }
+
+    /// The characters on either side of `range`, nil at an end of the text.
+    private func neighbours(of range: NSRange) -> (before: Character?, after: Character?) {
+        let text = string as NSString
+        return (range.location > 0 ? Character(text.substring(with: NSRange(location: range.location - 1, length: 1))) : nil,
+                NSMaxRange(range) < text.length ? Character(text.substring(with: NSRange(location: NSMaxRange(range), length: 1))) : nil)
     }
 
     /// Backspace: with the caret right after a box (nothing selected, nothing being composed), the box goes
@@ -488,15 +522,23 @@ final class HighlightNSTextView: NSTextView {
     }
 
     override func cursorUpdate(with event: NSEvent) {
+        guard isOnTop(at: event) else { return }
         cursor(at: convert(event.locationInWindow, from: nil)).set()
     }
 
     /// The text view sets the I-beam on every move; over a box it does not get the chance, and over the words
     /// the I-beam is set again after it, whatever else answered.
     override func mouseMoved(with event: NSEvent) {
+        guard isOnTop(at: event) else { return }
         let cursor = cursor(at: convert(event.locationInWindow, from: nil))
         if cursor != .pointingHand { super.mouseMoved(with: event) }
         cursor.set()
+    }
+
+    /// Whether a click there would be the title's. It hears the mouse also under a picker's card or a toast, whose pointer it then is
+    /// (round 44).
+    private func isOnTop(at event: NSEvent) -> Bool {
+        window?.contentView?.superview?.hitTest(event.locationInWindow)?.isDescendant(of: self) ?? false
     }
 
     /// A click (or a tap on a touch Mac) on a box switches it off; anywhere else it is the text view's.

@@ -1,22 +1,58 @@
 name: Tests
 
+# A push gets core and the Mac's tests at everyday depth. Each night the whole depth (`TestDepth`) and the iPhone's suite run on
+# master, when it moved since the last night that was green: what a trimmed run could miss by chance is found there, so a red night is to
+# be read like a red push.
 on:
   push:
     branches: [master]
+    # Not for words alone. dev/cloudkit is code: a test holds the engine to its schema file. (The last pattern that matches counts.)
+    paths: ['**', '!**.md', '!docs/**', '!dev/**', 'dev/cloudkit/**', '!relay/**']
   pull_request:
     branches: [master]
+  schedule:
+    - cron: '17 8 * * *' # UTC
+  workflow_dispatch: # by hand, as the night does it
 
-# Every commit on master gets its own run; a pull request's superseded runs are cancelled.
+permissions:
+  contents: read
+  actions: read
+
+# Every push to master gets its own run; a pull request's superseded runs are cancelled.
 concurrency:
-  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.sha || 'night' }}
   cancel-in-progress: true
 
 jobs:
+  moved:
+    # A night with nothing new asks for no Mac. By the last green night's commit, not by the clock: what was committed days ago may
+    # have been pushed today.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.ask.outputs.run }}
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=yes
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            last="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow tests.yml --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)"
+            echo "the last green night was at ${last:-none}, this one is at $GITHUB_SHA"
+            if [ "$last" = "$GITHUB_SHA" ]; then run=no; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: moved
+    if: needs.moved.outputs.run == 'yes'
     # macos-26 (arm64) is the newest GA image with Xcode 26.x; see actions/runner-images.
     runs-on: macos-26
-    # The Mac's tests alone take about 19 minutes on a fast Mac (round 41), and building and core come on top.
-    timeout-minutes: 75
+    timeout-minutes: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 60 || 150 }}
+    env:
+      HITLIST_TEST_LOGS: ${{ github.workspace }}/build.noindex/test-logs
+      HITLIST_TEST_PARTS: 3 # one for each of the runner's processors
     steps:
       - uses: actions/checkout@v7
 
@@ -38,20 +74,25 @@ jobs:
           key: spm-${{ runner.os }}-${{ hashFiles('HITListCore/Package.swift', 'HITListCore/Package.resolved', 'HITListCore/Sources/**', 'HITListCore/Tests/**') }}
           restore-keys: spm-${{ runner.os }}-
 
-      - name: HITListCore tests
-        run: swift test --package-path HITListCore
-
       # Unsigned: the tests use the in-memory store and HITListApp.init's XCTest guard, so no CloudKit
       # entitlement or provisioning profile is needed.
-      - name: App tests (macOS, unsigned)
-        env:
-          HITLIST_TEST_LOGS: ${{ runner.temp }}/hitlist-tests
-        run: scripts/test.sh --unsigned macos
+      - name: The scripts, core and the Mac's tests
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: scripts/test.sh --unsigned scripts core macos
+
+      - name: The scripts, core and the Mac's tests, whole
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: scripts/test.sh --unsigned --whole scripts core macos
+
+      # Also after a failure above: the two say different things.
+      - name: The iPhone's tests
+        if: "!cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')"
+        run: scripts/test.sh --unsigned ios
 
       - name: Upload test logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: test-logs
-          path: ${{ runner.temp }}/hitlist-tests
+          path: build.noindex/test-logs
           if-no-files-found: ignore

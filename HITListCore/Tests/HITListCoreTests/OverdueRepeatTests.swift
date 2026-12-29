@@ -252,7 +252,7 @@ final class OverdueRepeatTests: XCTestCase {
     /// weekdays, months and years walk.
     func testAYearsOverdueDailyTaskLandsTomorrow() {
         let cal = Self.newYork
-        let started = Date()
+        let started = SyncInvariantsTests.cpuSeconds()
         assertAllDay(.daily, from: (2001, 1, 1), completed: (2026, 12, 2, 10, 0), lands: (2026, 12, 3), in: [cal])
         assertTimed(Self.at9, from: (2001, 1, 1, 9, 0), completed: (2026, 12, 2, 10, 0), lands: (2026, 12, 3, 9, 0), in: [cal])
         // Every 3 days from Mon 1 Jan 2001: 9,466 days on is a multiple of 3 plus 1, so Wed 2 Dec is one past an
@@ -265,7 +265,7 @@ final class OverdueRepeatTests: XCTestCase {
         assertAllDay(RecurrenceRule(frequency: .monthly), from: (2001, 1, 31), completed: (2026, 12, 2, 10, 0),
                      lands: (2026, 12, 31), in: [cal])
         assertAllDay(.weekdays, from: (2025, 11, 3), completed: (2026, 12, 2, 10, 0), lands: (2026, 12, 3), in: [cal])
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5, "four leaps, a walk of 311 months and one of 282 weekdays")
+        XCTAssertLessThan(SyncInvariantsTests.cpuSeconds() - started, 5, "four leaps, a walk of 311 months and one of 282 weekdays")
     }
 
     /// A rule on weekdays does not leap: "every 2 weeks on Sun and Thu at 4:30" in Santiago, due Thu 8 Jul 2027 at 00:17 and

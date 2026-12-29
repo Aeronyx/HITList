@@ -377,6 +377,17 @@ enum TaskActions {
         try? context.save()
     }
 
+    /// Writes the places a row dragged in a list sorted by hand asks for (`ManualOrder.changes`), to those tasks alone, in one save.
+    static func place(_ tasks: [TaskItem], at places: [UUID: Int], in context: ModelContext) {
+        guard !places.isEmpty else { return }
+        for task in tasks {
+            guard let place = places[task.id], task.sortOrder != place else { continue }
+            task.sortOrder = place
+            task.touch()
+        }
+        do { try context.saveUnlessHeld() } catch { context.takeBack() }
+    }
+
     /// The Repeat menu (task popout, its date card, Custom…): sets or clears the task's repeat and saves, as typing
     /// its words would (brief 97, `RecurrenceRule.picked`): a task with no date gets the repeat's next occurrence
     /// ("Every month on the 28th" picked on the 11th starts on the 28th; it used to start today); a dated one keeps
@@ -490,6 +501,35 @@ enum TaskActions {
         move.before.apply(to: task)
         task.touch()
         try? context.save()
+        return true
+    }
+
+    /// A task moved to another Group (nil: to none) outside its card, as its Undo needs it (round 44): the Groups by id.
+    struct GroupMove: Equatable {
+        let id: UUID
+        let before: UUID?
+        let after: UUID?
+    }
+
+    /// `setProject`, and what it changed; nil when the task is there already.
+    static func move(_ task: TaskItem, toGroup group: Project?, in context: ModelContext) -> GroupMove? {
+        let before = task.project?.id
+        guard before != group?.id else { return nil }
+        setProject(group, of: task, in: context)
+        return GroupMove(id: task.id, before: before, after: group?.id)
+    }
+
+    /// Undo of a move to a Group, the checklist with it: nothing if the task or the Group it came from has gone, or it was moved
+    /// again since.
+    @discardableResult
+    static func undo(_ move: GroupMove, in context: ModelContext) -> Bool {
+        guard let task = task(withID: move.id, in: context), task.project?.id == move.after else { return false }
+        var group: Project?
+        if let id = move.before {
+            group = (try? context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.id == id })))?.first
+            guard group != nil else { return false }
+        }
+        setProject(group, of: task, in: context)
         return true
     }
 

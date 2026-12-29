@@ -40,6 +40,11 @@ struct TokenHighlightField: View {
     var onCaretChange: ((Int?) -> Void)? = nil
     /// Where the caret goes with the owner's next text (a row picked from the reminder list): applied once.
     var caretRequest: HighlightCaretRequest? = nil
+    /// Several lines pasted (dropped, dictated) over `range` of the text (UTF-16). True: the owner asks about them and the text stays as
+    /// it is. Nil or false: they become one line, as ever.
+    var onLines: ((_ lines: String, _ range: NSRange) -> Bool)? = nil
+    /// Words the owner puts in where the caret is, as a paste would: applied once.
+    var insertion: HighlightInsertion? = nil
     var onSubmit: () -> Void
 
     /// The highlight's corners (George, brief 28: "slightly rounded, like a button").
@@ -58,7 +63,7 @@ struct TokenHighlightField: View {
     private var field: some View {
         HighlightTextField(placeholder: placeholder, text: $text, runs: runs, style: look ?? .current(),
                            isFocused: focus.wrappedValue, onFocusChange: { report($0) },
-                           onCaretChange: onCaretChange, caretRequest: caretRequest,
+                           onCaretChange: onCaretChange, caretRequest: caretRequest, onLines: onLines, insertion: insertion,
                            onSubmit: onSubmit)
             #if os(macOS)
             // SwiftUI sets the pointer over its own views; told nothing, it showed the arrow over the title's
@@ -168,6 +173,24 @@ struct TokenHighlightField: View {
 struct HighlightCaretRequest: Equatable {
     var offset: Int
     var serial: Int
+}
+
+/// The owner's ask to put `text` in at the caret, over a selection (quick add's "Paste", brief 237); `serial` tells a new ask from one
+/// already applied.
+struct HighlightInsertion: Equatable {
+    var text: String
+    var serial: Int
+    /// Several lines are the owner's to ask about first (`TokenHighlightField.onLines`).
+    var asksAboutLines = true
+
+    /// On one line, as it goes in between `before` and `after`: with a space where two words would run into one.
+    func words(before: Character?, after: Character?) -> String {
+        var words = TitleReturn.singleLine(text, before: before, after: after)
+        func isOfAWord(_ character: Character?) -> Bool { character.map { $0.isLetter || $0.isNumber } ?? false }
+        if isOfAWord(before), isOfAWord(words.first) { words = " " + words }
+        if isOfAWord(after), isOfAWord(words.last) { words += " " }
+        return words
+    }
 }
 
 /// Return typed into a one-line title (the quick-add field and the editor's title, both vertical fields that

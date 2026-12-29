@@ -8,7 +8,7 @@ import XCTest
 final class SpokenDayTests: XCTestCase {
     /// Near a month's and a year's end, at four times of day (UTC).
     static let moments: [Date] = [(2026, 10, 21), (2026, 12, 28), (2026, 12, 31), (2027, 1, 30), (2027, 2, 28), (2027, 4, 30)]
-        .flatMap { day in [(7, 0), (13, 0), (18, 30), (23, 50)].map { Fixed.date(day.0, day.1, day.2, $0.0, $0.1) } }
+        .flatMap { day in TestDepth.of([(7, 0), (23, 50)], whole: [(7, 0), (13, 0), (18, 30), (23, 50)]).map { Fixed.date(day.0, day.1, day.2, $0.0, $0.1) } }
 
     func parser(_ now: Date = Fixed.now) -> QuickAddParser {
         QuickAddParser(now: now, calendar: Fixed.calendar, knownProjects: ["Work"], knownLabels: ["errand"])

@@ -70,6 +70,10 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>HITList uses your approximate location to keep your companion on local time and dressed for the weather where you are. Only Apple's weather and map services see it, and HITList never stores it.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>HITList listens only after you press the microphone in quick add, and writes what you say into the task. Your words are read on this device, and no recording is kept.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Inter_18pt-Light.ttf</string>

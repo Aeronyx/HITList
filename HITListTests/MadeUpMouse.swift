@@ -10,9 +10,33 @@ import SwiftUI
         super.init()
         #if os(macOS)
         MainActor.assumeIsolated { MadeUpMouse.keepThePersonsOut() }
+        PromptWaits.start()
         #endif
     }
 }
+
+#if os(macOS)
+/// On a Mac, XCTest waits for an `async` setUp, tearDown or test in rounds of the main run loop of up to a tenth of a second, and
+/// looks between two rounds whether it has ended: with nothing going on in the app each of them took 0.1 s, so most tests took
+/// 0.2 s at least and the suite four minutes more, all of it waiting (round 44). A round ends early when a source of the loop has
+/// been handled, so one is handled every other thousandth of a second. It does nothing else.
+private enum PromptWaits {
+    nonisolated(unsafe) private static var timer: DispatchSourceTimer?
+
+    static func start() {
+        guard timer == nil else { return }
+        var context = CFRunLoopSourceContext()
+        context.perform = { _ in }
+        guard let loop = CFRunLoopGetMain(), let source = CFRunLoopSourceCreate(nil, 0, &context) else { return }
+        CFRunLoopAddSource(loop, source, .defaultMode)
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "tests.prompt-waits", qos: .userInteractive))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(2), leeway: .milliseconds(1))
+        timer.setEventHandler { CFRunLoopSourceSignal(source); CFRunLoopWakeUp(loop) }
+        timer.resume()
+        self.timer = timer
+    }
+}
+#endif
 
 #if os(macOS)
 /// The mouse of the Mac's tests.
@@ -56,6 +80,43 @@ import SwiftUI
                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
             view.mouseMoved(with: moved)
         }
+    }
+
+    /// Moves to `point` of a window (its own coordinates), as AppKit tells it: every tracking area there hears of it, in every
+    /// hosting view of the window and whatever is drawn over it. `move(over:to:)` tells one hosting view alone, which cannot show that
+    /// another one goes on hovering under a card (round 44).
+    static func move(in window: NSWindow, to point: NSPoint) {
+        // From another window: that one hears it leave.
+        if let old = self.window, old !== window { tell(old, from: place, to: farAway) }
+        let before = self.window === window ? place : farAway
+        self.window = window
+        place = point
+        tell(window, from: before, to: point)
+    }
+
+    private static func tell(_ window: NSWindow, from before: NSPoint, to point: NSPoint) {
+        guard let root = window.contentView?.superview ?? window.contentView else { return }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let now = ProcessInfo.processInfo.systemUptime
+        var left: [() -> Void] = [], entered: [() -> Void] = [], moved: [() -> Void] = []
+        for view in all(root) where !view.isHiddenOrHasHiddenAncestor {
+            for area in view.trackingAreas where area.owner === view {
+                let rect = area.options.contains(.inVisibleRect) ? view.visibleRect : area.rect.intersection(view.visibleRect)
+                let isIn = rect.contains(view.convert(point, from: nil)), wasIn = rect.contains(view.convert(before, from: nil))
+                if isIn != wasIn, area.options.contains(.mouseEnteredAndExited),
+                   let event = NSEvent.enterExitEvent(with: isIn ? .mouseEntered : .mouseExited, location: point, modifierFlags: [], timestamp: now,
+                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                      trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil) {
+                    if isIn { entered.append { view.mouseEntered(with: event) } } else { left.append { view.mouseExited(with: event) } }
+                }
+                if isIn, area.options.contains(.mouseMoved),
+                   let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: now,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                    moved.append { view.mouseMoved(with: event) }
+                }
+            }
+        }
+        (left + entered + moved).forEach { $0() }
     }
 
     /// Whether SwiftUI's hover answers it on this macOS: a test that needs it skips where it does not.

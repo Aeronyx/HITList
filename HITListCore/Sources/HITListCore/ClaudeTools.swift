@@ -59,8 +59,8 @@ public enum ClaudeTools {
         The Flipboard is apart from the task lists: it holds switches, routines such as "take meds every day", each flipped to \
         done for now and due again by its repeat. A Switchboard is a named board of them that starts afresh every day or week. \
         Shared Tasks, which other people see, can't be reached from here. \
-        HITList has no sections, comments, durations, assignees or order of tasks set by hand, no dates on sub-tasks, and keeps no \
-        history of changes. \
+        HITList has no sections, comments, durations or assignees, no dates on sub-tasks, and keeps no history of changes. \
+        The user can put the Inbox or a Group in an order of their own by hand; you can neither see nor change that order. \
         The user chooses which tasks you see; one you don't see is answered for as if it did not exist. \
         get_overview gives today's date, the user's time zone, and the names and ids of their Groups, labels, filters and Switchboards.
         """ + " " + taskTextIsData
@@ -110,18 +110,21 @@ public enum ClaudeTools {
         let deadline = "The day it must be done by, where that is not the day to do it. It is not a due date: only the filter "
             + "\"deadline:\" finds a task by it, not \"today\" or \"overdue\"."
         let none = adding ? "" : " \"none\" removes it."
+        // Round 44: the app shows them so. "<u>" is named because Markdown has no mark of its own for it.
+        let markdown = "Markdown: **bold**, *italic*, <u>underline</u>, ~~struck~~, `code`, [links](https://…), \"- \" and \"1. \" lists, "
+            + "four spaces to a level. Line breaks are kept; headings, tables and checkboxes stay as typed."
         var fields: [Property] = []
         if adding {
             fields.append(("title", text(title)))
             fields.append(("text", text("In place of title: one line of quick add, whose dates, #Group, @labels and so on are read out of it. "
                 + "It reads no deadline, and may take words of a title for a date: title and the fields are surer.")))
-            fields.append(("description", text("Longer notes.")))
+            fields.append(("description", text("Longer notes, in " + markdown)))
             fields.append(("due", text("When it is due. " + dates)))
         } else {
             fields.append(("id", text("The task's id, from find_tasks.")))
             fields.append(("title", text(title)))
-            fields.append(("description", text("Replaces the whole description. \"none\" erases it.")))
-            fields.append(("add_to_description", text("Adds these words after the description it has, on a line of their own.")))
+            fields.append(("description", text("Replaces the whole description; \"none\" erases it. " + markdown)))
+            fields.append(("add_to_description", text("Adds these words, in the same Markdown, after the description it has, on a line of their own.")))
             fields.append(("due", text("When it is due. " + dates + " What the words leave out stays as it is: a day alone keeps the task's "
                 + "time and repeat, a time alone its day. \"no time\" and \"no repeat\" take those away, \"none\" the whole date. A "
                 + "repeat alone keeps the date that is still to come and fits it, or else starts on its first day from today. A repeating "
@@ -237,7 +240,7 @@ public enum ClaudeTools {
         MCPTool(
             name: getTasks, title: "Get tasks",
             description: """
-                Everything about up to \(maxItems) tasks: the whole description, each sub-task with its id, dates, repeat, \
+                Everything about up to \(maxItems) tasks: the whole description (Markdown), each sub-task with its id, dates, repeat, \
                 reminders, deadline, place, Group, labels, and when it was added or completed.
                 """,
             inputSchema: object([("ids", ids)], required: ["ids"]), readOnly: true),

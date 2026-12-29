@@ -155,7 +155,6 @@ final class SweepPolishUITests: XCTestCase {
 
     private func openSettings() {
         tab("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
         let gear = app.buttons["settingsButton"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()

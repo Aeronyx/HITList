@@ -238,8 +238,8 @@ final class Rev219WholeAppTests: XCTestCase {
         }
     }
 
-    /// From the row's foot to the card's.
-    private let cardFoot: CGFloat = 13.5
+    /// From the row's foot to the card's: the row has the list's room under it.
+    private let cardFoot: CGFloat = 13.5 + ListMetrics.addRowRoom
 
     /// The inline card's row in the window.
     private func cardRow() throws -> NSRect {
@@ -255,12 +255,11 @@ final class Rev219WholeAppTests: XCTestCase {
         try open(tasks: 60)
         let scrolling = try list()
         scroll(scrolling, toTheFoot: true)
+        // The list is where the card is whole and stays there (`InlineAddRoomTests`): it needs no scrolling.
         popouts.openQuickAdd(.today, placement: .inline("list"))
         spin(0.5)
-        scroll(scrolling, toTheFoot: true)
         try type("Buy milk", return: true)
         XCTAssertEqual(popouts.addedToast?.message, "Added to Inbox")
-        scroll(scrolling, toTheFoot: true)
         return scrolling
     }
 
@@ -270,8 +269,8 @@ final class Rev219WholeAppTests: XCTestCase {
         try type("Call the plumber")
         picture("219b the toast over the inline card")
         let row = try cardRow()
-        // The Add pill's middle: 48 pt in from the card's right edge, 37 up from its foot.
-        click(NSPoint(x: row.maxX - 28.5 - 48, y: row.minY + cardFoot + 37))
+        // The Add pill's middle: 16 pt and half its 56 in from the card's right edge, 12 and half its 34 up from its foot.
+        click(NSPoint(x: row.maxX - 28.5 - 44, y: row.minY + cardFoot + 29))
         spin(0.4)
         picture("219b after a click on Add")
         let titles = try context.fetch(FetchDescriptor<TaskItem>()).map(\.title)
@@ -289,7 +288,7 @@ final class Rev219WholeAppTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(pill.minY, row.maxY - cardFoot, "clear of the card: \(pill) over \(row)")
         XCTAssertLessThan(pill.maxY, content.bounds.height - 40, "inside the window")
         // The ×: left of the Add pill.
-        click(NSPoint(x: row.maxX - 28.5 - 98, y: row.minY + cardFoot + 37))
+        click(NSPoint(x: row.maxX - 28.5 - 94, y: row.minY + cardFoot + 29))
         spin(0.5)
         XCTAssertNil(popouts.task, "the click on × went to the toast")
         XCTAssertFalse(popouts.state.isInlineOpen("list"), "the empty card closes")
@@ -396,10 +395,11 @@ final class Rev219WholeAppTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(pill.minY, top, "above the card, whose top is at \(top): \(pill)")
         try type("Call the plumber")
         spin(0.2)
-        // The Add pill's middle: 12 pt and half its 56 in from the card's right edge (854), 12 and half its 34 up from its foot.
+        // The Add pill's middle: 12 pt and half its 56 in from the card's right edge (854); under the title 8 pt, the chips' 32, 8 more
+        // and half its 34.
         let field = try title()
         let words = field.convert(field.bounds, to: nil)
-        click(NSPoint(x: 854 - 12 - 28, y: words.minY - 12 - 30 - 12 - 17))
+        click(NSPoint(x: 854 - 12 - 28, y: words.minY - 8 - 32 - 8 - 17))
         spin(0.3)
         picture("219b after a click on the board card's Add")
         XCTAssertTrue(try context.fetch(FetchDescriptor<TaskItem>()).contains { $0.title == "Call the plumber" },
@@ -635,7 +635,7 @@ final class Rev219SwipeEndsTests: XCTestCase {
     /// Two toasts with the same words, one after the other ("Moved to Tomorrow" twice): the second is in its place.
     func testTheNextToastWithTheSameWordsIsInItsPlace() throws {
         list { model, window, host in
-            for wait in [0.0, 0.05, 0.12] {
+            for wait in TestDepth.of([0.0, 0.12], whole: [0.0, 0.05, 0.12, 0.3]) {
                 model.message = "Moved to Tomorrow"
                 spin(0.6)
                 let usual = blue(host)
@@ -644,6 +644,7 @@ final class Rev219SwipeEndsTests: XCTestCase {
                 for step in 1...6 { mouse(window, .leftMouseDragged, 540 - CGFloat(step) * 20) }
                 mouse(window, .leftMouseUp, 420)
                 if wait > 0 { spin(wait) }
+                for _ in 0..<50 where model.message != nil { spin(0.02) }
                 XCTAssertNil(model.message)
                 model.message = "Moved to Tomorrow"
                 spin(0.6)

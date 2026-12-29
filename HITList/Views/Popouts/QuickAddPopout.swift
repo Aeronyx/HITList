@@ -5,7 +5,7 @@ import HITListCore
 
 /// The quick-add card, the same everywhere: on iPhone a detached oval floating just above the keyboard
 /// over a dimmed screen (`PopoutHost`), on the Mac the 560 pt panel near the top of the window, or
-/// expanded in place of a list's "Add task" row.
+/// expanded in place of a list's "Add task" row. How tall it is and what shares a line: `Metrics`.
 ///
 /// "Task Name" in `HITType.taskName` (Inter bold, a step above `body`: 19 pt on iPhone), then one slim horizontally scrolling bar of
 /// compact chips: "+" (Description, Labels, Location, Deadline, Repeat, Subtasks), Date, Priority, Reminder,
@@ -20,8 +20,37 @@ struct QuickAddPopout: View {
 
     /// The iPhone oval's corner radius.
     static let cardRadius: CGFloat = 28
-    /// Inside the card: generous, on every side.
+    /// Inside the Flipboard's cards (`SwitchCard`, `SwitchboardCard`), on every side. Quick add has measures of its own (`Metrics`).
     static let padding: CGFloat = 20
+
+    /// The card's measures (round 44; George: "the task box should probably be a bit smaller/not as tall"). Until 1.0.2 the × and the
+    /// pill had a line to themselves under the chips on every device: on the Mac a 66 pt band with nothing at its left, in a card
+    /// 151 pt tall. There and on the iPad they stand at the end of the chips' line now, so a card is its title and one line: 87 pt in
+    /// a list and 97 as the ⌘N panel. The iPhone and the board's 270 pt card keep two lines, closer together: one line would leave
+    /// the chips two thirds of the row they have.
+    struct Metrics: Equatable {
+        /// From the card's border to its words and controls. Never under 12 (the floors of round 22).
+        var sides: CGFloat, top: CGFloat, bottom: CGFloat
+        /// Between the card's lines.
+        var gap: CGFloat
+        /// The chips, the × and the pill share the last line.
+        var isOneLine: Bool
+
+        static let inline = Metrics(sides: 16, top: 12, bottom: 12, gap: 8, isOneLine: true)
+        static let panel = Metrics(sides: 16, top: 16, bottom: 16, gap: 10, isOneLine: true)
+        static let phone = Metrics(sides: 16, top: 16, bottom: 14, gap: 8, isOneLine: false)
+        static let compact = Metrics(sides: CompactQuickAddCard.padding, top: CompactQuickAddCard.padding,
+                                     bottom: CompactQuickAddCard.padding, gap: 8, isOneLine: false)
+
+        /// `closesAfterSave` is the iPhone's docked card, which goes after each task; the panel of the Mac and the iPad stays.
+        static func of(_ style: Style, isDocked: Bool) -> Metrics {
+            switch style {
+            case .inline: inline
+            case .compact: compact
+            case .floating: isDocked ? phone : panel
+            }
+        }
+    }
 
     let context: QuickAddContext
     var style: Style = .floating
@@ -47,7 +76,11 @@ struct QuickAddPopout: View {
 
     @State private var draft: QuickAddDraft
     @State private var openChip: Chip?
+    #if DEBUG
+    @State private var errorMessage = PopoutController.debugCardError
+    #else
     @State private var errorMessage: String?
+    #endif
     /// iPhone: the card has added its task and is on its way out; a second submit in that instant (Return
     /// delivered twice, a tap on the pill during the fade) must not add it again. The draft is left as it
     /// is while the card fades (`closesAfterSave`), so this flag is what makes the save idempotent.
@@ -57,7 +90,9 @@ struct QuickAddPopout: View {
     /// Not `@FocusState`: the title is a native text view whose own bridge is the one thing that moves its
     /// keyboard (`TokenHighlightField.focus`).
     @State private var titleFocused = false
-    @FocusState private var notesFocused: Bool
+    /// Nor is the description's (`NotesField`).
+    @State private var notesFocused = false
+    @State private var notesFormatter = NotesFormatter()
     @FocusState private var locationFocused: Bool
     /// The sub-task line with the cursor (`SubtaskLineField` keeps its own focus; this asks for it).
     @State private var focusedLine: Int?
@@ -69,6 +104,16 @@ struct QuickAddPopout: View {
     @State private var listHighlight = 0
     /// The "!" word Esc closed the list on (its offset): it stays closed until the caret leaves that word.
     @State private var listClosedAt: Int?
+    /// The microphone (brief 237): the pill's, while there is nothing to add.
+    @State private var speech = SpeechListener()
+    /// Lines pasted into the title that wait for "Add 7 tasks" or "Keep as one".
+    @State private var pasted: PastedQuestion?
+    /// Words on their way into the title at the caret ("Paste", "Keep as one"), once (`HighlightInsertion`).
+    @State private var insertion: HighlightInsertion?
+    /// The clipboard holds text: "Paste" is in the "+" menu.
+    @State private var canPaste = false
+    /// Paste was pressed and the system kept the clipboard to itself.
+    @State private var pasteWasRefused = false
 
     enum Chip: Hashable { case date, priority, reminder, project, labels, deadline, repeating }
 
@@ -108,8 +153,9 @@ struct QuickAddPopout: View {
         let result = draft.result(parser, parsed: parsed)
         let chips = draft.chips(parser, parsed: parsed, result: result)
         let word = bangWord
-        VStack(alignment: .leading, spacing: HITSpacing.m) {
-            TokenHighlightField(placeholder: "Task Name", text: $draft.text, tokens: parsed.tokens,
+        let metrics = Metrics.of(style, isDocked: closesAfterSave)
+        VStack(alignment: .leading, spacing: metrics.gap) {
+            TokenHighlightField(placeholder: speech.placeholder ?? "Task Name", text: $draft.text, tokens: parsed.tokens,
                                 priority: parsed.priority, focus: $titleFocused, bordered: false,
                                 onDisable: { token in
                                     // The keep-as-text tip has been used: it goes for good (brief 162).
@@ -120,15 +166,15 @@ struct QuickAddPopout: View {
                                     withAnimation(HITMotion.quick(reduceMotion: reduceMotion)) { draft.switchBackOn(token) }
                                 },
                                 onCaretChange: { caret = $0 }, caretRequest: caretRequest,
-                                onSubmit: save)
+                                onLines: ask, insertion: insertion,
+                                onSubmit: submit)
                 .accessibilityIdentifier("quickAddTitle")
                 // The reminder list on "!" (brief 175), drawn outside the card by whoever presents it.
                 .reminderList(reminderList(word, chips: chips, parser: parser))
                 // First-run tips (brief 52): the syntax, then, once something lights up, how to undo a highlight.
                 .quickAddTips(hasHighlight: parsed.tokens.contains { !$0.isSuperseded })
             if draft.shows(.description) {
-                HITField("Description", text: $draft.notes, systemImage: "text.alignleft", axis: .vertical, lineLimit: 1...5)
-                    .focused($notesFocused)
+                descriptionField
                     .transition(.opacity)
             }
             if draft.shows(.subtasks) {
@@ -147,13 +193,17 @@ struct QuickAddPopout: View {
                     .transition(.opacity)
                     .accessibilityIdentifier("quickAddLocation")
             }
-            optionBar(chips, parser: parser)
             if let errorMessage {
                 Text(errorMessage).font(HITType.caption).foregroundStyle(HITColor.danger)
             }
-            footer(canAdd: !result.title.isEmpty)
+            if let notice { QuickAddNoticeLine(notice: notice) }
+            if let pasted {
+                PastedTasksQuestion(question: pasted, onAdd: addSeveral, onKeep: keepAsOne, onForget: forgetPasted)
+            } else {
+                foot(chips, parser: parser, metrics: metrics, canAdd: !result.title.isEmpty)
+            }
         }
-        .padding(style == .compact ? CompactQuickAddCard.padding : Self.padding)
+        .padding(EdgeInsets(top: metrics.top, leading: metrics.sides, bottom: metrics.bottom, trailing: metrics.sides))
         // The chips' picker cards (inside the window on the Mac).
         .pickerOverlay()
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: draft.extras)
@@ -164,7 +214,7 @@ struct QuickAddPopout: View {
                 draft = stored
             }
             titleFocused = true
-            onDraftChange(draft.hasContent)
+            onDraftChange(hasContent)
             tellNextTask()
         }
         #if os(macOS)
@@ -180,10 +230,18 @@ struct QuickAddPopout: View {
                 titleFocused = true
             }
         }
-        .onChange(of: draft.hasContent) { _, has in onDraftChange(has) }
+        .onChange(of: hasContent) { _, has in onDraftChange(has) }
         .onChange(of: draft) { _, _ in
             storeDraft()
             tellNextTask()
+        }
+        .stopsListening(speech, title: draft.text, hasTitleFocus: titleFocused, isElsewhere: isElsewhere, isGoing: isClosing)
+        .watchesClipboard($canPaste)
+        .onChange(of: pasted) { _, _ in tellNextTask() }
+        // Typed on: the lines were pasted into another title than this one.
+        .onChange(of: draft.text) { _, _ in
+            pasted = nil
+            pasteWasRefused = false
         }
         // A list that opens or narrows starts on its first row; a list Esc closed stays closed while the caret is in
         // that word.
@@ -202,7 +260,7 @@ struct QuickAddPopout: View {
             #endif
         }
         #if os(macOS)
-        .onExitCommand(perform: onClose)
+        .onExitCommand(perform: pasted == nil ? onClose : forgetPasted)
         #endif
     }
 
@@ -359,6 +417,7 @@ struct QuickAddPopout: View {
     /// "+": the options that have no chip until you ask for them.
     private var plusMenu: some View {
         Menu {
+            if canPaste { Button("Paste", systemImage: "doc.on.clipboard", action: paste) }
             Button("Description", systemImage: "text.alignleft") { reveal(.description) }
             Button("Labels", systemImage: "tag") { reveal(.labels) }
             Button("Location", systemImage: "mappin.and.ellipse") { reveal(.location) }
@@ -566,29 +625,154 @@ struct QuickAddPopout: View {
         return projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map { Color(hex: $0.colorHex) } ?? PopoutTint.project
     }
 
-    // MARK: Footer
+    // MARK: The foot: the chips, the × and the pill
 
-    /// `canAdd`: the text makes a title (the body's one parse says so).
-    private func footer(canAdd: Bool) -> some View {
-        HStack(spacing: HITSpacing.s) {
-            Spacer(minLength: HITSpacing.s)
-            Button(action: onClose) { Image(systemName: "xmark") }
-                .buttonStyle(HITButtonStyle(.ghost, size: .small, shape: .circle))
-                // Its glyph grew past its circle and against the Add pill at the largest size (brief 173).
-                .dynamicTypeSize(...HITType.controlSizeCap)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Close")
-                .help("Close (Esc)")
-            // Hollow and faded while there is nothing to add; filled with the accent from the first
-            // character (George, build 11). A pill, so it never reads as a second "+".
-            // The same pill as the editor's Confirm (`ConfirmPill`, brief 36).
-            ConfirmPill(kind: canAdd ? .primary : .secondary) { TapHaptic.play(); save() }
-            .opacity(canAdd ? 1 : 0.55)
-            .animation(HITMotion.quick(reduceMotion: reduceMotion), value: canAdd)
-            .disabled(!canAdd)
-            .accessibilityLabel("Add task")
-            .accessibilityIdentifier("quickAddSave")
-            .help("Add task (Return)")
+    /// One line or two (`Metrics.isOneLine`). With the description open there are always two: its formatting stands at the second line's
+    /// start (`footLeading`). One layout that changes, never two of them, so the chips' row stays the same view and keeps its place.
+    private func foot(_ chips: QuickAddChips, parser: QuickAddParser, metrics: Metrics, canAdd: Bool) -> some View {
+        let isOneLine = metrics.isOneLine && !draft.shows(.description)
+        let layout = isOneLine ? AnyLayout(HStackLayout(spacing: HITSpacing.s))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: metrics.gap))
+        return layout {
+            optionBar(chips, parser: parser)
+            HStack(spacing: HITSpacing.s) {
+                if !isOneLine {
+                    footLeading
+                    Spacer(minLength: 0)
+                }
+                closeButton
+                addButton(canAdd: canAdd)
+            }
+        }
+    }
+
+    /// At the start of the second line: empty but for what the description needs while it is written in.
+    private var footLeading: some View { NotesFormatBar(formatter: notesFormatter) }
+
+    /// The description in the box of the card's other fields (`HITField`).
+    private var descriptionField: some View {
+        HStack(alignment: .firstTextBaseline, spacing: HITSpacing.s) {
+            Image(systemName: "text.alignleft")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(notesFocused ? Theme.accent : Theme.secondaryText)
+                .accessibilityHidden(true)
+            NotesField(placeholder: "Description", text: $draft.notes, focus: $notesFocused, formatter: notesFormatter, place: .box, maxLines: 5,
+                       onSubmit: save)
+                .accessibilityIdentifier("quickAddDescription")
+        }
+        .modifier(HITFieldChrome(isFocused: notesFocused))
+    }
+
+    private var closeButton: some View {
+        Button(action: onClose) { Image(systemName: "xmark") }
+            .buttonStyle(HITButtonStyle(.ghost, size: .small, shape: .circle))
+            // Its glyph grew past its circle and against the Add pill at the largest size (brief 173).
+            .dynamicTypeSize(...HITType.controlSizeCap)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel("Close")
+            .help("Close (Esc)")
+    }
+
+    /// `canAdd`: the text makes a title (the body's one parse says so). Filled with the accent from the first character (George, build
+    /// 11); hollow until then, and the microphone (brief 237). A pill, so it never reads as a second "+": the same as the editor's Confirm
+    /// (`ConfirmPill`, brief 36).
+    private func addButton(canAdd: Bool) -> some View {
+        QuickAddPill(canAdd: canAdd, speech: speech, add: submit, speak: speak)
+    }
+
+    /// The pill, and Return on the Mac: the pasted lines if they wait for an answer, else the task, with the last words of one being spoken.
+    private func submit() {
+        if pasted == nil { speech.whenDone(save) } else { addSeveral() }
+    }
+
+    // MARK: Speaking and pasting (brief 237)
+
+    private func speak() {
+        errorMessage = nil
+        pasteWasRefused = false
+        // Before it listens: the keyboard's coming must not count as its going.
+        titleFocused = true
+        speech.start(in: $draft.text, parser: parser)
+    }
+
+    /// Pasted lines that wait for an answer are as much in the card as words in its title: closing it asks first.
+    private var hasContent: Bool { draft.hasContent || pasted != nil }
+
+    /// Something else in the card has the person: the microphone goes off.
+    private var isElsewhere: Bool { openChip != nil || isPaused || pasted != nil }
+
+    private var notice: QuickAddNotice? {
+        if pasteWasRefused { return .pasteRefused }
+        // Its place is the title's placeholder, unless a chip has written something there.
+        if speech.state == .preparing, !draft.isEmpty { return QuickAddNotice(words: SpeechListener.gettingReady) }
+        return speech.trouble?.notice
+    }
+
+    /// "Paste": the clipboard at the caret, by the road of ⌘V and the keyboard's Paste, so several lines ask the same question.
+    private func paste() {
+        speech.stop()
+        Task {
+            guard let text = await QuickAddClipboard.text() else {
+                pasteWasRefused = true
+                return
+            }
+            insert(text)
+        }
+    }
+
+    private func insert(_ text: String, asksAboutLines: Bool = true) {
+        insertion = HighlightInsertion(text: text, serial: (insertion?.serial ?? 0) + 1, asksAboutLines: asksAboutLines)
+        titleFocused = true
+    }
+
+    /// Several lines on their way into the title. False: they are one task's (`PastedTasks`), and go in on one line.
+    private func ask(_ lines: String, at range: NSRange) -> Bool {
+        guard let question = PastedQuestion(lines, into: draft, at: range, parser: parser) else { return false }
+        errorMessage = nil
+        speech.cancel() // its last words would change the title, and the question would go with it
+        speech.forgetTrouble()
+        withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { pasted = question }
+        AccessibilityNotification.Announcement("\(question.add), or keep as one?").post()
+        return true
+    }
+
+    private func forgetPasted() {
+        withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { pasted = nil }
+        titleFocused = true
+    }
+
+    private func keepAsOne() {
+        guard let pasted else { return }
+        forgetPasted()
+        insert(pasted.text, asksAboutLines: false)
+    }
+
+    /// A task for each line, as `save` adds one.
+    private func addSeveral() {
+        guard let pasted, !hasSavedForClose else { return }
+        TapHaptic.play()
+        do {
+            let (added, place) = try withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) {
+                try SeveralTasks.add(pasted.drafts, parser: parser, groups: projects.map(\.name), in: modelContext)
+            }
+            CompletionFeedback.shared.taskAdded() // once, however many lines
+            errorMessage = nil
+            if closesAfterSave { hasSavedForClose = true }
+            if let cardID, let popouts { QuickAddDraftStore.clear(card: cardID, from: popouts.draftDefaults) }
+            if !closesAfterSave {
+                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
+                    draft.reset()
+                    self.pasted = nil
+                }
+                focusedLine = nil
+                titleFocused = true
+            }
+            onSaved()
+            popouts?.showAdded(.several(added), to: place, after: closesAfterSave ? .seconds(PopoutHost.retractDuration + 0.1) : .zero)
+            AccessibilityNotification.Announcement(PopoutController.addedMessage(.several(added), to: place)).post()
+            Task { await NotificationScheduler.reschedule(context: modelContext) }
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -658,7 +842,7 @@ struct QuickAddPopout: View {
     /// change of the draft, not of the answer: letters typed on the heels of Return leave the answer as it was before it.
     private func tellNextTask() {
         guard !hasSavedForClose else { return }
-        popouts?.nextTask(isBegun: draft.hasContent || openChip != nil)
+        popouts?.nextTask(isBegun: draft.hasContent || openChip != nil || pasted != nil)
     }
 
     /// Keeps what is in the card, under its id, so a kill in the background loses nothing. Not once the
@@ -679,15 +863,17 @@ struct QuickAddPopout: View {
         let result = draft.result(parser)
         guard !result.title.isEmpty, !hasSavedForClose else { return }
         do {
-            let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame).
+            let arrives = HITMotion.enter(reduceMotion: reduceMotion)
+            let notes = TaskLimits.clampedNotes(TaskNotes.savedParts(draft.notes).kept)
             let added: PopoutController.AddedToast.Added, place: String
             if group(result.projectName) == .sharedTasks {
                 // Into the shared store, for the people it is shared with (brief 64).
-                let row = try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles)
+                let row = try withAnimation(arrives) { try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles) }
                 added = .shared(SharedTaskRef(row))
                 place = SharedTasksGroup.name
             } else {
-                let task = try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext)
+                let task = try withAnimation(arrives) { try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext) }
                 if !notes.isEmpty {
                     task.notes = notes
                     task.touch() // brief 143: the notes carry their own moment
@@ -698,6 +884,7 @@ struct QuickAddPopout: View {
                 // A switch is on the Flipboard and in no list ("Floss every day @Flipboard").
                 place = Flipboard.isMember(task) ? "Flipboard" : task.project?.name ?? "Inbox"
             }
+            CompletionFeedback.shared.taskAdded() // round 44: once, however many sub-tasks this saved
             errorMessage = nil
             // A task added from the card: the syntax tip has done its work (brief 162).
             HITTip(.quickAddSyntax).invalidate(reason: .actionPerformed)

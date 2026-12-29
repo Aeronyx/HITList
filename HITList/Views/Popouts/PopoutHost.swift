@@ -123,6 +123,8 @@ struct PopoutHost: ViewModifier {
             // (brief 94). The toasts drawn below stay reachable.
             // `isEnabled`: `accessibilityHidden(false)` would un-hide whatever inside is hidden (the companion on the "+").
             .accessibilityHidden(true, isEnabled: coversContent)
+            // Nor is anything there hovered: a sidebar row stayed lit under quick add (round 44).
+            .hoverCovered(by: coversContent)
             // The Duo's editor column (`DuoEditorColumn`) is part of the shell.
             .environment(\.editorCarryOver, carryOver)
             .environment(\.toastScrolls, coversContent ? .covered : .list)
@@ -152,7 +154,8 @@ struct PopoutHost: ViewModifier {
                     // A move's toast (brief 213), alone: showing it put every other toast away.
                     // The completion toast in the hand (George's rule: the whole pill is the Undo; a swipe puts it away).
                     if let move = popouts.moveToast {
-                        CompletionToast(message: move.message, symbol: "calendar", hint: "Undoes the move") {
+                        CompletionToast(message: move.message, symbol: move.symbol, action: move.action, hint: move.hint,
+                                        answersCommandZ: !move.isRefusal) {
                             popouts.undoMove(in: context)
                         } onDismiss: {
                             popouts.dismissSoloToast()
@@ -173,8 +176,10 @@ struct PopoutHost: ViewModifier {
             // open for the next task, and its toast is the only word that this one was added.
             .overlay(alignment: style.cornerToasts ? .bottomTrailing : .bottomLeading) {
                 if let shown = popouts.addedToast {
-                    CompletionToast(message: shown.message, symbol: "plus.circle.fill", action: "Open",
-                                    hint: "Opens the new task", answersCommandZ: false) {
+                    CompletionToast(message: shown.message, shorter: shown.shorter, symbol: "plus.circle.fill",
+                                    action: shown.undoes ? "Undo" : "Open",
+                                    hint: shown.undoes ? "Takes the new tasks away again" : "Opens the new task",
+                                    answersCommandZ: shown.undoes) {
                         popouts.open(shown.added, in: context)
                     } onDismiss: {
                         popouts.dismissSoloToast()
@@ -313,6 +318,7 @@ struct PopoutHost: ViewModifier {
                 .presentationCornerRadius(HITRadius.card + 10)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
+                .hoverWindow()
                 #if os(iOS)
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                     guard !isRaised else { return }
@@ -421,7 +427,10 @@ struct PopoutHost: ViewModifier {
                                   isPaused: confirmingDiscard,
                                   onClose: requestClose,
                                   onSaved: { popouts.didSave(); if !usesPanel { retireQuickAdd() } },
-                                  onDraftChange: { quickAddHasContent = $0 })
+                                  onDraftChange: { has in
+                                      quickAddHasContent = has
+                                      if !has { confirmingDiscard = false }
+                                  })
             // One view per card: a new card opened over the Mac panel (⌘N, the toolbar "+") starts with its
             // own empty draft, its own list and its own stored draft. The panel used to keep the old card's
             // view, whose text then outlived the close and came back at the next launch.
@@ -650,18 +659,21 @@ struct ConfirmPill: View {
     }
 }
 
-/// `HITButtonStyle`'s colours and states at the Confirm pill's size.
-private struct ConfirmPillStyle: ButtonStyle {
+/// `HITButtonStyle`'s colours and states at the Confirm pill's size. `tint`: the glyph in a colour of its own (quick add's microphone,
+/// the accent on the hollow pill).
+struct ConfirmPillStyle: ButtonStyle {
     let kind: HITButtonStyle.Kind
+    var tint: Color?
 
     func makeBody(configuration: Configuration) -> some View {
-        ConfirmPillBody(configuration: configuration, kind: kind)
+        ConfirmPillBody(configuration: configuration, kind: kind, tint: tint)
     }
 }
 
 private struct ConfirmPillBody: View {
     let configuration: ButtonStyle.Configuration
     let kind: HITButtonStyle.Kind
+    let tint: Color?
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
@@ -670,13 +682,13 @@ private struct ConfirmPillBody: View {
         let look = HITButtonStyle.Appearance(kind: kind, isPressed: configuration.isPressed,
                                              isHovered: isHovered, isEnabled: isEnabled)
         configuration.label
-            .foregroundStyle(look.foreground)
+            .foregroundStyle(tint ?? look.foreground)
             .frame(width: ConfirmPill.width, height: ConfirmPill.height)
             .background(Capsule().fill(look.fill))
             .overlay(Capsule().strokeBorder(look.border, lineWidth: 1))
             .contentShape(Capsule())
             .opacity(look.opacity)
-            .onHover { isHovered = $0 }
+            .hitHover { isHovered = $0 }
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
             .animation(HITMotion.standard(reduceMotion: reduceMotion), value: isEnabled)
@@ -973,6 +985,7 @@ private struct ListCompletionToast: ViewModifier {
             .overlay(alignment: .bottomTrailing) {
                 if !drawnByHost, let message {
                     CompletionToast(message: message, onUndo: onUndo, onDismiss: onDismiss)
+                        .keepsClear(of: popouts.inlineCard)
                         .frame(maxWidth: CompletionToast.panelMaxWidth, alignment: .trailing)
                         .padding(HITSpacing.l)
                         .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))

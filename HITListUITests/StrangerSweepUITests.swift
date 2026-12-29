@@ -869,10 +869,7 @@ final class StrangerSweepUITests: XCTestCase {
     }
 
     private func openSettings() {
-        if isPhoneShell {
-            go("inbox")
-            openBrowse()
-        } else { showSidebar() }
+        if isPhoneShell { go("inbox") } else { showSidebar() }
         let candidates = [app.buttons["settingsButton"].firstMatch, app.buttons["sidebar-settings"].firstMatch,
                           app.buttons.matching(NSPredicate(format: "label == %@", "Settings")).firstMatch]
         for button in candidates where button.waitForExistence(timeout: 2) {

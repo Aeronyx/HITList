@@ -4,8 +4,8 @@ import SwiftData
 import HITListCore
 
 /// The iPhone's Browse, the Mac sidebar as a page, pushed onto the current tab's stack by the magnifying
-/// glass at the top right (brief 35; the gear there opens Settings): the search field on top, the saved
-/// filters as a row of chips under it (brief 61), then Groups (Inbox first, the default grey Group, then each
+/// glass at the top right (brief 35), which here puts the caret in the search field (brief 234): the search field on top,
+/// the saved filters as a row of chips under it (brief 61), then Groups (Inbox first, the default grey Group, then each
 /// Group in its colour with its open count, Shared Tasks last, brief 64) and Labels, each header with its "+", then
 /// Completed, the quick add guide and Settings (`lastRows`; the Flipboard is a tab). A Group or a label swipes left to Delete (brief 73;
 /// `SidebarItem.swipesToDelete`), through its menu's path.
@@ -51,6 +51,10 @@ struct BrowseView: View {
     /// Where the island stands upright (the Duo's outer display) the profile, the bolt and the pill share the large
     /// title's row: the profile is its picture alone there, so "Browse" keeps the size every other title has.
     @Environment(\.islandPlacement) private var islandPlacement
+    /// The magnifying glass at the top right asks here for the search field.
+    @Environment(\.mobileChrome) private var mobileChrome
+    /// The bar's width, for what fits beside Back (`BrowseProfileButton.room`). Nil until the screen is laid out.
+    @State private var barWidth: CGFloat?
 
     /// What the field holds, once rested: nothing, words to find, or a filter query (`SearchIntent`, brief 61).
     private var intent: SearchIntent { SearchIntent(fed, now: now) }
@@ -58,7 +62,8 @@ struct BrowseView: View {
     var body: some View {
         let intent = intent
         VStack(spacing: 0) {
-            HITField("Search or filter: #Work, p1", text: $search, systemImage: "magnifyingglass", clearable: true)
+            HITField("Search or filter: #Work, p1", text: $search, systemImage: "magnifyingglass", clearable: true,
+                     focusRequests: mobileChrome?.browse?.searchRequests ?? 0)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -94,7 +99,7 @@ struct BrowseView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             // Where the controls stand in the title's row the picture is the first of them (`titleRowLeading`).
-            if !islandPlacement.isSide { profileItem }
+            if !islandPlacement.isSide, profileRoom >= BrowseProfileButton.pictureWidth { profileItem }
         }
         .screenChrome {
             Menu {
@@ -115,6 +120,7 @@ struct BrowseView: View {
         .environment(\.titleRowLeading, islandPlacement.isSide ? AnyView(profileButton.padding(.trailing, -4)) : nil)
         // Adding from Browse itself goes to the Inbox; a pushed Group or label sets its own context.
         .quickAddEntry(.inbox, showsButton: false)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .onAppear { now = Date() }
         .task { counts.start(context, labels: true) }
         .onReceive(CalendarChange.moments) { now = $0 } // brief 82's follow-up: a new zone or day shows at once, not at the next minute
@@ -130,6 +136,12 @@ struct BrowseView: View {
 
     // MARK: - Profile
 
+    /// How wide the profile may be: its picture alone in the Duo's title row, and until the bar has been measured.
+    private var profileRoom: CGFloat {
+        guard !islandPlacement.isSide, let barWidth else { return BrowseProfileButton.pictureWidth }
+        return BrowseProfileButton.room(barWidth: barWidth)
+    }
+
     /// Top left, beside Back. Plain on iOS 26 (outside the toolbar's shared glass), like the sync bolt.
     @ToolbarContentBuilder
     private var profileItem: some ToolbarContent {
@@ -143,7 +155,7 @@ struct BrowseView: View {
 
     /// The profile menu (brief 53): Account settings…, What's New, Send Beta Feedback… and the version.
     private var profileButton: some View {
-        BrowseProfileMenu(avatarOnly: islandPlacement.isSide) { settingsRequest = SettingsSheetRequest(page: .account) }
+        BrowseProfileMenu(room: profileRoom) { settingsRequest = SettingsSheetRequest(page: .account) }
             .accessibilityIdentifier("browse-profile")
     }
 
@@ -392,16 +404,26 @@ struct BrowseView: View {
 /// shows its first word, then only the avatar; before a name is set, the empty avatar and "Add your name"
 /// (or "Add name" where that doesn't fit).
 struct BrowseProfileButton: View {
-    /// The picture alone, whatever the name: in the large title's row on the Duo's outer display (round 21), where a
-    /// name beside it made the system shrink "Browse" to three quarters of every other title.
-    var avatarOnly = false
+    /// How wide the button may be (`room`). In the large title's row on the Duo's outer display that is the picture alone,
+    /// whatever the name (round 21): a name beside it made the system shrink "Browse" to three quarters of every other title.
+    var room: CGFloat = pictureWidth
     @Query private var profiles: [Profile]
 
     static let avatarSize: CGFloat = 28
-    /// The name's room. The iOS 26 bar keeps the centre free for the inline title: on an iPhone 17 a leading
-    /// item whose text is wider than 80–94 pt pushes Browse's New and gear into a "…" overflow (measured
-    /// 2026-11-04), and an iPhone 16 is 9 pt narrower. 74 pt keeps both buttons on every current iPhone.
-    static let maxNameWidth: CGFloat = 74
+    /// The button with its picture alone: a little room for the finger either side of it.
+    static let pictureWidth = avatarSize + 2 * HITSpacing.xs
+
+    /// What a bar `width` wide has for the button between Back and the bolt, beside three controls. Where it is wider the
+    /// system folds the gear away into a "…" (measured 2026-12-28 on bars of 320 to 440 pt: it wants more than 11 pt before
+    /// the bolt, and 14 is enough). A short first name fits from 402 pt on; at 393 there is room for some 50 pt of name, at
+    /// 375 for the picture, and at 320 (Display Zoom) for neither: the profile is the first thing in Settings too.
+    static func room(barWidth width: CGFloat) -> CGFloat {
+        let margin: CGFloat = width < 414 ? 16 : 20, back: CGFloat = 44, gapAfterBack: CGFloat = 12, gapBeforeBolt: CGFloat = 14
+        // The bolt's slot, then the pill's controls, the last of which ends 4 pt before the capsule does.
+        let controls = 36 + 3 * PillGlyph.spacing + 4
+        return width - 2 * margin - back - gapAfterBack - gapBeforeBolt - controls
+    }
+
     /// Before a name is set, longest first.
     static let prompts = [ProfileMenuModel.addNamePrompt, "Add name"]
     static let font = HITType.subheadlineSemibold
@@ -445,8 +467,7 @@ struct BrowseProfileButton: View {
     var body: some View {
         // This iCloud account's profile; a record from another account is hidden (session 42).
         let profile = ProfileStore.shown(profiles)
-        let fit: Fit = avatarOnly ? .avatarOnly
-            : Self.fit(name: profile?.displayName, maxWidth: Self.maxNameWidth, width: Self.textWidth)
+        let fit = Self.fit(name: profile?.displayName, maxWidth: room - Self.pictureWidth - HITSpacing.s, width: Self.textWidth)
         HStack(spacing: HITSpacing.s) {
             ProfileAvatarView(imageData: profile?.avatarData, name: ProfileMenuModel.displayName(profile?.displayName) ?? "",
                               size: Self.avatarSize)

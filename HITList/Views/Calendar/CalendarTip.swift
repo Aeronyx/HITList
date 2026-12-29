@@ -18,7 +18,7 @@ private struct CalendarInTodayTip: ViewModifier {
     @Environment(PopoutController.self) private var popouts: PopoutController?
     @Environment(\.mobileChrome) private var mobileChrome
 
-    private var isNext: Bool { mobileChrome?.control != .browse || HITTips.nextOnToday()?.kind == .calendarInToday }
+    private var isNext: Bool { mobileChrome?.screen != .tabRoot || HITTips.nextOnToday()?.kind == .calendarInToday }
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
@@ -29,6 +29,7 @@ private struct CalendarInTodayTip: ViewModifier {
                     .clipShape(RoundedRectangle(cornerRadius: HITRadius.card, style: .continuous))
                     .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
                     .fixedSize()
+                    .hoverCoversWhileHovered()
                     .padding(.top, HITSpacing.s)
                     .accessibilityIdentifier("calendarTip")
             }

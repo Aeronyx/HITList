@@ -394,6 +394,12 @@ final class ClaudeAskReplyTests: XCTestCase {
 
     // MARK: What the assistant would hide
 
+    /// Round 44: a description is Markdown, and is said in words. Marks round a word must not hide from the mask what it is.
+    func testADescriptionIsSaidWithoutItsMarks() {
+        let text = allBut.shown(item("Card", ["description": "- **Call** the *bank*\n- See [the form](https://forms.example/card)\n\n**Password:** `hunter2`"]))
+        XCTAssertTrue(text.hasSuffix("Description:\n• Call the bank\n• See the form (link)\nPassword (hidden)"), text)
+    }
+
     /// Every word of a task that reaches a reply is masked: its title, Group, labels, place, description and sub-tasks.
     func testNoLinkCodeOrPasswordIsInAnyPartOfAReply() {
         let secret = item("Door code 482913", due: "2026-10-21", [

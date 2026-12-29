@@ -61,6 +61,9 @@ final class HingeCreak {
         refresh()
     }
 
+    /// Quick add's microphone had the audio system for a while (brief 237), and the engine stopped with that.
+    func soundIsBack() { refresh() }
+
     /// A hinge update as it arrives (main thread): its angle in radians, nil when the hinge left this hierarchy.
     /// `hostTime` (mach ticks) is when it arrived.
     func hingeChanged(angle: Double?, at hostTime: UInt64) {

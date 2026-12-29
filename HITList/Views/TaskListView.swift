@@ -240,6 +240,8 @@ private struct TaskListContent: View {
     @Query private var labels: [TaskLabel]
     /// Today's view options → Sort by (brief 61): Priority or Group, remembered for Today alone.
     @AppStorage(Preferences.todaySort, store: AppGroup.defaults) private var storedTodaySort = ""
+    /// The Groups that are sorted by hand (round 44).
+    @AppStorage(Preferences.groupsByHand, store: AppGroup.defaults) private var storedGroupsByHand = ""
     @Query private var filters: [SavedFilter]
     /// The rows, held between bodies (review 154, finding 2(b)).
     @State private var listing = ListCache<ListingKey, Listing>()
@@ -361,6 +363,13 @@ private struct TaskListContent: View {
         var shortBanner: String?
         /// A set of people's section in the Shared Tasks Group (brief 64): their faces and first names.
         var people: SharedSetHeading?
+        /// Today's calendar events, a section of their own (`withEvents`).
+        var events: [DayEvent]?
+        /// Today: how many tasks are overdue, on the day's own header (`OverdueAbove`).
+        var overdueAbove = 0
+
+        /// Today: one of the day's own sections, as opposed to an overdue one.
+        var isOfTheDay: Bool { id == "today" || id.hasPrefix("today-") }
     }
 
     /// Tasks completed here in the last moment, which the list keeps showing until their animation ends.
@@ -388,7 +397,7 @@ private struct TaskListContent: View {
         let selection: SidebarItem
         let showCompleted: Bool
         let now: Date
-        let todaySort: ListSort
+        let sort: ListSort
         let anchors: [UUID: Date?]
         /// The shared tasks this list can show, as they are now. They live in the shared store, not in a query, so
         /// they are compared here: a shared task reopened by Undo once its row had gone changed nothing else the
@@ -409,7 +418,7 @@ private struct TaskListContent: View {
     /// The rows: held while nothing they were worked out from has changed (`ListCache`), else worked out again.
     private var currentListing: Listing {
         listing.watch(context)
-        let key = ListingKey(selection: selection, showCompleted: showCompleted, now: now, todaySort: todaySort,
+        let key = ListingKey(selection: selection, showCompleted: showCompleted, now: now, sort: order,
                              anchors: completions.anchors, shared: showsSharedRows ? sharedRows.rows : [])
         let sources = [ListSources.of(allTasks), ListSources.of(projects), ListSources.of(labels), ListSources.of(filters),
                        ListSources.of(recentCompleted)]
@@ -498,7 +507,13 @@ private struct TaskListContent: View {
                 return .success(sorted.isEmpty ? [] : [Group(id: "inbox", title: "", rows: sorted)])
             default: break
             }
-            return .success(TaskListView.daySections(rows, now: now).map { section in
+            let sections = TaskListView.daySections(rows, now: now)
+            if order == .manual {
+                // The days' order, for the tasks that nobody has moved.
+                let sorted = ManualOrder.ordered(sections.flatMap(\.rows))
+                return .success(sorted.isEmpty ? [] : [Group(id: "byHand", title: "", rows: sorted)])
+            }
+            return .success(sections.map { section in
                 // A header that names one day ("Nov 12 · Tomorrow · Thursday", "Nov 13 · Friday") says it for its rows;
                 // "Overdue" and "No date" do not.
                 let due = section.firstDue
@@ -546,12 +561,47 @@ private struct TaskListContent: View {
         selection == .today ? calendarEvents.events(on: now) : []
     }
 
-    /// Today with events but no tasks: the day's header (and its "Add task" row) still show under the events, so the
-    /// list reads as the day's; the iPhone, which has no "Add task" row, shows the events alone.
+    /// The card in the "Add task" row is open: the list stays round it when its last task is completed, or the typing would go
+    /// with the list (round 44).
+    private var cardIsOpen: Bool { popouts.state.isInlineOpen(Self.addRowKey) }
+    private static let addRowKey = "list"
+
+    /// Today with events but no tasks, or with its card open: the day's header (and its "Add task" row) still show under the events,
+    /// so the list reads as the day's; the iPhone, which has no "Add task" row, shows the events alone.
     private func withDayHeader(_ groups: [Group], events: [DayEvent]) -> [Group] {
-        guard groups.isEmpty, !events.isEmpty, !isCompact else { return groups }
+        guard groups.isEmpty, selection == .today, !isCompact, !events.isEmpty || cardIsOpen else { return groups }
         return [Group(id: "today", title: DueFormatter.sectionTitle(for: now, now: now, style: .dated), rows: [],
                       shortTitle: todayShortTitle, color: HITColor.dueToday, hidesDay: true)]
+    }
+
+    /// Today as it is read from where it opens (`opening`): the calendar's events right above the day's header, under any overdue
+    /// tasks, and how many of those there are in that header.
+    private func withEvents(_ events: [DayEvent], _ groups: [Group]) -> [Group] {
+        guard selection == .today else { return groups }
+        var groups = groups
+        let day = groups.firstIndex(where: \.isOfTheDay) ?? groups.endIndex
+        if day < groups.endIndex {
+            groups[day].overdueAbove = groups[..<day].reduce(0) { $0 + $1.rows.count { !$0.filterIsCompleted } }
+        }
+        if !events.isEmpty { groups.insert(Group(id: "events", title: CalendarEventsHeader.title, rows: [], events: events), at: day) }
+        return groups
+    }
+
+    /// Today opens at the day, not at what is overdue (George, 2026-12-28: "to the bottom of the page, where your Today tasks actually
+    /// reside"); every other list at its top.
+    private func opening(of groups: [Group]) -> PageOpening {
+        guard selection == .today, let day = groups.firstIndex(where: { $0.events != nil || $0.isOfTheDay }), day > 0 else { return .top }
+        return .section(groups[day].id)
+    }
+
+    /// The list's sections and rows as it draws them, for `keepsPlace`.
+    private func placeSections(_ groups: [Group]) -> [PlaceSection] {
+        var sections = groups.map { group in
+            PlaceSection(id: group.id, rows: group.events?.map { "event-\($0.id)" } ?? group.rows.map(\.id.uuidString))
+        }
+        if selection != .completed, !isCompact { sections.append(PlaceSection(id: "add", hasHeader: false, rows: ["add"])) }
+        if currentListing.leftOutCompleted { sections.append(PlaceSection(id: "foot", hasHeader: false, rows: ["foot"])) }
+        return sections
     }
 
     /// Today's header with the weekday in three letters, for when the full one does not fit.
@@ -559,6 +609,21 @@ private struct TaskListContent: View {
 
     /// Today's sort: Priority (the flat Overdue and day sections) or Group.
     private var todaySort: ListSort { Preferences.sort(storedTodaySort, offered: ListSort.today) }
+
+    /// What the list is sorted by: Today's choice; a Group's, by date or by hand; Shared Tasks by priority; a label and a filter by date.
+    private var order: ListSort {
+        if selection == .today { return todaySort }
+        if isSharedTasks { return .priority }
+        guard case .project(let id) = selection, Preferences.isByHand(id, in: storedGroupsByHand) else { return .date }
+        return .manual
+    }
+
+    private var groupSortBinding: Binding<ListSort> {
+        Binding(get: { order }, set: { sort in
+            guard let group = currentProject?.id else { return }
+            storedGroupsByHand = Preferences.groupsByHand(storedGroupsByHand, setting: group, byHand: sort == .manual, among: projects.map(\.id))
+        })
+    }
 
     private var todaySortBinding: Binding<ListSort> {
         Binding(get: { todaySort }, set: { storedTodaySort = $0.rawValue })
@@ -620,8 +685,10 @@ private struct TaskListContent: View {
                 switch currentListing.result {
                 case .success(let taskGroups):
                     let events = todayEvents
-                    let groups = withDayHeader(taskGroups, events: events)
+                    let groups = withEvents(events, withDayHeader(taskGroups, events: events))
                     let mixes = showsSharedRows && !sharedRows.rows.isEmpty
+                    let hand = order != .manual ? nil
+                        : HandSort(rows: taskGroups.first?.rows ?? [], popouts: popouts, context: context, reduceMotion: reduceMotion)
                     if isSharedTasks, !SharedTasksCenter.shared.isOn {
                         // Off: what sharing is, and one button to switch it on and invite (brief 64).
                         SharedTasksOff {
@@ -641,7 +708,7 @@ private struct TaskListContent: View {
                         .listMarginPadding()
                         .padding(.top, HITSpacing.l)
                         .frame(maxHeight: .infinity, alignment: .top)
-                    } else if groups.isEmpty, events.isEmpty {
+                    } else if groups.isEmpty, events.isEmpty, !cardIsOpen {
                         StoreEmptiness { storeIsEmpty in
                             let bringing = FirstImportWait.isBringing(storeIsEmpty: storeIsEmpty)
                             let words = completedWords.isEmpty
@@ -661,41 +728,37 @@ private struct TaskListContent: View {
                         .frame(maxHeight: .infinity)
                     } else {
                         List(selection: popouts.listSelection) {
-                            if !events.isEmpty {
-                                // Above the day's tasks (and Overdue), under a quiet header of their own (brief 77).
-                                Section {
-                                    ForEach(events) { event in
-                                        CalendarEventRow(event: event, now: now)
-                                            .calendarEventListRow(compact: compactRows)
-                                    }
-                                } header: {
-                                    CalendarEventsHeader()
-                                }
-                            }
                             ForEach(groups) { group in
                                 Section {
-                                    ListRowsForEach(rows: group.rows, mixes: mixes) { task in
-                                        taskRow(task, in: group)
+                                    if let events = group.events {
+                                        ForEach(events) { event in
+                                            CalendarEventRow(event: event, now: now)
+                                                .calendarEventListRow(compact: compactRows)
+                                        }
+                                    }
+                                    ListRowsForEach(rows: group.rows, mixes: mixes, byHand: hand) { task in
+                                        taskRow(task, in: group, byHand: hand)
                                             .onAppear { completedRowAppeared(task.id, in: group) }
                                     } shared: { shared in
                                         sharedRow(shared, in: group)
                                     }
                                 } header: {
-                                    if let people = group.people {
+                                    if group.events != nil {
+                                        CalendarEventsHeader() // a quiet header of their own (brief 77)
+                                    } else if let people = group.people {
                                         SharedSetHeader(heading: people)
                                             .listRowInsets(EdgeInsets())
                                     } else if let heading = group.heading {
                                         VStack(spacing: 0) {
                                             if let banner = group.banner {
-                                                DayHeadingLine(full: banner, short: group.shortBanner)
-                                                    .taskSectionHeader(color: group.color)
+                                                headingLine(banner, short: group.shortBanner, in: group)
+                                                    .zIndex(1) // its button reaches to its foot, which the Group's name lies over
                                             }
                                             GroupSectionHeader(heading: heading, belowBanner: group.banner != nil)
                                         }
                                         .listRowInsets(EdgeInsets())
                                     } else if !group.title.isEmpty {
-                                        DayHeadingLine(full: group.title, short: group.shortTitle)
-                                            .taskSectionHeader(color: group.color)
+                                        headingLine(group.title, short: group.shortTitle, in: group)
                                     }
                                 }
                                 // No hairline between the large title and the first row (brief 99: Completed and a
@@ -703,11 +766,14 @@ private struct TaskListContent: View {
                                 .hidesTopSeparatorWithoutHeader(group.title.isEmpty && group.heading == nil && group.people == nil)
                             }
                             if selection != .completed, !isCompact {
-                                Section { InlineAddRow(context: addContext, key: "list") }
+                                Section {
+                                    InlineAddRow(context: addContext, key: Self.addRowKey,
+                                                 room: currentListing.leftOutCompleted ? 0 : ListMetrics.addRowRoom)
+                                }
                             }
                             if currentListing.leftOutCompleted {
                                 // Brief 211: the newest completed tasks only, and the way to the rest.
-                                Section { ShowCompletedFoot() }
+                                Section { ShowCompletedFoot().padding(.bottom, ListMetrics.addRowRoom) }
                             }
                         }
                         #if os(macOS)
@@ -720,6 +786,9 @@ private struct TaskListContent: View {
                         #endif
                         .environment(\.defaultMinListHeaderHeight, 0)
                         .slateList()
+                        .taskRowTools(sortedBy: order, byHand: hand,
+                                      sortByHand: currentProject == nil ? nil : { groupSortBinding.wrappedValue = .manual })
+                        .keepsPlace(.list(selection, isPushed: isCompact), now: now, opening: opening(of: groups)) { placeSections(groups) }
                     }
                 case .failure(let error):
                     ContentUnavailableView {
@@ -757,6 +826,9 @@ private struct TaskListContent: View {
                 }
                 if selection == .today {
                     SortPicker(selection: todaySortBinding, choices: ListSort.today)
+                }
+                if currentProject != nil {
+                    SortPicker(selection: groupSortBinding, choices: ListSort.ownGroup)
                 }
                 if isSharedTasks {
                     // Who shares these tasks: invite, who is in, leave, the switch (brief 64).
@@ -803,12 +875,24 @@ private struct TaskListContent: View {
 
     // MARK: - Rows
 
-    private func taskRow(_ task: TaskItem, in group: Group) -> some View {
+    private func headingLine(_ title: String, short: String?, in group: Group) -> some View {
+        DayHeadingLine(full: AttributedString(title), short: short.map { AttributedString($0) }) {
+            if group.overdueAbove > 0 {
+                Spacer(minLength: HITSpacing.s)
+                OverdueAbove(count: group.overdueAbove)
+            }
+        }
+        .taskSectionHeader(color: group.color)
+    }
+
+    private func taskRow(_ task: TaskItem, in group: Group, byHand hand: HandSort?) -> some View {
         let phase = completions.phase(of: task.id)
         return TaskRow(task: task, now: now, showProject: showsProjectOnRows,
-                       hidesDay: group.hidesDay, completionPhase: phase, onToggleCompletion: { toggleCompletion(task) })
+                       hidesDay: group.hidesDay, completionPhase: phase,
+                       byHand: hand, onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.task(task))
+            .dragsTask(task, byHand: hand != nil)
             .completionRowBackground(flashing: phase == .pending)
             // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again, and its
             // toast offers Undo (brief 213).
@@ -830,6 +914,7 @@ private struct TaskListContent: View {
                                  completionPhase: phase, onToggleCompletion: { toggleCompletion(row) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.shared(SharedTaskRef(row)))
+            .dragsTask(row)
             .completionRowBackground(flashing: phase == .pending)
             .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
                 try? popouts.moveShared(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
@@ -933,25 +1018,9 @@ private struct TaskListContent: View {
         }
     }
 
-    /// ~600 ms of check, strike and flash, then the row fades and the list closes the gap. Rows that
-    /// still belong in the list (Show Completed is on) just settle. Every step checks `token`, so an
-    /// undo or a newer completion of the same task wins.
+    /// What the row does once its check has been seen (`Binding.finish`): with Show completed on it stays, else the list closes over it.
     private func finishCompletion(of id: UUID, token: Int) async {
-        try? await Task.sleep(for: CompletionMotion.hold)
-        if isListed(id) {
-            withAnimation(HITMotion.standard) { _ = completions.remove(id, token: token) }
-            return
-        }
-        guard withAnimation(HITMotion.exit, { completions.collapse(id, token: token) }) else { return }
-        try? await Task.sleep(for: CompletionMotion.collapseSettle)
-        if reduceMotion {
-            // Reduce Motion: the fade above is the whole effect; the gap closes without sliding.
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { _ = completions.remove(id, token: token) }
-        } else {
-            withAnimation(HITMotion.standard) { _ = completions.remove(id, token: token) }
-        }
+        await $completions.finish(id, token: token, reduceMotion: reduceMotion) { isListed($0) ? .settles : .leaves }
     }
 
     /// Which list's words an empty screen shows (`EmptyListWords`, brief 209).

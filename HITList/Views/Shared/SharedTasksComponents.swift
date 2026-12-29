@@ -110,6 +110,8 @@ struct SharedTaskListRow: View {
     /// How the list moves the task (Upcoming's, with its word when the list refuses); nil: the shared store's
     /// `reschedule`. Nil `Date`: no date.
     var onMove: ((Date?) -> Void)? = nil
+    /// The list it is in, where that is sorted by hand: a task of yours can be put above or below it.
+    var byHand: HandSort? = nil
     var onToggleCompletion: () -> Void
     @State private var picksDate = false
     /// Pick Date…'s ask, kept honest (brief 196).
@@ -120,6 +122,11 @@ struct SharedTaskListRow: View {
     /// The board's cards let the meta line wrap (brief 56).
     @Environment(\.taskMetaWraps) private var metaWraps
     @Environment(\.listIslandPlacement) private var islandPlacement
+    #if os(macOS)
+    @Environment(\.showsTaskRowTools) private var showsTools
+    #else
+    private let showsTools = false
+    #endif
     @HITEffectsSetting private var effects
     /// The priority written out under Differentiate Without Colour, as `TaskRow` (brief 94).
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
@@ -141,11 +148,17 @@ struct SharedTaskListRow: View {
                 .taskRowSpeech(label: task.title.value, value: speechValue,
                                actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false),
                                canToggle: row.canWrite, toggle: onToggleCompletion)
+                #if os(macOS)
+                .modifier(TaskRowTools(choice: TaskRowToolChoice(row), id: row.id, byHand: byHand, title: task.title.value,
+                                       group: showGroup ? (SharedTasksGroup.name, SharedTasksGroup.colorHex) : nil,
+                                       compact: compactRows, isHeld: pickDateShown.wrappedValue,
+                                       edit: { popouts?.openShared(SharedTaskRef(row)) }, reschedule: { calendar.toggle(pickDateShown) }))
+                #endif
                 // Pick Date…: the app's calendar on the row, as on a row of yours (brief 183), fitted as the editor's (brief 196).
                 .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.due.value?.date, now: now,
                              onPick: { move(to: $0) }, onRemove: { move(to: nil) })
         }
-        .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion)
+        .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion, reaches: showsTools)
         .contextMenu { menu }
     }
 
@@ -180,7 +193,7 @@ struct SharedTaskListRow: View {
     }
 
     /// What the row shows, for VoiceOver (`TaskRowSpeech`).
-    private var speechParts: TaskRowSpeech.Parts {
+    var speechParts: TaskRowSpeech.Parts {
         var parts = TaskRowSpeech.Parts(completed: task.isCompleted, priority: priority)
         if let due = task.due.value {
             if !hidesDay {
@@ -192,8 +205,7 @@ struct SharedTaskListRow: View {
         }
         if !row.people.isEmpty { parts.people = SharedAvatarStack.accessibilityLabel(row.people) }
         if showGroup { parts.group = SharedTasksGroup.name }
-        let notes = task.notes.value
-        parts.notes = notes.isEmpty ? nil : TaskLimits.firstLine(of: notes)
+        parts.notes = TaskNotes.firstLine(of: task.notes.value)
         return parts
     }
 

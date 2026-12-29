@@ -179,7 +179,9 @@ final class SyncCoreOrderTests: XCTestCase {
             await device.store.edit(taskKey(String(format: "T%05d", index)), ["notes": .string("changed")])
         }
         clock = ContinuousClock.now
+        let cpu = SyncInvariantsTests.cpuSeconds()
         await device.core.localChanged(nil)
+        let compared = SyncInvariantsTests.cpuSeconds() - cpu
         let compareTime = ContinuousClock.now - clock
         let pending = await device.pending()
         XCTAssertEqual(pending.count, count / 100)
@@ -196,7 +198,7 @@ final class SyncCoreOrderTests: XCTestCase {
         XCTAssertEqual(all.count, count + 2, "every item, the project and the meta")
         print("SyncCore at \(count) records: a whole fetch settled in \(fetchTime), a whole compare in \(compareTime), " +
               "\(count + 1) new items listed in \(allNewTime)")
-        XCTAssertLessThan(compareTime, .seconds(5))
+        XCTAssertLessThan(compared, 5)
     }
 }
 

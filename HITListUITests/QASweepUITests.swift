@@ -504,7 +504,6 @@ final class QASweepUITests: XCTestCase {
                           app.buttons["gearshape"].firstMatch]
         if isPhoneShell {
             go("inbox")
-            openBrowse()
         } else {
             showSidebar()
         }

@@ -22,6 +22,9 @@ struct HighlightTextField: UIViewRepresentable {
     var onCaretChange: ((Int?) -> Void)? = nil
     /// Where the caret goes with the owner's next text (`TokenHighlightField.caretRequest`).
     var caretRequest: HighlightCaretRequest? = nil
+    /// Several lines on their way in, and words of the owner's (`TokenHighlightField.onLines`, `.insertion`).
+    var onLines: ((_ lines: String, _ range: NSRange) -> Bool)? = nil
+    var insertion: HighlightInsertion? = nil
     var onSubmit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -56,6 +59,10 @@ struct HighlightTextField: UIViewRepresentable {
         }
         view.highlightLayout.runs = runs
         view.updatePlaceholder()
+        // After this update: it changes the text, which the owner is then told.
+        if let insertion = context.coordinator.newInsertion() {
+            DispatchQueue.main.async { view.insertFromOwner(insertion) }
+        }
 
         // Focus is edge-triggered: a stale value in an unrelated update never takes the keyboard away, and only
         // the owner's changes move it (not the field's own reports coming back, `HighlightFocusReport`). The
@@ -95,6 +102,8 @@ struct HighlightTextField: UIViewRepresentable {
         var reportedAt = Date.distantPast
         /// The last caret ask applied (`HighlightCaretRequest.serial`).
         var appliedCaretSerial: Int?
+        /// The last insertion applied (`HighlightInsertion.serial`).
+        private var appliedInsertion: Int?
         /// The caret last told to the owner, so only a move is told.
         private var lastCaret: Int??
         /// What the field and its owner agree the text is, and what the field has told since (brief 220).
@@ -106,6 +115,13 @@ struct HighlightTextField: UIViewRepresentable {
             guard let ask = parent.caretRequest, ask.serial != appliedCaretSerial else { return nil }
             appliedCaretSerial = ask.serial
             return ask.offset
+        }
+
+        /// The owner's insertion, if it is a new one; asked for once.
+        func newInsertion() -> HighlightInsertion? {
+            guard let ask = parent.insertion, ask.serial != appliedInsertion else { return nil }
+            appliedInsertion = ask.serial
+            return ask
         }
 
         func takeOwnersText(_ text: String, into view: HighlightUITextView) {
@@ -236,16 +252,8 @@ struct HighlightTextField: UIViewRepresentable {
                 if TitleReturn.returnSubmits { parent.onSubmit() }
                 return false
             }
-            // A paste, drop or dictation with line breaks: the same words on one line, still undoable.
-            let string = textView.text as NSString
-            let before = range.location > 0 ? Character(string.substring(with: NSRange(location: range.location - 1, length: 1))) : nil
-            let after = NSMaxRange(range) < string.length ? Character(string.substring(with: NSRange(location: NSMaxRange(range), length: 1))) : nil
-            let single = TitleReturn.singleLine(replacement, before: before, after: after)
-            if let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
-               let end = textView.position(from: start, offset: range.length),
-               let textRange = textView.textRange(from: start, to: end) {
-                textView.replace(textRange, withText: single)
-            }
+            // A paste, drop or dictation with line breaks: the owner's to ask about, else the same words on one line, still undoable.
+            if parent.onLines?(replacement, range) != true { (textView as? HighlightUITextView)?.insertOnOneLine(replacement, over: range) }
             return false
         }
     }
@@ -362,6 +370,34 @@ final class HighlightUITextView: UITextView {
         defer { isApplyingOwnerText = false }
         let length = (text as NSString).length
         selectedRange = NSRange(location: min(max(offset, 0), length), length: 0)
+    }
+
+    /// Words of the owner's where the caret is, as a paste puts them there: undoable, and the owner is told the text as for typing.
+    func insertFromOwner(_ insertion: HighlightInsertion) {
+        guard markedTextRange == nil else { return }
+        let range = selectedRange, (before, after) = neighbours(of: range)
+        if insertion.asksAboutLines, coordinator?.parent.onLines?(insertion.text, range) == true { return }
+        put(insertion.words(before: before, after: after), over: range)
+    }
+
+    /// Pasted `lines` over `range`, their line breaks made spaces.
+    func insertOnOneLine(_ lines: String, over range: NSRange) {
+        let (before, after) = neighbours(of: range)
+        put(TitleReturn.singleLine(lines, before: before, after: after), over: range)
+    }
+
+    private func put(_ words: String, over range: NSRange) {
+        guard let start = position(from: beginningOfDocument, offset: range.location),
+              let end = position(from: start, offset: range.length),
+              let textRange = textRange(from: start, to: end) else { return }
+        replace(textRange, withText: words)
+    }
+
+    /// The characters on either side of `range`, nil at an end of the text.
+    private func neighbours(of range: NSRange) -> (before: Character?, after: Character?) {
+        let string = text as NSString
+        return (range.location > 0 ? Character(string.substring(with: NSRange(location: range.location - 1, length: 1))) : nil,
+                NSMaxRange(range) < string.length ? Character(string.substring(with: NSRange(location: NSMaxRange(range), length: 1))) : nil)
     }
 
     /// Every character in the style's attributes (a strikethrough comes and goes with the task's completion).

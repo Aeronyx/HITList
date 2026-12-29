@@ -19,6 +19,9 @@ struct CompletionToast: View {
     static let panelMaxWidth: CGFloat = 360
 
     let message: String
+    /// The message in fewer words, for a place too narrow for it (beside the iPhone's "+"). Before anything is cut the glyph goes, then
+    /// these take over.
+    var shorter: String?
     /// The glyph before the words: a completion's check, a move's calendar (brief 213), a new task's plus.
     var symbol = "checkmark.circle.fill"
     var symbolColor = Theme.accent
@@ -59,6 +62,7 @@ struct CompletionToast: View {
             .commandZ(isEnabled: answersCommandZ, onUndo)
             .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
             .toastSwipe(shows: message, onDismiss: onDismiss)
+            .hoverCoversWhileHovered()
             .accessibilityLabel("\(message), \(action)")
             .accessibilityHint(hint)
     }
@@ -76,7 +80,21 @@ struct CompletionToast: View {
             .dynamicTypeSize(...(wraps ? HITType.controlSizeCap : .accessibility5))
     }
 
+    @ViewBuilder
     private var words: some View {
+        if let shorter, !wraps {
+            ViewThatFits(in: .horizontal) {
+                line(message, showsGlyph: showsGlyph)
+                line(message, showsGlyph: false)
+                line(shorter, showsGlyph: showsGlyph)
+                line(shorter, showsGlyph: false)
+            }
+        } else {
+            line(message, showsGlyph: showsGlyph)
+        }
+    }
+
+    private func line(_ message: String, showsGlyph: Bool) -> some View {
         HStack(spacing: 8) {
             if showsGlyph {
                 Image(systemName: symbol).foregroundStyle(symbolColor)
@@ -152,9 +170,11 @@ private struct CommandZCatcher: NSViewRepresentable {
                 && event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
         }
 
-        /// A text field's field editor or a text view is the first responder.
+        /// A text field's field editor or a text view is the first responder. Not quick add's title, emptied by what was just added:
+        /// it has nothing of its own to take back.
         static func textHasFocus(in window: NSWindow?) -> Bool {
-            window?.firstResponder is NSText
+            guard let text = window?.firstResponder as? NSText else { return false }
+            return !(text is HighlightNSTextView && text.string.isEmpty && text.undoManager?.canUndo != true)
         }
     }
 }

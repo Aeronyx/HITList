@@ -258,7 +258,8 @@ public enum CalendarDay {
 
     public static func draft(title: String, notes: String, due: Date, hasTime: Bool, link: URL,
                              calendar: Calendar = .current) -> EventDraft {
-        let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A calendar knows no Markdown, and other people may read the event.
+        let trimmed = TaskNotes.plain(notes, addresses: .beside).trimmingCharacters(in: .whitespacesAndNewlines)
         if hasTime {
             let end = due.addingTimeInterval(TimeInterval(addedEventMinutes * 60))
             return EventDraft(title: title, start: due, end: end, isAllDay: false, notes: trimmed.isEmpty ? nil : trimmed, url: link)

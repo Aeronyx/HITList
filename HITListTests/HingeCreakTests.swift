@@ -352,18 +352,21 @@ final class HingeCreakTests: XCTestCase {
     }
 
     private func files(_ sources: [String: String], mentioning words: [String]) -> Set<String> {
-        Set(sources.filter { _, text in words.contains { text.contains($0) } }.keys)
+        Set(sources.filter { _, text in words.contains { (text as NSString).range(of: $0, options: .literal).location != NSNotFound } }.keys)
     }
 
     func testEverySoundHITListCanMakeIsKnownAndHasItsSwitch() throws {
         let sources = try sources()
         XCTAssertEqual(files(sources, mentioning: Self.audioAPIs), [
-            // The completion sound: Extras → Completion sound (None turns it off), via `CompletionSoundPlayer`.
+            // The completion's sound and the added task's: Extras → Completing a task, Adding a task (None turns each
+            // off), via `CompletionSoundPlayer`.
             "HITList/Support/Delight/CompletionFeedback.swift",
             // The ▶ beside each sound in Extras: only when tapped.
             "HITList/Views/Delight/DelightSettingsSection.swift",
             // The creaky hinge: Extras → Creaky hinge, iPhone Duo only.
             "HITList/Support/Delight/HingeCreak.swift",
+            // Quick add's microphone (brief 237): it only takes sound in, and makes none when it begins or ends.
+            "HITList/Services/Speech/MicrophoneFeed.swift",
             // Reminders: the system's notification sound (iOS Settings → Notifications → HITList → Sounds).
             "HITList/Services/NotificationScheduler.swift",
         ], "a new sound: add it here, with its switch, only if George asked for it")
@@ -372,6 +375,10 @@ final class HingeCreakTests: XCTestCase {
             // The Flipboard's flip click and the charged bubble: the board's … → Flip Sound.
             "HITList/Views/Flipboard/FlipSound.swift",
         ])
+        // Round 44 (George: "Adding a task should have a small sound!"): what is added in quick add, and nothing else.
+        XCTAssertEqual(files(sources, mentioning: ["CompletionFeedback.shared.taskAdded"]),
+                       ["HITList/Views/Popouts/QuickAddPopout.swift"],
+                       "not Siri, the ring, Claude, the share sheet, an import, sync or a sub-task")
         // Brief 96 took the switch card's preview rocker away: only the board's switches play it now.
         XCTAssertEqual(files(sources, mentioning: ["FlipSound.play"]),
                        ["HITList/Views/Flipboard/FlipSwitchTile.swift"],

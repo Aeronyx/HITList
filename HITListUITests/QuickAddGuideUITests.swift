@@ -33,7 +33,7 @@ final class QuickAddGuideUITests: XCTestCase {
 
     func testSettingsGeneralHasTheGuideRow() {
         app.launch()
-        openBrowse()
+        openInbox()
         app.buttons["settingsButton"].firstMatch.tap()
         XCTAssertTrue(element("settings-page-general").waitForExistence(timeout: 5), "Settings opened")
         pause()
@@ -54,12 +54,17 @@ final class QuickAddGuideUITests: XCTestCase {
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
-    private func openBrowse() {
+    private func openInbox() {
         let inbox = app.buttons["tab-inbox"].firstMatch
         XCTAssertTrue(inbox.waitForExistence(timeout: 10))
         inbox.tap()
+        pause()
+    }
+
+    private func openBrowse() {
+        openInbox()
         app.buttons["browseButton"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["settingsButton"].firstMatch.waitForExistence(timeout: 5), "Browse opened")
+        XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "Browse opened")
         pause()
     }
 

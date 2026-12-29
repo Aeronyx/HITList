@@ -321,6 +321,8 @@ final class PopoutController {
     /// `-debugAskDiscard YES` has it ask "Discard this task?" at once (`InlineAddRow`).
     static var debugInlineCardText: String? { UserDefaults.standard.string(forKey: "debugInlineCard") }
     static var debugAsksDiscard: Bool { UserDefaults.standard.bool(forKey: "debugAskDiscard") }
+    /// `-debugCardError "words"`: quick add's card says that they went wrong.
+    static var debugCardError: String? { UserDefaults.standard.string(forKey: "debugCardError") }
 
     private func openDebugInlineCard() -> Bool {
         guard state.quickAdd == nil, let text = Self.debugInlineCardText else { return false }
@@ -347,6 +349,11 @@ final class PopoutController {
         change(&next)
         guard next != state else { return }
         state = next
+        // An observable tells of a change ahead of it, and a view that still has something else to draw draws itself there and then:
+        // with the old state, and it is not told of the new one. "Add task" at the foot of a list, clicked again after a task was
+        // added there, opened a card in one of ten that nobody saw (round 44). Told once more, now that the change stands, that view
+        // draws again; whoever has not drawn since is told nothing twice.
+        withMutation(keyPath: \.state) {}
         writes += 1
         let after = state.quickAdd?.id
         guard before != after else { return }
@@ -488,7 +495,17 @@ final class PopoutController {
         let moves: [TaskActions.Move]
         /// Shared tasks' moves (brief 62's rows), put back through the shared store.
         var shared: [SharedMove] = []
+        /// A move to another Group (a drop in the Mac's sidebar, round 44).
+        var group: TaskActions.GroupMove?
+        /// The list would not have the move: there is nothing to undo, and the toast says why.
+        var isRefusal = false
+        /// And what it offers instead: to sort the list by hand.
+        var sortByHand: (() -> Void)?
         let generation: Int
+
+        var symbol: String { isRefusal ? "arrow.up.arrow.down" : group == nil ? "calendar" : group?.after == nil ? "tray" : "folder" }
+        var action: String { !isRefusal ? "Undo" : sortByHand == nil ? "OK" : "Sort by hand" }
+        var hint: String { !isRefusal ? "Undoes the move" : sortByHand == nil ? "Closes this" : "Lets you drag its tasks into any order" }
     }
 
     /// A shared task's move: its due as the move found it and left it, and whether it was completed.
@@ -542,12 +559,34 @@ final class PopoutController {
         let count = moves.count + shared.count
         guard count > 0 else { return }
         let day: Date? = if let first = moves.first { first.after.dueDate } else { shared.first?.after?.date }
-        let generation = clearForSoloToast()
         let message = Self.moveMessage(to: day, count: count, now: now, calendar: calendar)
-        withAnimation(HITMotion.enter) {
-            moveToast = MoveToast(message: message, moves: moves, shared: shared, generation: generation)
-        }
-        var words = AttributedString(message)
+        show(MoveToast(message: message, moves: moves, shared: shared, generation: clearForSoloToast()))
+    }
+
+    /// A task to another Group (nil: out of its Group), with the same toast (round 44); false when it is there already.
+    @discardableResult
+    func move(_ task: TaskItem, toGroup group: Project?, in context: ModelContext) -> Bool {
+        guard let move = TaskActions.move(task, toGroup: group, in: context) else { return false }
+        show(MoveToast(message: "Moved to \(group?.name ?? InboxGroup.name)", moves: [], group: move, generation: clearForSoloToast()))
+        return true
+    }
+
+    /// A row dragged to another place in a list that is sorted: it flew back, and this says why (George: "a toast should pop up
+    /// saying so").
+    func showSortRefusal(_ sort: ListSort, sortByHand: (() -> Void)? = nil) {
+        show(MoveToast(message: "Can’t move: this list is sorted by \(sort.inWords)", moves: [], isRefusal: true, sortByHand: sortByHand,
+                       generation: clearForSoloToast()))
+    }
+
+    /// A shared task dragged in a list sorted by hand: the others' lists have no such order.
+    func showSharedRefusal() {
+        show(MoveToast(message: "Can’t move: shared tasks have no order by hand", moves: [], isRefusal: true, generation: clearForSoloToast()))
+    }
+
+    private func show(_ toast: MoveToast) {
+        let generation = toast.generation
+        withAnimation(HITMotion.enter) { moveToast = toast }
+        var words = AttributedString(toast.message)
         words.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(words).post()
         let lifetime = soloLifetime
@@ -569,6 +608,9 @@ final class PopoutController {
             if addedToast != nil { addedToast = nil }
         }
         CalendarAdds.shared.dismiss()
+        #if os(iOS)
+        LiveTaskNotices.shared.dismiss()
+        #endif
         return soloGeneration
     }
 
@@ -580,6 +622,8 @@ final class PopoutController {
         withAnimation(HITMotion.standard) {
             for move in shown.moves.reversed() { TaskActions.undo(move, in: context) }
             for move in shown.shared.reversed() { undoShared(move) }
+            if let move = shown.group { TaskActions.undo(move, in: context) }
+            shown.sortByHand?()
         }
     }
 
@@ -595,6 +639,9 @@ final class PopoutController {
     /// Add to Calendar's notice.
     func dismissSoloToast() {
         awaitedToast = nil
+        #if os(iOS)
+        LiveTaskNotices.shared.dismiss() // the Lock Screen's stands where they do (brief 236)
+        #endif
         guard moveToast != nil || addedToast != nil else { return }
         withAnimation(HITMotion.exit) {
             moveToast = nil
@@ -616,11 +663,18 @@ final class PopoutController {
         enum Added: Equatable {
             case task(UUID)
             case shared(SharedTaskRef)
+            /// Pasted lines, a task each (brief 237).
+            case several(SeveralTasks)
         }
 
         let message: String
         let added: Added
         let generation: Int
+
+        /// "Added 7 tasks to Inbox · Undo": seven editors can't be opened, and seven tasks are a lot to delete.
+        var undoes: Bool { if case .several = added { true } else { false } }
+        /// Several say how many first, and where only if there is room.
+        var shorter: String? { undoes ? PopoutController.addedMessage(added, to: nil) : nil }
     }
 
     private(set) var addedToast: AddedToast?
@@ -641,8 +695,8 @@ final class PopoutController {
     /// Where the open inline card stands in its window (a list's, a board day's), so the toast keeps clear of it.
     var inlineCard: CGRect?
 
-    /// `group`: the Group it went to, by name. `delay`: the iPhone's card and keyboard go first.
-    func showAdded(_ added: AddedToast.Added, to group: String, after delay: Duration = .zero) {
+    /// `group`: the Group it went to, by name; nil when several went to more than one. `delay`: the iPhone's card and keyboard go first.
+    func showAdded(_ added: AddedToast.Added, to group: String?, after delay: Duration = .zero) {
         let generation = clearForSoloToast()
         awaitedToast = generation
         // What was in the card is this task now (the iPhone's keeps its words while it fades).
@@ -652,11 +706,18 @@ final class PopoutController {
         // Update and Restart would wait for (`isAnyCardOpen`).
         Task { [weak self] in
             if delay > .zero { try? await Task.sleep(for: delay) }
-            guard self?.putUp(AddedToast(message: "Added to \(group)", added: added, generation: generation)) == true else { return }
+            let message = Self.addedMessage(added, to: group)
+            guard self?.putUp(AddedToast(message: message, added: added, generation: generation)) == true else { return }
             try? await Task.sleep(for: lifetime)
             guard let self, self.addedToast?.generation == generation else { return }
             withAnimation(HITMotion.exit) { self.addedToast = nil }
         }
+    }
+
+    nonisolated static func addedMessage(_ added: AddedToast.Added, to group: String?) -> String {
+        var words = "Added"
+        if case .several(let tasks) = added { words += tasks.count == 1 ? " 1 task" : " \(tasks.count) tasks" }
+        return group.map { "\(words) to \($0)" } ?? words
     }
 
     /// Not if another toast came meanwhile, another card or an editor was opened, or the next task is begun.
@@ -680,7 +741,7 @@ final class PopoutController {
     }
 
     /// The toast's Open. A task that has gone meanwhile (deleted on another device) opens nothing, and a card with the next
-    /// task begun in it is not closed for it (the toast has gone by then: a guard).
+    /// task begun in it is not closed for it (the toast has gone by then: a guard). Several are taken back instead.
     func open(_ added: AddedToast.Added, in context: ModelContext) {
         if addedToast?.added == added { dismissAddedToast() }
         guard !nextTaskIsBegun else { return }
@@ -689,6 +750,8 @@ final class PopoutController {
             if let task = TaskActions.task(withID: id, in: context) { open(task) }
         case .shared(let ref):
             if sharedRows.row(ref.taskID) != nil { openShared(ref) }
+        case .several(let tasks):
+            withAnimation(HITMotion.standard) { tasks.takeBack(in: context, shared: sharedRows) }
         }
     }
 

@@ -446,7 +446,8 @@ final class DayAnchorReviewStoreTests: XCTestCase {
 
     /// A store of 20,000 tasks in a file, as on a device (no iCloud here): the first-run pass reads it, backs it up to a
     /// JSON file and anchors 15,000 days, timed tasks untouched. It runs in `HITListApp.init`, before the first frame,
-    /// so its time is the launch's: printed for the report, and well under iOS's launch watchdog on this Mac.
+    /// so its time is the launch's: printed for the report, and well under iOS's launch watchdog on this Mac. (A tenth of
+    /// them but in a whole run.)
     func testTheFirstRunPassOverTwentyThousandTasksInAFile() throws {
         let folder = try scratchFolder()
         let opened = ModelContainerFactory.open(schema: HITListSchema.schema, url: folder.appending(path: "Review.store"), useCloudKit: false)
@@ -454,7 +455,8 @@ final class DayAnchorReviewStoreTests: XCTestCase {
         let bigContext = big.mainContext
         bigContext.autosaveEnabled = false
         let start = DayAnchor.start(of: Self.day(2026, 1, 1), calendar: Self.newYork)
-        for i in 0..<20_000 {
+        let many = TestDepth.of(2_000, whole: 20_000)
+        for i in 0..<many {
             let day = Self.newYork.date(byAdding: .day, value: i % 700, to: start)!
             let task = i % 4 == 0
                 ? TaskItem(title: "Timed \(i)", dueDate: day.addingTimeInterval(9 * 3600), hasDueTime: true)
@@ -472,8 +474,8 @@ final class DayAnchorReviewStoreTests: XCTestCase {
             _ = try XCTUnwrap(outcome)
         }
         guard case .rewrote(let count, _) = try XCTUnwrap(outcome) else { return XCTFail("\(String(describing: outcome))") }
-        XCTAssertEqual(count, DayAnchoring.Count(dueDates: 15_000))
-        print("Brief 92: the first-run pass over 20,000 tasks (15,000 days) took \(elapsed) on this Mac")
+        XCTAssertEqual(count, DayAnchoring.Count(dueDates: many / 4 * 3))
+        print("Brief 92: the first-run pass over \(many) tasks (\(many / 4 * 3) days) took \(elapsed) on this Mac")
         XCTAssertLessThan(elapsed, .seconds(60))
     }
 }

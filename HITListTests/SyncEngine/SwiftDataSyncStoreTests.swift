@@ -458,7 +458,7 @@ class SwiftDataSyncStoreTests: XCTestCase {
     // MARK: - Size
 
     /// 5,000 tasks with labels and Groups (a tenth of them sub-tasks): read whole, written whole into an empty store,
-    /// and checked whole again (every write equal: nothing saved). The times go in the report.
+    /// and checked whole again (every write equal: nothing saved). The times go in the report. (500 but in a whole run.)
     func testFiveThousandTasksWithLabelsAndGroups() async throws {
         var groups: [Project] = []
         for n in 0..<20 {
@@ -473,7 +473,8 @@ class SwiftDataSyncStoreTests: XCTestCase {
             labels.append(label)
         }
         var previous: TaskItem?
-        for n in 0..<5_000 {
+        let count = TestDepth.of(500, whole: 5_000)
+        for n in 0..<count {
             let task = TaskItem(title: "Task \(n)", notes: "notes \(n)", priority: 1 + n % 4,
                                 project: groups[n % groups.count], labels: [labels[n % 12], labels[(n * 7 + 3) % 12]])
             task.dueDate = Date(timeIntervalSince1970: 1_763_000_000 + Double(n) * 3_600)
@@ -486,7 +487,7 @@ class SwiftDataSyncStoreTests: XCTestCase {
         let clock = ContinuousClock()
         var records: [SyncRecord] = []
         let read = try await clock.measure { records = try await store.records() }
-        XCTAssertEqual(records.count, 5_000 + 20 + 12)
+        XCTAssertEqual(records.count, count + 20 + 12)
 
         let other = ModelContainerFactory.preview()
         let target = SwiftDataSyncStore(container: other)
@@ -505,7 +506,7 @@ class SwiftDataSyncStoreTests: XCTestCase {
         let keyed = try await clock.measure { some = try await target.records(hinted) }
         XCTAssertEqual(some.count, 200)
 
-        print("141 size: records() of 5,032 rows \(read); apply of 5,032 inserts \(write); records() again \(readBack); apply of 5,032 equal records \(check); records(200 keys) \(keyed)")
+        print("141 size: records() of \(records.count) rows \(read); apply of as many inserts \(write); records() again \(readBack); apply of as many equal records \(check); records(200 keys) \(keyed)")
         XCTAssertLessThan(read, .seconds(30))
         XCTAssertLessThan(write, .seconds(60))
     }

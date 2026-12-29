@@ -296,7 +296,6 @@ final class CalendarEventsUITests: XCTestCase {
     /// Settings → Calendar, where Calendar events lives (brief 136: a page of Settings' first screen, after General).
     private func openSettings() {
         tab("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
         let gear = app.buttons["settingsButton"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
@@ -309,8 +308,6 @@ final class CalendarEventsUITests: XCTestCase {
         let done = app.buttons["Done"].firstMatch
         if done.exists { done.tap() } else { app.swipeDown(velocity: .fast) }
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
-        let back = app.navigationBars.buttons.firstMatch
-        if back.exists, back.isHittable { back.tap() }
     }
 
     private func snapshot(_ name: String) {

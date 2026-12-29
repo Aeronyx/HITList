@@ -300,7 +300,14 @@ public enum TaskOrdering {
 
     /// Every word in the title or the notes (each word in either).
     public static func matchesSearch<T: FilterableTask>(_ task: T, words: [String]) -> Bool {
-        !words.isEmpty && words.allSatisfy { searchFinds($0, in: task.filterTitle) || searchFinds($0, in: task.filterNotes) }
+        // The notes are read (`TaskNotes.searchable`) only for a word the title has not, and once.
+        var notes: String?
+        return !words.isEmpty && words.allSatisfy { word in
+            if searchFinds(word, in: task.filterTitle) { return true }
+            let text = notes ?? task.filterNotes
+            notes = text
+            return searchFinds(word, in: text)
+        }
     }
 
     /// Every word in the title: a title match, which search lists before a match that needs the notes.

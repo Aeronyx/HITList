@@ -24,7 +24,7 @@ final class SettingsTidyUITests: XCTestCase {
 
     func testTourOfEveryPage() {
         app.launch()
-        openFromBrowseGear()
+        openFromGear()
         XCTAssertTrue(element("settings-profile").isHittable, "the profile, first")
         let swatch = app.buttons["Slate theme"].firstMatch
         XCTAssertTrue(swatch.isHittable, "the themes, second, without scrolling")
@@ -69,7 +69,7 @@ final class SettingsTidyUITests: XCTestCase {
     func testCalendarPageStates() {
         app.launchArguments += ["-seedDemoEvents", "YES"]
         app.launch()
-        openFromBrowseGear()
+        openFromGear()
         open("settings-page-calendar")
         XCTAssertTrue(element("settings-calendar-events").waitForExistence(timeout: 5))
         XCTAssertTrue(element("settings-calendar-account-iCloud").waitForExistence(timeout: 5), "on: the calendars")
@@ -78,7 +78,7 @@ final class SettingsTidyUITests: XCTestCase {
 
         app.launchArguments += ["-demoCalendarAccess", "denied"]
         app.launch()
-        openFromBrowseGear()
+        openFromGear()
         open("settings-page-calendar")
         XCTAssertTrue(element("settings-calendar-open-settings").waitForExistence(timeout: 5), "refused: the fix")
         XCTAssertFalse(element("settings-calendar-account-iCloud").exists, "refused: no calendars")
@@ -86,9 +86,10 @@ final class SettingsTidyUITests: XCTestCase {
     }
 
     /// Every page's picture, the Calendar page off (a fresh install) among them.
-    func testPicturesOfEveryPage() {
+    func testPicturesOfEveryPage() throws {
+        try OnDemand.pictures()
         app.launch()
-        openFromBrowseGear()
+        openFromGear()
         shot("01 First screen")
         open("settings-profile")
         shotDown("02 Account")
@@ -126,7 +127,7 @@ final class SettingsTidyUITests: XCTestCase {
     func testPicturesOfEveryPageAsAFriend() {
         app.launchArguments += ["-settingsAsFriend", "YES"]
         app.launch()
-        openFromBrowseGear()
+        openFromGear()
         shot("friend 01 First screen")
         open("settings-profile")
         shotDown("friend 02 Account")
@@ -150,7 +151,7 @@ final class SettingsTidyUITests: XCTestCase {
 
     func testBackAndTheEdgeSwipeReturnToTheFirstScreen() {
         app.launch()
-        openFromBrowseGear()
+        openFromGear()
         open("settings-page-general")
         XCTAssertTrue(app.buttons["sheetBack"].firstMatch.isHittable, "a back control in the sheet's bar")
         XCTAssertFalse(element("settings-profile").isHittable, "the first screen is covered")
@@ -179,8 +180,24 @@ final class SettingsTidyUITests: XCTestCase {
 
     func testEveryWayInArrives() {
         app.launch()
-        // Browse's gear.
-        openFromBrowseGear()
+        // The gear, in one tap, on every tab, on Browse and on a list inside it (brief 234).
+        for name in ["inbox", "today", "upcoming", "flipboard"] {
+            tab(name)
+            tapGear("\(name)'s gear")
+            close()
+        }
+        tab("inbox")
+        app.buttons["browseButton"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "Browse")
+        let work = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Work")).firstMatch
+        XCTAssertTrue(work.waitForExistence(timeout: 5))
+        work.tap()
+        XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5), "a Group")
+        tapGear("a Group's gear")
+        close()
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "back on Browse")
+        tapGear("Browse's gear")
         close()
 
         // Browse's last row, Settings.
@@ -219,7 +236,7 @@ final class SettingsTidyUITests: XCTestCase {
     /// The paths 0.9.2's What's New names ("Settings → Extras → Weather") still lead to their rows.
     func testWhatsNewPathsArrive() {
         app.launch()
-        openFromBrowseGear()
+        openFromGear()
         let paths: [(page: String, row: String)] = [
             ("extras", "settings-weather"), ("extras", "companionsToggle"), ("extras", "boltStyle"),
             ("calendar", "settings-calendar-events"), ("about", "settings-show-tips"),
@@ -243,7 +260,7 @@ final class SettingsTidyUITests: XCTestCase {
     /// Picking a theme on the first screen applies it at once and keeps the sheet open.
     func testAThemeIsPickedOnTheFirstScreen() {
         app.launch()
-        openFromBrowseGear()
+        openFromGear()
         let midnight = app.buttons["Midnight theme"].firstMatch
         XCTAssertTrue(midnight.isHittable)
         midnight.tap()
@@ -267,13 +284,17 @@ final class SettingsTidyUITests: XCTestCase {
         _ = button.wait(for: \.isSelected, toEqual: true, timeout: 5)
     }
 
-    private func openFromBrowseGear() {
+    private func openFromGear() {
         tab("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
+        tapGear("the Inbox's gear")
+    }
+
+    /// The gear of the screen on show opens Settings.
+    private func tapGear(_ name: String) {
         let gear = app.buttons["settingsButton"].firstMatch
-        XCTAssertTrue(gear.waitForExistence(timeout: 5))
+        XCTAssertTrue(gear.waitForExistence(timeout: 5), name)
         gear.tap()
-        XCTAssertTrue(element("settings-profile").waitForExistence(timeout: 5), "Settings opened")
+        XCTAssertTrue(element("settings-profile").waitForExistence(timeout: 5), "\(name) opened Settings")
         pause()
     }
 

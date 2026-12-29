@@ -357,22 +357,42 @@ enum HITMotion {
         static let settleDuration: TimeInterval = 0.16
     }
 
-    /// The iPhone screens on a change of tab (`MobileShell`): the outgoing screen fades out while the incoming
-    /// one fades in and rises `rise` points into place, over `duration`; no slide, no scale (the Todoist frames
-    /// show none). Reduce Motion: a plain crossfade over `reducedDuration`. Quick at the start, and shorter than the 0.2 s it was
-    /// until round 43: by then the new screen has been waited for already, while it was built.
+    /// The iPhone screens on a change of tab (`MobileShell`): the incoming screen fades in over `duration` on top of the outgoing one,
+    /// which stays as it was underneath and is taken away when it can't be seen any more; no slide, no scale (the Todoist frames
+    /// show none). Quick at the start, and shorter than the 0.2 s it was until round 43: by then the new screen has been waited for
+    /// already, while it was built. Reduce Motion: the same over `reducedDuration`.
+    ///
+    /// Until round 44 the new screen also rose 6 pt into place and the old one faded out. The rise took the page off the top
+    /// safe area: it was drawn first 16 pt too low, its list 65 pt too short, and laid out again in every frame. And each layer of
+    /// a page (its ground, its bar, the glass) was faded by itself, so that what the two pages have in common, the bar's buttons
+    /// above all, lost half its light for a moment. As one picture (`compositingGroup`) over a page that stays it loses none.
     enum TabSwitch {
         static let duration: TimeInterval = 0.16
         static let reducedDuration: TimeInterval = 0.12
-        static let rise: CGFloat = 6
+        /// The outgoing screen at the end of the change: as good as opaque, but not the 1 it starts from, or there would be nothing to
+        /// animate and it would be gone in the first frame.
+        static let heldOpacity = 0.999
     }
 
     static func tabSwitch(reduceMotion: Bool) -> Animation {
         .easeOut(duration: reduceMotion ? TabSwitch.reducedDuration : TabSwitch.duration)
     }
 
-    static func tabSwitchTransition(reduceMotion: Bool) -> AnyTransition {
-        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: TabSwitch.rise)), removal: .opacity)
+    /// The incoming screen must be the upper one (`zIndex`): the outgoing one is as opaque as before.
+    static let tabSwitchTransition = AnyTransition.asymmetric(
+        insertion: .opacity,
+        removal: .modifier(active: HeldPage(isLeaving: true), identity: HeldPage(isLeaving: false)))
+
+    /// A page that waits under the next one: seen, but neither tapped nor read out any more.
+    struct HeldPage: ViewModifier {
+        let isLeaving: Bool
+
+        func body(content: Content) -> some View {
+            content
+                .opacity(isLeaving ? TabSwitch.heldOpacity : 1)
+                .allowsHitTesting(!isLeaving)
+                .accessibilityHidden(isLeaving)
+        }
     }
 
     /// The celebrate keyframes: a fast pop to `Celebrate.peakScale`, then a spring settle back to 1.

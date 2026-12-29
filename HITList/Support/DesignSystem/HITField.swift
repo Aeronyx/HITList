@@ -7,6 +7,7 @@ import SwiftUI
 ///     HITField("Search", text: $query, systemImage: "magnifyingglass", clearable: true)
 ///     HITField("Description", text: $notes, axis: .vertical, lineLimit: 2...6)
 ///     HITField("Name", text: $name, autofocus: true).onSubmit(save)
+///     HITField("Search", text: $query, focusRequests: searches)      // `searches += 1` puts the caret in it
 ///
 /// Modifiers that reach a `TextField` through the environment (`.onSubmit`, `.submitLabel`,
 /// `.textInputAutocapitalization`, `.font`) work on `HITField` as usual.
@@ -21,9 +22,12 @@ struct HITField: View {
     var clearable = false
     var isInvalid = false
     var autofocus = false
+    /// Each time this count goes up the field takes the caret, for a button elsewhere that leads to it.
+    var focusRequests = 0
 
     init(_ placeholder: String, text: Binding<String>, systemImage: String? = nil, axis: Axis = .horizontal,
-         lineLimit: ClosedRange<Int>? = nil, clearable: Bool = false, isInvalid: Bool = false, autofocus: Bool = false) {
+         lineLimit: ClosedRange<Int>? = nil, clearable: Bool = false, isInvalid: Bool = false, autofocus: Bool = false,
+         focusRequests: Int = 0) {
         self.placeholder = placeholder
         self._text = text
         self.systemImage = systemImage
@@ -32,6 +36,7 @@ struct HITField: View {
         self.clearable = clearable
         self.isInvalid = isInvalid
         self.autofocus = autofocus
+        self.focusRequests = focusRequests
     }
 
     @FocusState private var isFocused: Bool
@@ -60,6 +65,7 @@ struct HITField: View {
         }
         .modifier(HITFieldChrome(isFocused: isFocused, isInvalid: isInvalid))
         .onAppear { if autofocus { isFocused = true } }
+        .onChange(of: focusRequests) { before, now in if now > before { isFocused = true } }
     }
 }
 

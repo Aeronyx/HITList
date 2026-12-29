@@ -89,6 +89,7 @@ extension View {
                             .tipViewStyle(HITTipStyle())
                             .tipBackground(Theme.elevated)
                             .fixedSize()
+                            .hoverCoversWhileHovered()
                             .padding(.bottom, HITSpacing.s)
                             .transition(.opacity)
                     }

@@ -83,6 +83,9 @@ struct HITListApp: App {
         WidgetSnapshotWriter.start(container: container) // brief 74: the widgets' snapshot, after every change
         WidgetCompletionCenter.start(container: container) // brief 81: completes what the widgets ask, once iCloud can have it
         WidgetRefresh.start() // brief 81: the background refresh (iOS) or the hourly settle (Mac) that keeps widgets true
+        #if os(iOS)
+        LiveTaskCenter.start(container: container) // brief 236: the tasks on the Lock Screen, after the snapshot writer
+        #endif
         ShareInbox.start(container: container) // brief 90: makes the share sheet's tasks, once each, by quick add's road
         StreamInbox.start(container: container) // brief 176: what the Stream ring heard, from the relay, a few seconds on
         ClaudeAccountConnector.start(container: container) // round 42: Claude's account asks through the same relay, if allowed

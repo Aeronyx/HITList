@@ -287,6 +287,8 @@ enum Deduplicator {
             if top.persistentModelID == task.persistentModelID {
                 // A loop (A under B under A): the task stands on its own again.
                 task.parent = nil
+                // Its place in the checklist would be one in a list sorted by hand (`ManualOrder`).
+                task.sortOrder = 0
                 changed = true
             } else {
                 if task.parent?.persistentModelID != top.persistentModelID { task.parent = top; changed = true }

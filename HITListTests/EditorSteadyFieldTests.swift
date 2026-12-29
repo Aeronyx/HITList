@@ -14,8 +14,8 @@ import HITListCore
 /// keys for the owner changing its text.
 @MainActor
 final class EditorSteadyFieldTests: XCTestCase {
-    /// The editor's two fields as `TaskPopout` holds them: the title with its caret told to the owner, a SwiftUI field
-    /// under it with its own focus.
+    /// The editor's two fields as `TaskPopout` holds them: the title with its caret told to the owner, and the description
+    /// under it (`NotesField`; SwiftUI's own field until round 44).
     @Observable
     final class Model {
         var title = "Read the article"
@@ -33,16 +33,15 @@ final class EditorSteadyFieldTests: XCTestCase {
 
     struct Host: View {
         @Bindable var model: Model
-        @FocusState private var notesFocused: Bool
+        @State private var notesFocused = false
+        @State private var formatter = NotesFormatter()
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 TokenHighlightField(placeholder: "Task name", text: $model.title, tokens: [], priority: .p4,
                                     focus: $model.titleFocused, bordered: false, onCaretChange: { model.caret = $0 },
                                     onSubmit: { model.submits += 1; model.onSubmit() })
-                TextField("Description", text: $model.notes, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .focused($notesFocused)
+                NotesField(placeholder: "Description", text: $model.notes, focus: $notesFocused, formatter: formatter, onSubmit: {})
                 // As the editor's reminder list does: something drawn from the caret, moving in an animation of its own.
                 if model.caret != nil { Text("caret \(model.caret ?? 0)").transition(.opacity) }
                 Text("\(model.unrelated)")
@@ -64,7 +63,7 @@ final class EditorSteadyFieldTests: XCTestCase {
     private struct Hosted {
         let window: UIWindow
         let title: HighlightUITextView
-        /// The SwiftUI description field's own text view.
+        /// The description's text view.
         var notes: UIView? { EditorSteadyFieldTests.all(UITextView.self, in: window).first { !($0 is HighlightUITextView) } }
         func close() { window.isHidden = true; window.rootViewController = nil }
     }
@@ -108,9 +107,8 @@ final class EditorSteadyFieldTests: XCTestCase {
         (view as? HighlightNSTextView) ?? view.subviews.lazy.compactMap { first(in: $0) }.first
     }
 
-    private static func field(in view: NSView) -> NSTextField? {
-        if let field = view as? NSTextField, field.isEditable { return field }
-        return view.subviews.lazy.compactMap { self.field(in: $0) }.first
+    private static func notes(in view: NSView) -> NotesNSTextView? {
+        (view as? NotesNSTextView) ?? view.subviews.lazy.compactMap { notes(in: $0) }.first
     }
 
     private func host(_ model: Model) throws -> Hosted {
@@ -131,7 +129,7 @@ final class EditorSteadyFieldTests: XCTestCase {
     }
     private func takeTitle(_ hosted: Hosted) { hosted.window.makeFirstResponder(hosted.title) }
     private func takeNotes(_ hosted: Hosted) {
-        if let field = hosted.window.contentView.flatMap(Self.field) { hosted.window.makeFirstResponder(field) }
+        if let notes = hosted.window.contentView.flatMap(Self.notes) { hosted.window.makeFirstResponder(notes) }
     }
     private func type(_ hosted: Hosted, _ text: String) {
         hosted.title.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))

@@ -161,15 +161,23 @@ final class SettingsTests: XCTestCase {
         func titles(_ on: Bool, _ timed: Bool, summary: Bool = false) -> [String] {
             Page.rows(remindersOn: on, everyTimedTask: timed, morningSummary: summary).map(\.title)
         }
-        XCTAssertEqual(titles(true, false), ["Reminders", "Tasks with a time", "Morning summary"])
+        // iPhone and iPad have a Lock Screen that a task can be shown on (brief 236); the Mac has none.
+        #if os(iOS)
+        let lockScreen = ["Show on the Lock Screen first"]
+        let lockScreenWords = ["A task with a time and a ! reminder appears there an hour before, with one alert"]
+        #else
+        let lockScreen: [String] = [], lockScreenWords: [String] = []
+        #endif
+        XCTAssertEqual(titles(true, false), ["Reminders", "Tasks with a time"] + lockScreen + ["Morning summary"])
         XCTAssertEqual(titles(true, true, summary: true),
-                       ["Reminders", "Tasks with a time", "Default reminder", "Morning summary", "Summary time"])
-        XCTAssertEqual(titles(false, true), ["Reminders", "Tasks with a time", "Morning summary"],
+                       ["Reminders", "Tasks with a time", "Default reminder"] + lockScreen + ["Morning summary", "Summary time"])
+        XCTAssertEqual(titles(false, true), ["Reminders", "Tasks with a time"] + lockScreen + ["Morning summary"],
                        "no default reminder to offer while nothing notifies")
-        XCTAssertEqual(titles(false, false), ["Reminders", "Tasks with a time", "Morning summary"])
+        XCTAssertEqual(titles(false, false), ["Reminders", "Tasks with a time"] + lockScreen + ["Morning summary"])
         let subtitles = Page.rows(remindersOn: true, everyTimedTask: true, morningSummary: false).map(\.subtitle)
         XCTAssertEqual(subtitles, ["A task with a ! reminder notifies you", "Every task with a time notifies you too",
-                                   "For timed tasks with no reminder of their own", "Today's and overdue tasks, once a day"])
+                                   "For timed tasks with no reminder of their own"] + lockScreenWords
+                       + ["Today's and overdue tasks, once a day"])
         XCTAssertEqual(Page.footer(remindersOn: true, everyTimedTask: false),
                        "Type ! in quick add to give a task a reminder. A Flipboard switch with a time reminds you at that time. Each device reminds you of the tasks it has synced. The summary skips a day with nothing due.")
         XCTAssertEqual(Page.footer(remindersOn: true, everyTimedTask: true),
@@ -283,7 +291,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(WhatsNew.isBehind(version: AppInfo.version, build: AppInfo.build),
                        "add a What's New entry for \(AppInfo.versionLabel)")
         XCTAssertFalse(current.items.isEmpty)
-        XCTAssertEqual(current.label, "1.0.2", "this round's list")
+        XCTAssertEqual(current.label, "1.0.3", "this round's list")
         XCTAssertTrue(WhatsNew.isNewer("0.10.0", than: "0.9.1"))
         XCTAssertFalse(WhatsNew.isNewer("0.2.0", than: "0.2.0"))
     }
@@ -418,8 +426,9 @@ final class SettingsTidyTests: XCTestCase {
             "Calendar": ["Show calendar events", "Access", "Add tasks to", "Add to Calendar", "Google Calendar"],
             "Reminders": ["Reminders", "Tasks with a time", "Default reminder", "Morning summary",
                           "If reminders don't arrive", "Send a test notification"],
-            "Extras": ["Completion sound", "Haptics", "Companions", "Show companions", "Weather", "Sync bolt",
-                       "Holiday touches", "Rare surprises", "Creaky hinge", "Completing a task", "Effects"],
+            "Extras": ["Sounds and haptics", "Completing a task", "Adding a task", "Choose your own sound", "Haptics",
+                       "Companions", "Show companions", "Weather", "Sync bolt", "Holiday touches", "Rare surprises",
+                       "Creaky hinge", "Effects"],
             "iCloud": ["Sync", "Sync log", "Check iCloud", "Reset local cache", "If something doesn't sync"],
             "iCloud & data": ["Sync", "Sync log", "Check iCloud", "Reset local cache", "Backups", "Export JSON",
                               "Import JSON", "Import from Todoist", "Delete all data from iCloud",
@@ -470,6 +479,7 @@ final class SettingsTidyTests: XCTestCase {
         XCTAssertEqual(Preferences.rareSurprises, "delight.rareSurprises")
         XCTAssertEqual(CompletionFeedback.hapticsKey, "delight.haptics")
         XCTAssertEqual(CompletionSound.key, "delight.soundName")
+        XCTAssertEqual(AddSound.key, "delight.addSound")
         XCTAssertEqual(BoltStyle.key, "delight.boltStyle")
         XCTAssertEqual(HingeCreak.key, "delight.squeakyHinge")
         XCTAssertEqual(Set(MacSettingsSection.allCases.map(\.rawValue)),

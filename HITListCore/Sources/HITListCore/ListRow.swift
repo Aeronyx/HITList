@@ -159,6 +159,7 @@ public struct ListRow<Own: ListRowItem, Shared: ListRowItem>: FilterableTask, Id
     public var filterIsSubtask: Bool { base.filterIsSubtask }
     public var filterSwitchOptedIn: Bool { base.filterSwitchOptedIn }
     public var filterSwitchboard: SwitchboardSchedule? { base.filterSwitchboard }
+    public var filterManualOrder: Int { base.filterManualOrder }
 }
 
 public enum ListRows {

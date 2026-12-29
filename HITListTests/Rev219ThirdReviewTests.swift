@@ -188,7 +188,7 @@ final class Rev219TrackpadTests: XCTestCase {
     /// goes all the same.
     func testASwipeWhileTheAppIsBusySendsTheToastAway() throws {
         try list { model, window, _ in
-            for after in [0, 0.03, 0.06, 0.1] {
+            for after in TestDepth.of([0, 0.06], whole: [0, 0.03, 0.06, 0.1]) {
                 model.dismissed = 0
                 show("Completed ‘One’", model)
                 play(swipe, at: toast, in: window, busyAfter: after)
@@ -413,12 +413,15 @@ final class Rev219StandsClearTests: XCTestCase {
         }
     }
 
-    /// The inline card in the window, as its row in the table stands (13.5 pt of the row are above it and under it).
+    /// The inline card in the window, as its row in the table stands (13.5 pt of the row are above it and under it, and the list's room).
     private func card() throws -> NSRect {
         let table = try XCTUnwrap(views(NSTableView.self, in: content).first)
         let row = table.row(for: try title())
         XCTAssertGreaterThanOrEqual(row, 0)
-        return table.convert(table.rect(ofRow: row), to: nil).insetBy(dx: 0, dy: 13.5)
+        var card = table.convert(table.rect(ofRow: row), to: nil).insetBy(dx: 0, dy: 13.5)
+        card.origin.y += ListMetrics.addRowRoom
+        card.size.height -= ListMetrics.addRowRoom
+        return card
     }
 
     private func pill() throws -> NSRect {
@@ -452,7 +455,7 @@ final class Rev219StandsClearTests: XCTestCase {
         let usual = try usualPlace()
         popouts.openQuickAdd(.today, placement: .inline("list"))
         spin(0.6)
-        for index in 0..<5 {
+        for index in 0..<TestDepth.of(3, whole: 5) {
             try type("New \(index) today", return: true)
             XCTAssertNotNil(popouts.addedToast)
             spin(0.5)
@@ -491,7 +494,7 @@ final class Rev219StandsClearTests: XCTestCase {
         popouts.openQuickAdd(.today, placement: .inline("list"))
         spin(0.5)
         try type("Buy milk today", return: true)
-        for height in [940, 860, 800, 740, 680, 760, 860, 940] as [CGFloat] {
+        for height in TestDepth.of([940, 800, 680, 940], whole: [940, 860, 800, 740, 680, 760, 860, 940] as [CGFloat]) {
             window.setFrame(NSRect(x: -6000, y: 200, width: 1000, height: height), display: true)
             spin(0.6)
             try check(usual, "\(Int(height)) high")
@@ -506,9 +509,7 @@ final class Rev219StandsClearTests: XCTestCase {
             scrollToTheFoot(scrolling)
             popouts.openQuickAdd(.today, placement: .inline("list"))
             spin(0.5)
-            scrollToTheFoot(scrolling)
             try type("Buy milk today", return: true)
-            scrollToTheFoot(scrolling)
             XCTAssertGreaterThan(try pill().minY, usual.minY + 40, "it stands above the card")
             switch how {
             case "Escape": escape()
@@ -534,15 +535,15 @@ final class Rev219StandsClearTests: XCTestCase {
     func testADoubleClickOnAddOpensNothing() throws {
         try open(tasks: 60)
         let scrolling = try list()
-        for gap in [0.06, 0.12, 0.2] {
+        for gap in TestDepth.of([0.12], whole: [0.06, 0.12, 0.2]) {
             scrollToTheFoot(scrolling)
             popouts.openQuickAdd(.today, placement: .inline("list"))
             spin(0.5)
             scrollToTheFoot(scrolling)
             try type("Buy milk today")
             let card = try card()
-            // The Add pill's middle: 48 pt in from the card's right edge, 37 up from its foot.
-            let add = NSPoint(x: card.maxX - 28.5 - 48, y: card.minY + 37)
+            // The Add pill's middle: 16 pt and half its 56 in from the card's right edge, 12 and half its 34 up from its foot.
+            let add = NSPoint(x: card.maxX - 28.5 - 44, y: card.minY + 29)
             let before = try context.fetchCount(FetchDescriptor<TaskItem>())
             press(add)
             spin(gap)
@@ -626,8 +627,8 @@ final class Rev219StandsClearTests: XCTestCase {
         @MainActor func check(_ when: String) throws {
             let field = try title()
             let words = field.convert(field.bounds, to: nil)
-            // The card around its words: 12 in from its sides, about 12 above them and 101 under them.
-            let card = NSRect(x: words.minX - 12, y: words.minY - 101, width: 258, height: words.height + 113)
+            // The card around its words: 12 in from its sides, about 12 above them and 94 under them.
+            let card = NSRect(x: words.minX - 12, y: words.minY - 94, width: 258, height: words.height + 106)
             let pill = try pill()
             XCTAssertTrue(pill.insetBy(dx: 1, dy: 1).intersection(card).isEmpty, "\(when): the toast \(pill) lies over the card \(card)")
             if !NSRect(x: pill.minX, y: 16, width: pill.width, height: 48).insetBy(dx: -12, dy: -12).intersects(card) {
@@ -727,7 +728,7 @@ final class Rev219NextTaskTests: XCTestCase {
     func testTheToastIsNeverLeftOverALetterOnTheHeelsOfReturn() throws {
         try panel { popouts, window, title in
             var left: [Int] = []
-            for round in 0..<20 {
+            for round in 0..<TestDepth.of(8, whole: 20) {
                 title.insertText("Buy milk", replacementRange: title.selectedRange())
                 spin(0.05)
                 returnKey(window, title)
@@ -742,7 +743,7 @@ final class Rev219NextTaskTests: XCTestCase {
                 empty(title)
                 spin(0.05)
             }
-            XCTAssertEqual(left, [], "the toast is up over the next task in \(left.count) of 20")
+            XCTAssertEqual(left, [], "the toast is up over the next task in \(left.count)")
         }
     }
 

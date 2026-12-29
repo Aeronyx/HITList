@@ -203,6 +203,7 @@ struct FlipboardView: View {
                 }
             }, including: hasInlineCard ? .all : .subviews)
             .coordinateSpace(.named(Self.boardSpace))
+            .keepsScrollPlace(.flipboard, now: now)
             // iPhone: the new switch may sort out of view; bring it (or its board) into view as it lands, by the
             // least scroll that shows it whole (a centred scroll near the top pulled the board under the large
             // title and let it spring back).
@@ -1110,7 +1111,7 @@ struct SwitchRow<Content: View>: View {
         } action: { _, new in leadingIndex = new }
         #if os(macOS)
         .overlay { chevrons }
-        .onHover { hovering = $0 }
+        .hitHover { hovering = $0 }
         #endif
         // `initial`: a row that appears with a request already made (a folded board opened by a light) scrolls to it.
         .onChange(of: request, initial: true) { _, request in
@@ -1299,7 +1300,7 @@ struct AddSwitchTile: View {
         .buttonStyle(.plain)
         // As the switches' faces (`FlipSwitchFace`): its words stop where theirs do.
         .dynamicTypeSize(...HITType.controlSizeCap)
-        .onHover { hovered = $0 }
+        .hitHover { hovered = $0 }
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: hovered)
         .accessibilityLabel(board.map { "Add a switch to \($0)" } ?? "Add switch")
         .accessibilityIdentifier(board == nil ? "addSwitchTile" : "switchboardAdd")
