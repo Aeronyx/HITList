@@ -150,7 +150,7 @@ final class CompanionDirectorTests: XCTestCase {
     // MARK: - The flourish
 
     /// Someone who lives in the app (twelve hours a day, a month) sees one about every three hours of use, never two
-    /// within 45 minutes; someone who uses it an hour a day sees it about twice a week.
+    /// within 45 minutes; someone who uses it an hour a day sees it about twice a week. (Ten days but in a whole run.)
     func testTheFlourishOverASimulatedMonth() {
         func month(sessions: [(start: Int, minutes: Int)], days: Int, seed: UInt64) -> (flourishes: [Date], shown: TimeInterval) {
             let d = director(seed: seed)
@@ -174,7 +174,7 @@ final class CompanionDirectorTests: XCTestCase {
         // Twelve hours a day, in three sittings.
         var perHour: [Double] = []
         for seed in [1, 2, 3] as [UInt64] {
-            let heavy = month(sessions: [(8, 240), (13, 240), (18, 240)], days: 30, seed: seed)
+            let heavy = month(sessions: [(8, 240), (13, 240), (18, 240)], days: TestDepth.of(10, whole: 30), seed: seed)
             for (a, b) in zip(heavy.flourishes, heavy.flourishes.dropFirst()) {
                 XCTAssertGreaterThanOrEqual(b.timeIntervalSince(a), 45 * 60, "never within 45 minutes of the last")
             }
@@ -363,7 +363,7 @@ final class CompanionDirectorTests: XCTestCase {
         return character.posture(place).awake.routines[i].name
     }
 
-    /// Twelve hours a day for a month: a routine every 3 to 8 minutes of showing time (5.5 on average), never the
+    /// Twelve hours a day for a month (eight days but in a whole run): a routine every 3 to 8 minutes of showing time (5.5 on average), never the
     /// same one twice running, never in a sitting's first 20 seconds, every everyday routine in turn; still between.
     func testRoutinesOverASimulatedMonth() {
         let d = director(seed: 11, sky: .clouds)
@@ -372,7 +372,7 @@ final class CompanionDirectorTests: XCTestCase {
         var sittingStarts: [Date] = []
         d.appear("dancer", place: .field, still: false, calm: false, now: time(8))
         d.setAppActive(false, now: time(8))
-        for day in 0..<30 {
+        for day in 0..<TestDepth.of(8, whole: 30) {
             for (hour, minutes) in [(8, 240), (13, 240), (18, 240)] {
                 let start = time(hour, day: day)
                 let end = start.addingTimeInterval(TimeInterval(minutes) * 60)
@@ -401,7 +401,7 @@ final class CompanionDirectorTests: XCTestCase {
         for (a, b) in zip(names, names.dropFirst()) { XCTAssertNotEqual(a, b, "the same routine twice running") }
         XCTAssertEqual(Set(names), ["shuffle", "stretch", "feet"], "every everyday routine, none of a sky's under clouds")
         let perRoutine: Double = shown / Double(played.count)
-        print("Companion routines: one every \(Int(perRoutine)) s of showing over a month (\(played.count) in \(Int(shown / 3600)) h)")
+        print("Companion routines: one every \(Int(perRoutine)) s of showing (\(played.count) in \(Int(shown / 3600)) h)")
         XCTAssertEqual(perRoutine, 330, accuracy: 45, "about one every five and a half minutes of showing")
         // Between acts it is a still picture, and a routine is a few seconds.
         let clock = CompanionClock(character: Cast.dancer)

@@ -923,7 +923,7 @@ final class TodoistCompletedScaleTests: XCTestCase {
     }
 
     /// The numbers item 20 asks for, printed as one line each ("188-MEASURE …") for the report; the bounds are loose,
-    /// only there to catch a run that has gone wrong by an order of magnitude.
+    /// only there to catch a run that has gone wrong by an order of magnitude. (500 but in a whole run.)
     func testItem20_FiveThousandCompletedOnAStoreHoldingTheActiveImport() async throws {
         let container = ModelContainerFactory.preview()
         let context = container.mainContext
@@ -934,8 +934,9 @@ final class TodoistCompletedScaleTests: XCTestCase {
         let account = try TodoistAccountFixture.account(now: now)
         _ = try await TodoistImporter.run(TodoistAccountMapping.plan(account, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL), now: now),
                                           in: context, now: now, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL)
-        let listing = Self.listing(count: 5_000, now: now)
-        XCTAssertEqual(listing.count, 5_000)
+        let many = TestDepth.of(500, whole: 5_000)
+        let listing = Self.listing(count: many, now: now)
+        XCTAssertEqual(listing.count, many)
 
         var clock = ContinuousClock.now
         func lap() -> Double {
@@ -949,7 +950,7 @@ final class TodoistCompletedScaleTests: XCTestCase {
         let existing = try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: true)
         let plan = TodoistAccountMapping.plan(account, existing: existing, now: now, completed: listing)
         let planned = lap()
-        XCTAssertEqual(plan.completed.count, 5_000)
+        XCTAssertEqual(plan.completed.count, many)
 
         // Every save of this store, when it came, and how long the main thread was held at once.
         final class Saves: @unchecked Sendable { var at: [Date] = [] }
@@ -974,7 +975,7 @@ final class TodoistCompletedScaleTests: XCTestCase {
         let written = lap()
         NotificationCenter.default.removeObserver(observer)
         let saves = saveTimes.at
-        XCTAssertEqual(receipt.madeCompletedIDs.count, 5_000)
+        XCTAssertEqual(receipt.madeCompletedIDs.count, many)
         let gaps = zip(saves.dropFirst(), saves).map { $0.timeIntervalSince($1) }
         let receiptBytes = (try? Data(contentsOf: receiptURL).count) ?? 0
         let ledgerBytes = (try? Data(contentsOf: ledgerURL).count) ?? 0
@@ -982,7 +983,7 @@ final class TodoistCompletedScaleTests: XCTestCase {
         _ = lap()
         let undone = try TodoistImporter.undo(receipt, in: context, receiptURL: receiptURL, ledgerURL: ledgerURL)
         let undid = lap()
-        XCTAssertEqual(undone.completed, 5_000)
+        XCTAssertEqual(undone.completed, many)
 
         print(String(format: "188-MEASURE plan %.2f s; import %.2f s in %d saves, %d progress steps, longest step %.3f s, widest gap between saves %.3f s; memory %.0f MB before, %.0f MB at most; receipt %d bytes, record %d bytes; undo %.2f s",
                      planned, written, saves.count, progressCalls, longestStep, gaps.max() ?? 0, memoryBefore, peak, receiptBytes, ledgerBytes, undid))
@@ -1600,7 +1601,7 @@ final class TodoistSaveHintsOnDiskTests: XCTestCase {
 
     /// What each "everything" costs the engine at George's size: a whole compare reads every record of the store first
     /// (`SwiftDataSyncStore.records()`, off the main actor). Read here three times on disk after 52 open and 5,000
-    /// completed tasks, with the saves of that import counted.
+    /// completed tasks (500 but in a whole run), with the saves of that import counted.
     func testItem6_WhatAWholeReadCostsAfterFiveThousandOnDisk() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "todoist-188-whole-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1618,7 +1619,7 @@ final class TodoistSaveHintsOnDiskTests: XCTestCase {
             if keys == nil { count.everything += 1 } else { count.keyed += 1 }
         }
         let plan = TodoistAccountMapping.plan(account, existing: try TodoistImporter.existing(in: context, ledgerURL: ledgerURL, completed: true),
-                                              now: now, completed: TodoistCompletedScaleTests.listing(count: 5_000, now: now))
+                                              now: now, completed: TodoistCompletedScaleTests.listing(count: TestDepth.of(500, whole: 5_000), now: now))
         _ = try await TodoistImporter.run(plan, in: context, now: now, backup: { _ in }, receiptURL: receiptURL, ledgerURL: ledgerURL)
         observer.stop()
         let store = SwiftDataSyncStore(container: container)
@@ -1630,7 +1631,7 @@ final class TodoistSaveHintsOnDiskTests: XCTestCase {
             seconds.append(Date().timeIntervalSince(start))
         }
         print("188-HINTS whole read on disk: \(plan.completed.count) completed imported in \(count.everything + count.keyed) saves, \(count.everything) of them 'everything'; one whole read of \(read) records took \(seconds.map { String(format: "%.2f s", $0) })")
-        XCTAssertEqual(count.everything + count.keyed, 100)
+        XCTAssertEqual(count.everything + count.keyed, TestDepth.of(10, whole: 100))
     }
 
     func testItem6_WhatAnImportsSavesTellTheEngineOnDiskAndInMemory() async throws {

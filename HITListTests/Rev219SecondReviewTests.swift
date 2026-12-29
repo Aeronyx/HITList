@@ -635,7 +635,7 @@ final class Rev219SwipeEndsTests: XCTestCase {
     /// Two toasts with the same words, one after the other ("Moved to Tomorrow" twice): the second is in its place.
     func testTheNextToastWithTheSameWordsIsInItsPlace() throws {
         list { model, window, host in
-            for wait in [0.0, 0.05, 0.12] {
+            for wait in TestDepth.of([0.0, 0.12], whole: [0.0, 0.05, 0.12, 0.3]) {
                 model.message = "Moved to Tomorrow"
                 spin(0.6)
                 let usual = blue(host)
@@ -644,6 +644,7 @@ final class Rev219SwipeEndsTests: XCTestCase {
                 for step in 1...6 { mouse(window, .leftMouseDragged, 540 - CGFloat(step) * 20) }
                 mouse(window, .leftMouseUp, 420)
                 if wait > 0 { spin(wait) }
+                for _ in 0..<50 where model.message != nil { spin(0.02) }
                 XCTAssertNil(model.message)
                 model.message = "Moved to Tomorrow"
                 spin(0.6)

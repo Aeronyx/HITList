@@ -443,6 +443,7 @@ final class CompanionSeatTests: XCTestCase {
     /// Each character's stills on each host: before the seat (the sprite alone) and after, at device pixels (real
     /// size) and enlarged eight times around where it meets the host, with the gap measured.
     func testRenderTheSeats() throws {
+        try TestDepth.onlyWhole("pictures to look at; `testEveryCompanionSitsOnItsHost` measures the same stills")
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("CompanionSeats", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for character in CompanionCharacter.all {

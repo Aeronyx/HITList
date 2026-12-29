@@ -80,6 +80,7 @@ final class CompanionsUITests: XCTestCase {
     /// Each companion by day, asleep, in the rain and in the snow, on its own theme's "+" (Debug arguments pick the
     /// companion, the hour and the sky).
     func testEveryLookOnThePlus() throws {
+        try OnDemand.pictures()
         let looks: [(String, [String])] = [
             ("day", ["-companionHour", "12"]),
             ("asleep", ["-companionHour", "23"]),
@@ -117,6 +118,7 @@ final class CompanionsUITests: XCTestCase {
     /// Each companion's routines in turn, then its weather routines (`-companionPlay routine`, a sky each), held long
     /// enough to record (`HITLIST_COMPANION` picks the companion; Nod by default).
     func testRoutinesDemo() throws {
+        try OnDemand.pictures()
         let companion = ProcessInfo.processInfo.environment["HITLIST_COMPANION"] ?? "nod"
         for sky in ["clouds", "rain", "snow", "storm", "clear"] {
             app.terminate()
@@ -131,6 +133,7 @@ final class CompanionsUITests: XCTestCase {
 
     /// Every gesture, the reply and the flourish in turn, a few seconds apart, held long enough to record.
     func testCompanionsDemo() throws {
+        try OnDemand.pictures()
         let companion = ProcessInfo.processInfo.environment["HITLIST_COMPANION"] ?? "nod"
         app.launchArguments += ["-companion", companion, "-companionPlay", "all"]
         app.launch()

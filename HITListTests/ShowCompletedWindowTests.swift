@@ -108,8 +108,8 @@ final class ShowCompletedWindowTests: XCTestCase {
 
     func testEveryListAgreesWithTheOldOneOnRandomGrownStores() throws {
         var overSeen = false
-        for size in [TaskActions.GrownStoreSize(open: 40, completed: 160), .init(open: 90, completed: 700),
-                     .init(open: 150, completed: 60)] {
+        for size in TestDepth.of([.init(open: 40, completed: 260)], whole: [TaskActions.GrownStoreSize(open: 40, completed: 160),
+                                                                            .init(open: 90, completed: 700), .init(open: 150, completed: 60)]) {
             container = ModelContainerFactory.preview()
             let now = Date()
             try TaskActions.seedGrownStore(size, in: context, now: now)

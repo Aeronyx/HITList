@@ -31,8 +31,10 @@ settings; `ModelContainerFactory.groupStoreURL`). `HITList/Support/Debouncer.swi
   says so. Never add `com.apple.developer.icloud-container-development-container-identifiers`.
 - Always build signed (`-allowProvisioningUpdates`); unsigned builds crash in CloudKit.
   Simulator: `-destination 'platform=iOS Simulator,name=iPhone 17'`. Mac: `-destination 'platform=macOS'`.
-- Tests: `cd HITListCore && swift test`; app tests: `xcodebuild test -project HITList.xcodeproj
-  -scheme HITList -destination 'platform=macOS' -allowProvisioningUpdates` (and the simulator destination).
+- Tests (since round 44): `scripts/test.sh changed <branch you were cut from>` while you work and before you report: the classes your
+  change touches, under a minute for most; one class: `scripts/mac-tests.sh SomeTests`. The suites are the supervisor's (`core macos` side by
+  side, two to three minutes; `ios` about ten). A test that repeats something by chance or at scale says `TestDepth.of(everyday, whole:)`; one that
+  draws or measures and proves nothing says `TestDepth.onlyWhole`.
 - Logs: `/usr/bin/log show --info --last 5m --predicate 'subsystem == "com.trammells.hitlist"'`.
   Plain `log` is a zsh builtin and prints nothing; `--info` is required. Categories: sync, storage, dedupe.
 - CloudKit.framework is linked explicitly on purpose (macOS 26 sandbox bug) and

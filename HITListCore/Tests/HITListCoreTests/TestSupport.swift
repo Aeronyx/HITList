@@ -27,3 +27,10 @@ extension XCTestCase {
         XCTAssertEqual(actual, Fixed.date(y, m, d, h, min), file: file, line: line)
     }
 }
+
+/// How deep the tests go (round 44, as in HITListTests): all of it with `HITLIST_WHOLE_TESTS=1`.
+enum TestDepth {
+    static let isWhole = ProcessInfo.processInfo.environment["HITLIST_WHOLE_TESTS"] == "1"
+    static func of<T>(_ everyday: T, whole: T) -> T { isWhole ? whole : everyday }
+    static func onlyWhole(_ why: String) throws { try XCTSkipUnless(isWhole, "whole runs only: \(why)") }
+}

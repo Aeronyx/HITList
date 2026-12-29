@@ -32,7 +32,7 @@ The memory folder loads into every session in this folder and holds the same rul
 - The next brief is 228, the next round 44, the next release 1.0.2, then 1.0.3 (each release adds 0.0.1).
 - **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
   large import gains by it; it wants the two reviewers of any change to how a store moves).
-- **CI**: green on `4698501b` (1.0.0, macOS 26); look at the run of the last push. It takes half an hour once GitHub has a machine, which it often has not: a run that failed with no
+- **CI**: green on `4698501b` (1.0.0, macOS 26); look at the run of the last push. Since round 44 a push gets everyday depth and each night the whole; it waits for a machine, which GitHub often has not: a run that failed with no
   step run is started again (`gh run rerun`), not investigated.
 - **Not known here**: Duet itself, claude.ai and Cloudflare with the connector (nobody but George can sign in to them); how the editor feels at
   his own typing speed on his iPhone.
@@ -97,7 +97,7 @@ two touch the same code. Builders run through the Agent tool in worktrees (their
 `git merge --ff-only master`); say the model and effort you chose and why. One reviewer per brief is told to break it
 and is resumed with the diff alone until it says ship; its failing tests travel by commit and pass unweakened. Merge
 with `--no-ff`, run `xcodegen generate` (the project file is the one conflict each time), then
-`scripts/test.sh core macos ios` and the UI classes the round touched on an iPhone 16 simulator. Write the notes:
+`scripts/test.sh --whole core macos`, `scripts/test.sh ios` and the UI classes the round touched on an iPhone 16 simulator. Write the notes:
 `CHANGELOG.md` gets `## X.Y.Z` unstamped, What's New gets an entry and `SettingsTests` its pin, then `ROUND-NN.md`,
 the record in `COMMON.md`, `ROADMAP.md`, the handbook's section 8 and the memory. Hand over
 `scripts/release.sh --version X.Y.Z --quick` and the push. An update of his OS or Xcode is a release event: run the
@@ -108,7 +108,7 @@ Sign your commits with the attribution line your session gives you (your own mod
 ## Tools left behind
 
 - `scripts/connector-e2e.sh` (the relay, HITList and a pretend Claude, together, on this Mac).
-- `scripts/test.sh core|macos|ios|ui` (`SIMULATOR`, `HITLIST_TEST_LOGS`); `scripts/window-shot.sh` and
+- `scripts/test.sh core|macos|ios|ui|scripts`, `changed [branch]`, `--whole` (section 2 of the handbook has the tiers and their times); `scripts/window-shot.sh` and
   `window-drive.sh` (captures of a Debug Mac app: waiting on the dialog above).
 - The last supervisor's notes folder,
   `~/Library/Application Support/Claude/side-session-notes/local_8995b93d-4779-400a-855f-77db7b4e0b1d/`:

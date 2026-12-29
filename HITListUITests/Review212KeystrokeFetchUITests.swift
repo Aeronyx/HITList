@@ -21,6 +21,7 @@ final class Review212KeystrokeFetchUITests: XCTestCase {
     }
 
     func testKeystrokeFetches() throws {
+        try OnDemand.whole("it prints marks for somebody who counts the fetches in the log")
         app.launch()
         let inbox = app.buttons["tab-inbox"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 90))

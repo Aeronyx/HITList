@@ -10,9 +10,33 @@ import SwiftUI
         super.init()
         #if os(macOS)
         MainActor.assumeIsolated { MadeUpMouse.keepThePersonsOut() }
+        PromptWaits.start()
         #endif
     }
 }
+
+#if os(macOS)
+/// On a Mac, XCTest waits for an `async` setUp, tearDown or test in rounds of the main run loop of up to a tenth of a second, and
+/// looks between two rounds whether it has ended: with nothing going on in the app each of them took 0.1 s, so most tests took
+/// 0.2 s at least and the suite four minutes more, all of it waiting (round 44). A round ends early when a source of the loop has
+/// been handled, so one is handled every other thousandth of a second. It does nothing else.
+private enum PromptWaits {
+    nonisolated(unsafe) private static var timer: DispatchSourceTimer?
+
+    static func start() {
+        guard timer == nil else { return }
+        var context = CFRunLoopSourceContext()
+        context.perform = { _ in }
+        guard let loop = CFRunLoopGetMain(), let source = CFRunLoopSourceCreate(nil, 0, &context) else { return }
+        CFRunLoopAddSource(loop, source, .defaultMode)
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "tests.prompt-waits", qos: .userInteractive))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(2), leeway: .milliseconds(1))
+        timer.setEventHandler { CFRunLoopSourceSignal(source); CFRunLoopWakeUp(loop) }
+        timer.resume()
+        self.timer = timer
+    }
+}
+#endif
 
 #if os(macOS)
 /// The mouse of the Mac's tests.

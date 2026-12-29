@@ -109,6 +109,7 @@ final class FlipboardPhoneUITests: XCTestCase {
         XCTAssertTrue(lights("2 of 4 on").exists)
 
         // Held still: the menu, as before.
+        IdleWaits.offWhileAMenuIsOpen()
         water.press(forDuration: 1.0)
         let menu = app.buttons["Remove from Flipboard"]
         XCTAssertTrue(menu.waitForExistence(timeout: 3), "the menu")
@@ -190,6 +191,7 @@ final class FlipboardPhoneUITests: XCTestCase {
         // Its card: the dial with its 3 days, and nothing that says it resets with the board.
         let moved = tile("Water the plants")
         if !switchTile("Water the plants").isHittable { scroll(by: 0.1) }
+        IdleWaits.offWhileAMenuIsOpen()
         switchTile("Water the plants").press(forDuration: 1.0)
         let edit = app.buttons["Edit switch…"]
         XCTAssertTrue(edit.waitForExistence(timeout: 3), "the menu")
@@ -256,6 +258,7 @@ final class FlipboardPhoneUITests: XCTestCase {
         let meds = switchTile("Take meds")
         XCTAssertTrue(meds.waitForExistence(timeout: 10))
         if !meds.isHittable { app.swipeUp(velocity: .slow) }
+        IdleWaits.offWhileAMenuIsOpen()
         meds.press(forDuration: 1.0)
         let duplicate = app.buttons["Duplicate"]
         XCTAssertTrue(duplicate.waitForExistence(timeout: 3))
@@ -275,6 +278,7 @@ final class FlipboardPhoneUITests: XCTestCase {
         XCTAssertTrue(name.waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Take meds'")).count, 1)
 
+        IdleWaits.offWhileAMenuIsOpen()
         meds.press(forDuration: 1.0)
         XCTAssertTrue(duplicate.waitForExistence(timeout: 3))
         duplicate.tap()

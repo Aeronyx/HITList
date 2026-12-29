@@ -58,6 +58,11 @@ final class DeviceStateTests: XCTestCase {
         XCTAssertTrue(ModelContainerFactory.ownsDeviceState(isMainStore: true, environment: Self.aRealAppsEnvironment))
     }
 
+    /// The troubleshooting rows show in a host on a side store, and tests draw them: they must not ask iCloud for anything.
+    func testAProcessThatHostsTestsAsksICloudForNoWord() {
+        XCTAssertFalse(SyncEngineSwitchRows.asksForTheWord)
+    }
+
     func testTheMainStoreInAProcessThatHostsTestsOwnsNothing() throws {
         XCTAssertFalse(ModelContainerFactory.ownsDeviceState(isMainStore: true, environment: ["XCTestConfigurationFilePath": "/x"]))
         var host = Self.aRealAppsEnvironment
@@ -66,6 +71,7 @@ final class DeviceStateTests: XCTestCase {
         // This process is such a host, on the main store: the property hands the rule this process's own values.
         // A run given a store of its own (`TEST_RUNNER_HITLIST_STORE_SUFFIX`, as agents sharing a Mac give theirs) is
         // not on the main store: the rule above is proved either way, the property's own reading only here.
+        // (scripts/mac-tests.sh knows these words: a class that says them gets the plain name.)
         try XCTSkipUnless(ModelContainerFactory.isMainStoreOpen, "this host runs on a side store")
         XCTAssertFalse(ModelContainerFactory.ownsDeviceState)
         XCTAssertEqual(ModelContainerFactory.ownsDeviceState,

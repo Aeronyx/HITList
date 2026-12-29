@@ -661,7 +661,7 @@ final class ClaudeChangingTests: XCTestCase {
         XCTAssertNotNil(answer.rows.first?["id"])
     }
 
-    /// Six hundred made-up changes to made-up tasks: what is not named is as it was, one that fails changes nothing, and what
+    /// Made-up changes to made-up tasks (six hundred in a whole run): what is not named is as it was, one that fails changes nothing, and what
     /// `previous` says puts back everything that was.
     func testRandomChangesTouchOnlyWhatIsNamed() throws {
         let w = ClaudeToolsWorld()
@@ -678,7 +678,7 @@ final class ClaudeChangingTests: XCTestCase {
             "location": ["Lisbon", "none"], "switchboard": ["Before Bed", "Flipboard", "none", "Nowhere"], "flips": [1, 4], "parent_id": ["none", .string(parent.id.uuidString)],
         ]
         var failed = 0, unchanged = 0, putBack = 0
-        for round in 0..<600 {
+        for round in 0..<TestDepth.of(150, whole: 600) {
             let timed = random.next(2) == 0, dated = timed || random.next(2) == 0
             let due = dated ? w.day(random.next(20) - 5, hour: timed ? 6 + random.next(12) : nil) : nil
             let rule: RecurrenceRule? = dated && random.next(2) == 0 ? one([.daily, .weekly, .weekdays, RecurrenceRule(frequency: .monthly, place: .lastDay), RecurrenceRule(frequency: .daily, interval: 3)]) : nil
@@ -751,9 +751,9 @@ final class ClaudeChangingTests: XCTestCase {
             XCTAssertEqual(restored, before, "\(what), back with \(JSONValue.object(previous).prettyString()): \(back.text)")
             putBack += 1
         }
-        XCTAssertGreaterThan(failed, 60)
-        XCTAssertGreaterThan(unchanged, 10)
-        XCTAssertGreaterThan(putBack, 250)
+        XCTAssertGreaterThan(failed, TestDepth.of(15, whole: 60))
+        XCTAssertGreaterThan(unchanged, TestDepth.of(2, whole: 10))
+        XCTAssertGreaterThan(putBack, TestDepth.of(40, whole: 250))
     }
 
     // MARK: Labels and Groups

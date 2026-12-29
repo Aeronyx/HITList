@@ -230,9 +230,10 @@ struct SyncEngineSwitchRows: View {
     }
 
     /// Whether the rows ask iCloud for George's word: never where nothing may talk to iCloud (a launch with iCloud
-    /// switched off, as every UI test is; the in-memory fallback).
+    /// switched off, as every UI test is; the in-memory fallback; a process that hosts unit tests, which on a side store
+    /// shows these rows, and whose build on GitHub is unsigned: CloudKit ends such an app, round 44).
     static var asksForTheWord: Bool {
-        !AppGroup.defaults.bool(forKey: "disableCloudKit") && !ModelContainerFactory.isRunningInMemory
+        !AppGroup.defaults.bool(forKey: "disableCloudKit") && !ModelContainerFactory.isRunningInMemory && !ModelContainerFactory.hostsTests
     }
 
     /// Whether a move asked for by hand waits for the app to be reopened (one made by the app itself says so in the

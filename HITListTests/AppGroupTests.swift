@@ -98,6 +98,9 @@ final class AppGroupTests: XCTestCase {
     }
 
     func testStoreLivesInAppGroupContainer() throws {
+        // On the iPhone an unsigned build (GitHub's nights) has no such folder at all; the Mac names one all the same.
+        try XCTSkipIf(AppGroup.containerURL == nil && ProcessInfo.processInfo.environment["HITLIST_UNSIGNED"] == "1",
+                      "unsigned build has no app group entitlement")
         let group = try XCTUnwrap(AppGroup.containerURL)
         let url = try XCTUnwrap(ModelContainerFactory.groupStoreURL)
         XCTAssertEqual(url.deletingLastPathComponent().standardizedFileURL, group.standardizedFileURL)

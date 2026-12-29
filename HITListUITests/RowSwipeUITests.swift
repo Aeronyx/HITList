@@ -209,6 +209,7 @@ final class RowSwipeUITests: XCTestCase {
         tab.tap()
         let tile = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 10), "\(title) on the Flipboard")
+        IdleWaits.offWhileAMenuIsOpen()
         tile.press(forDuration: 1.0)
         let edit = app.buttons["Edit switch…"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5), "the tile's menu")
