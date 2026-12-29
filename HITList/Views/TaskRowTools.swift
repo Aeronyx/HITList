@@ -20,12 +20,13 @@ struct TaskRowToolChoice: Equatable {
     @MainActor private(set) static var asked = 0
     #endif
 
-    @MainActor init(_ task: TaskItem) {
+    /// `byHand`: in a list sorted by hand a switch has a place too, though its date does not move.
+    @MainActor init(_ task: TaskItem, byHand: Bool = false) {
         #if DEBUG
         Self.asked += 1
         #endif
         let movesDate = TaskRescheduling.movesDate(of: task)
-        handle = !task.isCompleted && movesDate
+        handle = !task.isCompleted && (movesDate || byHand)
         edits = true
         reschedules = movesDate
     }
@@ -46,6 +47,9 @@ struct TaskRowToolChoice: Equatable {
 /// rows beside it. Goes inside `TaskRowBox`: only what is in here changes with the mouse, never the row's own body or its list's.
 struct TaskRowTools: ViewModifier {
     let choice: TaskRowToolChoice
+    let id: UUID
+    /// Where the list is sorted by hand, a dragged row is let go between two of its rows.
+    let byHand: HandSort?
     /// The row's title, which the buttons never cover, and its Group as its second line ends with it.
     let title: String
     let group: (name: String, colorHex: String)?
@@ -63,14 +67,12 @@ struct TaskRowTools: ViewModifier {
     func body(content: Content) -> some View {
         if isOn {
             content
+                .background { if let byHand { HandDropZone(id: id, hand: byHand).modifier(WholeRow(compact: compact)) } }
                 .overlay {
                     ZStack {
                         if isHovered || isHeld { tools.transition(.opacity) }
                         if isHovered {
-                            ScrollWatch { isHovered = false }
-                                .padding(.horizontal, -ListMetrics.horizontalInset)
-                                .padding(.vertical, -TaskRowReach.up(compact: compact))
-                                .allowsHitTesting(false)
+                            ScrollWatch { isHovered = false }.modifier(WholeRow(compact: compact)).allowsHitTesting(false)
                         }
                     }
                     .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered || isHeld)
@@ -189,6 +191,15 @@ struct TaskRowReach: Shape {
 
     func path(in rect: CGRect) -> Path {
         Path(isOn ? rect.insetBy(dx: -ListMetrics.horizontalInset, dy: -Self.up(compact: compact)) : rect)
+    }
+}
+
+/// The same as room for a view.
+private struct WholeRow: ViewModifier {
+    let compact: Bool
+
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, -ListMetrics.horizontalInset).padding(.vertical, -TaskRowReach.up(compact: compact))
     }
 }
 

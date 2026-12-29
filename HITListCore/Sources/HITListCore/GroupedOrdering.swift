@@ -10,8 +10,11 @@ public enum ListSort: String, CaseIterable, Sendable, Identifiable {
     /// A section per Group in sidebar order, "Ungrouped" last; priority then date inside each.
     case group
     /// A section per due day ("Overdue", "Today", "Tomorrow", the week's days, "Later", "No date");
-    /// priority then, inside one day, timed by time before untimed (brief 194). The Inbox only.
+    /// priority then, inside one day, timed by time before untimed (brief 194). The Inbox and a Group's own list.
     case date
+    /// One flat list in the order the person drags its tasks into (`ManualOrder`). The Inbox and a Group's own list: the rows of
+    /// Today, a label or a filter come from everywhere.
+    case manual
 
     public var id: String { rawValue }
 
@@ -21,6 +24,7 @@ public enum ListSort: String, CaseIterable, Sendable, Identifiable {
         case .priority: "Priority"
         case .group: "Group"
         case .date: "Date"
+        case .manual: "By hand"
         }
     }
 
@@ -30,13 +34,16 @@ public enum ListSort: String, CaseIterable, Sendable, Identifiable {
         case .priority: "priority"
         case .group: "Group"
         case .date: "date"
+        case .manual: "hand"
         }
     }
 
     /// The sorts the Inbox offers, in menu order.
-    public static let inbox: [ListSort] = [.priority, .group, .date]
+    public static let inbox: [ListSort] = [.priority, .group, .date, .manual]
     /// The sorts Today offers: its own Overdue and day sections are already by date.
     public static let today: [ListSort] = [.priority, .group]
+    /// The sorts a Group's own list offers: by day, as it always was, first.
+    public static let ownGroup: [ListSort] = [.date, .manual]
 }
 
 /// Where the Date sort files a task, by the day it is listed under (a red Flipboard switch: today). In
@@ -122,6 +129,7 @@ public enum GroupedOrdering {
     /// - `.group`: one per Group in `groupOrder` (the sidebar's order), then any Group the order doesn't
     ///   know yet (one that just arrived by sync) in the order first met, then `.ungrouped`.
     /// - `.date`: one per `DueSection`, in its order.
+    /// - `.manual`: one `.all` section in `ManualOrder`, the tasks that have no place in it in `order`.
     ///
     /// `order` sorts each section; nil is `TaskOrdering.sorted` at `now`.
     public static func sections<T: FilterableTask, ID: Hashable>(
@@ -133,6 +141,8 @@ public enum GroupedOrdering {
         switch sort {
         case .priority:
             return [ListSection(key: .all, tasks: order(tasks))]
+        case .manual:
+            return [ListSection(key: .all, tasks: ManualOrder.ordered(order(tasks)))]
         case .date:
             var byDay: [DueSection: [T]] = [:]
             for task in tasks {

@@ -10,20 +10,33 @@ import HITListCore
 struct ListRowsForEach<Own: View, Shared: View>: View {
     let rows: [TaskListRow]
     let mixes: Bool
+    /// Set where the list is sorted by hand: on the iPhone and iPad a row held and moved goes to another place among these. (The Mac's
+    /// rows are dragged by a drag of our own, which the sidebar takes too, and each says where one would land: `HandDropZone`.)
+    var byHand: HandSort?
     @ViewBuilder let own: (TaskItem) -> Own
     @ViewBuilder let shared: (SharedRow) -> Shared
 
     var body: some View {
         if !mixes, let tasks = Self.ownTasks(rows) {
-            ForEach(tasks) { own($0) }
+            movable(ForEach(tasks) { own($0) })
         } else {
-            ForEach(rows) { row in
+            movable(ForEach(rows) { row in
                 switch row.kind {
                 case .own(let task): own(task)
                 case .shared(let task): shared(task)
                 }
-            }
+            })
         }
+    }
+
+    private func movable(_ rows: some DynamicViewContent) -> some View {
+        #if os(macOS)
+        rows
+        #else
+        rows.onMove(perform: byHand.map { hand in
+            { from, to in if let index = from.first, hand.rows.indices.contains(index) { hand.move(hand.rows[index].id, to: to) } }
+        })
+        #endif
     }
 
     /// The rows as tasks, in their order; nil with a shared one among them, which would be lost.

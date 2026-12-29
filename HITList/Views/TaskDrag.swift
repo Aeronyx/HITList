@@ -7,9 +7,9 @@ extension View {
     /// The list begins a drag of the row's task wherever the row is taken, and a click still selects it (the Mac). `.onDrag` on the
     /// row or on its handle does not go with a list that selects: the row passed over as the drag began could be selected, which
     /// opens its task.
-    func dragsTask(_ task: TaskItem) -> some View {
+    func dragsTask(_ task: TaskItem, byHand: Bool = false) -> some View {
         #if os(macOS)
-        itemProvider { TaskDrag.canDrag(task) ? TaskDrag.begin(.init(task)) : nil }
+        itemProvider { TaskDrag.canDrag(task, byHand: byHand) ? TaskDrag.begin(.init(task)) : nil }
         #else
         self
         #endif
@@ -23,11 +23,11 @@ extension View {
         #endif
     }
 
-    /// On a list of task rows (the Mac): they show their tools under the mouse, and one that is let go in the list flies back, with
-    /// a toast that says why. `order`: what the list is sorted by, in a word ("priority", "Group", "date").
-    func taskRowTools(sortedBy order: String) -> some View {
+    /// On a list of task rows (the Mac): they show their tools under the mouse, and one that is let go in a sorted list flies back,
+    /// with a toast that says why and, where the list can be (`sortByHand`), offers to sort it by hand.
+    func taskRowTools(sortedBy sort: ListSort, byHand: HandSort? = nil, sortByHand: (() -> Void)? = nil) -> some View {
         #if os(macOS)
-        environment(\.showsTaskRowTools, true).modifier(SortedListDrop(order: order))
+        environment(\.showsTaskRowTools, true).modifier(TaskListDrop(sort: sort, byHand: byHand, sortByHand: sortByHand))
         #else
         self
         #endif
@@ -81,8 +81,9 @@ enum TaskDrag {
     /// Where it first came over the list it is dragged from: where it was picked up.
     fileprivate static var pickedUp: CGPoint?
 
-    /// Whether a list's row can be dragged: an open task that isn't a switch, and no shared one that you may only look at.
-    static func canDrag(_ task: TaskItem) -> Bool { !task.isCompleted && TaskRescheduling.movesDate(of: task) }
+    /// Whether a list's row can be dragged: an open task that isn't a switch (which has a place in a list sorted by hand, and can go
+    /// nowhere else), and no shared one that you may only look at.
+    static func canDrag(_ task: TaskItem, byHand: Bool = false) -> Bool { !task.isCompleted && (byHand || TaskRescheduling.movesDate(of: task)) }
     static func canDrag(_ row: SharedRow) -> Bool { !row.task.isCompleted && row.canWrite }
 
     /// Asked as a drag begins, and only then.
@@ -134,7 +135,9 @@ enum TaskDropPlace: Equatable {
     case group(UUID)
 
     func takes(_ dragged: TaskDrag.Dragged, now: Date = Date()) -> Bool {
-        switch self {
+        // A switch, dragged in a list sorted by hand, belongs on the Flipboard.
+        guard dragged.movesDate else { return false }
+        return switch self {
         case .inbox: !dragged.isShared && dragged.groupID != nil
         case .group(let id): !dragged.isShared && dragged.groupID != id
         case .today: !dragged.isReadOnly && dragged.changes(to: now)
@@ -180,7 +183,14 @@ struct SidebarDrop: ViewModifier {
             // As a day of Upcoming's week strip lights, in the selected row's shape.
             .background { if place != nil { shape.fill(Theme.accent.opacity(0.22)).modifier(lit) } }
             .overlay { if place != nil { shape.strokeBorder(Theme.accent, lineWidth: 1.5).modifier(lit) } }
-            .onDrop(of: (rows == nil ? [] : [.text]) + (place == nil ? [] : [TaskDrag.type]), delegate: Either(tasks: tasks, rows: rows))
+            .onDrop(of: types, delegate: Either(tasks: tasks, rows: rows))
+    }
+
+    private var types: [UTType] {
+        var types: [UTType] = []
+        if place != nil { types.append(TaskDrag.type) }
+        if rows != nil { types.append(.text) }
+        return types
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: MacSidebarMetrics.rowRadius, style: .circular) }
@@ -221,28 +231,48 @@ struct SidebarDrop: ViewModifier {
     }
 }
 
-// MARK: - A sorted list
+// MARK: - A list
 
-private struct SortedListDrop: ViewModifier {
-    let order: String
+private struct TaskListDrop: ViewModifier {
+    let sort: ListSort
+    let byHand: HandSort?
+    let sortByHand: (() -> Void)?
     @Environment(PopoutController.self) private var popouts: PopoutController?
 
     func body(content: Content) -> some View {
-        content.onDrop(of: [TaskDrag.type], delegate: SortedListDelegate { popouts?.showSortRefusal(order: order) })
+        content.onDrop(of: [TaskDrag.type], delegate: TaskListDelegate(byHand: byHand) {
+            popouts?.showSortRefusal(sort, sortByHand: sortByHand)
+        })
     }
 }
 
 /// `onDrop` is asked for a proposal the system can carry out: with `.forbidden` the list would never hear of the drop.
-private struct SortedListDelegate: DropDelegate {
+private struct TaskListDelegate: DropDelegate {
     /// A row put back where it was picked up was moved nowhere: a click with a tremble in it asks for no toast.
     private static let tremble: CGFloat = 16
+    let byHand: HandSort?
     let refuse: () -> Void
 
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [TaskDrag.type]) }
     func dropEntered(info: DropInfo) { if TaskDrag.pickedUp == nil { TaskDrag.pickedUp = info.location } }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func dropExited(info: DropInfo) { HandDropEnd.shared.set(false) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard let byHand else { return DropProposal(operation: .move) }
+        let end = end(info, of: byHand), lands = TaskDrag.current.map { byHand.moves($0.id, to: end) } ?? false
+        HandDropEnd.shared.set(lands && end > 0)
+        return DropProposal(operation: lands ? .move : .forbidden)
+    }
+
+    /// Over none of the rows of a list sorted by hand (`HandDropZone`): in the strip above the first, or anywhere below the last.
+    private func end(_ info: DropInfo, of hand: HandSort) -> Int { info.location.y < 30 ? 0 : hand.rows.count }
 
     func performDrop(info: DropInfo) -> Bool {
+        if let byHand, let dragged = TaskDrag.current {
+            HandDropEnd.shared.set(false)
+            byHand.move(dragged.id, to: end(info, of: byHand))
+            return true
+        }
         if let start = TaskDrag.pickedUp, abs(info.location.y - start.y) < Self.tremble { return false }
         refuse()
         return false

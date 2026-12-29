@@ -117,10 +117,10 @@ final class HostedMacPage {
         return copy
     }
 
-    /// Carries what `TaskDrag` last began over `points` (the window's coordinates) and, with `lets`, lets go at the last: what each
+    /// Carries what `TaskDrag` last began over `points` (the window's coordinates) and, with `letsGo`, lets go at the last: what each
     /// said, and whether the drop was taken.
     @discardableResult
-    func carry(over points: [NSPoint], types: [NSPasteboard.PasteboardType]? = nil, letsGo: Bool = true, at each: (Int) -> Void = { _ in })
+    func carry(over points: [NSPoint], types: [NSPasteboard.PasteboardType]? = nil, letsGo: Bool = true, pause: TimeInterval = 0.15, at each: (Int) -> Void = { _ in })
         -> (operations: [NSDragOperation], taken: Bool) {
         let info = MadeUpDrag(window: window, types: types ?? [.init(TaskDrag.type.identifier)])
         var target: NSView?, operations: [NSDragOperation] = []
@@ -133,15 +133,33 @@ final class HostedMacPage {
                 _ = target?.draggingEntered(info)
             }
             operations.append(target?.draggingUpdated(info) ?? [])
-            EventLoop.wait(0.15)
+            EventLoop.wait(pause)
             each(index)
         }
         defer { EventLoop.wait(0.3) }
         guard letsGo, let target, operations.last != [] else {
             target?.draggingExited(info)
+            if let target { end(target, info) }
             return (operations, false)
         }
-        return (operations, target.prepareForDragOperation(info) && target.performDragOperation(info))
+        let taken = target.prepareForDragOperation(info) && target.performDragOperation(info)
+        if taken { target.concludeDragOperation(info) }
+        end(target, info)
+        return (operations, taken)
+    }
+
+    private func end(_ target: NSView, _ info: MadeUpDrag) {
+        if target.responds(to: #selector(NSDraggingDestination.draggingEnded(_:))) { target.draggingEnded(info) }
+    }
+
+    /// Whether AppKit scrolls the list for a drag that is held at `point`, as it asks the view that the drag is over.
+    func scrollsForADrag(at point: NSPoint) -> Bool {
+        let info = MadeUpDrag(window: window, types: [.init(TaskDrag.type.identifier)])
+        info.draggingLocation = point
+        let should = NSSelectorFromString("_shouldAutoscrollForDraggingInfo:")
+        typealias Asks = @convention(c) (NSView, Selector, NSDraggingInfo) -> Bool
+        guard let target = destination(at: point, for: info), let method = class_getInstanceMethod(type(of: target), should) else { return false }
+        return unsafeBitCast(method_getImplementation(method), to: Asks.self)(target, should, info)
     }
 
     /// The view AppKit would tell of a drag at `point`: the deepest that has registered for what it carries.
@@ -189,6 +207,8 @@ private final class MadeUpDrag: NSObject, NSDraggingInfo {
     var draggedImage: NSImage? { nil }
     var draggingPasteboard: NSPasteboard { board }
     var draggingSource: Any? { nil }
+    /// Asked by AppKit itself, though in no header.
+    @objc var isTouchDragging: Bool { false }
     let draggingSequenceNumber = Int.random(in: 1...1_000_000)
     var draggingFormation = NSDraggingFormation.default
     var animatesToDestination = false

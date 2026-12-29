@@ -72,10 +72,12 @@ extension View {
     /// A task row as one VoiceOver stop (`TaskRowSpeech`). `canToggle` false (a shared task you may only read) leaves
     /// the completing action out. `value` is put together only where it is read out: with VoiceOver off every row of a list
     /// had its sentence made, dates and all, for nobody (round 43).
+    ///
+    /// `step`: the row's list is sorted by hand, and moves it up (-1) or down (1).
     func taskRowSpeech(label: String, value: @autoclosure @escaping () -> String, actionName: String, canToggle: Bool = true,
-                       toggle: @escaping () -> Void) -> some View {
+                       step: ((Int) -> Void)? = nil, toggle: @escaping () -> Void) -> some View {
         modifier(TaskRowSpeechModifier(label: label, value: value, actionName: actionName, canToggle: canToggle,
-                                       toggle: toggle))
+                                       step: step, toggle: toggle))
     }
 }
 
@@ -84,6 +86,7 @@ private struct TaskRowSpeechModifier: ViewModifier {
     let value: () -> String
     let actionName: String
     let canToggle: Bool
+    let step: ((Int) -> Void)?
     let toggle: () -> Void
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
@@ -96,6 +99,10 @@ private struct TaskRowSpeechModifier: ViewModifier {
                 .accessibilityIdentifier("taskRow")
                 .accessibilityActions {
                     if canToggle { Button(actionName, action: toggle) }
+                    if let step {
+                        Button("Move up") { step(-1) }
+                        Button("Move down") { step(1) }
+                    }
                 }
         } else {
             content

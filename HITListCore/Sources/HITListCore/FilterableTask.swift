@@ -26,6 +26,8 @@ public protocol FilterableTask {
     /// the board's own cadence (`SwitchboardSchedule.resets`). Nil for a loose switch, for a switch that sits on a
     /// board and keeps its own days, and for every task that isn't a switch (the default).
     var filterSwitchboard: SwitchboardSchedule? { get }
+    /// Its place in a list sorted by hand (`ManualOrder`); 0 (the default): it was never given one.
+    var filterManualOrder: Int { get }
 }
 
 extension FilterableTask {
@@ -34,6 +36,7 @@ extension FilterableTask {
     public var filterIsSubtask: Bool { false }
     public var filterSwitchOptedIn: Bool { false }
     public var filterSwitchboard: SwitchboardSchedule? { nil }
+    public var filterManualOrder: Int { 0 }
 }
 
 /// A plain value implementation, handy for tests and for snapshots.
@@ -52,6 +55,7 @@ public struct PlainTask: FilterableTask, Equatable, Sendable {
     public var filterIsSubtask: Bool
     public var filterSwitchOptedIn: Bool
     public var filterSwitchboard: SwitchboardSchedule?
+    public var filterManualOrder: Int
 
     public init(
         title: String,
@@ -67,7 +71,8 @@ public struct PlainTask: FilterableTask, Equatable, Sendable {
         deadline: Date? = nil,
         isSubtask: Bool = false,
         switchOptedIn: Bool = false,
-        switchboard: SwitchboardSchedule? = nil
+        switchboard: SwitchboardSchedule? = nil,
+        manualOrder: Int = 0
     ) {
         filterTitle = title
         filterNotes = notes
@@ -83,5 +88,6 @@ public struct PlainTask: FilterableTask, Equatable, Sendable {
         filterIsSubtask = isSubtask
         filterSwitchOptedIn = switchOptedIn
         filterSwitchboard = switchboard
+        filterManualOrder = manualOrder
     }
 }

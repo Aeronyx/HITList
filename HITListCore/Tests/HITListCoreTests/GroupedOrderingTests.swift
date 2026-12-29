@@ -200,8 +200,9 @@ final class GroupedOrderingTests: XCTestCase {
     // MARK: - Names
 
     func testSortTitlesAndWhichListOffersWhich() {
-        XCTAssertEqual(ListSort.allCases.map(\.title), ["Priority", "Group", "Date"])
-        XCTAssertEqual(ListSort.inbox, [.priority, .group, .date])
+        XCTAssertEqual(ListSort.allCases.map(\.title), ["Priority", "Group", "Date", "By hand"])
+        XCTAssertEqual(ListSort.inbox, [.priority, .group, .date, .manual])
+        XCTAssertEqual(ListSort.ownGroup, [.date, .manual], "a Group's own list: by day unless its order was asked for")
         XCTAssertEqual(ListSort.today, [.priority, .group], "Today's sections are already by date")
         XCTAssertEqual(ListSort(rawValue: "group"), .group, "stored by raw value: never rename")
         XCTAssertNil(ListSort(rawValue: "none"), "0.8.0's \"Group by: None\" is not a sort")

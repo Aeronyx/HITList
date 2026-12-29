@@ -492,11 +492,13 @@ final class PopoutController {
         var group: TaskActions.GroupMove?
         /// The list would not have the move: there is nothing to undo, and the toast says why.
         var isRefusal = false
+        /// And what it offers instead: to sort the list by hand.
+        var sortByHand: (() -> Void)?
         let generation: Int
 
         var symbol: String { isRefusal ? "arrow.up.arrow.down" : group == nil ? "calendar" : group?.after == nil ? "tray" : "folder" }
-        var action: String { isRefusal ? "OK" : "Undo" }
-        var hint: String { isRefusal ? "Closes this" : "Undoes the move" }
+        var action: String { !isRefusal ? "Undo" : sortByHand == nil ? "OK" : "Sort by hand" }
+        var hint: String { !isRefusal ? "Undoes the move" : sortByHand == nil ? "Closes this" : "Lets you drag its tasks into any order" }
     }
 
     /// A shared task's move: its due as the move found it and left it, and whether it was completed.
@@ -563,9 +565,15 @@ final class PopoutController {
     }
 
     /// A row dragged to another place in a list that is sorted: it flew back, and this says why (George: "a toast should pop up
-    /// saying so"). `order`: "priority", "Group", "date".
-    func showSortRefusal(order: String) {
-        show(MoveToast(message: "Can’t move: this list is sorted by \(order)", moves: [], isRefusal: true, generation: clearForSoloToast()))
+    /// saying so").
+    func showSortRefusal(_ sort: ListSort, sortByHand: (() -> Void)? = nil) {
+        show(MoveToast(message: "Can’t move: this list is sorted by \(sort.inWords)", moves: [], isRefusal: true, sortByHand: sortByHand,
+                       generation: clearForSoloToast()))
+    }
+
+    /// A shared task dragged in a list sorted by hand: the others' lists have no such order.
+    func showSharedRefusal() {
+        show(MoveToast(message: "Can’t move: shared tasks have no order by hand", moves: [], isRefusal: true, generation: clearForSoloToast()))
     }
 
     private func show(_ toast: MoveToast) {
@@ -605,6 +613,7 @@ final class PopoutController {
             for move in shown.moves.reversed() { TaskActions.undo(move, in: context) }
             for move in shown.shared.reversed() { undoShared(move) }
             if let move = shown.group { TaskActions.undo(move, in: context) }
+            shown.sortByHand?()
         }
     }
 

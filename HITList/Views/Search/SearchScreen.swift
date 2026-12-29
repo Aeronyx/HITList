@@ -104,7 +104,7 @@ struct SearchScreen: View {
                 .environment(\.defaultMinListHeaderHeight, 0)
                 .slateList()
                 // A filter's tasks by date, a text's open matches by priority.
-                .taskRowTools(sortedBy: (model.query == nil ? ListSort.priority : .date).inWords)
+                .taskRowTools(sortedBy: model.query == nil ? .priority : .date)
                 .accessibilityIdentifier("searchResults")
             }
         }

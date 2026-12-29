@@ -240,6 +240,8 @@ private struct TaskListContent: View {
     @Query private var labels: [TaskLabel]
     /// Today's view options → Sort by (brief 61): Priority or Group, remembered for Today alone.
     @AppStorage(Preferences.todaySort, store: AppGroup.defaults) private var storedTodaySort = ""
+    /// The Groups that are sorted by hand (round 44).
+    @AppStorage(Preferences.groupsByHand, store: AppGroup.defaults) private var storedGroupsByHand = ""
     @Query private var filters: [SavedFilter]
     /// The rows, held between bodies (review 154, finding 2(b)).
     @State private var listing = ListCache<ListingKey, Listing>()
@@ -388,7 +390,7 @@ private struct TaskListContent: View {
         let selection: SidebarItem
         let showCompleted: Bool
         let now: Date
-        let todaySort: ListSort
+        let sort: ListSort
         let anchors: [UUID: Date?]
         /// The shared tasks this list can show, as they are now. They live in the shared store, not in a query, so
         /// they are compared here: a shared task reopened by Undo once its row had gone changed nothing else the
@@ -409,7 +411,7 @@ private struct TaskListContent: View {
     /// The rows: held while nothing they were worked out from has changed (`ListCache`), else worked out again.
     private var currentListing: Listing {
         listing.watch(context)
-        let key = ListingKey(selection: selection, showCompleted: showCompleted, now: now, todaySort: todaySort,
+        let key = ListingKey(selection: selection, showCompleted: showCompleted, now: now, sort: order,
                              anchors: completions.anchors, shared: showsSharedRows ? sharedRows.rows : [])
         let sources = [ListSources.of(allTasks), ListSources.of(projects), ListSources.of(labels), ListSources.of(filters),
                        ListSources.of(recentCompleted)]
@@ -498,7 +500,13 @@ private struct TaskListContent: View {
                 return .success(sorted.isEmpty ? [] : [Group(id: "inbox", title: "", rows: sorted)])
             default: break
             }
-            return .success(TaskListView.daySections(rows, now: now).map { section in
+            let sections = TaskListView.daySections(rows, now: now)
+            if order == .manual {
+                // The days' order, for the tasks that nobody has moved.
+                let sorted = ManualOrder.ordered(sections.flatMap(\.rows))
+                return .success(sorted.isEmpty ? [] : [Group(id: "byHand", title: "", rows: sorted)])
+            }
+            return .success(sections.map { section in
                 // A header that names one day ("Nov 12 · Tomorrow · Thursday", "Nov 13 · Friday") says it for its rows;
                 // "Overdue" and "No date" do not.
                 let due = section.firstDue
@@ -560,8 +568,20 @@ private struct TaskListContent: View {
     /// Today's sort: Priority (the flat Overdue and day sections) or Group.
     private var todaySort: ListSort { Preferences.sort(storedTodaySort, offered: ListSort.today) }
 
-    /// What the list is sorted by: Today's choice; Shared Tasks by priority; a Group, a label and a filter by date.
-    private var order: ListSort { selection == .today ? todaySort : isSharedTasks ? .priority : .date }
+    /// What the list is sorted by: Today's choice; a Group's, by date or by hand; Shared Tasks by priority; a label and a filter by date.
+    private var order: ListSort {
+        if selection == .today { return todaySort }
+        if isSharedTasks { return .priority }
+        guard case .project(let id) = selection, Preferences.isByHand(id, in: storedGroupsByHand) else { return .date }
+        return .manual
+    }
+
+    private var groupSortBinding: Binding<ListSort> {
+        Binding(get: { order }, set: { sort in
+            guard let group = currentProject?.id else { return }
+            storedGroupsByHand = Preferences.groupsByHand(storedGroupsByHand, setting: group, byHand: sort == .manual, among: projects.map(\.id))
+        })
+    }
 
     private var todaySortBinding: Binding<ListSort> {
         Binding(get: { todaySort }, set: { storedTodaySort = $0.rawValue })
@@ -625,6 +645,8 @@ private struct TaskListContent: View {
                     let events = todayEvents
                     let groups = withDayHeader(taskGroups, events: events)
                     let mixes = showsSharedRows && !sharedRows.rows.isEmpty
+                    let hand = order != .manual ? nil
+                        : HandSort(rows: taskGroups.first?.rows ?? [], popouts: popouts, context: context, reduceMotion: reduceMotion)
                     if isSharedTasks, !SharedTasksCenter.shared.isOn {
                         // Off: what sharing is, and one button to switch it on and invite (brief 64).
                         SharedTasksOff {
@@ -677,8 +699,8 @@ private struct TaskListContent: View {
                             }
                             ForEach(groups) { group in
                                 Section {
-                                    ListRowsForEach(rows: group.rows, mixes: mixes) { task in
-                                        taskRow(task, in: group)
+                                    ListRowsForEach(rows: group.rows, mixes: mixes, byHand: hand) { task in
+                                        taskRow(task, in: group, byHand: hand)
                                             .onAppear { completedRowAppeared(task.id, in: group) }
                                     } shared: { shared in
                                         sharedRow(shared, in: group)
@@ -723,7 +745,8 @@ private struct TaskListContent: View {
                         #endif
                         .environment(\.defaultMinListHeaderHeight, 0)
                         .slateList()
-                        .taskRowTools(sortedBy: order.inWords)
+                        .taskRowTools(sortedBy: order, byHand: hand,
+                                      sortByHand: currentProject == nil ? nil : { groupSortBinding.wrappedValue = .manual })
                     }
                 case .failure(let error):
                     ContentUnavailableView {
@@ -761,6 +784,9 @@ private struct TaskListContent: View {
                 }
                 if selection == .today {
                     SortPicker(selection: todaySortBinding, choices: ListSort.today)
+                }
+                if currentProject != nil {
+                    SortPicker(selection: groupSortBinding, choices: ListSort.ownGroup)
                 }
                 if isSharedTasks {
                     // Who shares these tasks: invite, who is in, leave, the switch (brief 64).
@@ -807,13 +833,14 @@ private struct TaskListContent: View {
 
     // MARK: - Rows
 
-    private func taskRow(_ task: TaskItem, in group: Group) -> some View {
+    private func taskRow(_ task: TaskItem, in group: Group, byHand hand: HandSort?) -> some View {
         let phase = completions.phase(of: task.id)
         return TaskRow(task: task, now: now, showProject: showsProjectOnRows,
-                       hidesDay: group.hidesDay, completionPhase: phase, onToggleCompletion: { toggleCompletion(task) })
+                       hidesDay: group.hidesDay, completionPhase: phase,
+                       byHand: hand, onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.task(task))
-            .dragsTask(task)
+            .dragsTask(task, byHand: hand != nil)
             .completionRowBackground(flashing: phase == .pending)
             // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again, and its
             // toast offers Undo (brief 213).

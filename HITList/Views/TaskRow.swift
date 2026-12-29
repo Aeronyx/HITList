@@ -18,6 +18,8 @@ struct TaskRow: View {
     var onMove: ((Date?) -> Void)? = nil
     /// What the list does when the menu's Delete goes through, before the task goes (Upcoming clears its selection).
     var onDelete: (() -> Void)? = nil
+    /// The list it is in, where that is sorted by hand: the row can be put in another place, by a drag or by VoiceOver.
+    var byHand: HandSort? = nil
     /// Completes or un-completes the task; the list owns this so it can animate the row out.
     var onToggleCompletion: () -> Void
     @State private var picksDate = false
@@ -66,9 +68,9 @@ struct TaskRow: View {
                 .separatorClearsTheBarColumn()
                 .taskRowSpeech(label: task.title, value: TaskRowSpeech.value(speechParts),
                                actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: isSwitch),
-                               toggle: onToggleCompletion)
+                               step: byHand.map { hand in { hand.step(task.id, by: $0) } }, toggle: onToggleCompletion)
                 #if os(macOS)
-                .modifier(TaskRowTools(choice: TaskRowToolChoice(task), title: task.title,
+                .modifier(TaskRowTools(choice: TaskRowToolChoice(task, byHand: byHand != nil), id: task.id, byHand: byHand, title: task.title,
                                        group: showProject ? task.project.map { ($0.name, $0.colorHex) } : nil,
                                        compact: compactRows, isHeld: pickDateShown.wrappedValue,
                                        edit: { popouts?.open(task) }, reschedule: { calendar.toggle(pickDateShown) }))

@@ -78,7 +78,7 @@ final class TaskDragTests: XCTestCase {
     private func takers(x: CGFloat = 120) -> [NSPoint] {
         let height = page.root.bounds.height
         let points = stride(from: 4, to: height - 60, by: 8).map { NSPoint(x: x, y: height - $0) }
-        let operations = page.carry(over: points, letsGo: false).operations
+        let operations = page.carry(over: points, letsGo: false, pause: 0.01).operations
         var middles: [NSPoint] = [], run: [NSPoint] = []
         for (point, operation) in zip(points + [.zero], operations + [[]]) {
             if operation == .move { run.append(point); continue }
@@ -97,6 +97,9 @@ final class TaskDragTests: XCTestCase {
         let home = try group("Home"), errands = try group("Errands", order: 1)
         let moving = try task("Buy stamps", due: day(1), group: home)
         _ = try TaskActions.addSubtask("Count them", to: moving, in: context)
+        moving.recurrenceRule = .weekly
+        moving.labels = [try TaskActions.findOrCreateLabel(named: "errands", in: context)]
+        try context.save()
         openSidebar()
         _ = TaskDrag.begin(.init(moving))
         let places = takers()
@@ -127,6 +130,8 @@ final class TaskDragTests: XCTestCase {
         XCTAssertEqual(moving.dueDate, day(1), "out of its Group, its date kept")
         XCTAssertEqual(popouts.moveToast?.message, "Moved to Inbox")
         XCTAssertFalse(context.hasChanges, "saved")
+        XCTAssertEqual([moving.recurrence, moving.labelList.first?.name], [RecurrenceRule.weekly.encoded, "errands"], "a drop drops nothing")
+        XCTAssertFalse(moving.isCompleted)
     }
 
     /// A drag of a Group that was let go nowhere is not remembered when a task comes: no Group changes place.
@@ -235,13 +240,13 @@ final class TaskDragTests: XCTestCase {
     /// One toast at a time, the refusal's among them; a tap or a swipe closes it and changes nothing.
     func testTheRefusalIsAToastLikeTheOthers() throws {
         let moving = try task("Buy stamps", due: today)
-        popouts.showSortRefusal(order: "priority")
+        popouts.showSortRefusal(.priority)
         XCTAssertEqual(popouts.moveToast?.action, "OK")
         popouts.undoMove(in: context)
         XCTAssertNil(popouts.moveToast)
         XCTAssertEqual(moving.dueDate, today)
         _ = popouts.move(moving, to: day(1), in: context)
-        popouts.showSortRefusal(order: "Group")
+        popouts.showSortRefusal(.group)
         XCTAssertEqual(popouts.moveToast?.message, "Can’t move: this list is sorted by Group", "in the move's place")
         popouts.undoMove(in: context)
         XCTAssertEqual(moving.dueDate, day(1), "and it undoes nothing")
@@ -264,7 +269,7 @@ final class TaskDragTests: XCTestCase {
         page = HostedMacPage(NavigationStack { ListScreen(item: .upcoming) }.environment(popouts).modelContainer(container), size: NSSize(width: 1200, height: 600))
         _ = TaskDrag.begin(.init(card))
         let points = stride(from: 20, to: 860, by: 20).map { NSPoint(x: CGFloat($0), y: 200) }
-        let operations = page.carry(over: points, letsGo: false).operations
+        let operations = page.carry(over: points, letsGo: false, pause: 0.01).operations
         let takes = zip(points, operations).filter { $0.1 == .move }.map(\.0.x)
         XCTAssertGreaterThan(try XCTUnwrap(takes.first), 280, "not today's column, where it is: \(takes)")
         let second = NSPoint(x: try XCTUnwrap(takes.first) + 60, y: 200)

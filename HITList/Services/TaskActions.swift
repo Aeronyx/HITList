@@ -377,6 +377,17 @@ enum TaskActions {
         try? context.save()
     }
 
+    /// Writes the places a row dragged in a list sorted by hand asks for (`ManualOrder.changes`), to those tasks alone, in one save.
+    static func place(_ tasks: [TaskItem], at places: [UUID: Int], in context: ModelContext) {
+        guard !places.isEmpty else { return }
+        for task in tasks {
+            guard let place = places[task.id], task.sortOrder != place else { continue }
+            task.sortOrder = place
+            task.touch()
+        }
+        do { try context.saveUnlessHeld() } catch { context.takeBack() }
+    }
+
     /// The Repeat menu (task popout, its date card, Custom…): sets or clears the task's repeat and saves, as typing
     /// its words would (brief 97, `RecurrenceRule.picked`): a task with no date gets the repeat's next occurrence
     /// ("Every month on the 28th" picked on the 11th starts on the 28th; it used to start today); a dated one keeps

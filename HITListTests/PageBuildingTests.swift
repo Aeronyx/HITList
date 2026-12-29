@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import SwiftData
 import OSLog
+import HITListCore
 @testable import HITList
 
 /// Round 43: a page is built once when it is opened, and of its rows only those on screen. Both had been lost without a sign but
@@ -45,7 +46,13 @@ final class PageBuildingTests: XCTestCase {
         // A list whose rows can't be counted, to know that SwiftUI says so here.
         struct Known: Identifiable { let id: Int }
         show(List { ForEach((0..<5).map(Known.init)) { AnyView(Text("\($0.id)")) } })
-        for item in [SidebarItem.inbox, .today, .completed, .project(group.id), .label(label.id), .upcoming] {
+        // Sorted by hand too: the Inbox the second time, and the Group.
+        defer { for key in [Preferences.inboxSort, Preferences.groupsByHand] { AppGroup.defaults.removeObject(forKey: key) } }
+        for (index, item) in [SidebarItem.inbox, .today, .completed, .project(group.id), .label(label.id), .upcoming, .inbox, .project(group.id)].enumerated() {
+            if index == 6 {
+                AppGroup.defaults.set(ListSort.manual.rawValue, forKey: Preferences.inboxSort)
+                AppGroup.defaults.set(group.id.uuidString, forKey: Preferences.groupsByHand)
+            }
             show(NavigationStack { ListScreen(item: item) }.environment(PopoutController()).modelContainer(container)) { root in
                 #if os(macOS)
                 if item == .upcoming { return } // the Mac's is a board, whose cards are no list's rows

@@ -322,8 +322,7 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         "sectionname": "sections: a label can stand for one", "duration": "durations: the description can say how long it takes",
         "durationunit": "durations", "assignee": "assignees: the list is one person's", "assigneeid": "assignees: the list is one person's",
         "responsibleuser": "assignees: the list is one person's", "comment": "comments: the description holds notes",
-        "comments": "comments: the description holds notes", "order": "order of tasks set by hand", "childorder": "order of tasks set by hand",
-        "position": "order of tasks set by hand",
+        "comments": "comments: the description holds notes",
     ]
 
     /// What is said of names that are no fields here: of all of them at once, so that one more call is enough.
@@ -356,6 +355,8 @@ public struct ClaudeTaskFields: Equatable, Sendable {
         case ("text", false): return "text is for \(ClaudeTools.addTasks): give the fields to change by their names."
         case ("completed", _), ("done", _), ("iscompleted", _), ("checked", _), ("status", _):
             return "There is no field \"\(name)\": \(ClaudeTools.completeTasks) and \(ClaudeTools.reopenTasks) do that."
+        case ("order", _), ("childorder", _), ("position", _):
+            return "The order of tasks sorted by hand is the user's own: it can't be read or set here."
         default: return absent[plain].map { "HITList has no \($0)." }
         }
     }

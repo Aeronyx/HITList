@@ -110,6 +110,8 @@ struct SharedTaskListRow: View {
     /// How the list moves the task (Upcoming's, with its word when the list refuses); nil: the shared store's
     /// `reschedule`. Nil `Date`: no date.
     var onMove: ((Date?) -> Void)? = nil
+    /// The list it is in, where that is sorted by hand: a task of yours can be put above or below it.
+    var byHand: HandSort? = nil
     var onToggleCompletion: () -> Void
     @State private var picksDate = false
     /// Pick Date…'s ask, kept honest (brief 196).
@@ -147,7 +149,7 @@ struct SharedTaskListRow: View {
                                actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false),
                                canToggle: row.canWrite, toggle: onToggleCompletion)
                 #if os(macOS)
-                .modifier(TaskRowTools(choice: TaskRowToolChoice(row), title: task.title.value,
+                .modifier(TaskRowTools(choice: TaskRowToolChoice(row), id: row.id, byHand: byHand, title: task.title.value,
                                        group: showGroup ? (SharedTasksGroup.name, SharedTasksGroup.colorHex) : nil,
                                        compact: compactRows, isHeld: pickDateShown.wrappedValue,
                                        edit: { popouts?.openShared(SharedTaskRef(row)) }, reschedule: { calendar.toggle(pickDateShown) }))
