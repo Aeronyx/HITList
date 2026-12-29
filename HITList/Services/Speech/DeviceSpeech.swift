@@ -101,7 +101,7 @@ final class DeviceSpeech: SpeechSource {
 /// Apple's two transcribers on the device behind one door.
 ///
 /// `DictationTranscriber`, the keyboard's, is asked first. Sixty recordings of fifteen tasks in four voices (macOS 27.2, brief 237): it
-/// wrote every time as a clock ("5:30 PM", "8 AM") and a word within 0.4 s of its being said; `SpeechTranscriber`, made for meetings,
+/// wrote every time as a clock ("5:30 PM", "8 AM") and a word about 0.3 s after it was said; `SpeechTranscriber`, made for meetings,
 /// wrote "5.30 p.m.", "745 p.m." and "8 and M", and came once a second.
 enum Transcriber {
     case dictation(DictationTranscriber)

@@ -616,11 +616,18 @@ final class PopoutController {
         enum Added: Equatable {
             case task(UUID)
             case shared(SharedTaskRef)
+            /// Pasted lines, a task each (brief 237).
+            case several(SeveralTasks)
         }
 
         let message: String
         let added: Added
         let generation: Int
+
+        /// "Added 7 tasks to Inbox · Undo": seven editors can't be opened, and seven tasks are a lot to delete.
+        var undoes: Bool { if case .several = added { true } else { false } }
+        /// Several say how many first, and where only if there is room.
+        var shorter: String? { undoes ? PopoutController.addedMessage(added, to: nil) : nil }
     }
 
     private(set) var addedToast: AddedToast?
@@ -641,8 +648,8 @@ final class PopoutController {
     /// Where the open inline card stands in its window (a list's, a board day's), so the toast keeps clear of it.
     var inlineCard: CGRect?
 
-    /// `group`: the Group it went to, by name. `delay`: the iPhone's card and keyboard go first.
-    func showAdded(_ added: AddedToast.Added, to group: String, after delay: Duration = .zero) {
+    /// `group`: the Group it went to, by name; nil when several went to more than one. `delay`: the iPhone's card and keyboard go first.
+    func showAdded(_ added: AddedToast.Added, to group: String?, after delay: Duration = .zero) {
         let generation = clearForSoloToast()
         awaitedToast = generation
         // What was in the card is this task now (the iPhone's keeps its words while it fades).
@@ -652,11 +659,18 @@ final class PopoutController {
         // Update and Restart would wait for (`isAnyCardOpen`).
         Task { [weak self] in
             if delay > .zero { try? await Task.sleep(for: delay) }
-            guard self?.putUp(AddedToast(message: "Added to \(group)", added: added, generation: generation)) == true else { return }
+            let message = Self.addedMessage(added, to: group)
+            guard self?.putUp(AddedToast(message: message, added: added, generation: generation)) == true else { return }
             try? await Task.sleep(for: lifetime)
             guard let self, self.addedToast?.generation == generation else { return }
             withAnimation(HITMotion.exit) { self.addedToast = nil }
         }
+    }
+
+    nonisolated static func addedMessage(_ added: AddedToast.Added, to group: String?) -> String {
+        var words = "Added"
+        if case .several(let tasks) = added { words += tasks.count == 1 ? " 1 task" : " \(tasks.count) tasks" }
+        return group.map { "\(words) to \($0)" } ?? words
     }
 
     /// Not if another toast came meanwhile, another card or an editor was opened, or the next task is begun.
@@ -680,7 +694,7 @@ final class PopoutController {
     }
 
     /// The toast's Open. A task that has gone meanwhile (deleted on another device) opens nothing, and a card with the next
-    /// task begun in it is not closed for it (the toast has gone by then: a guard).
+    /// task begun in it is not closed for it (the toast has gone by then: a guard). Several are taken back instead.
     func open(_ added: AddedToast.Added, in context: ModelContext) {
         if addedToast?.added == added { dismissAddedToast() }
         guard !nextTaskIsBegun else { return }
@@ -689,6 +703,8 @@ final class PopoutController {
             if let task = TaskActions.task(withID: id, in: context) { open(task) }
         case .shared(let ref):
             if sharedRows.row(ref.taskID) != nil { openShared(ref) }
+        case .several(let tasks):
+            withAnimation(HITMotion.standard) { tasks.takeBack(in: context, shared: sharedRows) }
         }
     }
 

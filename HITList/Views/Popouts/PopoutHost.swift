@@ -173,8 +173,10 @@ struct PopoutHost: ViewModifier {
             // open for the next task, and its toast is the only word that this one was added.
             .overlay(alignment: style.cornerToasts ? .bottomTrailing : .bottomLeading) {
                 if let shown = popouts.addedToast {
-                    CompletionToast(message: shown.message, symbol: "plus.circle.fill", action: "Open",
-                                    hint: "Opens the new task", answersCommandZ: false) {
+                    CompletionToast(message: shown.message, shorter: shown.shorter, symbol: "plus.circle.fill",
+                                    action: shown.undoes ? "Undo" : "Open",
+                                    hint: shown.undoes ? "Takes the new tasks away again" : "Opens the new task",
+                                    answersCommandZ: shown.undoes) {
                         popouts.open(shown.added, in: context)
                     } onDismiss: {
                         popouts.dismissSoloToast()

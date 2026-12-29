@@ -75,6 +75,16 @@ to Siri is handled by Apple under Apple's privacy policy.
 chose) in HITList's own folder on your device until HITList opens and saves it as a task like any other; it uses no
 network and reads nothing else from the app you shared from.
 
+## Speaking a task and pasting (only when you press for it)
+
+The microphone in quick add listens from the moment you press it until you press again, type, or stay quiet, and never
+otherwise. Your device asks you first. What you say is turned into text on your device with Apple's speech recognition:
+the sound is sent to no one and no recording is kept. The words go into the task's title, and nothing is added until you
+add it. The first time, your device may fetch your language's speech model from Apple.
+
+Paste in quick add's "+" menu reads your clipboard when you choose it, and not before: until then HITList asks your
+device only whether there is any text on it. You can withdraw either permission in your device's settings.
+
 ## Your calendars (optional, off unless you turn them on)
 
 If you switch on Settings → Calendar → Calendar events, HITList asks for access to your calendars and shows the

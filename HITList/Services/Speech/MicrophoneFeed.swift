@@ -116,6 +116,7 @@ final class MicrophoneFeed: SoundFeed, @unchecked Sendable {
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         try? session.setCategory(.ambient)
+        Task { @MainActor in HingeCreak.shared.soundIsBack() }
         #endif
     }
 }
