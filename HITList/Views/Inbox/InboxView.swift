@@ -255,6 +255,11 @@ private struct InboxContent: View {
         .environment(\.defaultMinListHeaderHeight, 0)
         .slateList()
         .taskRowTools(sortedBy: sort, byHand: hand, sortByHand: { sortBinding.wrappedValue = .manual })
+        .keepsPlace(.inbox, now: now) {
+            sections.map { PlaceSection(id: "\($0.key)", hasHeader: $0.key != .all, rows: $0.tasks.map(\.id.uuidString)) }
+                + (isCompact ? [] : [PlaceSection(id: "add", hasHeader: false, rows: ["add"])])
+                + (leftOutCompleted ? [PlaceSection(id: "foot", hasHeader: false, rows: ["foot"])] : [])
+        }
     }
 
     /// Rows under a header that names their one day ("Today", "Tomorrow", "Friday, Nov 13") show only their time.

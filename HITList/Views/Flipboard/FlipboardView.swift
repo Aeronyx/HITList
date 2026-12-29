@@ -203,6 +203,7 @@ struct FlipboardView: View {
                 }
             }, including: hasInlineCard ? .all : .subviews)
             .coordinateSpace(.named(Self.boardSpace))
+            .keepsScrollPlace(.flipboard, now: now)
             // iPhone: the new switch may sort out of view; bring it (or its board) into view as it lands, by the
             // least scroll that shows it whole (a centred scroll near the top pulled the board under the large
             // title and let it spring back).

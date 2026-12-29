@@ -103,7 +103,10 @@ enum SystemListMarginRule {
 }
 
 private struct SystemListMargin: ViewModifier {
-    @State private var measured: CGFloat?
+    /// It begins with the last screen's: measured only once the page is up, a page's rows began 16 pt in and moved 4 pt a moment
+    /// later wherever the system's margin is 20.
+    @State private var measured: CGFloat? = SystemListMargin.last
+    private static var last: CGFloat?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -115,7 +118,10 @@ private struct SystemListMargin: ViewModifier {
             .environment(\.listMargin, SystemListMarginRule.margin(measured: measured, isPhoneShell: isPhoneShell))
             .background {
                 if isPhoneShell {
-                    SystemMarginReader { if $0 != measured { measured = $0 } }
+                    SystemMarginReader {
+                        Self.last = $0
+                        if $0 != measured { measured = $0 }
+                    }
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }

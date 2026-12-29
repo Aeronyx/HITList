@@ -131,10 +131,10 @@ final class MobileChromeTests: XCTestCase {
         }
     }
 
-    func testScreensCrossfadeWithASmallRiseAndNoSlide() {
+    /// `TabSwitchTests` watches it, frame by frame.
+    func testTheNewScreenFadesInQuickly() {
         // Round 43: 0.2 s and ease-in-out until then. The new screen has been waited for while it was built, so it comes quickly.
         XCTAssertEqual(HITMotion.TabSwitch.duration, 0.16)
-        XCTAssertEqual(HITMotion.TabSwitch.rise, 6)
         XCTAssertEqual(HITMotion.TabSwitch.reducedDuration, 0.12, "Reduce Motion: opacity only, a little quicker")
         XCTAssertEqual(HITMotion.tabSwitch(reduceMotion: false), .easeOut(duration: 0.16))
         XCTAssertEqual(HITMotion.tabSwitch(reduceMotion: true), .easeOut(duration: 0.12))

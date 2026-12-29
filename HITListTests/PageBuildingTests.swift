@@ -63,8 +63,9 @@ final class PageBuildingTests: XCTestCase {
         let said = try OSLogStore(scope: .currentProcessIdentifier)
             .getEntries(at: OSLogStore(scope: .currentProcessIdentifier).position(date: began), matching: NSPredicate(format: "subsystem == %@", "com.apple.SwiftUI"))
             .map(\.composedMessage).filter { $0.contains("Unable to determine number of views per element") }
-        XCTAssertTrue(said.contains { $0.contains("Array<Known>") }, "SwiftUI says which lists it can't count: \(said)")
-        for line in said where line.contains("Array<TaskItem>") || line.contains("Array<ListRow<") { XCTFail(line) }
+        // The store also hands over what an earlier test's page said (the Flipboard's tiles, which are no list): from the known one on.
+        let known = try XCTUnwrap(said.lastIndex { $0.contains("Array<Known>") }, "SwiftUI says which lists it can't count: \(said)")
+        for line in said[known...] where line.contains("Array<TaskItem>") || line.contains("Array<ListRow<") { XCTFail(line) }
     }
 
     #if os(macOS)

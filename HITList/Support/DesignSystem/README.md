@@ -51,7 +51,7 @@ Six roles; pick by what is happening. Nothing outside `celebrate` bounces or tak
 | `CompletionMotion.gap` | 220 ms ease-in-out, begun 80 ms into the row's fade (a Mac list: its own 250 ms) | a list closing over completed rows; those checked quickly one after another go together (`Binding.finish`, one for every list) |
 | `celebrate` | scale to 1.2 in 90 ms, spring settle (0.3 / 0.62) | the completion check, nothing else |
 | `tabPill` | spring, response 0.28, damping 0.86 (no visible bounce; the pill stretches 10% mid-way) | the island's pill sliding to the tapped tab, and the tab's icon and label with it |
-| `tabSwitch` | 200 ms ease-in-out (150 ms plain fade with Reduce Motion) | the crossfade between tab screens, the new one rising 6 pt |
+| `tabSwitch` | 160 ms ease-out (120 ms with Reduce Motion) | the iPhone's change of tab: the new screen fades in over the old one, which stays opaque underneath (`tabSwitchTransition`) |
 
 Each has a `(reduceMotion:)` variant (`HITMotion.emphasis(reduceMotion:)`): `quick`/`standard` become instant,
 `enter`/`exit`/`emphasis` a 100 ms ease, `celebrate` nil. Pass `@Environment(\.accessibilityReduceMotion)`, or
@@ -307,6 +307,15 @@ writes and edits it without a view). Return makes a line, ⌘Return is the owner
 NotesField(placeholder: "Description", text: $draft.notes, focus: $isWriting, formatter: formatter, onSubmit: confirm)
 HStack(spacing: 0) { NotesFormatBar(formatter: formatter); Spacer(minLength: HITSpacing.m); ConfirmPill(action: confirm) }
 ```
+
+## Places (`HITList/Views/Places/`)
+Every list and the Flipboard open where they were left: `.keepsPlace(page, now:, opening:) { sections }` on a `List`,
+`.keepsScrollPlace(page, now:)` on a `ScrollView`. A list's place is its top rows by name and offset, so what is completed
+or synced meanwhile moves nothing; it is set in the page's first layout, in the collection view or the table underneath,
+since SwiftUI's own scroll positions do nothing to a `List`. Name every section and row the list draws, in order: with one
+missing the keeper does nothing and the page opens at its top (`ListPlaceKeeperTests.testEveryPageNamesTheRowsItDraws`).
+Today opens at the day (`PageOpening.section`), "↑ 12 overdue" (`OverdueAbove`) in its header. What is kept, and for
+how long: `PagePlaces`. Screen tests that open one store more than once pass `-forgetPlaces`.
 
 ## Notes for builders
 - `HITMenuRow("Title") { … }` with a statement closure is a tappable row; a closure that returns a

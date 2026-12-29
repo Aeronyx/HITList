@@ -16,7 +16,8 @@ import AppKit
 @MainActor
 @Observable
 final class CalendarEvents {
-    static let shared = CalendarEvents(source: CalendarEvents.defaultSource(), onForTheRun: CalendarEvents.isDemo())
+    /// `var` for the tests, which put a day of made-up events here.
+    static var shared = CalendarEvents(source: CalendarEvents.defaultSource(), onForTheRun: CalendarEvents.isDemo())
 
     /// EventKit on a device; the demo day under `-seedDemoEvents YES` (Debug builds).
     static func defaultSource(arguments: [String] = CommandLine.arguments) -> any CalendarEventSource {

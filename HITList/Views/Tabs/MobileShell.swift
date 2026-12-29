@@ -31,6 +31,8 @@ struct MobileShell: View {
     /// The tab the island shows, a frame ahead of the page (`turn(to:)`).
     @State private var chosen: MobileTab
     @State private var nextFrame = NextFrame()
+    /// How many times the page has changed: each page lies over the one it takes the place of (`HITMotion.tabSwitchTransition`).
+    @State private var turns = 0
     /// The pushed screens of the tab on show: `MobileDestination.browse` and the `SidebarItem` lists pushed
     /// from Browse. A tab left for another goes back to its first screen (`popToRoot`); only the start place
     /// (`place`, handed over by a fold) arrives with screens already pushed.
@@ -60,13 +62,15 @@ struct MobileShell: View {
         // `popouts.listContext` for the "+" (its onAppear runs on every switch and every pop).
         let placement = placement
         ZStack(alignment: placement.alignment) {
-            // A change of tab crossfades the screens (`HITMotion.tabSwitch`, brief 58): the stack is identified
+            // A change of tab fades the new screen in over the old one (`HITMotion.tabSwitch`, brief 58): the stack is identified
             // by its tab, so the old one leaves and the new one arrives through the transition. Only this layer
             // animates: the island has its own motion and popouts are drawn outside the shell. The incoming
             // list's onAppear sets `popouts.listContext` as it is inserted; the outgoing one, fading, sets nothing.
             ZStack {
                 stack(for: tab)
-                    .transition(HITMotion.tabSwitchTransition(reduceMotion: reduceMotion))
+                    .transition(HITMotion.tabSwitchTransition)
+                    .zIndex(Double(turns))
+                    .id(tab)
             }
             .animation(HITMotion.tabSwitch(reduceMotion: reduceMotion), value: tab)
             // Beside the upright island the rows' type is a step larger (brief 63).
@@ -93,6 +97,7 @@ struct MobileShell: View {
         // Leaving a tab takes it back to its first screen (brief 63, George: Browse opened on a tab should be
         // gone when you come back to it). Its stack is still fading out, and keeps the frame it left on.
         .onChange(of: tab) { left, new in
+            turns += 1
             if chosen != new { chosen = new } // a page Siri, a link or a widget asked for: at once, as the app may not be in front yet
             popToRoot(left)
             report()
@@ -276,9 +281,11 @@ struct MobileShell: View {
 
     private func tabBar(axis: Axis) -> some View {
         MobileTabBar(selection: $chosen, day: Calendar.current.component(.day, from: now), axis: axis) { reselected in
-            // Tapping the current tab again goes back to its first screen.
+            // Tapping the current tab again goes back to its first screen; on it, to where it opens and then to its top.
+            let isPushed = !(paths[reselected] ?? NavigationPath()).isEmpty
             popToRoot(reselected)
             report()
+            if !isPushed { PagePlaces.shared.pressedAgain() }
         }
     }
 
@@ -307,7 +314,11 @@ struct MobileShell: View {
     /// unheard for that long. The island is drawn first and its pill is on its way by itself (`IslandPill`).
     private func turn(to new: MobileTab) {
         guard new != tab else { return }
-        nextFrame.run { if chosen == new { tab = new } }
+        nextFrame.run {
+            guard chosen == new else { return }
+            PagePlaces.shared.keepLive()
+            tab = new
+        }
     }
 
     /// Hands `ContentView` where this shell is.
@@ -337,7 +348,6 @@ struct MobileShell: View {
                     }
                 }
         }
-        .id(tab)
     }
 
     /// The lists' margin on the island's side, only where the bar column is too narrow for it (else the lists'
