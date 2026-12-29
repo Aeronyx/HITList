@@ -255,12 +255,12 @@ private struct TaskListDelegate: DropDelegate {
 
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [TaskDrag.type]) }
     func dropEntered(info: DropInfo) { if TaskDrag.pickedUp == nil { TaskDrag.pickedUp = info.location } }
-    func dropExited(info: DropInfo) { HandDropEnd.shared.set(false) }
+    func dropExited(info: DropInfo) { HandDropEnd.shared.set(nil) }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         guard let byHand else { return DropProposal(operation: .move) }
         let end = end(info, of: byHand), lands = TaskDrag.current.map { byHand.moves($0.id, to: end) } ?? false
-        HandDropEnd.shared.set(lands && end > 0)
+        HandDropEnd.shared.set(lands && end > 0 ? byHand : nil)
         return DropProposal(operation: lands ? .move : .forbidden)
     }
 
@@ -269,7 +269,7 @@ private struct TaskListDelegate: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         if let byHand, let dragged = TaskDrag.current {
-            HandDropEnd.shared.set(false)
+            HandDropEnd.shared.set(nil)
             byHand.move(dragged.id, to: end(info, of: byHand))
             return true
         }

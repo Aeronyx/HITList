@@ -59,7 +59,7 @@ struct HandDropZone: View {
     }
 
     /// The drag is below all rows, where it lands after this one.
-    private var isLastOfAll: Bool { hand.rows.last?.id == id && HandDropEnd.shared.isOver }
+    private var isLastOfAll: Bool { hand.rows.last?.id == id && HandDropEnd.shared.isOver(hand) }
 
     private var mark: some View {
         Capsule().fill(Theme.accent).frame(height: 2)
@@ -124,11 +124,17 @@ private struct HandDropTarget: NSViewRepresentable {
     }
 }
 
-/// Whether a drag is over a list sorted by hand but over none of its rows. Only the last row asks.
+/// The window whose list, sorted by hand, a drag is over but over none of its rows. Only the last row asks.
 @MainActor @Observable
 final class HandDropEnd {
     static let shared = HandDropEnd()
-    private(set) var isOver = false
-    func set(_ over: Bool) { if isOver != over { isOver = over } }
+    private var window: ObjectIdentifier?
+
+    func isOver(_ hand: HandSort) -> Bool { window == ObjectIdentifier(hand.popouts) }
+
+    func set(_ hand: HandSort?) {
+        let new = hand.map { ObjectIdentifier($0.popouts) }
+        if window != new { window = new }
+    }
 }
 #endif

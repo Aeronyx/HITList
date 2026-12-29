@@ -191,6 +191,8 @@ final class SortByHandTests: XCTestCase {
         XCTAssertEqual(try shown(), ["Two", "One", "Three", "Four"])
         XCTAssertFalse(drag(1, to: 0, y: bottom), "to where it is: it flies back")
         XCTAssertNil(popouts.moveToast)
+        page.click(row: 2, x: 200)
+        XCTAssertEqual(popouts.task?.title, "Three", "a click still opens the task")
         XCTAssertEqual(tasks.map(\.isCompleted), [false, false, false, false])
         XCTAssertEqual(Set(tasks.map(\.dueDate)), [today])
     }
