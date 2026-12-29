@@ -38,6 +38,7 @@ The memory folder loads into every session in this folder and holds the same rul
 
 ## Open
 
+0. **Owed on Wednesday evening, 2026-12-30, once George says go**: the reviews and checks round 44's wrap-up left out (`ROUND-44.md`, "Owed"). Not before.
 1. **His friends move to the new sync engine.** It is built to be forced: one `HLRollout` record that he makes in the
    CloudKit Console, and each device then backs up, moves itself and merges. Owed first: every device of every friend on
    0.9.23 or later, and one rehearsal on iCloud's Development side with his iPhone as the second device, with him near. He

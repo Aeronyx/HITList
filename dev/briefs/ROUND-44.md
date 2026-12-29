@@ -112,3 +112,22 @@ against a pretend Xcode pass).
 - A task that arrives from another device while the Mac's card is open at the foot pushes the card down (as before).
 - Something keeps the Flipboard from ever being idle for XCTest while a menu is open. Extras is wider than the screen at the largest accessibility text.
 - `SharedTaskDraft` still writes the title it opened with over another member's newer one when only something else was typed.
+
+## Owed: what George's wrap-up left out (theirs to start on Wednesday evening, 2026-12-30, when their usage resets)
+
+George, 2026-12-29: "stash a note that includes any critical reviews or builds we left out from the previous turn, and I will permit you to run those reviews/builds/tests
+on Wednesday evening". Nothing here starts before they say so. In this order; a reviewer each for the first four, the rest is the supervisor's own.
+
+1. **Descriptions, the editor (232), never reviewed.** What can lose words: Undo's whole states, the save on the way to the background, an edit from another device
+   while one writes, a shared task's description, 100,000 letters, dictation and Japanese input. With 231's last mends (`b179d9fe`, `83bc6c1f`), which it never ran with by itself.
+2. **Sorting by hand and dragging (230), never reviewed.** It writes `sortOrder`, which syncs: two devices sorting at once, a sort during an import, Undo, the numbers of 4,000 tasks.
+3. **What the supervisor mended alone**: `PopoutController.update` (told twice), `SpeechListener.leave`, `LiveTaskCenter.tidy` and `replaced`, the tip's cover in `HITHover`, `PhoneStack.browseStep`.
+4. **Places (233) and Siri's shapes (238), never reviewed**; the reviews of 228, 234 and 236 were ended before they were through.
+5. **Screen tests not run on the merged app**: `DescriptionEditorUITests` (last, or on a simulator of its own; its correction test has never passed as rewritten), `EditorSafetyUITests`,
+   `EditorSteadyUITests`, `Review220UITests`, `CardInsetsUITests`, `QuickAddChipRowUITests`, `DuoColumnUITests`, `FlipboardPhoneUITests`, `SwitchboardUITests`, `UpcomingWeekUITests`, `HITListUITests`.
+   Three failures seen on the overloaded Mac and never cleared: `CalendarEventsUITests.testAddToCalendarFromATasksMenu`, and in `FlipboardPhoneUITests`
+   `testASwitchGroupedOntoABoardKeepsItsOwnTiming` and `testDuplicateOpensTheCardWithTheSwitchsSettings`.
+6. **An iPad and a folded Duo** with the merged app: pictures of Today, quick add, a description being written, the corner; the board's card under the iPad's keyboard.
+7. **`scripts/connector-e2e.sh`** (Claude reads and writes descriptions as Markdown now), and an update from 1.0.2 over a store with old descriptions.
+8. **GitHub's first run of the new `tests.yml`** on macOS 26 and Xcode 26.6: it comes with the push and costs nothing; read it first.
+9. **"Use with Siri Requests"**, if they want it: the patch in the notes folder, a click on the App ID, a rehearsed archive.

@@ -70,10 +70,20 @@ clock=$SECONDS
 
 if (( BUILD )); then
   rm -f "$DD"/Build/Products/*.xctestrun(N)
-  # ENABLE_DEBUG_DYLIB=NO: with it Xcode links the app in two pieces that write one and the same dependency file, and the piece that is
-  # written last decides whether Siri's data gets into the app (ReminderSchemasTests; 1.0.3's first release run stopped on it).
-  if ! xcodebuild build-for-testing -project HITList.xcodeproj -scheme HITList -destination "$DEST" -derivedDataPath "$DD" \
-       COMPILER_INDEX_STORE_ENABLE=NO ENABLE_DEBUG_DYLIB=NO "${signing[@]}" > "$RUN/build.log" 2>&1; then
+  tests_built() {
+    xcodebuild build-for-testing -project HITList.xcodeproj -scheme HITList -destination "$DEST" -derivedDataPath "$DD" \
+       COMPILER_INDEX_STORE_ENABLE=NO "${signing[@]}" > "$RUN/build.log" 2>&1
+  }
+  # Xcode links a debug app in two pieces that write one and the same dependency file. Linked anew without being compiled, as after a
+  # release's new build number, the app can lose the data Siri reads (ReminderSchemasTests; 1.0.3's first release run stopped on it):
+  # then once more from an empty folder.
+  lacks_siris_data() {
+    local app=("$DD"/Build/Products/*/HITList.app(N))
+    [[ -d "$DD/Build/Intermediates.noindex" ]] && (( ${#app} )) && [[ ! -d "$app[1]/Contents/Resources/Metadata.appintents" ]]
+  }
+  made=1; tests_built || made=0
+  if (( made )) && lacks_siris_data; then rm -rf "${DD:?}/Build"; tests_built || made=0; fi
+  if (( ! made )); then
     errors_in "$RUN/build.log"; print -- "--- the last lines ---"; tail -15 "$RUN/build.log"
     print "✘ macos: the build failed, no test ran (log: $RUN/build.log)"; exit 1
   fi

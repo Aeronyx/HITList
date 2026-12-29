@@ -89,11 +89,35 @@ extension View {
                             .tipViewStyle(HITTipStyle())
                             .tipBackground(Theme.elevated)
                             .fixedSize()
-                            .hoverCoversWhileHovered()
+                            .coversHover(untilClosed: box.tip)
                             .padding(.bottom, HITSpacing.s)
                             .transition(.opacity)
                     }
                 }
+        }
+    }
+}
+
+extension View {
+    /// A tip that floats over a window covers what is under it while the mouse is on it (`hoverCoversWhileHovered`), and is taken away
+    /// whole once it is closed: TipKit only empties it, and an empty view under a mouse at rest never says that the mouse has gone.
+    func coversHover(untilClosed tip: HITTip) -> some View {
+        modifier(CoversUntilClosed(tip: tip)).id(tip.id)
+    }
+}
+
+private struct CoversUntilClosed: ViewModifier {
+    let tip: HITTip
+    @State private var isClosed = false
+
+    func body(content: Content) -> some View {
+        ZStack {
+            if !isClosed { content.hoverCoversWhileHovered() }
+        }
+        .task {
+            for await status in tip.statusUpdates {
+                if case .invalidated = status { isClosed = true } else { isClosed = false }
+            }
         }
     }
 }

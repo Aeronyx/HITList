@@ -19,6 +19,8 @@ final class MacListStage {
 
     /// `titles`: today's tasks, in the list's order.
     init(tasks count: Int, on item: SidebarItem = .today, size: NSSize = NSSize(width: 1000, height: 640), prepare: (ModelContext) throws -> Void = { _ in }) throws {
+        // Every window opens as the first does: a page remembers where the test before this one left it (`PagePlaces`).
+        PagePlaces.shared = PagePlaces(defaults: UserDefaults(suiteName: "MacListStage") ?? .standard, forgets: true)
         container = ModelContainerFactory.preview()
         let context = container.mainContext
         for model in try context.fetch(FetchDescriptor<TaskItem>()) { context.delete(model) }
