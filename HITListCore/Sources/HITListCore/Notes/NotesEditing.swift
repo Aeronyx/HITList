@@ -35,7 +35,10 @@ public enum NotesEditing {
     public static func returnKey(in notes: NotesText, selection: NSRange) -> NotesEdit? {
         let text = NotesDraft(notes)
         let (first, last) = text.touched(by: selection)
-        guard text.lines[first...last].contains(where: { $0.marker != nil }) else { return nil }
+        guard text.lines[first...last].contains(where: { $0.marker != nil }) else {
+            // A blank line between an item and the words right under it can end the list.
+            return NotesLineAt.isNestedItemNext(notes, after: selection.upperBound) ? replacing(selection, with: NotesText(text: "\n"), in: notes) : nil
+        }
         let line = text.joined(selection)
         if selection.length == 0, line.marker != nil, line.isBlank {
             return text.moved(first...first, outward: true, leavesList: true, selection)
@@ -72,14 +75,19 @@ public enum NotesEditing {
     /// view does it right by itself: inside one line, or where no list is touched.
     ///
     /// What is left of the last line joins the first without its marker, lines pasted into an item become items, and the numbers go on.
+    /// Words that end a list, as on the second of two blank lines in it, move the items under them out that were under one above.
     public static func replacing(_ range: NSRange, with content: NotesText, in notes: NotesText) -> NotesEdit? {
         // Most often a letter or two inside a line.
         if !content.text.utf16.contains(where: { NotesUnit.isLineEnd($0) || $0 == NotesUnit.tab }),
-           let line = NotesLineAt(notes, range.location), range.location >= line.wordsStart, range.upperBound <= line.end { return nil }
+           let line = NotesLineAt(notes, range.location), range.location >= line.wordsStart, range.upperBound <= line.end {
+            guard line.marker == nil, beginsSentence(line, range, content),
+                  NotesLineAt.isNestedItemNext(notes, after: range.upperBound) else { return nil }
+        }
         let text = NotesDraft(notes)
         let (first, last) = text.touched(by: range)
         var pasted = NotesDraft(content).lines
-        guard text.lines[first...last].contains(where: { $0.marker != nil }) || pasted.contains(where: { $0.marker != nil }) else { return nil }
+        let isInList = text.lines[first...last].contains { $0.marker != nil } || pasted.contains { $0.marker != nil }
+        guard isInList || (NotesLineAt.isNestedItemNext(notes, after: range.upperBound) && !text.isInCode(first)) else { return nil }
         // An item's marker alone goes (⌘⌫ at its words): that is Backspace.
         if content.text.isEmpty, first == last, text.lines[first].marker != nil, range.length > 0, range.upperBound == text.shown.lines[first].words {
             return text.moved(first...first, outward: true, leavesList: true, NSRange(location: range.upperBound, length: 0))
@@ -110,15 +118,36 @@ public enum NotesEditing {
         }
         let caret = (lines.count - 1, lines[lines.count - 1].units.count)
         lines[lines.count - 1] = lines[lines.count - 1].joined(with: line.part(line.offset..<line.units.count))
-        return text.edit(first...last, lines, caret: caret)
+        let edit = text.edit(first...last, lines, caret: caret)
+        return isInList || edit.range.upperBound > text.shown.lines[last].range.upperBound ? edit : nil
+    }
+
+    /// Whether `line`, which is no item, was none of words and is one with `content` in it: what a list above it may end at. A lone "-" or
+    /// "1." may yet become an item.
+    private static func beginsSentence(_ line: NotesLineAt, _ range: NSRange, _ content: NotesText) -> Bool {
+        func isSentence(_ units: [UInt16]) -> Bool {
+            guard let first = units.first, !NotesUnit.isBlank(first) else { return false }
+            return marker(typedAs: units) == nil && marker(typedAs: units + [NotesUnit.dot]) == nil
+        }
+        guard !isSentence(line.units) else { return false }
+        var after = line.units
+        after.replaceSubrange(range.location - line.start..<range.upperBound - line.start, with: content.text.utf16)
+        return isSentence(after)
     }
 
     /// `character` as it is typed at `selection`: a space after a lone "-", "*" or "1." makes a list, a closing `**`, `*`, `~~` or `` ` `` a
-    /// style, the last ")" of `[words](address)` a link. Over a selection as `replacing`.
+    /// style, the last ")" of `[words](address)` a link. Any other, and one over a selection, as `replacing`.
     ///
     /// The change is one to the text without the character; `afterTyping` makes it one to the text with it.
     public static func typed(_ character: String, in notes: NotesText, selection: NSRange) -> NotesEdit? {
-        if selection.length > 0 { return replacing(selection, with: NotesText(text: character), in: notes) }
+        if selection.length == 0 {
+            if let edit = meaning(of: character, in: notes, at: selection) { return edit }
+            guard let line = NotesLineAt(notes, selection.location), line.marker == nil else { return nil }
+        }
+        return replacing(selection, with: NotesText(text: character), in: notes)
+    }
+
+    private static func meaning(of character: String, in notes: NotesText, at selection: NSRange) -> NotesEdit? {
         guard character.utf16.count == 1, let unit = character.utf16.first,
               [NotesUnit.space, NotesUnit.star, NotesUnit.tilde, NotesUnit.tick, NotesUnit.closeParenthesis].contains(unit),
               let line = NotesLineAt(notes, selection.location), selection.location >= line.wordsStart else { return nil }

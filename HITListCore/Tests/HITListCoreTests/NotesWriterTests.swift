@@ -203,6 +203,20 @@ final class NotesWriterTests: XCTestCase {
         XCTAssertEqual(NotesText(text: "\u{2022}\ta\n\t\u{2022}\tB\n\t\u{2022}\tc").markdown(over: "- a\n   - b\n   - c"), "- a\n   - B\n   - c")
     }
 
+    /// An item loses the one it was under, by a change no rule was asked about (an input method, another program): those beside it stay
+    /// beside it, and none of their bytes change.
+    func testItemsWithoutTheOneAboveStayBesideEachOther() {
+        let stored = "1. a\n\n\n   - b\n   - c\n      - d\n   - e\n2. f"
+        var shown = NotesText(markdown: stored)
+        XCTAssertEqual(shown.text, "1.\ta\n\n\n\t\u{2022}\tb\n\t\u{2022}\tc\n\t\t\u{2022}\td\n\t\u{2022}\te\n2.\tf")
+        shown.text = shown.text.replacingOccurrences(of: "\n\n\n", with: "\n\nwords\n")
+        let written = shown.markdown(over: stored)
+        XCTAssertEqual(written, "1. a\n\nwords\n   - b\n   - c\n      - d\n   - e\n2. f")
+        XCTAssertEqual(NotesText(markdown: written).text, "1.\ta\n\nwords\n\u{2022}\tb\n\u{2022}\tc\n\t\u{2022}\td\n\u{2022}\te\n2.\tf")
+        // Written for the first time.
+        XCTAssertEqual(write("\t\u{2022}\ta\n\t\u{2022}\tb\n\t\t\u{2022}\tc\n\u{2022}\td"), "- a\n- b\n    - c\n- d")
+    }
+
     func testAnItemThatMovesKeepsItsWordsAsTheyWere() {
         let stored = "- __a__\n- b <b>c</b>\n- d"
         var shown = NotesText(markdown: stored)
@@ -225,6 +239,14 @@ final class NotesWriterTests: XCTestCase {
         shown.text = "```swift\nlet a = 1\nlet *b* = 2\n- b\n```\nEnd"
         shown.spans = [NotesSpan(range: NSRange(location: 9, length: 9), style: .code), NotesSpan(range: NSRange(location: 31, length: 3), style: .code)]
         XCTAssertEqual(shown.markdown(over: stored), "```swift\nlet a = 1\nlet *b* = 2\n- b\n```\nEnd")
+        // A style on nothing but blanks makes no words of a block.
+        let set = "a\n  ```  \n  b\n  ```"
+        var bold = NotesText(markdown: set)
+        for blanks in [NSRange(location: 2, length: 2), NSRange(location: 7, length: 2)] {
+            bold.spans = [NotesSpan(range: NSRange(location: 0, length: 1), style: .bold), NotesSpan(range: blanks, style: [.bold, .underline]),
+                          NotesSpan(range: NSRange(location: 10, length: 3), style: .code)]
+            XCTAssertEqual(bold.markdown(over: set), "**a**\n  ```  \n  b\n  ```")
+        }
         // Ticks round lines that are more than letters are only ticks.
         let list = NotesText(text: "```\n\u{2022}\ta\n```")
         XCTAssertEqual(NotesText(markdown: list.markdown(over: "")), list)
@@ -274,12 +296,13 @@ final class NotesWriterTests: XCTestCase {
     }
 
     /// The same letters in the same lists and styles, but for what Markdown cannot say: a blank at an item's start or at the ends of what is
-    /// bold, a level more than one deeper than the line above, two items in a row with one number, an address that is no link. Lines
-    /// of plain letters between ``` are code when they are read.
+    /// bold, a level without an item above to be under, two items in a row with one number, an address that is no link. Lines of plain
+    /// letters between ``` are code when they are read.
     private func assertSame(_ read: NotesText, _ meant: NotesText, _ message: @autoclosure () -> String) {
         let a = NotesShown(read), b = NotesShown(meant)
         guard a.lines.count == b.lines.count else { return XCTFail("other lines: \(message())") }
-        var depth = 0
+        // The shown levels of the item before and of those it is under: an item is as deep as it has parents, so brothers stay brothers.
+        var parents: [Int] = [], isInItem = false
         for (x, y) in zip(a.lines, b.lines) {
             func blanks(_ shown: NotesShown, _ line: NotesShown.Line) -> Int {
                 line.marker == nil ? 0 : shown.units[line.wordRange].prefix(while: NotesUnit.isBlank).count
@@ -289,11 +312,14 @@ final class NotesWriterTests: XCTestCase {
             XCTAssertEqual(x.marker == nil, y.marker == nil, message())
             XCTAssertEqual(Array(a.units[x.wordRange].dropFirst(blanks(a, x))), words, message())
             if let marker = y.marker {
-                XCTAssertEqual(x.marker?.level, min(marker.level, depth), message())
+                parents.removeAll { $0 >= marker.level }
+                XCTAssertEqual(x.marker?.level, parents.count, message())
                 XCTAssertEqual(x.marker?.number == nil, marker.number == nil, message())
-                depth = min(marker.level, depth) + 1
-            } else if !words.isEmpty, !NotesUnit.isBlank(words[0]) {
-                depth = 0
+                parents.append(marker.level)
+                isInItem = true
+            } else {
+                if let first = words.first, !NotesUnit.isBlank(first), !isInItem { parents = [] }
+                isInItem = !parents.isEmpty && !words.allSatisfy(NotesUnit.isBlank)
             }
             let inRead = styles(a, x, skipping: blanks(a, x)), inMeant = styles(b, y, skipping: blanks(b, y))
             guard inRead.count == words.count, inMeant.count == words.count else { return XCTFail(message()) }

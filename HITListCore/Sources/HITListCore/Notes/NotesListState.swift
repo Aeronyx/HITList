@@ -9,6 +9,8 @@ struct NotesListState: Equatable {
     /// The number last shown and last written at each level, while nothing stood between; -1 for none.
     private var shown = SIMD8<Int32>(repeating: -1)
     private var written = SIMD8<Int32>(repeating: -1)
+    /// Whether words that come now are the item's above them: nothing blank came between.
+    private var isInItem = false
 
     /// Markdown sets a line in by two spaces or more to put it under the one above; one is a slip of the hand.
     private static let step: Int32 = 2
@@ -22,6 +24,7 @@ struct NotesListState: Equatable {
         if depth == 0 || (column >= columns[depth - 1] + Self.step && depth <= NotesText.deepestLevel) { depth += 1 }
         let level = depth - 1
         columns[level] = column
+        isInItem = true
         guard let number else {
             shown[level] = -1
             written[level] = -1
@@ -43,14 +46,41 @@ struct NotesListState: Equatable {
         written[depth] = -1
     }
 
-    /// A blank line: the list goes on after it, the counting of "1. 1." does not.
-    mutating func blank() {
-        shown = .init(repeating: -1)
-        written = .init(repeating: -1)
+    /// A line that is no item, as it is shown. After a blank one the list goes on, the counting of "1. 1." does not. A line that is set in
+    /// is part of the item above, and so are words right under it, wherever they begin (Markdown's lazy lines): what is under that item
+    /// stays there. Any other line ends the list.
+    mutating func pass(_ line: NotesBlock) {
+        if line.isBlank || (line.column == 0 && isInItem) {
+            shown = .init(repeating: -1)
+            written = .init(repeating: -1)
+        } else if line.column == 0 {
+            self = NotesListState()
+        }
+        isInItem = depth > 0 && !line.isBlank
+    }
+}
+
+/// Where the items of a shown text can stand, whatever happened to the lines above them: one whose parent is gone moves out, and those
+/// beside it and under it move with it, so that no brother becomes a child. In a text that is as it should be nothing moves.
+struct NotesLevels {
+    /// The levels, as they are shown, of the last item and of those it is under.
+    private var open: [Int] = []
+    private var isInItem = false
+
+    /// How many levels are open.
+    var depth: Int { open.count }
+
+    /// An item that is shown on `level`; answers with the one it stands on.
+    mutating func item(_ level: Int) -> Int {
+        while let last = open.last, last >= level { open.removeLast() }
+        open.append(level)
+        isInItem = true
+        return open.count - 1
     }
 
-    /// Any other line ends the list, unless it is set in, which makes it part of the item above.
-    mutating func plain(column: Int) {
-        if column == 0 { self = NotesListState() }
+    /// A line that is no item, as `NotesListState` has it.
+    mutating func pass(_ line: NotesBlock) {
+        if !line.isBlank, line.column == 0, !isInItem { open = [] }
+        isInItem = depth > 0 && !line.isBlank
     }
 }

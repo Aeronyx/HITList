@@ -33,6 +33,12 @@ final class TaskNotesTests: XCTestCase {
         XCTAssertEqual(lines("one\n\n\n"), ["one"])
         XCTAssertEqual(lines(" \n"), [])
         XCTAssertEqual(lines(String(repeating: "word ", count: 5_000)).first?.count, 1_200)
+        // A block of code that goes on after the last line is one; ticks that nothing ends are not.
+        XCTAssertEqual(lines("a\n```\n__b__\nc\n```\n**d**"), ["a", "```", "{c|__b__}"])
+        XCTAssertEqual(lines("a\n```\n__b__\n```\n**d**"), ["a", "```", "{c|__b__}"])
+        XCTAssertEqual(lines("a\r\n````\r\n__b__\r\n```\r\n````"), ["a", "````", "{c|__b__}"])
+        XCTAssertEqual(lines("a\n```\n__b__\nc\n**d**"), ["a", "```", "{b|b}"])
+        XCTAssertEqual(lines("```\na\n```\n__b__\nc\n```\nd\n```", 4), ["```", "{c|a}", "```", "{b|b}"])
     }
 
     /// Spotlight's fingerprint is made of it: a description without marks keeps its very bytes, or everything would be indexed again.
@@ -54,6 +60,11 @@ final class TaskNotesTests: XCTestCase {
             ("- \n- eggs", "eggs"),
             ("---\nafter the rule", "after the rule"),
             ("```swift\nlet a = 1\n```", "let a = 1"),
+            ("```\n  - __a__\n```", "- __a__"),
+            ("```\n\n```\n**a**", "a"),
+            ("````\n```\n````", "```"),
+            ("```\n__a__", "a"),
+            ("```\n---\n```\n__a__", "a"),
             ("---", "---"),
             ("one\u{2028}two", "one"),
             ("# Heading", "# Heading"),
@@ -121,6 +132,8 @@ final class TaskNotesTests: XCTestCase {
         }
         let least = cost(short)
         XCTAssertLessThan(cost(long), least * 3)
+        // Code is looked through for its end only so far.
+        XCTAssertLessThan(cost("```\n" + long), cost("```\n" + String(repeating: short, count: 60)) * 3)
         // As much of it as a row could show, not all of it.
         XCTAssertLessThan(cost(oneLine), least * 20)
     }

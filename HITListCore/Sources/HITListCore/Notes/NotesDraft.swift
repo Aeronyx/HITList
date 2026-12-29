@@ -30,6 +30,18 @@ struct NotesLineAt {
         marker = found.marker
         wordsStart = start + found.words
     }
+
+    /// Whether the first item under `location` is under another one, so that it matters whether the list still goes on above it.
+    static func isNestedItemNext(_ notes: NotesText, after location: Int) -> Bool {
+        var rest = notes.text.utf16.dropFirst(location)
+        while let end = rest.firstIndex(where: NotesUnit.isLineEnd) {
+            rest = rest[rest.index(after: end)...]
+            // A marker is no longer than this.
+            let start = Array(rest.prefix(NotesText.deepestLevel + 5).prefix { !NotesUnit.isLineEnd($0) })
+            if let found = NotesMarker.shown(in: start, 0..<start.count) { return found.marker.level > 0 }
+        }
+        return false
+    }
 }
 
 /// A line as it is worked on.
@@ -71,9 +83,16 @@ struct NotesDraftLine {
     }
 }
 
+extension NotesLevels {
+    mutating func pass(_ line: NotesDraftLine) {
+        if let marker = line.marker { _ = item(marker.level) } else { pass(NotesBlock(line.units, 0..<line.units.count)) }
+    }
+}
+
 /// A description taken apart to be changed, and put together again as one edit.
 struct NotesDraft {
     let shown: NotesShown
+    /// As they are shown, also where an item has lost the one it was under: `edit` puts that right.
     private(set) var lines: [NotesDraftLine] = []
 
     init(_ notes: NotesText) {
@@ -82,7 +101,6 @@ struct NotesDraft {
         var state = NumberState()
         for line in shown.lines {
             var draft = NotesDraftLine(marker: line.marker, units: Array(shown.units[line.wordRange]))
-            if let level = line.marker?.level { draft.marker!.level = min(level, state.depth) }
             draft.styles = Array(repeating: [], count: draft.units.count)
             draft.links = Array(repeating: nil, count: draft.units.count)
             for span in shown.spans[line.spans] {
@@ -91,8 +109,9 @@ struct NotesDraft {
                     draft.links[i] = span.link
                 }
             }
-            if let marker = draft.marker, let number = marker.number, state.last(at: marker.level).map({ $0 + 1 }) == number { draft.number = .follows }
-            state.pass(draft)
+            var placed = draft
+            state.pass(&placed, counts: false)
+            draft.number = placed.number
             lines.append(draft)
         }
     }
@@ -149,17 +168,18 @@ struct NotesDraft {
         let still = NotesEdit(range: NSRange(location: selection.location, length: 0), replacement: NotesText(), selection: selection)
         guard let first = chosen.first(where: { lines[$0].marker != nil }), let level = lines[first].marker?.level else { return still }
         if !outward {
-            var depth = 0
-            for line in lines[..<first] { depth = Self.depth(after: line, depth) }
-            guard level < min(depth, NotesText.deepestLevel) else { return still }
+            var levels = levels(above: first)
+            let depth = levels.depth
+            guard levels.item(level) < min(depth, NotesText.deepestLevel) else { return still }
         } else if !leavesList, chosen.allSatisfy({ lines[$0].marker?.level ?? 0 == 0 }) {
             return still
         }
-        var changed: [NotesDraftLine] = [], root: Int?
+        var changed: [NotesDraftLine] = [], root: Int?, levels = levels(above: chosen.lowerBound)
         var index = chosen.lowerBound
         while index < lines.count {
             var line = lines[index]
             let isChosen = chosen.contains(index)
+            levels.pass(line)
             if let marker = line.marker {
                 guard isChosen || (root.map { marker.level > $0 } ?? false) else { break }
                 let stays = outward && marker.level == 0 && !leavesList
@@ -170,7 +190,7 @@ struct NotesDraft {
                     line.marker!.level = min(marker.level + (outward ? -1 : 1), NotesText.deepestLevel)
                     if isChosen { line.number = .next }
                 }
-            } else if !isChosen, Self.depth(after: line, 1) == 0 {
+            } else if !isChosen, levels.depth == 0 {
                 break
             }
             changed.append(line)
@@ -179,52 +199,52 @@ struct NotesDraft {
         return edit(chosen.lowerBound...(index - 1), changed, selection)
     }
 
-    /// How many levels are open after `line`, of `depth` before it.
-    private static func depth(after line: NotesDraftLine, _ depth: Int) -> Int {
-        if let marker = line.marker { return min(marker.level, depth) + 1 }
-        guard let first = line.units.first else { return depth }
-        return NotesUnit.isBlank(first) ? depth : 0
+    private func levels(above line: Int) -> NotesLevels {
+        lines[..<line].reduce(into: NotesLevels()) { $0.pass($1) }
     }
 
     /// What the numbers and levels of a line depend on.
     private struct NumberState {
-        private(set) var depth = 0
+        private var levels = NotesLevels()
         /// The last number on each level, and whether nothing has come between since.
         private var numbers = [Int?](repeating: nil, count: NotesText.deepestLevel + 1)
         private var isUnbroken = [Bool](repeating: false, count: NotesText.deepestLevel + 1)
 
-        func last(at level: Int) -> Int? { numbers[level] }
-
-        func number(for line: NotesDraftLine, _ marker: NotesMarker) -> Int? {
-            guard let own = marker.number else { return nil }
-            let last = numbers[marker.level]
-            let number = switch line.number {
-            // Two of one number in a row are counted through when they are read.
-            case .own: isUnbroken[marker.level] && last == own ? own + 1 : own
-            case .follows: (last ?? 0) + 1
-            case .next: depth > marker.level ? (last ?? 0) + 1 : 1
-            case .start: isUnbroken[marker.level] ? (last ?? 0) + 1 : 1
-            }
-            return min(number, NotesMarker.highestNumber)
-        }
-
-        mutating func pass(_ line: NotesDraftLine) {
-            let before = depth
-            depth = NotesDraft.depth(after: line, depth)
-            if let marker = line.marker {
-                let level = min(marker.level, before)
-                // A bullet between two numbers does not end the counting.
-                if let number = marker.number { numbers[level] = number }
-                isUnbroken[level] = marker.number != nil
-                for deeper in numbers.indices.dropFirst(level + 1) {
-                    numbers[deeper] = nil
-                    isUnbroken[deeper] = false
-                }
-            } else {
+        /// Gives the next line the level it stands on, and with `counts` its number; without, it is noted whether the number it has goes on
+        /// from the one before.
+        mutating func pass(_ line: inout NotesDraftLine, counts: Bool) {
+            guard var marker = line.marker else {
+                levels.pass(line)
                 // The first level may go on after a paragraph: "1.", a few words, "2.".
-                if depth == 0 { for level in numbers.indices.dropFirst() { numbers[level] = nil } }
-                if depth == 0 || line.isEmpty { isUnbroken = isUnbroken.map { _ in false } }
+                if levels.depth == 0 { for level in numbers.indices.dropFirst() { numbers[level] = nil } }
+                if line.units.first.map({ !NotesUnit.isBlank($0) }) ?? true { isUnbroken = isUnbroken.map { _ in false } }
+                return
             }
+            let depth = levels.depth
+            marker.level = levels.item(marker.level)
+            // A bullet between two numbers does not end the counting.
+            if let own = marker.number {
+                let last = numbers[marker.level], next = (last ?? 0) + 1
+                if counts {
+                    let number = switch line.number {
+                    // Two of one number in a row are counted through when they are read.
+                    case .own: isUnbroken[marker.level] && last == own ? next : own
+                    case .follows: next
+                    case .next: depth > marker.level ? next : 1
+                    case .start: isUnbroken[marker.level] ? next : 1
+                    }
+                    marker.number = min(number, NotesMarker.highestNumber)
+                } else if last != nil, own == next {
+                    line.number = .follows
+                }
+                numbers[marker.level] = marker.number
+            }
+            isUnbroken[marker.level] = marker.number != nil
+            for deeper in numbers.indices.dropFirst(marker.level + 1) {
+                numbers[deeper] = nil
+                isUnbroken[deeper] = false
+            }
+            line.marker = marker
         }
     }
 
@@ -247,20 +267,15 @@ struct NotesDraft {
 
     private func edit(_ old: ClosedRange<Int>, _ new: [NotesDraftLine], from: (line: Int, offset: Int), to: (line: Int, offset: Int)) -> NotesEdit {
         var state = NumberState()
-        for line in lines[..<old.lowerBound] { state.pass(line) }
+        for var line in lines[..<old.lowerBound] { state.pass(&line, counts: false) }
         var written: [NotesDraftLine] = []
         /// How many of `written` there must be: the rest is as it was.
         var needed = new.count
         let rest = lines[(old.upperBound + 1)...]
         for (index, line) in (new + rest).enumerated() {
             var line = line
-            if var marker = line.marker {
-                marker.level = min(marker.level, state.depth)
-                marker.number = state.number(for: line, marker)
-                if index >= new.count, shown.lines[old.upperBound + 1 + index - new.count].marker != marker { needed = index + 1 }
-                line.marker = marker
-            }
-            state.pass(line)
+            state.pass(&line, counts: true)
+            if index >= new.count, shown.lines[old.upperBound + 1 + index - new.count].marker != line.marker { needed = index + 1 }
             written.append(line)
         }
         written.removeSubrange(needed...)
