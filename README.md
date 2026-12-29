@@ -116,6 +116,7 @@ A Debug build launched on a side store with `-seedDemoData` fills it with the we
 
 ```bash
 scripts/test.sh          # package, macOS app tests, iPhone simulator app tests
+scripts/test.sh changed  # only what your changes since master touch
 scripts/test.sh core     # the package alone
 scripts/test.sh ui       # XCUITest flows on the simulator
 relay/stream-inbox/test.sh   # the relay, on this Mac, against a pretend Stream and a pretend Apple

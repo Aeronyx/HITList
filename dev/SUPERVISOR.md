@@ -64,11 +64,23 @@ How George works with you:
   ends at the first error, before what you wanted printed. Delete the branch when it has answered.
 - **Two simulators at a time.** Four, two of them new, took this Mac's load to 700, and tests failed because the app could not start. One that boots
   for the first time is busy for minutes by itself.
-- **A split of the Mac's suite of your own is whole only when it counts what `scripts/test.sh macos` counts**: round 42's left out
-  `HITListTests/SyncEngine`, 290 tests, and "every test passed" was not so.
-- Tests: `scripts/test.sh` (core under two minutes, the Mac about twenty, iOS about ten), or `scripts/test.sh core`,
-  `scripts/test.sh macos`, `scripts/test.sh ios`. Counts at 0.9.21: core 1,323 (the sync engine's brain, rules and simulation are most of it), Mac 2,691, iOS 2,575, and 230 UI tests (about 80 of them on demand or for the Duo simulator only)
-  (`scripts/test.sh ui`, 75 minutes, fifteen of them one Flipboard test whose long presses never report idle; run it on the merged tree, not only per branch; the Duo's own, `DuoColumnUITests`, `CompanionIslandUITests`, `DuoCardsUITests` and `ScreenInsetsUITests`' Browse check, run on an `iPhone Duo` simulator; `CardInsetsUITests` measures every card over a list on whatever it runs on). CI
+- **Tests, in tiers** (since round 44; `scripts/test.sh -h` has every form). Core and the Mac's suite run in processes side by side and prove by
+  name that every test ran exactly once, so no split of your own is needed (round 42's left out 290 tests).
+  - *While working*: `scripts/test.sh changed [branch]`, the classes a change touches (under a minute for most), or
+    `scripts/mac-tests.sh SomeTests OtherTests/testThis`. Agents run these, not the suites.
+  - *Before a merge*: `scripts/test.sh core macos`, two to three minutes on a busy Mac with the build (it was over twenty). With iPhone code in it, `ios`
+    too (about ten) and the screen classes the brief names.
+  - *Before a release*, once, on the merged tree: `scripts/test.sh --whole core macos`, then `ios`; the screen suite only when shared iPhone
+    screens changed. George's preflight runs core and the Mac again by itself.
+  - *Each night* on GitHub, when master moved: full depth, then the iPhone's suite. **Read a red night like a red push.**
+- **Depth** (`TestDepth`): every rule is tested every time, what runs by chance or at scale to an everyday depth; `--whole` does all of it.
+  `changed` and `release.sh` take the full depth by themselves when sync, Claude's tools or the import changed. A new test of 600 rounds or 5,000 rows
+  says `TestDepth.of(everyday, whole:)`; one that only draws or measures says `TestDepth.onlyWhole`.
+- **The scripts have tests of their own**: `scripts/test.sh scripts` after any change to `test.sh`, `release.sh` or what they call (half a
+  minute, a pretend Xcode; it stops a release in every way there is and looks that nothing was uploaded).
+- Counts in round 44: core 1,734, Mac 3,592, and 330 screen tests, many of them on demand or for the Duo simulator only
+  (`scripts/test.sh ui`; run it on the merged tree, not only per branch; pictures that assert nothing want `TEST_RUNNER_HITLIST_SHOTS_DIR=<folder>`; a long
+  press that opens a menu on the Flipboard says `IdleWaits.offWhileAMenuIsOpen()` first, or XCTest waits a minute at each step; the Duo's own, `DuoColumnUITests`, `CompanionIslandUITests`, `DuoCardsUITests` and `ScreenInsetsUITests`' Browse check, run on an `iPhone Duo` simulator; `CardInsetsUITests` measures every card over a list on whatever it runs on). CI
   (`.github/workflows`) runs core + Mac on `macos-26`; its red runs are usually "no runner available"
   (GitHub's macOS capacity), which `gh run rerun <id>` fixes. The runner has Xcode 26.6 (Swift 6.3, the macOS 26
   SDK) against 27.2 here: after every merge look at the run, because only it shows a type-check timeout or a
@@ -299,7 +311,7 @@ How George works with you:
    multi-screen brief), `use_worktree` true, `branch_name` the slug, `wake_when_done` true, a `background`
    of a few sentences (what the app is, that siblings run in parallel, that COMMON.md has the rules) and a
    `prompt` that says: read COMMON.md, then the brief, do it in this worktree on its branch, commit per
-   item, all three suites green, verify in the iPhone 17 simulator, touch only the Ownership list, never
+   item, `scripts/test.sh changed` green, verify in the iPhone 17 simulator, touch only the Ownership list, never
    push, and end with the report COMMON.md asks for (changes per commit, test counts before and after,
    how it was verified running, branch name, changelog lines, anything George must do, decisions George
    might reverse). The app puts each worktree under `.claude/worktrees/<slug>-<hash>` on branch
@@ -314,7 +326,7 @@ How George works with you:
    conflict region before resolving. Then `xcodegen generate`.
 6. **Apply the cross-session follow-ups** the reports name ("session 32 should call session 31's
    helper"), stale comments and README lines, and anything a report says it edited outside its list.
-7. **Run all three suites** (`scripts/test.sh`, in the background). Fix, do not skip.
+7. **Run the suites** (`scripts/test.sh --whole core macos`, then `scripts/test.sh ios`, in the background). Fix, do not skip.
 8. **Check in the simulator** what no session could tap: the flows George will use first. Fix what you
    find, commit, rebuild, re-check. Then, before the hand-over, screenshot every main screen on both platforms
    (Inbox, Today, Upcoming, Flipboard, Browse, a Group, Settings; the Mac's equivalents) with demo data
@@ -1028,11 +1040,13 @@ files" is obeyed; one that does not produces merge conflicts.
 - **`release.sh` checks that Xcode can sign for the App Store before anything slow** (since 1.0.1): it exports the last run's iPhone archive once more, to
   nowhere. Xcode drops George's developer account when a build starts while the keychain is locked, as right after the Mac wakes from hibernation (2026-12-27,
   18:30, after the round's own load had drained the Mac); only George can sign in again (Xcode → Settings… → Accounts).
-- **`release.sh` archives from an empty folder of its own** (`build.noindex/archive-build`, since 1.0.1) and stops when the iPhone
+- **`release.sh` builds both archives at once** (round 44), each from an empty folder of its own (in `build.noindex/archive-build`), and stops when the iPhone
   app carries no Siri phrase data (`Metadata.appintents/nlu`, round 39): an incremental build after any Swift edit leaves it
   out (Xcode's doing), and Siri then knows none of the app's phrases. Any build put on George's phone to try Siri is built
   from a clean derived-data folder for the same reason. Prove the package before a hand-over with
-  `scripts/release.sh --no-upload --no-bump --skip-tests --skip-schema-check` (about ten minutes, both platforms, nothing uploaded).
+  `scripts/release.sh --no-upload --no-bump --skip-tests --skip-schema-check` (both platforms, nothing uploaded).
+- **How long a release takes** is said after each step and listed at its end. An archive that stops with no error of the compiler's while the other
+  is being built is made once more, alone: if the end of a run says so, look why.
 - **A build-only release** (two builds of one version, as 0.9.0 (20) and (21)) is still possible with
   `scripts/release.sh --quick`: it needs a `## X.Y.Z (N)` section in `CHANGELOG.md` (unstamped; the script stamps the
   date), an `Entry(version:build:items:)` in `WhatsNew.swift` and the pin `current.label == "X.Y.Z (N)"`; the
@@ -1048,8 +1062,8 @@ files" is obeyed; one that does not produces merge conflicts.
   `scripts/release.sh --version X.Y.Z --quick` then `git push origin master --tags`. `--quick` runs
   core + Mac tests as preflight (you ran iOS already). The script checks CloudKit schema drift first,
   bumps the build, regenerates, tests, archives and uploads both platforms, commits "Release X.Y.Z (N)"
-  and tags. If it fails after bumping, the tree is dirty:
-  `git checkout -- project.yml HITList/Info.plist HITList.xcodeproj/project.pbxproj`.
+  and tags. A run that stops before the upload, Ctrl-C included, takes the bump back by itself (round 44) and can be started again. After an
+  upload the number is used up: if the second upload fails, the tree stays changed on purpose.
 - **Schema deploy.** If any model changed, or a Debug run exercised a field Production lacks, George must
   first open the CloudKit Console → iCloud.com.trammells.hitlist → Development → Deploy Schema Changes… →
   Deploy to Production. Say so in bold in the hand-over message. The script refuses to upload while the
