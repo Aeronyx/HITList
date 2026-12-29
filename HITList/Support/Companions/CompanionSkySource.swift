@@ -10,6 +10,9 @@ import HITListCore
 /// with each fix and the companions' clock (brief 84) reads `zone` for the hour, so a companion keeps the hours of
 /// where the person is. Nothing else in the app reads it: tasks, reminders and lists follow the device's zone.
 ///
+/// Round 44: it says when the sky changes (`.companionSkyChanged`), so a companion in sight is dressed for an answer
+/// that comes while it is looked at (`CompanionDirector.skyChanged`).
+///
 /// Debug: `-companionSky rain` (any `CompanionSky` case) holds the sky at that value for the run, whatever the
 /// service says, for screenshots and tests; `-companionZone Asia/Tokyo` does the same for the zone.
 @MainActor
@@ -47,8 +50,10 @@ final class CompanionSkySource {
     /// The service has an observation.
     func set(_ sky: CompanionSky, at date: Date = Date()) {
         guard !isForced else { return }
+        let changed = sky != self.sky
         self.sky = sky
         observedAt = sky == .unknown ? nil : date
+        if changed { NotificationCenter.default.post(name: .companionSkyChanged, object: self) }
     }
 
     /// The service knows which time zone the person is in (nil: it no longer does).
@@ -62,4 +67,9 @@ final class CompanionSkySource {
         set(.unknown)
         setTimeZone(nil)
     }
+}
+
+extension Notification.Name {
+    /// The sky the companions see is another one now (not the same again, and never while a launch argument holds it).
+    static let companionSkyChanged = Notification.Name("HITList.companionSkyChanged")
 }

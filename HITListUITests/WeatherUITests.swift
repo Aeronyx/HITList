@@ -36,6 +36,25 @@ final class WeatherUITests: XCTestCase {
         snapshot("2 Extras, Weather on, with the attribution")
     }
 
+    /// Round 44: a device that holds no answer (George's Mac) says so, and the row that asks brings the weather.
+    func testNoAnswerOnTheDeviceSaysSoAndAllowingBringsTheWeather() {
+        app.launchArguments += ["-seedDemoSky", "rain", "-seedDemoWeatherAccess", "undetermined"]
+        app.launch()
+        openExtras()
+        XCTAssertTrue(subtitle("no answer yet about your location").exists)
+        XCTAssertEqual(weatherToggle.value as? String, "1", "nobody switched it off")
+        let allow = app.descendants(matching: .any)["settings-weather-allow"].firstMatch
+        XCTAssertTrue(allow.exists)
+        XCTAssertFalse(attribution.exists)
+        XCTAssertFalse(openSystemSettingsRow.exists, "not before the question has been tried")
+        snapshot("7 Extras, no answer on the device")
+        allow.tap()
+        XCTAssertTrue(attribution.waitForExistence(timeout: 5), "allowed: Apple's attribution")
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(subtitle("dresses for the weather").exists)
+        snapshot("8 Extras, allowed from the row")
+    }
+
     func testCompanionsOffDisablesWeather() {
         app.launchArguments += ["-seedDemoSky", "rain"]
         app.launch()

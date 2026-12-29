@@ -5,15 +5,23 @@ import Foundation
 enum WeatherSettingsText {
     static let about = "Your companion dresses for the weather and keeps the hours of where you are."
 
-    static func subtitle(for access: WeatherAccess) -> String {
-        switch access {
-        case .denied:
+    /// What the row says: what the switch does, or why there is no weather (never what the weather is, or where).
+    static func subtitle(for standing: WeatherStanding) -> String {
+        switch standing {
+        case .refused:
             "HITList isn't allowed to use your location, so your companion keeps this device's hours, without weather. Allow it below."
         case .restricted:
             "Location is restricted on this device, so your companion keeps its hours, without weather."
-        case .notDetermined, .allowed: about
+        case .noAnswer:
+            "There's no answer yet about your location, so your companion goes without weather. Allow it below."
+        case .noReply:
+            "The last look at the weather got no answer. HITList looks again when you come back to it."
+        case .companionsOff, .switchedOff, .notAsked, .looking, .showing: about
         }
     }
+
+    /// The row that asks the system's question once more, where the device holds no answer.
+    static let allow = "Allow location…"
 
     /// Where the switch is, under the system's settings (the row above it opens them).
     static let settingsPath = "Privacy & Security → Location Services → HITList"

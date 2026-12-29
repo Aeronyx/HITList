@@ -42,6 +42,24 @@ final class WeatherDemoTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: Preferences.companionWeather), "on for the run only")
     }
 
+    /// Round 44: a device that holds no answer, allowed by Settings' row.
+    func testTheDemoWithNoAnswer() async {
+        let suite = "WeatherDemoTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = sky()
+        let arguments = ["HITList", "-seedDemoWeatherAccess", "undetermined", "-seedDemoSky", "rain", "-seedDemoSkyDelay", "0.05"]
+        XCTAssertEqual(DemoWeatherSource.requested(arguments: arguments)?.delay, .seconds(0.05))
+        let weather = CompanionWeather.makeShared(arguments: arguments, sky: source, defaults: defaults)
+        await weather.cameForward()
+        XCTAssertTrue(weather.isOn)
+        XCTAssertEqual(weather.standing, .noAnswer)
+        XCTAssertEqual(source.sky, .unknown)
+        await weather.allowLocation()
+        XCTAssertEqual(weather.standing, .showing)
+        XCTAssertEqual(source.sky, .rain)
+    }
+
     func testTheRefusedDemo() async {
         let suite = "WeatherDemoTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

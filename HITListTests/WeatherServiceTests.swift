@@ -193,6 +193,25 @@ final class WeatherServiceTests: XCTestCase {
         XCTAssertTrue(service.addedTaskHere)
     }
 
+    /// Round 44: the system's question takes the front from the app, which calls off the look for the moment. The answer
+    /// was then followed up by a task called off, and Apple Weather gives that one nothing.
+    func testTheAnswerIsFollowedUpThoughTheQuestionTookTheFront() async {
+        location.answer = .allowed
+        location.holds = true
+        weather.reading = WeatherReading(condition: "heavyRain", date: now)
+        let service = service()
+        _ = await service.considerAskingAtLaunch()
+        advance(seconds: LaunchLocationQuestion.afterTheLists)
+        let look = Task { await service.considerAskingAtLaunch() }
+        for _ in 0..<100 where location.held == nil { await Task.yield() }
+        XCTAssertNotNil(location.held, "the question is up")
+        look.cancel()
+        location.release()
+        let decision = await look.value
+        XCTAssertEqual(decision, .ask)
+        XCTAssertEqual(sky.sky, .rain)
+    }
+
     /// Brief 209: the quiet time starts again whenever something covers the screen or a task arrives.
     func testTheQuietMomentStartsAgainWhenCoveredOrWhenTasksArrive() async {
         let service = service()
@@ -420,6 +439,187 @@ final class WeatherServiceTests: XCTestCase {
         await service.setOn(false)
         await service.setOn(true)
         XCTAssertEqual(location.requests, 1, "already answered: never asked again")
+    }
+
+    // MARK: - A device that holds no answer (round 44: George's Mac)
+
+    /// Asked by a version before this one, on, and the permission reads "not determined".
+    private func withTheAnswerLost() -> CompanionWeather {
+        defaults.set(true, forKey: Preferences.companionWeatherAsked)
+        location.status = .notDetermined
+        weather.reading = WeatherReading(condition: "heavyRain", date: now)
+        return service()
+    }
+
+    func testWithNoAnswerOnFileItSaysSoAndLooksForNothing() async {
+        let service = withTheAnswerLost()
+        await service.cameForward()
+        XCTAssertEqual(service.standing, .noAnswer)
+        XCTAssertEqual(location.fixes, 0)
+        XCTAssertEqual(madeWeather, 0)
+        XCTAssertTrue(service.isOn, "the switch is the person's, and nobody touched it")
+        XCTAssertEqual(sky.sky, .unknown)
+    }
+
+    func testItIsAskedOnceMoreAndNotAgainForAMonth() async {
+        location.answer = .notDetermined // the question is left standing, as after a minute
+        let first = await atTheMoment(withTheAnswerLost())
+        XCTAssertEqual(first, .ask)
+        XCTAssertEqual(location.requests, 1)
+        XCTAssertNil(defaults.object(forKey: Preferences.companionWeather), "no answer is no refusal: the switch stays")
+        advance(minutes: 29 * 24 * 60)
+        let soon = await atTheMoment(service())
+        XCTAssertEqual(soon, .never)
+        XCTAssertEqual(location.requests, 1)
+        advance(minutes: 24 * 60)
+        location.answer = .allowed
+        weather.reading = WeatherReading(condition: "heavyRain", date: now)
+        let later = service()
+        let again = await atTheMoment(later)
+        XCTAssertEqual(again, .ask)
+        XCTAssertEqual(location.requests, 2)
+        XCTAssertEqual(sky.sky, .rain, "allowed: the weather starts")
+        XCTAssertEqual(later.standing, .showing)
+    }
+
+    func testRefusedTheSecondTimeItIsNeverAskedAgain() async {
+        location.answer = .denied
+        let first = await atTheMoment(withTheAnswerLost())
+        XCTAssertEqual(first, .ask)
+        XCTAssertEqual(defaults.object(forKey: Preferences.companionWeather) as? Bool, false)
+        advance(minutes: 400 * 24 * 60)
+        let later = await atTheMoment(service())
+        XCTAssertEqual(later, .never)
+        defaults.removeObject(forKey: Preferences.companionWeather) // even with the switch on: a refusal is an answer
+        let on = await atTheMoment(service())
+        XCTAssertEqual(on, .never)
+        XCTAssertEqual(location.requests, 1)
+    }
+
+    /// The first question of all leaves its day too: Allow Once runs out by the next launch, and asks nothing for a month.
+    func testTheFirstQuestionLeavesItsDay() async {
+        location.answer = .allowed
+        let decision = await atTheMoment(service())
+        XCTAssertEqual(decision, .ask)
+        XCTAssertEqual(defaults.object(forKey: Preferences.companionWeatherAskedAt) as? Date, now)
+        location.status = .notDetermined
+        let next = service()
+        let again = await atTheMoment(next)
+        XCTAssertEqual(again, .never)
+        await next.cameForward()
+        XCTAssertEqual(next.standing, .noAnswer, "but Settings can say so, and offers it")
+    }
+
+    func testSettingsRowAsksAndBringsTheWeather() async {
+        location.answer = .allowed
+        let service = withTheAnswerLost()
+        await service.cameForward()
+        await service.allowLocation()
+        XCTAssertEqual(location.requests, 1)
+        XCTAssertEqual(service.standing, .showing)
+        XCTAssertEqual(sky.sky, .rain)
+        XCTAssertEqual(defaults.object(forKey: Preferences.companionWeatherAskedAt) as? Date, now)
+    }
+
+    func testSettingsRowRefusedOrLeftWithoutAnAnswer() async {
+        location.answer = .denied
+        let refused = withTheAnswerLost()
+        await refused.allowLocation()
+        XCTAssertFalse(refused.isOn)
+        XCTAssertEqual(refused.standing, .refused)
+        XCTAssertEqual(defaults.object(forKey: Preferences.companionWeather) as? Bool, false)
+
+        discard()
+        fresh()
+        location.answer = .notDetermined
+        let left = withTheAnswerLost()
+        await left.allowLocation()
+        XCTAssertTrue(left.isOn)
+        XCTAssertEqual(left.standing, .noAnswer)
+        XCTAssertNil(defaults.object(forKey: Preferences.companionWeather))
+    }
+
+    /// The switch used to go off, and was saved so, a minute after a question nobody had seen.
+    func testSwitchingOnWithNoAnswerStaysOnAndSaysSo() async {
+        defaults.set(false, forKey: Preferences.companionWeather)
+        location.answer = .notDetermined
+        let service = service()
+        XCTAssertEqual(service.standing, .switchedOff)
+        let on = await service.setOn(true)
+        XCTAssertTrue(on)
+        XCTAssertTrue(service.isOn)
+        XCTAssertEqual(defaults.object(forKey: Preferences.companionWeather) as? Bool, true)
+        XCTAssertEqual(service.standing, .noAnswer)
+        XCTAssertEqual(location.fixes, 0)
+    }
+
+    func testSwitchedOffWhileTheQuestionStandsStaysOff() async {
+        defaults.set(false, forKey: Preferences.companionWeather)
+        location.answer = .notDetermined
+        location.holds = true
+        let service = service()
+        async let on = service.setOn(true)
+        for _ in 0..<100 where location.held == nil { await Task.yield() }
+        XCTAssertNotNil(location.held, "the question is up")
+        await service.setOn(false)
+        location.release()
+        let result = await on
+        XCTAssertFalse(result, "the newer choice holds")
+        XCTAssertFalse(service.isOn)
+        XCTAssertEqual(defaults.object(forKey: Preferences.companionWeather) as? Bool, false)
+    }
+
+    /// Answered after the wait was over, or in the system's settings: heard while the app is in front; behind another
+    /// app the next coming forward reads it.
+    func testAnAnswerWithNoQuestionWaitingBringsTheWeather() async {
+        let service = withTheAnswerLost()
+        await service.cameForward()
+        inFront = false
+        location.status = .allowed
+        location.accessChanged?()
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(location.fixes, 0, "behind another app: nothing")
+        inFront = true
+        location.accessChanged?()
+        for _ in 0..<200 where sky.sky == .unknown { await Task.yield() }
+        XCTAssertEqual(sky.sky, .rain)
+        XCTAssertEqual(service.standing, .showing)
+    }
+
+    func testEachStandingInTurn() async {
+        location.answer = .allowed
+        location.error = FakeError.offline
+        weather.reading = WeatherReading(condition: "rain", date: now)
+        let service = service()
+        XCTAssertEqual(service.standing, .notAsked)
+        await service.setOn(true)
+        XCTAssertEqual(service.standing, .noReply, "no fix")
+        location.error = nil
+        weather.error = FakeError.offline
+        await service.cameForward()
+        XCTAssertEqual(service.standing, .noReply, "no word from Apple Weather")
+        weather.error = nil
+        await service.cameForward()
+        XCTAssertEqual(service.standing, .showing)
+        weather.error = FakeError.offline
+        advance(minutes: 61)
+        await service.cameForward()
+        XCTAssertEqual(service.standing, .showing, "the last sky is an hour old and still the sky")
+        advance(minutes: 120)
+        await service.cameForward()
+        XCTAssertEqual(service.standing, .noReply, "three hours old: gone")
+        defaults.set(false, forKey: Preferences.companions)
+        XCTAssertEqual(service.standing, .companionsOff)
+        defaults.set(true, forKey: Preferences.companions)
+        location.status = .restricted
+        await service.cameForward()
+        XCTAssertEqual(service.standing, .restricted)
+        location.status = .allowed
+        await service.setOn(false)
+        XCTAssertEqual(service.standing, .restricted, "read again only once it matters")
+        await service.setOn(true)
+        await service.setOn(false)
+        XCTAssertEqual(service.standing, .switchedOff)
     }
 
     func testRefusedStaysOffAndUnknown() async {
@@ -685,6 +885,10 @@ private final class FakeLocation: WeatherLocationSource {
     var error: Error?
     /// Called as the prompt would show.
     var onRequest: () -> Void = {}
+    var accessChanged: (@MainActor () -> Void)?
+    /// The question stands until `release()`.
+    var holds = false
+    private(set) var held: CheckedContinuation<Void, Never>?
     private(set) var requests = 0
     private(set) var fixes = 0
     private(set) var accessReads = 0
@@ -697,8 +901,14 @@ private final class FakeLocation: WeatherLocationSource {
     func requestAccess() async -> WeatherAccess {
         requests += 1
         onRequest()
+        if holds { await withCheckedContinuation { held = $0 } }
         status = answer
         return status
+    }
+
+    func release() {
+        held?.resume()
+        held = nil
     }
 
     func approximateLocation() async throws -> CLLocation {
@@ -745,6 +955,7 @@ private final class FakeWeather: WeatherConditionSource {
         requests += 1
         if suspends { for _ in 0..<5 { await Task.yield() } }
         if holds { await withCheckedContinuation { held = $0 } }
+        try Task.checkCancellation() // as WeatherKit does
         if let error { throw error }
         return reading
     }

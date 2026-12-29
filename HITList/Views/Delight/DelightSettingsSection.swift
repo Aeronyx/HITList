@@ -188,6 +188,8 @@ struct DelightSettingsSection: View {
 /// - Off: the toggle alone. Switching it on asks for location while in use, approximate (the system's prompt, once).
 /// - Refused or restricted: the toggle stays off, its subtitle says so, and a row opens the system's settings, as
 ///   Calendar events does.
+/// - On, but the device holds no answer about the location (round 44): the subtitle says so and "Allow location…"
+///   asks. If the system's question does not come, the way to its settings shows as well.
 /// - On: Apple's attribution under it (the Apple Weather mark and the link to its data sources), small and quiet.
 /// - Companions off: the toggle is disabled (and the service makes no call).
 private struct WeatherSettingsRows: View {
@@ -198,19 +200,26 @@ private struct WeatherSettingsRows: View {
     private var weather: CompanionWeather { CompanionWeather.shared }
     /// The switch as drawn: flips at once, then back if location is refused.
     @State private var isOn = CompanionWeather.shared.isOn
+    /// Where the weather stands, as drawn: it changes when an answer comes, and the rows it brings or takes away move.
+    @State private var standing = CompanionWeather.shared.standing
+    /// "Allow location…" was pressed and `patience` later there is still no answer.
+    @State private var isKeptWaiting = false
+
+    /// Longer than the system takes to bring its question up.
+    private static let patience: Duration = .seconds(4)
 
     var body: some View {
         // One child of the group with its attribution, so no hairline cuts the credit from the switch.
         VStack(spacing: 0) {
             Toggle(isOn: Binding(get: { isOn }, set: { switchTo($0) })) {
-                HITMenuRowLabel("Weather", subtitle: WeatherSettingsText.subtitle(for: weather.access), systemImage: "cloud.sun.rain")
+                HITMenuRowLabel("Weather", subtitle: WeatherSettingsText.subtitle(for: standing), systemImage: "cloud.sun.rain")
             }
             .toggleStyle(.hit)
             .hitRowPadding()
             .disabled(!companionsOn)
             .opacity(companionsOn ? 1 : HITButtonStyle.Appearance.disabledOpacity)
             .accessibilityIdentifier("settings-weather")
-            if weather.isShowing && companionsOn {
+            if standing.isAllowed {
                 WeatherAttributionRow(credit: weather.credit ?? .fallback)
                     .padding(.top, -HITSpacing.s)
                     .task { await weather.loadCredit() }
@@ -219,6 +228,10 @@ private struct WeatherSettingsRows: View {
         .onAppear {
             weather.refreshAccess()
             isOn = weather.isOn
+            standing = weather.standing
+        }
+        .onChange(of: weather.standing) { _, new in
+            withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { standing = new }
         }
         .onChange(of: scenePhase) { _, phase in
             // Back from the system's settings: the permission may have changed.
@@ -230,7 +243,11 @@ private struct WeatherSettingsRows: View {
         .onChange(of: companionsOn) { _, _ in
             Task { await weather.companionsChanged() }
         }
-        if weather.access.isRefused && companionsOn {
+        if standing == .noAnswer {
+            HITMenuRow(WeatherSettingsText.allow, systemImage: "location", accessory: .none, action: allow)
+                .accessibilityIdentifier("settings-weather-allow")
+        }
+        if standing == .refused || standing == .restricted || (standing == .noAnswer && isKeptWaiting) {
             HITMenuRow("Open system settings", subtitle: WeatherSettingsText.settingsPath, systemImage: "gearshape",
                        accessory: .chevron) {
                 openSystemSettings()
@@ -244,6 +261,17 @@ private struct WeatherSettingsRows: View {
         Task {
             let result = await weather.setOn(on)
             withAnimation(HITMotion.emphasis(reduceMotion: reduceMotion)) { isOn = result }
+        }
+    }
+
+    private func allow() {
+        Task {
+            await weather.allowLocation()
+            withAnimation(HITMotion.emphasis(reduceMotion: reduceMotion)) { isOn = weather.isOn }
+        }
+        Task {
+            try? await Task.sleep(for: Self.patience)
+            withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { isKeptWaiting = true }
         }
     }
 
