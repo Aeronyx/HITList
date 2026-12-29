@@ -67,20 +67,24 @@ How George works with you:
 - **Tests, in tiers** (since round 44; `scripts/test.sh -h` has every form). Core and the Mac's suite run in processes side by side and prove by
   name that every test ran exactly once, so no split of your own is needed (round 42's left out 290 tests).
   - *While working*: `scripts/test.sh changed [branch]`, the classes a change touches (under a minute for most), or
-    `scripts/mac-tests.sh SomeTests OtherTests/testThis`. Agents run these, not the suites.
+    `scripts/mac-tests.sh SomeTests OtherTests/testThis`. Agents run these, not the suites. `changed` names the code it can't judge, because no
+    test names it or too many do (`Theme`, `HITListMCP/main.swift`): the suites before the merge are for that.
   - *Before a merge*: `scripts/test.sh core macos`, two to three minutes on a busy Mac with the build (it was over twenty). With iPhone code in it, `ios`
     too (about ten) and the screen classes the brief names.
   - *Before a release*, once, on the merged tree: `scripts/test.sh --whole core macos`, then `ios`; the screen suite only when shared iPhone
     screens changed. George's preflight runs core and the Mac again by itself.
   - *Each night* on GitHub, when master moved: full depth, then the iPhone's suite. **Read a red night like a red push.**
 - **Depth** (`TestDepth`): every rule is tested every time, what runs by chance or at scale to an everyday depth; `--whole` does all of it.
-  `changed` and `release.sh` take the full depth by themselves when sync, Claude's tools or the import changed. A new test of 600 rounds or 5,000 rows
+  `changed` and `release.sh` take the full depth by themselves when sync, Claude's tools, the import or `Services/Dates` changed. A new test of 600 rounds or 5,000 rows
   says `TestDepth.of(everyday, whole:)`; one that only draws or measures says `TestDepth.onlyWhole`.
 - **`--unsigned` is GitHub's alone** (`scripts/mac-tests.sh` refuses it here): that app is outside the sandbox, and macOS asks on the screen whether it
   may read the Desktop folder, where this checkout lies. It asked George twice on 2026-12-28, the second time for the signed tests, whose
   standing answer the first had replaced.
 - **A test host on a side store is not quite the app on the main one**: it shows the troubleshooting rows. A test that must have the main store's name
   skips with the words "this host runs on a side store", and the script gives its class that name.
+- **A test that hangs is named**: after three minutes at the same one the run says which and where its log is, and Ctrl-C lists every test that was
+  underway, the most silent first. Mostly macOS is asking something on the screen.
+- **A second test target is refused** by both scripts until they run it: they know `HITListTests` and `HITListCoreTests` only.
 - **The scripts have tests of their own**: `scripts/test.sh scripts` after any change to `test.sh`, `release.sh` or what they call (half a
   minute, a pretend Xcode; it stops a release in every way there is and looks that nothing was uploaded).
 - Counts in round 44: core 1,734, Mac 3,592, and 330 screen tests, many of them on demand or for the Duo simulator only
@@ -1067,8 +1071,9 @@ files" is obeyed; one that does not produces merge conflicts.
   `scripts/release.sh --version X.Y.Z --quick` then `git push origin master --tags`. `--quick` runs
   core + Mac tests as preflight (you ran iOS already). The script checks CloudKit schema drift first,
   bumps the build, regenerates, tests, archives and uploads both platforms, commits "Release X.Y.Z (N)"
-  and tags. A run that stops before the upload, Ctrl-C included, takes the bump back by itself (round 44) and can be started again. After an
-  upload the number is used up: if the second upload fails, the tree stays changed on purpose.
+  and tags. A run that stops before the upload, by whatever failed or by Ctrl-C, says where and takes the bump back by itself (round 44), so it
+  can be started again. Only one that was killed outright (the Mac went down) can't: `git checkout -- project.yml HITList.xcodeproj
+  HITList/Info.plist`. After an upload the number is used up: if the second upload fails, the tree stays changed on purpose.
 - **Schema deploy.** If any model changed, or a Debug run exercised a field Production lacks, George must
   first open the CloudKit Console → iCloud.com.trammells.hitlist → Development → Deploy Schema Changes… →
   Deploy to Production. Say so in bold in the hand-over message. The script refuses to upload while the
