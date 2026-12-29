@@ -125,7 +125,7 @@ public enum NotesEditing {
         // Asked before the whole text is taken apart: nearly every space ends a word, not a "-".
         let before = Array(line.units[(line.wordsStart - line.start)..<(selection.location - line.start)])
         if unit == NotesUnit.space {
-            guard line.marker == nil, let marker = marker(typedAs: before) else { return nil }
+            guard line.marker == nil, let marker = Self.marker(typedAs: before) else { return nil }
             return startedList(marker, in: NotesDraft(notes), before: before, at: selection.location)
         }
         guard let closed = closedMark(unit, after: before) else { return nil }

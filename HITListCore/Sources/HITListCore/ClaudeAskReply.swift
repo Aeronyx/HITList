@@ -495,7 +495,8 @@ public struct ClaudeAskReply: Sendable {
 
     /// `text`, then the task's description as far as there is room, on its own lines; what is cut says so.
     private func withDescription(_ item: ClaudeAskItem, after said: String) -> String {
-        let notes = ClaudeAskMask.plain(item.notes, lines: true)
+        // Without its marks, which are read out or stand between a "PIN" and its digits; a link keeps its own, for the mask to see.
+        let notes = ClaudeAskMask.plain(TaskNotes.plain(item.notes, addresses: .marked), lines: true)
         guard !notes.isEmpty else { return said }
         let text = said + "\nDescription:\n"
         let room = Self.limit - text.utf16.count

@@ -230,6 +230,18 @@ final class NotesWriterTests: XCTestCase {
         XCTAssertEqual(NotesText(markdown: list.markdown(over: "")), list)
     }
 
+    /// At every key the editor asks for what to store. In a build that is not optimized this takes about 10 ms, in the app under one; the
+    /// limit is for a busy Mac, and for a rule that would look through the whole text for each line of it.
+    func testAKeyInALongDescription() {
+        let paragraph = trip + "\nPlain words of an ordinary paragraph that goes on for a while, without a mark in it anywhere, as most do.\n"
+        let stored = String(repeating: paragraph, count: 20_000 / paragraph.utf16.count + 1)
+        let shown = NotesText(markdown: stored)
+        let typed = shown.replacing(NSRange(location: shown.text.utf16.count / 2, length: 0), with: NotesText(text: "x"))
+        let took = (0..<5).map { _ in ContinuousClock().measure { _ = typed.markdown(over: stored) } }.min()!
+        XCTAssertLessThan(took, .milliseconds(150))
+        XCTAssertGreaterThan(stored.utf16.count, 20_000)
+    }
+
     /// What is written shows the same when it is opened again, whatever was stored before.
     func testWhatIsWrittenReadsBackTheSame() {
         var dice = NotesDice(2)

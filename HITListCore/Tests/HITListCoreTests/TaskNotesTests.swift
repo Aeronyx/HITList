@@ -16,6 +16,25 @@ final class TaskNotesTests: XCTestCase {
         for (markdown, plain) in table { XCTAssertEqual(TaskNotes.plain(markdown), plain) }
     }
 
+    func testAddressesBehindLinks() {
+        let text = "Read [the **plan**](https://a.example/x) and https://b.example\n- [here](c.example)"
+        XCTAssertEqual(TaskNotes.plain(text), "Read the plan and https://b.example\n• here")
+        XCTAssertEqual(TaskNotes.plain(text, addresses: .beside), "Read the plan (https://a.example/x) and https://b.example\n• here (c.example)")
+        XCTAssertEqual(TaskNotes.plain(text, addresses: .marked), "Read [the plan](https://a.example/x) and https://b.example\n• [here](c.example)")
+        XCTAssertEqual(TaskNotes.searchable(text), "Read the plan and https://b.example\n• here\nhttps://a.example/x\nc.example")
+        XCTAssertEqual(TaskNotes.searchable("5*3"), "5*3")
+    }
+
+    func testTheFirstLinesForACard() {
+        func lines(_ markdown: String, _ count: Int = 3) -> [String] {
+            TaskNotes.lines(of: markdown, atMost: count).map { String(repeating: ">", count: $0.level) + ($0.marker.map { $0 + " " } ?? "") + look($0.words) }
+        }
+        XCTAssertEqual(lines("\n**Plan**\n\n1. a\n    - b *c*\n2. d"), ["{b|Plan}", "", "1. a", ">• b {i|c}"])
+        XCTAssertEqual(lines("one\n\n\n"), ["one"])
+        XCTAssertEqual(lines(" \n"), [])
+        XCTAssertEqual(lines(String(repeating: "word ", count: 5_000)).first?.count, 1_200)
+    }
+
     /// Spotlight's fingerprint is made of it: a description without marks keeps its very bytes, or everything would be indexed again.
     func testTextWithoutMarksIsGivenBackAsItIs() {
         for text in ["", "Two nights", "a\r\nb\rc\n", "5*3*2 and snake_case", "\\\\server\\x", "-", "a - b", "2026. A year", "#1", "[ ] a", "e\u{301}\u{E9}", "\u{2022}x",
@@ -36,6 +55,7 @@ final class TaskNotesTests: XCTestCase {
             ("---\nafter the rule", "after the rule"),
             ("```swift\nlet a = 1\n```", "let a = 1"),
             ("---", "---"),
+            ("one\u{2028}two", "one"),
             ("# Heading", "# Heading"),
             ("", nil),
             ("\n \r\n", nil),

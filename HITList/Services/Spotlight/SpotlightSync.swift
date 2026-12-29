@@ -185,7 +185,8 @@ struct SpotlightRecord {
         id = task.id
         var fields = [
             task.title,
-            task.notes,
+            // As Spotlight shows them (`TaskEntity`): notes without Markdown are what they were, and are not indexed again (round 44).
+            TaskNotes.plain(task.notes),
             task.dueDate.map { String($0.timeIntervalSince1970) } ?? "",
             task.hasDueTime ? "t" : "",
             task.project?.name ?? "",

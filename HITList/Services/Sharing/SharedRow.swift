@@ -44,7 +44,7 @@ extension SharedRow: ListRowItem {
     var rowID: UUID { task.id }
     var rowGroupID: UUID? { listID }
     var filterTitle: String { task.title.value }
-    var filterNotes: String { task.notes.value }
+    var filterNotes: String { TaskNotes.searchable(task.notes.value) }
     var filterPriority: Int { task.priority.value }
     var filterDueDate: Date? { task.due.value?.date }
     var filterHasDueTime: Bool { task.due.value?.hasTime ?? false }

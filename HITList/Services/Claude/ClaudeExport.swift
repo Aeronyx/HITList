@@ -34,7 +34,8 @@ enum ClaudeExport {
 
     static let schemaNote = """
         This is an export of my task list from HITList, a Todoist-style app, as JSON. "tasks" are the tasks: \
-        "title", "notes" (a description), "priority" (1 is most urgent, 4 is none), "dueDate" (ISO 8601; \
+        "title", "notes" (a description, in Markdown, with <u> for underline), "priority" (1 is most urgent, 4 is \
+        none), "dueDate" (ISO 8601; \
         "hasDueTime" false means the date only matters, not the time), "isCompleted"/"completedAt", "recurrence" \
         (a repeat rule "frequency;interval;weekdays;day;time", e.g. "weekly;2;2,4" is every other Monday and \
         Wednesday, weekdays 1–7 from Sunday), "deadline", "locationName", "projectID" (its Group in "projects", \

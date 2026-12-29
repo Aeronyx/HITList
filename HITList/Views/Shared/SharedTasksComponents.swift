@@ -180,7 +180,7 @@ struct SharedTaskListRow: View {
     }
 
     /// What the row shows, for VoiceOver (`TaskRowSpeech`).
-    private var speechParts: TaskRowSpeech.Parts {
+    var speechParts: TaskRowSpeech.Parts {
         var parts = TaskRowSpeech.Parts(completed: task.isCompleted, priority: priority)
         if let due = task.due.value {
             if !hidesDay {
@@ -192,8 +192,7 @@ struct SharedTaskListRow: View {
         }
         if !row.people.isEmpty { parts.people = SharedAvatarStack.accessibilityLabel(row.people) }
         if showGroup { parts.group = SharedTasksGroup.name }
-        let notes = task.notes.value
-        parts.notes = notes.isEmpty ? nil : TaskLimits.firstLine(of: notes)
+        parts.notes = TaskNotes.firstLine(of: task.notes.value)
         return parts
     }
 

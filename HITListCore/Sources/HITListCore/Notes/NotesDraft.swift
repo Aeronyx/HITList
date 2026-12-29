@@ -105,9 +105,9 @@ struct NotesDraft {
 
     /// The first and the last line of `selection`. A selection that ends where a line begins does not hold that line.
     func lines(of selection: NSRange) -> (first: Int, last: Int) {
-        let first = line(at: selection.location)
-        var last = line(at: selection.upperBound)
-        if last > first, selection.upperBound == start(of: last) { last -= 1 }
+        let first = self.line(at: selection.location)
+        var last = self.line(at: selection.upperBound)
+        if last > first, selection.upperBound == self.start(of: last) { last -= 1 }
         return (first, last)
     }
 
@@ -123,7 +123,7 @@ struct NotesDraft {
 
     /// What is left of the lines of `range` without it, as one line with the first one's marker; its `offset` is where they meet.
     func joined(_ range: NSRange) -> NotesDraftLine {
-        let first = line(at: range.location), last = line(at: range.upperBound)
+        let first = self.line(at: range.location), last = self.line(at: range.upperBound)
         let left = lines[first].part(0..<words(of: first, in: range).lowerBound)
         var line = left.joined(with: lines[last].part(words(of: last, in: range).upperBound..<lines[last].units.count))
         line.offset = left.units.count
@@ -216,13 +216,14 @@ struct NotesDraft {
                 // A bullet between two numbers does not end the counting.
                 if let number = marker.number { numbers[level] = number }
                 isUnbroken[level] = marker.number != nil
-                for deeper in (level + 1)..<(numbers.count + 1) where deeper < numbers.count {
+                for deeper in numbers.indices.dropFirst(level + 1) {
                     numbers[deeper] = nil
                     isUnbroken[deeper] = false
                 }
             } else {
-                if depth == 0 { for level in 1..<numbers.count { numbers[level] = nil } }
-                if depth == 0 || line.isEmpty { for level in isUnbroken.indices { isUnbroken[level] = false } }
+                // The first level may go on after a paragraph: "1.", a few words, "2.".
+                if depth == 0 { for level in numbers.indices.dropFirst() { numbers[level] = nil } }
+                if depth == 0 || line.isEmpty { isUnbroken = isUnbroken.map { _ in false } }
             }
         }
     }
@@ -233,7 +234,7 @@ struct NotesDraft {
     /// stays on the words it is on.
     func edit(_ old: ClosedRange<Int>, _ new: [NotesDraftLine], _ selection: NSRange) -> NotesEdit {
         func place(_ location: Int) -> (Int, Int) {
-            let line = min(max(line(at: location), old.lowerBound), old.upperBound)
+            let line = min(max(self.line(at: location), old.lowerBound), old.upperBound)
             // Blanks that went from the start of the words.
             let gone = max(0, lines[line].units.count - new[line - old.lowerBound].units.count)
             let offset = location - shown.lines[line].words - gone
@@ -274,7 +275,7 @@ struct NotesDraft {
             after.units += line.units
             for i in line.units.indices { after.add(start + i..<start + i + 1, line.styles[i], line.links[i], after: first) }
         }
-        let range = start(of: old.lowerBound)..<shown.lines[old.upperBound + needed - new.count].range.upperBound
+        let range = self.start(of: old.lowerBound)..<shown.lines[old.upperBound + needed - new.count].range.upperBound
         let start = places[from.line] + from.offset, end = places[to.line] + to.offset
         return Self.smallest(NotesEdit(range: NSRange(range), replacement: after.notes,
                                        selection: NSRange(location: range.lowerBound + start, length: max(0, end - start))), of: shown)

@@ -140,7 +140,7 @@ struct NotesWriter {
         var runs: [[Int]] = [], open: [Int?] = Array(repeating: nil, count: NotesText.deepestLevel + 1)
         for (index, line) in new.lines.enumerated() {
             if let marker = line.marker {
-                for level in (marker.level + 1)..<(open.count + 1) where level < open.count { open[level] = nil }
+                for level in open.indices.dropFirst(marker.level + 1) { open[level] = nil }
                 guard marker.number != nil else { open[marker.level] = nil; continue }
                 if let run = open[marker.level] { runs[run].append(index) } else {
                     open[marker.level] = runs.count
