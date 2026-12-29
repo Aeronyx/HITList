@@ -80,7 +80,7 @@ over them, so a layer has to say that it is up:
 - **A new sheet**: `slateSheet()`, which has `hoverWindow()`. Without it nothing in the sheet is ever hovered.
 - **A control in the Mac's toolbar**: `hitHover(in: .toolbar)`. The toolbar stays in use under a panel, so its buttons still light there.
 
-`HoverCoverTests` reads the sources for both rules.
+`HoverSourcesTests` holds the sources to it, and `HoverCoverTests` moves a made-up mouse under each layer.
 
 ## Material (`HITMaterial.swift`)
 `hitGlass(in:tint:interactive:fallback:)` is the one way to draw Liquid Glass: glass on iOS 26 / macOS 26 when

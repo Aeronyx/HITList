@@ -16,7 +16,7 @@ import AppKit
 //     toast.hoverCoversWhileHovered()                     something small that floats: only while the mouse is on it
 //     sheet.hoverWindow()                                 a window's or a sheet's root: grounds of its own (`slateSheet` has it)
 
-/// What the layers over some part of a window have to say about it: whether one of them is up.
+/// What the layers over some part of a window have to say about it: whether one of them is up. (Not final: a test counts who asks.)
 @MainActor @Observable
 class HoverGround {
     /// The layers that are up over it now, each under a name of its own.
@@ -55,7 +55,7 @@ extension EnvironmentValues {
 
 extension View {
     /// Whether the mouse is on this view and nothing lies over it. Every hover in HITList goes through here and none through `onHover`
-    /// (`HoverCoverTests`). It ends as something covers the view, also under a mouse at rest, and comes back when that goes.
+    /// (`HoverSourcesTests`). It ends as something covers the view, also under a mouse at rest, and comes back when that goes.
     func hitHover(in place: HoverPlace = .content, perform: @escaping (Bool) -> Void) -> some View {
         modifier(HitHover(place: place, perform: perform))
     }

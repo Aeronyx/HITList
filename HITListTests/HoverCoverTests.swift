@@ -522,8 +522,9 @@ final class HoverCoverTests: XCTestCase {
         XCTAssertEqual(stage.hovered, [])
     }
 
-    /// What a cover costs: the views the mouse is on are drawn again, no other asks (round 43: a tap's answer comes before what it opens).
-    func testACoverDrawsOnlyWhatIsHovered() throws {
+    /// What a layer costs as it comes up: the row the mouse is on is drawn again, and of fifty no other (round 43: a tap's answer comes
+    /// before what it opens).
+    func testALayerDrawsOnlyWhatIsHovered() throws {
         final class CountingGround: HoverGround {
             var asked = 0
             override func isCovered(except id: AnyHashable?) -> Bool { asked += 1; return super.isCovered(except: id) }
@@ -538,22 +539,25 @@ final class HoverCoverTests: XCTestCase {
                 Rectangle().fill(isHovered ? Color.white : .gray).frame(height: 8).hitHover { isHovered = $0 }
             }
         }
-        let ground = CountingGround(), drawn = Drawn()
-        open(VStack(spacing: 0) { ForEach(0..<50) { _ in Row(drawn: drawn) } }.environment(\.hoverCovers, HoverCovers(grounds: [ground])),
-             size: NSSize(width: 300, height: 440))
-        XCTAssertEqual(ground.asked, 0, "no row without the mouse asks")
-        go(to: NSPoint(x: 150, y: 200)) { ground.asked > 0 }
-        XCTAssertGreaterThan(ground.asked, 0)
-        (ground.asked, drawn.count) = (0, 0)
-        ground.set(true, by: "card")
-        spin()
-        XCTAssertLessThanOrEqual(ground.asked, 2, "one row asks")
-        XCTAssertLessThanOrEqual(drawn.count, 2, "and loses its light")
-        XCTAssertGreaterThan(drawn.count, 0)
-        (ground.asked, drawn.count) = (0, 0)
-        ground.set(true, by: "card")
-        spin()
-        XCTAssertEqual([ground.asked, drawn.count], [0, 0], "said twice, it is drawn once")
+        struct Rows: View {
+            let stage: Stage, drawn: Drawn
+            var body: some View {
+                VStack(spacing: 0) { ForEach(0..<50) { _ in Row(drawn: drawn) } }.hoverCovered(by: stage.up.contains(.panel))
+            }
+        }
+        let stage = Stage(), window = CountingGround(), drawn = Drawn()
+        open(Rows(stage: stage, drawn: drawn).environment(\.hoverCovers, HoverCovers(grounds: [window])), size: NSSize(width: 300, height: 440))
+        XCTAssertEqual(window.asked, 0, "no row without the mouse asks")
+        go(to: NSPoint(x: 150, y: 200)) { window.asked > 0 }
+        XCTAssertGreaterThan(window.asked, 0)
+        for layers in [[Stage.Layer.panel], []] {
+            (window.asked, drawn.count) = (0, 0)
+            stage.up = Set(layers)
+            wait { drawn.count > 0 }
+            spin()
+            XCTAssertTrue((1...2).contains(window.asked), "one row asks: \(window.asked)")
+            XCTAssertTrue((1...2).contains(drawn.count), "and loses its light, or has it back: \(drawn.count)")
+        }
     }
 }
 
