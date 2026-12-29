@@ -404,6 +404,63 @@ final class LiveTaskTests: XCTestCase {
         XCTAssertTrue(screen.farewells.isEmpty, "nothing was there to say goodbye")
     }
 
+    // MARK: Review 236
+
+    /// iOS ends a card after eight hours and leaves it on the Lock Screen for up to four more. Done, deleted or moved in those
+    /// hours, its task's card may not go on lying there open.
+    func testReviewOneThatIOSEndedStillGoesWhenItsTaskIsDone() async throws {
+        let done = try add("Post the parcel", due: at(18), hasTime: true)
+        try await center.show(done.id)
+        now = at(18, 5)
+        screen.endedByIOS()
+        await center.look()
+        TaskActions.toggleCompletion(done, in: context, now: now)
+        await center.look()
+        XCTAssertEqual(screen.entries.map(\.state.title), [], "done at 18:05, it lies on the Lock Screen unchecked until 22:00")
+    }
+
+    func testReviewOneThatIOSEndedStillGoesWhenItsTaskIsDeleted() async throws {
+        let task = try add("Post the parcel")
+        try await center.show(task.id)
+        screen.endedByIOS()
+        context.delete(task)
+        try context.save()
+        await center.look()
+        XCTAssertEqual(screen.entries.map(\.state.title), [], "the task is gone and its card is not")
+    }
+
+    /// Show on Lock Screen, then the toast's Undo: as if nothing had been tapped, so what was to appear by itself still does.
+    func testReviewUndoOfShowLeavesWhatComesByItself() async throws {
+        byThemselves = true
+        let task = try add("Haircut", due: at(14), hasTime: true, reminds: 15)
+        await center.look()
+        XCTAssertEqual(screen.entries.map(\.phase), [.planned])
+        try await center.show(task.id)
+        await center.remove(task.id) // what the toast's Undo does (`LiveTaskNotices.act`)
+        await center.look()
+        XCTAssertEqual(screen.entries.map(\.phase), [.planned], "it was to appear at 13:00, and no longer does")
+    }
+
+    /// Three that were there and have been swiped away take nobody's place.
+    func testReviewSwipedOnesDoNotKeepTheNextOneOut() async throws {
+        byThemselves = true
+        for minute in [20, 30, 40] { try add("At 10:\(minute)", due: at(10, minute), hasTime: true, reminds: 0) }
+        try add("At 12", due: at(12), hasTime: true, reminds: 0)
+        await center.look()
+        screen.entries = [] // all swiped away
+        await center.look()
+        XCTAssertEqual(screen.appearances["At 12"], at(11), "nothing is on the Lock Screen or waits for it, and the noon task is not planned")
+    }
+
+    /// An overdue daily task moved to today by hand is an edit, not a completion.
+    func testReviewAnOverdueDailyTaskMovedToTodayKeepsItsCard() async throws {
+        let task = try add("Water the plants", due: at(18, day: -2), hasTime: true, repeats: .daily)
+        try await center.show(task.id)
+        TaskActions.move(task, to: at(18), in: context)
+        await center.look()
+        XCTAssertEqual(screen.entries.first?.state.due, at(18), "moved to 18:00 today, its card has gone from the Lock Screen")
+    }
+
     // MARK: What it is made of
 
     /// iOS refuses more than 4 KB: attributes and content together, with the longest a store could hold.
