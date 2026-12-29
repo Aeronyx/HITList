@@ -186,13 +186,13 @@ final class HoverCoverTests: XCTestCase {
         }?.documentView, "the sidebar's rows")
         let row = MacSidebarMetrics.rowHeight
         /// How lit the rows are, in the order they stand: at their right end, where nothing but the fill is drawn.
-        func fills(_ name: String) throws -> [CGFloat] {
+        func fills(_ name: String? = nil) throws -> [CGFloat] {
             let rep = try bitmap(of: list), scale = CGFloat(rep.pixelsHigh) / list.bounds.height
-            try keep(rep, as: "229 sidebar, " + name)
+            if let name { try keep(rep, as: "229 sidebar, " + name) }
             return (0..<5).map { rep.colorAt(x: Int(190 * scale), y: Int((CGFloat($0) + 0.5) * row * scale))?.alphaComponent ?? 0 }
         }
         let flipboard = list.convert(NSPoint(x: 120, y: 3.5 * row), to: nil), completed = list.convert(NSPoint(x: 120, y: 4.5 * row), to: nil)
-        go(to: flipboard) { (try? fills("the mouse on Flipboard")[3]) ?? 0 > 0.1 }
+        go(to: flipboard) { (try? fills()[3]) ?? 0 > 0.1 }
         XCTAssertGreaterThan(try fills("the mouse on Flipboard")[3], 0.1, "lit while nothing covers it")
 
         // This window's quick add: the test's own app may have a window too.
@@ -213,9 +213,9 @@ final class HoverCoverTests: XCTestCase {
 
         let words = title!.convert(title!.bounds, to: nil), date = NSPoint(x: words.minX + 68, y: words.minY - 28)
         /// The brightest there is on the Date chip: its word, which goes from grey to white under the mouse.
-        func chip(_ name: String) throws -> CGFloat {
+        func chip(_ name: String? = nil) throws -> CGFloat {
             let content = window.contentView!, rep = try bitmap(of: content), scale = CGFloat(rep.pixelsHigh) / content.bounds.height
-            try keep(rep, as: "229 card, " + name)
+            if let name { try keep(rep, as: "229 card, " + name) }
             var brightest: CGFloat = 0
             for x in stride(from: date.x - 20, to: date.x + 24, by: 0.5) {
                 for y in stride(from: date.y - 6, to: date.y + 6, by: 0.5) {
@@ -226,7 +226,7 @@ final class HoverCoverTests: XCTestCase {
             return brightest
         }
         let dark = try chip("the mouse elsewhere")
-        go(to: date) { (try? chip("the mouse on Date")) ?? 0 > dark + 0.1 }
+        go(to: date) { (try? chip()) ?? 0 > dark + 0.1 }
         XCTAssertGreaterThan(try chip("the mouse on Date"), dark + 0.1)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: date, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
