@@ -6,22 +6,23 @@ import HITListCore
 struct SharedTaskDraft: Equatable {
     var title: String
     var notes: String
+    /// The description as it was when the editor opened: one nobody typed in is not written back over what another member wrote meanwhile.
+    private var openedNotes: String
 
     init(task: SharedTask) {
         title = task.title.value
         notes = task.notes.value
+        openedNotes = task.notes.value
     }
-
-    private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// One line, capped, as a task of yours; nil keeps the stored title (left blank, or unchanged).
     private func titleToSave(for task: SharedTask) -> String? {
         TaskEditorDraft.titleToSave(title, current: task.title.value)
     }
 
+    /// As a task of yours (`TaskEditorDraft.notesToSave`): only what was typed, without what is empty at its end, cut to the limit.
     private func notesToSave(for task: SharedTask) -> String? {
-        let notes = Self.trimmed(notes)
-        return notes == Self.trimmed(task.notes.value) ? nil : notes
+        TaskEditorDraft.notesToSave(notes, opened: openedNotes, current: task.notes.value)
     }
 
     /// Whether Confirm would save anything.
@@ -46,6 +47,7 @@ struct SharedTaskDraft: Equatable {
         }
         if let notes = notesToSave(for: row.task) {
             try rows.setNotes(notes, row)
+            openedNotes = notes
             changed = true
         }
         if changed { title = TaskEditorDraft.titleToSave(title, current: "") ?? title }
@@ -81,7 +83,9 @@ struct SharedTaskPopout: View {
     /// "You can see “…” but not change it.", for a moment.
     @State private var refusal: String?
     @FocusState private var titleFocused: Bool
-    @FocusState private var notesFocused: Bool
+    /// Not `@FocusState`, as in your own task's editor (`NotesField`).
+    @State private var notesFocused = false
+    @State private var notesFormatter = NotesFormatter()
 
     enum Chip: Hashable { case date, priority, people }
 
@@ -305,13 +309,8 @@ struct SharedTaskPopout: View {
                         }
                         .accessibilityIdentifier("editorTitle")
                     if showsNotes {
-                        TextField("Description", text: draft.notes, axis: .vertical)
-                            .textFieldStyle(.plain)
-                            .font(HITType.callout)
-                            .foregroundStyle(HITColor.text.opacity(0.85))
-                            .lineLimit(1...12)
-                            .focused($notesFocused)
-                            .disabled(!row.canWrite)
+                        NotesField(placeholder: "Description", text: draft.notes, focus: $notesFocused, formatter: notesFormatter,
+                                   isEditable: row.canWrite, onSubmit: { confirm(row) })
                             .transition(.opacity)
                             .accessibilityIdentifier("editorDescription")
                     }
@@ -400,7 +399,7 @@ struct SharedTaskPopout: View {
     /// Description and Priority: what a shared task has of the pills.
     private func pillRow(_ row: SharedRow) -> some View {
         let priority = Priority(clamping: row.task.priority.value)
-        let hasNotes = !(draft?.notes ?? row.task.notes.value).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasNotes = !TaskNotes.savedParts(draft?.notes ?? row.task.notes.value).kept.isEmpty
         return HStack(spacing: HITSpacing.s) {
             HITChip("Description", systemImage: "text.alignleft", tint: hasNotes ? Theme.accent : Theme.secondaryText,
                     isSelected: hasNotes, size: .compact) {
@@ -427,8 +426,9 @@ struct SharedTaskPopout: View {
     // MARK: Footer and Discard
 
     private func footer(_ row: SharedRow) -> some View {
-        HStack(spacing: HITSpacing.m) {
-            Spacer(minLength: HITSpacing.s)
+        HStack(spacing: 0) {
+            NotesFormatBar(formatter: notesFormatter)
+            Spacer(minLength: HITSpacing.m)
             ConfirmPill { confirm(row) }
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel("Confirm")

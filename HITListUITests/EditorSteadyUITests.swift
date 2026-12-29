@@ -83,7 +83,7 @@ final class EditorSteadyUITests: XCTestCase {
         shot("220 marks where the taps landed")
     }
 
-    /// The same in the description, whose text view is SwiftUI's: inside a word, and at the end for a tap past the last one.
+    /// The same in the description: inside a word, and at the end for a tap past the last one.
     func testATapInTheDescriptionPutsTheCaretUnderTheFinger() throws {
         openEditor()
         app.buttons["editorDescriptionPill"].firstMatch.tap()

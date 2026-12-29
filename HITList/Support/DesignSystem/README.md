@@ -111,6 +111,7 @@ every theme. Every text/surface pair passes WCAG AA (`ThemeTests`).
 | Date, priority, project, label, reminder tokens | `HITChip`, several in `HITChipRow` (wraps) |
 | A chip as a `Menu` label | `HITChipLabel` |
 | Text input | `HITField` (single or `axis: .vertical`); a `TextField` you can't replace: `.textFieldStyle(HITTextFieldStyle())` |
+| A task's description | `NotesField` with a `NotesFormatter`, and `NotesFormatBar` at the start of the card's last line (below) |
 | 2-4 exclusive options (P1-P4, date presets, a filter) | `HITSegmented` + `HITSegment`; `size: .small` (28 pt in all) beside small buttons |
 | Colour choice | `HITColorDots(selection: $hex)` |
 | A day (due date, deadline) | `HITCalendar` (never the system `DatePicker`) |
@@ -262,6 +263,25 @@ popouts.open(task)
   Deadline in its `…` menu.
 - Return saves and keeps the card open and empty; Esc, × or a tap on the backdrop closes. Completing in
   `TaskPopout` plays the usual completion feedback, closes it, and shows the undo toast.
+
+## Descriptions (`HITList/Views/Popouts/NotesField/`, round 44)
+`NotesField` is a small text editor: bold, italic, underline, strikethrough, code, links, bullets and numbers of five
+levels. It shows words and never a mark, and speaks Markdown with its owner (`TaskItem.notes`; core's `Notes/` reads,
+writes and edits it without a view). Return makes a line, ⌘Return is the owner's `onSubmit`, Esc the card's.
+- `NotesEditor` is what both platforms' text views share: a new rule for a key goes into core's `NotesEditing`, never into a
+  view. `NotesLook` has every font, colour and distance; `NotesTextStack.restyle` makes them from two attributes of ours, so
+  nothing else a letter carries is ever stored. Never set a text view's `font`: it takes the styles from every letter.
+- Undo is whole states (`NotesHistory` says why the system's was no use).
+- `NotesFormatBar` shows only while the description is written in, in room that is empty otherwise, so nothing moves. It
+  alone reads the `NotesFormatter`: a card that read it would be drawn again at every move of the caret.
+- The keys are `NotesKey`; their combinations stand once, in `HITShortcuts`.
+
+```swift
+@State private var isWriting = false // plain, as the title's
+@State private var formatter = NotesFormatter()
+NotesField(placeholder: "Description", text: $draft.notes, focus: $isWriting, formatter: formatter, onSubmit: confirm)
+HStack(spacing: 0) { NotesFormatBar(formatter: formatter); Spacer(minLength: HITSpacing.m); ConfirmPill(action: confirm) }
+```
 
 ## Notes for builders
 - `HITMenuRow("Title") { … }` with a statement closure is a tappable row; a closure that returns a

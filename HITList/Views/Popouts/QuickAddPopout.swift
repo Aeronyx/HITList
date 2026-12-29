@@ -86,7 +86,9 @@ struct QuickAddPopout: View {
     /// Not `@FocusState`: the title is a native text view whose own bridge is the one thing that moves its
     /// keyboard (`TokenHighlightField.focus`).
     @State private var titleFocused = false
-    @FocusState private var notesFocused: Bool
+    /// Nor is the description's (`NotesField`).
+    @State private var notesFocused = false
+    @State private var notesFormatter = NotesFormatter()
     @FocusState private var locationFocused: Bool
     /// The sub-task line with the cursor (`SubtaskLineField` keeps its own focus; this asks for it).
     @State private var focusedLine: Int?
@@ -157,8 +159,7 @@ struct QuickAddPopout: View {
                 // First-run tips (brief 52): the syntax, then, once something lights up, how to undo a highlight.
                 .quickAddTips(hasHighlight: parsed.tokens.contains { !$0.isSuperseded })
             if draft.shows(.description) {
-                HITField("Description", text: $draft.notes, systemImage: "text.alignleft", axis: .vertical, lineLimit: 1...5)
-                    .focused($notesFocused)
+                descriptionField
                     .transition(.opacity)
             }
             if draft.shows(.subtasks) {
@@ -617,8 +618,21 @@ struct QuickAddPopout: View {
     }
 
     /// At the start of the second line: empty but for what the description needs while it is written in.
-    @ViewBuilder
-    private var footLeading: some View { EmptyView() }
+    private var footLeading: some View { NotesFormatBar(formatter: notesFormatter) }
+
+    /// The description in the box of the card's other fields (`HITField`).
+    private var descriptionField: some View {
+        HStack(alignment: .firstTextBaseline, spacing: HITSpacing.s) {
+            Image(systemName: "text.alignleft")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(notesFocused ? Theme.accent : Theme.secondaryText)
+                .accessibilityHidden(true)
+            NotesField(placeholder: "Description", text: $draft.notes, focus: $notesFocused, formatter: notesFormatter, place: .box, maxLines: 5,
+                       onSubmit: save)
+                .accessibilityIdentifier("quickAddDescription")
+        }
+        .modifier(HITFieldChrome(isFocused: notesFocused))
+    }
 
     private var closeButton: some View {
         Button(action: onClose) { Image(systemName: "xmark") }
@@ -730,7 +744,7 @@ struct QuickAddPopout: View {
         let result = draft.result(parser)
         guard !result.title.isEmpty, !hasSavedForClose else { return }
         do {
-            let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            let notes = TaskLimits.clampedNotes(TaskNotes.savedParts(draft.notes).kept)
             let added: PopoutController.AddedToast.Added, place: String
             if group(result.projectName) == .sharedTasks {
                 // Into the shared store, for the people it is shared with (brief 64).
