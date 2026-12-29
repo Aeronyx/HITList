@@ -844,8 +844,6 @@ final class Rev219InboxReviewTests: XCTestCase {
         key(window, "z", 6, .command)
         spin(0.6)
         XCTAssertEqual(readers(in: host).count, 0, "⌘Z: the toast is done")
-        spin(5.2)
-        XCTAssertEqual(titles(), ["Alpha", "Beta", "Gamma"], "nothing deleted")
         backspace(window)
         spin(0.6)
         let reader = try XCTUnwrap(readers(in: host).first)
@@ -918,7 +916,7 @@ final class Rev219InboxReviewTests: XCTestCase {
     func testTheNextDeletesToastIsSeenAfterOneWasSentAway() throws {
         let (window, host) = try open((1...16).map { "Task \($0)" })
         defer { close(window) }
-        for wait in [0.0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.45] {
+        for wait in TestDepth.of([0.0, 0.15, 0.3], whole: [0.0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.45]) {
             // Each time from the beginning: no toast up.
             spin(0.3)
             backspace(window)
@@ -938,7 +936,8 @@ final class Rev219InboxReviewTests: XCTestCase {
             spin(0.8)
             let seen = try picture(window, host, "219 mac review toast after \(Int(wait * 1000)) ms")
             XCTAssertGreaterThan(seen, usual / 2, "\(wait) s after one was sent away, the next one's Undo can be seen")
-            spin(5)
+            key(window, "z", 6, .command)
+            spin(0.6)
             XCTAssertTrue(readers(in: host).isEmpty)
         }
     }

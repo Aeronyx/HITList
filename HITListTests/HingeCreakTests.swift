@@ -352,7 +352,7 @@ final class HingeCreakTests: XCTestCase {
     }
 
     private func files(_ sources: [String: String], mentioning words: [String]) -> Set<String> {
-        Set(sources.filter { _, text in words.contains { text.contains($0) } }.keys)
+        Set(sources.filter { _, text in words.contains { (text as NSString).range(of: $0, options: .literal).location != NSNotFound } }.keys)
     }
 
     func testEverySoundHITListCanMakeIsKnownAndHasItsSwitch() throws {

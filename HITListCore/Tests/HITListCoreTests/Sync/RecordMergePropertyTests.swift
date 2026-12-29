@@ -282,8 +282,10 @@ final class RecordMergePropertyTests: XCTestCase {
         return 0x4849_544C_6973_7428 // "HITList("
     }()
 
-    /// Cases per property: 21,700 in all, under ten seconds in a debug build (a world is a dozen merges and more).
-    private static let cases = (twice: 10_000, oneSide: 7_000, converge: 3_500, order: 1_200)
+    /// Cases per property: 21,700 in all in a whole run, under ten seconds in a debug build (a world is a dozen merges and
+    /// more), and a quarter of them, from the same seeds, on the others.
+    private static let cases = TestDepth.of((twice: 2_500, oneSide: 1_750, converge: 900, order: 300),
+                                            whole: (twice: 10_000, oneSide: 7_000, converge: 3_500, order: 1_200))
 
     private func caseSeed(_ salt: UInt64, _ n: Int) -> UInt64 {
         var rng = SyncRandom(seed: Self.masterSeed ^ (salt &* 0x1000_0000_01B3) ^ UInt64(n))

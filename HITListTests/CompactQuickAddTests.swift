@@ -205,7 +205,7 @@ final class CompactQuickAddTests: XCTestCase {
         let container = ModelContainerFactory.preview()
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "CompactQuickAddFocus-\(UUID().uuidString)"))
         var missed: [Int] = []
-        for attempt in 0..<8 {
+        for attempt in 0..<TestDepth.of(3, whole: 8) {
             let popouts = PopoutController(draftDefaults: defaults)
             popouts.openQuickAdd(.day(today), placement: .inline(BoardInlineAdd.key(for: today, calendar: cal)))
             let root = CompactQuickAddCard(context: .day(today), onClose: {})

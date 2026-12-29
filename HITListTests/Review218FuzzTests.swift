@@ -32,7 +32,7 @@ struct Seeded218: RandomNumberGenerator {
 @MainActor
 final class Review218FuzzTests: XCTestCase {
     /// How many histories, and from which seed.
-    private var histories: Int { Int(ProcessInfo.processInfo.environment["R218_HISTORIES"] ?? "") ?? 60 }
+    private var histories: Int { Int(ProcessInfo.processInfo.environment["R218_HISTORIES"] ?? "") ?? TestDepth.of(15, whole: 60) }
     private var lastVersion: Lab218.Version { ProcessInfo.processInfo.environment["R218_LAST"].flatMap(Lab218.Version.init(rawValue:)) ?? .current }
     private var firstSeed: Int { Int(ProcessInfo.processInfo.environment["R218_SEED"] ?? "") ?? 1 }
 

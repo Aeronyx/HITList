@@ -752,7 +752,7 @@ final class ClaudeAskTests: XCTestCase {
                     (task.id, [task.title, "\(task.isCompleted)", "\(String(describing: task.dueDate))", task.recurrence ?? ""])
                 })
             }
-            for step in 0..<160 {
+            for step in 0..<TestDepth.of(50, whole: 160) {
                 let asked = titles.randomElement(using: &chance)!, dress = Int.random(in: 0..<6, using: &chance)
                 let shown = switch dress {
                 case 0: "\"\(asked)\""
@@ -803,8 +803,8 @@ final class ClaudeAskTests: XCTestCase {
                 now = now.addingTimeInterval(Double(Int.random(in: 20...400, using: &chance)))
             }
         }
-        XCTAssertGreaterThan(changes, 60, "it does change things")
-        XCTAssertGreaterThan(refusals, 60)
+        XCTAssertGreaterThan(changes, TestDepth.of(20, whole: 60), "it does change things")
+        XCTAssertGreaterThan(refusals, TestDepth.of(20, whole: 60))
     }
 
     /// Duet waits 45 seconds. Over a store grown to five thousand tasks the slowest answer, for a title that nobody has,
@@ -990,7 +990,7 @@ final class ClaudeAskTests: XCTestCase {
             other.isAllowed = true
             other.rule = rule
             var last = ""
-            for step in 0..<250 {
+            for step in 0..<TestDepth.of(80, whole: 250) {
                 let title = seeds.randomElement(using: &chance)!.title, some = words.shuffled(using: &chance).prefix(Int.random(in: 1...3, using: &chance))
                 let plain = switch Int.random(in: 0..<11, using: &chance) {
                 case 8: "find " + filters.randomElement(using: &chance)! + " tasks"

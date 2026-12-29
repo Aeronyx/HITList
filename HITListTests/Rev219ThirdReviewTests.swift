@@ -188,7 +188,7 @@ final class Rev219TrackpadTests: XCTestCase {
     /// goes all the same.
     func testASwipeWhileTheAppIsBusySendsTheToastAway() throws {
         try list { model, window, _ in
-            for after in [0, 0.03, 0.06, 0.1] {
+            for after in TestDepth.of([0, 0.06], whole: [0, 0.03, 0.06, 0.1]) {
                 model.dismissed = 0
                 show("Completed ‘One’", model)
                 play(swipe, at: toast, in: window, busyAfter: after)
@@ -452,7 +452,7 @@ final class Rev219StandsClearTests: XCTestCase {
         let usual = try usualPlace()
         popouts.openQuickAdd(.today, placement: .inline("list"))
         spin(0.6)
-        for index in 0..<5 {
+        for index in 0..<TestDepth.of(3, whole: 5) {
             try type("New \(index) today", return: true)
             XCTAssertNotNil(popouts.addedToast)
             spin(0.5)
@@ -491,7 +491,7 @@ final class Rev219StandsClearTests: XCTestCase {
         popouts.openQuickAdd(.today, placement: .inline("list"))
         spin(0.5)
         try type("Buy milk today", return: true)
-        for height in [940, 860, 800, 740, 680, 760, 860, 940] as [CGFloat] {
+        for height in TestDepth.of([940, 800, 680, 940], whole: [940, 860, 800, 740, 680, 760, 860, 940] as [CGFloat]) {
             window.setFrame(NSRect(x: -6000, y: 200, width: 1000, height: height), display: true)
             spin(0.6)
             try check(usual, "\(Int(height)) high")
@@ -534,7 +534,7 @@ final class Rev219StandsClearTests: XCTestCase {
     func testADoubleClickOnAddOpensNothing() throws {
         try open(tasks: 60)
         let scrolling = try list()
-        for gap in [0.06, 0.12, 0.2] {
+        for gap in TestDepth.of([0.12], whole: [0.06, 0.12, 0.2]) {
             scrollToTheFoot(scrolling)
             popouts.openQuickAdd(.today, placement: .inline("list"))
             spin(0.5)
@@ -727,7 +727,7 @@ final class Rev219NextTaskTests: XCTestCase {
     func testTheToastIsNeverLeftOverALetterOnTheHeelsOfReturn() throws {
         try panel { popouts, window, title in
             var left: [Int] = []
-            for round in 0..<20 {
+            for round in 0..<TestDepth.of(8, whole: 20) {
                 title.insertText("Buy milk", replacementRange: title.selectedRange())
                 spin(0.05)
                 returnKey(window, title)
@@ -742,7 +742,7 @@ final class Rev219NextTaskTests: XCTestCase {
                 empty(title)
                 spin(0.05)
             }
-            XCTAssertEqual(left, [], "the toast is up over the next task in \(left.count) of 20")
+            XCTAssertEqual(left, [], "the toast is up over the next task in \(left.count)")
         }
     }
 

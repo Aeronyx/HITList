@@ -124,12 +124,10 @@ final class MacScreenPillTests: XCTestCase {
         defer { window.close() }
         // A screen may ask its window for another size as it first lays out: it is set back, and the toolbar settles.
         for _ in 0..<2 {
-            let deadline = Date().addingTimeInterval(0.8)
-            while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            settle(window)
             window.setFrame(NSRect(x: -4000, y: -4000, width: 1000, height: 700), display: true)
         }
-        let deadline = Date().addingTimeInterval(0.8)
-        while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        settle(window)
 
         // Measured in the toolbar's own view, which keeps the width it was laid out at (an offscreen window that never
         // draws may report another size of its own).
@@ -142,6 +140,20 @@ final class MacScreenPillTests: XCTestCase {
         let plus = views.first { $0.minX >= pill.maxX - 0.5 && $0 != pill }
         return Bar(screen: name, item: pill, trailingGap: bar.bounds.width - pill.maxX, plus: plus,
                    plusGap: plus.map { bar.bounds.width - $0.maxX })
+    }
+
+    /// Until the toolbar has its items and they have stood where they are for a quarter of a second; 0.8 s at the most, as it
+    /// waited every time before round 44.
+    private func settle(_ window: NSWindow) {
+        var places: [NSRect] = [], still = 0.0, spent = 0.0
+        while spent < 0.8, still < 0.25 {
+            EventLoop.wait(0.05)
+            spent += 0.05
+            let items = (window.toolbar?.items ?? []).compactMap(\.view).map { $0.convert($0.bounds, to: nil) }
+            let now = items + [window.frame]
+            still = now == places && !items.isEmpty ? still + 0.05 : 0
+            places = now
+        }
     }
 
     /// The outermost toolbar view above an item's view.
