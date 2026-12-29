@@ -9,7 +9,8 @@
 #   scripts/test.sh ui                 # the iPhone's screen tests (XCUITest, scheme HITListUITests); never by default
 #   scripts/test.sh scripts            # the tests of these scripts and of release.sh, with a pretend Xcode (seconds)
 #   scripts/test.sh --whole …          # full depth: every seed, round and grown store (TestDepth); each night, and whenever sync,
-#                                      # Claude's tools or the import change (`changed` and release.sh see to that by themselves)
+#                                      # Claude's tools, the import or HITList/Services/Dates change (`changed` and
+#                                      # release.sh see to that by themselves)
 #   scripts/test.sh --unsigned macos   # build without signing, the way GitHub does
 #   scripts/test.sh times              # writes what the last runs here took into scripts/test-times.tsv (tracked: a new checkout's start)
 #
@@ -17,7 +18,8 @@
 # exactly once. `scripts/mac-tests.sh SomeTests` runs named classes.
 #
 # Environment overrides: DEVELOPER_DIR, SIMULATOR (default "iPhone 17"), HITLIST_TEST_PARTS (processes for each of core and macos),
-# HITLIST_TEST_LOGS (a folder that gets the logs; without it they are kept only when a suite fails, and the line says where).
+# HITLIST_TEST_LOGS (a folder that gets the logs; without it they are kept only when a suite fails, and the line says where),
+# HITLIST_TEST_QUIET (seconds at one and the same test after which it is named; 180). Ctrl-C names the tests that were underway.
 #
 # A second try: up to three app tests that failed in a run that went through to its end are run once more, alone (seconds).
 # If all of them pass then, the suite counts as passed; the summary names them, and their errors are printed and kept in
@@ -56,7 +58,20 @@ done
 # HITLIST_TEST_LOGS pins the log directory (GitHub keeps it after a failure); otherwise a temp dir.
 if [[ -n "${HITLIST_TEST_LOGS:-}" ]]; then LOGS="$HITLIST_TEST_LOGS"; mkdir -p "$LOGS"
 else LOGS="$(mktemp -d "${${TMPDIR:-/tmp}%/}/hitlist-tests.XXXXXX")"; fi
-trap 'stop_all; print "\ninterrupted"; exit 130' INT TERM HUP
+# What was running says itself where it stood (core and macos; they need a moment), and ios and ui are asked for it here.
+busy=(); alone=""
+interrupted() {
+  deaf
+  local s i; [[ -n "$alone" ]] && s="$(underway "$alone")"; stop_all
+  print; [[ -n "$s" ]] && print -r -- "▸ ${${alone:t}:r}"$'\n'"$s"
+  for s in $busy; do
+    [[ -e "$LOGS/$s.code" ]] && { finish $s; print -r -- "${summary[-1]}"; continue; } # it had ended
+    for i in {1..100}; do grep -q "^✘ $s: interrupted" "$LOGS/$s.out" 2>/dev/null && break; zselect -t 10; done
+    cat "$LOGS/$s.out" 2>/dev/null
+  done
+  print "\ninterrupted"; exit 130
+}
+trap interrupted INT TERM HUP
 failed=0
 summary=()
 
@@ -68,9 +83,11 @@ xctest_total() {
 }
 
 # ---- core and macos: scripts of their own ----
-# Their last line is the summary's; what they said before it (errors, a second try) is shown when they end.
+# Their last line is the summary's; what they said before it (errors, a second try) is shown when they end. What can't wait, a test that
+# hangs, they say on stderr.
 begin() { # <suite> <script> <argument>…
-  "${@[2,-1]}" > "$LOGS/$1.out" 2>&1
+  rm -f "$LOGS/$1.code"
+  "${@[2,-1]}" > "$LOGS/$1.out"
   print $? > "$LOGS/$1.code"
 }
 finish() { # <suite>
@@ -108,10 +125,11 @@ second_try() {
 
 run_suite() {
   local name="$1"; shift
-  local log="$LOGS/$name.log" start=$SECONDS
-  print "▸ $name"
+  local log="$LOGS/$name.log" start=$SECONDS watcher
+  print "▸ $name"; : > "$log"; alone="$log"
+  tell_of_silence "$name" "$log" & watcher=$!
   "$@" > "$log" 2>&1
-  local code=$? counts
+  local code=$? counts; kill $watcher 2>/dev/null; alone=""
   counts="$(xctest_total "$log")"
   if (( code == 0 )) && [[ -z "$counts" || "$counts" == "0 tests"* ]]; then code=1; fi
   [[ -n "$counts" ]] || counts="no tests ran (build failed?)"
@@ -144,7 +162,11 @@ if (( ${suites[(Ie)changed]} )); then
   grep -q '^core' "$touched" && (( ! ${suites[(Ie)core]} )) && suites+=(core)
   (( ${#classes} )) && (( ! ${suites[(Ie)macos]} )) && suites+=(macos-changed)
   grep -q '^scripts' "$touched" && (( ! ${suites[(Ie)scripts]} )) && suites+=(scripts)
-  (( ${#suites} )) || { print "nothing to test: no Swift file and no script changed since $since"; exit 0; }
+  if (( ! ${#suites} )); then
+    if grep -q '^untold' "$touched"; then print "▸ no test ran: code changed since $since for which no class can be picked (above); scripts/test.sh core macos runs everything"
+    else print "nothing to test: no code of the app, of core or of the scripts changed since $since"; fi
+    exit 0
+  fi
 fi
 (( WHOLE )) && { whole=(--whole); export TEST_RUNNER_HITLIST_WHOLE_TESTS=1; }
 
@@ -154,16 +176,17 @@ mac_line=("$HERE/mac-tests.sh" $whole $unsigned)
 
 if (( ${suites[(Ie)core]} && ${suites[(Ie)macos]} )) && together; then
   print "▸ core and macos, side by side"
+  busy=(core macos)
   begin core nice -n 5 "${core_line[@]}" &
   begin macos "${mac_line[@]}" &
   wait
-  finish core; finish macos
+  busy=(); finish core; finish macos
   suites=(${${suites:#core}:#macos})
 fi
 for suite in "${suites[@]}"; do
   case "$suite" in
-    core)    print "▸ core"; begin core "${core_line[@]}"; finish core ;;
-    macos)   print "▸ macos"; begin macos "${mac_line[@]}"; finish macos ;;
+    core)    print "▸ core"; busy=(core); begin core "${core_line[@]}"; busy=(); finish core ;;
+    macos)   print "▸ macos"; busy=(macos); begin macos "${mac_line[@]}"; busy=(); finish macos ;;
     scripts) print "▸ scripts"; begin scripts "$HERE/script-tests.sh"; finish scripts ;;
     ios)     run_suite ios xcodebuild test -project HITList.xcodeproj -scheme HITList \
                -destination "platform=iOS Simulator,name=$SIMULATOR" "${signing[@]}" ;;

@@ -112,7 +112,7 @@ tell_times() { step_ends; print "\nHow long it took:"; print -l -- "  "${^TIMES}
 CHANGED=0; UPLOADING=0; SAID=0
 BUMPED=(project.yml HITList.xcodeproj HITList/Info.plist)
 revert_bump() {
-  trap '' INT TERM HUP; set +e # neither a second Ctrl-C nor something that fails may stop this halfway
+  deaf; set +e # neither a second Ctrl-C nor something that fails may stop this halfway
   if (( CHANGED )); then
     CHANGED=0
     if git checkout -q -- $BUMPED && git diff --quiet HEAD -- $BUMPED; then print "Nothing was uploaded; the build number is as it was."
@@ -124,7 +124,7 @@ revert_bump() {
 fail() { SAID=1; print -P "%F{red}✗ $1%f"; step_ends; revert_bump; exit 1; }
 # Two archives in the background do not hear Ctrl-C: they are told (stop_all).
 source scripts/test-parts.sh
-interrupted() { trap '' INT TERM HUP; set +e; SAID=1; print -P "\n%F{red}✗ interrupted%f"; stop_all; revert_bump; exit 130; }
+interrupted() { deaf; set +e; SAID=1; print -P "\n%F{red}✗ interrupted%f"; stop_all; revert_bump; exit 130; }
 trap interrupted INT TERM HUP
 # A command that fails with no `fail` of its own ends the script on the spot (`set -e`): a full disk, a tool that is gone. Both traps: zsh
 # 5.9 leaves EXIT out when that happens in a function, and ZERR knows the line. Not in the background, where one archive's failure would take

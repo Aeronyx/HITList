@@ -37,6 +37,7 @@ stop_all() {
     more=($(ps -axo pid=,ppid= | awk -v of=" ${(j: :)more} " 'index(of, " " $2 " ") { print $1 }')); all+=($more)
   done
   (( ${#all} )) && kill -TERM $all 2>/dev/null
+  return 0 # one of them may have ended by itself meanwhile
 }
 
 # The test classes that files declare or add to.
@@ -96,22 +97,24 @@ errors_in() {
     | LC_ALL=C grep -vE '^CoreData: |^[0-9]{4}-[0-9-]+ [0-9:.+-]+ [A-Za-z]+\[[0-9]+:[0-9a-f]+\] ' | LC_ALL=C awk '!seen[$0]++' | head -120
 }
 
-CRASHED="^Restarting after |Early unexpected exit|[Tt]est runner .*(exited|hung)|[Tt]est crashed with signal"
+# Anywhere in a line: these words too may stand behind what the app was just writing.
+CRASHED="Restarting after unexpected exit|Early unexpected exit|[Tt]est runner .*(exited|hung)|[Tt]est crashed with signal"
 has_crashed() { LC_ALL=C grep -aqE "$CRASHED" "$1"; }
 
 # `judge <folder> <process>…`: reads each process's <n>.log and <n>.exit against what it was given (assigned.tsv), and fills
 #   failures     "Class/test" of each that failed
 #   unreported   of each that nothing was said of although its process ended well (a line torn by another; run again it says so)
 #   wrong        everything that no second try mends: a crash, a process that ended badly for no reason given, a test reported twice
-# and <folder>/reported.tsv.
+#   told         the files with what each process's log says of its tests, <folder>/<n>.tsv: everything else is read from them
+# At the end every test asked for must be one that passed, failed or was not reported. The lists before that hold what is wrong, and a list
+# is empty too when something could not be read or written (a full disk): that must never look like a run without a failure.
 judge() {
-  local run="$1" p code one; shift
+  local run="$1" p code one good all; shift
   local -a left began lines
-  failures=(); unreported=(); wrong=()
-  : > "$run/reported.tsv"
+  failures=(); unreported=(); wrong=(); told=(/dev/null "$run/"${^@}.tsv)
   for p in "$@"; do
     code=none; [[ -s "$run/$p.exit" ]] && code=$(<"$run/$p.exit")
-    reported "$run/$p.log" > "$run/$p.tsv"; cat "$run/$p.tsv" >> "$run/reported.tsv"
+    reported "$run/$p.log" > "$run/$p.tsv"
     left=(${(f)"$(comm -23 <(awk -F'\t' -v p="$p" '$3 == p { print $1 "/" $2 }' "$run/assigned.tsv" | sort) \
                            <(awk -F'\t' '{ print $1 "/" $2 }' "$run/$p.tsv" | sort -u))"})
     if [[ "$code" == 0 ]] && ! has_crashed "$run/$p.log"; then
@@ -124,19 +127,77 @@ judge() {
       wrong+=("process $p ended with $code and names no failure: $run/$p.log")
     fi
   done
-  failures=(${(f)"$(awk -F'\t' '$3 == "failed" { print $1 "/" $2 }' "$run/reported.tsv" | sort -u)"})
-  lines=(${(f)"$(cut -f1,2 "$run/reported.tsv" | sort | uniq -d | tr '\t' '/')"})
+  failures=(${(f)"$(awk -F'\t' '$3 == "failed" { print $1 "/" $2 }' "${told[@]}" | sort -u)"})
+  lines=(${(f)"$(cut -f1,2 "${told[@]}" | sort | uniq -d | tr '\t' '/')"})
   (( ${#lines} )) && wrong+=("reported twice: ${(j:, :)lines[1,20]}")
-  lines=(${(f)"$(comm -13 <(cut -f1,2 "$run/expected.tsv" | sort -u) <(cut -f1,2 "$run/reported.tsv" | sort -u) | tr '\t' '/')"})
+  lines=(${(f)"$(comm -13 <(cut -f1,2 "$run/expected.tsv" | sort -u) <(cut -f1,2 "${told[@]}" | sort -u) | tr '\t' '/')"})
   (( ${#lines} )) && wrong+=("ran without being asked for: ${(j:, :)lines[1,20]}")
   lines=(${(f)"$(comm -13 <(cut -f1,2 "$run/assigned.tsv" | sort -u) <(cut -f1,2 "$run/expected.tsv" | sort -u) | tr '\t' '/')"})
   (( ${#lines} )) && wrong+=("given to no process: ${(j:, :)lines[1,20]}")
+  good=$(awk -F'\t' '{ all[$1, $2]; if ($3 != "passed" && $3 != "skipped") bad[$1, $2] } END { for (t in all) if (!(t in bad)) n++; print n + 0 }' "${told[@]}")
+  all=$(sort -u "$run/expected.tsv" | wc -l | tr -d ' ')
+  (( ${#wrong} )) || (( all > 0 && good + ${#failures} + ${#unreported} == all )) \
+    || wrong+=("it does not add up: ${good:-0} passed, ${#failures} failed and ${#unreported} not reported, of ${all:-0} tests (is the disk full?): $run")
   return 0
 }
 
-# "3593 tests, 0 failures, 40 skipped" of reported.tsv.
+# "3593 tests, 0 failures, 40 skipped" of what judge read.
 tally() {
-  awk -F'\t' '{ n[$3]++; all++ } END { printf "%d tests, %d failures", all, n["failed"]; if (n["skipped"]) printf ", %d skipped", n["skipped"] }' "$1/reported.tsv"
+  awk -F'\t' '{ n[$3]++; all++ } END { printf "%d tests, %d failures", all, n["failed"]; if (n["skipped"]) printf ", %d skipped", n["skipped"] }' "${told[@]}"
+}
+
+# ---- where a run stands: a test that hangs is named ----
+zmodload zsh/datetime zsh/zselect; zmodload -F zsh/stat b:zstat
+
+# The last thing a log says of a test, "Class/test<tab>started|passed|failed|skipped"; nothing before the first.
+last_word() {
+  LC_ALL=C grep -ahoE "Test [Cc]ase '-\[[^] ]+ [^] ]+\]' (started|passed|failed|skipped)" "$1" 2>/dev/null | tail -1 \
+    | LC_ALL=C sed -E "s/^.*\[([^] ]*\.)?([^] .]+) ([^] ]+)\]' ([a-z]+)$/\2\/\3$TAB\4/"
+}
+standing() { # <what last_word said>, for people
+  case "$1" in
+    "") print -- "before its first test" ;;
+    *started) print -- "in ${1%%$TAB*}" ;;
+    *) print -- "after ${1%%$TAB*}" ;;
+  esac
+}
+
+# `tell_of_silence <suite> <log>…`: beside a run, in the background. Says so on stderr when one of its processes has been at the same place
+# for HITLIST_TEST_QUIET seconds (180; the longest of core's and the Mac's takes under a minute), once for each place. Before its first test
+# it is building or starting for as long as its log grows, and it has ended when its <n>.exit is there. This loop ends with the script that
+# began it, if that does not end it first. Since when each is where it is stands in <n>.at, for `underway`.
+tell_of_silence() {
+  local name="$1" log word i quiet="${HITLIST_TEST_QUIET:-180}" ; shift
+  local -a had since said at; (( $# )) || return 0
+  while kill -0 $$ 2>/dev/null; do
+    zselect -t $(( quiet < 20 ? 50 : 500 ))
+    for i in {1..$#}; do
+      log="${@[i]}"; [[ -e "$log" && ! -s "${log:r}.exit" ]] || continue
+      word="$(last_word "$log")"; at=(); [[ -n "$word" ]] || zstat -A at +mtime "$log"
+      if [[ -z "${since[i]:-}" || "$word$at" != "${had[i]:-}" ]]; then
+        had[i]="$word$at"; since[i]=$EPOCHSECONDS; said[i]=0; print -r -- "$word$TAB$EPOCHSECONDS" > "${log:r}.at"
+      elif (( ! said[i] && EPOCHSECONDS - since[i] >= quiet )); then
+        said[i]=1
+        print -u2 -r -- "▸ $name: for $(( EPOCHSECONDS - since[i] )) s now $(standing "$word"). Is macOS asking something on the screen? The log: $log"
+      fi
+    done
+  done
+}
+
+# For whoever answers Ctrl-C: nothing stops it any more, nor what it starts. (Without POSIX_TRAPS a `$(…)` would hear signals again, and a
+# script above that stops everything under it cut the answer short.)
+deaf() { setopt POSIX_TRAPS; trap '' INT TERM HUP; }
+
+# `underway <log>…`: where each process that had not ended was, the one that was there longest first.
+underway() {
+  local log word since
+  for log in "$@"; do
+    [[ -e "$log" ]] || continue
+    word="$(last_word "$log")"; [[ -s "${log:r}.exit" && "$word" != *started ]] && continue
+    since=""; [[ -s "${log:r}.at" ]] && since="$(<"${log:r}.at")"
+    if [[ "$since" == "$word$TAB"<-> ]]; then since=$(( EPOCHSECONDS - ${since##*$TAB} )); else since=0; fi
+    print -r -- "$since$TAB  $(standing "$word")$( (( since )) && print " for $since s"): $log"
+  done | sort -rn | cut -f2-
 }
 
 # Logs and tables for whoever pinned a folder for them (GitHub hands it out after a failure).
