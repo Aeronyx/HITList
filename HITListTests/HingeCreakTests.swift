@@ -364,6 +364,8 @@ final class HingeCreakTests: XCTestCase {
             "HITList/Views/Delight/DelightSettingsSection.swift",
             // The creaky hinge: Extras → Creaky hinge, iPhone Duo only.
             "HITList/Support/Delight/HingeCreak.swift",
+            // Quick add's microphone (brief 237): it only takes sound in, and makes none when it begins or ends.
+            "HITList/Services/Speech/MicrophoneFeed.swift",
             // Reminders: the system's notification sound (iOS Settings → Notifications → HITList → Sounds).
             "HITList/Services/NotificationScheduler.swift",
         ], "a new sound: add it here, with its switch, only if George asked for it")

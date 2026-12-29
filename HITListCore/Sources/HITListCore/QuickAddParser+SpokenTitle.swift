@@ -3,8 +3,8 @@ import Foundation
 // A spoken title begins with a capital (brief 195; brief 189's review found it): "Task, tomorrow call mom" reached the
 // parser as "Tomorrow call mom" (`SpokenTask` gives the sentence its capital) and came out "call mom", the capital gone
 // with "Tomorrow". The ring's road (`StreamInbox`) gives the parser the text with the title's first letter a capital, so
-// the task, and the note written before its save, are "Call mom". A typed title is never recapitalised: nothing on the
-// card's road calls this.
+// the task, and the note written before its save, are "Call mom". A typed title is never recapitalised: on the card only
+// the microphone's words come this way (`SpeechListener`, brief 237).
 extension QuickAddParser {
     /// `text` with the first letter of the title this parser gives it in capitals, when that letter is lower case and the
     /// title's first word has no capitals of its own ("iPhone case" stays); otherwise `text` as it is. Nothing else
