@@ -2,7 +2,7 @@ import XCTest
 
 /// Brief 106: the iPhone Duo's outer display, where the system's bars stand in a column down the trailing edge and the
 /// tab island stands upright at its foot with the "+" under it. Nothing in that column may touch anything else, and the
-/// screen's own controls (the bolt, the view options or the screen's control, the magnifying glass or gear) stand in the
+/// screen's own controls (the bolt, the view options or the screen's control, the magnifying glass, the gear) stand in the
 /// large title's row, out of the column, in the same place on every screen. Each check reads the frames XCUITest
 /// reports, on a tab's first screen and on pushed ones, at the default and the largest text size, and with the
 /// column 60 pt shorter (`-duoStatusPad 60`: a call widening the camera island, which the simulator can't place).
@@ -57,6 +57,10 @@ final class DuoColumnUITests: XCTestCase {
         tap(app.buttons["browseButton"].firstMatch)
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 8), "Browse opened")
         snap("Browse")
+        tap(app.buttons["settingsButton"].firstMatch)
+        XCTAssertTrue(app.descendants(matching: .any)["settings-profile"].firstMatch.waitForExistence(timeout: 8), "the gear opened Settings")
+        app.buttons["Done"].firstMatch.tap()
+        pause()
         let tree = XCTAttachment(string: app.debugDescription)
         tree.name = "tree: Browse"
         tree.lifetime = .keepAlways
@@ -157,14 +161,15 @@ final class DuoColumnUITests: XCTestCase {
                 XCTFail("\(screen): no Back")
             }
         }
-        // The title row's controls: the bolt, the screen's control and the magnifying glass or gear.
+        // The title row's controls: the bolt, the screen's control, the magnifying glass and the gear.
         let ids = ["syncBolt", "viewOptions", "flipSound", "browseNew", "browseButton", "settingsButton"]
         var row: [(String, CGRect)] = []
         for id in ids {
             let element = app.descendants(matching: .any).matching(identifier: id).firstMatch
             if element.exists, !element.frame.isEmpty { row.append((id, element.frame)) }
         }
-        XCTAssertEqual(row.count, 3, "\(screen): the bolt and two controls, found \(row.map(\.0))")
+        XCTAssertEqual(row.count, 4, "\(screen): the bolt and three controls, found \(row.map(\.0))")
+        XCTAssertEqual(row.suffix(2).map(\.0), ["browseButton", "settingsButton"], "\(screen): Browse, then Settings")
         for (id, frame) in row {
             XCTAssertLessThanOrEqual(frame.maxX, island.minX, "\(screen): \(id) \(frame) in the column")
             XCTAssertLessThan(frame.maxY, window.height / 4, "\(screen): \(id) \(frame) not in the title's row")

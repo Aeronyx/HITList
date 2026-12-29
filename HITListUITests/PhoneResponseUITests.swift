@@ -55,7 +55,7 @@ final class PhoneResponseUITests: XCTestCase {
             pause(4)
 
             timed("browse open \(round)", tap: app.buttons["browseButton"].firstMatch) {
-                self.app.buttons["settingsButton"].exists
+                self.app.textFields["browseSearch"].exists
             }
             pause()
             timed("group open \(round)", tap: app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Home")).firstMatch) {
@@ -78,8 +78,6 @@ final class PhoneResponseUITests: XCTestCase {
             list.swipeDown()
             record("pull today \(round)", Date().timeIntervalSince(start))
             pause(2)
-            app.buttons["browseButton"].firstMatch.tap()
-            pause()
             timed("settings open \(round)", tap: app.buttons["settingsButton"].firstMatch) {
                 self.element("settings-profile").exists
             }

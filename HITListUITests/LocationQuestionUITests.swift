@@ -182,7 +182,6 @@ final class LocationQuestionUITests: XCTestCase {
     /// screen since brief 86).
     private func openExtras() {
         app.buttons["tab-inbox"].tap()
-        app.buttons["browseButton"].firstMatch.tap()
         let gear = app.buttons["settingsButton"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
