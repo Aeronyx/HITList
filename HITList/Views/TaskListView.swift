@@ -361,6 +361,13 @@ private struct TaskListContent: View {
         var shortBanner: String?
         /// A set of people's section in the Shared Tasks Group (brief 64): their faces and first names.
         var people: SharedSetHeading?
+        /// Today's calendar events, a section of their own (`withEvents`).
+        var events: [DayEvent]?
+        /// Today: how many tasks are overdue, on the day's own header (`OverdueAbove`).
+        var overdueAbove = 0
+
+        /// Today: one of the day's own sections, as opposed to an overdue one.
+        var isOfTheDay: Bool { id == "today" || id.hasPrefix("today-") }
     }
 
     /// Tasks completed here in the last moment, which the list keeps showing until their animation ends.
@@ -554,10 +561,31 @@ private struct TaskListContent: View {
                       shortTitle: todayShortTitle, color: HITColor.dueToday, hidesDay: true)]
     }
 
+    /// Today as it is read from where it opens (`opening`): the calendar's events right above the day's header, under any overdue
+    /// tasks, and how many of those there are in that header.
+    private func withEvents(_ events: [DayEvent], _ groups: [Group]) -> [Group] {
+        guard selection == .today else { return groups }
+        var groups = groups
+        let day = groups.firstIndex(where: \.isOfTheDay) ?? groups.endIndex
+        if day < groups.endIndex {
+            groups[day].overdueAbove = groups[..<day].reduce(0) { $0 + $1.rows.count { !$0.filterIsCompleted } }
+        }
+        if !events.isEmpty { groups.insert(Group(id: "events", title: CalendarEventsHeader.title, rows: [], events: events), at: day) }
+        return groups
+    }
+
+    /// Today opens at the day, not at what is overdue (George, 2026-12-28: "to the bottom of the page, where your Today tasks actually
+    /// reside"); every other list at its top.
+    private func opening(of groups: [Group]) -> PageOpening {
+        guard selection == .today, let day = groups.firstIndex(where: { $0.events != nil || $0.isOfTheDay }), day > 0 else { return .top }
+        return .section(groups[day].id)
+    }
+
     /// The list's sections and rows as it draws them, for `keepsPlace`.
-    private func placeSections(_ groups: [Group], events: [DayEvent]) -> [PlaceSection] {
-        var sections = groups.map { PlaceSection(id: $0.id, rows: $0.rows.map(\.id.uuidString)) }
-        if !events.isEmpty { sections.insert(PlaceSection(id: "events", rows: events.map { "event-\($0.id)" }), at: 0) }
+    private func placeSections(_ groups: [Group]) -> [PlaceSection] {
+        var sections = groups.map { group in
+            PlaceSection(id: group.id, rows: group.events?.map { "event-\($0.id)" } ?? group.rows.map(\.id.uuidString))
+        }
         if selection != .completed, !isCompact { sections.append(PlaceSection(id: "add", hasHeader: false, rows: ["add"])) }
         if currentListing.leftOutCompleted { sections.append(PlaceSection(id: "foot", hasHeader: false, rows: ["foot"])) }
         return sections
@@ -629,7 +657,7 @@ private struct TaskListContent: View {
                 switch currentListing.result {
                 case .success(let taskGroups):
                     let events = todayEvents
-                    let groups = withDayHeader(taskGroups, events: events)
+                    let groups = withEvents(events, withDayHeader(taskGroups, events: events))
                     let mixes = showsSharedRows && !sharedRows.rows.isEmpty
                     if isSharedTasks, !SharedTasksCenter.shared.isOn {
                         // Off: what sharing is, and one button to switch it on and invite (brief 64).
@@ -670,19 +698,14 @@ private struct TaskListContent: View {
                         .frame(maxHeight: .infinity)
                     } else {
                         List(selection: popouts.listSelection) {
-                            if !events.isEmpty {
-                                // Above the day's tasks (and Overdue), under a quiet header of their own (brief 77).
-                                Section {
-                                    ForEach(events) { event in
-                                        CalendarEventRow(event: event, now: now)
-                                            .calendarEventListRow(compact: compactRows)
-                                    }
-                                } header: {
-                                    CalendarEventsHeader()
-                                }
-                            }
                             ForEach(groups) { group in
                                 Section {
+                                    if let events = group.events {
+                                        ForEach(events) { event in
+                                            CalendarEventRow(event: event, now: now)
+                                                .calendarEventListRow(compact: compactRows)
+                                        }
+                                    }
                                     ListRowsForEach(rows: group.rows, mixes: mixes) { task in
                                         taskRow(task, in: group)
                                             .onAppear { completedRowAppeared(task.id, in: group) }
@@ -690,21 +713,22 @@ private struct TaskListContent: View {
                                         sharedRow(shared, in: group)
                                     }
                                 } header: {
-                                    if let people = group.people {
+                                    if group.events != nil {
+                                        CalendarEventsHeader() // a quiet header of their own (brief 77)
+                                    } else if let people = group.people {
                                         SharedSetHeader(heading: people)
                                             .listRowInsets(EdgeInsets())
                                     } else if let heading = group.heading {
                                         VStack(spacing: 0) {
                                             if let banner = group.banner {
-                                                DayHeadingLine(full: banner, short: group.shortBanner)
-                                                    .taskSectionHeader(color: group.color)
+                                                headingLine(banner, short: group.shortBanner, in: group)
+                                                    .zIndex(1) // its button reaches to its foot, which the Group's name lies over
                                             }
                                             GroupSectionHeader(heading: heading, belowBanner: group.banner != nil)
                                         }
                                         .listRowInsets(EdgeInsets())
                                     } else if !group.title.isEmpty {
-                                        DayHeadingLine(full: group.title, short: group.shortTitle)
-                                            .taskSectionHeader(color: group.color)
+                                        headingLine(group.title, short: group.shortTitle, in: group)
                                     }
                                 }
                                 // No hairline between the large title and the first row (brief 99: Completed and a
@@ -729,7 +753,7 @@ private struct TaskListContent: View {
                         #endif
                         .environment(\.defaultMinListHeaderHeight, 0)
                         .slateList()
-                        .keepsPlace(.list(selection, isPushed: isCompact), now: now) { placeSections(groups, events: events) }
+                        .keepsPlace(.list(selection, isPushed: isCompact), now: now, opening: opening(of: groups)) { placeSections(groups) }
                     }
                 case .failure(let error):
                     ContentUnavailableView {
@@ -812,6 +836,16 @@ private struct TaskListContent: View {
     }
 
     // MARK: - Rows
+
+    private func headingLine(_ title: String, short: String?, in group: Group) -> some View {
+        DayHeadingLine(full: AttributedString(title), short: short.map { AttributedString($0) }) {
+            if group.overdueAbove > 0 {
+                Spacer(minLength: HITSpacing.s)
+                OverdueAbove(count: group.overdueAbove)
+            }
+        }
+        .taskSectionHeader(color: group.color)
+    }
 
     private func taskRow(_ task: TaskItem, in group: Group) -> some View {
         let phase = completions.phase(of: task.id)

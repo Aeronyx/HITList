@@ -268,8 +268,9 @@ Every list and the Flipboard open where they were left: `.keepsPlace(page, now:,
 `.keepsScrollPlace(page, now:)` on a `ScrollView`. A list's place is its top rows by name and offset, so what is completed
 or synced meanwhile moves nothing; it is set in the page's first layout, in the collection view or the table underneath,
 since SwiftUI's own scroll positions do nothing to a `List`. Name every section and row the list draws, in order: with one
-missing the keeper does nothing and the page opens at its top.
-What is kept, and for how long: `PagePlaces`. Screen tests that open one store more than once pass `-forgetPlaces`.
+missing the keeper does nothing and the page opens at its top (`ListPlaceKeeperTests.testEveryPageNamesTheRowsItDraws`).
+Today opens at the day (`PageOpening.section`), "↑ 12 overdue" (`OverdueAbove`) in its header. What is kept, and for
+how long: `PagePlaces`. Screen tests that open one store more than once pass `-forgetPlaces`.
 
 ## Notes for builders
 - `HITMenuRow("Title") { … }` with a statement closure is a tappable row; a closure that returns a
