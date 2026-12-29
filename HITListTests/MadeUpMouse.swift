@@ -58,6 +58,43 @@ import SwiftUI
         }
     }
 
+    /// Moves to `point` of a window (its own coordinates), as AppKit tells it: every tracking area there hears of it, in every
+    /// hosting view of the window and whatever is drawn over it. `move(over:to:)` tells one hosting view alone, which cannot show that
+    /// another one goes on hovering under a card (round 44).
+    static func move(in window: NSWindow, to point: NSPoint) {
+        // From another window: that one hears it leave.
+        if let old = self.window, old !== window { tell(old, from: place, to: farAway) }
+        let before = self.window === window ? place : farAway
+        self.window = window
+        place = point
+        tell(window, from: before, to: point)
+    }
+
+    private static func tell(_ window: NSWindow, from before: NSPoint, to point: NSPoint) {
+        guard let root = window.contentView?.superview ?? window.contentView else { return }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let now = ProcessInfo.processInfo.systemUptime
+        var left: [() -> Void] = [], entered: [() -> Void] = [], moved: [() -> Void] = []
+        for view in all(root) where !view.isHiddenOrHasHiddenAncestor {
+            for area in view.trackingAreas where area.owner === view {
+                let rect = area.options.contains(.inVisibleRect) ? view.visibleRect : area.rect.intersection(view.visibleRect)
+                let isIn = rect.contains(view.convert(point, from: nil)), wasIn = rect.contains(view.convert(before, from: nil))
+                if isIn != wasIn, area.options.contains(.mouseEnteredAndExited),
+                   let event = NSEvent.enterExitEvent(with: isIn ? .mouseEntered : .mouseExited, location: point, modifierFlags: [], timestamp: now,
+                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                      trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil) {
+                    if isIn { entered.append { view.mouseEntered(with: event) } } else { left.append { view.mouseExited(with: event) } }
+                }
+                if isIn, area.options.contains(.mouseMoved),
+                   let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: now,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                    moved.append { view.mouseMoved(with: event) }
+                }
+            }
+        }
+        (left + entered + moved).forEach { $0() }
+    }
+
     /// Whether SwiftUI's hover answers it on this macOS: a test that needs it skips where it does not.
     static let isFelt: Bool = {
         final class Heard { var it = false }
