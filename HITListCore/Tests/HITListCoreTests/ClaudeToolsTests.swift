@@ -55,6 +55,17 @@ final class ClaudeToolsTests: XCTestCase {
         for word in ["Group", "label", "filter", "Inbox", "Flipboard", "Switchboard", "Shared Tasks"] { XCTAssertTrue(ClaudeTools.instructions.contains(word), word) }
     }
 
+    /// Round 44: a description is shown as Markdown, which has no mark for underline of its own.
+    func testADescriptionIsSaidToBeMarkdown() throws {
+        for tool in ["add_tasks", "update_tasks"] {
+            let words = try XCTUnwrap(properties(tool)["tasks"]?["items"]?["properties"]?["description"]?["description"]?.stringValue)
+            XCTAssertTrue(words.contains("Markdown") && words.contains("<u>underline</u>"), "\(tool): \(words)")
+            // The example is one: each of its styles is read.
+            let shown = NotesText(markdown: words).spans.map(\.style)
+            XCTAssertEqual(shown.prefix(5), [.bold, .italic, .underline, .strikethrough, .code], words)
+        }
+    }
+
     /// The whole list as a client gets it, once a conversation.
     func testTheListIsNoBurden() {
         let characters = ClaudeTools.all.map(\.json).map { ((try? $0.compactData()) ?? Data()).count }.reduce(0, +)

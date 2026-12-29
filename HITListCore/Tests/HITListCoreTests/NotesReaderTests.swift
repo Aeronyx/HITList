@@ -188,6 +188,14 @@ final class NotesReaderTests: XCTestCase {
             ("Run `scripts/test.sh core` first", "Run {c|scripts/test.sh core} first"),
             ("| When | What |\n|---|---|\n| **Mon** | Call |", "| When | What |\n|---|---|\n| {b|Mon} | Call |"),
             ("file\\_name\\_two \\[draft\\]", "file_name_two [draft]"),
+            ("### Steps\n1. Install it:\n   ```bash\n   brew install x_y\n   ```\n2. Run **`x`**\n\n> Note: *slow*",
+             "### Steps\n1.→Install it:\n   ```bash\n{c|   brew install x_y}\n   ```\n2.→Run {bc|x}\n\n> Note: {i|slow}"),
+            ("- [ ] **Milk** (2 L)\n- [x] ~~Eggs~~", "•→[ ] {b|Milk} (2 L)\n•→[x] {s|Eggs}"),
+            ("[**Q3 plan**](https://docs.example/d/1_a-B/edit#h=x) — due *Fri*",
+             "{b|Q3 plan}(https://docs.example/d/1_a-B/edit#h=x) — due {i|Fri}"),
+            ("1. **One**\n\n   More about it.\n\n2. **Two**\n   * a\n   * b", "1.→{b|One}\n\n   More about it.\n\n2.→{b|Two}\n→•→a\n→•→b"),
+            ("Budget: $5*2 + 10% ~ $20, see a_b.c@x.example", "Budget: $5*2 + 10% ~ $20, see a_b.c@x.example"),
+            ("First line  \nsecond\n\n---\n\n_Added by_ __Ana__", "First line  \nsecond\n\n---\n\n{i|Added by} {b|Ana}"),
             ("Oat\n• Oat\n• Soy", "Oat\n•→Oat\n•→Soy"),
         ])
     }
