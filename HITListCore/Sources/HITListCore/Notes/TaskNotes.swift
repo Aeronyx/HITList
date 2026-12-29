@@ -91,8 +91,12 @@ public enum TaskNotes {
             length += 1
             end = markdown.index(after: end)
         }
-        let shown = NotesShown(NotesText(markdown: String(markdown[..<end])))
-        var lines = shown.lines.map { line in
+        var piece = String(markdown[..<end])
+        // A block of code that goes on after the cut ends with it: without its last ``` it would be read as words with marks.
+        let fence = end < markdown.endIndex ? openFence(at: piece, in: markdown) : nil
+        if let fence { piece += "\n" + fence }
+        let shown = NotesShown(NotesText(markdown: piece))
+        var lines = shown.lines.dropLast(fence == nil ? 0 : 1).map { line in
             Line(marker: line.marker.map { $0.number.map { "\($0)." } ?? "•" }, level: line.marker?.level ?? 0,
                  words: NotesText(text: String(decoding: shown.units[line.wordRange], as: UTF16.self), spans: shown.spans[line.spans].map {
                      NotesSpan(range: NSRange(location: $0.range.location - line.words, length: $0.range.length), style: $0.style, link: $0.link)
@@ -101,6 +105,19 @@ public enum TaskNotes {
         while lines.last?.words.text.allSatisfy(\.isWhitespace) == true { lines.removeLast() }
         while lines.first?.words.text.allSatisfy(\.isWhitespace) == true { lines.removeFirst() }
         return lines
+    }
+
+    /// The ``` that end the block of code in which `piece`, the beginning of `markdown`, breaks off; nil when it breaks off in none.
+    private static func openFence(at piece: String, in markdown: String) -> String? {
+        guard piece.contains("```") else { return nil }
+        let units = Array(markdown.utf16)
+        var lines: [Range<Int>] = []
+        units.eachLine { line, _ in lines.append(line) }
+        let cut = piece.utf16.count
+        for (first, last) in NotesFence.all(in: units, lines) where lines[first].upperBound < cut && cut <= lines[last].upperBound {
+            return NotesFence(units, lines[first]).map { String(repeating: "`", count: $0.ticks) }
+        }
+        return nil
     }
 
     /// Whether there is anything to read: most descriptions are plain, and search asks this of every task at every key.
@@ -128,6 +145,8 @@ public enum TaskNotes {
         let units = markdown.utf16
         var at = units.startIndex
         var bare: String?
+        /// How many ticks began the block of code the line is in, and from how many on nothing further down ends one.
+        var code: Int?, unended = Int.max
         while let first = units[at...].firstIndex(where: { !NotesUnit.isSpace($0) }) {
             var line: [UInt16] = []
             at = first
@@ -137,9 +156,15 @@ public enum TaskNotes {
             }
             // Longer than any row: cut between two characters, not in one.
             if line.count > longestLine { line = Array(String(decoding: line, as: UTF16.self).dropLast().utf16) }
-            let block = NotesBlock(line, 0..<line.count)
+            let block = NotesBlock(line, 0..<line.count), fence = NotesFence(line, 0..<line.count)
             var shown = NotesShown()
-            if NotesFence(line, 0..<line.count) == nil {
+            if let ticks = code, !(fence.map { $0.canClose && $0.ticks >= ticks } ?? false) {
+                shown.units = line
+            } else if let fence {
+                let begins = code == nil && fence.ticks < unended && isEnded(fence, in: units[at...])
+                if code == nil, !begins { unended = min(unended, fence.ticks) }
+                code = begins ? fence.ticks : nil
+            } else {
                 NotesInline.read(line, block.words..<line.count, start: block.words, into: &shown, firstSpan: 0)
             }
             let words = shown.notes.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -150,6 +175,19 @@ public enum TaskNotes {
         }
         // Nothing but "---": better than a row that hides that there is something.
         return bare
+    }
+
+    /// Whether a block of code that begins with `fence` has its end in `rest`. As far as anybody looks for a row: one that long is taken for code.
+    private static func isEnded(_ fence: NotesFence, in rest: Substring.UTF16View) -> Bool {
+        var line: [UInt16] = [], count = 0
+        for unit in rest {
+            count += 1
+            if count > 10 * longestLine { return true }
+            guard NotesUnit.isLineEnd(unit) else { line.append(unit); continue }
+            if let end = NotesFence(line, 0..<line.count), end.canClose, end.ticks >= fence.ticks { return true }
+            line = []
+        }
+        return NotesFence(line, 0..<line.count).map { $0.canClose && $0.ticks >= fence.ticks } ?? false
     }
 
     /// Whether a row goes no further: at a line's end, or at a break inside a line (⌃⏎ makes one), which is none to Markdown.

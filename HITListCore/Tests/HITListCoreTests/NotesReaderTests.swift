@@ -118,6 +118,15 @@ final class NotesReaderTests: XCTestCase {
             ("https://a.example/foo\\_bar", "{https://a.example/foo_bar}(https://a.example/foo_bar)"),
             ("[https://a.example/x](https://a.example/x)", "{https://a.example/x}(https://a.example/x)"),
             ("xhttps://a.example", "xhttps://a.example"),
+            // Brackets with an end are its own, as parentheses are.
+            ("https://a.example/x[1][b]/y.", "{https://a.example/x[1][b]/y}(https://a.example/x[1][b]/y)."),
+            ("https://a.example/x\\[\\]=4", "{https://a.example/x[]=4}(https://a.example/x[]=4)"),
+            ("[see https://a.example/x[1]]", "[see {https://a.example/x[1]}(https://a.example/x[1])]"),
+            ("[https://a.example/x[1]](https://b.example)", "{https://a.example/x[1]}(https://b.example)"),
+            ("https://a.example/x[the plan](https://b.example)", "{https://a.example/x}(https://a.example/x){the plan}(https://b.example)"),
+            ("https://a.example/x[1", "{https://a.example/x}(https://a.example/x)[1"),
+            ("https://a.example/x[plan](https://b.example)", "{https://a.example/x}(https://a.example/x){plan}(https://b.example)"),
+            ("[https://a.example/x\\[1](https://b.example)", "{https://a.example/x[1}(https://b.example)"),
             ("`https://a.example`", "{c|https://a.example}"),
         ])
     }
@@ -140,10 +149,15 @@ final class NotesReaderTests: XCTestCase {
             ("- a\n            - b", "•→a\n→•→b"),
             ("- 0\n  - 1\n    - 2\n      - 3\n        - 4\n          - 5\n        - 4\n- 0",
              "•→0\n→•→1\n→→•→2\n→→→•→3\n→→→→•→4\n→→→→•→5\n→→→→•→4\n•→0"),
-            // A blank line and a line set in belong to the list; any other ends it.
+            // A blank line, a line set in and words right under an item belong to the list, as Markdown has it; any other line ends it.
             ("- a\n\n  - b", "•→a\n\n→•→b"),
             ("- a\n  more\n  - b", "•→a\n  more\n→•→b"),
-            ("- a\nmore\n  - b", "•→a\nmore\n•→b"),
+            ("- a\nmore\n  - b", "•→a\nmore\n→•→b"),
+            ("- a\nmore\nand more\n  - b\n- c", "•→a\nmore\nand more\n→•→b\n•→c"),
+            ("- a\n\nmore\n  - b", "•→a\n\nmore\n•→b"),
+            ("- a\n\n  more\nand more\n  - b", "•→a\n\n  more\nand more\n→•→b"),
+            ("- a\n\n```\nx\n```\n  - b", "•→a\n\n```\n{c|x}\n```\n•→b"),
+            ("- a\n\n  ```\n  x\n\n  ```\n  - b", "•→a\n\n  ```\n{c|  x}\n\n  ```\n→•→b"),
             ("Shopping:\n- milk\n- **eggs**", "Shopping:\n•→milk\n•→{b|eggs}"),
             ("- [ ] open\n- [x] done", "•→[ ] open\n•→[x] done"),
             ("- a\r\n- b\r\n\r\nc", "•→a\n•→b\n\nc"),

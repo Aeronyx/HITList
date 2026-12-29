@@ -22,7 +22,9 @@ struct NotesWriter {
     private var ending = [NotesUnit.newline]
 
     private var out: [UInt16] = []
+    /// What a reader makes of the lines written so far, and the levels as they were shown.
     private var state = NotesListState()
+    private var levels = NotesLevels()
 
     static func markdown(_ notes: NotesText, over original: String) -> String {
         let old = NotesReader(original)
@@ -100,7 +102,7 @@ struct NotesWriter {
     /// ``` lines go back as they stand when what is between them is nothing but letters; else they are made letters themselves.
     private mutating func findBlocks() {
         var fences: [(line: Int, fence: NotesFence)] = []
-        for (index, line) in new.lines.enumerated() where line.marker == nil && line.spans.isEmpty {
+        for (index, line) in new.lines.enumerated() where line.marker == nil && writtenSpans(of: line).isEmpty {
             // "\```" in what was stored is ticks and no fence, and stays so.
             if let stored = match[index], isKept[index], !hasPlainBytes(old.sources[stored]) { continue }
             if let fence = NotesFence(new.units, line.range) { fences.append((index, fence)) }
@@ -130,7 +132,17 @@ struct NotesWriter {
     private func hasPlainBytes(_ source: NotesReader.Source) -> Bool { !old.units[source.range].contains(NotesUnit.backslash) }
 
     private func isOnlyLetters(_ line: Int) -> Bool {
-        new.lines[line].marker == nil && new.spans[new.lines[line].spans].allSatisfy { $0.style == .code && $0.link == nil }
+        new.lines[line].marker == nil && writtenSpans(of: new.lines[line]).allSatisfy { $0.style == .code && $0.link == nil }
+    }
+
+    /// The styles and links of `line` without those of nothing but blanks, which `NotesWords` drops.
+    private func writtenSpans(of line: NotesShown.Line) -> [NotesSpan] {
+        guard !line.spans.isEmpty else { return [] }
+        let first = new.units[line.wordRange].firstIndex { !NotesUnit.isBlank($0) } ?? line.range.upperBound
+        return new.spans[line.spans].filter { span in
+            guard span.range.upperBound > first else { return false }
+            return span.link != nil || span.style.contains(.code) || new.units[Range(span.range)!].contains { !NotesUnit.isSpace($0) }
+        }
     }
 
     // MARK: - Numbers
@@ -162,8 +174,8 @@ struct NotesWriter {
         var index = 0
         while index < new.lines.count {
             if let end = blocks[index] {
-                state.plain(column: NotesBlock(new.units, new.lines[index].range).column)
                 for line in index...end {
+                    pass(line)
                     out += new.units[new.lines[line].range]
                     endLine(line)
                 }
@@ -185,21 +197,36 @@ struct NotesWriter {
         out += end
     }
 
+    /// `line`, which is no item to a reader, is written.
+    private mutating func pass(_ line: Int) {
+        let shown = NotesBlock(new.units, new.lines[line].range)
+        state.pass(shown)
+        levels.pass(shown)
+    }
+
     private mutating func writeItem(_ index: Int, _ marker: NotesMarker) {
         let stored = match[index].map { old.sources[$0] }
-        if isKept[index], let stored {
+        let block = isKept[index] ? stored.map { NotesBlock(old.units, $0.range) } : nil
+        if let stored, let block, !block.isItem {
+            // "1\.\t" is no list's line to a reader, and looks like one.
+            pass(index)
+            out += old.units[stored.range]
+            return
+        }
+        let shownLevel = marker.level
+        var marker = marker
+        marker.level = levels.item(shownLevel)
+        if let stored, let block {
             // The bytes as they are, if they mean the same under the lines that are above them now.
             var after = state
-            let read = NotesBlock(old.units, stored.range).pass(&after)
-            // "1\.\t" is no list's line to a reader, and looks like one.
-            if read == nil || (read == marker && (stored.number == marker.number || !isRenumbered[index])) {
+            if after.item(column: block.column, number: block.number) == marker, stored.number == marker.number || !isRenumbered[index] {
                 state = after
                 out += old.units[stored.range]
                 return
             }
         }
         let level = min(marker.level, state.depth)
-        let column = level < state.depth ? state.column(of: level) : columnOfNewLevel(level, at: index)
+        let column = level < state.depth ? state.column(of: level) : columnOfNewLevel(level, shownAs: shownLevel, at: index)
         _ = state.item(column: column, number: marker.number)
         if let stored, stored.column == column {
             out += old.units[stored.range.lowerBound..<stored.range.lowerBound + indentation(of: stored)]
@@ -219,9 +246,7 @@ struct NotesWriter {
 
     private mutating func writePlain(_ index: Int) {
         let stored = match[index].map { old.sources[$0] }
-        let line = new.lines[index].range
-        let block = NotesBlock(new.units, line)
-        if block.first == line.upperBound { state.blank() } else { state.plain(column: block.column) }
+        pass(index)
         if isKept[index], let stored, !stored.isFenced, !looseTicks.contains(index) {
             out += old.units[stored.range]
         } else {
@@ -231,15 +256,15 @@ struct NotesWriter {
 
     /// Where the first item of a level stands: under the next of its kind if that one stays, else four spaces in, which every reader of
     /// Markdown takes for a level.
-    private func columnOfNewLevel(_ level: Int, at index: Int) -> Int {
+    private func columnOfNewLevel(_ level: Int, shownAs shown: Int, at index: Int) -> Int {
         let least = level == 0 ? 0 : state.column(of: level - 1) + 2
         for line in new.lines.indices[(index + 1)...].prefix(40) {
             guard let marker = new.lines[line].marker else {
                 if new.lines[line].range.isEmpty { continue }
                 break
             }
-            if marker.level < level { break }
-            guard marker.level == level else { continue }
+            if marker.level < shown { break }
+            guard marker.level == shown else { continue }
             if isKept[line], let stored = match[line], old.sources[stored].column >= least { return old.sources[stored].column }
             break
         }

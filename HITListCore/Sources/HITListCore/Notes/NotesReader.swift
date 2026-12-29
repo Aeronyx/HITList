@@ -38,8 +38,10 @@ struct NotesReader {
         var index = 0
         while index < ranges.count {
             if let end = fences[index] {
-                state.plain(column: NotesBlock(units, ranges[index].line).column)
-                for k in index...end { addCode(ranges[k].line, next: ranges[k].next, isEdge: k == index || k == end) }
+                for k in index...end {
+                    state.pass(NotesBlock(units, ranges[k].line))
+                    addCode(ranges[k].line, next: ranges[k].next, isEdge: k == index || k == end)
+                }
                 index = end + 1
             } else {
                 add(ranges[index].line, next: ranges[index].next, state: &state)
@@ -50,11 +52,13 @@ struct NotesReader {
 
     private mutating func add(_ line: Range<Int>, next: Int, state: inout NotesListState) {
         let block = NotesBlock(units, line)
-        let marker = block.pass(&state)
+        let marker = block.isItem ? state.item(column: block.column, number: block.number) : nil
         begin(line, next: next, block: block, marker: marker)
         NotesInline.read(units, block.words..<line.upperBound, start: max(block.first, block.words), into: &shown,
                          firstSpan: shown.lines[shown.lines.count - 1].spans.lowerBound)
         finish()
+        // By what is shown of it: the editor, which knows no more, then sees the same list.
+        if marker == nil { state.pass(NotesBlock(shown.units, shown.lines[shown.lines.count - 1].range)) }
     }
 
     private mutating func addCode(_ line: Range<Int>, next: Int, isEdge: Bool) {
@@ -93,7 +97,7 @@ struct NotesBlock {
     private(set) var words: Int
     private(set) var isItem = false
     private(set) var number: Int?
-    private let isBlank: Bool
+    let isBlank: Bool
 
     init(_ units: [UInt16], _ line: Range<Int>) {
         var i = line.lowerBound, column = 0
@@ -142,13 +146,6 @@ struct NotesBlock {
             if unit == units[i] { count += 1 } else if !NotesUnit.isBlank(unit) { return false }
         }
         return count >= 3
-    }
-
-    /// Tells `state` of the line; a list's gets its marker back.
-    func pass(_ state: inout NotesListState) -> NotesMarker? {
-        if isItem { return state.item(column: column, number: number) }
-        if isBlank { state.blank() } else { state.plain(column: column) }
-        return nil
     }
 }
 

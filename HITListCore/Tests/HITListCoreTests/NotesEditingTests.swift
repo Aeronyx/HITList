@@ -119,6 +119,47 @@ final class NotesEditingTests: XCTestCase {
         ])
     }
 
+    /// Words right under an item are its own, as Markdown has it, and what is under it stays where it is. A blank line between them ends
+    /// the list there: what was under the item moves out, and stays beside each other.
+    func testWordsBetweenAnItemAndThoseUnderIt() {
+        check({ NotesEditing.typed("B", in: $0, selection: $1) }, [
+            ("1.→a\n|\n→•→b\n→•→c", nil),
+            ("1.→a\nword\n|\n→•→b\n→•→c", nil),
+            ("1.→a\n\n|\n→•→b\n→→•→c\n→•→d\n2.→e", "1.→a\n\nB|\n•→b\n→•→c\n•→d\n2.→e"),
+            ("1.→a\n\n12.|\n→•→b", "1.→a\n\n12.B|\n•→b"),
+            ("1.→a\n\nword|\n•→b\n→•→c", nil),
+            ("1.→a\n\n  |\n→•→b", nil),
+            ("1.→a|\n\n→•→b", nil),
+            ("a\n\n|\n•→b", nil),
+            // A line of code at the margin ends it as any other does.
+            ("1.→a\n  ```\n\n|\n  ```\n→•→b", "1.→a\n  ```\n\nB|\n  ```\n•→b"),
+        ])
+        // It may yet be an item.
+        for mark in ["-", "*", "1"] { check({ NotesEditing.typed(mark, in: $0, selection: $1) }, [("1.→a\n\n|\n→•→b", nil)]) }
+        check({ NotesEditing.typed(" ", in: $0, selection: $1) }, [
+            ("1.→a\n\n-|\n→•→b", "1.→a\n\n•→|\n→•→b"),
+            ("1.→a\n\n12|\n→•→b", "1.→a\n\n12 |\n•→b"),
+        ])
+        check({ NotesEditing.returnKey(in: $0, selection: $1) }, [
+            ("•→a\n|word\n→•→b\n→•→c", "•→a\n\n|word\n•→b\n•→c"),
+            ("•→a\nwo|rd\n→•→b", nil),
+            ("•→a\nword|\n→•→b", nil),
+        ])
+        check({ NotesEditing.replacing($1, with: NotesText(text: "x\n\ny"), in: $0) }, [
+            ("•→a\n|\n→•→b\n→•→c", "•→a\nx\n\ny|\n•→b\n•→c"),
+            ("•→a\n|\n•→b\n→•→c", nil),
+        ])
+        // What goes takes nothing along that was beside it.
+        check({ NotesEditing.replacing($1, with: NotesText(), in: $0) }, [
+            ("te‹xt\n•→a›b\n→•→c\n→•→d", "te|b\n•→c\n•→d"),
+            ("•→a\n→•→b‹\n→→•→c›\n→→→•→d\n→→→•→e", "•→a\n→•→b|\n→→•→d\n→→•→e"),
+        ])
+        check({ NotesEditing.tab(in: $0, selection: $1, outward: false) }, [
+            ("•→a\nword\n•→b|", "•→a\nword\n→•→b|"),
+            ("•→a\n•→b|\nword\n→•→c", "•→a\n→•→b|\nword\n→→•→c"),
+        ])
+    }
+
     // MARK: - Tab
 
     func testTab() {
@@ -416,6 +457,40 @@ final class NotesEditingTests: XCTestCase {
             XCTAssertTrue(left <= kept && left >= kept - 40, "\(left) of \(kept): " + what)
             XCTAssertLessThan(edit.selection.upperBound, after.text.utf16.count + 1, what)
             XCTAssertEqual(NotesShown(NotesText(markdown: after.markdown(over: ""))).lines.map(\.marker), NotesShown(after).lines.map(\.marker), what)
+        }
+    }
+
+    /// What a letter, Return and a deletion leave, by a rule or by the text view alone, is what is shown when it is opened again. But for the
+    /// numbers: two lists stored as "1. 1." that meet, because the blank line between them goes, are counted through.
+    func testWhatIsTypedReadsBackAsItIsShown() {
+        var dice = NotesDice(6)
+        func inLines(_ notes: NotesText) -> [String] {
+            let shown = NotesShown(notes)
+            return shown.lines.map { line in
+                "\(line.marker.map { "\($0.level) \($0.kind) " } ?? "")" + String(decoding: shown.units[line.wordRange], as: UTF16.self)
+            }
+        }
+        for _ in NotesDice.rounds(1_500) {
+            var lines = ["a"]
+            for _ in 0..<Int.random(in: 2...8, using: &dice) {
+                lines.append(["", "", "word", "  set in", "- b", "- b", "  - c", "  - c", "    - d", "1. e", "   1. f", "```"].randomElement(using: &dice)!)
+            }
+            let stored = lines.joined(separator: "\n"), start = NotesText(markdown: stored), length = start.text.utf16.count
+            let selection = NotesEditing.clamped(NSRange(location: Int.random(in: 0...length, using: &dice), length: 0), in: start, from: nil)
+            let line = NotesLineAt(start, selection.location)!
+            var keys: [(String, NSRange, NotesEdit?)] = [
+                ("x", selection, NotesEditing.typed("x", in: start, selection: selection)),
+                ("\n", selection, NotesEditing.returnKey(in: start, selection: selection)),
+            ]
+            if selection.location > line.wordsStart || (line.marker == nil && line.start > 0) {
+                let letter = NSRange(location: selection.location - 1, length: 1)
+                keys.append(("", letter, NotesEditing.replacing(letter, with: NotesText(), in: start)))
+            }
+            for (key, range, edit) in keys {
+                let after = edit.map(start.applying) ?? start.replacing(range, with: NotesText(text: key))
+                let read = NotesText(markdown: after.markdown(over: stored))
+                XCTAssertEqual(inLines(read), inLines(after), "\(key.debugDescription) in \(show(start, range).debugDescription)")
+            }
         }
     }
 
