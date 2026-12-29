@@ -10,9 +10,9 @@ import UIKit.UIGestureRecognizerSubclass
 /// a text view, lets UIKit do all it does (the keyboard, the double tap that selects a word, the menu on the caret), and
 /// then puts the caret at the letter under the finger. It takes no touch from anything.
 ///
-/// It leaves alone: a tap on a quick-add highlight (that switches the highlight off), the second tap of a double tap, a
-/// tap on a selection, an input method's composition and a pointer's click (UIKit places those exactly). A tap on the
-/// caret itself is how the Paste menu is asked for: UIKit brings it only while the caret is at a word's edge, so inside a
+/// It leaves alone: a tap on a quick-add highlight (that switches the highlight off) or on a description's link (that opens
+/// it), the second tap of a double tap, a tap on a selection, an input method's composition and a pointer's click (UIKit
+/// places those exactly). A tap on the caret itself is how the Paste menu is asked for: UIKit brings it only while the caret is at a word's edge, so inside a
 /// word the caret is put back where it was and the same menu is brought from here.
 @MainActor
 final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteractionDelegate {
@@ -93,6 +93,7 @@ final class CaretTaps: NSObject, UIGestureRecognizerDelegate, UIEditMenuInteract
         guard let tap = recognizer as? Tap, touch.type == .direct, let input = Self.textInput(under: touch.view) else { return false }
         let point = touch.location(in: input)
         if let title = input as? HighlightUITextView, title.run(at: point) != nil { return false }
+        if let notes = input as? NotesUITextView, notes.link(under: point) != nil { return false }
         touches += 1
         // A finger that stops the text, or the page it stands on, still gliding from the last one: it wants nothing else.
         if Self.isGliding(input) { return false }
