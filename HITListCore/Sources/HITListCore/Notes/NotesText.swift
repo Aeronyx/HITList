@@ -47,14 +47,33 @@ public struct NotesText: Hashable, Sendable {
 
     /// Reads what is stored. Lenient: what is no Markdown is words.
     public init(markdown: String) {
-        // The contract alone: brief 231 writes the reader.
-        self.init(text: markdown)
+        self = NotesReader(markdown).shown.notes
     }
 
     /// What to store, given what was stored: every line that has not changed since keeps its own bytes, so a description nobody touched
     /// is never rewritten.
     public func markdown(over original: String) -> String {
-        // The contract alone: brief 231 writes the writer.
-        text
+        NotesWriter.markdown(self, over: original)
     }
+
+    /// The text with `content` in the place of `range`, and every span where its letters went.
+    public func replacing(_ range: NSRange, with content: NotesText) -> NotesText {
+        let more = content.text.utf16.count - range.length
+        var out = NotesText(text: (text as NSString).replacingCharacters(in: range, with: content.text))
+        func add(_ span: NotesSpan, _ from: Int, _ to: Int) {
+            guard from < to else { return }
+            if let last = out.spans.last, last.range.upperBound == from, last.style == span.style, last.link == span.link {
+                out.spans[out.spans.count - 1].range.length += to - from
+            } else {
+                out.spans.append(NotesSpan(range: NSRange(location: from, length: to - from), style: span.style, link: span.link))
+            }
+        }
+        for span in spans { add(span, span.range.location, min(span.range.upperBound, range.location)) }
+        for span in content.spans { add(span, span.range.location + range.location, span.range.upperBound + range.location) }
+        for span in spans { add(span, max(span.range.location, range.upperBound) + more, span.range.upperBound + more) }
+        return out
+    }
+
+    /// The text after `edit`.
+    public func applying(_ edit: NotesEdit) -> NotesText { replacing(edit.range, with: edit.replacement) }
 }
