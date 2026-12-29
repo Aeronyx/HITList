@@ -34,10 +34,11 @@
 # CD_*, CDMR, Users); anything else in its Development is listed and left out (round 28's test runs of HITList's own
 # sync engine once left HL* types there; George reset that side on 2026-11-16).
 #
-# The preflight's tests run side by side (scripts/test.sh, round 44) and at full depth when sync, Claude's tools or the import changed since
-# the last build's tag; the two archives are built side by side too, each in an empty folder of its own. Exports, checks and uploads come
-# one after the other, and nothing is exported before both archives are there. A run that stops before the upload, by a failure or by
-# Ctrl-C, takes the build number back, so the next one can start. How long each step took is said after it, and all of them at the end.
+# The preflight's tests run side by side (scripts/test.sh, round 44) and at full depth when sync, Claude's tools, the import or dates changed
+# since the last build's tag (scripts/changed-tests.sh); the two archives are built side by side too, each in an empty folder of its own. Exports, checks and uploads come
+# one after the other, and nothing is exported before both archives are there. A run that stops before the upload, by a check that fails, a
+# command that fails or Ctrl-C, says where, and takes the build number back, so the next one can start. How long each step took is said after
+# it, and all of them at the end.
 # `scripts/test.sh scripts` runs this script against a pretend Xcode: every way it stops, and that it uploads nothing then.
 #
 # The sync engine (dev/SYNC-ENGINE.md) has a container of its own (SYNC_CONTAINER_ID) and its schema is a file in the
@@ -106,22 +107,39 @@ step_ends() {
 step() { step_ends; STEP="$1"; STEP_BEGAN=$SECONDS; print -P "\n%F{cyan}== $1%f"; }
 tell_times() { step_ends; print "\nHow long it took:"; print -l -- "  "${^TIMES} "  $(took $SECONDS) in all"; }
 
-# Until something may have been uploaded, a run that stops takes back what it changed in project.yml.
-CHANGED=0
+# However a run stops, it says so, and until something may have been uploaded it takes back what it changed. The folder had no changes when
+# it began (checked below), so the files a bump changes, project.yml and what xcodegen makes of it, are taken from the last commit.
+CHANGED=0; UPLOADING=0; SAID=0
+BUMPED=(project.yml HITList.xcodeproj HITList/Info.plist)
 revert_bump() {
+  trap '' INT TERM HUP; set +e # neither a second Ctrl-C nor something that fails may stop this halfway
   if (( CHANGED )); then
-    git checkout -q -- project.yml
-    xcodegen generate >/dev/null 2>&1 || true
     CHANGED=0
-    print "Nothing was uploaded; the build number is as it was."
+    if git checkout -q -- $BUMPED && git diff --quiet HEAD -- $BUMPED; then print "Nothing was uploaded; the build number is as it was."
+    else print -P "%F{red}Nothing was uploaded, but the build number could not be taken back. Before the next run: git checkout -- $BUMPED%f"; fi
+  elif (( UPLOADING )); then
+    print "Build $NEXT may be with Apple already, so its number is not taken back and the folder stays as it is: tell Claude before the next run."
   fi
 }
-fail() { print -P "%F{red}✗ $1%f"; step_ends; revert_bump; exit 1; }
+fail() { SAID=1; print -P "%F{red}✗ $1%f"; step_ends; revert_bump; exit 1; }
 # Two archives in the background do not hear Ctrl-C: they are told (stop_all).
 source scripts/test-parts.sh
-trap 'print -P "\n%F{red}✗ interrupted%f"; stop_all; revert_bump; exit 130' INT TERM HUP
+interrupted() { trap '' INT TERM HUP; set +e; SAID=1; print -P "\n%F{red}✗ interrupted%f"; stop_all; revert_bump; exit 130; }
+trap interrupted INT TERM HUP
+# A command that fails with no `fail` of its own ends the script on the spot (`set -e`): a full disk, a tool that is gone. Both traps: zsh
+# 5.9 leaves EXIT out when that happens in a function, and ZERR knows the line. Not in the background, where one archive's failure would take
+# the number back under the other.
+stopped() { # <exit code> [<the line in a function's caller> <the line>]
+  (( $1 == 0 || SAID || ZSH_SUBSHELL )) && return 0
+  SAID=1; local line="${2:-${3:-}}"
+  print -P "\n%F{red}✗ stopped${STEP:+ in \"$STEP\"}: a command failed with $1${line:+ (scripts/release.sh, line $line)}%f"
+  step_ends; revert_bump; exit $1
+}
+trap 'stopped $? "${${funcfiletrace[-1]-}##*:}" $LINENO' ZERR
+trap 'stopped $?' EXIT
 
-if [[ -n "$(git status --porcelain)" ]]; then
+DIRTY=$(git status --porcelain)
+if [[ -n "$DIRTY" ]]; then
   fail "working tree is dirty; commit or stash first so the release tag matches what was built"
 fi
 
@@ -248,7 +266,7 @@ if [[ -d "$LAST_ARCHIVE" ]]; then
   SIGNING=$(mktemp -d)
   if ! xcodebuild -exportArchive -archivePath "$LAST_ARCHIVE" -exportOptionsPlist ExportOptions.plist \
        -exportPath "$SIGNING/out" -allowProvisioningUpdates > "$SIGNING/export.log" 2>&1; then
-    grep -E "^error:|^  [A-Z]" "$SIGNING/export.log" | sort -u | head -8
+    grep -E "^error:|^  [A-Z]" "$SIGNING/export.log" | sort -u | head -8 || true
     if grep -q "No Accounts" "$SIGNING/export.log"; then
       print -P "%F{yellow}Xcode has no developer account. Open Xcode → Settings… → Accounts, add your Apple Account (+), sign in, and run this again.%f"
     fi
@@ -293,7 +311,7 @@ xcodegen generate >/dev/null
 # Nothing is archived until every suite passes: HITListCore, the app tests on the Mac and (unless --quick)
 # on the iPhone simulator. The upload that follows cannot be taken back, so the bump is reverted on failure. A test that
 # fails once and then passes alone (scripts/test.sh, "A second try") does not stop it; the last line of the run says so.
-# Full depth when what the last build did not have touches sync, Claude's tools or the import, or when that can't be told.
+# Full depth when what the last build did not have touches sync, Claude's tools, the import or dates, or when that can't be told.
 if (( TESTS )); then
   SUITES=(core macos ios); if (( QUICK )); then SUITES=(core macos); fi
   DEPTH=$(scripts/changed-tests.sh --depth "build-$CURRENT") || DEPTH=whole
@@ -360,7 +378,7 @@ for p in $PLATFORMS; do
   step "Export $p"
   if ! xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist ExportOptions.plist \
        -exportPath "$OUT" -allowProvisioningUpdates > "$LOGDIR/export-$p.log" 2>&1; then
-    grep -E "error:|EXPORT FAILED" -A2 "$LOGDIR/export-$p.log" | head -20
+    grep -E "error:|EXPORT FAILED" -A2 "$LOGDIR/export-$p.log" | head -20 || true
     fail "export $p failed (log: $LOGDIR/export-$p.log)"
   fi
   [[ -f "$ARTIFACT" ]] || fail "export $p produced no artifact"
@@ -431,7 +449,7 @@ rm -rf "$ARCHIVE_BUILD"
 # ---- upload -------------------------------------------------------------------------------------
 if (( UPLOAD )); then
   # From here on the build number may be used up: it is never taken back.
-  CHANGED=0
+  CHANGED=0; UPLOADING=1
   for p in $PLATFORMS; do
     case $p in
       ios)   ARTIFACT="$ROOT/build.noindex/ios/HITList.ipa" ;;
@@ -487,6 +505,7 @@ Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>"
     echo "tagged v$NEW_VERSION"
   fi
 fi
+UPLOADING=0
 
 tell_times
 print -P "\n%F{green}Done. Version $MARKETING build $NEXT.%f"
