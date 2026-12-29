@@ -259,7 +259,7 @@ final class NotesWriterTests: XCTestCase {
         let stored = String(repeating: paragraph, count: 20_000 / paragraph.utf16.count + 1)
         let shown = NotesText(markdown: stored)
         let typed = shown.replacing(NSRange(location: shown.text.utf16.count / 2, length: 0), with: NotesText(text: "x"))
-        let took = (0..<5).map { _ in ContinuousClock().measure { _ = typed.markdown(over: stored) } }.min()!
+        let took = (0..<5).map { _ in processorTime { _ = typed.markdown(over: stored) } }.min()!
         XCTAssertLessThan(took, .milliseconds(150))
         XCTAssertGreaterThan(stored.utf16.count, 20_000)
     }

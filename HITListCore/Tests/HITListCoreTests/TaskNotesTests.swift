@@ -127,13 +127,8 @@ final class TaskNotesTests: XCTestCase {
         let short = "**Call** the bank about the *card*, and ask for a new one. Then write it down here, so that it is found next year.\n"
         let long = String(repeating: short, count: 100_000 / short.count + 1)
         let oneLine = String(repeating: "**word** ", count: 100_000 / 9)
-        // Processor time: beside nine other test processes the clock on the wall says nothing.
-        func cost(_ text: String) -> Double {
-            (0..<7).map { _ in
-                let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-                for _ in 0..<300 { _ = TaskNotes.firstLine(of: text) }
-                return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began)
-            }.min()!
+        func cost(_ text: String) -> Duration {
+            (0..<7).map { _ in processorTime { for _ in 0..<300 { _ = TaskNotes.firstLine(of: text) } } }.min()!
         }
         let least = cost(short)
         // The long text is 860 times the short one, and 14 times the 60 lines below: read whole it would cost that much more.

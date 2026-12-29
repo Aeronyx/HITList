@@ -34,3 +34,10 @@ enum TestDepth {
     static func of<T>(_ everyday: T, whole: T) -> T { isWhole ? whole : everyday }
     static func onlyWhole(_ why: String) throws { try XCTSkipUnless(isWhole, "whole runs only: \(why)") }
 }
+
+/// What `work` costs this thread in processor time. The suite runs beside many other test processes, and the clock on the wall tells of them.
+func processorTime(_ work: () -> Void) -> Duration {
+    let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    work()
+    return .nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began))
+}

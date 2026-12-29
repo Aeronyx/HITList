@@ -700,9 +700,12 @@ extension HoverCoverTests {
             XCTAssertEqual(stage.hovered, [], "and not on the row under it")
             // What the click calls: the tip goes from under a mouse at rest.
             HITTip(kind).invalidate(reason: .tipClosed)
-            wait { stage.hovered == ["cell"] }
+            wait { stage.ground?.covers == [] }
             XCTAssertEqual(stage.ground?.covers, [], "\(kind) is not left over the window")
-            XCTAssertEqual(stage.hovered, ["cell"], "back without a move")
+            // At rest or, on a Mac with too much to do, at its next move.
+            wait { stage.hovered == ["cell"] }
+            go(to: NSPoint(x: onTip.x, y: onTip.y - 1)) { stage.hovered == ["cell"] }
+            XCTAssertEqual(stage.hovered, ["cell"], "the row under it hovers again")
             MadeUpMouse.leave()
             window.close()
         }

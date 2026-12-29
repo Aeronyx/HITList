@@ -226,8 +226,7 @@ final class NotesReaderTests: XCTestCase {
                       "```\n", "- ", "1. a\n", "    - a\n", "* *", "**a** "]
         for piece in pieces {
             let text = String(repeating: piece, count: 20_000 / piece.count)
-            let clock = ContinuousClock()
-            let took = clock.measure { _ = NotesText(markdown: text).text.count }
+            let took = processorTime { _ = NotesText(markdown: text).text.count }
             XCTAssertLessThan(took, .seconds(2), "\(piece.debugDescription) took \(took)")
         }
     }
