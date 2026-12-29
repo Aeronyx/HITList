@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # HITList Privacy Policy
 
-Effective 2026-12-27.
+Effective 2026-12-29.
 
 ## Who we are
 

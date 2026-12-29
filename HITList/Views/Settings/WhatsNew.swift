@@ -20,6 +20,19 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
+        // 1.0.3 (round 44): the first day with HITList as George's main app.
+        Entry(version: "1.0.3", items: [
+@@WHATSNEW@@
+            "Mac: “Add task” at the end of a list opens in full view, and the list stays still.",
+            "Check off several tasks quickly: they leave together, so the next one stays where it is.",
+            "Mac: point at a task to edit or reschedule it, or drag it to Today, the Inbox or a Group.",
+            "Sort by hand: put the Inbox or any Group in your own order.",
+            "Speak a task: press the waveform in quick add and say it, date and all. Paste a list, and add every line as its own task.",
+            "Adding a task has a small sound. Extras → Adding a task has another, or none.",
+            "iPhone: Settings is always at the top right, one tap from every page.",
+            "iPhone: keep a task on your Lock Screen. Hold it, choose Show on Lock Screen, and check it off right there.",
+            "Tell Siri a task in one sentence: “Remind me to buy dog food in HITList”. Needs iOS 27 or macOS 27 with Apple Intelligence.",
+        ]),
         // 1.0.2 (round 43): the iPhone's bottom bar, and a failed save on iOS and macOS 26.
         Entry(version: "1.0.2", items: [
             "iPhone: the bar at the bottom answers the moment you tap it, and its pages open faster.",
