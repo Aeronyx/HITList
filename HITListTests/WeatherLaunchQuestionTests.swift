@@ -2,7 +2,8 @@ import XCTest
 import SwiftData
 @testable import HITList
 
-/// Briefs 83 and 209: the location question, as one pure decision. Asked once, in a Release build or a Debug build
+/// Briefs 83 and 209, round 44: the location question, as one pure decision. Asked once (again only where the device
+/// holds no answer, at most every thirty days), in a Release build or a Debug build
 /// launched with `-askLocationAtLaunch YES` (or `dryrun`); never in a test, a demo or a screenshot run, with Companions
 /// or Weather off, once asked, or once the permission is answered. Its moment (brief 209): never on an empty first
 /// launch; `afterATask` after the first task added here, `afterTheLists` on a store that already holds tasks; always in
@@ -54,15 +55,46 @@ final class WeatherLaunchQuestionTests: XCTestCase {
     func testAnUpdateThatWasNeverAskedIsAskedOnce() {
         // 0.9.2 never asked anyone who did not touch the switch: the key was never written, so Weather reads on.
         XCTAssertEqual(decide(ready { $0.addedTaskHere = false; $0.quietFor = 30 }), .ask)
-        XCTAssertEqual(decide(ready { $0.asked = true }), .never, "the next launch asks nothing")
+        XCTAssertEqual(decide(ready { $0.asked = true; $0.askedAt = $0.now.addingTimeInterval(-3_600) }), .never,
+                       "the next launch asks nothing")
     }
 
     func testOnceAnsweredItIsNeverAskedAgain() {
         for answered in [WeatherAccess.allowed, .denied, .restricted] {
             XCTAssertEqual(decide(ready(), access: answered), .answered, "\(answered): nothing to ask")
         }
-        XCTAssertEqual(decide(ready { $0.asked = true }, access: .notDetermined), .never,
-                       "asked before (Allow Once lapses back to not determined): HITList never asks again by itself")
+        for answered in [WeatherAccess.allowed, .denied, .restricted] {
+            for askedAt in [nil, Date.now.addingTimeInterval(-400 * 86_400)] {
+                XCTAssertEqual(decide(ready { $0.asked = true; $0.askedAt = askedAt }, access: answered), .never,
+                               "\(answered) is an answer, however long ago it was given")
+            }
+        }
+    }
+
+    // MARK: - A device that holds no answer (round 44)
+
+    /// George's Mac: asked by a version that kept no day, and macOS holds no answer. Once more, at the usual moment.
+    func testAskedBeforeWithNoAnswerOnFileIsAskedOnceMoreAtTheUsualMoment() {
+        let lost: (inout LaunchLocationQuestion.Situation) -> Void = { $0.asked = true; $0.addedTaskHere = false }
+        XCTAssertEqual(decide(ready { lost(&$0); $0.quietFor = LaunchLocationQuestion.afterTheLists }), .ask)
+        XCTAssertEqual(decide(ready { lost(&$0); $0.quietFor = 5 }), .later, "never in the first seconds")
+        XCTAssertEqual(decide(ready { lost(&$0); $0.quietFor = 60; $0.isScreenClear = false }), .later)
+        XCTAssertEqual(decide(ready { lost(&$0); $0.quietFor = 60; $0.isInFront = false }), .later)
+        XCTAssertEqual(decide(ready { lost(&$0); $0.quietFor = 60; $0.holdsTasks = false }), .waitForTask)
+        XCTAssertEqual(decide(ready { lost(&$0); $0.quietFor = 60; $0.weatherOn = false }), .never, "switched off keeps it off")
+        XCTAssertEqual(decide(ready { lost(&$0); $0.quietFor = 60; $0.companionsOn = false }), .never)
+        XCTAssertEqual(decide(ready { lost(&$0); $0.quietFor = 60; $0.build = .debug }), .never)
+        XCTAssertEqual(decide(ready { lost(&$0); $0.quietFor = 60; $0.isTestHost = true }), .never)
+    }
+
+    func testAtMostEveryThirtyDays() {
+        let day: TimeInterval = 86_400
+        func after(_ days: Double) -> LaunchLocationQuestion.Decision {
+            decide(ready { $0.asked = true; $0.askedAt = $0.now.addingTimeInterval(-days * day) })
+        }
+        XCTAssertEqual([0, 1, 29.9].map(after), [.never, .never, .never], "left unanswered, or Allow Once ran out: a month's peace")
+        XCTAssertEqual([30, 31, 400].map(after), [.ask, .ask, .ask])
+        XCTAssertEqual(after(-300), .ask, "a clock that was a year ahead that day does not silence it for a year")
     }
 
     func testWeatherOrCompanionsOffNeverAsk() {
@@ -109,7 +141,7 @@ final class WeatherLaunchQuestionTests: XCTestCase {
         var reads = 0
         for situation in [ready { $0.build = .debug }, ready { $0.isTestHost = true },
                           ready { $0.weatherOn = false }, ready { $0.companionsOn = false },
-                          ready { $0.asked = true }, ready { $0.isInFront = false },
+                          ready { $0.asked = true; $0.askedAt = $0.now }, ready { $0.isInFront = false },
                           ready { $0.isScreenClear = false }, ready { $0.holdsTasks = false },
                           ready { $0.quietFor = 0 }] {
             _ = LaunchLocationQuestion.decide(situation) { reads += 1; return .notDetermined }

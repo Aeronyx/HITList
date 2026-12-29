@@ -26,10 +26,14 @@ import AppKit
 /// deeper (`Mode.snowDeep`), kept in memory, until a shake-off; it starts again when the sky leaves snow, at a new
 /// launch and when night and day change over.
 ///
-/// Awake or asleep, and the weather, are decided while nobody is looking: when a companion comes on screen, and
-/// when the app goes to the background or comes back. Night and day are read in the zone where the person is
+/// Awake or asleep is decided while nobody is looking: when a companion comes on screen, and when the app goes to the
+/// background or comes back. Night and day are read in the zone where the person is
 /// (`CompanionSkySource.shared.zone`). A companion on screen across 22:00 falls asleep the next time the app is left,
 /// with no transition.
+///
+/// The weather is decided then too, and (round 44) when the sky changes with the companion in sight, between two acts
+/// (`skyChanged`). The answer about the weather takes seconds: it came after the app had come to the front, the moment
+/// the look was taken, so a Mac kept in front all day stood dry in the rain.
 @MainActor
 @Observable
 final class CompanionDirector {
@@ -187,6 +191,8 @@ final class CompanionDirector {
         settleBudgets(now: now)
         still[id] = isStill
         calm[id] = isCalm
+        // Told to hold still in the middle of an act, it is between two acts at once.
+        dressForTheSky(now: now)
         startSpending(now: now)
         reschedule(now: now)
     }
@@ -427,6 +433,7 @@ final class CompanionDirector {
     /// routine if its moment has come, else the next idle.
     func fire(now: Date = .now) {
         settleActs(now: now)
+        dressForTheSky(now: now)
         let soon = now.addingTimeInterval(0.05)
         for id in stages.keys.sorted() {
             guard let character = character(id), var stage = stages[id], !(still[id] ?? true) else { continue }
@@ -801,28 +808,7 @@ final class CompanionDirector {
         isAppActive = active
         // Nobody is looking as the app goes or comes back: the moment to fall asleep, wake, or dress for the sky.
         let fresh = dress(at: now)
-        for id in stages.keys {
-            guard var stage = stages[id], let character = character(id) else { continue }
-            guard stage.look != fresh.look || stage.sky != fresh.sky else { continue }
-            let changed = stage.look != fresh.look
-            stage.turned = clock(for: character).facing(at: now, stage: stage)
-            if changed {
-                // Out of the snow, or night and day changed over: the pile starts again.
-                stage.snowDepth = 0
-                snowLeft[id] = nil
-                snowSince[id] = nil
-            }
-            stage.look = fresh.look
-            stage.sky = fresh.sky
-            stage.act = nil
-            stages[id] = stage
-            forceSnowDepth(id)
-            if changed {
-                recent[id] = []
-                lastIdle[id] = nil
-                priorIdle[id] = nil
-            }
-        }
+        for id in stages.keys { redress(id, look: fresh.look, sky: fresh.sky, now: now) }
         if active {
             // Coming back is arriving on the screen again: 20 quiet seconds before a flourish or a routine, and the
             // first idle 2 to 6 seconds in, so a short visit sees it move.
@@ -833,6 +819,65 @@ final class CompanionDirector {
         }
         startSpending(now: now)
         reschedule(now: now)
+    }
+
+    /// Puts `look` on a companion, whatever it was doing.
+    private func redress(_ id: String, look: CompanionLook, sky: CompanionSky, now: Date) {
+        guard var stage = stages[id], let character = character(id) else { return }
+        guard stage.look != look || stage.sky != sky else { return }
+        let changed = stage.look != look
+        stage.turned = clock(for: character).facing(at: now, stage: stage)
+        if changed {
+            // Out of the snow, or night and day changed over: the pile starts again.
+            stage.snowDepth = 0
+            snowLeft[id] = nil
+            snowSince[id] = nil
+        }
+        stage.look = look
+        stage.sky = sky
+        stage.act = nil
+        stages[id] = stage
+        forceSnowDepth(id)
+        if changed {
+            recent[id] = []
+            lastIdle[id] = nil
+            priorIdle[id] = nil
+        }
+    }
+
+    // MARK: - The sky, while it is in sight (round 44)
+
+    /// The sky changed: whoever is on screen is dressed for it, at once when it sits still.
+    func skyChanged(now: Date = .now) {
+        dressForTheSky(now: now)
+        reschedule(now: now)
+    }
+
+    /// Dresses each companion on screen for the sky as it is, between two acts: one in the middle of something
+    /// finishes it first (`fire` comes back here as the act ends). Only the weather: night and day turn while nobody
+    /// is looking, as ever.
+    private func dressForTheSky(now: Date) {
+        let sky = sky()
+        let behind = stages.keys.filter { stages[$0]?.sky != sky && !isPlaying($0, now: now) }
+        guard !behind.isEmpty else { return }
+        settleBudgets(now: now)
+        for id in behind {
+            guard let worn = stages[id]?.look else { continue }
+            let look = CompanionLook(asleep: worn.asleep, weather: .init(sky))
+            redress(id, look: look, sky: sky, now: now)
+            guard look != worn else { continue }
+            // Newly dressed is newly arrived: its first idle soon, a flourish or a routine only after a while.
+            activeSince[id] = now
+            scheduleIdle(id, after: now, first: true)
+        }
+        startSpending(now: now)
+    }
+
+    /// Whether an act is being drawn on `id` now. Behind another app or told to hold still it draws its still frame,
+    /// whatever act its stage has kept.
+    private func isPlaying(_ id: String, now: Date) -> Bool {
+        guard isAppActive, !(still[id] ?? true), let stage = stages[id], let character = character(id) else { return false }
+        return clock(for: character).isActing(at: now, stage: stage)
     }
 
     func setLowPower(_ on: Bool, now: Date = .now) {
@@ -857,6 +902,9 @@ final class CompanionDirector {
         })
         observers.append(center.addObserver(forName: inactive, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.setAppActive(false) }
+        })
+        observers.append(center.addObserver(forName: .companionSkyChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.skyChanged() }
         })
         observers.append(center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.setLowPower(ProcessInfo.processInfo.isLowPowerModeEnabled) }

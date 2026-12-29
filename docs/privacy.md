@@ -91,12 +91,14 @@ only to add events, not to read them. It never changes or deletes an event after
 the "Added" message right away. Switching events off stops the reading; you can also withdraw access in your
 device's settings under Privacy & Security → Calendars.
 
-## Your companion's local time and weather (optional, asked once)
+## Your companion's local time and weather (optional)
 
 After you add your first task, HITList asks once to use your location while the app is in use, and only an
 approximate one (about the size of a town). It uses it for two things only: to keep your companion on local time
 where you are, and to dress it for the weather there. If you choose Don't Allow, nothing else changes, HITList
-does not ask again, and your companion keeps your device's time without weather.
+does not ask again, and your companion keeps your device's time without weather. If your device holds no answer at
+all (the question was closed without one, you chose Allow Once, or your device has lost it), HITList may ask once
+more, at most every thirty days; Settings → Extras → Weather says so too, and lets you answer there.
 
 When the app comes to the front, at most once an hour, HITList gets that approximate location from your device
 and makes two requests with it, both handled by Apple under [Apple's Privacy

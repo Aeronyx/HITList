@@ -418,8 +418,9 @@ final class SettingsTidyTests: XCTestCase {
             "Calendar": ["Show calendar events", "Access", "Add tasks to", "Add to Calendar", "Google Calendar"],
             "Reminders": ["Reminders", "Tasks with a time", "Default reminder", "Morning summary",
                           "If reminders don't arrive", "Send a test notification"],
-            "Extras": ["Completion sound", "Haptics", "Companions", "Show companions", "Weather", "Sync bolt",
-                       "Holiday touches", "Rare surprises", "Creaky hinge", "Completing a task", "Effects"],
+            "Extras": ["Sounds and haptics", "Completing a task", "Adding a task", "Choose your own sound", "Haptics",
+                       "Companions", "Show companions", "Weather", "Sync bolt", "Holiday touches", "Rare surprises",
+                       "Creaky hinge", "Effects"],
             "iCloud": ["Sync", "Sync log", "Check iCloud", "Reset local cache", "If something doesn't sync"],
             "iCloud & data": ["Sync", "Sync log", "Check iCloud", "Reset local cache", "Backups", "Export JSON",
                               "Import JSON", "Import from Todoist", "Delete all data from iCloud",
@@ -470,6 +471,7 @@ final class SettingsTidyTests: XCTestCase {
         XCTAssertEqual(Preferences.rareSurprises, "delight.rareSurprises")
         XCTAssertEqual(CompletionFeedback.hapticsKey, "delight.haptics")
         XCTAssertEqual(CompletionSound.key, "delight.soundName")
+        XCTAssertEqual(AddSound.key, "delight.addSound")
         XCTAssertEqual(BoltStyle.key, "delight.boltStyle")
         XCTAssertEqual(HingeCreak.key, "delight.squeakyHinge")
         XCTAssertEqual(Set(MacSettingsSection.allCases.map(\.rawValue)),

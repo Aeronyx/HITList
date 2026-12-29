@@ -28,6 +28,9 @@ protocol WeatherLocationSource: AnyObject {
     func requestAccess() async -> WeatherAccess
     /// One reduced-accuracy fix. Throws when none arrives.
     func approximateLocation() async throws -> CLLocation
+    /// Told when the permission becomes another one with no `requestAccess` waiting for it (round 44): a question
+    /// answered late, or an answer given in the system's settings.
+    var accessChanged: (@MainActor () -> Void)? { get set }
 }
 
 /// What the sky is doing: Apple's WeatherKit on a device, the demo under `-seedDemoSky`, a fake in tests.

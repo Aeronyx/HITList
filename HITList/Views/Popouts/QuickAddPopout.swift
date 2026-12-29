@@ -732,6 +732,7 @@ struct QuickAddPopout: View {
         do {
             let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             let added: PopoutController.AddedToast.Added, place: String
+            var isSwitch = false
             if group(result.projectName) == .sharedTasks {
                 // Into the shared store, for the people it is shared with (brief 64).
                 let row = try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles)
@@ -747,8 +748,10 @@ struct QuickAddPopout: View {
                 try TaskActions.addSubtasks(draft.subtaskTitles, to: task, in: modelContext)
                 added = .task(task.id)
                 // A switch is on the Flipboard and in no list ("Floss every day @Flipboard").
-                place = Flipboard.isMember(task) ? "Flipboard" : task.project?.name ?? "Inbox"
+                isSwitch = Flipboard.isMember(task)
+                place = isSwitch ? "Flipboard" : task.project?.name ?? "Inbox"
             }
+            if !isSwitch { CompletionFeedback.shared.taskAdded() } // round 44: once, however many tasks this saved
             errorMessage = nil
             // A task added from the card: the syntax tip has done its work (brief 162).
             HITTip(.quickAddSyntax).invalidate(reason: .actionPerformed)
