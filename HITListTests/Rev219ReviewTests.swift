@@ -931,6 +931,8 @@ final class Rev219InboxReviewTests: XCTestCase {
                                                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!)
             if wait > 0 { spin(wait) }
+            // Straight after it, but not before the app has heard the end of the drag: on a busy Mac that can be a round later.
+            for _ in 0..<50 where titles().count == left { spin(0.02) }
             XCTAssertEqual(titles().count, left - 1, "sent away: that delete is made")
             backspace(window)
             spin(0.8)

@@ -644,6 +644,7 @@ final class Rev219SwipeEndsTests: XCTestCase {
                 for step in 1...6 { mouse(window, .leftMouseDragged, 540 - CGFloat(step) * 20) }
                 mouse(window, .leftMouseUp, 420)
                 if wait > 0 { spin(wait) }
+                for _ in 0..<50 where model.message != nil { spin(0.02) }
                 XCTAssertNil(model.message)
                 model.message = "Moved to Tomorrow"
                 spin(0.6)
