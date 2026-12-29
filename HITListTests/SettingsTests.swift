@@ -161,15 +161,23 @@ final class SettingsTests: XCTestCase {
         func titles(_ on: Bool, _ timed: Bool, summary: Bool = false) -> [String] {
             Page.rows(remindersOn: on, everyTimedTask: timed, morningSummary: summary).map(\.title)
         }
-        XCTAssertEqual(titles(true, false), ["Reminders", "Tasks with a time", "Morning summary"])
+        // iPhone and iPad have a Lock Screen that a task can be shown on (brief 236); the Mac has none.
+        #if os(iOS)
+        let lockScreen = ["Show on the Lock Screen first"]
+        let lockScreenWords = ["A task with a time and a ! reminder appears there an hour before, with one alert"]
+        #else
+        let lockScreen: [String] = [], lockScreenWords: [String] = []
+        #endif
+        XCTAssertEqual(titles(true, false), ["Reminders", "Tasks with a time"] + lockScreen + ["Morning summary"])
         XCTAssertEqual(titles(true, true, summary: true),
-                       ["Reminders", "Tasks with a time", "Default reminder", "Morning summary", "Summary time"])
-        XCTAssertEqual(titles(false, true), ["Reminders", "Tasks with a time", "Morning summary"],
+                       ["Reminders", "Tasks with a time", "Default reminder"] + lockScreen + ["Morning summary", "Summary time"])
+        XCTAssertEqual(titles(false, true), ["Reminders", "Tasks with a time"] + lockScreen + ["Morning summary"],
                        "no default reminder to offer while nothing notifies")
-        XCTAssertEqual(titles(false, false), ["Reminders", "Tasks with a time", "Morning summary"])
+        XCTAssertEqual(titles(false, false), ["Reminders", "Tasks with a time"] + lockScreen + ["Morning summary"])
         let subtitles = Page.rows(remindersOn: true, everyTimedTask: true, morningSummary: false).map(\.subtitle)
         XCTAssertEqual(subtitles, ["A task with a ! reminder notifies you", "Every task with a time notifies you too",
-                                   "For timed tasks with no reminder of their own", "Today's and overdue tasks, once a day"])
+                                   "For timed tasks with no reminder of their own"] + lockScreenWords
+                       + ["Today's and overdue tasks, once a day"])
         XCTAssertEqual(Page.footer(remindersOn: true, everyTimedTask: false),
                        "Type ! in quick add to give a task a reminder. A Flipboard switch with a time reminds you at that time. Each device reminds you of the tasks it has synced. The summary skips a day with nothing due.")
         XCTAssertEqual(Page.footer(remindersOn: true, everyTimedTask: true),

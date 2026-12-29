@@ -3,7 +3,7 @@ import SwiftData
 
 /// Settings → General: where the iPhone opens, the first day of the week and the app icon badge (deleting always asks
 /// since brief 213, so "Confirm before deleting" went; its stored value is left where it lies and read nowhere; calendar events have their own page since brief 136, `CalendarSettingsPage`). Keys in `SettingsPreferences.swift`. No header: the page's
-/// title says General (the Mac adds the keyboard shortcuts under it).
+/// title says General (the Mac adds the keyboard shortcuts under it; iPhone and iPad what iOS lets HITList do, `DevicePermissionsGroup`).
 struct GeneralSettingsSection: View {
     @Environment(\.modelContext) private var context
 
@@ -64,6 +64,9 @@ struct GeneralSettingsSection: View {
         }
         // Brief 98: the quick add guide, a page on iPhone and iPad, shown below the row on the Mac.
         QuickAddGuideSettingsRow()
+        #if os(iOS)
+        DevicePermissionsGroup()
+        #endif
     }
 
     /// Under Start screen (it was the group's footer).

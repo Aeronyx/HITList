@@ -34,6 +34,9 @@ final class WidgetSnapshotWriter {
     private var container: ModelContainer?
     private var observers: [NSObjectProtocol] = []
     private let debounce = Debouncer(delay: .milliseconds(800))
+    /// Told after each look at the store that came of one of the moments above: the tasks on the Lock Screen follow the same
+    /// ones (`LiveTaskCenter`, brief 236).
+    var onLook: (() -> Void)?
     /// The last snapshot written or found on disk.
     private(set) var last: WidgetSnapshot?
 
@@ -112,13 +115,17 @@ final class WidgetSnapshotWriter {
     }
 
     func schedule() {
-        debounce.schedule { [weak self] in self?.writeNow() }
+        debounce.schedule { [weak self] in
+            self?.writeNow()
+            self?.onLook?()
+        }
     }
 
     /// The zone, the clock or the day changed (`CalendarChange`, brief 82): the snapshot is written if it changed, and
     /// the widgets reload either way, since their timelines were worked out at the old midnights and resets.
     func calendarChanged() {
         if !writeNow() { reload() }
+        onLook?()
     }
 
     /// Builds the snapshot and writes it if anything changed; true when it wrote.

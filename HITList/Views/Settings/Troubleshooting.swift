@@ -117,6 +117,9 @@ struct SyncDetails: View {
                 detailRow("Last export", timestamp(monitor.lastExportAt))
             }
             detailRow("Push", monitor.pushRegistration ?? "not registered yet")
+            #if os(iOS)
+            detailRow("Last background refresh", Self.refreshWords(WidgetRefresh.LastRun.read()))
+            #endif
             detailRow("CloudKit", "\(SyncEnvironment.current.cloudKit.rawValue), push \(SyncEnvironment.current.push ?? "unknown")")
             if let err = ModelContainerFactory.startupError {
                 detailBlock("Startup error", err)
@@ -131,6 +134,14 @@ struct SyncDetails: View {
     private func timestamp(_ date: Date?) -> String {
         date?.formatted(date: .abbreviated, time: .standard) ?? "never"
     }
+
+    #if os(iOS)
+    /// "Dec 28, 2026 at 3:12:04 PM, took 4 s": the last one that ran to its end.
+    static func refreshWords(_ run: WidgetRefresh.LastRun?) -> String {
+        guard let run else { return "never" }
+        return "\(run.ended.formatted(date: .abbreviated, time: .standard)), took \(SyncLogFormat.duration(run.took))"
+    }
+    #endif
 
     // LabeledContent wraps badly in this sheet; a plain HStack with fixedSize lays out reliably.
     private func detailRow(_ title: String, _ value: String) -> some View {

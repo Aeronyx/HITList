@@ -193,6 +193,8 @@ targets:
       # Brief 81: a row's check and a red pill's flip. The intent is the same type in both targets, so the system can
       # run it in the app (iPhone, iPad) or here (the Mac); each target has its own WidgetIntentRoad.
       - HITList/Services/Intents/WidgetCompletionIntent.swift
+      # Round 44 (brief 236): what a task on the Lock Screen is made of. The app starts and ends it, the extension draws it.
+      - HITList/Services/LiveTask/LiveTaskAttributes.swift
       # The six Inter cuts the app ships, registered by the extension's own Info.plist.
       - path: HITList/Resources/Fonts/Inter/static
         buildPhase: resources

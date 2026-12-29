@@ -82,6 +82,12 @@ extension Preferences {
         NotificationScheduler.Settings().defaultOffsetMinutes  // brief 214: as the plan reads it, 0 while "Tasks with a time" is off
     }
 
+    /// Settings → Reminders → "Show on the Lock Screen first" (iPhone and iPad, brief 236): a task with a time and a "!"
+    /// reminder of its own appears on the Lock Screen an hour before. Off until switched on.
+    static let lockScreenFirst = "pref.reminders.lockScreenFirst"
+    static let lockScreenFirstDefault = false
+    static var isLockScreenFirstOn: Bool { value(lockScreenFirst, default: lockScreenFirstDefault) }
+
     static var isMorningSummaryOn: Bool { value(morningSummaryEnabled, default: morningSummaryEnabledDefault) }
 
     /// The summary's time of day, clamped to a valid minute of the day.

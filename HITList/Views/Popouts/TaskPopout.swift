@@ -273,6 +273,9 @@ struct TaskPopout: View {
             .disabled(task.isCompleted || Flipboard.isMember(task))
             // One event on the calendar, by choice (brief 136); only for a dated task.
             AddToCalendarButton(task: task)
+            #if os(iOS)
+            LiveTaskButton(task: task) // Show on Lock Screen (brief 236)
+            #endif
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
             // When it was made (and done): the footer's old line, here since brief 36.
