@@ -197,8 +197,19 @@ final class SpeechListener {
 
     /// The card's title changed. By anyone but the microphone, and it stops.
     func titleChanged(to text: String) {
-        if isOn, text != written { cancel() }
+        if isOn, text != written { leave(to: text) }
         if trouble != nil, !text.isEmpty { trouble = nil }
+    }
+
+    /// Somebody typed: the title is theirs. With Return already pressed, the task it was for goes in as its words stood, and what was
+    /// typed after them begins the next one.
+    private func leave(to now: String) {
+        guard let then = afterwards, let text, hasHeard, now.hasPrefix(written) else { return cancel() }
+        let next = now.dropFirst(written.count).drop { $0.isWhitespace }
+        cancel()
+        text.wrappedValue = written
+        then()
+        if text.wrappedValue.isEmpty { text.wrappedValue = String(next) }
     }
 
     func forgetTrouble() { trouble = nil }
@@ -223,7 +234,7 @@ final class SpeechListener {
     private func hear(_ heard: String) {
         guard let text, let title = Self.title(from: heard, parser: parser) else { return }
         // Asked now, not at the next draw: a letter typed since then is never written over.
-        guard text.wrappedValue == written else { return cancel() }
+        guard text.wrappedValue == written else { return leave(to: text.wrappedValue) }
         let words = before.trimmingCharacters(in: .whitespaces)
         let whole = words.isEmpty ? title : words + " " + title
         hasHeard = true

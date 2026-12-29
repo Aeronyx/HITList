@@ -22,6 +22,8 @@ struct QuickAddNoticeLine: View {
             }
         }
         .font(HITType.caption)
+        // Like the chips under it: at the largest sizes it pushed the title off the screen.
+        .dynamicTypeSize(...HITType.controlSizeCap)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("quickAddNotice")
     }

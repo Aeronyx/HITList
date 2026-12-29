@@ -170,9 +170,11 @@ private struct CommandZCatcher: NSViewRepresentable {
                 && event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
         }
 
-        /// A text field's field editor or a text view is the first responder.
+        /// A text field's field editor or a text view is the first responder. Not quick add's title, emptied by what was just added:
+        /// it has nothing of its own to take back.
         static func textHasFocus(in window: NSWindow?) -> Bool {
-            window?.firstResponder is NSText
+            guard let text = window?.firstResponder as? NSText else { return false }
+            return !(text is HighlightNSTextView && text.string.isEmpty && text.undoManager?.canUndo != true)
         }
     }
 }

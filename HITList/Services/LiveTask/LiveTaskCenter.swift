@@ -86,6 +86,10 @@ final class LiveTaskCenter {
     func remove(_ taskID: UUID) async {
         await inTurn {
             for entry in self.screen.entries where entry.taskID == taskID { await self.screen.end(entry.id, last: nil, until: nil) }
+            // The toast's Undo: what was to appear by itself before it was shown by hand still does.
+            if let was = self.replaced.removeValue(forKey: taskID), let due = was.due, self.clock().timeIntervalSince(was.at) < Self.undoLasts {
+                self.forget(taskID, due: due)
+            }
             self.readShown()
         }
     }
@@ -96,7 +100,10 @@ final class LiveTaskCenter {
         let now = clock()
         let state = LiveTaskRules.state(of: task, themeID: themeID(), now: now)
         // One that iOS has ended may still lie there, and one planned for later is this one's.
-        for entry in screen.entries where entry.taskID == taskID { await cancel(entry) }
+        for entry in screen.entries where entry.taskID == taskID {
+            if entry.phase == .planned { replaced[taskID] = Left(due: entry.attributes.plannedFor, at: now) }
+            await cancel(entry)
+        }
         do throws(LiveTaskRefusal) {
             do throws(LiveTaskRefusal) {
                 try screen.start(LiveTaskAttributes(taskID: taskID), state, appearsAt: nil)
@@ -160,9 +167,14 @@ final class LiveTaskCenter {
 
     private func follow(_ entries: [LiveTaskEntry], tapped: UUID?) async {
         let now = clock()
-        for entry in entries where entry.phase != .over {
+        for entry in entries {
             let task = task(entry.taskID)
-            switch LiveTaskRules.change(of: entry, task: task, themeID: themeID(), now: now) {
+            let change = LiveTaskRules.change(of: entry, task: task, themeID: themeID(), now: now)
+            guard entry.phase != .over else {
+                await tidy(entry, change, now: now)
+                continue
+            }
+            switch change {
             case .keep: break
             case .update(let state): await screen.update(entry.id, to: state)
             case .done(let last):
@@ -175,6 +187,18 @@ final class LiveTaskCenter {
         }
     }
 
+    /// iOS ends a card after eight hours and leaves it there for up to four more. It can't be changed any longer, only taken away,
+    /// and it is as soon as what it says is no longer so.
+    private func tidy(_ entry: LiveTaskEntry, _ change: LiveTaskRules.Change, now: Date) async {
+        switch change {
+        case .keep: return
+        case .update(let state): guard state.title != entry.state.title || state.due != entry.state.due else { return }
+        case .done: left[entry.taskID] = Left(due: entry.state.due, at: now)
+        case .gone: break
+        }
+        await cancel(entry)
+    }
+
     // MARK: Undo
 
     /// What left because its task was done, for as long as an Undo may still come: the toast's five seconds and some.
@@ -183,6 +207,8 @@ final class LiveTaskCenter {
         let at: Date
     }
     @ObservationIgnored private var left: [UUID: Left] = [:]
+    /// What was still to appear by itself when its task was shown by hand.
+    @ObservationIgnored private var replaced: [UUID: Left] = [:]
     static let undoLasts: TimeInterval = 60
 
     /// A completion undone puts its card back too.
@@ -209,7 +235,11 @@ final class LiveTaskCenter {
         }
         guard isInFront() else { return }
         let now = clock()
-        let next = LiveTaskRules.next(tasksWithATime(after: now), now: now)
+        // One that came by itself and was swiped away takes nobody's place.
+        let there = Set(screen.entries.filter { $0.phase != .over }.map(\.taskID))
+        let next = LiveTaskRules.next(tasksWithATime(after: now).filter { task in
+            there.contains(task.id) || !(task.dueDate.map { hasAppeared(task.id, due: $0) } ?? false)
+        }, now: now)
         // A sooner task takes the place of one further off.
         for entry in planned where !next.contains(where: { $0.id == entry.taskID }) { await cancel(entry) }
         for task in next {

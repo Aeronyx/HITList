@@ -168,13 +168,14 @@ struct PhoneStack: Equatable {
         case search
     }
 
-    /// For the magnifying glass of `screen`, with the path `depth` deep. Nil on a tab's first screen that something is
-    /// already sliding over: a second tap of a double tap.
+    /// For the magnifying glass of `screen`, with the path `depth` deep. Nil for the second tap of a double tap: on a tab's first
+    /// screen that something is already sliding over, and on a list that is on its way off Browse.
     func browseStep(from screen: MobileScreenKind, depth: Int) -> BrowseStep? {
         switch screen {
         case .tabRoot: return depth == 0 ? .push : nil
         case .browse: return .search
         case .list:
+            guard routes.prefix(depth).last != .browse else { return nil }
             guard let browse = routes.prefix(max(0, depth - 1)).lastIndex(of: .browse) else { return .push }
             return .back(depth - 1 - browse)
         }

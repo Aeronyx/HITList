@@ -204,7 +204,10 @@ struct InlineAddRow: View {
                     QuickAddPopout(context: context, style: .inline, isPaused: confirmingDiscard,
                                    onClose: requestClose,
                                    onSaved: { popouts.didSave() },
-                                   onDraftChange: { hasContent = $0 })
+                                   onDraftChange: { has in
+                                       hasContent = has
+                                       if !has { confirmingDiscard = false } // added meanwhile: nothing is left to discard
+                                   })
                     if confirmingDiscard {
                         InlineDiscardRow(padding: QuickAddPopout.Metrics.inline.sides, bottom: QuickAddPopout.Metrics.inline.bottom,
                                          onKeepEditing: keepEditing, onDiscard: discard)

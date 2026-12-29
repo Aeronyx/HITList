@@ -14,7 +14,10 @@ struct QuickAddPill: View {
     /// When the arrow last gave way to the microphone: a task was added.
     @State private var emptiedAt: ContinuousClock.Instant?
 
-    /// A second click on "Add", a double click's, must not begin to listen.
+    /// When the microphone last went off, by a press or by itself.
+    @State private var stoppedAt: ContinuousClock.Instant?
+
+    /// A second click on "Add", a double click's, must not begin to listen, and one meant for "stop" must not add.
     static let rest = Duration.seconds(0.7)
 
     enum Role: Equatable { case add, speak, stop, wait }
@@ -37,6 +40,7 @@ struct QuickAddPill: View {
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: role)
             .disabled(role == .wait)
             .onChange(of: canAdd) { _, can in emptiedAt = can ? nil : .now }
+            .onChange(of: speech.state) { was, _ in if was == .listening { stoppedAt = .now } }
             .accessibilityLabel(Self.label(role))
             .accessibilityIdentifier(role == .add ? "quickAddSave" : "quickAddSpeak")
             .help(role == .add ? "Add task (Return)" : Self.label(role))
@@ -52,6 +56,7 @@ struct QuickAddPill: View {
 
     private func press(_ role: Role) {
         if role == .speak, let emptiedAt, .now - emptiedAt < Self.rest { return }
+        if role == .add, let stoppedAt, .now - stoppedAt < Self.rest { return }
         TapHaptic.play()
         switch role {
         case .add: add()

@@ -213,7 +213,7 @@ struct QuickAddPopout: View {
                 draft = stored
             }
             titleFocused = true
-            onDraftChange(draft.hasContent)
+            onDraftChange(hasContent)
             tellNextTask()
         }
         #if os(macOS)
@@ -229,7 +229,7 @@ struct QuickAddPopout: View {
                 titleFocused = true
             }
         }
-        .onChange(of: draft.hasContent) { _, has in onDraftChange(has) }
+        .onChange(of: hasContent) { _, has in onDraftChange(has) }
         .onChange(of: draft) { _, _ in
             storeDraft()
             tellNextTask()
@@ -681,6 +681,9 @@ struct QuickAddPopout: View {
         speech.start(in: $draft.text, parser: parser)
     }
 
+    /// Pasted lines that wait for an answer are as much in the card as words in its title: closing it asks first.
+    private var hasContent: Bool { draft.hasContent || pasted != nil }
+
     /// Something else in the card has the person: the microphone goes off.
     private var isElsewhere: Bool { openChip != nil || isPaused || pasted != nil }
 
@@ -712,6 +715,7 @@ struct QuickAddPopout: View {
     private func ask(_ lines: String, at range: NSRange) -> Bool {
         guard let question = PastedQuestion(lines, into: draft, at: range, parser: parser) else { return false }
         errorMessage = nil
+        speech.cancel() // its last words would change the title, and the question would go with it
         speech.forgetTrouble()
         withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { pasted = question }
         AccessibilityNotification.Announcement("\(question.add), or keep as one?").post()

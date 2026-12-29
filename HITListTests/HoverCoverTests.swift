@@ -693,7 +693,8 @@ extension HoverCoverTests {
             open(Tipped(stage: stage, kind: kind), size: NSSize(width: 480, height: 400))
             go(to: NSPoint(x: 240, y: 60)) { stage.hovered == ["cell"] }
             XCTAssertEqual(stage.hovered, ["cell"], "beside the tip the list hovers")
-            go(to: onTip) { stage.ground?.covers.count == 1 && stage.hovered == [] }
+            // On a busy Mac a made-up move can go unheard, as in `PickerTests`: it moves again.
+            for _ in 0..<5 where stage.ground?.covers.count != 1 { go(to: onTip) { stage.ground?.covers.count == 1 && stage.hovered == [] } }
             try keep(bitmap(of: XCTUnwrap(window.contentView)), as: "229 tip, \(kind)")
             XCTAssertEqual(stage.ground?.covers.count, 1, "the mouse is on \(kind)")
             XCTAssertEqual(stage.hovered, [], "and not on the row under it")

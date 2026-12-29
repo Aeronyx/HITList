@@ -138,6 +138,8 @@ struct PastedTasksQuestion: View {
                 }
             }
         }
+        // As the chips whose place it takes: its buttons are capsules of one height.
+        .dynamicTypeSize(...HITType.controlSizeCap)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("quickAddPastedQuestion")
     }

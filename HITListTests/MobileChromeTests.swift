@@ -335,6 +335,14 @@ final class MobileChromeTests: XCTestCase {
 
     // MARK: Top-right control (brief 35)
 
+    /// The second tap of a double tap, with the list on its way off Browse: the path is one shorter, the routes may or may not be.
+    func testASecondTapOnALeavingListPushesNoSecondBrowse() {
+        let work = MobileRoute.list(.project(UUID()))
+        XCTAssertNil(PhoneStack([.browse, work]).browseStep(from: .list, depth: 1), "routes not cut yet")
+        XCTAssertNil(PhoneStack([.browse]).browseStep(from: .list, depth: 1), "routes cut")
+        XCTAssertEqual(PhoneStack([work]).browseStep(from: .list, depth: 1), .push, "a list that Browse is not under")
+    }
+
     /// Brief 234: Browse is second from the right on every screen, so its magnifying glass is there on Browse and on the lists
     /// inside it too. There is never a second Browse on a stack.
     func testTheMagnifyingGlassOpensBrowseGoesBackToItOrToItsSearch() {

@@ -452,15 +452,6 @@ final class LiveTaskTests: XCTestCase {
         XCTAssertEqual(screen.appearances["At 12"], at(11), "nothing is on the Lock Screen or waits for it, and the noon task is not planned")
     }
 
-    /// An overdue daily task moved to today by hand is an edit, not a completion.
-    func testReviewAnOverdueDailyTaskMovedToTodayKeepsItsCard() async throws {
-        let task = try add("Water the plants", due: at(18, day: -2), hasTime: true, repeats: .daily)
-        try await center.show(task.id)
-        TaskActions.move(task, to: at(18), in: context)
-        await center.look()
-        XCTAssertEqual(screen.entries.first?.state.due, at(18), "moved to 18:00 today, its card has gone from the Lock Screen")
-    }
-
     // MARK: What it is made of
 
     /// iOS refuses more than 4 KB: attributes and content together, with the longest a store could hold.

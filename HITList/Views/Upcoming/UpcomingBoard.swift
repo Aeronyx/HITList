@@ -249,7 +249,10 @@ struct UpcomingBoard: View {
             CompactQuickAddCard(context: context, isConfirmingDiscard: confirmingDiscard,
                                 onClose: { requestClose(key) },
                                 onSaved: { popouts.didSave() },
-                                onDraftChange: { inlineHasContent = $0 },
+                                onDraftChange: { has in
+                                    inlineHasContent = has
+                                    if !has { confirmingDiscard = false }
+                                },
                                 onDiscard: {
                                     popouts.discardQuickAddDraft()
                                     popouts.closeInline(key)

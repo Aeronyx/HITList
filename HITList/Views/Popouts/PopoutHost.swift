@@ -427,7 +427,10 @@ struct PopoutHost: ViewModifier {
                                   isPaused: confirmingDiscard,
                                   onClose: requestClose,
                                   onSaved: { popouts.didSave(); if !usesPanel { retireQuickAdd() } },
-                                  onDraftChange: { quickAddHasContent = $0 })
+                                  onDraftChange: { has in
+                                      quickAddHasContent = has
+                                      if !has { confirmingDiscard = false }
+                                  })
             // One view per card: a new card opened over the Mac panel (⌘N, the toolbar "+") starts with its
             // own empty draft, its own list and its own stored draft. The panel used to keep the old card's
             // view, whose text then outlived the close and came back at the next launch.

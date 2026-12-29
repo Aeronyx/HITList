@@ -7,13 +7,13 @@ extension QuickAddParser {
     /// "9.30 a.m." → "9:30 am", "at 5.30" → "at 5:30", "at 745 p.m." → "at 7:45 pm".
     ///
     /// Only what can be nothing but a clock: with am or pm after it, or, for "5.30", after "at". "Costs 5.30", "at 745 Main Street" and
-    /// "version 9.15" stay.
+    /// "version 9.15" stay. So do two numbers with a space between them: "January 5 10 AM" is a day and an hour.
     public static func clocksReadable(in text: String) -> String {
         var text = text
         for (pattern, template) in [
             // The dots of "p.m." first: they would keep the rest from ending where a word does.
             (#"(?<=\d)(\s?)([AaPp])\.\s?[Mm](?:\.|\b)"#, "$1$2m"),
-            (#"(?<![\d.:])(1[0-2]|0?[1-9])[.\s]?([0-5]\d)(\s?[AaPp][Mm])\b"#, "$1:$2$3"),
+            (#"(?<![\d.:])(1[0-2]|0?[1-9])\.?([0-5]\d)(\s?[AaPp][Mm])\b"#, "$1:$2$3"),
             (#"(?<=\b[Aa]t )([01]?\d|2[0-3])\.([0-5]\d)(?![\d%:]|\.\d)"#, "$1:$2"),
         ] {
             text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
