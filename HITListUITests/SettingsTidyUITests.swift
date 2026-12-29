@@ -86,7 +86,8 @@ final class SettingsTidyUITests: XCTestCase {
     }
 
     /// Every page's picture, the Calendar page off (a fresh install) among them.
-    func testPicturesOfEveryPage() {
+    func testPicturesOfEveryPage() throws {
+        try OnDemand.pictures()
         app.launch()
         openFromBrowseGear()
         shot("01 First screen")

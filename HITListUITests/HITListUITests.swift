@@ -570,6 +570,7 @@ final class HITListUITests: XCTestCase {
     private func openMenu(_ title: String) {
         let tile = switchTile(title)
         XCTAssertTrue(tile.waitForExistence(timeout: 5), title)
+        IdleWaits.offWhileAMenuIsOpen()
         tile.press(forDuration: 1.0)
         XCTAssertTrue(app.buttons["Remove from Flipboard"].waitForExistence(timeout: 3), "the menu opened on \(title)")
     }
@@ -800,6 +801,7 @@ final class HITListUITests: XCTestCase {
         browse.tap()
         let work = app.buttons["Work, 2"].firstMatch
         XCTAssertTrue(work.waitForExistence(timeout: 5))
+        IdleWaits.offWhileAMenuIsOpen()
         work.press(forDuration: 1.2)
         let delete = app.buttons["Delete"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "the Group's menu")
