@@ -6,7 +6,7 @@ import HITListCore
 /// styles, lists with their markers, a wrapped line under its words and not under the marker.
 struct NotesPreview: View {
     let notes: String
-    /// Lines of text, wrapped ones counted; "…" where there is more.
+    /// Lines of text, wrapped ones counted; fewer where there is less room, and "…" where there is more to read.
     var lineLimit = 8
 
     #if os(macOS)
@@ -24,24 +24,32 @@ struct NotesPreview: View {
         CappedLines(limit: lineLimit, gap: Self.lineGap) {
             // By their places: they are read anew with every change, and none has a state to keep.
             ForEach(Array(TaskNotes.lines(of: notes, atMost: lineLimit + 1).enumerated()), id: \.offset) { _, line in
-                if let marker = line.marker {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        // A wide number makes room for itself.
-                        Text(marker).padding(.trailing, step / 4).frame(minWidth: step, alignment: .leading)
-                        Text(styled(line.words))
-                    }
-                    .padding(.leading, step * CGFloat(line.level))
-                } else {
-                    Text(styled(line.words))
-                        .layoutValue(key: IsBlankLine.self, value: line.words.text.allSatisfy(\.isWhitespace))
-                }
+                row(line, end: "")
+                    .layoutValue(key: IsBlankLine.self, value: line.marker == nil && line.words.text.allSatisfy(\.isWhitespace))
+                // For where nothing after it has room.
+                row(line, end: "…").accessibilityHidden(true)
             }
-            Text(verbatim: "…").accessibilityHidden(true)
+            // As high as a line of text is.
+            Text(verbatim: " ").accessibilityHidden(true)
         }
         .font(HITType.callout)
         .foregroundStyle(Theme.secondaryText)
         .tint(Theme.accent)
         .accessibilityElement(children: .combine)
+    }
+
+    private func row(_ line: TaskNotes.Line, end: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            if let marker = line.marker {
+                // A wide number makes room for itself.
+                Text(marker).padding(.trailing, step / 4).frame(minWidth: step, alignment: .leading)
+            }
+            Text(styled(line.words) + AttributedString(end))
+        }
+        .padding(.leading, line.marker == nil ? 0 : step * CGFloat(line.level))
+        // With no room it takes none and shows nothing, which is how `CappedLines` leaves a line out.
+        .frame(minWidth: 0, minHeight: 0, alignment: .topLeading)
+        .clipShape(WhereThereIsRoom())
     }
 
     private func styled(_ words: NotesText) -> AttributedString {
@@ -80,55 +88,67 @@ private struct IsBlankLine: LayoutValueKey {
     static let defaultValue = false
 }
 
-/// Lines under each other until `limit` lines of text are full: the one that does not fit is cut, and the last view, "…", stands under
-/// them when a whole line had to go. A blank line is half a line of space, and none of the lines.
+/// All of a view with a little around it, for a letter that leans out of its frame; nothing of a view without a size.
+private struct WhereThereIsRoom: Shape {
+    func path(in rect: CGRect) -> Path { rect.height > 0 ? Path(rect.insetBy(dx: -8, dy: -8)) : Path() }
+}
+
+/// Lines under each other, as many as `limit` lines of text and the height that is offered hold, the first in any case. The one that does
+/// not fit is cut; where nothing of it fits, the line above it ends in "…". A blank line is half a line of space, and none of the lines.
+///
+/// Each line comes twice, as it is and with "…" at its end, and after all of them one that is as high as a line of text.
 private struct CappedLines: Layout {
     let limit: Int
     let gap: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let places = places(width: proposal.width, subviews)
+        let places = places(in: proposal, subviews)
         return CGSize(width: places.map { $0.frame.maxX }.max() ?? 0, height: places.last?.frame.maxY ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let places = places(width: bounds.width, subviews)
+        let places = places(in: proposal, subviews)
         for (index, view) in subviews.enumerated() {
-            guard let place = places.first(where: { $0.index == index }) else {
-                // Out of sight: a layout has to put every view somewhere.
-                view.place(at: CGPoint(x: bounds.minX, y: bounds.minY - 10_000), proposal: .zero)
-                continue
+            if let frame = places.first(where: { $0.index == index })?.frame {
+                view.place(at: CGPoint(x: bounds.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(width: proposal.width, height: frame.height))
+            } else {
+                // Left out: a layout has to put every view somewhere, and outside the bounds it would stretch the card for VoiceOver.
+                view.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), proposal: .zero)
             }
-            view.place(at: CGPoint(x: bounds.minX, y: bounds.minY + place.frame.minY),
-                       proposal: ProposedViewSize(width: bounds.width, height: place.frame.height))
         }
     }
 
-    private func places(width: CGFloat?, _ subviews: Subviews) -> [(index: Int, frame: CGRect)] {
-        guard let more = subviews.last else { return [] }
-        let dots = more.sizeThatFits(.unspecified), line = dots.height
-        var places: [(index: Int, frame: CGRect)] = [], y: CGFloat = 0, left = limit
-        // A gap waits for the line after it, so that none stands at the end.
-        var space: CGFloat = 0
-        for (index, view) in subviews.dropLast().enumerated() {
+    private func places(in room: ProposedViewSize, _ subviews: Subviews) -> [(index: Int, frame: CGRect)] {
+        guard let line = subviews.last?.sizeThatFits(.unspecified).height, line > 0 else { return [] }
+        // Less than a pixel is a sum that was rounded.
+        let height = (room.height ?? .infinity) + 0.3
+        var places: [(index: Int, frame: CGRect)] = [], left = limit, isAfterBlank = false
+        for index in stride(from: 0, to: subviews.count - 1, by: 2) {
+            let view = subviews[index]
             if view[IsBlankLine.self] {
-                space = line / 2
+                isAfterBlank = true
                 continue
             }
-            guard left > 0 else {
-                places.append((subviews.count - 1, CGRect(origin: CGPoint(x: 0, y: y), size: dots)))
+            let y = places.last.map { $0.frame.maxY + gap + (isAfterBlank ? line / 2 : 0) } ?? 0
+            isAfterBlank = false
+            var rows = min(CGFloat(left), ((height - y) / line).rounded(.down))
+            if places.isEmpty { rows = max(1, rows) }
+            var size = view.sizeThatFits(ProposedViewSize(width: room.width, height: nil))
+            let needed = max(1, (size.height / line).rounded())
+            let isCut = needed > rows || y + size.height > height
+            if isCut, rows >= 1 {
+                size = view.sizeThatFits(ProposedViewSize(width: room.width, height: max(line, min(line * rows + 1, height - y))))
+            }
+            guard places.isEmpty || (rows >= 1 && y + size.height <= height) else {
+                let last = places.removeLast()
+                let ended = subviews[last.index + 1].sizeThatFits(ProposedViewSize(width: room.width, height: last.frame.height))
+                places.append((last.index + 1, CGRect(origin: last.frame.origin, size: ended)))
                 break
             }
-            y += space
-            space = 0
-            var size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            let lines = max(1, Int((size.height / line).rounded()))
-            if lines > left { size = view.sizeThatFits(ProposedViewSize(width: width, height: line * CGFloat(left) + 1)) }
             places.append((index, CGRect(origin: CGPoint(x: 0, y: y), size: size)))
-            y += size.height + gap
-            left -= lines
+            left -= Int(needed)
             // The cut line says so itself.
-            if left < 0 { break }
+            if isCut { break }
         }
         return places
     }

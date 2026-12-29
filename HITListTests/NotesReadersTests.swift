@@ -124,8 +124,8 @@ final class NotesReadersTests: XCTestCase {
         for (name, notes) in [("everything", long), ("one line", "Two nights"), ("a full page", String(repeating: "Word upon word. ", count: 80)),
                               ("many lines", (1...12).map { "- Line \($0)" }.joined(separator: "\n"))] {
             let image = try picture(NotesPreview(notes: notes).frame(width: width, alignment: .leading).padding(24), "preview, \(name)")
-            // Eight lines of text at the most, and the "…" under them.
-            XCTAssertLessThan(image.height, 48 + 10 * 24, name)
+            // Eight lines of text at the most, and some blank ones' halves.
+            XCTAssertLessThan(image.height, 48 + 9 * 24, name)
         }
         let rows = VStack(alignment: .leading, spacing: 16) {
             ForEach([markdown, "**Bold** start, then *more* of `it`", "Two nights", "# Heading", "---\nAfter a rule"], id: \.self) { notes in
