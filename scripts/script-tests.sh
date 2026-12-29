@@ -14,7 +14,7 @@ mkdir -p "$LAB/bin" "$LAB/repo" "$LAB/said"
 
 # ---- the pretend Xcode ----------------------------------------------------------------------------
 # PRETEND_…: FAIL and LEAVE_OUT once (not when run again), ALWAYS_FAIL and NEVER_TOLD each time, TWICE, CRASH, HANGS, each a "Class/test";
-# ODD_EXIT, NO_BUILD, NO_LIST; ARCHIVE_ios and ARCHIVE_macos: compile, stopped (once), gone (each time), late or hangs; NO_SIRI, OLD_BUILD, OLD_WIDGET, SANDBOX, SIGNING.
+# ODD_EXIT, NO_BUILD, NO_LIST; IOS: fails, crashes or nothing; ARCHIVE_ios and ARCHIVE_macos: compile, stopped (once), gone (each time), late or hangs; NO_SIRI, OLD_BUILD, OLD_WIDGET, SANDBOX, SIGNING.
 cat > "$LAB/bin/pretend-tests" <<'P'
 #!/bin/zsh
 # pretend-tests <bundle> <again: 0|1> <Class or Class/test>…: the log of a run of these
@@ -69,10 +69,18 @@ case "$all" in
   *-enumerate-tests*)
     [[ -n ${PRETEND_NO_LIST:-} ]] && { print "xcodebuild: error: no"; exit 70; }
     { print "Plan"; sed 's#^#    HITListTests/#; s#$#()#' $LAB/mac.txt; } > "$(get -test-enumeration-output-path "$@")" ;;
+  "test "*)
+    print "iPhone: $all" >> $NOTES/xcode; ended() { print "\t Executed $1 tests, with $2 failures (0 unexpected) in 1.0 (1.1) seconds"; }
+    case ${PRETEND_IOS:-} in
+      "") pretend-tests HITListTests 0 AlphaTests; ended 3 0 ;;
+      fails) PRETEND_FAIL=AlphaTests/testLate pretend-tests HITListTests 0 AlphaTests | sed "s/^Test Case \(.*\) failed/connection invalidated oTest Case \1 failed/"; ended 3 1; exit 65 ;;
+      crashes) PRETEND_FAIL=AlphaTests/testLate pretend-tests HITListTests 0 AlphaTests; print "AlphaTests.swift:3: error: HITList crashed in Page.body"; ended 3 1; exit 65 ;;
+      nothing) ended 0 0 ;;
+    esac ;;
   test-without-building*)
     # xcodebuild hands TEST_RUNNER_X to the tests as X
     export HITLIST_STORE_SUFFIX="${TEST_RUNNER_HITLIST_STORE_SUFFIX:-}" HITLIST_WHOLE_TESTS="${TEST_RUNNER_HITLIST_WHOLE_TESTS:-}" HITLIST_CLOUDKIT_SCHEMA="${TEST_RUNNER_HITLIST_CLOUDKIT_SCHEMA:-}"
-    again=0; [[ $all == *dd-again* ]] && again=1; only=(${(M)@:#-only-testing:*}); pretend-tests HITListTests $again ${only#-only-testing:HITListTests/} ;;
+    again=0; [[ $all == *dd-again* || $all == *platform=iOS* ]] && again=1; only=(${(M)@:#-only-testing:*}); pretend-tests HITListTests $again ${only#-only-testing:HITListTests/} ;;
   *) print "xcodebuild: error: the pretend Xcode does not know: $all"; exit 64 ;;
 esac
 P
@@ -187,6 +195,10 @@ CASE=(
 "both: core fails" 'export PRETEND_FAIL="RuleTests/testTwo"; run scripts/test.sh core macos; ends 1; says "^✘ core"; says "^✔ macos"'
 "both: the Mac fails" 'export PRETEND_CRASH="AlphaTests/testOne"; run scripts/test.sh core macos; ends 1; says "^✔ core"; says "^✘ macos"'
 "both: a script that dies" 'print "#!/bin/zsh\nprint ✔ macos: all well\nexit 3" > scripts/mac-tests.sh; run scripts/test.sh core macos; ends 1; says "^✘ macos: ended with 3"'
+"ios: passes" 'run scripts/test.sh ios; ends 0; says "^✔ ios: 3 tests, 0 failures"; grep -q "name=iPhone 17" $NOTES/xcode || no "another simulator"'
+"ios: one failure that passes alone" 'export PRETEND_IOS=fails; run scripts/test.sh ios; ends 0; says "a second try, alone: HITListTests/AlphaTests/testLate"; says "^✔ ios: .*passed on a second try"'
+"ios: the app crashed" 'export PRETEND_IOS=crashes; run scripts/test.sh ios; ends 1; says "^✘ ios"; never "second try"'
+"ios: a run of nothing" 'export PRETEND_IOS=nothing; run scripts/test.sh ios; ends 1; says "^✘ ios"'
 "changed: a page" 'print "// more" >> HITList/Page.swift; run scripts/test.sh changed; ends 0; says "everyday depth"; [[ "$(cut -d/ -f1 $NOTES/ran | sort -u)" == AlphaTests ]] || no "ran $(cut -d/ -f1 $NOTES/ran | sort -u)"'
 "changed: sync" 'git checkout -q -b work; print "// more" >> HITList/Services/Sync/Engine.swift; git commit -qam more; run scripts/test.sh changed master; ends 0; says "whole depth"; grep -q "BetaTests/testOne .*whole=1" $NOTES/ran || no "not at full depth"'
 "changed: nothing" 'run scripts/test.sh changed; ends 0; says "nothing to test"'

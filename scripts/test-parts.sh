@@ -27,7 +27,7 @@ fitting() {
 run_folder() {
   local old
   for old in "$1"/run-<->(N/); do kill -0 "${old##*-}" 2>/dev/null || rm -rf "$old"; done
-  mkdir -p "$1/run-$$" && print -- "$1/run-$$"
+  rm -rf "$1/run-$$"; mkdir -p "$1/run-$$" && print -- "$1/run-$$"
 }
 
 # Every process this script has started, and theirs: for Ctrl-C, which processes in the background do not hear.

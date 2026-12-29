@@ -92,7 +92,8 @@ retried=""
 second_try() {
   local name="$1" log="$2"; shift 2
   [[ "$1 $2" == "xcodebuild test" ]] || return 1
-  has_crashed "$log" && return 1
+  # The word alone too: a screen test says "HITList crashed" and goes on, and there is no proof by name here as there is for macos.
+  { has_crashed "$log" || LC_ALL=C grep -aq "crashed" "$log"; } && return 1
   local failures only=() again="$LOGS/$name-second-try.log"
   # The simulator's tests are named "-[HITListTests.Class test]" as the Mac's are; the first part is needed here.
   failures=(${(f)"$(LC_ALL=C grep -ahoE "Test [Cc]ase '-\[[^] ]+ [^] ]+\]' failed \(" "$log" | sed -E "s/^[^[]*\[([^.]+)\.([^ ]+) ([^]]+)\].*/\1\/\2\/\3/" | sort -u)"})
