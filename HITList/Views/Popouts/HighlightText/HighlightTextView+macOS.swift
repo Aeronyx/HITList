@@ -488,15 +488,23 @@ final class HighlightNSTextView: NSTextView {
     }
 
     override func cursorUpdate(with event: NSEvent) {
+        guard isOnTop(at: event) else { return }
         cursor(at: convert(event.locationInWindow, from: nil)).set()
     }
 
     /// The text view sets the I-beam on every move; over a box it does not get the chance, and over the words
     /// the I-beam is set again after it, whatever else answered.
     override func mouseMoved(with event: NSEvent) {
+        guard isOnTop(at: event) else { return }
         let cursor = cursor(at: convert(event.locationInWindow, from: nil))
         if cursor != .pointingHand { super.mouseMoved(with: event) }
         cursor.set()
+    }
+
+    /// Whether a click there would be the title's. It hears the mouse also under a picker's card or a toast, whose pointer it then is
+    /// (round 44).
+    private func isOnTop(at event: NSEvent) -> Bool {
+        window?.contentView?.superview?.hitTest(event.locationInWindow)?.isDescendant(of: self) ?? false
     }
 
     /// A click (or a tap on a touch Mac) on a box switches it off; anywhere else it is the text view's.

@@ -217,7 +217,7 @@ struct HITCalendar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { inside in
+        .hitHover { inside in
             if inside { hovered = day.date } else if hovered == day.date { hovered = nil }
         }
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)

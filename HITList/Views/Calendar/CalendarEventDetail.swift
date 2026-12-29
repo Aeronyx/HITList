@@ -141,6 +141,7 @@ private struct CalendarEventCardHost: ViewModifier {
             .environment(\.openCalendarEvent, CalendarEventOpener(host: host) { event in
                 withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) { shown = event }
             })
+            .hoverCovered(by: shown != nil)
             .overlay {
                 if let event = shown {
                     ZStack {

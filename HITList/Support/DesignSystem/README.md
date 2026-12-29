@@ -71,6 +71,18 @@ Built on the roles (round 17, brief 75; each measured frame by frame on the simu
   fill that glides to the selected row on `tabPill`, as the iPhone island's pill does.
 - **Numbers** that change in place roll (`.contentTransition(.numericText(value:))` on `standard`).
 
+## Hover (`HITHover.swift`)
+`hitHover { isHovered = $0 }`, never `onHover`: what lies under an open card, a calendar, a toast or a sheet is not hovered, though
+the mouse is over it. On the Mac the sidebar, each list row and each toolbar button follow the mouse on their own, whatever is drawn
+over them, so a layer has to say that it is up:
+- **A layer over part of the window**: `hoverCovered(by: isUp)` on the content under it, before the `overlay` that draws the layer.
+- **Something small that floats** in the window (a toast, a tip): `hoverCoversWhileHovered()` on it. Never on what a popover shows: it
+  covers nothing, and closing under the mouse it would leave its cover behind.
+- **A new sheet**: `slateSheet()`, which has `hoverWindow()`. Without it nothing in the sheet is ever hovered.
+- **A control in the Mac's toolbar**: `hitHover(in: .toolbar)`. The toolbar stays in use under a panel, so its buttons still light there.
+
+`HoverSourcesTests` holds the sources to it, and `HoverCoverTests` moves a made-up mouse under each layer.
+
 ## Material (`HITMaterial.swift`)
 `hitGlass(in:tint:interactive:fallback:)` is the one way to draw Liquid Glass: glass on iOS 26 / macOS 26 when
 effects are allowed, the slate fill otherwise (`fallback`, else the tint, else `Theme.surface`). Glass is off

@@ -1110,7 +1110,7 @@ struct SwitchRow<Content: View>: View {
         } action: { _, new in leadingIndex = new }
         #if os(macOS)
         .overlay { chevrons }
-        .onHover { hovering = $0 }
+        .hitHover { hovering = $0 }
         #endif
         // `initial`: a row that appears with a request already made (a folded board opened by a light) scrolls to it.
         .onChange(of: request, initial: true) { _, request in
@@ -1299,7 +1299,7 @@ struct AddSwitchTile: View {
         .buttonStyle(.plain)
         // As the switches' faces (`FlipSwitchFace`): its words stop where theirs do.
         .dynamicTypeSize(...HITType.controlSizeCap)
-        .onHover { hovered = $0 }
+        .hitHover { hovered = $0 }
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: hovered)
         .accessibilityLabel(board.map { "Add a switch to \($0)" } ?? "Add switch")
         .accessibilityIdentifier(board == nil ? "addSwitchTile" : "switchboardAdd")

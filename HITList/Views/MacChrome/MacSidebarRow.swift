@@ -161,7 +161,7 @@ struct MacSidebarRow<Icon: View, Trailing: View>: View {
         .preference(key: MacSidebarSelection.HasSelectedRow.self, value: isSelected)
         .contentShape(Rectangle())
         .padding(.horizontal, M.rowInset)
-        .onHover { isHovered = $0 }
+        .hitHover { isHovered = $0 }
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

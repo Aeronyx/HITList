@@ -160,8 +160,8 @@ extension View {
         #endif
     }
 
-    /// Dark themed chrome for sheets on both platforms.
+    /// Dark themed chrome for sheets on both platforms. What is in it hovers (`hoverWindow`), though its window lies under it.
     func slateSheet() -> some View {
-        self.preferredColorScheme(.dark).tint(Theme.accent).presentationBackground(Theme.background)
+        self.preferredColorScheme(.dark).tint(Theme.accent).presentationBackground(Theme.background).hoverWindow()
     }
 }

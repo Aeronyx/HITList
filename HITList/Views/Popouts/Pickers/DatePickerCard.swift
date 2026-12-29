@@ -309,7 +309,7 @@ private struct RepeatFootButtonBody: View {
             .background(shape.fill(fill))
             .overlay(shape.strokeBorder(border, lineWidth: 1))
             .contentShape(shape)
-            .onHover { isHovered = $0 }
+            .hitHover { isHovered = $0 }
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: lit)
     }
 }
@@ -407,7 +407,7 @@ private struct DatePresetTile: View {
         }
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : HITButtonStyle.Appearance.disabledOpacity)
-        .onHover { isHovered = $0 }
+        .hitHover { isHovered = $0 }
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
         .help(preset.date.map { $0.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()) } ?? preset.title)
         .accessibilityLabel(preset.date.map { "\(preset.title), \($0.formatted(.dateTime.weekday(.wide).month(.wide).day()))" } ?? preset.title)

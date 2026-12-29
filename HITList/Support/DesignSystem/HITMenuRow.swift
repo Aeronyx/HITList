@@ -223,7 +223,7 @@ private struct HITRowButtonBody: View {
             .hitRowPadding()
             .background(configuration.isPressed ? Theme.separator.opacity(0.6) : isHovered ? Theme.elevated : .clear)
             .opacity(isEnabled ? 1 : HITButtonStyle.Appearance.disabledOpacity)
-            .onHover { isHovered = $0 && isEnabled }
+            .hitHover { isHovered = $0 && isEnabled }
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
     }
