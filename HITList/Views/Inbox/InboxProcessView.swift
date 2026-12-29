@@ -208,10 +208,7 @@ struct InboxProcessView: View {
                 .popover(isPresented: isOpen(.date, at: .underTitle), arrowEdge: .top) { dateCard(task) }
                 .popover(isPresented: isOpen(.project, at: .underTitle), arrowEdge: .top) { groupCard(task) }
             if !task.notes.isEmpty, !editingTitle {
-                Text(task.notes)
-                    .font(HITType.callout)
-                    .foregroundStyle(Theme.secondaryText)
-                    .lineLimit(8)
+                NotesPreview(notes: task.notes)
                     .padding(.top, HITSpacing.xs)
             }
             Spacer(minLength: HITSpacing.l)

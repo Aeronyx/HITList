@@ -158,7 +158,8 @@ extension HITListSchemaV6 {
 
 extension TaskItem: FilterableTask {
     var filterTitle: String { title }
-    var filterNotes: String { notes }
+    /// The description as it reads, without Markdown's marks (round 44): search and filters look for what is seen.
+    var filterNotes: String { TaskNotes.searchable(notes) }
     var filterPriority: Int { priority }
     var filterDueDate: Date? { dueDate }
     var filterHasDueTime: Bool { hasDueTime }

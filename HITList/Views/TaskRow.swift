@@ -153,7 +153,7 @@ struct TaskRow: View {
     }
 
     /// What the row shows, for VoiceOver (`TaskRowSpeech`): the day or time as the meta line has it.
-    private var speechParts: TaskRowSpeech.Parts {
+    var speechParts: TaskRowSpeech.Parts {
         var parts = TaskRowSpeech.Parts(completed: task.isCompleted, isSwitch: isSwitch, priority: task.priorityValue)
         if !isSwitch, let due = task.dueDate {
             if !hidesDay {
@@ -168,7 +168,7 @@ struct TaskRow: View {
         parts.checklist = task.subtaskProgress
         parts.labels = task.labelList.map(\.name)
         if showProject { parts.group = task.project?.name }
-        parts.notes = task.notes.isEmpty ? nil : TaskLimits.firstLine(of: task.notes)
+        parts.notes = TaskNotes.firstLine(of: task.notes)
         return parts
     }
 
@@ -461,18 +461,18 @@ struct TaskRowTitle: View {
     }
 }
 
-/// The description's first line under the title, Todoist style; nothing without one.
+/// The description's first line under the title, Todoist style, as words: no list's marker and no Markdown (round 44); nothing without one.
 struct TaskRowNotes: View {
     let notes: String
 
     var body: some View {
-        if !notes.isEmpty {
-            Text(TaskLimits.firstLine(of: notes))
+        if let line = TaskNotes.firstLine(of: notes) {
+            Text(line)
                 .font(HITType.subheadline)
                 .foregroundStyle(Theme.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .accessibilityLabel("Description: \(TaskLimits.firstLine(of: notes))")
+                .accessibilityLabel("Description: \(line)")
         }
     }
 }

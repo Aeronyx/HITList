@@ -46,7 +46,7 @@ struct TaskEntity: AppEntity {
         let due = Flipboard.isMember(task) ? Self.switchLine(task)
             : task.dueDate.map { $0.formatted(date: .abbreviated, time: task.hasDueTime ? .shortened : .omitted) }
         let line = [due, task.project?.name].compactMap { $0 }.joined(separator: " · ")
-        let notes = task.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let notes = TaskNotes.plain(task.notes).trimmingCharacters(in: .whitespacesAndNewlines)
         self.init(id: task.id, title: task.title, dueDate: Self.shownDue(task), group: task.project?.name,
                   detail: line.isEmpty ? nil : line)
         // One line: Spotlight runs lines together ("Home Ask about Sunday").

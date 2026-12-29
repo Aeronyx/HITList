@@ -517,7 +517,7 @@ struct WeekChip: View {
 
     /// The row's facts as Upcoming's list reads them under a day's header: the time (no day), the repeat, the priority,
     /// the labels, the Group, the description's first line.
-    private var speech: TaskRowSpeech.Parts {
+    var speech: TaskRowSpeech.Parts {
         var parts = TaskRowSpeech.Parts(completed: entry.filterIsCompleted, priority: priority)
         if let due = entry.filterDueDate {
             if entry.filterHasDueTime { parts.due = DueFormatter.timeText(for: due) }
@@ -531,8 +531,7 @@ struct WeekChip: View {
         }
         parts.labels = entry.filterLabelNames
         parts.group = entry.filterProjectName
-        let notes = entry.filterNotes
-        parts.notes = notes.isEmpty ? nil : TaskLimits.firstLine(of: notes)
+        parts.notes = (entry.ownTask?.notes ?? entry.sharedTask?.task.notes.value).flatMap(TaskNotes.firstLine)
         return parts
     }
 }
