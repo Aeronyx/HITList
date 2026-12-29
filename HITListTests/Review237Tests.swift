@@ -167,7 +167,7 @@ final class Review237Tests: XCTestCase {
     /// Return while it listens and Escape after it, as after a typed task: the task is added and an empty card asks "Discard this task?".
     func testReturnThenEscapeAsksNothing() throws {
         popouts.openQuickAdd(.inbox, placement: .inline("list"))
-        let field = try open(VStack { InlineAddRow(context: .inbox, key: "list").background(CardProbe()).frame(width: 560); Spacer() }
+        let field = try open(VStack { InlineAddRow(context: .inbox, key: "list").fixedSize(horizontal: false, vertical: true).background(CardProbe()).frame(width: 560); Spacer() }
             .popoutHost(popouts, style: .panel), size: CGSize(width: 700, height: 400))
         let probe = try XCTUnwrap(views(CardProbe.ProbeView.self, in: XCTUnwrap(window?.contentView)).first)
         var card = probe.convert(probe.bounds, to: nil)

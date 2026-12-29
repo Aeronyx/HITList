@@ -57,13 +57,15 @@ final class DevicePermissions {
     }
 
     static func microphone(_ permission: AVAudioApplication.recordPermission) -> Line {
-        let (value, note) = switch permission {
-        case .granted: ("On", "Quick add writes down a task you speak")
-        case .denied: ("Off", "Quick add can't write down a task you speak")
-        default: ("Not asked", "Quick add asks the first time you speak a task")
+        var line = Line(id: "microphone", title: "Microphone", systemImage: "mic", value: "Off",
+                        note: "Quick add can't write down a task you speak")
+        if permission == .granted {
+            line = Line(id: line.id, title: line.title, systemImage: line.systemImage, value: "On", note: "Quick add writes down a task you speak")
+        } else if permission == .undetermined {
+            line = Line(id: line.id, title: line.title, systemImage: line.systemImage, value: "Not asked",
+                        note: "Quick add asks the first time you speak a task") { _ = await AVAudioApplication.requestRecordPermission() }
         }
-        return Line(id: "microphone", title: "Microphone", systemImage: "mic", value: value, note: note,
-                    ask: permission == .undetermined ? { _ = await AVAudioApplication.requestRecordPermission() } : nil)
+        return line
     }
 
     /// "iPhone" or "iPad", as people call what they hold.

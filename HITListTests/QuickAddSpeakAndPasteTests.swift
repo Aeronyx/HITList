@@ -263,7 +263,7 @@ final class QuickAddSpeakAndPasteTests: XCTestCase {
             XCTAssertEqual(shown(field), "Buy milk tomorrow at 4 PM")
             XCTAssertEqual(field.highlightLayout.runs.map(\.words), ["tomorrow at 4 PM"], "lit as if typed")
             XCTAssertEqual(try titles().count, before, "nothing is added by speaking")
-            turn(0.3)
+            turn(0.8) // the arrow rests for a moment where "stop" was (`QuickAddPill.rest`)
             try clickThePill(metrics)
             XCTAssertEqual(try titles().count, before + 1, "the pill adds it")
             XCTAssertEqual(try titles().last, "Buy milk")

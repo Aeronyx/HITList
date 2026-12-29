@@ -127,8 +127,12 @@ private struct HoverCoversWhileHovered: ViewModifier {
 
     func body(content: Content) -> some View {
         let window = covers.grounds.first
-        content
+        // The stack stays where what is in it goes without a word, as a tip does that was clicked away: it is only empty from then on.
+        VStack(spacing: 0) { content }
             .modifier(HitHover(place: .content, ownID: id) { window?.set($0, by: id) })
+            .onGeometryChange(for: Bool.self) { $0.size.height < 1 } action: { isEmpty in
+                if isEmpty { window?.set(false, by: id) }
+            }
             // It may go while the mouse is on it.
             .onDisappear { window?.set(false, by: id) }
     }
