@@ -59,6 +59,7 @@ struct CompletionToast: View {
             .commandZ(isEnabled: answersCommandZ, onUndo)
             .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
             .toastSwipe(shows: message, onDismiss: onDismiss)
+            .hoverCoversWhileHovered()
             .accessibilityLabel("\(message), \(action)")
             .accessibilityHint(hint)
     }

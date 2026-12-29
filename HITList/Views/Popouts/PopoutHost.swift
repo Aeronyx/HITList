@@ -123,6 +123,8 @@ struct PopoutHost: ViewModifier {
             // (brief 94). The toasts drawn below stay reachable.
             // `isEnabled`: `accessibilityHidden(false)` would un-hide whatever inside is hidden (the companion on the "+").
             .accessibilityHidden(true, isEnabled: coversContent)
+            // Nor is anything there hovered: a sidebar row stayed lit under quick add (round 44).
+            .hoverCovered(by: coversContent)
             // The Duo's editor column (`DuoEditorColumn`) is part of the shell.
             .environment(\.editorCarryOver, carryOver)
             .environment(\.toastScrolls, coversContent ? .covered : .list)
@@ -313,6 +315,7 @@ struct PopoutHost: ViewModifier {
                 .presentationCornerRadius(HITRadius.card + 10)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
+                .hoverWindow()
                 #if os(iOS)
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                     guard !isRaised else { return }

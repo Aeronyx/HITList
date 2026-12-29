@@ -156,6 +156,7 @@ struct HITTipStyle: TipViewStyle {
         // A tap anywhere on the tip puts it away for good, not only on its small × (George, 2026-11-08).
         .contentShape(Rectangle())
         .onTapGesture { configuration.tip.invalidate(reason: .tipClosed) }
+        .hoverCoversWhileHovered()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tip")
     }

@@ -82,6 +82,7 @@ struct ContentView: View {
         .onAppear { ResponseProbe.startIfAsked() } // brief 164: `-responseProbe YES` times every tap's answer
         #endif
         .popoutHost(popouts, style: PopoutHost.Style(shell))
+        .hoverWindow()
         // The Duo's outer display: the island follows the system's vertical bar (brief 50).
         .placesIsland()
         // Extras → Creaky hinge (brief 50).
