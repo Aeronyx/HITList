@@ -21,8 +21,22 @@ Adding and completing:
   arrow is pressed. Speech becomes text on the device.
 - **Paste a list**: several pasted lines ask "Add 7 tasks" or "Keep as one"; one Undo takes them back. On the iPhone, Paste is in quick add's "+" menu too.
 
-@@DESCRIPTIONS@@
-@@PLACES@@
+Descriptions:
+
+- **A description is a small text editor**, in the editor, quick add and shared tasks: bold, italic, underline, strikethrough, code, links, and bullets and
+  numbers in five levels. Return makes a new line on the Mac (it used to select the whole text); ⌘Return saves. Lists go on by themselves and end on an empty
+  item; Tab and Shift-Tab change the level. The buttons stand beside the arrow while you write; the keys are ⌘B, ⌘I, ⌘U, ⇧⌘X, ⇧⌘8 and ⇧⌘7. Pasted text keeps
+  its styles and lists. Undo goes through every step.
+- It is kept as Markdown in the field it always had. A device on an earlier version shows the marks as letters, and nothing is lost.
+- Editing a shared task no longer writes an old description over one that another member changed meanwhile.
+
+Moving about:
+
+- **Today opens at today's tasks.** What is overdue lies above them, and "↑ 12 overdue" in the header goes there.
+- **Every page keeps its place**, between tabs and lists and across a restart.
+- **iPhone: a calm change of page.** The new page fades in over the old one, in its place from the first frame; until now it rose by 6 points and laid itself
+  out again on the way.
+
 On the Mac, under the mouse:
 
 - **The task under the mouse shows a handle, Edit and Reschedule.** Drag it, or a card in Upcoming, onto Inbox, Today or a Group in the sidebar. In a sorted

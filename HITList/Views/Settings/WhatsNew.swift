@@ -22,7 +22,8 @@ enum WhatsNew {
     static let entries: [Entry] = [
         // 1.0.3 (round 44): the first day with HITList as George's main app.
         Entry(version: "1.0.3", items: [
-@@WHATSNEW@@
+            "Descriptions are a little editor: bold, italic, underline, bullets, numbers and links. Return starts a new line on the Mac, and lists carry on by themselves.",
+            "Today opens at today’s tasks, with what is overdue a tap away above them. Every page stays where you left it, even after a restart.",
             "Mac: “Add task” at the end of a list opens in full view, and the list stays still.",
             "Check off several tasks quickly: they leave together, so the next one stays where it is.",
             "Mac: point at a task to edit or reschedule it, or drag it to Today, the Inbox or a Group.",
