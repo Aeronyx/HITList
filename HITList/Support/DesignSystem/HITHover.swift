@@ -86,18 +86,23 @@ private struct HitHover: ViewModifier {
     @Environment(\.hoverCovers) private var covers
     /// Whether the mouse is here, covered or not: so a mouse at rest is on it again when the cover goes.
     @State private var isInside = false
+    /// How often the mouse has come: when the app was busy it may go and come back within one turn, and that is a change too.
+    @State private var visits = 0
+
+    private struct Now: Equatable { let visits: Int, isHovered: Bool }
 
     func body(content: Content) -> some View {
         content
             .onHover { inside in
                 isInside = inside
+                if inside { visits += 1 }
                 // The mouse leaving is told here and not below: a view that goes from under the mouse hears it, but is never drawn again.
                 if !inside { perform(false) }
             }
             // Only a view with the mouse on it gets to ask (`&&`): a card that opens draws that one again and not every control
             // of the window.
-            .onChange(of: isInside && !covers.isCovered(in: place, except: ownID)) { _, isHovered in
-                if isInside { perform(isHovered) }
+            .onChange(of: Now(visits: visits, isHovered: isInside && !covers.isCovered(in: place, except: ownID))) { _, now in
+                if isInside { perform(now.isHovered) }
             }
     }
 }
