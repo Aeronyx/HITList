@@ -157,7 +157,8 @@ private struct InboxContent: View {
         let listed = currentListing
         VStack(spacing: 0) {
             SwiftUI.Group {
-                if listed.rows.isEmpty {
+                // With the card in the "Add task" row open the list stays round it: the typing would go with the list (round 44).
+                if listed.rows.isEmpty, !popouts.state.isInlineOpen(Self.addRowKey) {
                     InboxZeroView()
                         .transition(.opacity)
                 } else {
@@ -202,6 +203,8 @@ private struct InboxContent: View {
         }
     }
 
+    private static let addRowKey = "inbox"
+
     private func list(_ sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool) -> some View {
         let mixes = !sharedRows.rows.isEmpty
         return List(selection: popouts.listSelection) {
@@ -221,11 +224,11 @@ private struct InboxContent: View {
                 .hidesTopSeparatorWithoutHeader(section.key == .all)
             }
             if !isCompact {
-                Section { InlineAddRow(context: .inbox, key: "inbox") }
+                Section { InlineAddRow(context: .inbox, key: Self.addRowKey, room: leftOutCompleted ? 0 : ListMetrics.addRowRoom) }
             }
             if leftOutCompleted {
                 // Brief 211: the newest completed tasks only, and the way to the rest.
-                Section { ShowCompletedFoot() }
+                Section { ShowCompletedFoot().padding(.bottom, ListMetrics.addRowRoom) }
             }
         }
         #if os(macOS)

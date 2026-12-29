@@ -546,10 +546,15 @@ private struct TaskListContent: View {
         selection == .today ? calendarEvents.events(on: now) : []
     }
 
-    /// Today with events but no tasks: the day's header (and its "Add task" row) still show under the events, so the
-    /// list reads as the day's; the iPhone, which has no "Add task" row, shows the events alone.
+    /// The card in the "Add task" row is open: the list stays round it when its last task is completed, or the typing would go
+    /// with the list (round 44).
+    private var cardIsOpen: Bool { popouts.state.isInlineOpen(Self.addRowKey) }
+    private static let addRowKey = "list"
+
+    /// Today with events but no tasks, or with its card open: the day's header (and its "Add task" row) still show under the events,
+    /// so the list reads as the day's; the iPhone, which has no "Add task" row, shows the events alone.
     private func withDayHeader(_ groups: [Group], events: [DayEvent]) -> [Group] {
-        guard groups.isEmpty, !events.isEmpty, !isCompact else { return groups }
+        guard groups.isEmpty, selection == .today, !isCompact, !events.isEmpty || cardIsOpen else { return groups }
         return [Group(id: "today", title: DueFormatter.sectionTitle(for: now, now: now, style: .dated), rows: [],
                       shortTitle: todayShortTitle, color: HITColor.dueToday, hidesDay: true)]
     }
@@ -641,7 +646,7 @@ private struct TaskListContent: View {
                         .listMarginPadding()
                         .padding(.top, HITSpacing.l)
                         .frame(maxHeight: .infinity, alignment: .top)
-                    } else if groups.isEmpty, events.isEmpty {
+                    } else if groups.isEmpty, events.isEmpty, !cardIsOpen {
                         StoreEmptiness { storeIsEmpty in
                             let bringing = FirstImportWait.isBringing(storeIsEmpty: storeIsEmpty)
                             let words = completedWords.isEmpty
@@ -703,11 +708,14 @@ private struct TaskListContent: View {
                                 .hidesTopSeparatorWithoutHeader(group.title.isEmpty && group.heading == nil && group.people == nil)
                             }
                             if selection != .completed, !isCompact {
-                                Section { InlineAddRow(context: addContext, key: "list") }
+                                Section {
+                                    InlineAddRow(context: addContext, key: Self.addRowKey,
+                                                 room: currentListing.leftOutCompleted ? 0 : ListMetrics.addRowRoom)
+                                }
                             }
                             if currentListing.leftOutCompleted {
                                 // Brief 211: the newest completed tasks only, and the way to the rest.
-                                Section { ShowCompletedFoot() }
+                                Section { ShowCompletedFoot().padding(.bottom, ListMetrics.addRowRoom) }
                             }
                         }
                         #if os(macOS)

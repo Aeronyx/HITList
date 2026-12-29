@@ -973,6 +973,7 @@ private struct ListCompletionToast: ViewModifier {
             .overlay(alignment: .bottomTrailing) {
                 if !drawnByHost, let message {
                     CompletionToast(message: message, onUndo: onUndo, onDismiss: onDismiss)
+                        .keepsClear(of: popouts.inlineCard)
                         .frame(maxWidth: CompletionToast.panelMaxWidth, alignment: .trailing)
                         .padding(HITSpacing.l)
                         .transition(CompletionMotion.toastTransition(reduceMotion: reduceMotion))

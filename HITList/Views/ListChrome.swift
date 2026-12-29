@@ -31,6 +31,10 @@ enum ListMetrics {
     static let rowLineGap: CGFloat = 5.5
     static let headerTop: CGFloat = 14
     static let headerBottom: CGFloat = 6
+    /// Under the "Add task" that ends a list: the row stands clear of the window's edge, and its card opens there without the list
+    /// moving (round 44; George: "doesn't have enough scroll space/padding below it"). It is the last row's own: with `safeAreaPadding`
+    /// on the list nothing in the window's lowest 80 pt took a click any more, and `contentMargins` does nothing on a Mac list.
+    static let addRowRoom: CGFloat = 80
     #else
     static let horizontalInset: CGFloat = 16
     static let rowTopInset: CGFloat = 12
@@ -40,6 +44,8 @@ enum ListMetrics {
     static let rowLineGap: CGFloat = 4
     static let headerTop: CGFloat = 12
     static let headerBottom: CGFloat = 6
+    /// The iPhone and the iPad have theirs from the tab bar and the "+".
+    static let addRowRoom: CGFloat = 0
     #endif
 
     /// `margin`: from the row's edges to its content, `horizontalInset` unless the screen follows the system's margin

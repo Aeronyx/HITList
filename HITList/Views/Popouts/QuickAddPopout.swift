@@ -730,15 +730,17 @@ struct QuickAddPopout: View {
         let result = draft.result(parser)
         guard !result.title.isEmpty, !hasSavedForClose else { return }
         do {
+            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame).
+            let arrives = HITMotion.enter(reduceMotion: reduceMotion)
             let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             let added: PopoutController.AddedToast.Added, place: String
             if group(result.projectName) == .sharedTasks {
                 // Into the shared store, for the people it is shared with (brief 64).
-                let row = try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles)
+                let row = try withAnimation(arrives) { try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles) }
                 added = .shared(SharedTaskRef(row))
                 place = SharedTasksGroup.name
             } else {
-                let task = try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext)
+                let task = try withAnimation(arrives) { try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext) }
                 if !notes.isEmpty {
                     task.notes = notes
                     task.touch() // brief 143: the notes carry their own moment
