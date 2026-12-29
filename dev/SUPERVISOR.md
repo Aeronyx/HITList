@@ -963,7 +963,7 @@ files" is obeyed; one that does not produces merge conflicts.
   toasts, sheets), `PopoutController.swift`.
 - Task editor: `Views/Popouts/TaskPopout.swift` + `Views/Popouts/Editor/*` (cards, checklist, line field).
 - Lists: `TaskListView.swift`, `Inbox/`, `Upcoming/`, `Tabs/` (iPhone shell: `MobileShell`, `MobileTabBar`,
-  `BrowseView`, `ScreenMenu` = the top-right controls, `PillGlyph` = each control's symbol with its alignment widened so
+  `BrowseView`, `ScreenMenu` = the top-right controls (iPhone: the page's own, Browse, Settings, always in this order; `PillGlyph.spacing` is the one number, and 52 pt is as close as the system's toolbar group goes), `PillGlyph` = each control's symbol with its alignment widened so
   the system's own group is one size everywhere), `TaskRow.swift` (the row, `taskRowSwipes`, `RescheduleMenu`, its
   calendar), `ListChrome.swift` (`ListMetrics`),
   `Flipboard/`, `SidebarView.swift` + `ContentView.swift` (Mac).
@@ -1582,7 +1582,23 @@ through his own relay, and Claude can do there what he can**. The supervisor's c
 switch, off until switched on, on each device; Shared Tasks stay out of Claude's reach; the relay keeps a copy of the open tasks only if he asks for
 one; a change that finds no device waits three days.
 
-## 8. Where things stand (2026-12-28, night: 1.0.1 released; 1.0.2 on master, not released)
+## 8. Where things stand (2026-12-29, night: 1.0.2 released; 1.0.3 on master, not released)
+
+**1.0.2 (build 40) is released** and on George's Mac and iPhone; it is their main app, the last import is done and Claude Duet works with it.
+
+**1.0.3 is on master** (round 44, `dev/briefs/ROUND-44.md`; briefs 228 to 239, built side by side): their notes from the first day with HITList as the main
+app. **No model and no record changed since 0.9.21**: nothing to migrate, no schema to deploy.
+
+**Proven**: `ROUND-44.md`, "Proof on the merged tree", which also says what is not. George asked late that evening to wrap up without unnecessary reviews: four
+briefs had none.
+
+**What George does**: `scripts/release.sh --version 1.0.3 --quick`; when the macOS build shows Ready to Test, `git push origin master --tags`; the update on both
+devices.
+
+**Open with them**: whether they want "Use with Siri Requests" (`ROUND-44.md`, "What became of it"); whether the lists feel calm now; the App Store, theirs to decide;
+the word for their friends (the rehearsal first). The next brief number is 240, the next round 45.
+
+## 8-43. Round 43's state (2026-12-28, night: 1.0.1 released; 1.0.2 on master, not released; kept for the record)
 
 **1.0.1 (build 39) is released** and on George's Mac and iPhone, with Claude integration on. It is their main app; they were about to redo the import from
 Todoist once more and to connect Duet, and had the steps for both.

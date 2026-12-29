@@ -67,3 +67,48 @@ Each brief lists its own. The ones they will see first:
 - Today opens at today's tasks, with "12 overdue" in the day's header as the way up. A place up in Overdue is kept for five minutes.
 - A task dragged in a sorted list flies back and a toast says why; the Inbox and a Group can be sorted by hand.
 - Descriptions are stored as Markdown in the field they always had.
+
+## What became of it
+
+All twelve briefs are in 1.0.3. Each builder's report names its choices; the ones George may want back:
+
+- **Add task on the Mac**: the room under the row (80 pt) is the last row's own, because room given to the list itself (`safeAreaPadding`) made the window's
+  lowest 80 pt deaf to clicks. Tasks checked within 380 ms of each other leave together.
+- **Rows under the mouse**: the whole row can be dragged, not only the handle. With a long title the two buttons stand on the second line. A click with a
+  tremble says nothing. By hand exists for the Inbox and for each Group, not for Today, labels or filters.
+- **Corner**: 52 pt between the glyphs (61 before) is as close as the system's toolbar group goes.
+- **Descriptions**: Undo keeps whole states of its own; there is no button for a link (an address or `[words](address)` becomes one).
+- **Speech**: the keyboard's transcriber is asked before the newer one: right in 60 of 60 sentences here against 43. The arrow rests 0.7 s after the microphone.
+- **Lock Screen**: "Show on the Lock Screen first" is off until switched on. A repeating task moved by hand to the date its completion would give leaves the
+  Lock Screen, as a completion does: the two can't be told apart.
+- **Siri**: only the new shapes of iOS 27 and macOS 27 are in. The older road (SiriKit), which alone puts "Use with Siri Requests" on HITList's page in
+  iPhone Settings, is finished and left out: Apple retired it in iOS 27, and it needs the Siri capability on the App ID, which nobody has tried to sign with.
+  The commit is kept as a patch in the notes folder (`round-44/sirikit-use-with-siri-requests.patch`).
+- **A switch typed into quick add is heard as a task is** (the supervisor's; its brief had left switches silent).
+
+George asked late in the evening to wrap up without unnecessary reviews: 229, 231, 235, 237 and 239 were reviewed and mended; the reviews of 228, 234 and 236 were
+ended with what they had proven, which is mended; 230, 232, 233 and 238 had their builder's proof and the merged tree's tests, and no reviewer.
+
+Found by the review of 228 and mended for the whole app: **a view that draws itself in the middle of a change of an observable reads the old value and is told
+nothing more** (`PopoutController.update`). "Add task", clicked again after an add at the foot of a list, opened a card in one of ten that nobody saw.
+
+## Proof on the merged tree
+
+- **Core and the Mac's suite, whole**, side by side: 1,833 and 3,856 tests, 0 failures, in 3 min 59 s, build included (more than twenty minutes before).
+- **The iPhone's suite, whole**, on a simulator: 3,603 tests, 0 failures, 12 skipped, in seven minutes.
+- **Screen tests** on an iPhone 16 simulator, on the merged app: places, the corner on all twelve screens, sorting by hand, speech and paste, a card on the Lock
+  Screen from its menu to its check, Siri's shapes, toasts.
+- **The card nobody saw** (above): lost in 5 of 10 rounds of add, Escape, click; in none of 10 after the mend. `PopoutTests` holds the rule itself.
+- **The change of tab**, a store of 4,950 tasks on a simulator, medians of three: Inbox stands 346 ms after the tap (317 before), Upcoming 395 (402). During the fade
+  the old one worked a dozen times over; the new one not at all.
+
+Not proven: George's own iPhone and Mac by hand (a real mouse's drag, the live microphone, the system's paste question, Face ID with a card on the Lock Screen,
+background refresh as iOS runs it, Siri by voice); iOS and macOS 26 and Xcode 26.6, which only a push tells; the new `release.sh` and `tests.yml` for real (95 cases
+against a pretend Xcode pass).
+
+## Left open
+
+- The iPad's board: with the keyboard up, the card at the foot of a long day opens partly under it (older than this round).
+- A task that arrives from another device while the Mac's card is open at the foot pushes the card down (as before).
+- Something keeps the Flipboard from ever being idle for XCTest while a menu is open. Extras is wider than the screen at the largest accessibility text.
+- `SharedTaskDraft` still writes the title it opened with over another member's newer one when only something else was typed.

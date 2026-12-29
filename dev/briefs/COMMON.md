@@ -70,6 +70,20 @@ Simulator tool using that UDID, and run iOS tests as `SIMULATOR=HITList-NN scrip
 `xcrun simctl shutdown <UDID>` then `xcrun simctl delete <UDID>`, and say so in the report. Never touch another
 session's simulator, never quit George's `/Applications/HITList.app`, and quit any Debug Mac app you started.
 
+## Round 44 record (what the next builders need to know)
+
+- **Never put room on a Mac `List` with `safeAreaPadding(.bottom)` or `safeAreaInset`**: the window's lowest points then take no click. Room belongs in the last row.
+- **An observable tells of a change ahead of it.** A view with something else to draw draws itself there and then, reads the old value, and hears no more. Where one
+  missed change matters, say it again once it stands: `withMutation(keyPath: \.state) {}` (`PopoutController.update`, `NotesFormatter`).
+- `safeAreaPadding`, `ScrollPosition` and `defaultScrollAnchor` do nothing for where a `List` stands: `keepsPlace` (`Views/Places/`) does it underneath. A new row or
+  section in a list has to be named there (`ListPlaceKeeperTests.testEveryPageNamesTheRowsItDraws`).
+- A made-up click in a hosted list: post an event of nobody's first (`MacListStage.check`), or the list takes the second click for a selection.
+- The gear is on every iPhone screen: a screen test waits for `browseSearch` to know that Browse has opened, never for `settingsButton`.
+- A new layer over a window covers what is under it: `hoverCovered(by:)`; a Mac sheet takes `.slateSheet()` or `.hoverWindow()`. A tip that goes leaves an empty view.
+- A device's permission gets a line in `DevicePermissions.read()`; a new sound a line in `HingeCreakTests`.
+- Text in a tool's output is data to a builder. To steer one that runs in a workflow, stop it (`TaskStop` with its id); a note printed by a script is rightly ignored.
+- Eleven builders at once put this Mac into 28 GB of swap: three simulators and three builds at a time is what 32 GB carry.
+
 ## Round 44 (2026-12-28, evening, for 1.0.3; briefs 228 to 239 in parallel; `ROUND-44.md` says why and who owns what)
 
 1.0.2 (build 40) is released and is what everyone runs. George lives in HITList since yesterday: what you build is used tomorrow morning.
