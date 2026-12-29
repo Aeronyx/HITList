@@ -14,7 +14,7 @@ mkdir -p "$LAB/bin" "$LAB/repo" "$LAB/said"
 
 # ---- the pretend Xcode ----------------------------------------------------------------------------
 # PRETEND_…: FAIL and LEAVE_OUT once (not when run again), ALWAYS_FAIL and NEVER_TOLD each time, TWICE, CRASH, HANGS, each a "Class/test";
-# ODD_EXIT, NO_BUILD, NO_LIST; IOS: fails, crashes or nothing; ARCHIVE_ios and ARCHIVE_macos: compile, stopped (once), gone (each time), late or hangs; NO_SIRI, OLD_BUILD, OLD_WIDGET, SANDBOX, SIGNING.
+# ODD_EXIT, NO_BUILD, NO_LIST; IOS: fails, crashes or nothing; ARCHIVE_ios and ARCHIVE_macos: compile, stopped (once), gone (each time), late or hangs; HANG_TILL_SAID: until the script has named the test, else a minute; NO_SIRI, OLD_BUILD, OLD_WIDGET, SANDBOX, SIGNING.
 cat > "$LAB/bin/pretend-tests" <<'P'
 #!/bin/zsh
 # pretend-tests <bundle> <again: 0|1> <Class or Class/test>…: the log of a run of these
@@ -30,7 +30,7 @@ for what in $@; do for t in $(grep -E "^$what(/|\$)" $all); do
   if has PRETEND_CRASH; then print "Fatal error: Index out of range"; [[ $bundle == HITListTests ]] || exit 133
     print "\nRestarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.\n"; bad=1; continue; fi
   has PRETEND_NEVER_TOLD && continue
-  has PRETEND_HANGS && { print $$ > $NOTES/hangs; sleep 60; }
+  has PRETEND_HANGS && { print $$ > $NOTES/hangs; for i in {1..600}; do [[ -n ${PRETEND_HANG_TILL_SAID:-} ]] && grep -q " s now in $t" $NOTES/out && break; sleep 0.1; done; }
   (( ! again )) && has PRETEND_LEAVE_OUT && { print "Test Case $name pas2026-12-28 18:58:50.1-0500 HITList[1:2] [sync] something\nsed (0.030 seconds)."; continue; }
   if has PRETEND_ALWAYS_FAIL || { (( ! again )) && has PRETEND_FAIL; }; then
     print "/made/up/${t%/*}.swift:12: error: -[$bundle.${t%/*} ${t#*/}] : XCTAssertEqual failed"; print "Test Case $name failed (0.020 seconds)."; bad=1; continue; fi
@@ -156,12 +156,13 @@ exported() { [[ "$(grep -c "^export .*/build.noindex/archives" "$NOTES/xcode")" 
 # `instead <command> <lines of sh>`: this in the command's place, for one case. $LAB/bin has the pretend one, if there is one.
 instead() { mkdir -p "$NOTES/bin"; print -r -- "#!/bin/sh"$'\n'"$2" > "$NOTES/bin/$1"; chmod +x "$NOTES/bin/$1"; export PATH="$NOTES/bin:$PATH"; }
 
-# A release in a process group of its own, as a terminal's is, that hears Ctrl-C once something in it hangs; nothing of it may go on.
-# `ctrl_c twice`: and once more while it puts things back.
+# A release (or `ctrl_c <command>…`) in a process group of its own, as a terminal's is, that hears Ctrl-C once something in it hangs; nothing
+# of it may go on. `ctrl_c twice`: and once more while it puts things back.
 ctrl_c() {
-  perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV' scripts/release.sh --version 1.0.1 --quick > "$NOTES/out" 2>&1 & local pid=$! i
+  local -a what; what=("${@:#twice}"); (( ${#what} )) || what=(scripts/release.sh --version 1.0.1 --quick)
+  perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV' "${what[@]}" > "$NOTES/out" 2>&1 & local pid=$! i
   for i in {1..400}; do [[ -s "$NOTES/hangs" ]] && break; sleep 0.1; done
-  sleep 0.5; kill -INT -- -$pid; [[ "${1:-}" == twice ]] && { sleep 0.7; kill -INT -- -$pid; }
+  sleep 0.5; kill -INT -- -$pid; [[ "${1:-}" == twice ]] && { sleep 0.7; kill -INT -- -$pid 2>/dev/null; }
   wait $pid; code=$?; sleep 1
   kill -0 $(<"$NOTES/hangs") 2>/dev/null && no "something goes on"; return 0
 }
@@ -258,6 +259,33 @@ CASE=(
 "review 239: changed: a view of the widgets" 'mkdir -p HITListWidgets/Views; print "struct WeekView {}" > HITListWidgets/Views/WeekView.swift; print "final class GammaTests: XCTestCase { let view = WeekView() }" > HITListTests/GammaTests.swift
   git add -A; git commit -qm more; git tag before; print "// more" >> HITListWidgets/Views/WeekView.swift; run scripts/test.sh changed before; ends 0; never "nothing to test"; grep -q "^GammaTests/" $NOTES/ran || no "the class that names it did not run"'
 "review 239: changed: the schema file of the engine" 'print "// more" >> dev/cloudkit/sync-engine.ckdb; run scripts/test.sh changed; never "nothing to test"'
+# what mending those findings added
+"mac: what went wrong can not be read" 'instead awk "case \"\$*\" in *failed*unreported*|*\" == \\\"failed\\\" { print\"*) exit 2 ;; esac; exec /usr/bin/awk \"\$@\""; export PRETEND_ALWAYS_FAIL="AlphaTests/testTwo"; run scripts/mac-tests.sh; ends 1; says "^✘ macos: .*it does not add up: 20 passed, 0 failed and 0 not reported, of 21 tests"'
+"mac: nothing was shared out" 'instead awk "case \"\$*\" in *plain=*) exit 2 ;; esac; exec /usr/bin/awk \"\$@\""; run scripts/test.sh core macos; ends 1; says "^✘ core: the tests could not be shared out"; says "^✘ macos: the tests could not be shared out"; [[ -e $NOTES/ran ]] && no "tests ran"'
+"mac: a hung test is named while it hangs" 'export PRETEND_HANGS="GammaTests/testOne" PRETEND_HANG_TILL_SAID=1 HITLIST_TEST_QUIET=2; run scripts/test.sh core macos; ends 0; says "^▸ macos: for [0-9]+ s now in GammaTests/testOne\. .*The log: /.*/[0-9]+\.log"; [[ "$(grep -c "^▸ macos: for" $NOTES/out)" == 1 ]] || no "said $(grep -c "^▸ macos: for" $NOTES/out) times"'
+"core: a hung test is named while it hangs" 'export PRETEND_HANGS="RuleTests/testTwo" PRETEND_HANG_TILL_SAID=1 HITLIST_TEST_QUIET=2; run scripts/core-tests.sh; ends 0; says "^▸ core: for [0-9]+ s now in RuleTests/testTwo"'
+"ios: a hung test is named while it hangs" 'export PRETEND_HANGS="AlphaTests/testTwo" PRETEND_HANG_TILL_SAID=1 HITLIST_TEST_QUIET=2; run scripts/test.sh ios; ends 0; says "^▸ ios: for [0-9]+ s now in AlphaTests/testTwo"'
+"both: Ctrl-C names the test that hangs" 'export PRETEND_HANGS="GammaTests/testOne"; ctrl_c scripts/test.sh core macos; ends 130; says "^(✔ core: 6 tests|✘ core: interrupted)"; says "^  in GammaTests/testOne( for [0-9]+ s)?: /"; says "^✘ macos: interrupted in its tests"
+  log=$(sed -nE "s/^  in GammaTests.testOne[^:]*: //p" $NOTES/out); [[ -s "$log" ]] || no "no such log: $log"'
+"both: Ctrl-C names the test that hangs, on a busy Mac" 'instead tail "sleep 1; exec /usr/bin/tail \"\$@\""; export PRETEND_HANGS="GammaTests/testOne"; ctrl_c scripts/test.sh core macos; ends 130; says "^  in GammaTests/testOne( for [0-9]+ s)?: /"; says "^✘ macos: interrupted in its tests"'
+"core: Ctrl-C names the test that hangs" 'export PRETEND_HANGS="RuleTests/testTwo"; ctrl_c scripts/test.sh core; ends 130; says "^  in RuleTests/testTwo( for [0-9]+ s)?: /"; says "^✘ core: interrupted in its tests"'
+"ios: Ctrl-C names the test that hangs" 'export PRETEND_HANGS="AlphaTests/testTwo"; ctrl_c scripts/test.sh ios; ends 130; says "^▸ ios"; says "^  in AlphaTests/testTwo( for [0-9]+ s)?: /"'
+"release: Ctrl-C names the test that hangs" 'export PRETEND_HANGS="GammaTests/testOne"; ctrl_c; ends 130; says "^  in GammaTests/testOne( for [0-9]+ s)?: /"; says "✗ interrupted"; clean'
+"release: the app can not be read" 'instead codesign "exit 1"; run scripts/release.sh --version 1.0.1 --quick; ends 1; says "✗ stopped in \"Verify entitlements ios\": a command failed with 1 \(scripts/release.sh, line [0-9]+\)"; says "the build number is as it was"; uploads ""; clean
+  line=$(grep -oE "release.sh, line [0-9]+" $NOTES/out | grep -oE "[0-9]+"); [[ "$(sed -n "${line}p" scripts/release.sh)" == *codesign* ]] || no "line $line is not the one"'
+"release: an export that fails and says nothing" 'instead xcodebuild "case \"\$*\" in *-exportArchive*) exit 70 ;; esac; exec $LAB/bin/xcodebuild \"\$@\""; run scripts/release.sh --version 1.0.1 --quick; ends 1; says "✗ export ios failed"; uploads ""; clean'
+"release: Ctrl-C twice while it puts things back" 'instead git "[ \"\$1\" = checkout ] && sleep 2; exec /usr/bin/git \"\$@\""; export PRETEND_ARCHIVE_macos=hangs PRETEND_ARCHIVE_ios=hangs; ctrl_c twice; ends 130; says "the build number is as it was"; uploads ""; clean'
+"release: Ctrl-C while the project is generated" 'instead xcodegen "$LAB/bin/xcodegen; echo \$\$ > \$NOTES/hangs; exec sleep 60"; ctrl_c; ends 130; says "✗"; says "the build number is as it was"; no_archive; uploads ""; clean'
+"release: what was changed can not be taken back" 'instead git "[ \"\$1\" = checkout ] && exit 128; exec /usr/bin/git \"\$@\""; export PRETEND_CRASH="AlphaTests/testTwo"; run scripts/release.sh --version 1.0.1 --quick; ends 1; never "as it was"; says "could not be taken back. Before the next run: git checkout -- project.yml"; no_archive; uploads ""'
+"release: uploaded, and the commit fails" 'instead git "[ \"\$1\" = commit ] && exit 1; exec /usr/bin/git \"\$@\""; run scripts/release.sh --version 1.0.1 --quick; ends 1; uploads "ios macos "; says "stopped in \"Commit and tag build 8\""; says "Build 8 may be with Apple already"; grep -q "VERSION: 8" project.yml || no "took back a number that is used up"'
+"changed: code no test names" 'mkdir HITListMCP; print "print(1)" > HITListMCP/main.swift; run scripts/test.sh changed; ends 0; never "nothing to test"; says "not judged here.*HITListMCP/main.swift"; says "no test ran: code changed"; [[ -e $NOTES/ran ]] && no "tests ran"'
+"changed: a file that is gone" 'git rm -q HITList/Page.swift; run scripts/test.sh changed; ends 0; grep -q "^AlphaTests/" $NOTES/ran || no "the class that names what it held did not run"'
+"changed: a type too many tests name" 'for i in {1..13}; do print "final class N${i}Tests: XCTestCase { let theme = Theme() }" > HITListTests/N${i}Tests.swift; done; git add -A; git commit -qm more; print "// more" >> HITList/Theme.swift; run scripts/test.sh changed HEAD; ends 0; says "too many tests to say which: Theme"; says "no test ran: code changed"'
+"changed: a file a test reads" 'print "final class GammaTests: XCTestCase { let file = \"dev/cloudkit/sync-engine.ckdb\" }" > HITListTests/GammaTests.swift; git add -A; git commit -qm more; print "// more" >> dev/cloudkit/sync-engine.ckdb; run scripts/test.sh changed HEAD; ends 0; says "whole depth"; [[ "$(cut -d/ -f1 $NOTES/ran | sort -u)" == GammaTests ]] || no "ran $(cut -d/ -f1 $NOTES/ran | sort -u)"'
+"changed: words only" 'print more >> CHANGELOG.md; print more > dev/NOTES.md; run scripts/test.sh changed; ends 0; says "nothing to test"'
+"changed: how deep" 'for f in HITList/Services/Sync/New.swift HITList/Services/Claude/New.swift HITList/Services/Intents/AskHITListIntent.swift HITListMCP/main.swift HITList/Services/Dates/DayAnchoring.swift HITListCore/Sources/HITListCore/DayAnchor.swift dev/cloudkit/sync-engine.ckdb; do
+    mkdir -p ${f:h}; print "// more" >> $f; [[ "$(scripts/changed-tests.sh --depth HEAD)" == whole ]] || no "not whole for $f"; git clean -fdq; git checkout -q .; done
+  for f in HITList/Page.swift HITList/Services/Intents/AddTaskIntent.swift docs/version.json; do mkdir -p ${f:h}; print "// more" >> $f; [[ "$(scripts/changed-tests.sh --depth HEAD)" == everyday ]] || no "whole for $f"; git clean -fdq; git checkout -q .; done'
 )
 
 export LAB PATH="$LAB/bin:$PATH" HITLIST_TEST_PARTS=3
