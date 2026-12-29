@@ -62,7 +62,9 @@ The memory folder loads into every session in this folder and holds the same rul
   my Mac's battery level or weekly usage. If my mac is truly about to die (sub 5%), you can pause or reach a stopping
   point, but otherwise just let me handle it, and if usage is a concern I will tell you to monitor it for that session
   only"). Do not read, ration or report either unless he asks for that session. Small work is still yours to do alone;
-  agents are for work that is truly parallel.
+  agents are for work that is truly parallel. Size a round to what was asked and say the size first: round 44 (twelve builders, most with a
+  reviewer, a mender and a second look) was "a lot more usage than I expected" (2026-12-28). Three to five builders; a reviewer for what can lose data or
+  is used all day, none for the rest.
 - Tell him ahead of anything that could wipe or fail to carry a tester's data.
 
 ## What stops you (the handbook's section 3 and COMMON have the reasons)
