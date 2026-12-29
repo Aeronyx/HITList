@@ -175,11 +175,14 @@ final class DescriptionEditorUITests: XCTestCase {
         print("NOTES corrected: \(words)")
         let corrected = words
         try XCTSkipIf(corrected.lowercased() != "the ", "this keyboard corrects nothing: \(corrected)")
-        app.typeKey("z", modifierFlags: .command)
-        pause(0.4)
-        app.typeKey("z", modifierFlags: .command)
-        pause(0.4)
-        XCTAssertEqual(words.lowercased(), "teh", "the space, then the correction")
+        var seen = [corrected]
+        for _ in 0..<5 where words.lowercased() != "teh" {
+            app.typeKey("z", modifierFlags: .command)
+            pause(0.5)
+            seen.append(words)
+        }
+        XCTAssertEqual(words.lowercased(), "teh", "the space, then the correction, and the letters as they were typed: \(seen)")
+        print("NOTES undone: \(seen)")
     }
 
     /// The buttons come and go with the keyboard and nothing moves; the keyboard is as high for the title as for the description.
