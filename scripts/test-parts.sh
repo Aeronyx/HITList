@@ -39,6 +39,9 @@ stop_all() {
   (( ${#all} )) && kill -TERM $all 2>/dev/null
 }
 
+# The test classes that files declare or add to.
+classes_of() { LC_ALL=C sed -nE 's/^(@MainActor )?(final )?class ([A-Za-z0-9_]+) *: *[A-Za-z0-9_]*(XCTestCase|Tests).*/\3/p; s/^(@MainActor )?extension ([A-Za-z0-9_]+Tests)[ :{].*/\2/p' "$@"; }
+
 # `share_out <processes> <folder> <classes that stay in the first> <times.tsv>…`: gives each test of <folder>/expected.tsv to a process, the
 # longest first and each to the one with the least so far, by how long they took (a later file counts over an earlier one; a test nobody
 # has timed counts a twentieth of a second). A class is one piece, unless it is longer than half a process, or only some of its tests are

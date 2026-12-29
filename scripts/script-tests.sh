@@ -24,6 +24,8 @@ for what in $@; do for t in $(grep -E "^$what(/|\$)" $all); do
   name="'-[$bundle.${t%/*} ${t#*/}]'"
   print -- "$t suffix=${HITLIST_STORE_SUFFIX:-} whole=${HITLIST_WHOLE_TESTS:-} schema=${HITLIST_CLOUDKIT_SCHEMA:+yes}" >> $NOTES/ran
   print "Test Case $name started."
+  if [[ $t == EpsilonTests/testOne && -n ${HITLIST_STORE_SUFFIX:-} ]]; then
+    print "/made/up/EpsilonTests.swift:3: -[$bundle.EpsilonTests testOne] : Test skipped - this host runs on a side store"; print "Test Case $name skipped (0.001 seconds)."; continue; fi
   has() { [[ " ${(P)1:-} " == *" $t "* ]]; }
   if has PRETEND_CRASH; then print "Fatal error: Index out of range"; [[ $bundle == HITListTests ]] || exit 133
     print "\nRestarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.\n"; bad=1; continue; fi
@@ -135,6 +137,7 @@ for c in Merge Parser Rule; do print -l ${c}Tests/{testOne,testTwo}; done > "$LA
   print 'struct Engine {}' > HITList/Services/Sync/Engine.swift; print 'struct Page {}' > HITList/Page.swift; print 'struct Theme {}' > HITList/Theme.swift
   print 'final class AlphaTests: XCTestCase { let page = Page() }' > HITListTests/AlphaTests.swift
   print 'final class BetaTests: XCTestCase { let engine = Engine() }' > HITListTests/BetaTests.swift
+  print 'final class EpsilonTests: XCTestCase { func testOne() throws { try XCTSkipUnless(isMain, "this host runs on a side store") } }' > HITListTests/EpsilonTests.swift
   git init -q -b master . && git config user.name Tests && git config user.email tests@example.com && git config commit.gpgsign false
   git add -A && git commit -qm "The last release" && git tag build-7 )
 
@@ -163,7 +166,7 @@ CASE=(
 # the Mac's tests
 "mac: all pass" 'run scripts/mac-tests.sh; ends 0; says "^✔ macos: 21 tests, 0 failures in"; says "3 at once"
   [[ "$(cut -d" " -f1 $NOTES/ran | sort)" == "$(sort $LAB/mac.txt)" ]] || no "not every test ran once"
-  grep AppGroupTests $NOTES/ran | grep -qv "suffix= " && no "AppGroupTests had a store name of its own"
+  grep -E "AppGroupTests|EpsilonTests" $NOTES/ran | grep -qv "suffix= " && no "one that wants the plain store name had another"
   (( $(sed "s/.*suffix=//; s/ .*//" $NOTES/ran | sort -u | wc -l) == 3 )) || no "the processes shared a store name"'
 "mac: a test left out" 'export PRETEND_NEVER_TOLD="GammaTests/testTwo"; run scripts/mac-tests.sh; ends 1; says "^✘ macos: 20 tests"; says "GammaTests/testTwo"'
 "mac: a line torn by another" 'export PRETEND_LEAVE_OUT="GammaTests/testTwo"; run scripts/mac-tests.sh; ends 0; says "0 failed, 1 not reported; a second try, alone: GammaTests/testTwo"; says "^✔ macos: .*passed on a second try, alone: GammaTests/testTwo"'
@@ -179,6 +182,8 @@ CASE=(
 "mac: a process that ends badly and says nothing" 'export PRETEND_ODD_EXIT=70; run scripts/mac-tests.sh; ends 1; says "ended with 70 and names no failure"; never "second try"'
 "mac: the build fails" 'export PRETEND_NO_BUILD=1; run scripts/mac-tests.sh; ends 1; says "File.swift:3:7: error"; says "^✘ macos: the build failed, no test ran"; [[ -e $NOTES/ran ]] && no "tests ran"'
 "mac: no list" 'export PRETEND_NO_LIST=1; run scripts/mac-tests.sh; ends 1; says "could not list the tests"'
+"mac: skipped on a side store" 'rm HITListTests/EpsilonTests.swift; run scripts/mac-tests.sh; ends 1; says "^✘ macos: 21 tests, 0 failures, 1 skipped.*skipped for want of the plain store name: EpsilonTests/testOne"'
+"mac: unsigned" 'export CI=; run scripts/mac-tests.sh --unsigned; ends 2; [[ -e $NOTES/ran ]] && no "tests ran"; export CI=true; run scripts/mac-tests.sh --unsigned; ends 0; grep -q "CODE_SIGNING_ALLOWED=NO" $NOTES/xcode || no "signed"'
 "mac: named ones" 'run scripts/mac-tests.sh BetaTests AlphaTests/testTwo AppGroupTests/testOne; ends 0; says "^✔ macos: 5 tests"
   (( $(wc -l < $NOTES/ran) == 5 )) || no "ran others too"; grep -q "AppGroupTests/testOne suffix= " $NOTES/ran || no "AppGroupTests had a store name of its own"'
 "mac: a name that is none" 'run scripts/mac-tests.sh BetaTests PhoneTests; ends 1; says "not among the Mac.s tests: PhoneTests"; [[ -e $NOTES/ran ]] && no "tests ran"; run scripts/mac-tests.sh --skip-unknown BetaTests PhoneTests; ends 0; says "^✔ macos: 3 tests"'

@@ -12,6 +12,7 @@
 # What is compared is this folder as it stands, uncommitted files included, with where it left the branch. A type that more than MOST
 # classes name (Theme, TaskItem…) says nothing and is left out: the whole suites before a merge are for those.
 set -uo pipefail
+source "${0:A:h}/test-parts.sh"
 cd "${HITLIST_ROOT:-${0:A:h:h}}" || exit 2
 MOST=12
 # The trims of round 44 are deepest here, and a fault here costs somebody's tasks.
@@ -27,7 +28,6 @@ print "depth $depth"
 print -l -- $files | grep -q '^HITListCore/' && print core
 print -l -- $files | grep -qE '^(scripts/|ExportOptions\.plist)' && print scripts
 
-classes_of() { sed -nE 's/^(@MainActor )?(final )?class ([A-Za-z0-9_]+) *: *[A-Za-z0-9_]*(XCTestCase|Tests).*/\3/p; s/^(@MainActor )?extension ([A-Za-z0-9_]+Tests)[ :{].*/\2/p' "$@"; }
 types_of() { sed -nE 's/^(@[A-Za-z]+(\([^)]*\))? )*(public |final |private |fileprivate |nonisolated |indirect )*(struct|class|enum|actor|protocol|extension) ([A-Z][A-Za-z0-9_]+).*/\5/p' "$1" | sort -u; }
 typeset -aU found wide phone
 for f in $files; do

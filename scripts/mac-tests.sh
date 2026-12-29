@@ -11,8 +11,9 @@
 #
 # It builds once, asks the built bundle which tests it has, shares them out by how long they took the last time, and runs the parts side
 # by side: about half of the suite is waiting. Each process has settings and a store of its own (HITLIST_STORE_SUFFIX), except the first,
-# which has the plain name and with it the three classes that want it (PLAIN). It passes only when every test of the bundle was
-# reported exactly once, by name (scripts/test-parts.sh).
+# which has the plain name and with it the classes that want it: three that fail without it (PLAIN), and any that says "this host runs
+# on a side store" where it would skip a test. It passes only when every test of the bundle was reported exactly once, by name
+# (scripts/test-parts.sh), and none was skipped for that reason.
 #
 # A second try: up to three tests that failed in a run that went through to its end are run once more, alone. If all of them pass then,
 # the suite counts as passed; the summary names them, and their errors are kept in build.noindex/logs/second-tries.log. A crash, more than
@@ -28,6 +29,7 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 source "$HERE/test-parts.sh"
 
 PLAIN=(AppGroupTests SeedingTests SyncRecoveryTests)
+SIDE_STORE="this host runs on a side store"
 N=""; BUILD=1; WHOLE=0; UNKNOWN=refuse; signing=(-allowProvisioningUpdates); only=()
 while (( $# )); do
   case "$1" in
@@ -37,7 +39,8 @@ while (( $# )); do
     --skip-unknown) UNKNOWN=skip ;;
     # xcodebuild hands TEST_RUNNER_* from its own environment (not from build settings) to the tests, here HITLIST_UNSIGNED=1: those that
     # need an entitlement skip on it. And a build there goes on past its first error, so one run names them all: its compiler is older.
-    --unsigned) signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -IDEBuildingContinueBuildingAfterErrors=YES)
+    --unsigned) [[ -n "${CI:-}" ]] || { print -u2 "--unsigned is GitHub's: an app outside the sandbox makes macOS ask whoever sits at this Mac, on the screen, whether it may read the Desktop folder"; exit 2; }
+                signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -IDEBuildingContinueBuildingAfterErrors=YES)
                 export TEST_RUNNER_HITLIST_UNSIGNED=1 ;;
     -h|--help) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
     -*) print -u2 "unknown argument: $1"; exit 2 ;;
@@ -95,6 +98,7 @@ if (( ${#only} )); then
 fi
 
 # ---- shared out, and run side by side ----
+says=(${(f)"$(grep -rlF "$SIDE_STORE" HITListTests)"}); (( ${#says} )) && PLAIN+=(${(f)"$(classes_of $says)"})
 SEED="$RUN/seed.tsv"; awk -F'\t' '$1 == "macos" { print $2 "\t" $3 "\t" $4 }' "$HERE/test-times.tsv" > "$SEED" 2>/dev/null
 times=("$SEED" "$ROOT"/build.noindex/test-times-macos.tsv(N) "$LAST.tsv"(N))
 if [[ -z "$N" ]]; then
@@ -127,6 +131,8 @@ wait
 
 # ---- the parts together ----
 judge "$RUN" $parts
+aside=(${(f)"$(LC_ALL=C grep -ahoE "HITListTests\.[^]]+\] : Test skipped - $SIDE_STORE" "$RUN/"${^parts}.log | sed -E 's/^HITListTests\.([^ ]+) ([^]]+)\].*/\1\/\2/' | sort -u)"})
+(( ${#aside} )) && wrong+=("skipped for want of the plain store name: ${(j:, :)aside}")
 cp "$RUN/reported.tsv" "$RUN/first.tsv"
 summary="$(tally "$RUN")"
 again=($failures $unreported); note=""
@@ -138,7 +144,7 @@ if (( ${#again} )); then
     if [[ "$(<"$RUN/again.exit")" == 0 && "$(reported "$RUN/again.log" | awk -F'\t' '$3 == "passed" { print $1 "/" $2 }' | sort)" == "$(print -l -- $again | sort)" ]] \
        && ! has_crashed "$RUN/again.log"; then
       note="; passed on a second try, alone: ${(j:, :)again}"
-      { print -- "== $(date '+%Y-%m-%d %H:%M'), macos, $(git rev-parse --short HEAD 2>/dev/null)$note"
+      { print -- "== $(date '+%Y-%m-%d %H:%M'), macos, $(git rev-parse --short HEAD 2>/dev/null): ${note#; }"
         errors_in "$RUN/"${^parts}.log | grep -v "FAILED \*\*"; } >> build.noindex/logs/second-tries.log
     else errors_in "$RUN/again.log"; wrong+=("failed twice: ${(j:, :)again}"); fi
   else
