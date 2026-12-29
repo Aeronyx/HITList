@@ -93,18 +93,18 @@ if [[ -n "$NEW_VERSION" ]]; then
   grep -qE "^## $NEW_VERSION( |\$)" CHANGELOG.md || { echo "CHANGELOG.md has no '## $NEW_VERSION' section; write what changed first"; exit 2; }
 fi
 
-# Each step says how long it took when the next one begins, and the end lists them all.
+# Each step of a second or more says how long it took when the next one begins, and the end lists them all.
 STEP=""; STEP_BEGAN=0; TIMES=()
 took() { local s=$1; if (( s < 60 )); then print "$s s"; else print "$(( s / 60 )) min $(( s % 60 )) s"; fi; }
 step_ends() {
-  if [[ -n "$STEP" ]]; then
-    TIMES+=("$(took $(( SECONDS - STEP_BEGAN )))  $STEP")
-    print -P "%F{8}($(took $(( SECONDS - STEP_BEGAN ))))%f"
+  if [[ -n "$STEP" ]] && (( SECONDS > STEP_BEGAN )); then
+    TIMES+=("$(took $(( SECONDS - STEP_BEGAN ))): $STEP")
+    print "($(took $(( SECONDS - STEP_BEGAN ))))"
   fi
   STEP=""
 }
 step() { step_ends; STEP="$1"; STEP_BEGAN=$SECONDS; print -P "\n%F{cyan}== $1%f"; }
-tell_times() { step_ends; print "\nHow long it took:"; print -l -- "  "${^TIMES} "  $(took $SECONDS)  in all"; }
+tell_times() { step_ends; print "\nHow long it took:"; print -l -- "  "${^TIMES} "  $(took $SECONDS) in all"; }
 
 # Until something may have been uploaded, a run that stops takes back what it changed in project.yml.
 CHANGED=0
