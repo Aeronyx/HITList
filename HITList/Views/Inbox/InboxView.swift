@@ -368,22 +368,9 @@ private struct InboxContent: View {
         }
     }
 
-    /// Check, strike and flash, then the row fades and the gap closes; with Show Completed on it just
-    /// settles. When it was the last task, the list gives way to "Inbox zero" once the row is gone.
+    /// Once its check has been seen (`Binding.finish`) the row leaves; with Show Completed on it just settles. When it was the last
+    /// task, the list gives way to "Inbox zero" once the row is gone.
     private func finishCompletion(of id: UUID, token: Int) async {
-        try? await Task.sleep(for: CompletionMotion.hold)
-        if currentListing.matched.contains(id) {
-            withAnimation(HITMotion.standard) { _ = completions.remove(id, token: token) }
-            return
-        }
-        guard withAnimation(HITMotion.exit, { completions.collapse(id, token: token) }) else { return }
-        try? await Task.sleep(for: CompletionMotion.collapseSettle)
-        if reduceMotion {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { _ = completions.remove(id, token: token) }
-        } else {
-            withAnimation(HITMotion.standard) { _ = completions.remove(id, token: token) }
-        }
+        await $completions.finish(id, token: token, reduceMotion: reduceMotion) { currentListing.matched.contains($0) ? .settles : .leaves }
     }
 }

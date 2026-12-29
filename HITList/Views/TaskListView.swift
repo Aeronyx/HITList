@@ -933,25 +933,9 @@ private struct TaskListContent: View {
         }
     }
 
-    /// ~600 ms of check, strike and flash, then the row fades and the list closes the gap. Rows that
-    /// still belong in the list (Show Completed is on) just settle. Every step checks `token`, so an
-    /// undo or a newer completion of the same task wins.
+    /// What the row does once its check has been seen (`Binding.finish`): with Show completed on it stays, else the list closes over it.
     private func finishCompletion(of id: UUID, token: Int) async {
-        try? await Task.sleep(for: CompletionMotion.hold)
-        if isListed(id) {
-            withAnimation(HITMotion.standard) { _ = completions.remove(id, token: token) }
-            return
-        }
-        guard withAnimation(HITMotion.exit, { completions.collapse(id, token: token) }) else { return }
-        try? await Task.sleep(for: CompletionMotion.collapseSettle)
-        if reduceMotion {
-            // Reduce Motion: the fade above is the whole effect; the gap closes without sliding.
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { _ = completions.remove(id, token: token) }
-        } else {
-            withAnimation(HITMotion.standard) { _ = completions.remove(id, token: token) }
-        }
+        await $completions.finish(id, token: token, reduceMotion: reduceMotion) { isListed($0) ? .settles : .leaves }
     }
 
     /// Which list's words an empty screen shows (`EmptyListWords`, brief 209).
