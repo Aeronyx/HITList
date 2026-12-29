@@ -349,6 +349,11 @@ final class PopoutController {
         change(&next)
         guard next != state else { return }
         state = next
+        // An observable tells of a change ahead of it, and a view that still has something else to draw draws itself there and then:
+        // with the old state, and it is not told of the new one. "Add task" at the foot of a list, clicked again after a task was
+        // added there, opened a card in one of ten that nobody saw (round 44). Told once more, now that the change stands, that view
+        // draws again; whoever has not drawn since is told nothing twice.
+        withMutation(keyPath: \.state) {}
         writes += 1
         let after = state.quickAdd?.id
         guard before != after else { return }
