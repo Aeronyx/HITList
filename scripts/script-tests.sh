@@ -153,11 +153,16 @@ clean() { [[ -z "$(git status --porcelain)" && "$(<HITList.xcodeproj/project.pbx
 no_archive() { [[ -e "$NOTES/archive-ios" || -e "$NOTES/archive-macos" ]] && no "an archive was begun"; return 0; }
 exported() { [[ "$(grep -c "^export .*/build.noindex/archives" "$NOTES/xcode")" == "$1" ]] || no "exported $(grep -c '^export' "$NOTES/xcode"), not $1"; }
 
+# `instead <command> <lines of sh>`: this in the command's place, for one case. $LAB/bin has the pretend one, if there is one.
+instead() { mkdir -p "$NOTES/bin"; print -r -- "#!/bin/sh"$'\n'"$2" > "$NOTES/bin/$1"; chmod +x "$NOTES/bin/$1"; export PATH="$NOTES/bin:$PATH"; }
+
 # A release in a process group of its own, as a terminal's is, that hears Ctrl-C once something in it hangs; nothing of it may go on.
+# `ctrl_c twice`: and once more while it puts things back.
 ctrl_c() {
   perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV' scripts/release.sh --version 1.0.1 --quick > "$NOTES/out" 2>&1 & local pid=$! i
   for i in {1..400}; do [[ -s "$NOTES/hangs" ]] && break; sleep 0.1; done
-  sleep 0.5; kill -INT -- -$pid; wait $pid; code=$?; sleep 1
+  sleep 0.5; kill -INT -- -$pid; [[ "${1:-}" == twice ]] && { sleep 0.7; kill -INT -- -$pid; }
+  wait $pid; code=$?; sleep 1
   kill -0 $(<"$NOTES/hangs") 2>/dev/null && no "something goes on"; return 0
 }
 
@@ -241,6 +246,18 @@ CASE=(
 "release: sync changed" 'print "// more" >> HITList/Services/Sync/Engine.swift; git commit -qam more; run scripts/release.sh --version 1.0.1 --quick; ends 0; says "whole depth"; grep -q "whole= " $NOTES/ran && no "not at full depth"'
 "release: no tag of the last build" 'git tag -d build-7 >/dev/null; run scripts/release.sh --version 1.0.1 --quick; ends 0; says "whole depth"'
 "release: a folder with changes" 'print more >> CHANGELOG.md; run scripts/release.sh --version 1.0.1 --quick; ends 1; says "working tree is dirty"; no_archive; uploads ""'
+# the review of brief 239
+"review 239: the project can not be generated" 'instead xcodegen "exit 1"; run scripts/release.sh --version 1.0.1 --quick; ends 1; says "✗"; no_archive; uploads ""; clean'
+"review 239: the iPhone app can not be unpacked" 'instead unzip "exit 9"; run scripts/release.sh --version 1.0.1 --quick; says "✗"; uploads ""; clean'
+"review 239: the Mac app can not be unpacked" 'instead pkgutil "exit 1"; run scripts/release.sh --version 1.0.1 --quick; ends 1; says "✗"; uploads ""; clean'
+"review 239: Ctrl-C twice" 'instead xcodegen "sleep 2; exec $LAB/bin/xcodegen"; export PRETEND_ARCHIVE_macos=hangs PRETEND_ARCHIVE_ios=hangs; ctrl_c twice; ends 130; says "interrupted"; uploads ""; clean'
+"review 239: what the parts said can not be put together" 'instead cat "case \$1 in *.tsv) exit 1 ;; esac; exec /bin/cat \"\$@\""; export PRETEND_ALWAYS_FAIL="AlphaTests/testTwo RuleTests/testTwo"; run scripts/release.sh --version 1.0.1 --quick; ends 1; never "✔ (core|macos)"; no_archive; uploads ""; clean'
+"review 239: tests of another target in the scheme" 'instead xcodebuild "$LAB/bin/xcodebuild \"\$@\"; c=\$?; for a in \"\$@\"; do [ \"\$b\" = -test-enumeration-output-path ] && echo \"    HITListMoreTests/NewTests/testNew()\" >> \"\$a\"; b=\$a; done; exit \$c"; run scripts/mac-tests.sh; ends 1; says "HITListMoreTests"'
+"review 239: tests of another target in the package" 'instead swift "$LAB/bin/swift \"\$@\"; c=\$?; [ \"\$1 \$2\" = \"test list\" ] && echo HITListMoreTests.NewTests/testNew; exit \$c"; run scripts/core-tests.sh; ends 1; says "HITListMoreTests"'
+"review 239: a crash told behind what the app was writing" 'instead pretend-tests "$LAB/bin/pretend-tests \"\$@\"; c=\$?; [ \$c = 65 ] && echo \"HITList[1:2] connection invalidated oRestarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.\"; exit \$c"; export PRETEND_FAIL="AlphaTests/testTwo"; run scripts/mac-tests.sh; ends 1; never "second try"'
+"review 239: changed: a view of the widgets" 'mkdir -p HITListWidgets/Views; print "struct WeekView {}" > HITListWidgets/Views/WeekView.swift; print "final class GammaTests: XCTestCase { let view = WeekView() }" > HITListTests/GammaTests.swift
+  git add -A; git commit -qm more; git tag before; print "// more" >> HITListWidgets/Views/WeekView.swift; run scripts/test.sh changed before; ends 0; never "nothing to test"; grep -q "^GammaTests/" $NOTES/ran || no "the class that names it did not run"'
+"review 239: changed: the schema file of the engine" 'print "// more" >> dev/cloudkit/sync-engine.ckdb; run scripts/test.sh changed; never "nothing to test"'
 )
 
 export LAB PATH="$LAB/bin:$PATH" HITLIST_TEST_PARTS=3
