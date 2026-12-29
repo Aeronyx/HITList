@@ -127,13 +127,19 @@ final class TaskNotesTests: XCTestCase {
         let short = "**Call** the bank about the *card*, and ask for a new one. Then write it down here, so that it is found next year.\n"
         let long = String(repeating: short, count: 100_000 / short.count + 1)
         let oneLine = String(repeating: "**word** ", count: 100_000 / 9)
-        func cost(_ text: String) -> Duration {
-            (0..<7).map { _ in ContinuousClock().measure { for _ in 0..<300 { _ = TaskNotes.firstLine(of: text) } } }.min()!
+        // Processor time: beside nine other test processes the clock on the wall says nothing.
+        func cost(_ text: String) -> Double {
+            (0..<7).map { _ in
+                let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                for _ in 0..<300 { _ = TaskNotes.firstLine(of: text) }
+                return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began)
+            }.min()!
         }
         let least = cost(short)
-        XCTAssertLessThan(cost(long), least * 3)
+        // The long text is 860 times the short one, and 14 times the 60 lines below: read whole it would cost that much more.
+        XCTAssertLessThan(cost(long), least * 6)
         // Code is looked through for its end only so far.
-        XCTAssertLessThan(cost("```\n" + long), cost("```\n" + String(repeating: short, count: 60)) * 3)
+        XCTAssertLessThan(cost("```\n" + long), cost("```\n" + String(repeating: short, count: 60)) * 6)
         // As much of it as a row could show, not all of it.
         XCTAssertLessThan(cost(oneLine), least * 20)
     }

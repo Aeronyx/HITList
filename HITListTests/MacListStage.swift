@@ -49,6 +49,8 @@ final class MacListStage {
             wait(0.3)
         }
         popouts = try XCTUnwrap(popouts, "the window's popouts")
+        // A busy Mac draws the rows when it gets to it: until every row that is in sight stands.
+        if count > 0 { waitForRows() }
         popouts.soloLifetime = .seconds(120)
     }
 
@@ -75,6 +77,14 @@ final class MacListStage {
     var clip: NSClipView { scroll.contentView }
     var offset: CGFloat { clip.bounds.minY }
     var lastOffset: CGFloat { max(-scroll.contentInsets.top, table.frame.height + scroll.contentInsets.bottom - clip.bounds.height) }
+
+    func waitForRows() { for _ in 0..<50 where !drawsItsRows { wait(0.1) } }
+
+    private var drawsItsRows: Bool {
+        guard let table = views(NSTableView.self).max(by: { $0.bounds.width < $1.bounds.width }) else { return false }
+        let seen = table.rows(in: table.visibleRect)
+        return seen.length > 0 && (seen.location..<NSMaxRange(seen)).allSatisfy { table.rowView(atRow: $0, makeIfNecessary: false) != nil }
+    }
 
     func scrollToTheFoot() {
         // The list measures its rows as they come: again until its length stands.

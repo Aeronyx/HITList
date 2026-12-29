@@ -70,8 +70,10 @@ clock=$SECONDS
 
 if (( BUILD )); then
   rm -f "$DD"/Build/Products/*.xctestrun(N)
+  # ENABLE_DEBUG_DYLIB=NO: with it Xcode links the app in two pieces that write one and the same dependency file, and the piece that is
+  # written last decides whether Siri's data gets into the app (ReminderSchemasTests; 1.0.3's first release run stopped on it).
   if ! xcodebuild build-for-testing -project HITList.xcodeproj -scheme HITList -destination "$DEST" -derivedDataPath "$DD" \
-       COMPILER_INDEX_STORE_ENABLE=NO "${signing[@]}" > "$RUN/build.log" 2>&1; then
+       COMPILER_INDEX_STORE_ENABLE=NO ENABLE_DEBUG_DYLIB=NO "${signing[@]}" > "$RUN/build.log" 2>&1; then
     errors_in "$RUN/build.log"; print -- "--- the last lines ---"; tail -15 "$RUN/build.log"
     print "✘ macos: the build failed, no test ran (log: $RUN/build.log)"; exit 1
   fi
@@ -161,7 +163,12 @@ if (( ${#again} )); then
       note="; passed on a second try, alone: ${(j:, :)again}"
       { print -- "== $(date '+%Y-%m-%d %H:%M'), macos, $(git rev-parse --short HEAD 2>/dev/null): ${note#; }"
         errors_in "$RUN/"${^parts}.log | grep -v "FAILED \*\*"; } >> build.noindex/logs/second-tries.log
-    else errors_in "$RUN/again.log"; wrong+=("failed twice: ${(j:, :)again}"); fi
+    else
+      errors_in "$RUN/again.log"
+      well=(${(f)"$(reported "$RUN/again.log" | awk -F'\t' '$3 == "passed" { print $1 "/" $2 }')"})
+      twice=(${again:|well}); (( ${#twice} )) || twice=($again)
+      wrong+=("failed twice: ${(j:, :)twice}")
+    fi
   else
     (( ${#failures} )) && wrong+=("failed: ${(j:, :)failures[1,40]}")
     (( ${#unreported} )) && wrong+=("not reported: ${(j:, :)unreported[1,40]}")

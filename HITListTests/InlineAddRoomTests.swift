@@ -269,6 +269,7 @@ final class InlineAddRoomTests: XCTestCase {
     func testThreeCheckedQuicklyLeaveTogether() throws {
         try open(tasks: 40)
         for attempt in 1...4 {
+            stage.waitForRows()
             let rows = (1...3).map { stage.rowView($0 + 1) }, start = CACurrentMediaTime()
             var taps: [TimeInterval] = []
             let count = stage.table.numberOfRows
