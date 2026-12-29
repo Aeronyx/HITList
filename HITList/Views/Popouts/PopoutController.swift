@@ -321,6 +321,8 @@ final class PopoutController {
     /// `-debugAskDiscard YES` has it ask "Discard this task?" at once (`InlineAddRow`).
     static var debugInlineCardText: String? { UserDefaults.standard.string(forKey: "debugInlineCard") }
     static var debugAsksDiscard: Bool { UserDefaults.standard.bool(forKey: "debugAskDiscard") }
+    /// `-debugCardError "words"`: quick add's card says that they went wrong.
+    static var debugCardError: String? { UserDefaults.standard.string(forKey: "debugCardError") }
 
     private func openDebugInlineCard() -> Bool {
         guard state.quickAdd == nil, let text = Self.debugInlineCardText else { return false }

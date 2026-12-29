@@ -76,7 +76,11 @@ struct QuickAddPopout: View {
 
     @State private var draft: QuickAddDraft
     @State private var openChip: Chip?
+    #if DEBUG
+    @State private var errorMessage = PopoutController.debugCardError
+    #else
     @State private var errorMessage: String?
+    #endif
     /// iPhone: the card has added its task and is on its way out; a second submit in that instant (Return
     /// delivered twice, a tap on the pill during the fade) must not add it again. The draft is left as it
     /// is while the card fades (`closesAfterSave`), so this flag is what makes the save idempotent.
