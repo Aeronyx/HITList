@@ -175,7 +175,8 @@ struct PhoneStack: Equatable {
         case .tabRoot: return depth == 0 ? .push : nil
         case .browse: return .search
         case .list:
-            guard routes.prefix(depth).last != .browse else { return nil }
+            // The path's top is Browse already. (Routes shorter than the path are a list's on its way in: that one may go back.)
+            if depth >= 1, routes.count >= depth, routes[depth - 1] == .browse { return nil }
             guard let browse = routes.prefix(max(0, depth - 1)).lastIndex(of: .browse) else { return .push }
             return .back(depth - 1 - browse)
         }

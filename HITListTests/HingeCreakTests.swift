@@ -375,10 +375,10 @@ final class HingeCreakTests: XCTestCase {
             // The Flipboard's flip click and the charged bubble: the board's … → Flip Sound.
             "HITList/Views/Flipboard/FlipSound.swift",
         ])
-        // Round 44 (George: "Adding a task should have a small sound!"): a task added in quick add, and nothing else.
+        // Round 44 (George: "Adding a task should have a small sound!"): what is added in quick add, and nothing else.
         XCTAssertEqual(files(sources, mentioning: ["CompletionFeedback.shared.taskAdded"]),
                        ["HITList/Views/Popouts/QuickAddPopout.swift"],
-                       "not Siri, the ring, Claude, the share sheet, an import, sync, a sub-task or a switch")
+                       "not Siri, the ring, Claude, the share sheet, an import, sync or a sub-task")
         // Brief 96 took the switch card's preview rocker away: only the board's switches play it now.
         XCTAssertEqual(files(sources, mentioning: ["FlipSound.play"]),
                        ["HITList/Views/Flipboard/FlipSwitchTile.swift"],

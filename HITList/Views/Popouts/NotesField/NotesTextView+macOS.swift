@@ -317,7 +317,7 @@ final class NotesNSTextView: NSTextView, NotesTextView {
     }
 
     override func paste(_ sender: Any?) {
-        guard isEditable, let notes = NotesPasteboard.read(.general) else { return NSSound.beep() }
+        guard isEditable, let notes = NotesPasteboard.read(.general) else { return }
         editor.insert(NotesPasteboard.holdsWords(.general) ? editor.spaced(notes) : notes)
     }
 
