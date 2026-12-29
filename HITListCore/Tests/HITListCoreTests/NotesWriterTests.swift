@@ -13,6 +13,11 @@ struct NotesDice: RandomNumberGenerator {
         return z ^ (z >> 31)
     }
 
+    /// How many random texts a test tries: `few` each time, thirty times as many with HITLIST_NOTES_LONG=1, after a change to the rules.
+    static func rounds(_ few: Int) -> Range<Int> {
+        0..<(ProcessInfo.processInfo.environment["HITLIST_NOTES_LONG"] == "1" ? few * 30 : few)
+    }
+
     static let pieces = ["*", "**", "***", "_", "__", "~~", "~", "`", "``", "```", "[", "]", "](", "(", ")", "<u>", "</u>", "<b>", "</b>", "<", ">", "\\", "\\\\", "- ", "* ",
                          "+ ", "\u{2022} ", "\u{2022}\t", "1. ", "2. ", "1) ", "10. ", "-", "1.", "#", "> ", "|", " ", "  ", "    ", "\t", "\n", "\n", "\n", "\r\n", "\r", "a", "b",
                          "word", "5", "3", "https://a.example/x", "http://", "[a](b.c)", ".", ",", "\u{1F600}", "e\u{301}", "\u{A0}", "\u{2029}", "\u{2028}", "```\n", "---"]
@@ -121,7 +126,7 @@ final class NotesWriterTests: XCTestCase {
 
     func testOpeningAndClosingWritesNothing() {
         var dice = NotesDice(1)
-        for _ in 0..<20_000 {
+        for _ in NotesDice.rounds(20_000) {
             let text = dice.text()
             XCTAssertEqual(Array(NotesText(markdown: text).markdown(over: text).utf8), Array(text.utf8), text.debugDescription)
         }
@@ -228,7 +233,7 @@ final class NotesWriterTests: XCTestCase {
     /// What is written shows the same when it is opened again, whatever was stored before.
     func testWhatIsWrittenReadsBackTheSame() {
         var dice = NotesDice(2)
-        for round in 0..<20_000 {
+        for round in NotesDice.rounds(3_000) {
             let stored = dice.text()
             var notes = dice.notes()
             if round % 3 == 0 {

@@ -79,7 +79,7 @@ final class TaskNotesTests: XCTestCase {
 
     func testNothingShownChangesByBeingSaved() {
         var dice = NotesDice(4)
-        for _ in 0..<5_000 {
+        for _ in NotesDice.rounds(5_000) {
             let text = dice.text()
             let (kept, tail) = TaskNotes.savedParts(text)
             XCTAssertTrue(text.hasSuffix(tail) || tail.isEmpty)
