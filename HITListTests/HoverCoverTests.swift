@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import SwiftData
+import TipKit
 import HITListCore
 @testable import HITList
 #if os(macOS)
@@ -579,6 +580,80 @@ private extension NSWindow {
         sheet.ignoresMouseEvents = true
         beginClearSheet(sheet, completionHandler: completionHandler)
         sheet.alphaValue = 0
+    }
+}
+#endif
+
+#if os(macOS)
+// MARK: The review of brief 229
+
+extension HoverCoverTests {
+    /// The app was busy (a page or a card being built) while the mouse slipped off a control and back: both words wait in the queue and
+    /// come in one turn. `onHover` ends with the mouse on it, and so must `hitHover`.
+    func testOffAndOnAgainWithinOneTurnIsStillHovered() throws {
+        let stage = Stage()
+        open(VStack(spacing: 0) {
+            Site(name: "hit", stage: stage).frame(height: 100)
+                .onHover { if $0 { stage.hovered.insert("plain") } else { stage.hovered.remove("plain") } }
+            Color.black
+        }, size: NSSize(width: 300, height: 200))
+        let on = NSPoint(x: 100, y: 150)
+        go(to: on) { stage.hovered == ["hit", "plain"] }
+        XCTAssertEqual(stage.hovered, ["hit", "plain"])
+        MadeUpMouse.move(in: window, to: NSPoint(x: 100, y: 40))
+        MadeUpMouse.move(in: window, to: on)
+        spin(0.4)
+        XCTAssertEqual(stage.hovered, ["hit", "plain"], "off and on again")
+        move(about: on)
+        XCTAssertEqual(stage.hovered, ["hit", "plain"], "and it goes on moving there")
+    }
+
+    /// A tip that hangs in a popover (`hitTip`: the Flipboard's first switch, the board's Add task) is closed by a click on it, so with the
+    /// mouse on it. The popover is a window of its own and says nothing as it goes: no `onHover(false)`, no `onDisappear`.
+    func testATipClosedByAClickLeavesNoCoverOverTheWindow() throws {
+        struct Tipped: View {
+            let stage: Stage, tip: HITTip
+            var body: some View {
+                VStack(spacing: 0) {
+                    Site(name: "row", stage: stage).frame(height: 100)
+                    Color.black.frame(height: 40).hitTip(tip)
+                }
+                .background(GroundReader { stage.ground = $0 })
+                .hoverWindow()
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "tips-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Tips.configure([.displayFrequency(.immediate), .datastoreLocation(.url(folder))])
+        // No other test's window shows one.
+        defer { Tips.hideAllTipsForTesting() }
+        // One without a rule to wait for; the popover and its style are every tip's.
+        let stage = Stage(), tip = HITTip(.quickAddSyntax, generation: 229)
+        let others = Set(NSApp.windows.map(ObjectIdentifier.init))
+        open(Tipped(stage: stage, tip: tip), size: NSSize(width: 400, height: 140))
+        func find() -> NSWindow? { NSApp.windows.first { !others.contains(ObjectIdentifier($0)) && $0 !== window && $0.isVisible } }
+        for _ in 0..<200 where find() == nil { spin(0.02) }
+        let popover = try XCTUnwrap(find(), "the tip's popover")
+        popover.alphaValue = 0
+        spin(0.5)
+        popover.alphaValue = 0
+        // Through the window's own event handling, so AppKit knows that the mouse is in there.
+        let content = try XCTUnwrap(popover.contentView?.superview)
+        for nudge in 0..<8 where stage.ground?.covers.isEmpty != false {
+            for view in views(NSView.self, in: content) where view.trackingAreas.contains(where: { $0.owner === view }) {
+                MadeUpMouse.move(over: view, to: NSPoint(x: view.bounds.midX + CGFloat(nudge), y: view.bounds.midY))
+            }
+            EventLoop.turn(0.12)
+        }
+        // The click.
+        MadeUpMouse.leave()
+        tip.invalidate(reason: .tipClosed)
+        for _ in 0..<40 where popover.isVisible { EventLoop.turn(0.05) }
+        XCTAssertFalse(popover.isVisible, "the tip has gone")
+        EventLoop.turn(1)
+        XCTAssertEqual(stage.ground?.covers, [], "nothing lies over the window any more")
+        go(to: NSPoint(x: 100, y: 100)) { stage.hovered == ["row"] }
+        XCTAssertEqual(stage.hovered, ["row"], "and its rows hover")
     }
 }
 #endif
