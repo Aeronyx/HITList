@@ -1,81 +1,107 @@
 #!/bin/zsh
-# HITList tests: HITListCore `swift test`, then the app test bundle on macOS and the iPhone simulator.
+# HITList tests: the one way in. HITListCore, the app's tests on the Mac and on the iPhone simulator, and the screen tests.
 # Prints one summary line per suite and exits non-zero if any suite fails. Runs from any directory.
 #
 # Usage:
 #   scripts/test.sh                    # core, macos, ios
-#   scripts/test.sh core macos         # any subset, in the order given
-#   scripts/test.sh ui                 # the iPhone UI tests (XCUITest, scheme HITListUITests); never by default
-#   scripts/test.sh --unsigned macos   # build without signing, the way CI does
+#   scripts/test.sh core macos         # any subset; core and macos run side by side where the Mac allows it
+#   scripts/test.sh changed [branch]   # while working: only what the changes since a branch (default master) touch
+#   scripts/test.sh ui                 # the iPhone's screen tests (XCUITest, scheme HITListUITests); never by default
+#   scripts/test.sh scripts            # the tests of these scripts and of release.sh, with a pretend Xcode (seconds)
+#   scripts/test.sh --whole …          # full depth: every seed, round and grown store (TestDepth); each night, and whenever sync,
+#                                      # Claude's tools or the import change (`changed` and release.sh see to that by themselves)
+#   scripts/test.sh --unsigned macos   # build without signing, the way GitHub does
+#   scripts/test.sh times              # writes what the last runs here took into scripts/test-times.tsv (tracked: a new checkout's start)
 #
-# Environment overrides: DEVELOPER_DIR, SIMULATOR (default "iPhone 17").
-# Full logs go to a temporary directory; its path is printed when a suite fails.
+# core and macos each run in several processes (scripts/core-tests.sh, scripts/mac-tests.sh), which prove by name that every test ran
+# exactly once. `scripts/mac-tests.sh SomeTests` runs named classes.
+#
+# Environment overrides: DEVELOPER_DIR, SIMULATOR (default "iPhone 17"), HITLIST_TEST_PARTS (processes for each of core and macos),
+# HITLIST_TEST_LOGS (a folder that gets the logs; without it they are kept only when a suite fails, and the line says where).
 #
 # A second try: up to three app tests that failed in a run that went through to its end are run once more, alone (seconds).
 # If all of them pass then, the suite counts as passed; the summary names them, and their errors are printed and kept in
 # build.noindex/logs/second-tries.log. A crash, a build that failed, more than three failures or one more failure is a
-# failure. Such a test depends on the moment and is to be looked into: the first release runs of 1.0.0 and of 1.0.1 each
-# stopped after twenty minutes on one, and the second of them was a fault of the app (round 42).
+# failure (scripts/mac-tests.sh says why). core has none.
 set -uo pipefail
+unsetopt BG_NICE # the background is where everything here runs
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
+HERE="${0:A:h}"; ROOT="${HERE:h}"
+cd "$ROOT" || exit 2
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 SIMULATOR="${SIMULATOR:-iPhone 17}"
+source "$HERE/test-parts.sh"
 
 signing=(-allowProvisioningUpdates)
-# On GitHub's runner a build goes on past its first error, so one run names them all: its compiler is older than the one the
-# app is written with, and a run takes half an hour.
-building=()
-suites=()
-for arg in "$@"; do
-  case "$arg" in
-    # xcodebuild forwards TEST_RUNNER_* from its own environment (not from build settings) to the test
-    # process as HITLIST_UNSIGNED=1; tests that need an entitlement skip on it.
-    --unsigned) signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO); export TEST_RUNNER_HITLIST_UNSIGNED=1
-                building=(-IDEBuildingContinueBuildingAfterErrors=YES) ;;
-    core|macos|ios|ui) suites+=("$arg") ;;
-    *) print -u2 "unknown argument: $arg (expected core, macos, ios, ui, --unsigned)"; exit 2 ;;
+suites=(); whole=(); unsigned=(); since=master; WHOLE=0
+while (( $# )); do
+  case "$1" in
+    # For ios and ui here, for macos in scripts/mac-tests.sh, which says what it does.
+    --unsigned) unsigned=(--unsigned); signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO); export TEST_RUNNER_HITLIST_UNSIGNED=1 ;;
+    --whole) WHOLE=1 ;;
+    core|macos|ios|ui|scripts) suites+=("$1") ;;
+    changed) suites+=(changed); [[ "${2:-}" == (|-*|core|macos|ios|ui|scripts) ]] || { since="$2"; shift; } ;;
+    times) for s in core macos; do
+             last=build.noindex/test-times-$s.tsv
+             if [[ -f "$last" ]]; then awk -F'\t' -v s=$s '$3 >= 0.05 { print s "\t" $0 }' "$last"
+             else awk -F'\t' -v s=$s '$1 == s' "$HERE/test-times.tsv"; fi
+           done > build.noindex/test-times.new && mv build.noindex/test-times.new "$HERE/test-times.tsv" && wc -l "$HERE/test-times.tsv"; exit ;;
+    -h|--help) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
+    *) print -u2 "unknown argument: $1 (expected core, macos, ios, ui, scripts, changed, --whole, --unsigned)"; exit 2 ;;
   esac
+  shift
 done
 (( ${#suites} )) || suites=(core macos ios)
 
-# HITLIST_TEST_LOGS pins the log directory (CI uploads it as an artifact); otherwise a temp dir.
+# HITLIST_TEST_LOGS pins the log directory (GitHub keeps it after a failure); otherwise a temp dir.
 if [[ -n "${HITLIST_TEST_LOGS:-}" ]]; then LOGS="$HITLIST_TEST_LOGS"; mkdir -p "$LOGS"
 else LOGS="$(mktemp -d "${${TMPDIR:-/tmp}%/}/hitlist-tests.XXXXXX")"; fi
+trap 'stop_all; print "\ninterrupted"; exit 130' INT TERM HUP
 failed=0
 summary=()
 
 # The last "Executed N tests, with [S tests skipped and] F failures" line is the run total (XCTest prints
 # one per test class too, and adds the skipped clause only when something was skipped).
 xctest_total() {
-  grep -E 'Executed [0-9]+ tests?, with ([0-9]+ tests? skipped and )?[0-9]+ failures?' "$1" | tail -1 \
-    | sed -E 's/^[[:space:]]*Executed ([0-9]+) tests?, with (([0-9]+) tests? skipped and )?([0-9]+) failures?.*/\1 tests, \4 failures, \3 skipped/; s/, +skipped$//'
+  LC_ALL=C grep -aE 'Executed [0-9]+ tests?, with ([0-9]+ tests? skipped and )?[0-9]+ failures?' "$1" | tail -1 \
+    | LC_ALL=C sed -E 's/^[[:space:]]*Executed ([0-9]+) tests?, with (([0-9]+) tests? skipped and )?([0-9]+) failures?.*/\1 tests, \4 failures, \3 skipped/; s/, +skipped$//'
 }
 
-# What the app and its Core Data log while they are tested is left out: the tests that break a store on purpose make hundreds
-# of such lines, and they hid the one that counted (round 41).
-errors_in() {
-  grep -E "(^|: )(error|fatal error): |xcodebuild: error|Testing failed|\*\* (BUILD|TEST) FAILED" "$1" \
-    | grep -vE '^CoreData: |^[0-9]{4}-[0-9-]+ [0-9:.+-]+ HITList\[[0-9]+:[0-9a-f]+\] ' | sort -u | head -120
+# ---- core and macos: scripts of their own ----
+# Their last line is the summary's; what they said before it (errors, a second try) is shown when they end.
+begin() { # <suite> <script> <argument>…
+  "${@[2,-1]}" > "$LOGS/$1.out" 2>&1
+  print $? > "$LOGS/$1.code"
 }
+finish() { # <suite>
+  local said=("${(@f)$(<"$LOGS/$1.out")}") code=none
+  [[ -s "$LOGS/$1.code" ]] && code=$(<"$LOGS/$1.code")
+  (( ${#said} > 1 )) && print -l -- "${said[1,-2]}"
+  if [[ "$code" == 0 && "${said[-1]}" == "✔ "* ]]; then summary+=("${said[-1]}"); return; fi
+  failed=1
+  if [[ "${said[-1]}" == "✘ "* ]]; then summary+=("${said[-1]}"); else summary+=("✘ $1: ended with $code: ${said[-1]}"); fi
+}
+# Side by side where neither takes the processors from the other: the Mac's tests wait for windows and timers half of the time, and a
+# Mac without processors to spare makes them fail. Never on GitHub's three.
+together() { (( $(sysctl -n hw.ncpu) >= 8 && $(sysctl -n hw.memsize) / 1073741824 >= 24 )); }
 
+# ---- ios and ui: one xcodebuild ----
 # `second_try <name> <log> xcodebuild test …`: the tests that failed in <log>, once more and alone; true when there were one to
 # three of them, the run had ended by itself and all pass now. `retried` then names them.
 retried=""
 second_try() {
   local name="$1" log="$2"; shift 2
   [[ "$1 $2" == "xcodebuild test" ]] || return 1
-  grep -qE "Restarting after|crashed|Early unexpected exit|[Tt]est runner .*(exited|hung)" "$log" && return 1
+  has_crashed "$log" && return 1
   local failures only=() again="$LOGS/$name-second-try.log"
-  failures=("${(@f)$(sed -nE "s/^Test [Cc]ase '-\[([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' failed .*/\1\/\2\/\3/p" "$log" | sort -u)}")
-  failures=(${failures:#})
+  # The simulator's tests are named "-[HITListTests.Class test]" as the Mac's are; the first part is needed here.
+  failures=(${(f)"$(LC_ALL=C grep -ahoE "Test [Cc]ase '-\[[^] ]+ [^] ]+\]' failed \(" "$log" | sed -E "s/^[^[]*\[([^.]+)\.([^ ]+) ([^]]+)\].*/\1\/\2\/\3/" | sort -u)"})
   (( ${#failures} >= 1 && ${#failures} <= 3 )) || return 1
   only=("${failures[@]/#/-only-testing:}")
   print "▸ $name: ${#failures} failed; a second try, alone: ${(j:, :)failures}"
   xcodebuild test-without-building "${@[3,-1]}" "${only[@]}" > "$again" 2>&1 || return 1
-  # As many as were asked for, all of them passed: a run of no tests at all is no answer.
-  (( $(grep -cE "^Test [Cc]ase '-\[[^]]+\]' passed " "$again") == ${#failures} )) || return 1
+  # Those that were asked for, all of them passed: a run of no tests at all is no answer.
+  [[ "$(reported "$again" | awk -F'\t' '$3 == "passed" { print $1 "/" $2 }' | sort)" == "$(print -l -- ${failures#*/} | sort)" ]] || return 1
   retried="${(j:, :)failures}"
 }
 
@@ -86,14 +112,15 @@ run_suite() {
   "$@" > "$log" 2>&1
   local code=$? counts
   counts="$(xctest_total "$log")"
+  if (( code == 0 )) && [[ -z "$counts" || "$counts" == "0 tests"* ]]; then code=1; fi
   [[ -n "$counts" ]] || counts="no tests ran (build failed?)"
   if (( code != 0 )) && second_try "$name" "$log" "$@"; then
     summary+=("✔ $name: $counts in $(( SECONDS - start ))s; passed on a second try, alone: $retried")
     mkdir -p build.noindex/logs
     { print -- "== $(date '+%Y-%m-%d %H:%M'), $name, $(git rev-parse --short HEAD 2>/dev/null): passed on a second try, alone: $retried"
-      errors_in "$log" | grep -v "TEST FAILED"; } | tee -a build.noindex/logs/second-tries.log
+      errors_in "$log" | grep -v "FAILED \*\*"; } | tee -a build.noindex/logs/second-tries.log
   elif (( code == 0 )); then
-    summary+=("✔ $name: $counts in $(( SECONDS - start ))s")
+    summary+=("✔ $name: $counts in $(( SECONDS - start ))s$( (( WHOLE )) && print " (full depth)")")
   else
     summary+=("✘ $name: $counts, exit $code (log: $log)")
     failed=1
@@ -105,20 +132,47 @@ run_suite() {
   fi
 }
 
+# ---- what a change touches ----
+classes=(); others=()
+if (( ${suites[(Ie)changed]} )); then
+  touched="$LOGS/changed.txt"
+  "$HERE/changed-tests.sh" "$since" > "$touched" || { print -u2 "could not tell what changed since $since"; exit 2; }
+  classes=(${(f)"$(sed -n 's/^mac //p' "$touched")"})
+  grep -q '^depth whole' "$touched" && WHOLE=1
+  others=(${suites:#changed}); suites=($others)
+  grep -q '^core' "$touched" && (( ! ${suites[(Ie)core]} )) && suites+=(core)
+  (( ${#classes} )) && (( ! ${suites[(Ie)macos]} )) && suites+=(macos-changed)
+  grep -q '^scripts' "$touched" && (( ! ${suites[(Ie)scripts]} )) && suites+=(scripts)
+  (( ${#suites} )) || { print "nothing to test: no Swift file and no script changed since $since"; exit 0; }
+fi
+(( WHOLE )) && { whole=(--whole); export TEST_RUNNER_HITLIST_WHOLE_TESTS=1; }
+
+core_line=("$HERE/core-tests.sh" $whole)
+mac_line=("$HERE/mac-tests.sh" $whole $unsigned)
+(( ${suites[(Ie)macos-changed]} )) && { mac_line+=(--skip-unknown $classes); suites=(${suites/macos-changed/macos}); }
+
+if (( ${suites[(Ie)core]} && ${suites[(Ie)macos]} )) && together; then
+  print "▸ core and macos, side by side"
+  begin core nice -n 5 "${core_line[@]}" &
+  begin macos "${mac_line[@]}" &
+  wait
+  finish core; finish macos
+  suites=(${${suites:#core}:#macos})
+fi
 for suite in "${suites[@]}"; do
   case "$suite" in
-    core)  run_suite core swift test --package-path HITListCore ;;
-    macos) run_suite macos xcodebuild test -project HITList.xcodeproj -scheme HITList \
-             -destination 'platform=macOS' "${building[@]}" "${signing[@]}" ;;
-    ios)   run_suite ios xcodebuild test -project HITList.xcodeproj -scheme HITList \
-             -destination "platform=iOS Simulator,name=$SIMULATOR" "${signing[@]}" ;;
-    ui)    run_suite ui xcodebuild test -project HITList.xcodeproj -scheme HITListUITests \
-             -destination "platform=iOS Simulator,name=$SIMULATOR" "${signing[@]}" ;;
+    core)    print "▸ core"; begin core "${core_line[@]}"; finish core ;;
+    macos)   print "▸ macos"; begin macos "${mac_line[@]}"; finish macos ;;
+    scripts) print "▸ scripts"; begin scripts "$HERE/script-tests.sh"; finish scripts ;;
+    ios)     run_suite ios xcodebuild test -project HITList.xcodeproj -scheme HITList \
+               -destination "platform=iOS Simulator,name=$SIMULATOR" "${signing[@]}" ;;
+    ui)      run_suite ui xcodebuild test -project HITList.xcodeproj -scheme HITListUITests \
+               -destination "platform=iOS Simulator,name=$SIMULATOR" "${signing[@]}" ;;
   esac
 done
 
 print
 print -l -- "${summary[@]}"
-# Keep logs when a caller pinned the directory (CI uploads them); otherwise clean up on success.
+# Keep logs when a caller pinned the directory; otherwise clean up on success.
 (( failed )) || [[ -n "${HITLIST_TEST_LOGS:-}" ]] || rm -rf "$LOGS"
 exit $failed
