@@ -55,7 +55,9 @@ struct UpcomingWeekView: View {
         self.phase = phase
         self.onToggleCompletion = onToggleCompletion
         self.onOpen = onOpen
-        _window = State(initialValue: .startingToday(strip: strip, now: now))
+        // The days it was left on today, while the app runs.
+        _window = State(initialValue: PagePlaces.shared.place(of: .week)?.days.map { UpcomingWeekWindow(offset: $0) }
+            ?? .startingToday(strip: strip, now: now))
     }
 
     static let bandRows = 2
@@ -329,50 +331,46 @@ struct UpcomingWeekView: View {
 
     private func grid(_ days: [UpcomingWeekDay<Entry>]) -> some View {
         let showsToday = days.contains { $0.date == today }
-        let opening = showsToday ? calendar.component(.hour, from: now) : 8
-        return ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                ZStack(alignment: .topLeading) {
-                    // The hours: a line at the top of each, its name in the gutter.
-                    VStack(spacing: 0) {
-                        ForEach(0..<24, id: \.self) { hour in
-                            HStack(alignment: .top, spacing: 0) {
-                                Text(hour == 0 ? "" : hourLabel(hour))
-                                    .font(HITType.caption2)
-                                    .foregroundStyle(Theme.secondaryText)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                                    .frame(width: gutter - HITSpacing.s, alignment: .trailing)
-                                    .padding(.trailing, HITSpacing.s)
-                                    .alignmentGuide(.top) { $0[VerticalAlignment.center] }
-                                Rectangle().fill(Theme.separator).frame(height: 1)
-                                    .padding(.trailing, Self.edge)
-                            }
-                            .frame(height: hourHeight, alignment: .top)
-                            .id(hour)
+        // Opened at the present hour, or at 8 AM when today is not shown; or where it was left today, while the app runs.
+        let opening = HITSpacing.m + hourHeight * CGFloat(showsToday ? calendar.component(.hour, from: now) : 8)
+        return ScrollView(.vertical) {
+            ZStack(alignment: .topLeading) {
+                // The hours: a line at the top of each, its name in the gutter.
+                VStack(spacing: 0) {
+                    ForEach(0..<24, id: \.self) { hour in
+                        HStack(alignment: .top, spacing: 0) {
+                            Text(hour == 0 ? "" : hourLabel(hour))
+                                .font(HITType.caption2)
+                                .foregroundStyle(Theme.secondaryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .frame(width: gutter - HITSpacing.s, alignment: .trailing)
+                                .padding(.trailing, HITSpacing.s)
+                                .alignmentGuide(.top) { $0[VerticalAlignment.center] }
+                            Rectangle().fill(Theme.separator).frame(height: 1)
+                                .padding(.trailing, Self.edge)
                         }
-                    }
-                    HStack(spacing: 0) {
-                        Color.clear.frame(width: gutter, height: 1)
-                        ForEach(days, id: \.date) { day in
-                            dayColumn(day)
-                                .frame(width: columnWidth, height: 24 * hourHeight, alignment: .topLeading)
-                        }
-                    }
-                    if showsToday, let index = days.firstIndex(where: { $0.date == today }) {
-                        NowLine(start: today, calendar: calendar, hourHeight: hourHeight, gutter: gutter,
-                                x: gutter + CGFloat(index) * columnWidth, width: columnWidth)
+                        .frame(height: hourHeight, alignment: .top)
+                        .id(hour)
                     }
                 }
-                .frame(height: 24 * hourHeight, alignment: .top)
-                .padding(.top, HITSpacing.m)
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: gutter, height: 1)
+                    ForEach(days, id: \.date) { day in
+                        dayColumn(day)
+                            .frame(width: columnWidth, height: 24 * hourHeight, alignment: .topLeading)
+                    }
+                }
+                if showsToday, let index = days.firstIndex(where: { $0.date == today }) {
+                    NowLine(start: today, calendar: calendar, hourHeight: hourHeight, gutter: gutter,
+                            x: gutter + CGFloat(index) * columnWidth, width: columnWidth)
+                }
             }
-            .scrollIndicators(.never)
-            .onAppear {
-                // Opened at the present hour, or at 8 AM when today is not shown.
-                proxy.scrollTo(max(0, opening), anchor: .top)
-            }
+            .frame(height: 24 * hourHeight, alignment: .top)
+            .padding(.top, HITSpacing.m)
         }
+        .scrollIndicators(.never)
+        .keepsScrollPlace(.week, now: now, opening: .points(opening), days: window.offset) { goToToday() }
     }
 
     private func dayColumn(_ day: UpcomingWeekDay<Entry>) -> some View {

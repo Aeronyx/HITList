@@ -61,6 +61,14 @@ final class Review212ScrollTests: XCTestCase {
             .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
     }
 
+    /// The first row in sight, and how much of it is above the top.
+    private func rowAtTheTop(of scroll: NSScrollView?) -> (row: Int, above: CGFloat)? {
+        guard let scroll, let table = scroll.documentView as? NSTableView else { return nil }
+        let top = scroll.contentView.bounds.minY + scroll.contentInsets.top
+        let rows = table.rows(in: scroll.contentView.bounds) // not by a point: there is the day's header, held at the top
+        return (rows.lowerBound..<rows.upperBound).first { table.rect(ofRow: $0).maxY > top + 1 }.map { ($0, top - table.rect(ofRow: $0).minY) }
+    }
+
     private func describe(_ scroll: NSScrollView?) -> String {
         guard let scroll else { return "no scroll view" }
         return String(format: "offset %.1f insetTop %.1f frameY %.1f frameH %.1f docH %.1f",
@@ -93,7 +101,7 @@ final class Review212ScrollTests: XCTestCase {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
         scroll.reflectScrolledClipView(scroll.contentView)
         run(0.3)
-        let before = scroll.contentView.bounds.origin.y
+        let before = try XCTUnwrap(rowAtTheTop(of: scroll))
         print("REV212-SCROLL \(label) scrolled: \(describe(scroll))")
         pick.item = other
         run(0.8)
@@ -102,16 +110,11 @@ final class Review212ScrollTests: XCTestCase {
         run(0.8)
         let after = listScrollView(in: window)
         print("REV212-SCROLL \(label) back in Today: \(describe(after)) same view \(after === scroll)")
-        if other == .completed {
-            // Known (builder of 212, second review): master itself moves Today's offset on a visit to Completed (300 to
-            // 403.5 in this test, built from master's tree; 375.5 on the branch), as the list's rows change under it.
-            // A Group's visit keeps it (the control). Not brief 212's to change.
-            XCTExpectFailure("master moves Today's offset on a visit to Completed too", strict: false) {
-                XCTAssertEqual(after?.contentView.bounds.origin.y ?? -1, before, accuracy: 0.5, "\(label): Today's offset as it was")
-            }
-        } else {
-            XCTAssertEqual(after?.contentView.bounds.origin.y ?? -1, before, accuracy: 0.5, "\(label): Today's offset as it was")
-        }
+        // By the row, not in points: the table guesses the heights of the rows above anew. A visit to Completed moved Today until
+        // round 44, as the rows changed under it; now each list has its own place.
+        let now = try XCTUnwrap(rowAtTheTop(of: after))
+        XCTAssertEqual(now.row, before.row, "\(label): Today at the row it was")
+        XCTAssertEqual(now.above, before.above, accuracy: 0.5, "\(label): and as far into it")
     }
 
     func testTodayCompletedToday() throws {

@@ -22,6 +22,9 @@ final class TabSwitchTests: XCTestCase {
         let today = Calendar.current.startOfDay(for: Date())
         for n in 0..<40 { context.insert(TaskItem(title: "Task \(n)", dueDate: today)) }
         try context.save()
+        let places = PagePlaces.shared
+        PagePlaces.shared = PagePlaces(defaults: UserDefaults(suiteName: "TabSwitchTests")!, forgets: true)
+        defer { PagePlaces.shared = places }
 
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return XCTFail("no scene") }
         let window = UIWindow(windowScene: scene)

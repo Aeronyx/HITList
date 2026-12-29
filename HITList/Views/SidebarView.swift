@@ -262,7 +262,7 @@ struct SidebarView: View {
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                 let offset = press.key == .downArrow ? 1 : -1
                 if let next = SidebarNavigation.item(after: selection, in: macOrder, offset: offset) {
-                    selection = next
+                    choose(next)
                     withAnimation(nil) { proxy.scrollTo(next) }
                 }
                 return .handled
@@ -298,10 +298,17 @@ struct SidebarView: View {
         row()
             .id(item)
             .onTapGesture {
-                selection = item
+                choose(item)
                 rowsFocused = true
             }
-            .accessibilityAction { selection = item }
+            .accessibilityAction { choose(item) }
+    }
+
+    /// The list of the row on show pressed again goes to where it opens, and from there to its top, as the iPhone's tabs do.
+    private func choose(_ item: SidebarItem) {
+        if selection == item { return PagePlaces.shared.pressedAgain() }
+        PagePlaces.shared.keepLive()
+        selection = item
     }
 
     private func macRow(_ title: String, _ symbol: String, _ item: SidebarItem, count: Int = 0,

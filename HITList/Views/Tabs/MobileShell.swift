@@ -272,9 +272,11 @@ struct MobileShell: View {
 
     private func tabBar(axis: Axis) -> some View {
         MobileTabBar(selection: $chosen, day: Calendar.current.component(.day, from: now), axis: axis) { reselected in
-            // Tapping the current tab again goes back to its first screen.
+            // Tapping the current tab again goes back to its first screen; on it, to where it opens and then to its top.
+            let isPushed = !(paths[reselected] ?? NavigationPath()).isEmpty
             popToRoot(reselected)
             report()
+            if !isPushed { PagePlaces.shared.pressedAgain() }
         }
     }
 
@@ -303,7 +305,11 @@ struct MobileShell: View {
     /// unheard for that long. The island is drawn first and its pill is on its way by itself (`IslandPill`).
     private func turn(to new: MobileTab) {
         guard new != tab else { return }
-        nextFrame.run { if chosen == new { tab = new } }
+        nextFrame.run {
+            guard chosen == new else { return }
+            PagePlaces.shared.keepLive()
+            tab = new
+        }
     }
 
     /// Hands `ContentView` where this shell is.

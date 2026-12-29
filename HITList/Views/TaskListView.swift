@@ -554,6 +554,15 @@ private struct TaskListContent: View {
                       shortTitle: todayShortTitle, color: HITColor.dueToday, hidesDay: true)]
     }
 
+    /// The list's sections and rows as it draws them, for `keepsPlace`.
+    private func placeSections(_ groups: [Group], events: [DayEvent]) -> [PlaceSection] {
+        var sections = groups.map { PlaceSection(id: $0.id, rows: $0.rows.map(\.id.uuidString)) }
+        if !events.isEmpty { sections.insert(PlaceSection(id: "events", rows: events.map { "event-\($0.id)" }), at: 0) }
+        if selection != .completed, !isCompact { sections.append(PlaceSection(id: "add", hasHeader: false, rows: ["add"])) }
+        if currentListing.leftOutCompleted { sections.append(PlaceSection(id: "foot", hasHeader: false, rows: ["foot"])) }
+        return sections
+    }
+
     /// Today's header with the weekday in three letters, for when the full one does not fit.
     private var todayShortTitle: String { DueFormatter.dayHeading(for: now, now: now, shortWeekday: true) }
 
@@ -720,6 +729,7 @@ private struct TaskListContent: View {
                         #endif
                         .environment(\.defaultMinListHeaderHeight, 0)
                         .slateList()
+                        .keepsPlace(.list(selection, isPushed: isCompact), now: now) { placeSections(groups, events: events) }
                     }
                 case .failure(let error):
                     ContentUnavailableView {
