@@ -24,6 +24,15 @@ public enum ListSort: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// What a list is "sorted by", inside a sentence.
+    public var inWords: String {
+        switch self {
+        case .priority: "priority"
+        case .group: "Group"
+        case .date: "date"
+        }
+    }
+
     /// The sorts the Inbox offers, in menu order.
     public static let inbox: [ListSort] = [.priority, .group, .date]
     /// The sorts Today offers: its own Overdue and day sections are already by date.

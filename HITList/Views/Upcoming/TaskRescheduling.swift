@@ -145,6 +145,8 @@ struct RescheduleMenu: View {
 final class RowCalendarOpener {
     /// The first wait, for the menu to close: 0.9.20's 150 ms, timed on an iPhone.
     static let firstWait: Duration = .milliseconds(150)
+    /// The same from a button on the row, which has no menu to wait for: long enough for the anchor probe.
+    static let buttonWait: Duration = .milliseconds(20)
     /// How long an ask has to show the calendar before it is taken back and made again.
     static let answerWait: Duration = .milliseconds(450)
     /// Between taking an ask back and making it again: a few frames, so SwiftUI sees the flag change both ways.
@@ -166,7 +168,7 @@ final class RowCalendarOpener {
     @ObservationIgnored var sleep: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
     /// Pick Date…: the calendar on the row, once the menu has closed (and the probe is in place).
-    func open(_ flag: Binding<Bool>) {
+    func open(_ flag: Binding<Bool>, after firstWait: Duration = RowCalendarOpener.firstWait) {
         if !armed { armed = true }
         asking?.cancel()
         // A close's settle still waiting would take this new ask back if the card is slow to show (the review, A1).
@@ -175,7 +177,7 @@ final class RowCalendarOpener {
         // A flag left set by an ask that never showed would make the next ask no change at all.
         if flag.wrappedValue, !isShowing { flag.wrappedValue = false }
         asking = Task { @MainActor [weak self] in
-            await self?.sleep(Self.firstWait)
+            await self?.sleep(firstWait)
             for _ in 0..<Self.tries {
                 guard let self, !Task.isCancelled else { return }
                 if self.rowIsShown { flag.wrappedValue = true }
@@ -188,6 +190,11 @@ final class RowCalendarOpener {
                 await self.sleep(Self.retakeWait)
             }
         }
+    }
+
+    /// The row's own button for it (the Mac, `TaskRowTools`): a second press puts the calendar away.
+    func toggle(_ flag: Binding<Bool>) {
+        if isShowing { flag.wrappedValue = false } else { open(flag, after: Self.buttonWait) }
     }
 
     /// The calendar's card is on screen.

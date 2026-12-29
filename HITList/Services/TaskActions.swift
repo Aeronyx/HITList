@@ -493,6 +493,35 @@ enum TaskActions {
         return true
     }
 
+    /// A task moved to another Group (nil: to none) outside its card, as its Undo needs it (round 44): the Groups by id.
+    struct GroupMove: Equatable {
+        let id: UUID
+        let before: UUID?
+        let after: UUID?
+    }
+
+    /// `setProject`, and what it changed; nil when the task is there already.
+    static func move(_ task: TaskItem, toGroup group: Project?, in context: ModelContext) -> GroupMove? {
+        let before = task.project?.id
+        guard before != group?.id else { return nil }
+        setProject(group, of: task, in: context)
+        return GroupMove(id: task.id, before: before, after: group?.id)
+    }
+
+    /// Undo of a move to a Group, the checklist with it: nothing if the task or the Group it came from has gone, or it was moved
+    /// again since.
+    @discardableResult
+    static func undo(_ move: GroupMove, in context: ModelContext) -> Bool {
+        guard let task = task(withID: move.id, in: context), task.project?.id == move.after else { return false }
+        var group: Project?
+        if let id = move.before {
+            group = (try? context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.id == id })))?.first
+            guard group != nil else { return false }
+        }
+        setProject(group, of: task, in: context)
+        return true
+    }
+
     /// Sets (or, with nil, removes) the task's own reminder moment ("!15m", brief 48) and saves. Its
     /// notification follows on the save (`NotificationScheduler.triggers`).
     static func setReminderDate(_ date: Date?, of task: TaskItem, in context: ModelContext) {

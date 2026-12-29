@@ -488,7 +488,15 @@ final class PopoutController {
         let moves: [TaskActions.Move]
         /// Shared tasks' moves (brief 62's rows), put back through the shared store.
         var shared: [SharedMove] = []
+        /// A move to another Group (a drop in the Mac's sidebar, round 44).
+        var group: TaskActions.GroupMove?
+        /// The list would not have the move: there is nothing to undo, and the toast says why.
+        var isRefusal = false
         let generation: Int
+
+        var symbol: String { isRefusal ? "arrow.up.arrow.down" : group == nil ? "calendar" : group?.after == nil ? "tray" : "folder" }
+        var action: String { isRefusal ? "OK" : "Undo" }
+        var hint: String { isRefusal ? "Closes this" : "Undoes the move" }
     }
 
     /// A shared task's move: its due as the move found it and left it, and whether it was completed.
@@ -542,12 +550,28 @@ final class PopoutController {
         let count = moves.count + shared.count
         guard count > 0 else { return }
         let day: Date? = if let first = moves.first { first.after.dueDate } else { shared.first?.after?.date }
-        let generation = clearForSoloToast()
         let message = Self.moveMessage(to: day, count: count, now: now, calendar: calendar)
-        withAnimation(HITMotion.enter) {
-            moveToast = MoveToast(message: message, moves: moves, shared: shared, generation: generation)
-        }
-        var words = AttributedString(message)
+        show(MoveToast(message: message, moves: moves, shared: shared, generation: clearForSoloToast()))
+    }
+
+    /// A task to another Group (nil: out of its Group), with the same toast (round 44); false when it is there already.
+    @discardableResult
+    func move(_ task: TaskItem, toGroup group: Project?, in context: ModelContext) -> Bool {
+        guard let move = TaskActions.move(task, toGroup: group, in: context) else { return false }
+        show(MoveToast(message: "Moved to \(group?.name ?? InboxGroup.name)", moves: [], group: move, generation: clearForSoloToast()))
+        return true
+    }
+
+    /// A row dragged to another place in a list that is sorted: it flew back, and this says why (George: "a toast should pop up
+    /// saying so"). `order`: "priority", "Group", "date".
+    func showSortRefusal(order: String) {
+        show(MoveToast(message: "Can’t move: this list is sorted by \(order)", moves: [], isRefusal: true, generation: clearForSoloToast()))
+    }
+
+    private func show(_ toast: MoveToast) {
+        let generation = toast.generation
+        withAnimation(HITMotion.enter) { moveToast = toast }
+        var words = AttributedString(toast.message)
         words.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(words).post()
         let lifetime = soloLifetime
@@ -580,6 +604,7 @@ final class PopoutController {
         withAnimation(HITMotion.standard) {
             for move in shown.moves.reversed() { TaskActions.undo(move, in: context) }
             for move in shown.shared.reversed() { undoShared(move) }
+            if let move = shown.group { TaskActions.undo(move, in: context) }
         }
     }
 

@@ -560,6 +560,9 @@ private struct TaskListContent: View {
     /// Today's sort: Priority (the flat Overdue and day sections) or Group.
     private var todaySort: ListSort { Preferences.sort(storedTodaySort, offered: ListSort.today) }
 
+    /// What the list is sorted by: Today's choice; Shared Tasks by priority; a Group, a label and a filter by date.
+    private var order: ListSort { selection == .today ? todaySort : isSharedTasks ? .priority : .date }
+
     private var todaySortBinding: Binding<ListSort> {
         Binding(get: { todaySort }, set: { storedTodaySort = $0.rawValue })
     }
@@ -720,6 +723,7 @@ private struct TaskListContent: View {
                         #endif
                         .environment(\.defaultMinListHeaderHeight, 0)
                         .slateList()
+                        .taskRowTools(sortedBy: order.inWords)
                     }
                 case .failure(let error):
                     ContentUnavailableView {
@@ -809,6 +813,7 @@ private struct TaskListContent: View {
                        hidesDay: group.hidesDay, completionPhase: phase, onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.task(task))
+            .dragsTask(task)
             .completionRowBackground(flashing: phase == .pending)
             // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again, and its
             // toast offers Undo (brief 213).
@@ -830,6 +835,7 @@ private struct TaskListContent: View {
                                  completionPhase: phase, onToggleCompletion: { toggleCompletion(row) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.shared(SharedTaskRef(row)))
+            .dragsTask(row)
             .completionRowBackground(flashing: phase == .pending)
             .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
                 try? popouts.moveShared(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))

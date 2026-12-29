@@ -120,6 +120,11 @@ struct SharedTaskListRow: View {
     /// The board's cards let the meta line wrap (brief 56).
     @Environment(\.taskMetaWraps) private var metaWraps
     @Environment(\.listIslandPlacement) private var islandPlacement
+    #if os(macOS)
+    @Environment(\.showsTaskRowTools) private var showsTools
+    #else
+    private let showsTools = false
+    #endif
     @HITEffectsSetting private var effects
     /// The priority written out under Differentiate Without Colour, as `TaskRow` (brief 94).
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
@@ -141,11 +146,17 @@ struct SharedTaskListRow: View {
                 .taskRowSpeech(label: task.title.value, value: speechValue,
                                actionName: TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false),
                                canToggle: row.canWrite, toggle: onToggleCompletion)
+                #if os(macOS)
+                .modifier(TaskRowTools(choice: TaskRowToolChoice(row), title: task.title.value,
+                                       group: showGroup ? (SharedTasksGroup.name, SharedTasksGroup.colorHex) : nil,
+                                       compact: compactRows, isHeld: pickDateShown.wrappedValue,
+                                       edit: { popouts?.openShared(SharedTaskRef(row)) }, reschedule: { calendar.toggle(pickDateShown) }))
+                #endif
                 // Pick Date…: the app's calendar on the row, as on a row of yours (brief 183), fitted as the editor's (brief 196).
                 .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.due.value?.date, now: now,
                              onPick: { move(to: $0) }, onRemove: { move(to: nil) })
         }
-        .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion)
+        .taskRowChrome(compact: compactRows, completionPhase: completionPhase, calmMotion: effects.calmMotion, reaches: showsTools)
         .contextMenu { menu }
     }
 

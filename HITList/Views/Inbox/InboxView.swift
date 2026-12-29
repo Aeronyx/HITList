@@ -236,6 +236,7 @@ private struct InboxContent: View {
         #endif
         .environment(\.defaultMinListHeaderHeight, 0)
         .slateList()
+        .taskRowTools(sortedBy: sort.inWords)
     }
 
     /// Rows under a header that names their one day ("Today", "Tomorrow", "Friday, Nov 13") show only their time.
@@ -253,6 +254,7 @@ private struct InboxContent: View {
                        onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.task(task))
+            .dragsTask(task)
             .completionRowBackground(flashing: phase == .pending)
             // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again
             // (`NotificationScheduler.triggers`), as on every list, and its toast offers Undo (brief 213).
@@ -274,6 +276,7 @@ private struct InboxContent: View {
                                  onToggleCompletion: { toggleCompletion(row) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.shared(SharedTaskRef(row)))
+            .dragsTask(row)
             .completionRowBackground(flashing: phase == .pending)
             .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
                 try? popouts.moveShared(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
