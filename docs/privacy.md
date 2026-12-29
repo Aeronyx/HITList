@@ -69,7 +69,8 @@ sharing at any time. Switching Shared Tasks off keeps your lists in iCloud.
 ## Siri and Shortcuts
 
 HITList's Siri phrases and Shortcuts actions run on your device and use the same data as the app. What you say
-to Siri is handled by Apple under Apple's privacy policy.
+to Siri is handled by Apple under Apple's privacy policy. When you ask Siri to add or change a task, HITList gives it
+the names of your Groups and the tasks that match your words, so that it can tell which one you mean.
 
 "Add to HITList" in the share sheet keeps only what you share with it (a page's address and title, or the text you
 chose) in HITList's own folder on your device until HITList opens and saves it as a task like any other; it uses no
