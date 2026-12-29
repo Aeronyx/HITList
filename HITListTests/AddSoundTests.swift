@@ -6,7 +6,7 @@ import HITListCore
 @testable import HITList
 
 /// Round 44 (George: "Adding a task should have a small sound!"): what it is, that it is a small one, and that it plays
-/// once when a person adds a task from quick add, never for a switch.
+/// once when a person adds a task or a switch from quick add.
 @MainActor
 final class AddSoundTests: XCTestCase {
     private final class Recorder: FeedbackOutput {
@@ -96,8 +96,8 @@ final class AddSoundTests: XCTestCase {
     }
 
     #if os(macOS)
-    /// The card typed into, one task after another: each is heard once, a switch and an empty title are not.
-    func testQuickAddPlaysItOncePerAddAndNotForASwitch() throws {
+    /// The card typed into, one task after another: each is heard once, a switch as well, and an empty title is not.
+    func testQuickAddPlaysItOncePerAdd() throws {
         let card = try Card(.inbox, defaults: defaults)
         defer { card.close() }
         let first = try card.add("Buy milk ")
@@ -108,7 +108,7 @@ final class AddSoundTests: XCTestCase {
         XCTAssertEqual(second.tasks, 2)
         let flipped = try card.add("Floss every day @Flipboard ")
         XCTAssertEqual(flipped.tasks, 3, "a switch was made")
-        XCTAssertEqual(flipped.sounds, 0, "and is no task")
+        XCTAssertEqual(flipped.sounds, 1, "and was typed into the same card, so it is answered the same way")
         let empty = try card.add("  ")
         XCTAssertEqual(empty.tasks, 3)
         XCTAssertEqual(empty.sounds, 0, "nothing added, nothing heard")

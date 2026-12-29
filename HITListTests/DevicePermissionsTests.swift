@@ -25,6 +25,11 @@ final class DevicePermissionsTests: XCTestCase {
         XCTAssertEqual(DevicePermissions.liveActivities(allowed: true).value, "On")
         XCTAssertEqual(DevicePermissions.liveActivities(allowed: false).value, "Off")
         XCTAssertEqual(DevicePermissions.liveActivities(allowed: false).note, "No task can be shown on the Lock Screen")
+        XCTAssertEqual(DevicePermissions.microphone(.granted).value, "On")
+        XCTAssertEqual(DevicePermissions.microphone(.denied).value, "Off")
+        XCTAssertNil(DevicePermissions.microphone(.denied).ask, "iOS asks once; after that the switch is on its own page")
+        XCTAssertEqual(DevicePermissions.microphone(.undetermined).value, "Not asked")
+        XCTAssertNotNil(DevicePermissions.microphone(.undetermined).ask)
     }
 
     func testTheGroupListsThemAndNamesTheDevice() {

@@ -236,10 +236,14 @@ popouts.open(task)
   Location fields, then one slim horizontally scrolling bar of `HITChip(size: .compact)` chips (30 pt capsules; an untitled chip is a 30 pt icon
   circle): **"+"**, **Date** ("Today" in green from Today, "Date" elsewhere), **Priority**, **Reminder**
   ("11:00 AM · 15 min before"), **Group** (its name, or "Inbox"), then **Labels**, **Deadline**,
-  **Repeat** once set or picked from "+". Last, × and the send button: at the end of the chips' line on the Mac and the iPad, on a
+  **Repeat** once set or picked from "+". Last, × and the pill: at the end of the chips' line on the Mac and the iPad, on a
   line of their own on the iPhone and the board (`QuickAddPopout.Metrics`: 87 pt in a list, 97 as the Mac's panel, 151 on the
   iPhone, 127 on the board). The toast says where the task went ("Added to Inbox · Open").
-- **"+"** is a menu: Description, Labels, Location, Deadline, Repeat. Picking one reveals it in the card
+- **The pill** (`QuickAddPill`, brief 237): the arrow that adds from the first letter on; with nothing to add the microphone (`waveform`,
+  accent on the hollow pill); while it listens, stop with four bars that follow the voice. `SpeechListener` writes the words into the title
+  and never adds. What went wrong is one line under the title (`QuickAddNoticeLine`).
+- **Several pasted lines** (`PastedTasksQuestion`): in the chips' place the first three tasks with their days, then × · Keep as one · Add 7 tasks.
+- **"+"** is a menu: Paste (while the clipboard holds text), Description, Labels, Location, Deadline, Repeat. Picking one reveals it in the card
   (`QuickAddDraft.reveal`): Description and Location are fields that take the cursor; Labels, Deadline and
   Repeat add their chip to the bar and open its popover. Deadline and Location have no text token; they
   live in `QuickAddDraft` (`deadline`, `locationName`) and reach `QuickAddResult` and `TaskActions.create`.

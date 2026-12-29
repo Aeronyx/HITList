@@ -102,6 +102,16 @@ struct QuickAddPopout: View {
     @State private var listHighlight = 0
     /// The "!" word Esc closed the list on (its offset): it stays closed until the caret leaves that word.
     @State private var listClosedAt: Int?
+    /// The microphone (brief 237): the pill's, while there is nothing to add.
+    @State private var speech = SpeechListener()
+    /// Lines pasted into the title that wait for "Add 7 tasks" or "Keep as one".
+    @State private var pasted: PastedQuestion?
+    /// Words on their way into the title at the caret ("Paste", "Keep as one"), once (`HighlightInsertion`).
+    @State private var insertion: HighlightInsertion?
+    /// The clipboard holds text: "Paste" is in the "+" menu.
+    @State private var canPaste = false
+    /// Paste was pressed and the system kept the clipboard to itself.
+    @State private var pasteWasRefused = false
 
     enum Chip: Hashable { case date, priority, reminder, project, labels, deadline, repeating }
 
@@ -143,7 +153,7 @@ struct QuickAddPopout: View {
         let word = bangWord
         let metrics = Metrics.of(style, isDocked: closesAfterSave)
         VStack(alignment: .leading, spacing: metrics.gap) {
-            TokenHighlightField(placeholder: "Task Name", text: $draft.text, tokens: parsed.tokens,
+            TokenHighlightField(placeholder: speech.placeholder ?? "Task Name", text: $draft.text, tokens: parsed.tokens,
                                 priority: parsed.priority, focus: $titleFocused, bordered: false,
                                 onDisable: { token in
                                     // The keep-as-text tip has been used: it goes for good (brief 162).
@@ -154,7 +164,8 @@ struct QuickAddPopout: View {
                                     withAnimation(HITMotion.quick(reduceMotion: reduceMotion)) { draft.switchBackOn(token) }
                                 },
                                 onCaretChange: { caret = $0 }, caretRequest: caretRequest,
-                                onSubmit: save)
+                                onLines: ask, insertion: insertion,
+                                onSubmit: submit)
                 .accessibilityIdentifier("quickAddTitle")
                 // The reminder list on "!" (brief 175), drawn outside the card by whoever presents it.
                 .reminderList(reminderList(word, chips: chips, parser: parser))
@@ -184,7 +195,12 @@ struct QuickAddPopout: View {
             if let errorMessage {
                 Text(errorMessage).font(HITType.caption).foregroundStyle(HITColor.danger)
             }
-            foot(chips, parser: parser, metrics: metrics, canAdd: !result.title.isEmpty)
+            if let notice { QuickAddNoticeLine(notice: notice) }
+            if let pasted {
+                PastedTasksQuestion(question: pasted, onAdd: addSeveral, onKeep: keepAsOne, onForget: forgetPasted)
+            } else {
+                foot(chips, parser: parser, metrics: metrics, canAdd: !result.title.isEmpty)
+            }
         }
         .padding(EdgeInsets(top: metrics.top, leading: metrics.sides, bottom: metrics.bottom, trailing: metrics.sides))
         // The chips' picker cards (inside the window on the Mac).
@@ -218,6 +234,14 @@ struct QuickAddPopout: View {
             storeDraft()
             tellNextTask()
         }
+        .stopsListening(speech, title: draft.text, hasTitleFocus: titleFocused, isElsewhere: isElsewhere, isGoing: isClosing)
+        .watchesClipboard($canPaste)
+        .onChange(of: pasted) { _, _ in tellNextTask() }
+        // Typed on: the lines were pasted into another title than this one.
+        .onChange(of: draft.text) { _, _ in
+            pasted = nil
+            pasteWasRefused = false
+        }
         // A list that opens or narrows starts on its first row; a list Esc closed stays closed while the caret is in
         // that word.
         .onChange(of: word?.query) { _, _ in listHighlight = 0 }
@@ -235,7 +259,7 @@ struct QuickAddPopout: View {
             #endif
         }
         #if os(macOS)
-        .onExitCommand(perform: onClose)
+        .onExitCommand(perform: pasted == nil ? onClose : forgetPasted)
         #endif
     }
 
@@ -392,6 +416,7 @@ struct QuickAddPopout: View {
     /// "+": the options that have no chip until you ask for them.
     private var plusMenu: some View {
         Menu {
+            if canPaste { Button("Paste", systemImage: "doc.on.clipboard", action: paste) }
             Button("Description", systemImage: "text.alignleft") { reveal(.description) }
             Button("Labels", systemImage: "tag") { reveal(.labels) }
             Button("Location", systemImage: "mappin.and.ellipse") { reveal(.location) }
@@ -634,17 +659,103 @@ struct QuickAddPopout: View {
             .help("Close (Esc)")
     }
 
-    /// `canAdd`: the text makes a title (the body's one parse says so). Hollow and faded while there is nothing to add; filled with the
-    /// accent from the first character (George, build 11). A pill, so it never reads as a second "+": the same as the editor's Confirm
+    /// `canAdd`: the text makes a title (the body's one parse says so). Filled with the accent from the first character (George, build
+    /// 11); hollow until then, and the microphone (brief 237). A pill, so it never reads as a second "+": the same as the editor's Confirm
     /// (`ConfirmPill`, brief 36).
     private func addButton(canAdd: Bool) -> some View {
-        ConfirmPill(kind: canAdd ? .primary : .secondary) { TapHaptic.play(); save() }
-            .opacity(canAdd ? 1 : 0.55)
-            .animation(HITMotion.quick(reduceMotion: reduceMotion), value: canAdd)
-            .disabled(!canAdd)
-            .accessibilityLabel("Add task")
-            .accessibilityIdentifier("quickAddSave")
-            .help("Add task (Return)")
+        QuickAddPill(canAdd: canAdd, speech: speech, add: submit, speak: speak)
+    }
+
+    /// The pill, and Return on the Mac: the pasted lines if they wait for an answer, else the task, with the last words of one being spoken.
+    private func submit() {
+        if pasted == nil { speech.whenDone(save) } else { addSeveral() }
+    }
+
+    // MARK: Speaking and pasting (brief 237)
+
+    private func speak() {
+        errorMessage = nil
+        pasteWasRefused = false
+        // Before it listens: the keyboard's coming must not count as its going.
+        titleFocused = true
+        speech.start(in: $draft.text, parser: parser)
+    }
+
+    /// Something else in the card has the person: the microphone goes off.
+    private var isElsewhere: Bool { openChip != nil || isPaused || pasted != nil }
+
+    private var notice: QuickAddNotice? {
+        if pasteWasRefused { return .pasteRefused }
+        // Its place is the title's placeholder, unless a chip has written something there.
+        if speech.state == .preparing, !draft.isEmpty { return QuickAddNotice(words: SpeechListener.gettingReady) }
+        return speech.trouble?.notice
+    }
+
+    /// "Paste": the clipboard at the caret, by the road of ⌘V and the keyboard's Paste, so several lines ask the same question.
+    private func paste() {
+        speech.stop()
+        Task {
+            guard let text = await QuickAddClipboard.text() else {
+                pasteWasRefused = true
+                return
+            }
+            insert(text)
+        }
+    }
+
+    private func insert(_ text: String, asksAboutLines: Bool = true) {
+        insertion = HighlightInsertion(text: text, serial: (insertion?.serial ?? 0) + 1, asksAboutLines: asksAboutLines)
+        titleFocused = true
+    }
+
+    /// Several lines on their way into the title. False: they are one task's (`PastedTasks`), and go in on one line.
+    private func ask(_ lines: String, at range: NSRange) -> Bool {
+        guard let question = PastedQuestion(lines, into: draft, at: range, parser: parser) else { return false }
+        errorMessage = nil
+        speech.forgetTrouble()
+        withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { pasted = question }
+        AccessibilityNotification.Announcement("\(question.add), or keep as one?").post()
+        return true
+    }
+
+    private func forgetPasted() {
+        withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { pasted = nil }
+        titleFocused = true
+    }
+
+    private func keepAsOne() {
+        guard let pasted else { return }
+        forgetPasted()
+        insert(pasted.text, asksAboutLines: false)
+    }
+
+    /// A task for each line, as `save` adds one.
+    private func addSeveral() {
+        guard let pasted, !hasSavedForClose else { return }
+        TapHaptic.play()
+        do {
+            let (added, place) = try withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) {
+                try SeveralTasks.add(pasted.drafts, parser: parser, groups: projects.map(\.name), in: modelContext)
+            }
+            CompletionFeedback.shared.taskAdded() // once, however many lines
+            errorMessage = nil
+            if closesAfterSave { hasSavedForClose = true }
+            if let cardID, let popouts { QuickAddDraftStore.clear(card: cardID, from: popouts.draftDefaults) }
+            if !closesAfterSave {
+                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
+                    draft.reset()
+                    self.pasted = nil
+                }
+                focusedLine = nil
+                titleFocused = true
+            }
+            onSaved()
+            popouts?.showAdded(.several(added), to: place, after: closesAfterSave ? .seconds(PopoutHost.retractDuration + 0.1) : .zero)
+            AccessibilityNotification.Announcement(PopoutController.addedMessage(.several(added), to: place)).post()
+            Task { await NotificationScheduler.reschedule(context: modelContext) }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: Subtask lines (brief 32)
@@ -713,7 +824,7 @@ struct QuickAddPopout: View {
     /// change of the draft, not of the answer: letters typed on the heels of Return leave the answer as it was before it.
     private func tellNextTask() {
         guard !hasSavedForClose else { return }
-        popouts?.nextTask(isBegun: draft.hasContent || openChip != nil)
+        popouts?.nextTask(isBegun: draft.hasContent || openChip != nil || pasted != nil)
     }
 
     /// Keeps what is in the card, under its id, so a kill in the background loses nothing. Not once the
@@ -738,7 +849,6 @@ struct QuickAddPopout: View {
             let arrives = HITMotion.enter(reduceMotion: reduceMotion)
             let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             let added: PopoutController.AddedToast.Added, place: String
-            var isSwitch = false
             if group(result.projectName) == .sharedTasks {
                 // Into the shared store, for the people it is shared with (brief 64).
                 let row = try withAnimation(arrives) { try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles) }
@@ -754,10 +864,9 @@ struct QuickAddPopout: View {
                 try TaskActions.addSubtasks(draft.subtaskTitles, to: task, in: modelContext)
                 added = .task(task.id)
                 // A switch is on the Flipboard and in no list ("Floss every day @Flipboard").
-                isSwitch = Flipboard.isMember(task)
-                place = isSwitch ? "Flipboard" : task.project?.name ?? "Inbox"
+                place = Flipboard.isMember(task) ? "Flipboard" : task.project?.name ?? "Inbox"
             }
-            if !isSwitch { CompletionFeedback.shared.taskAdded() } // round 44: once, however many tasks this saved
+            CompletionFeedback.shared.taskAdded() // round 44: once, however many sub-tasks this saved
             errorMessage = nil
             // A task added from the card: the syntax tip has done its work (brief 162).
             HITTip(.quickAddSyntax).invalidate(reason: .actionPerformed)

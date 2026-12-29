@@ -1,5 +1,6 @@
 #if os(iOS)
 import ActivityKit
+import AVFAudio
 import Observation
 import UIKit
 
@@ -33,6 +34,7 @@ final class DevicePermissions {
             Self.backgroundRefresh(UIApplication.shared.backgroundRefreshStatus,
                                    lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled),
             Self.liveActivities(allowed: Self.allowsLiveActivities),
+            Self.microphone(AVAudioApplication.shared.recordPermission),
         ]
     }
 
@@ -52,6 +54,16 @@ final class DevicePermissions {
     static func liveActivities(allowed: Bool) -> Line {
         Line(id: "live-activities", title: "Live Activities", systemImage: "platter.filled.bottom.iphone", value: allowed ? "On" : "Off",
              note: allowed ? "Show on Lock Screen, in a task's menu, keeps it in sight" : "No task can be shown on the Lock Screen")
+    }
+
+    static func microphone(_ permission: AVAudioApplication.recordPermission) -> Line {
+        let (value, note) = switch permission {
+        case .granted: ("On", "Quick add writes down a task you speak")
+        case .denied: ("Off", "Quick add can't write down a task you speak")
+        default: ("Not asked", "Quick add asks the first time you speak a task")
+        }
+        return Line(id: "microphone", title: "Microphone", systemImage: "mic", value: value, note: note,
+                    ask: permission == .undetermined ? { _ = await AVAudioApplication.requestRecordPermission() } : nil)
     }
 
     /// "iPhone" or "iPad", as people call what they hold.
