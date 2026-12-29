@@ -159,6 +159,27 @@ struct PhoneStack: Equatable {
         routes = Array(routes.prefix(depth - 1)) + [route]
     }
 
+    /// What the magnifying glass does (brief 234).
+    enum BrowseStep: Equatable {
+        case push
+        /// Takes this many screens off Browse, which lies under them: never a second Browse on a stack.
+        case back(Int)
+        /// To Browse's own search field.
+        case search
+    }
+
+    /// For the magnifying glass of `screen`, with the path `depth` deep. Nil on a tab's first screen that something is
+    /// already sliding over: a second tap of a double tap.
+    func browseStep(from screen: MobileScreenKind, depth: Int) -> BrowseStep? {
+        switch screen {
+        case .tabRoot: return depth == 0 ? .push : nil
+        case .browse: return .search
+        case .list:
+            guard let browse = routes.prefix(max(0, depth - 1)).lastIndex(of: .browse) else { return .push }
+            return .back(depth - 1 - browse)
+        }
+    }
+
     /// The `NavigationPath` these routes stand for (Browse as `MobileDestination.browse`, a list as its
     /// `SidebarItem`, the values the shell's destinations already handle).
     var path: NavigationPath {

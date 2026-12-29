@@ -38,7 +38,7 @@ struct MobileShell: View {
     /// The same screens as values (`PhoneStack`): a `NavigationPath` can't be read back.
     @State private var stacks: [MobileTab: PhoneStack]
     @State private var now = Date()
-    /// What the magnifying glass on a tab's first screen does.
+    /// What the magnifying glass at the top right does, on every screen.
     @State private var browse = BrowseOpener()
     /// The on-screen keyboard is up: the upright island and its "+" step aside (`IslandPlacement.showsChrome`).
     @State private var keyboardUp = false
@@ -112,8 +112,17 @@ struct MobileShell: View {
         .intentRouting(tab: $tab)
         .onAppear {
             // By the bindings alone: a closure over the shell would hold the opener that holds it.
-            let paths = $paths, tab = $tab
-            browse.open = { paths.wrappedValue[tab.wrappedValue, default: NavigationPath()].append(MobileDestination.browse) }
+            let paths = $paths, stacks = $stacks, tab = $tab
+            browse.open = { [weak browse] screen in
+                let tab = tab.wrappedValue
+                let depth = paths.wrappedValue[tab]?.count ?? 0
+                switch stacks.wrappedValue[tab, default: PhoneStack()].browseStep(from: screen, depth: depth) {
+                case .push?: paths.wrappedValue[tab, default: NavigationPath()].append(MobileDestination.browse)
+                case .back(let screens)?: paths.wrappedValue[tab]?.removeLast(screens)
+                case .search?: browse?.searchRequests += 1
+                case nil: break
+                }
+            }
         }
         #if DEBUG || RESPONSE_PROBE
         .modifier(ProbeHooks(tab: $chosen, open: probeOpen))
@@ -311,17 +320,17 @@ struct MobileShell: View {
     private func stack(for tab: MobileTab) -> some View {
         NavigationStack(path: path(tab)) {
             root(tab)
-                .environment(\.mobileChrome, MobileChrome(control: .forScreen(atTabRoot: true), browse: browse))
+                .environment(\.mobileChrome, MobileChrome(screen: .tabRoot, browse: browse))
                 .navigationDestination(for: SidebarItem.self) { item in
                     ListScreen(item: item)
-                        .environment(\.mobileChrome, MobileChrome(control: .forScreen(atTabRoot: false)))
+                        .environment(\.mobileChrome, MobileChrome(screen: .list, browse: browse))
                         .onAppear { appeared(.list(item), on: tab) }
                 }
                 .navigationDestination(for: MobileDestination.self) { destination in
                     switch destination {
                     case .browse:
                         BrowseView()
-                            .environment(\.mobileChrome, MobileChrome(control: .forScreen(atTabRoot: false)))
+                            .environment(\.mobileChrome, MobileChrome(screen: .browse, browse: browse))
                             // Brief 212: search's "All N completed matches" pushes Completed on this stack.
                             .environment(\.pushList) { paths[tab, default: NavigationPath()].append($0) }
                             .onAppear { appeared(.browse, on: tab) }

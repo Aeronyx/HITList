@@ -18,7 +18,7 @@ private struct CalendarInTodayTip: ViewModifier {
     @Environment(PopoutController.self) private var popouts: PopoutController?
     @Environment(\.mobileChrome) private var mobileChrome
 
-    private var isNext: Bool { mobileChrome?.control != .browse || HITTips.nextOnToday()?.kind == .calendarInToday }
+    private var isNext: Bool { mobileChrome?.screen != .tabRoot || HITTips.nextOnToday()?.kind == .calendarInToday }
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
