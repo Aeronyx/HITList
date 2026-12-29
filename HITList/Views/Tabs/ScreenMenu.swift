@@ -546,13 +546,17 @@ private struct BrowseButton: View {
 /// Where Browse's first-run tip hangs in the system's bar: an empty place as large as the magnifying glass's control, lying
 /// under it. The button can't carry the tip itself: TipKit shows none on a bar button with a `Label`, and with a bare
 /// image, which it takes, the system goes by the image's full width and the glass came out wider than its neighbours. So
-/// the tip belongs to the bolt, which is a view of ours in the same bar, two places to the glass's left.
+/// the tip belongs to the bolt, which is a view of ours in the same bar, two places before the glass.
 private struct BrowseTipAnchor: View {
+    /// On its side the Duo's outer display stacks the same items down a column: the glass is two places below the bolt.
+    @Environment(\.barColumnSide) private var column
+
     var body: some View {
+        let toTheGlass = 2 * PillGlyph.spacing
         Color.clear
             .frame(width: PillGlyph.itemWidth, height: PillGlyph.itemWidth)
             .hitTip(HITTip(.browse))
-            .offset(x: 2 * PillGlyph.spacing)
+            .offset(x: column.stops == nil ? toTheGlass : 0, y: column.stops == nil ? 0 : toTheGlass)
             .accessibilityHidden(true)
     }
 }
