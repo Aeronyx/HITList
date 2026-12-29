@@ -309,8 +309,8 @@ final class ClaudeAskMaskTests: XCTestCase {
     /// A pasted page is read in a moment.
     func testALongTextIsQuick() {
         let long = String(repeating: "word 12 a-b-c 3.4 (5) ", count: 2_000)
-        let start = Date()
+        let start = SyncInvariantsTests.cpuSeconds()
         _ = ClaudeAskMask.plain(long, lines: true)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertLessThan(SyncInvariantsTests.cpuSeconds() - start, 2)
     }
 }

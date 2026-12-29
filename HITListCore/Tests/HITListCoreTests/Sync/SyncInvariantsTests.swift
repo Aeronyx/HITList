@@ -631,6 +631,8 @@ final class SyncInvariantsTests: XCTestCase {
         XCTAssertLessThan(used, 5.0, "the simulation must stay cheap enough to run thousands of seeds")
     }
 
+    /// The processor time this process has used. For every bound in core's tests (round 44): on a Mac that ten others built on, a
+    /// request that takes two seconds took thirty-five by the clock.
     static func cpuSeconds() -> Double {
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)

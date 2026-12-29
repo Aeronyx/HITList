@@ -5,7 +5,8 @@
 #
 # The package is built once and its bundle run by `xctest` itself, each process with a share of the classes (`swift test --parallel` starts
 # a process for every test and took longer). It passes only when every test `swift test list` names was reported exactly once
-# (scripts/test-parts.sh). No second try: nothing in core waits for a window or a timer, so a failure there is one.
+# (scripts/test-parts.sh). No second try: nothing in core waits for a window or a timer, and what it bounds it measures in processor time
+# (`SyncInvariantsTests.cpuSeconds`), so a failure there is one.
 #
 # Environment: HITLIST_TEST_PARTS, HITLIST_TEST_LOGS and HITLIST_ROOT as for scripts/mac-tests.sh.
 set -uo pipefail

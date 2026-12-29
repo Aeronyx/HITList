@@ -219,9 +219,11 @@ final class ClaudeAskRequestTests: XCTestCase {
             guard case .add = ask(text) else { XCTFail("\(text) → \(ask(text))"); continue }
         }
         // However many marks.
-        let clock = ContinuousClock(), marks = String(repeating: "? ", count: 20_000)
+        let marks = String(repeating: "? ", count: 20_000)
         for text in ["Can you add Buy \(marks)milk", "Can you add Buy milk\(marks)", "Can you \(marks)", "Can you add Buy milk \(marks)thanks \(marks)"] {
-            XCTAssertLessThan(clock.measure { _ = ClaudeAskReader.addressed(text) }, .seconds(2), String(text.prefix(24)))
+            let start = SyncInvariantsTests.cpuSeconds()
+            _ = ClaudeAskReader.addressed(text)
+            XCTAssertLessThan(SyncInvariantsTests.cpuSeconds() - start, 2, String(text.prefix(24)))
         }
     }
 
@@ -368,12 +370,12 @@ final class ClaudeAskRequestTests: XCTestCase {
 
     /// The longest request Duet passes on, and worse, is read in a moment.
     func testALongRequestIsQuick() {
-        let start = Date()
+        let start = SyncInvariantsTests.cpuSeconds()
         for piece in ["today ", "move this to that ", "p1 and ", "done ", "\"a\" to ", "next 7 days or "] {
             _ = ask(String(repeating: piece, count: 2_000 / piece.count))
             _ = ask("show " + String(repeating: piece, count: 2_000 / piece.count))
         }
-        XCTAssertLessThan(Date().timeIntervalSince(start), 20)
+        XCTAssertLessThan(SyncInvariantsTests.cpuSeconds() - start, 20)
     }
 
     func testWhatIsLookedForIsCleaned() {
