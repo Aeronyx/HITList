@@ -51,7 +51,7 @@ Six roles; pick by what is happening. Nothing outside `celebrate` bounces or tak
 | `CompletionMotion.gap` | 220 ms ease-in-out, begun 80 ms into the row's fade (a Mac list: its own 250 ms) | a list closing over completed rows; those checked quickly one after another go together (`Binding.finish`, one for every list) |
 | `celebrate` | scale to 1.2 in 90 ms, spring settle (0.3 / 0.62) | the completion check, nothing else |
 | `tabPill` | spring, response 0.28, damping 0.86 (no visible bounce; the pill stretches 10% mid-way) | the island's pill sliding to the tapped tab, and the tab's icon and label with it |
-| `tabSwitch` | 160 ms ease-out (120 ms with Reduce Motion) | the iPhone's change of tab: the new screen fades in over the old one, which stays opaque underneath (`tabSwitchTransition`) |
+| `tabSwitch` | 160 ms ease-out (120 ms with Reduce Motion) | the iPhone's change of tab: the new screen fades in, as one picture, over the old one, which stays opaque underneath (`tabSwitchTransition`) |
 
 Each has a `(reduceMotion:)` variant (`HITMotion.emphasis(reduceMotion:)`): `quick`/`standard` become instant,
 `enter`/`exit`/`emphasis` a 100 ms ease, `celebrate` nil. Pass `@Environment(\.accessibilityReduceMotion)`, or

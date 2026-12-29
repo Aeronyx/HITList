@@ -129,7 +129,9 @@ final class PlacedList {
         guard let rows else { return [] }
         let top = top
         return rows.indexPathsForVisibleItems.sorted().compactMap { path in
-            guard let frame = rows.layoutAttributesForItem(at: path)?.frame, frame.maxY > top + 1 else { return nil }
+            // Of a list in the middle of a change some of what is in sight may be of the rows before it.
+            guard sections.indices.contains(path.section), sections[path.section].rows.indices.contains(path.item),
+                  let frame = rows.layoutAttributesForItem(at: path)?.frame, frame.maxY > top + 1 else { return nil }
             return (sections[path.section].rows[path.item], frame.minY)
         }
     }

@@ -68,6 +68,7 @@ struct MobileShell: View {
             // list's onAppear sets `popouts.listContext` as it is inserted; the outgoing one, fading, sets nothing.
             ZStack {
                 stack(for: tab)
+                    .compositingGroup() // faded as one picture (`HITMotion.TabSwitch`)
                     .transition(HITMotion.tabSwitchTransition)
                     .zIndex(Double(turns))
                     .id(tab)

@@ -363,8 +363,9 @@ enum HITMotion {
     /// already, while it was built. Reduce Motion: the same over `reducedDuration`.
     ///
     /// Until round 44 the new screen also rose 6 pt into place and the old one faded out. The rise took the page off the top
-    /// safe area: it was drawn first 16 pt too low, its list 65 pt too short, and laid out again in every frame. Two pages at half
-    /// strength also cover only three quarters of what is behind them, so all they have in common dimmed for a moment.
+    /// safe area: it was drawn first 16 pt too low, its list 65 pt too short, and laid out again in every frame. And each layer of
+    /// a page (its ground, its bar, the glass) was faded by itself, so that what the two pages have in common, the bar's buttons
+    /// above all, lost half its light for a moment. As one picture (`compositingGroup`) over a page that stays it loses none.
     enum TabSwitch {
         static let duration: TimeInterval = 0.16
         static let reducedDuration: TimeInterval = 0.12

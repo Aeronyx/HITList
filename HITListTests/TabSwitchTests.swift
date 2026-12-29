@@ -65,6 +65,53 @@ final class TabSwitchTests: XCTestCase {
         }
     }
 
+    /// The light of the bar's buttons, which both pages have in the same place, in the middle of the change: read from the screen's own
+    /// pixels, since what is wrong with it can't be told from any view's opacity.
+    func testWhatBothPagesHaveInCommonDoesNotDim() throws {
+        let container = ModelContainerFactory.preview()
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return XCTFail("no scene") }
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.screen.bounds
+        window.windowLevel = .statusBar + 1
+        window.rootViewController = UIHostingController(rootView: MobileShell(place: .constant(ShellPlace(tab: .today)))
+            .environment(PopoutController()).preferredColorScheme(.dark).modelContainer(container))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        wait(1.5)
+        let bar = try XCTUnwrap(Self.all(window).compactMap { $0 as? UINavigationBar }.last), frame = bar.convert(bar.bounds, to: window)
+        let buttons = CGRect(x: frame.midX + 30, y: frame.minY, width: frame.width / 2 - 40, height: 50)
+        for tab in [MobileTab.inbox, .today] {
+            let before = Self.light(of: buttons, in: window)
+            var during: [CGFloat] = []
+            ProbeDriver.shared.send(.tab(tab))
+            for _ in 0..<120 {
+                wait(0.004)
+                if Self.frame(of: window).bars.count == 2 { during.append(Self.light(of: buttons, in: window)) }
+            }
+            wait(0.5)
+            let after = Self.light(of: buttons, in: window)
+            XCTAssertGreaterThan(before, 0.05, "there are buttons")
+            XCTAssertGreaterThan(during.count, 2, "several frames of the change")
+            XCTAssertGreaterThan(during.min() ?? 0, min(before, after) * 0.97, "to \(tab): \(before), then \(during)") // 0.74 before
+        }
+    }
+    /// The mean light of a part of the window, 0 to 1, as it is on the screen.
+    private static func light(of part: CGRect, in window: UIWindow) -> CGFloat {
+        let size = CGSize(width: 64, height: 16)
+        let image = UIGraphicsImageRenderer(size: part.size).image { _ in
+            window.drawHierarchy(in: CGRect(origin: CGPoint(x: -part.minX, y: -part.minY), size: window.bounds.size), afterScreenUpdates: false)
+        }
+        var bytes = [UInt8](repeating: 0, count: Int(size.width * size.height))
+        guard let context = CGContext(data: &bytes, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: Int(size.width),
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue), let picture = image.cgImage else { return 0 }
+        context.draw(picture, in: CGRect(origin: .zero, size: size))
+        return CGFloat(bytes.reduce(0) { $0 + Int($1) }) / CGFloat(bytes.count) / 255
+    }
+
     private func wait(_ seconds: TimeInterval) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
