@@ -16,7 +16,8 @@ enum WeatherStanding: Equatable, CaseIterable {
     case noAnswer
     /// Allowed, and the first look at the sky is on its way.
     case looking
-    /// Allowed, but the last look brought nothing: no location, no network, or no word from Apple Weather.
+    /// Allowed, but the last look brought nothing: no location, no network, no word from Apple Weather, or one that was
+    /// hours old when it came.
     case noReply
     case showing
 

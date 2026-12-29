@@ -28,9 +28,10 @@ import AppKit
 ///   itself, at most every thirty days, and Settings offers it (`allowLocation`). A refusal is never asked again.
 /// - **It says where it stands** (`standing`): in Settings, and in the log, one kept line whenever that changes.
 /// - **Cheap.** One reduced-accuracy fix, one current-conditions request and one reverse geocode (for the zone) when
-///   the app comes to the front and the last observation is older than an hour (and once an hour while it stays in
-///   front); never in the background, never while hidden. The last sky and zone are kept in memory only; an
-///   observation older than three hours is `unknown`, and a zone older than three hours is nil.
+///   the app comes to the front and the last look that brought a sky is an hour old (`lookedAt`); while it stays in
+///   front, again as that look turns an hour old (`untilTheNextLook`). Never in the background, never while hidden. The
+///   last sky and zone are kept in memory only; an observation older than three hours is `unknown` (one that comes so
+///   from Apple is no answer), and a zone older than three hours is nil.
 /// - **Fail quiet.** No capability, no network, a WeatherKit error, no fix: the sky is `unknown` (or keeps an
 ///   observation still under three hours old), one line in the unified log (category `weather`), no alert, and no
 ///   retry until the app next comes forward.
@@ -42,7 +43,7 @@ import AppKit
 final class CompanionWeather {
     static let shared = CompanionWeather.makeShared()
 
-    /// An observation this fresh is not asked for again.
+    /// A sky looked up this recently is not asked for again.
     static let refreshAfter: TimeInterval = 60 * 60
     /// An observation this old is no longer the sky.
     static let staleAfter: TimeInterval = 3 * 60 * 60
@@ -58,6 +59,7 @@ final class CompanionWeather {
     @ObservationIgnored private let skySource: CompanionSkySource
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let clock: () -> Date
+    @ObservationIgnored private let sleep: @MainActor (TimeInterval) async -> Void
     @ObservationIgnored private var started = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// The save and import watchers, for the question only: removed once it is settled (`settleQuestion`).
@@ -95,7 +97,7 @@ final class CompanionWeather {
     private(set) var access: WeatherAccess = .notDetermined
     /// The system's question may have been shown on this device (`Preferences.companionWeatherAsked`).
     private var asked: Bool
-    /// The last look brought no weather (no fix, or no word from Apple Weather).
+    /// The last look brought no weather (no fix, no word from Apple Weather, or one already over three hours old).
     private(set) var lastLookFailed = false
     /// How often the switch was thrown, so an answer that comes a minute later never undoes a newer choice.
     @ObservationIgnored private var throwsOfTheSwitch = 0
@@ -106,6 +108,9 @@ final class CompanionWeather {
     /// The last observation's sky and time, in memory only.
     private(set) var sky: CompanionSky = .unknown
     private(set) var observedAt: Date?
+    /// When the look that brought it began; nil with it. The hour is counted from here, not from the observation's own
+    /// date, which is that of the answer: seconds later, or as much older as Apple's conditions are.
+    @ObservationIgnored private var lookedAt: Date?
     /// The time zone of the last fix's place, in memory only; nil when unknown. `zoneAt` is when it was found.
     private(set) var zone: TimeZone?
     @ObservationIgnored private var zoneAt: Date?
@@ -116,6 +121,7 @@ final class CompanionWeather {
 
     /// - Parameters:
     ///   - location, weather, zone: made on first use only, so a run with Weather off never creates any.
+    ///   - sleep: how the hour passes while the app stays in front (seconds).
     ///   - onForTheRun: on whatever the setting says, without saving it (the demo, `-seedDemoSky`).
     ///   - offForTheRun: off whatever the setting says, without saving it (the refused demo, as after a refusal).
     ///   - askedForTheRun: as if the person had been asked (the demo, which has no prompt).
@@ -128,6 +134,7 @@ final class CompanionWeather {
          sky: CompanionSkySource,
          defaults: UserDefaults = AppGroup.defaults,
          now: @escaping () -> Date = Date.init,
+         sleep: @escaping @MainActor (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) },
          onForTheRun: Bool = false,
          offForTheRun: Bool = false,
          askedForTheRun: Bool = false,
@@ -143,6 +150,7 @@ final class CompanionWeather {
         skySource = sky
         self.defaults = defaults
         clock = now
+        self.sleep = sleep
         let stored = defaults.object(forKey: Preferences.companionWeather) as? Bool ?? Preferences.companionWeatherDefault
         isOn = onForTheRun || (!offForTheRun && stored)
         self.askedForTheRun = onForTheRun || offForTheRun || askedForTheRun
@@ -268,15 +276,26 @@ final class CompanionWeather {
         quietSince = nil
         Task { await cameForward() }
         lookForTheMoment()
-        // While the app stays in front (a Mac can for a whole day), the same rule once an hour.
+        // While the app stays in front (a Mac can for a whole day), the same rule as each look turns an hour old.
         hourly?.cancel()
-        hourly = Task { [weak self] in
+        hourly = Task { [weak self, sleep] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Self.refreshAfter))
+                guard let wait = self?.untilTheNextLook() else { return }
+                await sleep(wait)
                 guard !Task.isCancelled else { return }
                 await self?.cameForward()
             }
         }
+    }
+
+    /// How long an app that stays in front waits before it looks at the sky again: until the last look is an hour old,
+    /// and a second more, so it never wakes just short of the hour and finds nothing to do. (Counted from the app coming
+    /// to the front, it did, and rain could take two hours to show.) An hour where no look has brought a sky, or the
+    /// one due now is on its way.
+    private func untilTheNextLook() -> TimeInterval {
+        guard let lookedAt else { return Self.refreshAfter }
+        let left = Self.refreshAfter - clock().timeIntervalSince(lookedAt)
+        return left > 0 ? min(left, Self.refreshAfter) + 1 : Self.refreshAfter
     }
 
     private func resignedActive() {
@@ -426,8 +445,8 @@ final class CompanionWeather {
         Task { await cameForward() }
     }
 
-    /// The app came to the front (or has stayed there another hour): ask for the sky if the last observation is
-    /// older than an hour, and only if Weather and Companions are on and the permission allows it.
+    /// The app came to the front (or has stayed there until the last look is an hour old): ask for the sky if that look
+    /// is an hour old, and only if Weather and Companions are on and the permission allows it.
     func cameForward() async {
         defer { tell() }
         let now = clock()
@@ -442,7 +461,7 @@ final class CompanionWeather {
             forget()
             return
         }
-        if let observedAt, now.timeIntervalSince(observedAt) < Self.refreshAfter { return }
+        if let lookedAt, now.timeIntervalSince(lookedAt) < Self.refreshAfter { return }
         await observe()
     }
 
@@ -514,6 +533,7 @@ final class CompanionWeather {
         guard !inFlight else { return }
         inFlight = true
         defer { inFlight = false }
+        let began = clock()
         let place: CLLocation
         do {
             fixes += 1
@@ -534,8 +554,13 @@ final class CompanionWeather {
         let found = await findZone(at: place)
         // Switched off (or permission lost) while the answers were on their way: they are not the sky.
         guard isOn, access == .allowed, companionsOn else { return }
-        lastLookFailed = reading == nil
         let now = clock()
+        if let answer = reading, now.timeIntervalSince(answer.date) >= Self.staleAfter {
+            // Apple's conditions can be hours old themselves. That is no sky, and Settings and the log say so as for no answer.
+            Self.log.error("Weather unavailable: the answer is over three hours old")
+            reading = nil
+        }
+        lastLookFailed = reading == nil
         zone = found
         zoneAt = found == nil ? nil : now
         skySource.setTimeZone(found)
@@ -543,6 +568,7 @@ final class CompanionWeather {
             let observed = reading.sky
             sky = observed
             observedAt = reading.date
+            lookedAt = began
             skySource.set(observed, at: reading.date)
             Self.log.info("Weather observed: \(observed.rawValue, privacy: .public) (\(reading.condition, privacy: .public))")
         }
@@ -584,6 +610,7 @@ final class CompanionWeather {
     private func forget() {
         sky = .unknown
         observedAt = nil
+        lookedAt = nil
         zone = nil
         zoneAt = nil
         if skySource.sky != .unknown || skySource.timeZone != nil { skySource.clear() }
