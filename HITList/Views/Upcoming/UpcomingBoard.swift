@@ -324,7 +324,7 @@ struct UpcomingBoard: View {
                 .strokeBorder(Theme.accent.opacity(targeted ? 0.55 : 0), lineWidth: 1.5)
         }
         .contentShape(Rectangle())
-        .modifier(DayDropTarget(day: column.day, today: today, dropTarget: $dropTarget,
+        .modifier(DayDropTarget(day: column.day, today: today, calendar: calendar, dropTarget: $dropTarget,
                                 reduceMotion: reduceMotion, onDrop: onDrop))
     }
 
@@ -417,8 +417,17 @@ struct UpcomingBoard: View {
         .opacity(phase == .animating ? 0 : 1)
         // With a card open, a click on a task is a click away first.
         .onTapGesture { clickAway { onOpen(entry) } }
-        // Its id as the payload: a task of yours, or a shared task (`SharedRows.drop`, brief 62).
+        // A task of yours, or a shared task (`SharedRows.drop`, brief 62), to another day or, on the Mac, to the sidebar.
+        #if os(macOS)
+        .onDrag {
+            switch entry.kind {
+            case .own(let task): TaskDrag.begin(.init(task))
+            case .shared(let row): TaskDrag.begin(.init(row))
+            }
+        } preview: { DragPreview(title: entry.filterTitle) }
+        #else
         .draggable(TaskRescheduling.dragPayload(for: entry.id)) { DragPreview(title: entry.filterTitle) }
+        #endif
         .accessibilityAction(named: "Open") { onOpen(entry) }
     }
 }
@@ -471,27 +480,37 @@ private struct AddTaskCardRow: View {
     }
 }
 
-/// A day column takes dropped tasks (their ids as strings) and says so while one hovers over it. Overdue
-/// (no day) and days before today take nothing.
+/// A day column takes dropped tasks (their ids as strings) and says so while one hovers over it; on the Mac only one that the drop
+/// would move. Overdue (no day) and days before today take nothing.
 private struct DayDropTarget: ViewModifier {
     let day: Date?
     let today: Date
+    let calendar: Calendar
     @Binding var dropTarget: Date?
     let reduceMotion: Bool
     let onDrop: ([String], Date) -> Bool
 
     func body(content: Content) -> some View {
         if let day, day >= today {
+            #if os(macOS)
+            // A shared task that you may only look at does not light it, and is let through for the word that says so.
+            content.onDrop(of: [TaskDrag.type], delegate: TaskDropDelegate(
+                takes: { $0.changes(to: day, calendar: calendar) }, light: { light($0, day) },
+                drop: { onDrop([TaskRescheduling.dragPayload(for: $0.id)], day) }))
+            #else
             content.dropDestination(for: String.self) { items, _ in
                 dropTarget = nil
                 return onDrop(items, day)
-            } isTargeted: { hovering in
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
-                    if hovering { dropTarget = day } else if dropTarget == day { dropTarget = nil }
-                }
-            }
+            } isTargeted: { light($0, day) }
+            #endif
         } else {
             content
+        }
+    }
+
+    private func light(_ on: Bool, _ day: Date) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+            if on { dropTarget = day } else if dropTarget == day { dropTarget = nil }
         }
     }
 }

@@ -1,0 +1,140 @@
+import SwiftUI
+import SwiftData
+import HITListCore
+
+/// A list sorted by hand, as it is shown (round 44): what becomes of a row that is dragged to another place in it, or that VoiceOver
+/// moves a step.
+@MainActor
+struct HandSort {
+    let rows: [TaskListRow]
+    let popouts: PopoutController
+    let context: ModelContext
+    let reduceMotion: Bool
+
+    /// `offset` counts the rows as they are shown, the moved one among them, as a list's `onMove` does.
+    func move(_ id: UUID, to offset: Int) {
+        // A task dragged here from another window's list may not be in this one.
+        guard let row = rows.first(where: { $0.id == id }) else { return }
+        guard row.ownTask != nil else { return popouts.showSharedRefusal() }
+        let places = ManualOrder.changes(moving: id, to: offset, in: rows.map { .init(id: $0.id, number: Self.place(of: $0)) })
+        withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
+            TaskActions.place(rows.compactMap(\.ownTask), at: places, in: context)
+        }
+    }
+
+    func step(_ id: UUID, by step: Int) {
+        guard let index = index(of: id) else { return }
+        move(id, to: step < 0 ? index - 1 : index + 2)
+    }
+
+    func index(of id: UUID) -> Int? { rows.firstIndex { $0.id == id } }
+
+    /// Whether a row let go at `offset` would be anywhere else than it is.
+    func moves(_ id: UUID, to offset: Int) -> Bool {
+        guard let index = index(of: id) else { return false }
+        return offset != index && offset != index + 1
+    }
+
+    /// Nil: a row that is given none. A completed task keeps the one it had and gets no other.
+    private static func place(of row: TaskListRow) -> Int? {
+        guard let task = row.ownTask else { return nil }
+        return task.isCompleted && task.sortOrder <= 0 ? nil : task.sortOrder
+    }
+}
+
+#if os(macOS)
+/// Behind a row of a list sorted by hand: a dragged row let go on its upper half lands above it and on its lower half below, where a
+/// line shows, as a Group's does in the sidebar. Not by the list's `onInsert`: that has no place below the last row while anything
+/// follows it ("Add task" does), and says that it copies.
+struct HandDropZone: View {
+    let id: UUID
+    let hand: HandSort
+    @State private var line: VerticalEdge?
+
+    var body: some View {
+        HandDropTarget(id: id, hand: hand, line: $line)
+            .overlay(alignment: .bottom) { if line == .bottom || isLastOfAll { mark } }
+            .overlay(alignment: .top) { if line == .top { mark } }
+            .accessibilityHidden(true)
+    }
+
+    /// The drag is below all rows, where it lands after this one.
+    private var isLastOfAll: Bool { hand.rows.last?.id == id && HandDropEnd.shared.isOver(hand) }
+
+    private var mark: some View {
+        Capsule().fill(Theme.accent).frame(height: 2)
+            .padding(.leading, ListMetrics.horizontalInset) // from the check circle to the end of the hairline
+            .allowsHitTesting(false)
+    }
+}
+
+/// The target itself, AppKit's: an `onDrop` in a row of a list is taken over by the list once the row changes, which then lets nothing
+/// go below the last one.
+private struct HandDropTarget: NSViewRepresentable {
+    let id: UUID
+    let hand: HandSort
+    @Binding var line: VerticalEdge?
+
+    func makeNSView(context: Context) -> TargetView { TargetView() }
+    func updateNSView(_ view: TargetView, context: Context) { view.target = self }
+
+    /// The edge that a drag at `y` of `height` is nearest to, and where the dragged row lands there; nil where it would not move.
+    private func landing(at y: CGFloat, of height: CGFloat) -> (task: UUID, edge: VerticalEdge, offset: Int)? {
+        guard let task = TaskDrag.current?.id, let index = hand.index(of: id) else { return nil }
+        let edge = y > height / 2 ? VerticalEdge.bottom : .top, offset = edge == .bottom ? index + 1 : index
+        return hand.moves(task, to: offset) ? (task, edge, offset) : nil
+    }
+
+    final class TargetView: NSView {
+        var target: HandDropTarget?
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            registerForDraggedTypes([.init(TaskDrag.type.identifier)])
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override var isFlipped: Bool { true }
+        /// The mouse is the row's.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        private func landing(_ drag: any NSDraggingInfo) -> (task: UUID, edge: VerticalEdge, offset: Int)? {
+            target?.landing(at: convert(drag.draggingLocation, from: nil).y, of: bounds.height)
+        }
+
+        private func show(_ edge: VerticalEdge?) { if target?.line != edge { target?.line = edge } }
+
+        override func draggingEntered(_ drag: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(drag) }
+
+        override func draggingUpdated(_ drag: any NSDraggingInfo) -> NSDragOperation {
+            let landing = landing(drag)
+            show(landing?.edge)
+            return landing == nil ? [] : .move
+        }
+
+        override func draggingExited(_ drag: (any NSDraggingInfo)?) { show(nil) }
+
+        override func performDragOperation(_ drag: any NSDraggingInfo) -> Bool {
+            show(nil)
+            guard let target, let landing = landing(drag) else { return false }
+            target.hand.move(landing.task, to: landing.offset)
+            return true
+        }
+    }
+}
+
+/// The window whose list, sorted by hand, a drag is over but over none of its rows. Only the last row asks.
+@MainActor @Observable
+final class HandDropEnd {
+    static let shared = HandDropEnd()
+    private var window: ObjectIdentifier?
+
+    func isOver(_ hand: HandSort) -> Bool { window == ObjectIdentifier(hand.popouts) }
+
+    func set(_ hand: HandSort?) {
+        let new = hand.map { ObjectIdentifier($0.popouts) }
+        if window != new { window = new }
+    }
+}
+#endif

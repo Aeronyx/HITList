@@ -25,6 +25,11 @@ unstyled `Text` is Inter. The Mac draws text without font smoothing (`HITFont.sm
 | Section header (`listSectionHeader`) | Inter 14 bold | Inter 16 semibold |
 | Title baseline to second line's | 22 pt (`rowLineGap` 5.5) | 20.9 pt (`rowLineGap` 4) |
 
+On the Mac the row under the mouse shows `TaskRowTools`: six dots 6 pt outside the check circle, and Edit and Reschedule ending where
+the Group's dot does; opacity alone, on `quick`, and never over the title. A list has them by `taskRowTools(sortedBy:)`. What takes a
+dragged task (`takesDraggedTasks`, a day in Upcoming) lights only where the drop would change something: the accent at 22% under a
+1.5 pt accent outline; between two rows, a 2 pt accent line.
+
 The Mac row matches George's target (Todoist's Mac row, SF Pro 14 over 12 drawn without smoothing) in width and
 weight; the iPhone row is the size the Duo's outer display used since brief 63, now every iPhone's.
 

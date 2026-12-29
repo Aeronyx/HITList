@@ -213,8 +213,10 @@ struct SidebarView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     macRow("Inbox", "tray", .inbox, count: inboxCount)
+                        .takesDraggedTasks(.inbox)
                     macRow("Today", "calendar", .today, count: todayCount,
                            tint: selection == .today ? MacSidebarStyle.todayRedSelected : MacSidebarStyle.todayRed)
+                        .takesDraggedTasks(.today)
                     macRow("Upcoming", "calendar.badge.clock", .upcoming)
                     macRow("Flipboard", "switch.2", .flipboard)
                     macRow("Completed", "checkmark.circle", .completed)
@@ -331,7 +333,7 @@ struct SidebarView: View {
         }
         .groupDeletionDialog($deletingProject, for: project) { delete($0) }
         // Drag a Group to a new place (brief 57); the order is every list's Group order.
-        .reorderable(item, index: index, dragging: $dragging, target: $dropTarget,
+        .reorderable(item, index: index, takes: .group(project.id), dragging: $dragging, target: $dropTarget,
                      accepts: { if case .project = $0 { $0 != .sharedTasks } else { false } }) { source, below in
             guard let from = projects.firstIndex(where: { SidebarItem.project($0.id) == source }),
                   let move = SidebarReorder.move(from: from, onto: index, below: below) else { return }

@@ -3,8 +3,8 @@ import SwiftData
 import HITListCore
 
 /// The inbox: every dated task (in any Group) plus undated tasks with no Group, sorted by Priority (one flat
-/// list, priority then due date: `TaskOrdering`), by Group or by Date (view options → Sort by, brief 61;
-/// `GroupedOrdering`), under the large title "Inbox" and nothing else (the name once), with an
+/// list, priority then due date: `TaskOrdering`), by Group, by Date or by hand (view options → Sort by, brief 61;
+/// `GroupedOrdering`, `ManualOrder`), under the large title "Inbox" and nothing else (the name once), with an
 /// "Inbox zero" state when it's empty and Review Inbox in the view options. Undated tasks in a Group are
 /// notes and stay in their Group. Rows, completion, and the undo toast behave as in every other list.
 /// Shared tasks with a date are rows here too, among yours (brief 62); sorted by Group they are one section, Shared
@@ -39,6 +39,7 @@ private struct InboxContent: View {
     @Query(sort: \Project.sortOrder) private var projects: [Project]
     /// View options → Sort by, remembered for the Inbox (brief 61), read through `Preferences.sort`.
     @AppStorage(Preferences.inboxSort, store: AppGroup.defaults) private var storedSort = ""
+    @AppStorage(Preferences.inboxSortBeforeHand, store: AppGroup.defaults) private var storedSortBeforeHand = ""
     /// The rows, held between bodies (review 154, finding 2(b)).
     @State private var listing = ListCache<ListingKey, Listing>()
     @State private var now = Date()
@@ -72,6 +73,7 @@ private struct InboxContent: View {
         let showCompleted: Bool
         let now: Date
         let sort: ListSort
+        let sortBeforeHand: ListSort
         let anchors: [UUID: Date?]
         /// The shared tasks this list can show, as they are now. They live in the shared store, not in a query, so
         /// they are compared here: a shared task reopened by Undo once its row had gone changed nothing else the
@@ -94,7 +96,7 @@ private struct InboxContent: View {
     /// The rows: held while nothing they were worked out from has changed (`ListCache`), else worked out again.
     private var currentListing: Listing {
         listing.watch(context)
-        let key = ListingKey(showCompleted: showCompleted, now: now, sort: sort, anchors: completions.anchors,
+        let key = ListingKey(showCompleted: showCompleted, now: now, sort: sort, sortBeforeHand: sortBeforeHand, anchors: completions.anchors,
                              shared: sharedRows.rows)
         return listing.value(key: key, sources: [ListSources.of(allTasks), ListSources.of(projects),
                                                  ListSources.of(recentCompleted)]) {
@@ -144,13 +146,25 @@ private struct InboxContent: View {
     private var sort: ListSort { Preferences.sort(storedSort, offered: ListSort.inbox) }
 
     private var sortBinding: Binding<ListSort> {
-        Binding(get: { sort }, set: { storedSort = $0.rawValue })
+        Binding(get: { sort }, set: { new in
+            if new == .manual, sort != .manual { storedSortBeforeHand = sort.rawValue }
+            storedSort = new.rawValue
+        })
     }
+
+    /// Sorted by hand, the order of the tasks that nobody has moved: what the list was sorted by before.
+    private var sortBeforeHand: ListSort { Preferences.sortBeforeHand(storedSortBeforeHand) }
 
     /// The rows in the chosen sort's sections (`GroupedOrdering`), each in `TaskOrdering`'s order. By Group: your
     /// Groups, then Shared Tasks, then "Ungrouped".
     private func sections(_ rows: [TaskListRow]) -> [ListSection<ListRowGroup, TaskListRow>] {
-        GroupedOrdering.sections(rows, by: sort, groupOrder: ListRows.groupOrder(groups: projects.map(\.id)), now: now) { $0.group }
+        let order = ListRows.groupOrder(groups: projects.map(\.id))
+        func sections(by sort: ListSort, order inside: (([TaskListRow]) -> [TaskListRow])? = nil) -> [ListSection<ListRowGroup, TaskListRow>] {
+            GroupedOrdering.sections(rows, by: sort, groupOrder: order, now: now, order: inside) { $0.group }
+        }
+        guard sort == .manual else { return sections(by: sort) }
+        let before = sections(by: sortBeforeHand).flatMap(\.tasks)
+        return sections(by: .manual) { _ in before }
     }
 
     var body: some View {
@@ -207,13 +221,14 @@ private struct InboxContent: View {
 
     private func list(_ sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool) -> some View {
         let mixes = !sharedRows.rows.isEmpty
+        let hand = sort != .manual ? nil : HandSort(rows: sections.first?.tasks ?? [], popouts: popouts, context: context, reduceMotion: reduceMotion)
         return List(selection: popouts.listSelection) {
             ForEach(sections, id: \.key) { section in
                 Section {
-                    ListRowsForEach(rows: section.tasks, mixes: mixes) { task in
-                        row(task, hidesDay: Self.namesDay(section.key))
+                    ListRowsForEach(rows: section.tasks, mixes: mixes, byHand: hand) { task in
+                        row(task, hidesDay: Self.namesDay(section.key), byHand: hand)
                     } shared: { shared in
-                        sharedRow(shared, hidesDay: Self.namesDay(section.key))
+                        sharedRow(shared, hidesDay: Self.namesDay(section.key), byHand: hand)
                     }
                 } header: {
                     if section.key != .all {
@@ -239,6 +254,7 @@ private struct InboxContent: View {
         #endif
         .environment(\.defaultMinListHeaderHeight, 0)
         .slateList()
+        .taskRowTools(sortedBy: sort, byHand: hand, sortByHand: { sortBinding.wrappedValue = .manual })
     }
 
     /// Rows under a header that names their one day ("Today", "Tomorrow", "Friday, Nov 13") show only their time.
@@ -250,12 +266,13 @@ private struct InboxContent: View {
     }
 
     /// Rows name their Group except under that Group's own header.
-    private func row(_ task: TaskItem, hidesDay: Bool) -> some View {
+    private func row(_ task: TaskItem, hidesDay: Bool, byHand hand: HandSort?) -> some View {
         let phase = completions.phase(of: task.id)
         return TaskRow(task: task, now: now, showProject: sort != .group, hidesDay: hidesDay, completionPhase: phase,
-                       onToggleCompletion: { toggleCompletion(task) })
+                       byHand: hand, onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.task(task))
+            .dragsTask(task, byHand: hand != nil)
             .completionRowBackground(flashing: phase == .pending)
             // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again
             // (`NotificationScheduler.triggers`), as on every list, and its toast offers Undo (brief 213).
@@ -271,12 +288,13 @@ private struct InboxContent: View {
 
     /// A shared task (briefs 62, 64): drawn as yours, the people where labels go and Shared Tasks where a Group sits
     /// (except under its own header); completing goes through the shared store; selecting it opens its editor.
-    private func sharedRow(_ row: SharedRow, hidesDay: Bool) -> some View {
+    private func sharedRow(_ row: SharedRow, hidesDay: Bool, byHand hand: HandSort?) -> some View {
         let phase = completions.phase(of: row.id)
         return SharedTaskListRow(row: row, now: now, showGroup: sort != .group, hidesDay: hidesDay, completionPhase: phase,
-                                 onToggleCompletion: { toggleCompletion(row) })
+                                 byHand: hand, onToggleCompletion: { toggleCompletion(row) })
             .opacity(phase == .animating ? 0 : 1)
             .tag(ListSelection.shared(SharedTaskRef(row)))
+            .dragsTask(row)
             .completionRowBackground(flashing: phase == .pending)
             .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
                 try? popouts.moveShared(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))

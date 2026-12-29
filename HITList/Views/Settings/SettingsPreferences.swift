@@ -58,11 +58,26 @@ extension Preferences {
     static let inboxSort = "pref.sort.inbox"
     static let todaySort = "pref.sort.today"
     static let listSortDefault = ListSort.priority
+    /// What the Inbox was sorted by when By hand was chosen: the tasks nobody has moved are still in that order (`ManualOrder`), so
+    /// the choice moves none of them.
+    static let inboxSortBeforeHand = "pref.sort.inbox.beforeHand"
+    /// The Groups whose own list this device shows sorted by hand, by their ids, a space between two; any other is by date.
+    static let groupsByHand = "pref.sort.groupsByHand"
 
     /// A stored sort if `offered` has it; Priority for nothing, a value from another build, or a sort this list
     /// doesn't offer (Today has no Date).
     static func sort(_ stored: String?, offered: [ListSort]) -> ListSort {
         stored.flatMap(ListSort.init(rawValue:)).flatMap { offered.contains($0) ? $0 : nil } ?? listSortDefault
+    }
+
+    /// `inboxSortBeforeHand`, which is never By hand itself.
+    static func sortBeforeHand(_ stored: String?) -> ListSort { sort(stored, offered: ListSort.inbox.filter { $0 != .manual }) }
+
+    static func isByHand(_ group: UUID, in stored: String) -> Bool { stored.contains(group.uuidString) }
+
+    /// `groupsByHand` with `group` in or out of it. `groups`: every Group there is; one that was deleted is forgotten.
+    static func groupsByHand(_ stored: String, setting group: UUID, byHand: Bool, among groups: [UUID]) -> String {
+        groups.filter { $0 == group ? byHand : isByHand($0, in: stored) }.map(\.uuidString).joined(separator: " ")
     }
 
     // MARK: Readers
