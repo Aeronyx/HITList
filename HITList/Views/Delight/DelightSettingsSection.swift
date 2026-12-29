@@ -6,21 +6,24 @@ import HITListCore
 import UIKit
 #endif
 
-/// Settings → Extras (George, 2026-11-05: "Delight" is called "Extras"), in three small groups (brief 86): completing
-/// a task (the sound, your own sound, haptics), companions (Companions, then Weather with Apple's attribution) and
-/// effects (the sync bolt, holiday touches, rare surprises, the creaky hinge on a Duo). The iPhone's Extras page and
-/// the Mac page's Extras section. The sound row opens a compact list of sounds, each with a ▶ that plays it without
-/// choosing it.
+/// Settings → Extras (George, 2026-11-05: "Delight" is called "Extras"), in three small groups (brief 86): sounds and
+/// haptics (completing a task, adding one, your own sound, haptics), companions (Companions, then Weather with Apple's
+/// attribution) and effects (the sync bolt, holiday touches, rare surprises, the creaky hinge on a Duo). The iPhone's
+/// Extras page and the Mac page's Extras section. A sound's row opens a compact list of sounds, each with a ▶ that
+/// plays it without choosing it.
 struct DelightSettingsSection: View {
     @AppStorage(CompletionFeedback.hapticsKey, store: AppGroup.defaults) private var haptics = true
     @AppStorage(Preferences.holidayTouches, store: AppGroup.defaults) private var holidayTouches = true
     @AppStorage(Preferences.rareSurprises, store: AppGroup.defaults) private var rareSurprises = true
     @AppStorage(Preferences.companions, store: AppGroup.defaults) private var companions = true
+    @AppStorage(AddSound.key, store: AppGroup.defaults) private var addSound = AddSound.fallback
     @State private var sound: CompletionSound
     @State private var customName: String?
     @State private var isImporting = false
     @State private var importError: String?
+    /// Each list opens by itself: one closing as the other opened would move the row just tapped.
     @State private var showingSounds = false
+    @State private var showingAddSounds = false
     @State private var preview = SoundPreview()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -40,21 +43,38 @@ struct DelightSettingsSection: View {
     }
 
     var body: some View {
-        HITGroup(Self.completingTitle, footer: Self.completingFooter) {
-            HITMenuRow("Completion sound", systemImage: "speaker.wave.2", value: sound.displayName,
+        HITGroup(Self.soundsTitle, footer: Self.soundsFooter) {
+            HITMenuRow(Self.completingTitle, systemImage: "checkmark.circle", value: sound.displayName,
                        accessory: .expand(isExpanded: showingSounds)) {
                 withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { showingSounds.toggle() }
             }
+            .accessibilityIdentifier("settings-completionSound")
             if showingSounds {
-                ForEach(choices) { choice in soundRow(choice) }
-            }
-            if let customName {
-                HITMenuRow(customName, systemImage: "waveform") {
-                    Button("Remove", role: .destructive, action: removeCustom)
-                        .buttonStyle(HITButtonStyle(.destructive, size: .small))
+                ForEach(choices) { choice in
+                    soundRow(choice == .custom ? (customName ?? choice.displayName) : choice.displayName,
+                             isSelected: choice == sound, plays: choice != .none ? { fileURL(choice) } : nil) { sound = choice }
                 }
             }
-            HITMenuRow("Choose your own sound…", systemImage: "folder", accessory: .none) { isImporting = true }
+            HITMenuRow(Self.addingTitle, systemImage: "plus.circle", value: addSound.displayName,
+                       accessory: .expand(isExpanded: showingAddSounds)) {
+                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { showingAddSounds.toggle() }
+            }
+            .accessibilityIdentifier("settings-addSound")
+            if showingAddSounds {
+                ForEach(AddSound.allCases) { choice in
+                    soundRow(choice.displayName, isSelected: choice == addSound,
+                             plays: choice != .none ? { choice.bundleURL } : nil) { addSound = choice }
+                }
+            }
+            if let customName {
+                // `trailing:` by name: without it the button was taken for what the row does, and never shown.
+                HITMenuRow(customName, systemImage: "waveform", trailing: {
+                    Button("Remove", role: .destructive, action: removeCustom)
+                        .buttonStyle(HITButtonStyle(.destructive, size: .small))
+                })
+            }
+            HITMenuRow("Choose your own sound…", subtitle: "For completing a task", systemImage: "folder",
+                       accessory: .none) { isImporting = true }
             Toggle(isOn: $haptics) { HITMenuRowLabel("Haptics", systemImage: "hand.tap") }
                 .toggleStyle(.hit)
                 .hitRowPadding()
@@ -95,15 +115,17 @@ struct DelightSettingsSection: View {
         }
     }
 
+    static let soundsTitle = "Sounds and haptics"
     static let completingTitle = "Completing a task"
+    static let addingTitle = "Adding a task"
     static let companionsTitle = "Companions"
     static let effectsTitle = "Effects"
 
     #if os(iOS)
-    static let completingFooter = "Your own sound can be up to 2 seconds long. Sounds follow the silent switch and never pause your music."
+    static let soundsFooter = "Your own sound can be up to 2 seconds long. Sounds follow the silent switch and never pause your music."
     static let companionsSubtitle = "One for each theme, by the +"
     #else
-    static let completingFooter = "Your own sound can be up to 2 seconds long. Haptics play on a Force Touch trackpad."
+    static let soundsFooter = "Your own sound can be up to 2 seconds long. Haptics play on a Force Touch trackpad."
     static let companionsSubtitle = "One for each theme, on the search field"
     #endif
     static let companionsFooter = "Mostly it sits still, and it sleeps at night. Reduce Motion keeps it still."
@@ -124,20 +146,24 @@ struct DelightSettingsSection: View {
         .hitRowPadding()
     }
 
-    /// One sound in the open list: tap to choose it (checkmark), ▶ to hear it.
-    private func soundRow(_ choice: CompletionSound) -> some View {
-        let selected = choice == sound
-        return HStack(spacing: HITSpacing.m) {
-            Button { sound = choice } label: {
+    private func fileURL(_ sound: CompletionSound) -> URL? {
+        sound == .custom ? CustomSoundStore().fileURL : sound.bundleURL
+    }
+
+    /// One sound in an open list: tap to choose it (checkmark), ▶ to hear it (`plays`; nil: nothing to hear).
+    private func soundRow(_ name: String, isSelected: Bool, plays file: (() -> URL?)?,
+                          choose: @escaping () -> Void) -> some View {
+        HStack(spacing: HITSpacing.m) {
+            Button(action: choose) {
                 HStack(spacing: HITSpacing.m) {
                     Image(systemName: "checkmark")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.accent)
                         .frame(width: 22)
-                        .opacity(selected ? 1 : 0)
-                    Text(choice == .custom ? (customName ?? choice.displayName) : choice.displayName)
+                        .opacity(isSelected ? 1 : 0)
+                    Text(name)
                         .font(HITType.body)
-                        .foregroundStyle(selected ? HITColor.text : Theme.secondaryText)
+                        .foregroundStyle(isSelected ? HITColor.text : Theme.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 0)
@@ -145,11 +171,11 @@ struct DelightSettingsSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            if choice != .none {
-                Button { preview.play(choice) } label: { Image(systemName: "play.fill") }
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            if let file {
+                Button { preview.play(file()) } label: { Image(systemName: "play.fill") }
                     .buttonStyle(HITIconButtonStyle(font: .system(size: 12)))
-                    .accessibilityLabel("Play \(choice.displayName)")
+                    .accessibilityLabel("Play \(name)")
             }
         }
         .padding(.leading, HITSpacing.l)
@@ -386,8 +412,7 @@ private struct BoltStyleRow: View {
 final class SoundPreview {
     private var player: AVAudioPlayer?
 
-    func play(_ sound: CompletionSound) {
-        let url = sound == .custom ? CustomSoundStore().fileURL : sound.bundleURL
+    func play(_ url: URL?) {
         guard let url else { return }
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.ambient)

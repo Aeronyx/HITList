@@ -358,7 +358,8 @@ final class HingeCreakTests: XCTestCase {
     func testEverySoundHITListCanMakeIsKnownAndHasItsSwitch() throws {
         let sources = try sources()
         XCTAssertEqual(files(sources, mentioning: Self.audioAPIs), [
-            // The completion sound: Extras → Completion sound (None turns it off), via `CompletionSoundPlayer`.
+            // The completion's sound and the added task's: Extras → Completing a task, Adding a task (None turns each
+            // off), via `CompletionSoundPlayer`.
             "HITList/Support/Delight/CompletionFeedback.swift",
             // The ▶ beside each sound in Extras: only when tapped.
             "HITList/Views/Delight/DelightSettingsSection.swift",
@@ -372,6 +373,10 @@ final class HingeCreakTests: XCTestCase {
             // The Flipboard's flip click and the charged bubble: the board's … → Flip Sound.
             "HITList/Views/Flipboard/FlipSound.swift",
         ])
+        // Round 44 (George: "Adding a task should have a small sound!"): a task added in quick add, and nothing else.
+        XCTAssertEqual(files(sources, mentioning: ["CompletionFeedback.shared.taskAdded"]),
+                       ["HITList/Views/Popouts/QuickAddPopout.swift"],
+                       "not Siri, the ring, Claude, the share sheet, an import, sync, a sub-task or a switch")
         // Brief 96 took the switch card's preview rocker away: only the board's switches play it now.
         XCTAssertEqual(files(sources, mentioning: ["FlipSound.play"]),
                        ["HITList/Views/Flipboard/FlipSwitchTile.swift"],
