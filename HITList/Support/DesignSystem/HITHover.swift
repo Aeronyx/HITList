@@ -72,7 +72,9 @@ extension View {
         modifier(HoverWindow())
     }
 
-    /// Something small that floats over the window (a toast, a tip): while the mouse is on it, nothing under it is hovered.
+    /// Something small that floats over the window (a toast, a tip): while the mouse is on it, nothing under it is hovered. Never on what
+    /// a popover shows: that is a window of its own, covers nothing, and closes under the mouse without a word (no `onHover(false)`, no
+    /// `onDisappear`), so its cover would stay for good.
     func hoverCoversWhileHovered() -> some View {
         modifier(HoverCoversWhileHovered())
     }

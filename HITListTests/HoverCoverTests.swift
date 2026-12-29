@@ -111,6 +111,12 @@ final class HoverCoverTests: XCTestCase {
         ClearSheets.isOn = false
     }
 
+    /// No other test's window shows a tip.
+    override class func tearDown() {
+        MainActor.assumeIsolated { Tips.hideAllTipsForTesting() }
+        super.tearDown()
+    }
+
     private func spin(_ seconds: TimeInterval = 0.2) { EventLoop.wait(seconds) }
 
     /// Waits for what must come, a second and a half at the most; the test says what it is.
@@ -654,6 +660,51 @@ extension HoverCoverTests {
         XCTAssertEqual(stage.ground?.covers, [], "nothing lies over the window any more")
         go(to: NSPoint(x: 100, y: 100)) { stage.hovered == ["row"] }
         XCTAssertEqual(stage.hovered, ["row"], "and its rows hover")
+    }
+
+    /// The two tips that float in the window itself, Today's about the calendar and quick add's: on one, the row under it is not hovered,
+    /// and a click on it leaves nothing over the window. (Its name puts it before `testATipClosed…`, which hides every tip of this process
+    /// as it ends, and that can't be taken back.)
+    func testAFloatingTipCoversWhatItLiesOnUntilItIsClosed() throws {
+        struct Tipped: View {
+            let stage: Stage, kind: HITTipKind
+            var body: some View {
+                let list = List { Site(name: "cell", stage: stage).frame(height: 340) }
+                SwiftUI.Group {
+                    if kind == .calendarInToday {
+                        list.calendarInTodayTip(isToday: true)
+                    } else {
+                        list.overlay(alignment: .bottom) {
+                            Color.black.frame(width: 340, height: 40).quickAddTips(hasHighlight: false).floatingQuickAddTip().padding(.bottom, 200)
+                        }
+                    }
+                }
+                .background(GroundReader { stage.ground = $0 })
+                .hoverWindow()
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "tips-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Tips.configure([.displayFrequency(.immediate), .datastoreLocation(.url(folder))])
+        XCTAssertFalse(CalendarEvents.shared.isOn, "the calendar's tip is for whom calendar events are off")
+        Task { await HITTip.settled.donate() }
+        for (kind, onTip) in [(HITTipKind.calendarInToday, NSPoint(x: 240, y: 330)), (.quickAddSyntax, NSPoint(x: 240, y: 280))] {
+            let stage = Stage()
+            open(Tipped(stage: stage, kind: kind), size: NSSize(width: 480, height: 400))
+            go(to: NSPoint(x: 240, y: 60)) { stage.hovered == ["cell"] }
+            XCTAssertEqual(stage.hovered, ["cell"], "beside the tip the list hovers")
+            go(to: onTip) { stage.ground?.covers.count == 1 && stage.hovered == [] }
+            try keep(bitmap(of: XCTUnwrap(window.contentView)), as: "229 tip, \(kind)")
+            XCTAssertEqual(stage.ground?.covers.count, 1, "the mouse is on \(kind)")
+            XCTAssertEqual(stage.hovered, [], "and not on the row under it")
+            // What the click calls: the tip goes from under a mouse at rest.
+            HITTip(kind).invalidate(reason: .tipClosed)
+            wait { stage.hovered == ["cell"] }
+            XCTAssertEqual(stage.ground?.covers, [], "\(kind) is not left over the window")
+            XCTAssertEqual(stage.hovered, ["cell"], "back without a move")
+            MadeUpMouse.leave()
+            window.close()
+        }
     }
 }
 #endif
