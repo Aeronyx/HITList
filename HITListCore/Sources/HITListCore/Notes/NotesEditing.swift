@@ -87,7 +87,7 @@ public enum NotesEditing {
         let (first, last) = text.touched(by: range)
         var pasted = NotesDraft(content).lines
         let isInList = text.lines[first...last].contains { $0.marker != nil } || pasted.contains { $0.marker != nil }
-        guard isInList || (NotesLineAt.isNestedItemNext(notes, after: range.upperBound) && !text.isInCode(first)) else { return nil }
+        guard isInList || NotesLineAt.isNestedItemNext(notes, after: range.upperBound) else { return nil }
         // An item's marker alone goes (⌘⌫ at its words): that is Backspace.
         if content.text.isEmpty, first == last, text.lines[first].marker != nil, range.length > 0, range.upperBound == text.shown.lines[first].words {
             return text.moved(first...first, outward: true, leavesList: true, NSRange(location: range.upperBound, length: 0))

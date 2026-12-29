@@ -131,8 +131,8 @@ final class NotesEditingTests: XCTestCase {
             ("1.→a\n\n  |\n→•→b", nil),
             ("1.→a|\n\n→•→b", nil),
             ("a\n\n|\n•→b", nil),
-            // In a block of code nothing is a list's.
-            ("1.→a\n  ```\n\n|\n  ```\n→•→b", nil),
+            // A line of code at the margin ends it as any other does.
+            ("1.→a\n  ```\n\n|\n  ```\n→•→b", "1.→a\n  ```\n\nB|\n  ```\n•→b"),
         ])
         // It may yet be an item.
         for mark in ["-", "*", "1"] { check({ NotesEditing.typed(mark, in: $0, selection: $1) }, [("1.→a\n\n|\n→•→b", nil)]) }
@@ -460,9 +460,16 @@ final class NotesEditingTests: XCTestCase {
         }
     }
 
-    /// What a letter, Return and a deletion leave, by a rule or by the text view alone, is what is shown when it is opened again.
+    /// What a letter, Return and a deletion leave, by a rule or by the text view alone, is what is shown when it is opened again. But for the
+    /// numbers: two lists stored as "1. 1." that meet, because the blank line between them goes, are counted through.
     func testWhatIsTypedReadsBackAsItIsShown() {
         var dice = NotesDice(6)
+        func inLines(_ notes: NotesText) -> [String] {
+            let shown = NotesShown(notes)
+            return shown.lines.map { line in
+                "\(line.marker.map { "\($0.level) \($0.kind) " } ?? "")" + String(decoding: shown.units[line.wordRange], as: UTF16.self)
+            }
+        }
         for _ in NotesDice.rounds(1_500) {
             var lines = ["a"]
             for _ in 0..<Int.random(in: 2...8, using: &dice) {
@@ -482,7 +489,7 @@ final class NotesEditingTests: XCTestCase {
             for (key, range, edit) in keys {
                 let after = edit.map(start.applying) ?? start.replacing(range, with: NotesText(text: key))
                 let read = NotesText(markdown: after.markdown(over: stored))
-                XCTAssertEqual(read.text, after.text, "\(key.debugDescription) in \(show(start, range).debugDescription)")
+                XCTAssertEqual(inLines(read), inLines(after), "\(key.debugDescription) in \(show(start, range).debugDescription)")
             }
         }
     }

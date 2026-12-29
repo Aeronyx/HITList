@@ -125,6 +125,8 @@ final class NotesReaderTests: XCTestCase {
             ("[https://a.example/x[1]](https://b.example)", "{https://a.example/x[1]}(https://b.example)"),
             ("https://a.example/x[the plan](https://b.example)", "{https://a.example/x}(https://a.example/x){the plan}(https://b.example)"),
             ("https://a.example/x[1", "{https://a.example/x}(https://a.example/x)[1"),
+            ("https://a.example/x[plan](https://b.example)", "{https://a.example/x}(https://a.example/x){plan}(https://b.example)"),
+            ("[https://a.example/x\\[1](https://b.example)", "{https://a.example/x[1}(https://b.example)"),
             ("`https://a.example`", "{c|https://a.example}"),
         ])
     }

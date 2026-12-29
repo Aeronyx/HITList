@@ -447,19 +447,29 @@ extension NotesInline {
         return k > colon + 3 ? start..<k : nil
     }
 
-    /// The "]" of the "[" at `i` in a bare address, near it: "ids[]=4" has one, the words of a link that follows do not before a blank comes.
+    /// The "]" of the "[" at `i` in a bare address, near it, as "ids[]=4" has one. Nil where the bracket is not the address's own: a link
+    /// begins at it, or the "]" ends the words of the link that the address is in, where those of the words are written "\[" and "\]".
     private static func closingBracket(in units: [UInt16], at i: Int, end: Int) -> Int? {
-        var depth = 0
-        for k in i..<min(end, i + 256) {
+        let isEscaped = units[i - 1] == NotesUnit.backslash
+        var depth = 0, k = i, isLetter = isEscaped
+        while k < min(end, i + 256) {
             switch units[k] {
-            case NotesUnit.openBracket: depth += 1
-            case NotesUnit.closeBracket:
+            case NotesUnit.backslash:
+                guard k + 1 < end, NotesUnit.isMark(units[k + 1]) else { return nil }
+                isLetter = true
+                k += 1
+                continue
+            case NotesUnit.openBracket where isLetter == isEscaped: depth += 1
+            case NotesUnit.closeBracket where isLetter == isEscaped:
+                if !isEscaped, k + 1 < end, units[k + 1] == NotesUnit.openParenthesis, address(in: units, at: k + 2, end: end) != nil { return nil }
                 depth -= 1
                 if depth == 0 { return k }
+            case NotesUnit.openBracket, NotesUnit.closeBracket: if isEscaped { return nil }
             case NotesUnit.less, NotesUnit.greater, NotesUnit.tick, 0x22: return nil
-            case NotesUnit.backslash: guard k + 1 < end, NotesUnit.isMark(units[k + 1]) else { return nil }
             case let unit: if NotesUnit.isSpace(unit) { return nil }
             }
+            isLetter = false
+            k += 1
         }
         return nil
     }
