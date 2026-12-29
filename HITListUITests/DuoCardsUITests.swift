@@ -439,9 +439,6 @@ final class DuoCardsUITests: XCTestCase {
 
     private func openSettings() {
         go("inbox")
-        let browse = app.buttons["browseButton"].firstMatch
-        if browse.waitForExistence(timeout: 5) { browse.tap() }
-        pause()
         for button in [app.buttons["settingsButton"].firstMatch,
                        app.buttons.matching(NSPredicate(format: "label == %@", "Settings")).firstMatch]
             where button.waitForExistence(timeout: 2) {

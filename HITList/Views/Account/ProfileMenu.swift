@@ -51,7 +51,7 @@ enum ProfileMenuModel {
         }
     }
 
-    /// The card's rows, top to bottom. Browse leaves out Settings…: its own gear sits beside the button.
+    /// The card's rows, top to bottom. Browse leaves out Settings…: the gear is at the top right there, as everywhere.
     static func items(for placement: Placement) -> [Item] {
         switch placement {
         case .sidebar: [.accountSettings, .settings, .divider, .whatsNew, .feedback, .divider, .iCloud, .version]
@@ -567,11 +567,11 @@ private extension Binding where Value == ProfileMenuDestination? {
 
 #if os(iOS)
 /// iPhone Browse's top left (brief 53): the profile button opens the same card as the sidebar's, in a
-/// popover, without Settings… (Browse's gear is beside it). Account settings… opens the Settings sheet,
+/// popover, without Settings… (the gear is at the bar's other end). Account settings… opens the Settings sheet,
 /// whose first group is Account.
 struct BrowseProfileMenu: View {
-    /// The picture alone (the Duo's outer display, where it shares the large title's row).
-    var avatarOnly = false
+    /// How wide the button may be (`BrowseProfileButton.room`).
+    var room: CGFloat
     var onAccountSettings: () -> Void
 
     @State private var isOpen = false
@@ -580,7 +580,7 @@ struct BrowseProfileMenu: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Button { isOpen = true } label: { BrowseProfileButton(avatarOnly: avatarOnly) }
+        Button { isOpen = true } label: { BrowseProfileButton(room: room) }
             .buttonStyle(.plain)
             .popover(isPresented: $isOpen, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
                 ProfileMenuCard(state: AccountState.current, placement: .browse, chrome: false,

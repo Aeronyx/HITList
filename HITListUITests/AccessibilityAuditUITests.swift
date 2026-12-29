@@ -144,7 +144,6 @@ final class AccessibilityAuditUITests: XCTestCase {
     func testSettingsPages() throws {
         app.launch()
         tab("inbox")
-        tapElement("browseButton")
         tapElement("settingsButton")
         XCTAssertTrue(element("settings-profile").waitForExistence(timeout: 5), "Settings")
         pause()

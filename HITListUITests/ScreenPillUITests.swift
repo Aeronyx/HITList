@@ -3,8 +3,8 @@ import XCTest
 /// Brief 184 (George, 2026-12-01: "the top right button box on iOS should be a consistent width … standardize that
 /// widget's width on all pages"): the pill at the top right is the same on every screen. It walks every screen that has
 /// one (the four tabs, Upcoming in both layouts, Browse and every kind of list pushed from it) and measures the pill's
-/// controls: exactly two on each, each in the same frame, the pill (their union) and the bolt where they are on every
-/// other screen, to half a point. Upcoming had three (its Layout button beside the filter lines) and a wider pill.
+/// controls: exactly three on each (brief 234), the screen's own, Browse and Settings, each in the same frame, the pill
+/// (their union) and the bolt where they are on every other screen, to half a point.
 ///
 /// With `HITLIST_SHOTS_DIR` set (a folder on the Mac, through `TEST_RUNNER_HITLIST_SHOTS_DIR`), it saves the top of each
 /// screen and the frames it measured (`pill-frames.txt`) for the hand-over sheet.
@@ -12,7 +12,7 @@ final class ScreenPillUITests: XCTestCase {
     private var app: XCUIApplication!
 
     /// Every control that may stand in the pill: the screen's own (the filter lines, the flip sound, Browse's New…,
-    /// Upcoming's former Layout button) and the magnifying glass or gear.
+    /// Upcoming's former Layout button), the magnifying glass and the gear.
     private static let pillControls = ["upcomingLayout", "viewOptions", "flipSound", "browseNew", "browseButton",
                                        "settingsButton"]
 
@@ -60,7 +60,7 @@ final class ScreenPillUITests: XCTestCase {
         measures.append(measure("upcoming-week"))
         chooseLayout("List")
 
-        // Browse and the lists inside it, where the gear takes the magnifying glass's place.
+        // Browse and the lists inside it.
         go("inbox")
         openBrowse()
         measures.append(measure("browse"))
@@ -93,21 +93,24 @@ final class ScreenPillUITests: XCTestCase {
                 XCTAssertTrue(look.peakMatches(reference), "\(id) on \(m.screen) in 0.9.20's colour: \(look) against \(reference)")
             }
         }
-        // Two controls on every screen.
+        // Three controls on every screen, Settings always the last and Browse always before it.
         for m in measures {
-            XCTAssertEqual(m.controls.count, 2, "\(m.screen) has \(m.controls.count) controls in its pill: \(m)")
-            // Each 45 pt, the widest control 0.9.20 drew (the flip speaker); wider and Browse's gear falls into the
-            // system's overflow menu.
+            XCTAssertEqual(m.controls.count, 3, "\(m.screen) has \(m.controls.count) controls in its pill: \(m)")
+            XCTAssertEqual(m.controls.suffix(2).map(\.id), ["browseButton", "settingsButton"], m.screen)
+            // Each 36 pt, the narrowest the system's group makes one, and 52 pt from glyph to glyph.
             for control in m.controls {
-                XCTAssertEqual(control.frame.width, 45, accuracy: 0.5, "\(control.id) on \(m.screen)")
+                XCTAssertEqual(control.frame.width, 36, accuracy: 0.5, "\(control.id) on \(m.screen)")
+            }
+            for (a, b) in zip(m.controls, m.controls.dropFirst()) {
+                XCTAssertEqual(b.frame.midX - a.frame.midX, 52, accuracy: 0.5, "\(a.id) to \(b.id) on \(m.screen)")
             }
         }
-        // The same pill, the same two frames and the same bolt on every screen.
+        // The same pill, the same three frames and the same bolt on every screen.
         guard let first = measures.first else { return XCTFail("nothing measured") }
         for m in measures.dropFirst() {
             assertSame(m.pill, first.pill, "the pill on \(m.screen) against \(first.screen)")
             assertSame(m.bolt, first.bolt, "the bolt on \(m.screen) against \(first.screen)")
-            for i in 0..<min(2, m.controls.count, first.controls.count) {
+            for i in 0..<min(m.controls.count, first.controls.count) {
                 assertSame(m.controls[i].frame, first.controls[i].frame,
                            "control \(i + 1) (\(m.controls[i].id)) on \(m.screen) against \(first.screen)'s \(first.controls[i].id)")
             }
@@ -161,36 +164,81 @@ final class ScreenPillUITests: XCTestCase {
 
     // MARK: - The controls themselves
 
-    /// The pill is the system's toolbar group, so a tap lands as it did in 0.9.20 (the review's four points on the
-    /// Inbox): just left of the filter lines and just right of them open the menu; the gap's middle and just right of the
-    /// magnifying glass push Browse.
-    func testATapAroundTheControlsLandsAsIn0920() throws {
+    /// The pill is the system's toolbar group, so no tap on it is lost: one beside a control or in the gap between two
+    /// still reaches a control, the nearer one or the one after the gap.
+    func testATapAroundTheControlsReachesOne() throws {
         app.launch()
         go("inbox")
         let options = app.buttons["viewOptions"].firstMatch, browse = app.buttons["browseButton"].firstMatch
-        XCTAssertTrue(options.waitForExistence(timeout: 10) && browse.exists)
-        let first = options.frame, second = browse.frame
+        let settings = app.buttons["settingsButton"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 10) && browse.exists && settings.exists)
+        let first = options.frame, second = browse.frame, third = settings.frame
         let y = first.midY
-        let taps: [(String, CGFloat, Bool)] = [
-            ("2 pt left of the filter lines", first.minX - 2, true),
-            ("4 pt right of the filter lines", first.maxX + 4, true),
-            ("the gap's middle", (first.maxX + second.minX) / 2, false),
-            ("2 pt right of the magnifying glass", second.maxX + 2, false),
+        enum Opens { case menu, browse, settings }
+        let taps: [(String, CGFloat, [Opens])] = [
+            ("2 pt left of the filter lines", first.minX - 2, [.menu]),
+            ("4 pt right of the filter lines", first.maxX + 4, [.menu]),
+            ("the first gap's middle", (first.maxX + second.minX) / 2, [.menu, .browse]),
+            ("4 pt left of the magnifying glass", second.minX - 4, [.browse]),
+            ("4 pt right of the magnifying glass", second.maxX + 4, [.browse]),
+            ("the second gap's middle", (second.maxX + third.minX) / 2, [.browse, .settings]),
+            ("4 pt left of the gear", third.minX - 4, [.settings]),
+            ("2 pt right of the gear", third.maxX + 2, [.settings]),
         ]
-        for (name, x, opensMenu) in taps {
+        for (name, x, allowed) in taps {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
-            pause(0.8)
-            if opensMenu {
-                XCTAssertTrue(app.buttons["Show completed"].firstMatch.waitForExistence(timeout: 3), "\(name) opens the menu")
+            pause(1)
+            let opened: Opens?
+            if app.buttons["Show completed"].firstMatch.exists {
+                opened = .menu
                 app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 400)).tap()
-                pause(0.8)
+            } else if element("settings-profile").exists {
+                opened = .settings
+                app.buttons["Done"].firstMatch.tap()
+            } else if element("browseSearch").exists {
+                opened = .browse
+                app.navigationBars.buttons["BackButton"].firstMatch.tap()
             } else {
-                XCTAssertTrue(element("browseSearch").waitForExistence(timeout: 3), "\(name) pushes Browse")
-                let back = app.navigationBars.buttons["BackButton"].firstMatch
-                (back.exists ? back : app.navigationBars.buttons.firstMatch).tap()
-                pause()
+                opened = nil
             }
+            XCTAssertTrue(opened.map(allowed.contains) ?? false, "\(name) opened \(String(describing: opened))")
+            pause()
         }
+    }
+
+    /// The magnifying glass on every screen of a tab (brief 234): from a Group it goes back to the one Browse there is, and on
+    /// Browse it puts the caret in the search field, each time it is tapped.
+    func testTheMagnifyingGlassLeadsBackToBrowseAndToItsSearch() throws {
+        app.launch()
+        go("today")
+        openBrowse()
+        let work = browseRow("Work")
+        XCTAssertTrue(work.waitForExistence(timeout: 5))
+        work.tap()
+        XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5), "a Group")
+        XCTAssertFalse(element("browseSearch").exists)
+        open("browseButton")
+        let search = app.textFields["browseSearch"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5), "back on Browse")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "and no more than that")
+        XCTAssertEqual(app.buttons["browseButton"].firstMatch.label, "Search")
+
+        open("browseButton")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard, for the search field")
+        app.typeText("lease")
+        XCTAssertEqual(search.value as? String, "lease", "typing goes into the search field")
+        shot("browse-search-from-the-glass")
+        app.buttons["Clear"].firstMatch.tap()
+        app.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        open("browseButton")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a second time too")
+        app.typeText("\n")
+        pause()
+
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5), "one Back from there is the tab: no second Browse")
+        XCTAssertFalse(element("browseSearch").exists)
     }
 
     /// Each control is one accessibility element, as the system's bar items were in 0.9.20: a button with the control's
@@ -199,7 +247,7 @@ final class ScreenPillUITests: XCTestCase {
         app.launch()
         let expected: [(screen: String?, id: String, label: String)] = [
             ("inbox", "viewOptions", "View options"), ("inbox", "browseButton", "Browse"),
-            ("flipboard", "flipSound", "Flip sound"),
+            ("inbox", "settingsButton", "Settings"), ("flipboard", "flipSound", "Flip sound"),
         ]
         for (screen, id, label) in expected {
             if let screen { go(screen) }
@@ -211,7 +259,7 @@ final class ScreenPillUITests: XCTestCase {
         }
         go("inbox")
         openBrowse()
-        for (id, label) in [("browseNew", "New"), ("settingsButton", "Settings")] {
+        for (id, label) in [("browseNew", "New"), ("browseButton", "Search"), ("settingsButton", "Settings")] {
             let control = app.buttons.matching(identifier: id).allElementsBoundByIndex.first { $0.frame.minY < 140 }
             XCTAssertNotNil(control, id)
             XCTAssertEqual(control?.label, label, id)

@@ -86,11 +86,10 @@ final class FirstRunUITests: XCTestCase {
         dismissTipIfShown()
         XCTAssertFalse(tip.exists, "its × closed it")
         browse.tap()
-        let gear = app.buttons["settingsButton"].firstMatch
-        XCTAssertTrue(gear.waitForExistence(timeout: 5), "Browse opened, with Settings' gear")
+        XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "Browse opened")
         snapshot("09 Browse")
 
-        gear.tap()
+        app.buttons["settingsButton"].firstMatch.tap()
         // Brief 86: Settings opens on one short screen, the profile first; Account and About are pages in it.
         let profile = app.descendants(matching: .any)["settings-profile"].firstMatch
         XCTAssertTrue(profile.waitForExistence(timeout: 5), "Settings opened, the profile first")
@@ -128,6 +127,8 @@ final class FirstRunUITests: XCTestCase {
             XCTAssertFalse(app.staticTexts["See your calendar here"].waitForExistence(timeout: 2), "and no other under it")
             XCTAssertEqual(app.buttons.matching(identifier: "Dismiss tip").count, 1)
             snapshot("Second launch, one tip, \(closed ? "to be closed" : "left up")")
+            XCTAssertTrue(tipPoints(at: app.buttons["browseButton"].firstMatch), "it points at the magnifying glass")
+            XCTAssertFalse(tipPoints(at: app.buttons["settingsButton"].firstMatch), "and at nothing else")
             if closed {
                 app.buttons["Dismiss tip"].firstMatch.tap()
             } else {
@@ -144,6 +145,23 @@ final class FirstRunUITests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// Whether a popover's arrow ends under `control` in the top bar: just above the popover's edge the screen has its colour
+    /// there and not a control's width to the left.
+    private func tipPoints(at control: XCUIElement) -> Bool {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return false }
+        let scale = CGFloat(image.width) / app.frame.width
+        func brightness(_ x: CGFloat, _ y: CGFloat) -> Int {
+            guard let pixel = image.cropping(to: CGRect(x: x * scale, y: y * scale, width: 1, height: 1)) else { return 0 }
+            var rgba = [UInt8](repeating: 0, count: 4)
+            CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return Int(rgba[0]) + Int(rgba[1]) + Int(rgba[2])
+        }
+        // The capsule ends 4 pt under its controls and the popover begins some 9 pt lower.
+        let x = control.frame.midX, y = control.frame.maxY + 10
+        return brightness(x, y) > brightness(x - control.frame.width, y) + 20
+    }
 
     /// Any first-run tip on screen: its × ("Dismiss tip") or its title. (A popover tip's own identifier does
     /// not reach the accessibility tree; its contents do.)

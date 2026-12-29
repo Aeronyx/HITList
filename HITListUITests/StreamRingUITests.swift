@@ -111,10 +111,9 @@ final class StreamRingUITests: XCTestCase {
         _ = button.wait(for: \.isSelected, toEqual: true, timeout: 5)
     }
 
-    /// Browse's gear, then the Stream Ring row, below the first screen's fold.
+    /// The gear, then the Stream Ring row, below the first screen's fold.
     private func openStreamRing() {
         tab("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
         let gear = app.buttons["settingsButton"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
         gear.tap()
