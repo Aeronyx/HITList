@@ -76,6 +76,11 @@ How George works with you:
 - **Depth** (`TestDepth`): every rule is tested every time, what runs by chance or at scale to an everyday depth; `--whole` does all of it.
   `changed` and `release.sh` take the full depth by themselves when sync, Claude's tools or the import changed. A new test of 600 rounds or 5,000 rows
   says `TestDepth.of(everyday, whole:)`; one that only draws or measures says `TestDepth.onlyWhole`.
+- **`--unsigned` is GitHub's alone** (`scripts/mac-tests.sh` refuses it here): that app is outside the sandbox, and macOS asks on the screen whether it
+  may read the Desktop folder, where this checkout lies. It asked George twice on 2026-12-28, the second time for the signed tests, whose
+  standing answer the first had replaced.
+- **A test host on a side store is not quite the app on the main one**: it shows the troubleshooting rows. A test that must have the main store's name
+  skips with the words "this host runs on a side store", and the script gives its class that name.
 - **The scripts have tests of their own**: `scripts/test.sh scripts` after any change to `test.sh`, `release.sh` or what they call (half a
   minute, a pretend Xcode; it stops a release in every way there is and looks that nothing was uploaded).
 - Counts in round 44: core 1,734, Mac 3,592, and 330 screen tests, many of them on demand or for the Duo simulator only
