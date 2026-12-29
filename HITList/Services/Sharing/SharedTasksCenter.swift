@@ -149,6 +149,12 @@ final class SharedTasksCenter {
     #if DEBUG
     /// The schema push drives the engines directly.
     var syncForDebug: SharedTasksSync? { sync }
+
+    /// A test's own store behind `shared`, which quick add's card writes to; nil takes it away again.
+    func useInTests(_ store: SharedTasksStore?) {
+        guard isTesting else { return }
+        self.store = store
+    }
     #endif
 
     func setOn(_ on: Bool) {

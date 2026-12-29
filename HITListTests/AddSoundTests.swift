@@ -96,55 +96,118 @@ final class AddSoundTests: XCTestCase {
     }
 
     #if os(macOS)
-    /// The card itself in a window, its title given the keys: a task, one with sub-tasks, and a switch.
+    /// The card typed into, one task after another: each is heard once, a switch and an empty title are not.
     func testQuickAddPlaysItOncePerAddAndNotForASwitch() throws {
-        let container = ModelContainerFactory.preview()
-        let popouts = PopoutController(draftDefaults: defaults)
-        popouts.openQuickAdd(.inbox)
-        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 560, height: 400), styleMask: [.titled],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: QuickAddPopout(context: .inbox, onClose: {}).environment(popouts)
-            .modelContainer(container).frame(width: 560, height: 400))
-        window.makeKeyAndOrderFront(nil)
-        defer { window.contentView = nil; window.orderOut(nil); window.close(); withExtendedLifetime(container) {} }
-        var found: HighlightNSTextView?
-        for _ in 0..<100 where (found?.bounds.width ?? 0) == 0 {
-            EventLoop.wait(0.05)
-            found = window.contentView.flatMap(Self.title)
-        }
-        let title = try XCTUnwrap(found)
-        window.makeFirstResponder(title)
-        EventLoop.wait(0.3)
-
-        /// Types a title and presses Return, in this process alone; the sounds it made and the tasks there are.
-        func add(_ words: String) throws -> (sounds: Int, tasks: Int) {
-            let before = CompletionFeedback.shared.adds
-            title.selectAll(nil)
-            title.insertText(words, replacementRange: title.selectedRange())
-            EventLoop.wait(0.3)
-            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                                                       context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-            title.keyDown(with: event)
-            EventLoop.wait(0.5)
-            return (CompletionFeedback.shared.adds - before, try container.mainContext.fetchCount(FetchDescriptor<TaskItem>()))
-        }
-        let first = try add("Buy milk ")
+        let card = try Card(.inbox, defaults: defaults)
+        defer { card.close() }
+        let first = try card.add("Buy milk ")
         XCTAssertEqual(first.sounds, 1)
         XCTAssertEqual(first.tasks, 1)
-        let second = try add("Pack for the trip tomorrow p1 ")
+        let second = try card.add("Pack for the trip tomorrow p1 ")
         XCTAssertEqual(second.sounds, 1)
         XCTAssertEqual(second.tasks, 2)
-        let flipped = try add("Floss every day @Flipboard ")
+        let flipped = try card.add("Floss every day @Flipboard ")
         XCTAssertEqual(flipped.tasks, 3, "a switch was made")
         XCTAssertEqual(flipped.sounds, 0, "and is no task")
-        let empty = try add("  ")
+        let empty = try card.add("  ")
         XCTAssertEqual(empty.tasks, 3)
         XCTAssertEqual(empty.sounds, 0, "nothing added, nothing heard")
     }
 
-    private static func title(in view: NSView) -> HighlightNSTextView? {
-        (view as? HighlightNSTextView) ?? view.subviews.lazy.compactMap(Self.title).first
+    /// A task with a description and sub-tasks is saved in several steps, and heard once.
+    func testATaskWithSubtasksIsHeardOnce() throws {
+        var draft = QuickAddDraft(context: .inbox, text: "Pack for the trip")
+        draft.notes = "For three days"
+        draft.reveal(.description)
+        draft.reveal(.subtasks)
+        draft.subtaskLines = ["Socks", "Charger", ""]
+        let card = try Card(.inbox, holding: draft, defaults: defaults)
+        defer { card.close() }
+        XCTAssertEqual(card.title.string, "Pack for the trip")
+        XCTAssertEqual(try card.pressReturn(), 1)
+        let task = try XCTUnwrap(card.container.mainContext.fetch(FetchDescriptor<TaskItem>()).first { $0.parent == nil })
+        XCTAssertEqual(task.notes, "For three days")
+        XCTAssertEqual(Set(task.orderedSubtasks.map(\.title)), ["Socks", "Charger"])
+    }
+
+    /// Into Shared Tasks, by a store in memory; and with Shared Tasks off, where the card says so and keeps the title.
+    func testASharedTaskIsHeardOnceAndOnlyWhenItWasAdded() throws {
+        let store = SharedTasksStore(persistence: .memory)
+        store.setMe("_me000000000000000000000000000000")
+        store.markFetched(.owned)
+        store.markFetched(.joined)
+        SharedTasksCenter.shared.useInTests(store)
+        defer { SharedTasksCenter.shared.useInTests(nil) }
+        let card = try Card(.sharedTasks, defaults: defaults)
+        defer { card.close() }
+        let shared = try card.add("Oat milk ")
+        XCTAssertEqual(shared.sounds, 1)
+        XCTAssertEqual(shared.tasks, 0, "none of your own")
+        XCTAssertEqual(store.lists.flatMap(\.tasks).map(\.title.value), ["Oat milk"])
+
+        SharedTasksCenter.shared.useInTests(nil)
+        let refused = try card.add("Coffee beans ")
+        XCTAssertEqual(refused.sounds, 0, "Shared Tasks is off: nothing added, nothing heard")
+        XCTAssertEqual(store.lists.flatMap(\.tasks).count, 1)
+        XCTAssertEqual(card.title.string, "Coffee beans ")
+    }
+
+    /// The card itself in a window, its title given the keys, in this process alone.
+    @MainActor
+    private final class Card {
+        let container = ModelContainerFactory.preview()
+        let title: HighlightNSTextView
+        private let window: NSWindow
+
+        /// `holding`: what the card had in it when the app was last alive (`QuickAddDraftStore`).
+        init(_ context: QuickAddContext, holding draft: QuickAddDraft? = nil, defaults: UserDefaults) throws {
+            let popouts = PopoutController(draftDefaults: defaults)
+            popouts.openQuickAdd(context)
+            if let draft { QuickAddDraftStore.save(draft, card: try XCTUnwrap(popouts.state.quickAdd?.id), to: defaults) }
+            window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 560, height: 400), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: QuickAddPopout(context: context, onClose: {}).environment(popouts)
+                .modelContainer(container).frame(width: 560, height: 400))
+            window.makeKeyAndOrderFront(nil)
+            var found: HighlightNSTextView?
+            for _ in 0..<100 where (found?.bounds.width ?? 0) == 0 {
+                EventLoop.wait(0.05)
+                found = window.contentView.flatMap(Self.title)
+            }
+            title = try XCTUnwrap(found)
+            window.makeFirstResponder(title)
+            EventLoop.wait(0.3)
+        }
+
+        func close() {
+            window.contentView = nil
+            window.orderOut(nil)
+            window.close()
+        }
+
+        /// Types a title and presses Return; the sounds it made and the tasks there are.
+        func add(_ words: String) throws -> (sounds: Int, tasks: Int) {
+            title.selectAll(nil)
+            title.insertText(words, replacementRange: title.selectedRange())
+            EventLoop.wait(0.3)
+            let sounds = try pressReturn()
+            return (sounds, try container.mainContext.fetchCount(FetchDescriptor<TaskItem>()))
+        }
+
+        /// Return in the title; how many sounds it made.
+        func pressReturn() throws -> Int {
+            let before = CompletionFeedback.shared.adds
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                       context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+            title.keyDown(with: event)
+            EventLoop.wait(0.5)
+            return CompletionFeedback.shared.adds - before
+        }
+
+        private static func title(in view: NSView) -> HighlightNSTextView? {
+            (view as? HighlightNSTextView) ?? view.subviews.lazy.compactMap(title).first
+        }
     }
     #endif
 }
