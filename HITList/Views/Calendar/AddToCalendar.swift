@@ -117,10 +117,18 @@ final class CalendarNoticeWindow {
     private func show(_ notice: CalendarAdds.Notice?) {
         guard let notice else { return hide() }
         PopoutController.dismissSoloToasts() // shown where a move's toast is: one at a time (brief 213's second review, C3)
-        AccessibilityNotification.Announcement(notice.message).post()
-        let toast = CalendarNoticeToast(notice: notice,
-                                        onUndo: { Task { await CalendarAdds.shared.undo() } },
-                                        onDismiss: { CalendarAdds.shared.dismiss() })
+        #if os(iOS)
+        LiveTaskNotices.shared.dismiss()
+        #endif
+        show(CalendarNoticeToast(notice: notice,
+                                 onUndo: { Task { await CalendarAdds.shared.undo() } },
+                                 onDismiss: { CalendarAdds.shared.dismiss() }), saying: notice.message)
+    }
+
+    /// Any toast that has to show over the editor's sheet as well (`LiveTaskNotices`, brief 236), in place of the one there is.
+    func show(_ pill: some View, saying message: String) {
+        AccessibilityNotification.Announcement(message).post()
+        let toast = pill
             .padding(Self.shadowRoom)
             .environment(\.colorScheme, .dark)
         #if os(iOS)
@@ -140,15 +148,17 @@ final class CalendarNoticeWindow {
                                 : CompletionToast.panelMaxWidth + 2 * room
         var size = host.sizeThatFits(in: CGSize(width: available, height: CompletionToast.height + 2 * room))
         size.width = min(size.width, available)
-        size.height = CompletionToast.height + 2 * room
+        // At the accessibility sizes a pill may be two lines tall (`CompletionToast.room`).
+        let height = max(CompletionToast.height, size.height - 2 * room)
+        size.height = height + 2 * room
         let origin: CGPoint
         if compact {
-            origin = CGPoint(x: insets.leading - room, y: bounds.height - safe.bottom - insets.bottom - CompletionToast.height - room)
+            origin = CGPoint(x: insets.leading - room, y: bounds.height - safe.bottom - insets.bottom - height - room)
         } else {
             // Above the iPad's floating "+" at that corner, and a gap.
             let lift = HITSpacing.l + FloatingAddButton.size.height + HITSpacing.m
             origin = CGPoint(x: bounds.width - safe.right - HITSpacing.l - size.width + room,
-                             y: bounds.height - safe.bottom - lift - CompletionToast.height - room)
+                             y: bounds.height - safe.bottom - lift - height - room)
         }
         let window = self.window ?? UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
@@ -182,7 +192,7 @@ final class CalendarNoticeWindow {
         #endif
     }
 
-    private func hide() {
+    func hide() {
         #if os(iOS)
         window?.isHidden = true
         window?.rootViewController = nil

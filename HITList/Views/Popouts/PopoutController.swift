@@ -569,6 +569,9 @@ final class PopoutController {
             if addedToast != nil { addedToast = nil }
         }
         CalendarAdds.shared.dismiss()
+        #if os(iOS)
+        LiveTaskNotices.shared.dismiss()
+        #endif
         return soloGeneration
     }
 
@@ -595,6 +598,9 @@ final class PopoutController {
     /// Add to Calendar's notice.
     func dismissSoloToast() {
         awaitedToast = nil
+        #if os(iOS)
+        LiveTaskNotices.shared.dismiss() // the Lock Screen's stands where they do (brief 236)
+        #endif
         guard moveToast != nil || addedToast != nil else { return }
         withAnimation(HITMotion.exit) {
             moveToast = nil

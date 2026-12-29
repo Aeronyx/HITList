@@ -68,13 +68,16 @@ enum WidgetRefresh {
 
     /// After an import, a push or a refresh: the import's changes merged into the store's context (a moment after the
     /// event ends), the outbox drained (a tap completed elsewhere resolves; an export may have finished), the snapshot
-    /// written now and the widgets reloaded.
+    /// written now and the widgets reloaded, and the tasks on the Lock Screen brought up to date.
     static func settle(waitForMerge: Bool = true, reason: String = "push") async {
         if waitForMerge { try? await Task.sleep(for: .seconds(1)) }
         WidgetCompletionCenter.shared?.drain()
         ShareInbox.shared?.drain() // brief 90: a push or a refresh also makes what was shared while the app slept
         StreamInbox.shared?.checkSoon(.woken) // brief 176: and asks the ring's relay, holding its own background time
         let wrote = WidgetSnapshotWriter.shared.writeNow()
+        #if os(iOS)
+        await LiveTaskCenter.shared?.look() // brief 236: and what is on the Lock Screen
+        #endif
         log.notice("widgets settled after a \(reason, privacy: .public): snapshot \(wrote ? "written" : "unchanged", privacy: .public) (pid \(ProcessInfo.processInfo.processIdentifier))")
     }
 

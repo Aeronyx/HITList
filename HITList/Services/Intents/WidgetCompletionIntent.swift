@@ -4,9 +4,9 @@ import OSLog
 import WidgetKit
 import HITListCore
 
-/// A row's check on the Today or Upcoming widget, or a red switch's pill on the Flipboard widget (brief 81). Compiled
-/// into the app and the widget extension (project.yml), so `Button(intent:)` can name it in the extension and the
-/// system can run it in either process; `WidgetIntentRoad` is each process's own road.
+/// A row's check on the Today or Upcoming widget, a red switch's pill on the Flipboard widget (brief 81), or the check of a
+/// task on the Lock Screen (brief 236). Compiled into the app and the widget extension (project.yml), so `Button(intent:)`
+/// can name it in the extension and the system can run it in either process; `WidgetIntentRoad` is each process's own road.
 ///
 /// It first writes the tap down in the outbox (`WidgetOutbox`, durable), then reloads the widgets, which draw the row
 /// checked. The app does the completing, never the extension:
@@ -49,17 +49,22 @@ struct WidgetCompletionIntent: AppIntent {
     @Parameter(title: "Timed")
     var seenHasTime: Bool
 
-    /// The widget's kind ("today", "upcoming", "flipboard"), for the sync log.
+    /// The widget's kind ("today", "upcoming", "flipboard", or a Live Activity's "lock screen"), for the sync log.
     @Parameter(title: "Widget")
     var widget: String
 
     init() {}
 
     init(task: WidgetSnapshot.Task, action: WidgetRequest.Action, widget: String) {
-        self.taskID = task.id.uuidString
+        self.init(taskID: task.id, due: task.due, hasTime: task.hasTime, action: action, widget: widget)
+    }
+
+    /// `due` and `hasTime`: as the button's row showed them.
+    init(taskID: UUID, due: Date?, hasTime: Bool, action: WidgetRequest.Action, widget: String) {
+        self.taskID = taskID.uuidString
         self.action = action.rawValue
-        self.seenDue = task.due.map { String($0.timeIntervalSinceReferenceDate) } ?? ""
-        self.seenHasTime = task.hasTime
+        self.seenDue = due.map { String($0.timeIntervalSinceReferenceDate) } ?? ""
+        self.seenHasTime = hasTime
         self.widget = widget
     }
 
@@ -80,7 +85,7 @@ struct WidgetCompletionIntent: AppIntent {
 }
 
 #if os(iOS)
-/// Runs `perform()` in the app's process (see above). The app starts no Live Activity.
+/// Runs `perform()` in the app's process (see above), also from a task's Live Activity (`LiveTaskCheck`, brief 236).
 extension WidgetCompletionIntent: LiveActivityIntent {}
 #endif
 

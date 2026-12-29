@@ -84,6 +84,9 @@ struct TaskRow: View {
             // One event on the calendar, by choice (brief 136); only for a dated task. A switch's too, as its editor offers:
             // it puts one event on the switch's due day and changes nothing in the task.
             AddToCalendarButton(task: task)
+            #if os(iOS)
+            LiveTaskButton(task: task) // Show on Lock Screen (brief 236)
+            #endif
             Divider()
             Button(role: .destructive) {
                 Self.deleteFromMenu(task, popouts: popouts, in: context, then: onDelete)

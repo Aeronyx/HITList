@@ -21,6 +21,10 @@ enum WidgetIntentRoad {
     static func deliver(_ request: WidgetRequest) async throws {
         try record(request, in: outbox)
         NotificationCenter.default.post(name: .widgetTapRecorded, object: nil, userInfo: ["request": request])
+        #if os(iOS)
+        // Before the intent ends, and iOS may put the app back to sleep: the card shows its check, and goes.
+        await LiveTaskCenter.shared?.look(tapped: request.taskID)
+        #endif
     }
 }
 

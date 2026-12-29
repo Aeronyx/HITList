@@ -26,6 +26,10 @@ struct RemindersSettingsSection: View {
     @AppStorage(Preferences.morningSummaryMinutes, store: AppGroup.defaults)
     private var morningMinutes = Preferences.morningSummaryMinutesDefault
 
+    #if os(iOS)
+    @AppStorage(Preferences.lockScreenFirst, store: AppGroup.defaults) private var lockScreenFirst = Preferences.lockScreenFirstDefault
+    #endif
+
     /// The summary time for our time field (brief 99: it was the system's picker), stored as minutes after midnight.
     private var morningTime: PickerTime { Self.summaryTime(minutes: morningMinutes) }
     /// Rebuilds the field after its × (the summary always has a time), so it shows the stored one again.
@@ -92,6 +96,21 @@ struct RemindersSettingsSection: View {
                 .onChange(of: defaultOffset) { _, _ in Task { await rescheduleAndRefresh() } }
             }
 
+            #if os(iOS)
+            Toggle(isOn: $lockScreenFirst) {
+                HITMenuRowLabel(Self.lockScreenTitle, subtitle: Self.lockScreenSubtitle, systemImage: LiveTaskButton.symbol)
+            }
+            .toggleStyle(.hit)
+            .hitRowPadding()
+            .disabled(!notificationsEnabled)
+            .accessibilityIdentifier("settings-lock-screen-first")
+            .onChange(of: lockScreenFirst) { _, on in
+                // Switched on while iOS has Live Activities off for HITList, nothing would ever come of it.
+                if on, !DevicePermissions.allowsLiveActivities { LiveTaskNotices.shared.show(.refused(.switchedOff)) }
+                Task { await LiveTaskCenter.shared?.look() }
+            }
+            #endif
+
             Toggle(isOn: $morningSummary) {
                 HITMenuRowLabel(Self.morningSummaryTitle, subtitle: Self.morningSummarySubtitle, systemImage: "sun.horizon")
             }
@@ -154,6 +173,11 @@ struct RemindersSettingsSection: View {
     static let timedTasksSubtitle = "Every task with a time notifies you too"
     static let defaultReminderTitle = "Default reminder"
     static let defaultReminderSubtitle = "For timed tasks with no reminder of their own"
+    #if os(iOS)
+    /// Brief 236. Its alert is iOS's condition for a card that comes by itself.
+    static let lockScreenTitle = "Show on the Lock Screen first"
+    static let lockScreenSubtitle = "A task with a time and a ! reminder appears there an hour before, with one alert"
+    #endif
     static let morningSummaryTitle = "Morning summary"
     static let morningSummarySubtitle = "Today's and overdue tasks, once a day"
     static let summaryTimeTitle = "Summary time"
@@ -193,6 +217,9 @@ struct RemindersSettingsSection: View {
         if offersDefaultReminder(remindersOn: remindersOn, everyTimedTask: everyTimedTask) {
             rows.append((defaultReminderTitle, defaultReminderSubtitle))
         }
+        #if os(iOS)
+        rows.append((lockScreenTitle, lockScreenSubtitle))
+        #endif
         rows.append((morningSummaryTitle, morningSummarySubtitle))
         if morningSummary { rows.append((summaryTimeTitle, nil)) }
         return rows
@@ -206,6 +233,9 @@ struct RemindersSettingsSection: View {
             if on, !(await NotificationScheduler.requestPermission()) { notificationsEnabled = false }
             NotificationScheduler.isEnabled = notificationsEnabled
             await rescheduleAndRefresh()
+            #if os(iOS)
+            await LiveTaskCenter.shared?.look() // what would appear on the Lock Screen by itself goes with it
+            #endif
         }
     }
 
