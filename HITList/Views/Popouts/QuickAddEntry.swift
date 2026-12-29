@@ -180,6 +180,8 @@ struct InlineAddRow: View {
     let key: String
     /// Grey text on the right of the collapsed row, e.g. "Nothing due".
     var note: String?
+    /// Under the row where it ends the list (`ListMetrics.addRowRoom`).
+    var room: CGFloat = 0
 
     @Environment(PopoutController.self) private var popouts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -193,7 +195,9 @@ struct InlineAddRow: View {
     #endif
 
     var body: some View {
-        SwiftUI.Group {
+        // One view that changes, never two that take turns: a list gives a new row a height of its own making first, and at the foot of a
+        // long list that alone slid everything down by 11 pt as the card opened (round 44).
+        ZStack(alignment: .top) {
             if popouts.state.isInlineOpen(key) {
                 let shape = RoundedRectangle(cornerRadius: HITRadius.card, style: .continuous)
                 VStack(spacing: 0) {
@@ -217,6 +221,9 @@ struct InlineAddRow: View {
                 .opacity(isRetiring ? 0 : 1)
                 .allowsHitTesting(!isRetiring)
                 .padding(.vertical, HITSpacing.xs)
+                // It goes at once, having faded before (`retire`): the row has given its height back by then, and of a card still fading
+                // in it a strip would show.
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
             } else {
                 Button(action: open) {
                     // The task rows' check column and gap (`TaskRow`), so the "+" centres under the checkboxes and
@@ -240,6 +247,12 @@ struct InlineAddRow: View {
                 .accessibilityIdentifier("inlineAddRow")
             }
         }
+        #if os(macOS)
+        // The row has its new height at once, what is in it grows to it: from the top.
+        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.bottom, room)
+        .background(InlineCardInView(place: .list(room: room), isOpen: popouts.state.isInlineOpen(key)))
+        #endif
         .selectionDisabled()
         .listRowSeparator(.hidden)
         // The task rows' insets, so "+ Add task" lines up under the checkboxes.

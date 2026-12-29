@@ -743,7 +743,7 @@ struct UpcomingView: View {
         }
         let token = withAnimation(HITMotion.quick) { completions.begin(row.id, anchor: row.filterDueDate) }
         CompletionFeedback.shared.taskCompleted()
-        Task { await collapse(row.id, token: token) }
+        Task { await finishCompletion(of: row.id, token: token) }
         showToast(CompletedTask(id: row.id, title: row.filterTitle, revert: .uncomplete))
     }
 
@@ -774,7 +774,7 @@ struct UpcomingView: View {
         let token = withAnimation(HITMotion.quick) { completions.begin(task.id, anchor: task.dueDate) }
         TaskActions.toggleCompletion(task, in: context)
         CompletionFeedback.shared.taskCompleted()
-        Task { await finishCompletion(of: task, token: token) }
+        Task { await finishCompletion(of: task.id, token: token) }
         showToast(CompletedTask(id: task.id, title: task.title, revert: revert, rollOver: rollOver))
     }
 
@@ -813,29 +813,12 @@ struct UpcomingView: View {
         }
     }
 
-    /// Check, strike and flash, then the row fades and the gap closes. A recurring task, which is still
-    /// open on its next date, just moves to that day instead.
-    private func finishCompletion(of task: TaskItem, token: Int) async {
-        let id = task.id
-        try? await Task.sleep(for: CompletionMotion.hold)
-        if !task.isCompleted, task.dueDate != nil {
-            withAnimation(reduceMotion ? nil : .snappy) { _ = completions.remove(id, token: token) }
-            return
-        }
-        await collapse(id, token: token, waited: true)
-    }
-
-    /// The row fades and the gap closes (`waited`: the check and flash have already had their moment).
-    private func collapse(_ id: UUID, token: Int, waited: Bool = false) async {
-        if !waited { try? await Task.sleep(for: CompletionMotion.hold) }
-        guard withAnimation(HITMotion.exit, { completions.collapse(id, token: token) }) else { return }
-        try? await Task.sleep(for: CompletionMotion.collapseSettle)
-        if reduceMotion {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { _ = completions.remove(id, token: token) }
-        } else {
-            withAnimation(HITMotion.standard) { _ = completions.remove(id, token: token) }
+    /// Once its check has been seen (`Binding.finish`) the row leaves. A recurring task, which is still open on its next date, just
+    /// moves to that day instead; a shared one never repeats.
+    private func finishCompletion(of id: UUID, token: Int) async {
+        await $completions.finish(id, token: token, reduceMotion: reduceMotion) { id in
+            guard let task = context.storedTask(id), !task.isCompleted, task.dueDate != nil else { return .leaves }
+            return .movesOn
         }
     }
 }

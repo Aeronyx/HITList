@@ -43,6 +43,7 @@ Six roles; pick by what is happening. Nothing outside `celebrate` bounces or tak
 | `enter` | 200 ms ease-out | something appearing: toast, popout, revealed field |
 | `exit` | 150 ms ease-in | something leaving: a completed row sliding away, a toast expiring |
 | `emphasis` | spring, response 0.28, damping 0.8 (arrives in ~233 ms, 1.5% overshoot) | moving parts: toggle thumb, segment highlight |
+| `CompletionMotion.gap` | 220 ms ease-in-out, begun 80 ms into the row's fade (a Mac list: its own 250 ms) | a list closing over completed rows; those checked quickly one after another go together (`Binding.finish`, one for every list) |
 | `celebrate` | scale to 1.2 in 90 ms, spring settle (0.3 / 0.62) | the completion check, nothing else |
 | `tabPill` | spring, response 0.28, damping 0.86 (no visible bounce; the pill stretches 10% mid-way) | the island's pill sliding to the tapped tab, and the tab's icon and label with it |
 | `tabSwitch` | 200 ms ease-in-out (150 ms plain fade with Reduce Motion) | the crossfade between tab screens, the new one rising 6 pt |
@@ -216,15 +217,15 @@ There is no detail column: tasks are added and opened in two popouts, presented 
 
 | Popout | iPhone | Mac (and iPad) |
 |---|---|---|
-| `QuickAddPopout` (new task) | detached oval (`ovalCardChrome()`: 28 pt continuous corners, slate `Theme.surface`, hairline border, shadow) inset 12 pt from the screen edges, floating 12 pt above the keyboard over a black 0.5 backdrop that closes on tap; 20 pt padding; opened by the oval accent "+" above the tab bar's right end (`MobileShell`; iPad keeps the floating "+") | the same contents in the 560 pt panel centred ~18% from the top over a dimmed backdrop; opened by ⌘N and the toolbar "+" |
-| Inline add (same card, in place) | the "Add task" row opens the oval card | the "Add task" row at the end of a list expands into the card |
+| `QuickAddPopout` (new task) | detached oval (`ovalCardChrome()`: 28 pt continuous corners, slate `Theme.surface`, hairline border, shadow) inset 12 pt from the screen edges, floating 12 pt above the keyboard over a black 0.5 backdrop that closes on tap; opened by the oval accent "+" above the tab bar's right end (`MobileShell`; iPad keeps the floating "+") | the same contents in the 560 pt panel centred ~18% from the top over a dimmed backdrop; opened by ⌘N and the toolbar "+" |
+| Inline add (same card, in place) | the "Add task" row opens the oval card | the "Add task" row at the end of a list expands into the card, in view and without the list moving (`InlineCardInView`; the row has `ListMetrics.addRowRoom` under it) |
 | `TaskPopout` (open a task) | bottom sheet, medium/large detents, grabber: a title card (check circle, title, Group row, date row), value pills (Description, Priority, Reminder, Labels, Repeat, Deadline, Location), the Sub-tasks checklist, and one Confirm pill that saves typing and closes (brief 32) | the same top-centred panel; ⌘Return confirms |
 
 ```swift
 // A list that tasks can be added into: ⌘N context, floating "+" (iOS) or toolbar "+" (Mac).
 content.quickAddEntry(.project(name: project.name))
 // The last row of the list.
-Section { InlineAddRow(context: .today, key: "list") }
+Section { InlineAddRow(context: .today, key: "list", room: ListMetrics.addRowRoom) }
 // Opening a task: select its row in a List(selection: popouts.selection), or
 popouts.open(task)
 ```
@@ -235,7 +236,9 @@ popouts.open(task)
   Location fields, then one slim horizontally scrolling bar of `HITChip(size: .compact)` chips (30 pt capsules; an untitled chip is a 30 pt icon
   circle): **"+"**, **Date** ("Today" in green from Today, "Date" elsewhere), **Priority**, **Reminder**
   ("11:00 AM · 15 min before"), **Group** (its name, or "Inbox"), then **Labels**, **Deadline**,
-  **Repeat** once set or picked from "+". Last, × and the send button; the toast says where the task went ("Added to Inbox · Open").
+  **Repeat** once set or picked from "+". Last, × and the send button: at the end of the chips' line on the Mac and the iPad, on a
+  line of their own on the iPhone and the board (`QuickAddPopout.Metrics`: 87 pt in a list, 97 as the Mac's panel, 151 on the
+  iPhone, 127 on the board). The toast says where the task went ("Added to Inbox · Open").
 - **"+"** is a menu: Description, Labels, Location, Deadline, Repeat. Picking one reveals it in the card
   (`QuickAddDraft.reveal`): Description and Location are fields that take the cursor; Labels, Deadline and
   Repeat add their chip to the bar and open its popover. Deadline and Location have no text token; they

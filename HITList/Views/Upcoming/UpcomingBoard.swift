@@ -38,6 +38,8 @@ struct UpcomingBoard: View {
     @State private var inlineHasContent = false
     /// "Discard" is showing above the open inline card.
     @State private var confirmingDiscard = false
+    /// How tall the open inline card is: a second line in its title, its question.
+    @State private var inlineHeight: CGFloat = 0
     @State private var pickingMonth = false
     @State private var reschedulingOverdue = false
     /// The board's trailing safe area: the system's vertical bar on the iPhone Duo's inner display on its
@@ -74,6 +76,10 @@ struct UpcomingBoard: View {
     /// The month header's leading padding, and a day header's inside its column: both put their text on `cardEdge`.
     static let monthLeading: CGFloat = cardEdge
     static let dayHeaderInset: CGFloat = cardInset
+    /// Under a day's "Add task" at the foot of its column: its card (`CompactQuickAddCard`, 127 pt for a 32 pt button) opens into it
+    /// without the column moving, and stands `addCardMargin` clear of the board's edge (round 44).
+    static let addRoom: CGFloat = 112
+    static let addCardMargin: CGFloat = HITSpacing.l
 
     private var today: Date { calendar.startOfDay(for: now) }
 
@@ -252,6 +258,7 @@ struct UpcomingBoard: View {
                                     withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { confirmingDiscard = false }
                                 })
                 .tellsInlineCard(popouts, key: key)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { inlineHeight = $0 }
                 // One view per card, so a card opened again starts from its own (empty) draft.
                 .id(popouts.state.quickAdd?.id)
                 .transition(.opacity)
@@ -279,19 +286,30 @@ struct UpcomingBoard: View {
                             card(entry, inOverdue: column.day == nil)
                         }
                         if let day = column.day, let context = column.addContext {
-                            addSlot(context, day: day)
+                            ZStack(alignment: .top) { addSlot(context, day: day) }
+                                #if os(macOS)
+                                .background(InlineCardInView(place: .boardColumn,
+                                                             isOpen: popouts.state.isInlineOpen(BoardInlineAdd.key(for: day, calendar: calendar))))
+                                #endif
+                                .padding(.bottom, Self.addCardMargin)
                                 .id(Self.addSlotID)
                         }
                     }
-                    .padding(.vertical, HITSpacing.s)
+                    .padding(.top, HITSpacing.s)
+                    .padding(.bottom, column.addContext == nil ? HITSpacing.s : Self.addRoom - Self.addCardMargin)
                     .padding(.horizontal, Self.cardInset)
                 }
                 .scrollIndicators(.never)
-                // The column scrolls so its card is in view when it opens and after each task it adds.
+                // Where its card does not fit as it opens, after a task it adds or as it grows, the column moves by what is missing. On the
+                // Mac `InlineCardInView` moves it, once the column has drawn the card at all: one opened far below has to be fetched.
                 .onChange(of: inlineCardRevision(for: column)) { _, revision in
                     guard revision != nil else { return }
                     Task { @MainActor in
-                        withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(Self.addSlotID, anchor: .bottom) }
+                        #if os(macOS)
+                        try? await Task.sleep(for: .milliseconds(100))
+                        guard popouts.inlineCard == nil else { return }
+                        #endif
+                        withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) { proxy.scrollTo(Self.addSlotID) }
                     }
                 }
             }
@@ -313,11 +331,11 @@ struct UpcomingBoard: View {
     /// The add slot's scroll id inside its column.
     private static let addSlotID = "boardAddSlot"
 
-    /// Changes when this column's card opens and when it adds a task; nil while it has none.
+    /// Changes when this column's card opens, when it adds a task and with its height; nil while it has none.
     private func inlineCardRevision(for column: UpcomingBoardModel<Entry>.Column) -> Int? {
         guard let day = column.day, let quickAdd = popouts.state.quickAdd,
               quickAdd.placement == .inline(BoardInlineAdd.key(for: day, calendar: calendar)) else { return nil }
-        return quickAdd.id.hashValue &+ quickAdd.savedCount
+        return quickAdd.id.hashValue &+ quickAdd.savedCount &+ Int(inlineHeight) << 16
     }
 
     private func columnHeader(_ column: UpcomingBoardModel<Entry>.Column) -> some View {

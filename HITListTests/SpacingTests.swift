@@ -231,10 +231,24 @@ final class SpacingTests: XCTestCase {
     /// The runs of columns with ink in a rendered view, left to right, in points (gaps under 3 pt join a run).
     private func columns<V: View>(of view: V, width: CGFloat, container: ModelContainer) throws -> [(start: CGFloat, mid: CGFloat)] {
         let scale: CGFloat = 2
-        let renderer = ImageRenderer(content: view.frame(width: width).padding(.vertical, 4)
-            .background(Color.black).modelContainer(container).preferredColorScheme(.dark))
+        let content = view.frame(width: width).padding(.vertical, 4)
+            .background(Color.black).modelContainer(container).preferredColorScheme(.dark)
+        #if os(macOS)
+        // Drawn by a hosting view: `ImageRenderer` puts a warning sign where a view of AppKit's is (`InlineCardInView`).
+        let host = NSHostingView(rootView: content)
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        let drawn = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width * scale), pixelsHigh: Int(host.bounds.height * scale),
+                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        drawn.size = host.bounds.size
+        host.cacheDisplay(in: host.bounds, to: drawn)
+        let image = try XCTUnwrap(drawn.cgImage)
+        #else
+        let renderer = ImageRenderer(content: content)
         renderer.scale = scale
         let image = try XCTUnwrap(renderer.cgImage)
+        #endif
         let w = image.width, h = image.height
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
         let context = try XCTUnwrap(CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,

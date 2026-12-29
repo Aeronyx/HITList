@@ -413,12 +413,15 @@ final class Rev219StandsClearTests: XCTestCase {
         }
     }
 
-    /// The inline card in the window, as its row in the table stands (13.5 pt of the row are above it and under it).
+    /// The inline card in the window, as its row in the table stands (13.5 pt of the row are above it and under it, and the list's room).
     private func card() throws -> NSRect {
         let table = try XCTUnwrap(views(NSTableView.self, in: content).first)
         let row = table.row(for: try title())
         XCTAssertGreaterThanOrEqual(row, 0)
-        return table.convert(table.rect(ofRow: row), to: nil).insetBy(dx: 0, dy: 13.5)
+        var card = table.convert(table.rect(ofRow: row), to: nil).insetBy(dx: 0, dy: 13.5)
+        card.origin.y += ListMetrics.addRowRoom
+        card.size.height -= ListMetrics.addRowRoom
+        return card
     }
 
     private func pill() throws -> NSRect {
@@ -506,9 +509,7 @@ final class Rev219StandsClearTests: XCTestCase {
             scrollToTheFoot(scrolling)
             popouts.openQuickAdd(.today, placement: .inline("list"))
             spin(0.5)
-            scrollToTheFoot(scrolling)
             try type("Buy milk today", return: true)
-            scrollToTheFoot(scrolling)
             XCTAssertGreaterThan(try pill().minY, usual.minY + 40, "it stands above the card")
             switch how {
             case "Escape": escape()
@@ -541,8 +542,8 @@ final class Rev219StandsClearTests: XCTestCase {
             scrollToTheFoot(scrolling)
             try type("Buy milk today")
             let card = try card()
-            // The Add pill's middle: 48 pt in from the card's right edge, 37 up from its foot.
-            let add = NSPoint(x: card.maxX - 28.5 - 48, y: card.minY + 37)
+            // The Add pill's middle: 16 pt and half its 56 in from the card's right edge, 12 and half its 34 up from its foot.
+            let add = NSPoint(x: card.maxX - 28.5 - 44, y: card.minY + 29)
             let before = try context.fetchCount(FetchDescriptor<TaskItem>())
             press(add)
             spin(gap)
@@ -626,8 +627,8 @@ final class Rev219StandsClearTests: XCTestCase {
         @MainActor func check(_ when: String) throws {
             let field = try title()
             let words = field.convert(field.bounds, to: nil)
-            // The card around its words: 12 in from its sides, about 12 above them and 101 under them.
-            let card = NSRect(x: words.minX - 12, y: words.minY - 101, width: 258, height: words.height + 113)
+            // The card around its words: 12 in from its sides, about 12 above them and 94 under them.
+            let card = NSRect(x: words.minX - 12, y: words.minY - 94, width: 258, height: words.height + 106)
             let pill = try pill()
             XCTAssertTrue(pill.insetBy(dx: 1, dy: 1).intersection(card).isEmpty, "\(when): the toast \(pill) lies over the card \(card)")
             if !NSRect(x: pill.minX, y: 16, width: pill.width, height: 48).insetBy(dx: -12, dy: -12).intersects(card) {

@@ -76,7 +76,11 @@ struct QuickAddPopout: View {
 
     @State private var draft: QuickAddDraft
     @State private var openChip: Chip?
+    #if DEBUG
+    @State private var errorMessage = PopoutController.debugCardError
+    #else
     @State private var errorMessage: String?
+    #endif
     /// iPhone: the card has added its task and is on its way out; a second submit in that instant (Return
     /// delivered twice, a tap on the pill during the fade) must not add it again. The draft is left as it
     /// is while the card fades (`closesAfterSave`), so this flag is what makes the save idempotent.
@@ -730,16 +734,18 @@ struct QuickAddPopout: View {
         let result = draft.result(parser)
         guard !result.title.isEmpty, !hasSavedForClose else { return }
         do {
+            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame).
+            let arrives = HITMotion.enter(reduceMotion: reduceMotion)
             let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             let added: PopoutController.AddedToast.Added, place: String
             var isSwitch = false
             if group(result.projectName) == .sharedTasks {
                 // Into the shared store, for the people it is shared with (brief 64).
-                let row = try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles)
+                let row = try withAnimation(arrives) { try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles) }
                 added = .shared(SharedTaskRef(row))
                 place = SharedTasksGroup.name
             } else {
-                let task = try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext)
+                let task = try withAnimation(arrives) { try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext) }
                 if !notes.isEmpty {
                     task.notes = notes
                     task.touch() // brief 143: the notes carry their own moment

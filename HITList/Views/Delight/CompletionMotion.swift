@@ -5,7 +5,7 @@ import SwiftUI
 /// 1. the check pops (`celebrate`, `hitCelebratePop`) and swaps to a filled check;
 /// 2. the strike sweeps across the title left to right while the title dims (200 ms ease-out);
 /// 3. the row flashes the accent (`completionRowBackground`), then slides a little to the trailing edge
-///    as the list fades it (`exit`, 150 ms ease-in);
+///    as the list fades it (`exit`, 150 ms ease-in), and while it fades the list closes over it (`gap`);
 /// 4. the undo toast rises in with `enter` and leaves with `exit`, or is swiped away (`toastSwipe`).
 ///
 /// Reduce Motion (and Reduce Effects, for the pop and the slide) keeps the swap, the strike as a fade and
@@ -18,8 +18,12 @@ enum CompletionMotion {
     /// How long a checked row stays before it leaves: long enough for the check's pop (`hitCelebratePop`,
     /// 330 ms) and the strike (200 ms) to land, no longer (George, build 11: "snappier"; it was 600 ms).
     static let hold: Duration = .milliseconds(380)
-    /// After the row starts collapsing, how long until the list drops it.
-    static let collapseSettle: Duration = .milliseconds(150)
+    /// How long a row waits at most for others that are checked right after it (`CompletionAnimator.wait`).
+    static let patience: Duration = .milliseconds(1500)
+    /// The list closes over the row while it still fades, from this long after the fade began: one movement. Until 1.0.2 the row
+    /// left a hole that stood for a moment and then shut in one go. (A Mac's list closes it at its own pace, 250 ms.)
+    static let gapDelay: Duration = .milliseconds(80)
+    static let gap = Animation.easeInOut(duration: 0.22)
 
     /// How far a completed row slides toward the trailing edge while it fades out.
     static let slideDistance: CGFloat = 24
@@ -68,5 +72,52 @@ enum CompletionMotion {
             return .away(fling: CGSize(width: t.width, height: -max(flingDistance, up)))
         }
         return .stay
+    }
+}
+
+/// What becomes of a completed row once its check has been seen.
+enum CompletedRowFate {
+    /// It still belongs where it is (Show completed): it settles there.
+    case settles
+    /// A repeating task, open on its next day, in a list that shows that day too: it goes there.
+    case movesOn
+    case leaves
+}
+
+extension Binding {
+    /// A completed row's way from the tap to its end, for every list: its check, strike and flash (`CompletionMotion.hold`), then
+    /// `fate`. Rows checked quickly one after another go together, in one movement, which the first of their tasks to wake makes for all
+    /// of them. Every step asks for the row's token, so an Undo or a newer completion of the same task wins.
+    @MainActor
+    func finish<Anchor>(_ id: UUID, token: Int, reduceMotion: Bool, fate: (UUID) -> CompletedRowFate) async
+    where Value == CompletionAnimator<Anchor> {
+        try? await Task.sleep(for: CompletionMotion.hold)
+        while wrappedValue.isPending(id, token: token), !Task.isCancelled,
+              let wait = wrappedValue.wait(at: .now, hold: CompletionMotion.hold, patience: CompletionMotion.patience) {
+            try? await Task.sleep(for: wait)
+        }
+        guard wrappedValue.isPending(id, token: token) else { return }
+        let seen = wrappedValue.seen(at: .now, hold: CompletionMotion.hold)
+        var leaving: [UUID: Int] = [:]
+        for (id, token) in seen {
+            switch fate(id) {
+            case .settles: withAnimation(HITMotion.standard) { _ = wrappedValue.remove(id, token: token) }
+            case .movesOn: withAnimation(reduceMotion ? nil : .snappy) { _ = wrappedValue.remove(id, token: token) }
+            case .leaves: leaving[id] = token
+            }
+        }
+        guard !leaving.isEmpty else { return }
+        /// All of them in one write, which is one change of the list.
+        func change(_ step: (inout Value, UUID, Int) -> Void) {
+            var rows = wrappedValue
+            for (id, token) in leaving { step(&rows, id, token) }
+            wrappedValue = rows
+        }
+        withAnimation(HITMotion.exit) { change { $0.collapse($1, token: $2) } }
+        // Reduce Motion: the fade is the whole effect; the gap closes without sliding, once the row has gone.
+        try? await Task.sleep(for: reduceMotion ? .seconds(HITMotion.Role.exit.arrival) : CompletionMotion.gapDelay)
+        var transaction = Transaction(animation: reduceMotion ? nil : CompletionMotion.gap)
+        transaction.disablesAnimations = reduceMotion
+        withTransaction(transaction) { change { $0.remove($1, token: $2) } }
     }
 }
