@@ -119,7 +119,7 @@ struct EditorRowStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .background((configuration.isPressed || isHovered) ? Theme.elevated : .clear)
-                .onHover { isHovered = $0 }
+                .hitHover { isHovered = $0 }
                 .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
         }
     }

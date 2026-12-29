@@ -62,7 +62,7 @@ struct ThemeSwatchRow: View {
                 let companion = companionsOn ? ThemeCompanion.character(for: palette, among: palettes) : nil
                 ThemeSwatchButton(palette: palette, isSelected: palette.id == selection.id, side: side,
                                   companion: companion) { onSelect(palette) }
-                    .onHover { inside in onHover?(palette, inside) }
+                    .hitHover { inside in onHover?(palette, inside) }
                     .layoutValue(key: ThemeSwatchRise.self,
                                  value: companion == nil ? 0 : ThemeCompanion.rise(for: palette, side: side, among: palettes))
             }

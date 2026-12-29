@@ -679,7 +679,7 @@ private struct ConfirmPillBody: View {
             .overlay(Capsule().strokeBorder(look.border, lineWidth: 1))
             .contentShape(Capsule())
             .opacity(look.opacity)
-            .onHover { isHovered = $0 }
+            .hitHover { isHovered = $0 }
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
             .animation(HITMotion.standard(reduceMotion: reduceMotion), value: isEnabled)

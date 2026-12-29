@@ -153,7 +153,7 @@ private struct ToolbarAddButtonBody: View {
             .background(Capsule().fill(look.fill))
             .contentShape(Capsule())
             .opacity(look.opacity)
-            .onHover { isHovered = $0 }
+            .hitHover(in: .toolbar) { isHovered = $0 }
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
     }

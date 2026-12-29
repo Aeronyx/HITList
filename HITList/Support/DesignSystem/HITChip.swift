@@ -77,7 +77,7 @@ struct HITChip: View {
         }
         .modifier(HITChipBackground(tint: tint, isSelected: isSelected, isHovered: isHovered && isEnabled, size: size))
         .opacity(isEnabled ? 1 : HITButtonStyle.Appearance.disabledOpacity)
-        .onHover { isHovered = $0 }
+        .hitHover { isHovered = $0 }
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: isSelected)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -115,7 +115,7 @@ struct HITChipLabel: View {
         HITChipContent(title: title, systemImage: systemImage, tint: tint, isSelected: isSelected, size: size,
                        trailingPadding: nil)
             .modifier(HITChipBackground(tint: tint, isSelected: isSelected, isHovered: isHovered, size: size))
-            .onHover { isHovered = $0 }
+            .hitHover { isHovered = $0 }
     }
 }
 

@@ -421,7 +421,7 @@ private struct BoardCard<Content: View>: View {
             .overlay(shape.fill(Theme.accent.opacity(flashing ? 0.12 : 0)).allowsHitTesting(false))
             .overlay(shape.strokeBorder(Theme.separator, lineWidth: 1))
             .contentShape(shape)
-            .onHover { hovering = $0 }
+            .hitHover { hovering = $0 }
             .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
@@ -448,7 +448,7 @@ private struct AddTaskCardRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .hitHover { hovering = $0 }
         .accessibilityIdentifier("boardAddTask")
     }
 }

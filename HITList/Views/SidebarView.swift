@@ -553,7 +553,7 @@ struct SidebarSettingsButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .hitHover { isHovered = $0 }
         .help("Settings (⌘,)")
         .accessibilityLabel("Settings")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -602,7 +602,7 @@ struct SidebarSectionHeader: View {
         }
         .textCase(nil)
         .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
+        .hitHover { isHovered = $0 }
         .animation(HITMotion.standard(reduceMotion: reduceMotion), value: isHovered)
     }
 }

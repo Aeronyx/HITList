@@ -41,7 +41,7 @@ private struct HITToggleBody: View {
         }
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : HITButtonStyle.Appearance.disabledOpacity)
-        .onHover { isHovered = $0 }
+        .hitHover { isHovered = $0 }
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }

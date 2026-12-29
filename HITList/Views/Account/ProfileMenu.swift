@@ -252,7 +252,7 @@ private struct ProfileButtonBody: View {
                           : isHovered ? Theme.elevated.opacity(0.55) : .clear)
             }
             .contentShape(Rectangle())
-            .onHover { isHovered = $0 }
+            .hitHover { isHovered = $0 }
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
     }
 }
@@ -427,7 +427,7 @@ private struct ProfileMenuRowBody: View {
                     .fill(configuration.isPressed ? Theme.accent.opacity(0.3)
                           : isHovered ? Theme.accent.opacity(0.18) : .clear)
             }
-            .onHover { isHovered = $0 }
+            .hitHover { isHovered = $0 }
     }
 }
 

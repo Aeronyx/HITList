@@ -108,7 +108,7 @@ private struct HITButtonBody: View {
             .overlay(Capsule().strokeBorder(look.border, lineWidth: 1))
             .contentShape(Capsule())
             .opacity(look.opacity)
-            .onHover { isHovered = $0 }
+            .hitHover { isHovered = $0 }
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
             .animation(HITMotion.standard(reduceMotion: reduceMotion), value: isEnabled)
@@ -145,7 +145,7 @@ private struct HITIconButtonBody: View {
             .frame(minWidth: 24, minHeight: 24, alignment: alignment)
             .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : HITButtonStyle.Appearance.disabledOpacity)
-            .onHover { isHovered = $0 }
+            .hitHover { isHovered = $0 }
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
     }

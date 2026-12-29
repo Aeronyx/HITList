@@ -223,7 +223,7 @@ struct FlipDial: View {
         .scaleEffect(isDragging && !reduceMotion ? 1.04 : 1)
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isDragging)
         #if os(macOS)
-        .onHover { scroll.isHovering = $0 }
+        .hitHover { scroll.isHovering = $0 }
         // The monitor steps from the value on show now, not the one it started with.
         .onChange(of: value, initial: true) { scroll.onStep = { step($0) } }
         .onAppear { scroll.start() }

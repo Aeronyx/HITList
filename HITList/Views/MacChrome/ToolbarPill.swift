@@ -78,7 +78,7 @@ private struct ToolbarPillControl: View {
             }
             .contentShape(Rectangle())
             .opacity(look.opacity)
-            .onHover { isHovered = $0 }
+            .hitHover(in: .toolbar) { isHovered = $0 }
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
             .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
     }
