@@ -12,16 +12,26 @@ import Foundation
 //   field, the value that was sent and that iCloud holds is what the two agreed on (`agreedThroughSends`).
 //
 // Written to the ledger before `recordToSend` answers (a crash after the save and before its answer finds it on disk),
-// one fact per key, the last record sent; forgotten when the send is answered or a base lands for the key, and worth
-// nothing once the memory is forgotten (`sentEpoch` moves on: a lost zone, a lost transport state). Read whole at a
+// one fact per key, what was sent since the last answer; forgotten when a send is answered or a base lands for the key, and
+// worth nothing once the memory is forgotten (`sentEpoch` moves on: a lost zone, a lost transport state). Read whole at a
 // start. Never used for a deletion, never by the compare (a send without an answer is not an agreement).
+//
+// **Every one of them, not the last alone** (round 45, the review of brief 240): a send is made again without a fetch between
+// (`PatientTransport`, `goesWithoutAFetch`), so the first may have arrived and the second, with what the person changed
+// meanwhile in it, not. Against the second alone iCloud's older record read as another device's change, and the person's was
+// lost everywhere.
 
 extension SyncCore {
-    /// What is kept per key: the memory it belongs to, and the record sent (as a base keeps it).
+    /// What is kept per key: the memory it belongs to, and the record sent last (as a base keeps it).
     struct RememberedSend: Codable {
         var epoch: Int
         var record: SyncRecord
+        /// Those sent before it that had no answer either, the oldest first (nil: none, and in a fact an earlier build wrote).
+        var earlier: [SyncRecord]?
     }
+
+    /// How many sends of one record are remembered: the first, and the newest.
+    static let sendsRemembered = 8
 
     static let sentPrefix = "sent|"
     static func sentFact(_ key: SyncKey) -> String { sentPrefix + key.description }
@@ -30,17 +40,41 @@ extension SyncCore {
     /// (the brain is held, as for every write that fails).
     func rememberSend(_ record: SyncRecord, for key: SyncKey) async -> Bool {
         let kept = Self.base(record)
-        if remembered[key] == kept { return true }
+        var sends = remembered[key] ?? []
+        if sends.last == kept { return true }
+        sends.removeAll { $0 == kept }
+        // Once iCloud holds one it refuses those after it (T6): the first is the likeliest to be the one it took.
+        if sends.count >= Self.sendsRemembered { sends.remove(at: 1) }
         var write = LedgerWrite()
-        write.facts[Self.sentFact(key)] = try? JSONEncoder().encode(RememberedSend(epoch: sentEpoch, record: kept))
+        write.facts[Self.sentFact(key)] = rememberedFact(sends + [kept])
         do {
             try await commit(write)
         } catch {
             await fail(SyncFailureWords.recordsNotSaved, error)
             return false
         }
-        remembered[key] = kept
+        remembered[key] = sends + [kept]
         return true
+    }
+
+    func rememberedFact(_ sends: [SyncRecord]) -> Data? {
+        guard let last = sends.last else { return nil }
+        return try? JSONEncoder().encode(RememberedSend(epoch: sentEpoch, record: last, earlier: sends.count > 1 ? Array(sends.dropLast()) : nil))
+    }
+
+    /// Which of the `sends` nobody answered iCloud took, by what it holds now (another device may have changed it since): the
+    /// one most like it. As like as each other: the earlier, so that what differs between them counts as changed here since,
+    /// and is settled by time where another device changed it too.
+    static func taken(_ sends: [SyncRecord], server: SyncRecord) -> SyncRecord? {
+        guard sends.count > 1, let type = SyncSchema.type(server.key.type),
+              let there = RecordMerge.normal(server)?.comparable else { return sends.first }
+        var best: (send: SyncRecord, alike: Int)?
+        for send in sends {
+            guard let sent = RecordMerge.normal(send)?.comparable else { continue }
+            let alike = type.fields.filter { sent.fields[$0.key] == there.fields[$0.key] }.count
+            if best.map({ alike > $0.alike }) ?? true { best = (send, alike) }
+        }
+        return best?.send
     }
 
     /// What the ledger remembers of sends without an answer, read whole at a start. One written in an earlier memory
@@ -50,15 +84,15 @@ extension SyncCore {
         for (name, data) in try await ledger.facts(prefix: Self.sentPrefix) {
             guard let kept = try? JSONDecoder().decode(RememberedSend.self, from: data), kept.epoch == sentEpoch else { continue }
             _ = name
-            remembered[kept.record.key] = kept.record
+            remembered[kept.record.key] = (kept.earlier ?? []) + [kept.record]
         }
     }
 
     /// The sends of `key` this device has had no answer for: those of this run (the newest last), or after a relaunch
-    /// the last one written down.
+    /// the ones written down.
     func sendsWithoutAnswer(_ key: SyncKey) -> [SyncRecord] {
         if let sends = unanswered[key], !sends.isEmpty { return sends }
-        return remembered[key].map { [$0] } ?? []
+        return remembered[key] ?? []
     }
 
     /// Adds to `write` the forgetting of what was remembered for `keys` (answered, or a base landed for them).

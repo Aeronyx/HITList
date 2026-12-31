@@ -357,10 +357,10 @@ extension SyncCore {
     func decide(_ key: SyncKey, server: CloudRecord?, local: SyncRecord?) -> Settling {
         let entry = entries[key]
         var base = entry?.base
-        if base == nil, local != nil, let server, !server.record.isDeleted, let sent = remembered[key] {
-            // M5's amendment: no base, but this device remembers what it sent and heard no answer: that is the base,
-            // and the two are settled as M7.
-            base = sent
+        if base == nil, local != nil, let server, !server.record.isDeleted, let sends = remembered[key] {
+            // M5's amendment: no base, but this device remembers what it sent and heard no answer: that is the base (of
+            // several, the one iCloud took), and the two are settled as M7.
+            base = Self.taken(sends, server: server.record)
         } else if let agreed = base, !agreed.isDeleted, local != nil, let server, !server.record.isDeleted {
             let sends = sendsWithoutAnswer(key)
             if !sends.isEmpty { base = Self.agreedThroughSends(agreed, sends: sends, server: server.record) }

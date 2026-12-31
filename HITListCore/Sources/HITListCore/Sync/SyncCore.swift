@@ -43,10 +43,10 @@ public actor SyncCore: SyncTransportDelegate {
     var heldUnder: SyncHold?
     /// A sign-in whose ledger write failed: joined on `resume()` (the transport will not say it twice).
     var joinTo: String?
-    /// What this device last sent for a record while no answer has come (`SyncCore+Sent`): kept on disk as one fact
-    /// per key (`sentFact`), read whole at a start, and only valid for the memory it was written in (`sentEpoch`,
+    /// What this device sent for a record while no answer has come, the oldest first (`SyncCore+Sent`): kept on disk as one
+    /// fact per key (`sentFact`), read whole at a start, and only valid for the memory it was written in (`sentEpoch`,
     /// moved on by every forget).
-    var remembered: [SyncKey: SyncRecord] = [:]
+    var remembered: [SyncKey: [SyncRecord]] = [:]
     var sentEpoch = 0
     /// Records iCloud sent that could not be written because the person had the item changed and not saved, three
     /// tries running (`staleRounds`): kept to be settled again when a save names the item, when everything is
