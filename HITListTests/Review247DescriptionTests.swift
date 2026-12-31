@@ -262,6 +262,23 @@ final class Review247DescriptionTests: XCTestCase {
         XCTAssertFalse(draft.hasPendingChanges(for: try XCTUnwrap(rows.row(ref.taskID)).task))
     }
 
+    /// A task moved to Shared Tasks takes its sub-tasks along as a list in the description, which is read as Markdown since 1.0.3: "__init__"
+    /// had lost its underscores there. And a list that is set in kept its first line only at the margin, with the others under it.
+    func testSubtasksInASharedDescriptionKeepTheirLetters() throws {
+        let context = try store()
+        let (rows, _, _) = try sharedRow("")
+        let task = try task("Mend it", "  - a\n  - b", in: context)
+        for (order, title) in ["Look at __init__ and *this*", "- 1. <b>x</b>", "Plain, 5*3"].enumerated() {
+            let step = TaskItem(title: title)
+            context.insert(step)
+            (step.parent, step.sortOrder) = (task, order)
+        }
+        try context.save()
+        let shared = try TaskActions.sharedCopy(of: task, rows: rows)
+        XCTAssertEqual(NotesText(markdown: shared.task.notes.value).text,
+                       "•\ta\n•\tb\n\n•\tLook at __init__ and *this*\n•\t- 1. <b>x</b>\n•\tPlain, 5*3")
+    }
+
     // MARK: Two write in it at once
 
     /// The card is open on the Mac and written in; meanwhile the phone changes a line, or Claude adds one. Confirm wrote the card's text over it.
