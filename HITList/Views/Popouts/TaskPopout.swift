@@ -207,6 +207,11 @@ struct TaskPopout: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, !isClosing { commitOnLeaving() }
         }
+        // Taken away by none of its own ways out (⌘N, another list, a reminder that is tapped): what was typed lands too, and nothing
+        // asks. Until 1.0.3 it was dropped without a word (review 247).
+        .onDisappear {
+            if !isClosing, !isMoving { commitOnLeaving() }
+        }
         #if os(macOS)
         // ⌘Q with the editor open: what was typed lands, as it does when the iPhone's app goes to the background. Until
         // 1.0 it was dropped without a word (round 39's list).
@@ -810,6 +815,15 @@ struct TaskPopout: View {
         }
     }
 
+    /// The same task goes on in another editor (the iPhone Duo's fold, an iPad's window made narrow), and its typing with it.
+    private var isMoving: Bool {
+        #if os(macOS)
+        false
+        #else
+        carryOver != nil && popouts.state.taskID == taskID
+        #endif
+    }
+
     /// Hands the typing to the next editor of this task, should a fold replace this one (brief 50). Not while
     /// closing: Confirm and Discard are done with it.
     private func keepTyping() {
@@ -836,8 +850,8 @@ struct TaskPopout: View {
     }
 
     private func commitOnLeaving() {
-        // Closed because the task was deleted elsewhere: leave it alone (a write would bring it back).
-        guard let taskID, PopoutController.taskExists(taskID, in: context) else { return }
+        // By id: the card may be going because its task is gone, or because one of two copies of it is (`Deduplicator`).
+        guard let taskID, let task = TaskActions.task(withID: taskID, in: context) else { return }
         if (try? draft.commitOnLeaving(to: task, in: context, parser: parser())) == true { rescheduleNotifications() }
     }
 
@@ -985,6 +999,7 @@ struct TaskPopout: View {
 
     private func delete() {
         guard let taskID else { return }
+        isClosing = true
         Self.deleteAnswered(taskID: taskID, popouts: popouts, in: context)
     }
 

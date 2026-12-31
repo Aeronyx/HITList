@@ -1,0 +1,204 @@
+import XCTest
+import SwiftUI
+import SwiftData
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
+import HITListCore
+@testable import HITList
+
+/// Review 247a (round 45): a description's words in the cards they are written in, when a card goes, the app is left or a save fails.
+@MainActor
+final class Review247DescriptionTests: XCTestCase {
+    #if os(macOS)
+    private typealias Field = NotesNSTextView
+    private typealias Window = NSWindow
+    #else
+    private typealias Field = NotesUITextView
+    private typealias Window = UIWindow
+    #endif
+
+    // MARK: A window with the cards in it
+
+    @MainActor
+    @Observable
+    final class Stage {
+        var phase = ScenePhase.active
+    }
+
+    /// The cards as `PopoutHost` shows them: there while the controller says so.
+    struct Cards: View {
+        let popouts: PopoutController
+        let stage: Stage
+
+        var body: some View {
+            ZStack {
+                if let task = popouts.task { TaskPopout(task: task).id(task.id) }
+                if let ref = popouts.state.sharedTask { SharedTaskPopout(ref: ref).id(ref.taskID) }
+            }
+            .frame(width: 380, height: 640)
+            .environment(popouts)
+            .environment(\.scenePhase, stage.phase)
+        }
+    }
+
+    private var windows: [Window] = []
+    private var containers: [ModelContainer] = []
+    private let stage = Stage()
+
+    override func tearDown() async throws {
+        for window in windows {
+            #if os(macOS)
+            window.contentView = nil
+            window.orderOut(nil)
+            window.close()
+            #else
+            window.isHidden = true
+            window.rootViewController = nil
+            #endif
+        }
+        windows = []
+        containers = []
+    }
+
+    private func spin(_ seconds: TimeInterval = 0.05, until done: () -> Bool = { false }) {
+        #if os(macOS)
+        for _ in 0..<max(1, Int(seconds / 0.01)) where !done() { EventLoop.wait(0.01) }
+        #else
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end, !done() { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+        #endif
+    }
+
+    private func store() throws -> ModelContext {
+        let container = ModelContainerFactory.preview()
+        for task in try container.mainContext.fetch(FetchDescriptor<TaskItem>()) { container.mainContext.delete(task) }
+        try container.mainContext.save()
+        containers.append(container)
+        return container.mainContext
+    }
+
+    private func task(_ title: String, _ notes: String, in context: ModelContext) throws -> TaskItem {
+        let task = TaskItem(title: title, notes: notes)
+        context.insert(task)
+        try context.save()
+        return task
+    }
+
+    private func show(_ popouts: PopoutController, _ context: ModelContext) -> Window {
+        let root = Cards(popouts: popouts, stage: stage).modelContainer(context.container).preferredColorScheme(.dark)
+        #if os(macOS)
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 380, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: root)
+        window.makeKeyAndOrderFront(nil)
+        #else
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = UIHostingController(rootView: root)
+        window.makeKeyAndVisible()
+        #endif
+        windows.append(window)
+        return window
+    }
+
+    private func field(in window: Window) throws -> Field {
+        #if os(macOS)
+        func first(in view: NSView) -> Field? { (view as? Field) ?? view.subviews.lazy.compactMap { first(in: $0) }.first }
+        var found: Field?
+        spin(3) { found = window.contentView.flatMap(first); return (found?.bounds.width ?? 0) > 0 }
+        #else
+        func first(in view: UIView) -> Field? { (view as? Field) ?? view.subviews.lazy.compactMap { first(in: $0) }.first }
+        var found: Field?
+        spin(3) { found = first(in: window); return (found?.bounds.width ?? 0) > 0 }
+        #endif
+        return try XCTUnwrap(found, "the description")
+    }
+
+    /// Words at the end of the description, as the keyboard puts them there.
+    private func type(_ words: String, into field: Field) {
+        #if os(macOS)
+        field.window?.makeFirstResponder(field)
+        spin(0.05)
+        for letter in words {
+            if letter == "\n" { field.insertNewline(nil) } else {
+                field.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+        }
+        #else
+        field.becomeFirstResponder()
+        spin(0.05)
+        for letter in words { field.insertText(String(letter)) }
+        #endif
+        spin(0.05)
+    }
+
+    // MARK: The card is taken away
+
+    /// ⌘N, a reminder that is tapped, another list: the card goes without a question, and what was typed in it went too. It lands, as it
+    /// does when the app is left.
+    func testWhatWasTypedLandsWhenTheCardIsTakenAway() throws {
+        let context = try store()
+        let other = try task("Call the desk", "", in: context)
+        let ways: [(String, (PopoutController) -> Void)] = [
+            ("New Task", { $0.openQuickAdd(.inbox) }), ("another task", { $0.open(other) }), ("another list", { $0.closeAll() }),
+        ]
+        for (what, away) in ways {
+            let task = try task("Pack for the trip", "Bring", in: context)
+            let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "Review247")!)
+            popouts.open(task)
+            let window = show(popouts, context)
+            type(" two towels", into: try field(in: window))
+            XCTAssertEqual(task.notes, "Bring", "typing waits for Confirm")
+            away(popouts)
+            spin(2) { task.notes != "Bring" }
+            XCTAssertEqual(task.notes, "Bring two towels", what)
+            popouts.closeAll()
+        }
+    }
+
+    /// Discard and Confirm mean what they did.
+    #if os(macOS)
+    func testDiscardStillDropsIt() throws {
+        let context = try store()
+        let task = try task("Pack for the trip", "Bring", in: context)
+        let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "Review247")!)
+        popouts.open(task)
+        let window = show(popouts, context)
+        let field = try field(in: window)
+        type(" two towels", into: field)
+        for _ in 0..<2 {
+            field.cancelOperation(nil)
+            spin(0.5) { !popouts.state.isTaskOpen }
+        }
+        XCTAssertFalse(popouts.state.isTaskOpen, "Esc asked, Esc again discarded")
+        spin(0.6)
+        XCTAssertEqual(task.notes, "Bring")
+    }
+    #endif
+
+    /// The task is deleted on another device while its card is written in: the card goes and writes nothing. Of two copies of a task one goes
+    /// (`Deduplicator`): what was typed lands in the one that stays.
+    func testACardWhoseTaskIsDeleted() throws {
+        for hasCopy in [false, true] {
+            let context = try store()
+            let task = try task("Pack for the trip", "Bring", in: context)
+            let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "Review247")!)
+            popouts.open(task)
+            let window = show(popouts, context)
+            type(" two towels", into: try field(in: window))
+            if hasCopy {
+                let copy = TaskItem(title: task.title, notes: task.notes)
+                copy.id = task.id
+                context.insert(copy)
+            }
+            context.delete(task)
+            XCTAssertTrue(popouts.closeTaskIfDeleted(in: context))
+            try context.save()
+            spin(1)
+            XCTAssertEqual(try context.fetch(FetchDescriptor<TaskItem>()).map(\.notes), hasCopy ? ["Bring two towels"] : [])
+        }
+    }
+}
