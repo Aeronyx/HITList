@@ -256,6 +256,7 @@ final class DateMenuUITests: XCTestCase {
     /// A phone on its side is too short for all of the menu: it scrolls, and nothing in it is out of reach.
     func test7OnItsSide() throws {
         app.launch()
+        try XCTSkipUnless(isPhone)
         go("today")
         openTask()
         XCUIDevice.shared.orientation = .landscapeLeft

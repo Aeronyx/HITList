@@ -88,6 +88,8 @@ final class DescriptionEditorUITests: XCTestCase {
     }
 
     func testUndoAndRedoWithTheKeyboardItself() throws {
+        // An iPad takes a made-up key for a keyboard plugged in, and its own goes and comes with each: a minute's wait for every one.
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad)
         openEditor()
         beginDescription()
         app.typeText("Bring\n- milk\neggs")
