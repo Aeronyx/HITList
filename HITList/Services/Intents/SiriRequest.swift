@@ -198,9 +198,9 @@ extension IntentActions {
         var notes = task.notes
         for words in [said.note ?? ""] + said.links.map(\.absoluteString) {
             let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !words.isEmpty, !notes.contains(words) else { continue }
+            guard !words.isEmpty, !holds(notes, words) else { continue }
             // Siri may hand back the description it read with the new words in it.
-            notes = notes.isEmpty || words.contains(notes) ? words : notes + "\n" + words
+            notes = notes.isEmpty || holds(words, notes) ? words : notes + "\n" + words
         }
         if notes != task.notes { task.notes = TaskLimits.clampedNotes(notes) }
 
@@ -210,6 +210,15 @@ extension IntentActions {
 
         let isFlagged = task.priorityValue == .p1
         if let flag = said.isFlagged, flag != isFlagged { task.priorityValue = flag ? .p1 : .p4 }
+    }
+
+    /// Whether `text` has all of `words`, line for line. "ID" is not in "Bring ID card": it is a note of its own, and would be lost.
+    private static func holds(_ text: String, _ words: String) -> Bool {
+        func lines(_ text: String) -> [String] {
+            text.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        let text = lines(text), words = lines(words)
+        return text.indices.contains { text[$0...].starts(with: words) }
     }
 
     /// The names of labels, each once, without the mark people say or write before them.

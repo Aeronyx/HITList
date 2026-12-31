@@ -78,4 +78,20 @@ final class Review247cTests: XCTestCase {
         XCTAssertEqual(try IntentActions.groupsMeant(by: "art", in: context).groups.map(\.name), [])
         XCTAssertEqual(try IntentActions.groupsMeant(by: "my old list", in: context).groups.map(\.name), [])
     }
+
+    // MARK: Siri: a note
+
+    /// "Add a note to Trip: ID." Siri says "with your note", and it has to be there.
+    func testANoteWhoseLettersAreThereAlreadyIsAddedAllTheSame() throws {
+        let trip = try insert("Trip", notes: "Bring ID card")
+        XCTAssertEqual(try IntentActions.changeTask(trip.id, SiriRequest(note: "ID"), in: context, now: now), "Changed ‘Trip’: with your note.")
+        XCTAssertEqual(trip.notes, "Bring ID card\nID")
+    }
+
+    /// The other way round: a description that happens to be in the new words stays.
+    func testANewNoteTakesNoDescriptionsPlace() throws {
+        let gate = try insert("Pick up the key", notes: "12")
+        _ = try IntentActions.changeTask(gate.id, SiriRequest(note: "Flat 112, ring twice"), in: context, now: now)
+        XCTAssertEqual(gate.notes, "12\nFlat 112, ring twice")
+    }
 }
