@@ -503,9 +503,9 @@ final class CloudSyncMonitor {
     /// engine, and its own sync is asked for here (the iPhone's comes from the scene's phase, `HITListApp`).
     private func macCameForward() {
         let now = Date()
-        let session = engineSteady.sessionFrom
+        let session = engineSteady.sessionFrom, leftAt = engineSteady.leftAt
         engineSteady.cameForward(at: now)
-        if engineSteady.sessionFrom != session { engineErrorSince = nil }
+        if engineSteady.sessionFrom != session { engineErrorSince = SyncEngineMarks.errorSince(engineErrorSince, leftAt: leftAt, backAt: now) }
         guard isOnEngine else { return }
         if engineSteady.sessionFrom != session { SyncEngine.shared?.cameForward() }
         engineChanged()
@@ -536,7 +536,7 @@ final class CloudSyncMonitor {
             // On the engine, back after a minute away is a new session: hollow until its own sync has ended. A Mac's
             // scene is "active" whenever its window shows, in front or not: there the app's own activation says it
             // (`macCameForward`), and a launch behind other apps is not yet in front.
-            let session = engineSteady.sessionFrom
+            let session = engineSteady.sessionFrom, leftAt = engineSteady.leftAt
             #if os(macOS)
             seenChanged()
             if NSApplication.shared.isActive { engineSteady.cameForward(at: now) }
@@ -546,7 +546,7 @@ final class CloudSyncMonitor {
             #endif
             // Trouble from before the app was put away has not lasted: nothing could be tried meanwhile. (George's iPhone,
             // 2026-12-30: red the moment it was taken out, on the word of a request from two minutes before.)
-            if engineSteady.sessionFrom != session { engineErrorSince = nil }
+            if engineSteady.sessionFrom != session { engineErrorSince = SyncEngineMarks.errorSince(engineErrorSince, leftAt: leftAt, backAt: now) }
             if isOnEngine { engineChanged() }
             publishShown(now)
             watch(.activated(at: now, idle: idle))

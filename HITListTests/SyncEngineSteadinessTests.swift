@@ -469,8 +469,9 @@ final class SyncEngineSteadinessTests: XCTestCase {
                      "if ModelContainerFactory.isOwnEngineEnabled { SyncEngineBoard.shared.opened(for: .own) }"] {
             XCTAssertTrue(monitor.contains(line), "CloudSyncMonitor no longer has: \(line)")
         }
-        XCTAssertEqual(monitor.components(separatedBy: "if engineSteady.sessionFrom != session { engineErrorSince = nil }").count - 1, 2,
-                       "trouble from before the app was put away has not lasted: the scene's way back, and the Mac's")
+        let away = "if engineSteady.sessionFrom != session { engineErrorSince = SyncEngineMarks.errorSince(engineErrorSince, leftAt: leftAt, backAt: now) }"
+        XCTAssertEqual(monitor.components(separatedBy: away).count - 1, 2,
+                       "trouble has not lasted while the app was put away: the scene's way back, and the Mac's")
         XCTAssertEqual(monitor.components(separatedBy: "engineSteady.left(at:").count - 1, 4,
                        "the app leaving the front: the scene's two phases, the Mac's own notification, the Mac going to sleep")
         guard let bolt = try? String(contentsOf: root.appending(path: "HITList/Support/SyncStatusViews.swift"), encoding: .utf8)
