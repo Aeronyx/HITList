@@ -246,7 +246,8 @@ public enum WidgetCompletion {
         let isAsShown = sameDue(request.seenDue, found.due) && request.seenHasTime == found.hasTime
         // The tap before did its work, and the task is open at the very date this one shows: its next day has come while iCloud does not
         // answer, or it was opened again. That is a new wish. (A switch that takes several flips stays at its date after one.)
-        let isAnother = before.map { isAsShown && !found.isCompleted && (!found.isSwitch || !sameDue($0.seenDue, request.seenDue)) } ?? false
+        var isAnother = false
+        if let before, isAsShown, !found.isCompleted { isAnother = !found.isSwitch || !sameDue(before.seenDue, request.seenDue) }
         if taskHasLiveRequest, !isAnother { return .resolve(.duplicate) }
         if found.isCompleted { return .resolve(.alreadyDone) }
         if !isAsShown { return .resolve(.changedElsewhere) }

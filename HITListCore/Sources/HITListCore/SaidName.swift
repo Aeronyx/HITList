@@ -24,6 +24,10 @@ public enum SaidName {
 
     /// "bills" of "bill", "boxes" of "box", "groceries" of "grocery", "Sam's" of "Sam".
     private static func isMore(_ longer: String, than word: String) -> Bool {
-        ["s", "es", "'s", "’s"].contains { longer == word + $0 } || (word.last == "y" && longer == word.dropLast() + "ies")
+        let endings: [String] = ["s", "es", "'s", "’s"]
+        for ending in endings where longer == "\(word)\(ending)" { return true }
+        guard word.hasSuffix("y") else { return false }
+        let stem = String(word.dropLast())
+        return longer == "\(stem)ies"
     }
 }
