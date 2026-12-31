@@ -37,8 +37,7 @@ extension SyncEngine {
         if let launch { return launch }
         isStarted = true
         let task = Task {
-            // Not before this: the app calls `begin()` from its `init`, where there is no `UIApplication` yet to ask for time.
-            holdAwake()
+            holdAwake() // on an iPhone asked for in earnest once the launch has ended (`SyncAwake.launched`)
             await startUp()
             isReady = true
             let waiting = readyWaiters

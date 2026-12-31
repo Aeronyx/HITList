@@ -456,7 +456,6 @@ final class SyncEngineAskingTests: XCTestCase {
         let awake = SyncAwake { _ in asked += 1; return { given += 1 } }
         let phone = phone(isOpen: false, pumps: true, awake: awake)
         phone.engine.begin()
-        XCTAssertFalse(awake.isHeld, "the app begins it in its init, where there is no UIApplication to ask")
         await until("held while it starts: a push may have launched the app") { awake.isHeld }
         await phone.road.open()
         _ = await phone.engine.begin().value
@@ -471,6 +470,45 @@ final class SyncEngineAskingTests: XCTestCase {
         await until("given back") { !awake.isHeld && phone.board.status?.waiting == 0 }
         XCTAssertEqual(asked, given)
     }
+
+    /// The engine begins in the app's `init`, where there is no `UIApplication` to ask: nobody answers, and it is asked again as
+    /// soon as the app's delegate says that there is one. Never before.
+    func testTheSystemIsAskedAgainOnceThereIsAnApplication() throws {
+        var isThere = false
+        let awake = SyncAwake { _ in
+            guard isThere else { return nil }
+            return {}
+        }
+        awake.set(true)
+        XCTAssertFalse(awake.isHeld)
+        isThere = true
+        awake.set(true)
+        XCTAssertTrue(awake.isHeld)
+        awake.set(false)
+        XCTAssertFalse(awake.isHeld)
+        // The app's own (read in the source: hosted tests leave the system alone).
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard let own = try? String(contentsOf: root.appending(path: "HITList/Services/SyncEngine/SyncAwake.swift"), encoding: .utf8),
+              let app = try? String(contentsOf: root.appending(path: "HITList/Services/Sync/SyncAppDelegate.swift"), encoding: .utf8)
+        else { throw XCTSkip("the sources are out of this process's reach") }
+        let asks = try XCTUnwrap(own.range(of: "UIApplication.shared.beginBackgroundTask"))
+        XCTAssertTrue(own[..<asks.lowerBound].contains("guard hasLaunched else { return nil }"))
+        let launch = try XCTUnwrap(app.range(of: "didFinishLaunchingWithOptions")), says = try XCTUnwrap(app.range(of: "SyncAwake.launched()"))
+        XCTAssertLessThan(launch.lowerBound, says.lowerBound)
+        XCTAssertEqual(app.components(separatedBy: "SyncAwake.launched()").count, 2, "in one place alone")
+    }
+
+    #if os(iOS)
+    /// On an iPhone the system gives the time and takes it back.
+    func testTheSystemGivesTheTimeAndTakesItBack() {
+        SyncAwake.launched()
+        let awake = SyncAwake.system(isTesting: false)
+        awake.set(true)
+        XCTAssertTrue(awake.isHeld)
+        awake.set(false)
+        XCTAssertFalse(awake.isHeld)
+    }
+    #endif
 
     func testTimeThatRanOutIsNotAskedForAgainInTheSameStretch() {
         var over: (@MainActor () -> Void)?

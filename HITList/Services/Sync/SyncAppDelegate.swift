@@ -107,6 +107,7 @@ final class SyncAppDelegate: NSObject, UIApplicationDelegate {
         // app asks too: registering is idempotent, shows no prompt (silent pushes need no permission), and
         // the token can change between launches, which is why Apple asks apps to register at every launch.
         application.registerForRemoteNotifications()
+        SyncAwake.launched() // round 45: from here on the engine, which began in the app's `init`, may ask for background time
         return true
     }
 

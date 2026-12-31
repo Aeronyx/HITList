@@ -38,11 +38,23 @@ final class SyncAwake {
         giveBack?()
     }
 
-    /// The app's: iOS's background time. A Mac app is not suspended, and hosted tests leave the system alone.
+    /// Whether there is an application to ask. There is none yet in the app's `init`, where the engine begins.
+    private static var hasLaunched = false
+
+    /// Said by the app's delegate as the launch ends: from here on the system can be asked, and an engine that began before is
+    /// kept awake from now on.
+    static func launched() {
+        hasLaunched = true
+        SyncEngine.shared?.holdAwake()
+    }
+
+    /// The app's: iOS's background time, never before `launched`. A Mac app is not suspended, and hosted tests leave the system
+    /// alone.
     static func system(isTesting: Bool = SyncAppDelegateSupport.isTesting) -> SyncAwake {
         #if os(iOS)
         guard !isTesting else { return SyncAwake { _ in nil } }
         return SyncAwake { over in
+            guard hasLaunched else { return nil }
             var id = UIBackgroundTaskIdentifier.invalid
             id = UIApplication.shared.beginBackgroundTask(withName: "Sync with iCloud") { MainActor.assumeIsolated { over() } }
             guard id != .invalid else { return nil }
