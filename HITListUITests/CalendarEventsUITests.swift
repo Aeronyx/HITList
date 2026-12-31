@@ -109,7 +109,7 @@ final class CalendarEventsUITests: XCTestCase {
 
         // The event has the task's name and stands above it, and has pushed the task under the bar.
         let named = app.staticTexts.matching(NSPredicate(format: "label == 'Reply to Sam about the lease'"))
-        func row() -> XCUIElement { named.element(boundBy: named.count - 1) }
+        func row() -> XCUIElement { named.allElementsBoundByIndex.max { $0.frame.minY < $1.frame.minY } ?? named.firstMatch }
         XCTAssertGreaterThan(named.count, 1, "the event and the task")
         for _ in 0..<4 where row().frame.maxY > app.frame.height - 170 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
