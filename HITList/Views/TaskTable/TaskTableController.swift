@@ -514,10 +514,14 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         case never
     }
 
-    private static var isThisInkTheLiveRow: Bool {
+    /// Known to be the live row to the pixel on macOS 27 and a screen of two pixels a point. On macOS 26 it was half a point off
+    /// (2026-12-31), and a row would twitch as the mouse comes to it.
+    private var isInkTheLiveRow: Bool {
         #if DEBUG
+        // Their tests are about when a row is which, on any Mac.
         if TaskTableRecord.goesByKeyboard != nil { return true }
         #endif
+        guard scale == 2 else { return false }
         if #available(macOS 27, *) { return true } else { return false }
     }
 
@@ -525,9 +529,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         #if DEBUG
         if TaskTableRecord.isAlwaysLive { return .never }
         #endif
-        // Known to be the live row to the pixel on macOS 27 and a screen of two pixels a point. On macOS 26 it was half a point off
-        // (2026-12-31), and a row would twitch as the mouse comes to it.
-        guard Self.isThisInkTheLiveRow, scale == 2 else { return .never }
+        guard isInkTheLiveRow else { return .never }
         let looks = NSWorkspace.shared
         guard !looks.isVoiceOverEnabled, !TaskRowSpeech.forced, !looks.accessibilityDisplayShouldDifferentiateWithoutColor,
               !looks.accessibilityDisplayShouldIncreaseContrast else { return .never }

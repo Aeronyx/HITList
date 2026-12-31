@@ -275,7 +275,7 @@ final class InlineAddRoomTests: XCTestCase {
         try open(tasks: 40)
         for attempt in 1...4 {
             stage.waitForRows()
-            let rows = (1...3).map { stage.rowView($0 + 1) }, start = CACurrentMediaTime()
+            let rows = (1...3).map { stage.rowView($0 + 1) }, height = stage.table.rect(ofRow: 2).height, start = CACurrentMediaTime()
             var taps: [TimeInterval] = []
             let count = stage.table.numberOfRows
             let film = try stage.film(["under": stage.rowView(8)], for: 1, until: { stage.table.numberOfRows <= count - 3 }) {
@@ -288,7 +288,7 @@ final class InlineAddRoomTests: XCTestCase {
             let from = try XCTUnwrap(film.first?.tops["under"]), to = try XCTUnwrap(film.last?.tops["under"])
             // A Mac with too much to do let the first one go before the next was checked: again.
             if attempt < 4, zip(taps, taps.dropFirst()).contains(where: { $1 - $0 > 0.3 }) || !film.isSmooth { continue }
-            XCTAssertEqual(from - to, 3 * 58.5, accuracy: 1, "three rows have gone")
+            XCTAssertEqual(from - to, 3 * height, accuracy: 1, "three rows have gone")
             let setsOut = try XCTUnwrap(film.setsOut("under")).time
             XCTAssertGreaterThan(setsOut, taps[2] + 0.36, "the list moved before the last check was seen: \(taps)")
             XCTAssertLessThan(try XCTUnwrap(film.first { abs(($0.tops["under"] ?? 0) - to) < 0.5 }).time - setsOut, 0.45, "in one movement")

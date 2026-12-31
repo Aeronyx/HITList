@@ -41,7 +41,10 @@ final class TaskRowHeightTests: XCTestCase {
         return window
     }()
 
-    private func laidOut(_ view: some View, width: CGFloat, scale: CGFloat = 2) -> CGFloat {
+    /// This Mac's screen, and a coarser one made up. (A finer one than the Mac has can't be: GitHub's has one pixel a point.)
+    private static var scales: [CGFloat] { (NSScreen.main?.backingScaleFactor ?? 2) == 1 ? [1] : [2, 1] }
+
+    private func laidOut(_ view: some View, width: CGFloat, scale: CGFloat) -> CGFloat {
         let window = scale == 1 ? coarse : window
         let host = NSHostingView(rootView: view.frame(width: width).fixedSize())
         window.contentView = host
@@ -100,7 +103,7 @@ final class TaskRowHeightTests: XCTestCase {
             let width = [388, 420, 560, 828, 1300][random.next(5)] + CGFloat(random.next(60)) / 2
             let row = TaskRow(task: task, now: now, showProject: style.showsProject, hidesDay: style.hidesDay, onToggleCompletion: {})
                 .padding(ListMetrics.rowInsets(compact: style.compact)).environment(popouts).modelContainer(container).font(HITType.body)
-            for scale in [CGFloat(2), 1] {
+            for scale in Self.scales {
                 let reckoned = TaskRowHeight(task, style).height(in: width.rounded(), scale: scale) { TaskRowFacts(task, style) }
                 XCTAssertEqual(TaskRowHeight.onPixels(reckoned, scale: scale), laidOut(row, width: width.rounded(), scale: scale), accuracy: 0.01,
                                "\(index) at \(scale)x: “\(task.title)”, \(task.labelList.map(\.name)), \(task.project?.name ?? "no Group"), \(style) in \(width)")
@@ -125,8 +128,11 @@ final class TaskRowHeightTests: XCTestCase {
             let width = [388, 420, 560, 828, 1300][random.next(5)] + CGFloat(random.next(60)) / 2
             let row = SharedTaskListRow(row: shared, now: now, showGroup: style.showsProject, hidesDay: style.hidesDay, onToggleCompletion: {})
                 .padding(ListMetrics.rowInsets(compact: style.compact)).environment(popouts).modelContainer(container).font(HITType.body)
-            let reckoned = TaskRowHeight(shared, style).height(in: width) { TaskRowFacts(shared, style) }
-            XCTAssertEqual(reckoned, laidOut(row, width: width), accuracy: 0.01, "\(index): “\(task.title.value)”, \(shared.people.count) people, \(style) in \(width)")
+            for scale in Self.scales {
+                let reckoned = TaskRowHeight(shared, style).height(in: width.rounded(), scale: scale) { TaskRowFacts(shared, style) }
+                XCTAssertEqual(TaskRowHeight.onPixels(reckoned, scale: scale), laidOut(row, width: width.rounded(), scale: scale), accuracy: 0.01,
+                               "\(index) at \(scale)x: “\(task.title.value)”, \(shared.people.count) people, \(style) in \(width)")
+            }
         }
     }
 

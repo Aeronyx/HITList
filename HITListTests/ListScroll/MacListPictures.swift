@@ -112,6 +112,7 @@ final class TaskTableLooksTests: XCTestCase {
     }
 
     func testOursIsTheSystemsToThePixel() throws {
+        try XCTSkipUnless(NSScreen.main?.backingScaleFactor == 2, "compared on a screen of two pixels a point, where rows are ink")
         let group = try MacScrollStage.fill(container.mainContext, with: 60, inOneGroup: false)
         // One right under a header in the lists that have them, and one among others.
         let urgent = try container.mainContext.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)])).filter { $0.parent == nil && $0.priority == 1 }
