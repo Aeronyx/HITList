@@ -10,5 +10,7 @@ enum TaskTableRecord {
     static var usesTheSystemsList = false
     /// No row is ever ink: what the pictures are worth.
     static var isAlwaysLive = false
+    /// System Settings → Keyboard → Keyboard navigation, whatever this Mac has.
+    static var goesByKeyboard: Bool?
 }
 #endif

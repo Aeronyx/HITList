@@ -25,6 +25,14 @@ final class TaskTableView: NSTableView {
     var willTile: () -> Void = {}
     /// The mouse is over the list and has moved.
     var mouseHasMoved: () -> Void = {}
+    var menuOfRow: (Int, NSEvent) -> NSMenu? = { _, _ in nil }
+
+    /// A row's menu is the table's to show, as in the system's list: it draws a ring round the row that it is for.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        menu = row < 0 ? nil : menuOfRow(row, event)
+        return super.menu(for: event)
+    }
 
     override class var isCompatibleWithResponsiveScrolling: Bool { true }
 
@@ -44,11 +52,13 @@ final class TaskTableView: NSTableView {
 
     private static let all = NSHashTable<TaskTableView>.weakObjects()
 
-    /// Each page has a table of its own, and the keys go with the person to the next one.
+    /// Each page has a table of its own, and the keys go with the person to the next one. (The window is known by its number: it may be on its
+    /// way out itself, and then nothing may hold on to it, not even weakly.)
     override func viewWillMove(toWindow new: NSWindow?) {
         if new == nil, let window, window.firstResponder === self {
-            DispatchQueue.main.async { [weak window] in
-                guard let window, window.firstResponder === window, let next = Self.all.allObjects.first(where: { $0.window === window }) else { return }
+            let number = window.windowNumber
+            DispatchQueue.main.async {
+                guard let next = Self.all.allObjects.first(where: { $0.window?.windowNumber == number }), let window = next.window, window.firstResponder === window else { return }
                 window.makeFirstResponder(next)
             }
         }
@@ -88,8 +98,8 @@ final class TaskTableRowView: NSTableRowView {
     var isHeader = false { didSet { if isHeader != oldValue { needsLayout = true } } }
 
     static let margin: CGFloat = 16
-    /// Above and below a header, as the system's list has it.
-    static let headerMargin: CGFloat = 4
+    /// Above and below a header, as the system's list has it, and between two sections of which the second has none.
+    static let headerMargin: CGFloat = 4, gap: CGFloat = 20
 
     /// A header held at the top covers all that goes by under it. (The system's list let a strip of 4 points show over and under its words.)
     override var isFloating: Bool { didSet { if isFloating != oldValue { needsLayout = true } } }
@@ -131,7 +141,7 @@ final class TaskTableRowView: NSTableRowView {
         hairline.isHidden = isHeader || line == nil || isSelected || isNextRowSelected
         hairline.backgroundColor = color
         hairline.frame = place
-        guard isHeader, line != nil else { return overlay.removeFromSuperview() }
+        guard isHeader, line != nil, !isNextRowSelected else { return overlay.removeFromSuperview() }
         overlay.frame = place
         overlay.layer?.backgroundColor = color
         if subviews.last !== overlay { addSubview(overlay) }
@@ -187,23 +197,40 @@ final class TaskTableCell: NSView {
         host?.removeFromSuperview()
     }
 
+    func showNothing() {
+        host?.removeFromSuperview()
+        picture?.removeFromSuperview()
+    }
+
     /// The theme's colors are others now.
     func drawAgain() { picture?.drawAgain() }
 
-    /// A press is the live row's: it is there before AppKit has found out who takes it. A mouse that only moves, and fingers that scroll, need
-    /// none for that.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
-        guard isInk, hit != nil else { return hit }
-        switch NSApp.currentEvent?.type {
-        case .scrollWheel, .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged: return hit
-        default:
-            comesAlive(self)
-            return super.hitTest(point)
-        }
+    /// When the press came that woke the row.
+    private var woken: TimeInterval?
+
+    private func wake(for press: NSEvent) {
+        guard isInk else { return }
+        comesAlive(self)
+        if !isInk { woken = press.timestamp }
     }
 
-    /// And so is a question from VoiceOver or anything like it.
+    /// A press finds nobody in a row in ink. It begins anew then, with the live row in its place.
+    override func mouseDown(with event: NSEvent) {
+        wake(for: event)
+        guard woken == event.timestamp else { return super.mouseDown(with: event) }
+        woken = nil
+        window?.sendEvent(event)
+    }
+
+    /// A window that is not in front asks, more than once, whether the press is to do something besides bringing it there: a live row's buttons
+    /// take it.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        event.map(wake)
+        guard let event, woken == event.timestamp, let host else { return super.acceptsFirstMouse(for: event) }
+        return host.acceptsFirstMouse(for: event)
+    }
+
+    /// A question from VoiceOver or anything like it is the live row's.
     override func accessibilityChildren() -> [Any]? {
         if isInk { comesAlive(self) }
         return super.accessibilityChildren()
@@ -217,6 +244,10 @@ final class TaskTableCell: NSView {
 
 /// A hosting view that has the size its row gives it, wherever in the window it is.
 final class TaskTableHost<Root: View>: NSHostingView<Root> {
+    /// The table shows it (`TaskTableView.menu(for:)`).
+    override func menu(for event: NSEvent) -> NSMenu? { nil }
+    func menuOfItsOwn(for event: NSEvent) -> NSMenu? { super.menu(for: event) }
+
     required init(rootView: Root) {
         super.init(rootView: rootView)
         sizingOptions = []

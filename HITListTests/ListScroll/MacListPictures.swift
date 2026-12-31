@@ -40,6 +40,15 @@ final class MacListPage {
     var table: NSTableView { Self.all(root).compactMap { $0 as? NSTableView }.max { $0.numberOfRows < $1.numberOfRows }! }
     var scroll: NSScrollView { table.enclosingScrollView! }
 
+    /// To the very end, wherever that is once its rows have been seen.
+    func goToTheEnd() {
+        for _ in 0..<12 {
+            let length = table.frame.height
+            go(to: length + scroll.contentInsets.top + scroll.contentInsets.bottom - scroll.contentView.bounds.height)
+            if table.frame.height == length { break }
+        }
+    }
+
     func go(to top: CGFloat) {
         let clip = scroll.contentView
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: top - scroll.contentInsets.top))
@@ -104,7 +113,9 @@ final class TaskTableLooksTests: XCTestCase {
 
     func testOursIsTheSystemsToThePixel() throws {
         let group = try MacScrollStage.fill(container.mainContext, with: 60, inOneGroup: false)
-        let first = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<TaskItem>()).first { $0.parent == nil && $0.priority == 1 })
+        // One right under a header in the lists that have them, and one among others.
+        let urgent = try container.mainContext.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)])).filter { $0.parent == nil && $0.priority == 1 }
+        let first = try XCTUnwrap(urgent.first { $0.title.hasPrefix("Call year read Sunday") }), other = try XCTUnwrap(urgent.first { $0 !== first })
         for index in 0..<6 {
             let done = TaskItem(title: "Order number \(index) of the filters")
             (done.isCompleted, done.completedAt) = (true, Date())
@@ -131,15 +142,24 @@ final class TaskTableLooksTests: XCTestCase {
                 heights.append((0..<page.table.numberOfRows).map { page.table.rect(ofRow: $0).height }.filter { $0 > 0 })
                 page.go(to: 433)
                 look("scrolled")
+                popouts.selectedTask = other
+                page.go(to: 0)
+                look("another chosen")
                 popouts.selectedTask = first
                 page.go(to: 0)
                 look("chosen")
+                // As it is while the list has the keys, in a window that is in front.
+                page.table.enumerateAvailableRowViews { view, _ in view.isEmphasized = true }
+                look("chosen, with the keys")
+                // Last: a jump back up from there leaves the system's list with the last section's header at its top.
+                page.goToTheEnd()
+                look("at the end")
                 page.close()
                 XCTAssertEqual(TaskTableRecord.corrections, [], "\(name): every height was right before its row was built")
             }
             for (state, pair) in pictures.sorted(by: { $0.key < $1.key }) where pair.count == 2 {
                 // Over and under a floating header the system's list let the rows show through; ours does not.
-                let floats = state.hasSuffix("scrolled") && item != .inbox || state == "inbox by group scrolled"
+                let floats = (state.hasSuffix("scrolled") || state.hasSuffix("at the end")) && (item != .inbox || name == "inbox by group")
                 let (place, pixels, most) = PixelDifference.between(pair[0], pair[1], below: floats ? (name == "today by group" ? 128 : 98) : 0)
                 if pixels > 0 { keep(pair[0], "\(state) system"); keep(pair[1], "\(state) ours") }
                 XCTAssertEqual(pixels, 0, "\(state): they differ in \(place), by up to \(most) of 255")

@@ -107,14 +107,16 @@ final class MacListScrollMeasurements: XCTestCase {
         }
     }
 
-    /// The frames in which a list comes to rest, a live row in each, and the first of the scroll after it, in which those rows go again.
+    /// The frames in which a list comes to rest with the mouse over it, those with a live row that is built, and the first of the scroll after
+    /// it, in which those rows go again.
     func testWhatARestCosts() throws {
+        defer { MadeUpMouse.leave() }
         try each { stage, name in
-            var rests: [Double] = [], starts: [[Double]] = [[], [], []], firsts: [Double] = []
+            MadeUpMouse.move(in: stage.window, to: stage.mouse)
+            var rests: [Double] = [], starts: [[Double]] = [[], [], []]
             for turn in 0..<12 {
                 let film = ScrollFilm(ScrollPlayer.flick(turn % 2 == 0 ? 90 : -90, glides: 30), on: stage, rest: 0.6)
                 for (index, frame) in film.frames.enumerated() where film.looks[index + 1].bodies > film.looks[index].bodies { rests.append(frame.work) }
-                firsts.append(film.frames[0].work)
                 starts[0] += film.frames[0..<1].map(\.work)
                 starts[1] += film.frames[1..<4].map(\.work)
                 starts[2] += film.frames[4..<12].map(\.work)
@@ -161,9 +163,9 @@ final class MacListScrollMeasurements: XCTestCase {
                 let from = stage.look().offset - stage.scroll.contentInsets.top
                 let beats = LiveScroll.run(stage.scroll, from: from, to: from + CGFloat(step) * 200, step: CGFloat(step))
                 let gaps = zip(beats, beats.dropFirst()).map { ($1.time - $0.time) * 1000 }, works = beats.dropFirst().map(\.work)
-                say("\(name) live: from \(Int(beats.first?.offset ?? 0)) by way of \(Int(beats.map(\.offset).max() ?? 0)) to \(Int(beats.last?.offset ?? 0))")
-                say(String(format: "%@ live %.0f pt a frame: %d beats of 400 | gap ms median / 99th / worst %.1f / %.1f / %.1f, over 12 ms %d, over 25 ms %d | work ms %.2f / %.2f / %.2f, over 8.3 ms %d, over 25 ms %d",
-                           name, step, beats.count, gaps.at(0.5), gaps.at(0.99), gaps.max() ?? 0, gaps.count { $0 > 12 }, gaps.count { $0 > 25 },
+                let steps = zip(beats, beats.dropFirst()).reduce(0) { $0 + abs($1.1.offset - $1.0.offset) } / step
+                say(String(format: "%@ live %.0f pt a frame: %d beats for %.0f steps | gap ms median / 99th / worst %.1f / %.1f / %.1f, over 12 ms %d, over 25 ms %d | work ms %.2f / %.2f / %.2f, over 8.3 ms %d, over 25 ms %d",
+                           name, step, beats.count, steps, gaps.at(0.5), gaps.at(0.99), gaps.max() ?? 0, gaps.count { $0 > 12 }, gaps.count { $0 > 25 },
                            works.at(0.5), works.at(0.99), works.max() ?? 0, works.count { $0 > 8.3 }, works.count { $0 > 25 }))
             }
         }
@@ -191,14 +193,82 @@ final class MacListScrollMeasurements: XCTestCase {
         }
     }
 
+    /// The window drawn narrower and wider, a step in every frame.
+    func testWhatAResizeCosts() throws {
+        try each { stage, name in
+            stage.go(to: 3000)
+            EventLoop.wait(0.5)
+            var works: [Double] = []
+            for step in 0..<60 {
+                let start = ScrollPlayer.worked
+                stage.window.setFrame(NSRect(origin: stage.window.frame.origin, size: NSSize(width: 1100 - 6 * CGFloat(step < 30 ? step : 60 - step), height: 860)), display: true)
+                stage.window.contentView?.layoutSubtreeIfNeeded()
+                stage.window.displayIfNeeded()
+                CATransaction.flush()
+                works.append(ScrollPlayer.worked - start)
+                EventLoop.wait(0.004)
+            }
+            say(String(format: "%@ a step of a resize: %.2f / %.2f / %.2f ms", name, works.at(0.5), works.at(0.99), works.max() ?? 0))
+        }
+    }
+
+    /// From the click in the sidebar until the page rests: what the main thread worked, and how long the first look at its rows took.
+    func testWhatAPageCostsToOpen() throws {
+        try each { stage, name in
+            let here: SidebarItem = switch stage.page { case .inbox: .inbox; case .today: .today; case .group: .project(stage.group.id) }
+            var works: [Double] = [], firsts: [Double] = []
+            for _ in 0..<6 {
+                ProbeDriver.shared.send(.open(.completed))
+                EventLoop.wait(0.8)
+                let start = ScrollPlayer.worked
+                ProbeDriver.shared.send(.open(here))
+                var first: Double?
+                for _ in 0..<200 {
+                    EventLoop.wait(0.004)
+                    if first == nil, (stage.table?.numberOfRows ?? 0) > 50 { first = ScrollPlayer.worked - start }
+                }
+                works.append(ScrollPlayer.worked - start)
+                firsts.append(first ?? 0)
+            }
+            say(String(format: "%@ opened: %.0f ms of work until its rows are there, %.0f until it rests (medians of 6)", name, firsts.at(0.5), works.at(0.5)))
+        }
+    }
+
+    /// The pages as they are to be seen: at the top, on the way, at rest with the mouse on a row, and at the end.
+    func testPictures() throws {
+        defer { MadeUpMouse.leave() }
+        try each { stage, name in
+            @MainActor func keep(_ what: String) {
+                guard let image = stage.picture(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+                let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+                attachment.name = "\(name), \(what)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            stage.go(to: 0)
+            EventLoop.wait(0.4)
+            keep("at the top")
+            _ = ScrollPlayer(stage.scroll).play(ScrollPlayer.pull(60, frames: 40))
+            keep("on the way")
+            MadeUpMouse.move(in: stage.window, to: stage.mouse)
+            EventLoop.wait(0.6)
+            keep("with the mouse on a row")
+            MadeUpMouse.leave()
+            stage.go(to: 1e6)
+            EventLoop.wait(0.4)
+            keep("at the end")
+        }
+    }
+
     /// What the page's list is made of, for whoever has to draw the same.
     func testWhatTheListIs() throws { try each { stage, _ in describe(stage) } }
 
     private func describe(_ stage: MacScrollStage) {
         let table = stage.table!, scroll = stage.scroll
         say("table \(Swift.type(of: table)) : \(String(describing: table.superclass)), delegate \(table.delegate.map { String(describing: Swift.type(of: $0)) } ?? "none")")
-        say("automatic heights \(table.usesAutomaticRowHeights), rowHeight \(table.rowHeight), floats \(table.floatsGroupRows), style \(table.style.rawValue)/\(table.effectiveStyle.rawValue), spacing \(table.intercellSpacing), grid \(table.gridStyleMask.rawValue), highlight \(table.selectionHighlightStyle.rawValue)")
-        say("scroll \(Swift.type(of: scroll)) insets \(scroll.contentInsets), automatic \(scroll.automaticallyAdjustsContentInsets), scroller \(scroll.scrollerStyle.rawValue), elasticity \(scroll.verticalScrollElasticity.rawValue), clip \(Swift.type(of: scroll.contentView)), responsive \(Swift.type(of: table).isCompatibleWithResponsiveScrolling) \(Swift.type(of: scroll).isCompatibleWithResponsiveScrolling)")
+        say("automatic heights \(table.usesAutomaticRowHeights), rowHeight \(table.rowHeight), floats \(table.floatsGroupRows), style \(table.style.rawValue)/\(table.effectiveStyle.rawValue), spacing \(table.intercellSpacing), focus ring \(table.focusRingType.rawValue)/\(scroll.focusRingType.rawValue), grid \(table.gridStyleMask.rawValue), highlight \(table.selectionHighlightStyle.rawValue)")
+        say("scroll \(Swift.type(of: scroll)) insets \(scroll.contentInsets), automatic \(scroll.automaticallyAdjustsContentInsets), scroller \(scroll.scrollerStyle.rawValue), elasticity \(scroll.verticalScrollElasticity.rawValue) \(scroll.horizontalScrollElasticity.rawValue), clip \(Swift.type(of: scroll.contentView)), responsive \(Swift.type(of: table).isCompatibleWithResponsiveScrolling) \(Swift.type(of: scroll).isCompatibleWithResponsiveScrolling)")
+        say("first row at \(table.rect(ofRow: 0)), last ends at \(table.rect(ofRow: table.numberOfRows - 1).maxY) of \(table.frame.height) in \(scroll.contentView.bounds)")
         func tree(_ view: NSView, _ depth: Int, _ limit: Int) {
             guard depth <= limit else { return }
             say(String(repeating: "  ", count: depth) + "\(Swift.type(of: view)) \(view.frame) layer \(view.layer.map { String(describing: Swift.type(of: $0)) } ?? "none") areas \(view.trackingAreas.count)")
@@ -228,11 +298,35 @@ final class MacListScrollMeasurements: XCTestCase {
                                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
         var hit = stage.window.contentView?.superview?.hitTest(place), names: [String] = []
         while let view = hit, names.count < 12 {
-            names.append("\(Swift.type(of: view)) \(view.menu(for: press).map { "menu of \($0.items.map(\.title))" } ?? "none")")
+            names.append("\(view.menu(for: press).map { "menu of \($0.items.map(\.title))" } ?? "none") by \(Swift.type(of: view))")
             if view === table { break }
             hit = view.superview
         }
         for name in names { say("under a right click: \(name.prefix(300))") }
+        func floats(_ when: String) {
+            var found: [String] = []
+            for view in MacListPage.all(scroll) {
+                if let row = view as? NSTableRowView, row.isFloating || row.superview !== table { found.append("row \(table.row(for: row)) floating \(row.isFloating) at \(row.convert(row.bounds, to: nil).minY) in \(Swift.type(of: row.superview!)) hidden \(row.isHiddenOrHasHiddenAncestor)") }
+            }
+            say("\(when): offset \(stage.look().offset), \(found.joined(separator: "; "))")
+        }
+        for (when, offset) in [("at the end", CGFloat(1e6)), ("back at the top", 0), ("in the middle", 1500), ("back at the top", 0)] {
+            stage.go(to: offset)
+            EventLoop.wait(0.4)
+            floats(when)
+        }
+        stage.scroll.contentView.scroll(to: NSPoint(x: stage.scroll.contentView.bounds.minX, y: stage.scroll.contentView.bounds.minY + 1))
+        EventLoop.wait(0.2)
+        floats("a point down")
+        var offset = NSPoint.zero
+        let image = table.dragImageForRows(with: [2], tableColumns: table.tableColumns, event: press, offset: &offset)
+        say("dragged: \(image.size) from \(offset)")
+        if let data = image.tiffRepresentation {
+            let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.tiff")
+            attachment.name = "dragged \(Swift.type(of: table))"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
     }
 }
 #endif

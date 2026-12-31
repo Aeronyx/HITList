@@ -87,6 +87,28 @@ final class TaskRowHeightTests: XCTestCase {
         }
     }
 
+    /// A shared task's row, with whom it is shared.
+    func testASharedTasksRowIsAsTallAsItSays() throws {
+        var random = TaskActions.SeedRandom(seed: 64)
+        let store = SharedTasksStore(persistence: .memory), now = Date(), today = Calendar.current.startOfDay(for: now)
+        store.setMe("_me000000000000000000000000000000")
+        let trip = try store.createList(title: "Trip")
+        let people = ["Sam", "Alex", "Kim", "Robin", "Jo", "Max"].map { SharedPerson(id: $0, name: $0, avatar: nil, isOwner: false, isMe: false, isPending: false, memberID: SharedMemberID($0)) }
+        let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "TaskRowHeightTests")!, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))
+        for index in 0..<TestDepth.of(30, whole: 300) {
+            let timed = random.next(2) == 0, day = Calendar.current.date(byAdding: .day, value: random.next(400) - 200, to: today)!
+            let task = try store.addTask(to: trip.id, title: words(&random, 24), notes: random.next(2) == 0 ? words(&random, 20) : "",
+                                         due: random.next(4) == 0 ? nil : SharedDue(date: day.addingTimeInterval(timed ? 45_900 : 0), hasTime: timed))
+            let shared = SharedRow(task: task, list: try XCTUnwrap(store.list(trip.id)), people: Array(people.prefix(random.next(7))))
+            let style = TaskRowStyle(showsProject: random.next(3) != 0, hidesDay: random.next(3) == 0, compact: random.next(3) == 0, now: now)
+            let width = [388, 420, 560, 828, 1300][random.next(5)] + CGFloat(random.next(60)) / 2
+            let row = SharedTaskListRow(row: shared, now: now, showGroup: style.showsProject, hidesDay: style.hidesDay, onToggleCompletion: {})
+                .padding(ListMetrics.rowInsets(compact: style.compact)).environment(popouts).modelContainer(container).font(HITType.body)
+            let reckoned = TaskRowHeight(shared, style).height(in: width) { TaskRowFacts(shared, style) }
+            XCTAssertEqual(reckoned, laidOut(row, width: width), accuracy: 0.01, "\(index): “\(task.title.value)”, \(shared.people.count) people, \(style) in \(width)")
+        }
+    }
+
     /// Nothing is ever judged too narrow: what a line is at the most is never less than what it is.
     func testLettersAreNeverUnderestimated() {
         var random = TaskActions.SeedRandom(seed: 9)

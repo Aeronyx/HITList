@@ -842,14 +842,10 @@ private struct TaskListContent: View {
 
     private func table(_ groups: [Group], byHand hand: HandSort?) -> some View {
         let leftOut = currentListing.leftOutCompleted
-        var lines: [TaskTableLine] = []
-        for (index, group) in groups.enumerated() {
-            if let kind = group.headerKind { lines.append(.header(group.id, section: index, kind: kind)) }
-            lines += (group.events ?? []).map(TaskTableLine.event)
-            lines += group.rows.map { .row($0, section: index) }
-        }
-        if selection != .completed { lines.append(.add(InlineAddRow.closedHeight(room: leftOut ? 0 : ListMetrics.addRowRoom))) }
-        if leftOut { lines.append(.foot) }
+        // As `placeSections` names them.
+        let lines = [TaskTableLine](groups.enumerated().map { index, group in
+            (group.headerKind.map { .header(group.id, section: index, kind: $0) }, (group.events ?? []).map(TaskTableLine.event) + group.rows.map { .row($0, section: index) })
+        } + (selection == .completed ? [] : [(nil, [.add(InlineAddRow.closedHeight(room: leftOut ? 0 : ListMetrics.addRowRoom))])]) + (leftOut ? [(nil, [.foot])] : []))
         let rows = TaskTableRows(
             style: { TaskRowStyle(showsProject: showsProjectOnRows, hidesDay: groups[$0].hidesDay, compact: compactRows, now: now) },
             isFlashing: { completions.phase(of: $0) == .pending }, isBusy: { completions.phase(of: $0) != nil }, tomorrow: moveToTomorrow, delete: delete, isByHand: hand != nil,
@@ -868,6 +864,7 @@ private struct TaskListContent: View {
                 case .event(let event): CalendarEventRow(event: event, now: now)
                 case .add: addRow(room: leftOut ? 0 : ListMetrics.addRowRoom)
                 case .foot: ShowCompletedFoot().padding(.bottom, ListMetrics.addRowRoom)
+                case .gap: EmptyView()
                 }
             }
             .id(selection)

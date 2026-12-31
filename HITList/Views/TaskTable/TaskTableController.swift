@@ -39,12 +39,15 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
             self?.remeasure()
         }
         table.mouseHasMoved = { [weak self] in self?.lookLater() }
+        table.menuOfRow = { [weak self] in self?.menu($0, for: $1) }
         table.dataSource = self
         table.delegate = self
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        // As the system's list: also one that fits springs under the fingers.
+        scroll.verticalScrollElasticity = .allowed
         let clip = scroll.contentView
         clip.postsBoundsChangedNotifications = true
         observers.list = [NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil) { [weak self] _ in
@@ -101,12 +104,12 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         guard isReady else { return lines = new }
         guard !old.elementsEqual(new, by: { $0.id == $1.id }) else {
             lines = new
-            return remeasureStyles(old)
+            return remeasureWhatIsOther()
         }
         let before = standing()
         isChanging = true
         defer { isChanging = false }
-        for id in Set(old.map(\.id)).subtracting(new.map(\.id)) { (heights[id], measures[id], said[id]) = (nil, nil, nil) }
+        for id in Set(old.map(\.id)).subtracting(new.map(\.id)) { (heights[id], measures[id], said[id], sharedWere[id]) = (nil, nil, nil, nil) }
         guard let steps = TaskTableChange(from: old.map(\.id), to: new.map(\.id))?.steps else {
             lines = new
             table.reloadData()
@@ -128,7 +131,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         table.learnItsLength()
         NSAnimationContext.endGrouping()
         stand(as: before, by: animated ? (Self.way, .default) : nil)
-        remeasureStyles(old)
+        remeasureWhatIsOther()
     }
 
     /// How long AppKit's rows are on their way to new places, on its own curve.
@@ -143,6 +146,8 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     private var measures: [TaskTableLine.ID: (style: TaskRowStyle, height: TaskRowHeight)] = [:]
     /// Tasks that have changed since their rows were measured.
     private var stale: Set<TaskTableLine.ID> = []
+    /// Shared tasks are values: as they were when their rows were measured.
+    private var sharedWere: [TaskTableLine.ID: SharedRow] = [:]
 
     private func widthChanged() {
         let new = table.bounds.width - 2 * TaskTableRowView.margin
@@ -156,7 +161,6 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
             table.reloadData()
             table.learnItsLength()
             isChanging = false
-            if !lines.isEmpty { foot = max(0, table.frame.height - table.rect(ofRow: lines.count - 1).maxY) }
             lookLater(rest)
             return select()
         }
@@ -184,14 +188,22 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     private func measure(_ line: TaskTableLine) -> CGFloat {
         switch line {
         case .row(let row, let section):
-            guard let task = row.ownTask else { return ask(line) }
             let style = page.rows.style(section), id = line.id
+            if let shared = row.sharedTask {
+                sharedWere[id] = shared
+                let measure = TaskRowHeight(shared, style)
+                measures[id] = (style, measure)
+                return measure.height(in: width) { TaskRowFacts(shared, style) }
+            }
+            guard let task = row.ownTask else { return ask(line) }
             if let known = measures[id], known.style.isAsTall(as: style) { return known.height.height(in: width) { TaskRowFacts(task, style) } }
             let measure = withObservationTracking { TaskRowHeight(task, style) } onChange: { [weak self] in self?.willChange(id) }
             measures[id] = (style, measure)
             return measure.height(in: width) { TaskRowFacts(task, style) }
         case .add(let closed):
             return closed
+        case .gap:
+            return TaskTableRowView.gap
         case .header, .event, .foot:
             return ask(line)
         }
@@ -216,22 +228,25 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         remeasure { changed.contains($0.id) }
         table.enumerateAvailableRowViews { view, row in
             guard view.numberOfColumns > 0, let cell = view.view(atColumn: 0) as? TaskTableCell, cell.isInk, row < lines.count,
-                  changed.contains(lines[row].id) else { return }
+                  changed.contains(lines[row].id), !isGone(lines[row]) else { return }
             fill(cell, with: lines[row])
         }
     }
 
-    /// A section's rows may have another style now: the compact ones of Settings, no Group under its own header.
-    private func remeasureStyles(_ old: [TaskTableLine]) {
+    /// A task that was deleted has nothing left to be read: its row stays as it was until the page takes it out.
+    private func isGone(_ line: TaskTableLine) -> Bool { line.task.map { $0.isDeleted || $0.modelContext == nil } ?? false }
+
+    /// A section's rows may have another style now (the compact ones of Settings, no Group under its own header), and a shared task other words.
+    private func remeasureWhatIsOther() {
         remeasure { line in
-            guard case .row(_, let section) = line, let known = self.measures[line.id] else { return false }
-            return !known.style.isAsTall(as: self.page.rows.style(section))
+            guard case .row(let row, let section) = line, let known = self.measures[line.id] else { return false }
+            return !known.style.isAsTall(as: self.page.rows.style(section)) || row.sharedTask != self.sharedWere[line.id]
         }
     }
 
     private func remeasure(where isAsked: (TaskTableLine) -> Bool) {
         var rows = IndexSet()
-        for (row, line) in lines.enumerated() where isAsked(line) {
+        for (row, line) in lines.enumerated() where isAsked(line) && !isGone(line) {
             let before = heights[line.id]
             heights[line.id] = nil
             if before != height(of: line) { rows.insert(row) }
@@ -283,28 +298,27 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     /// Where the list and the lines that count stood before a change of its rows.
     private struct Standing {
         let offset: CGFloat
-        /// The first line whose top is in sight, and where it begins; nil at the very top, where what is new is to be seen.
-        let first: (id: TaskTableLine.ID, y: CGFloat)?
+        /// The first line whose top is in sight and where it begins, then some of those above it and where they end, the nearest first: the
+        /// list goes by the first of them that is still there. None at the very top, where what is new is to be seen.
+        let marks: [(id: TaskTableLine.ID, y: CGFloat, isAbove: Bool)]
         /// "Add task", with its card and the room under it.
         let add: NSRect?
     }
 
     private func standing() -> Standing {
         let clip = scroll.contentView.bounds, top = clip.minY + scroll.contentInsets.top
-        var first: (id: TaskTableLine.ID, y: CGFloat)?
+        var marks: [(id: TaskTableLine.ID, y: CGFloat, isAbove: Bool)] = []
         if top > 0.5 {
             let rows = table.rows(in: clip)
-            for row in rows.lowerBound..<rows.upperBound where row < lines.count {
-                let y = table.rect(ofRow: row).minY
-                if y >= top - 0.5 { first = (lines[row].id, y); break }
+            if let first = (rows.lowerBound..<min(rows.upperBound, lines.count)).first(where: { table.rect(ofRow: $0).minY >= top - 0.5 }) {
+                marks = [(lines[first].id, table.rect(ofRow: first).minY, false)]
+                    + (max(0, first - 40)..<first).reversed().map { (lines[$0].id, table.rect(ofRow: $0).maxY, true) }
             }
         }
-        return Standing(offset: clip.minY, first: first, add: addRow.map { table.rect(ofRow: $0) })
+        return Standing(offset: clip.minY, marks: marks, add: addRow.map { table.rect(ofRow: $0) })
     }
 
     private var addRow: Int? { lines.lastIndex { $0.id == .add } }
-    /// What the table has under its last row, as it is while nothing is on its way.
-    private var foot: CGFloat = 0
     /// Between the first and the last event of a scroll.
     private var isUnderFingers = false
 
@@ -318,9 +332,13 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     private func stand(as before: Standing, by way: (duration: TimeInterval, curve: CAMediaTimingFunctionName)?) {
         guard table.numberOfRows > 0 else { return }
         let clip = scroll.contentView, height = clip.bounds.height, top = -scroll.contentInsets.top
-        let end = max(top, table.rect(ofRow: table.numberOfRows - 1).maxY + foot + scroll.contentInsets.bottom - height)
+        // The table has as much room under its last row as over its first.
+        let end = max(top, table.rect(ofRow: table.numberOfRows - 1).maxY + table.rect(ofRow: 0).minY + scroll.contentInsets.bottom - height)
         var now = before.offset
-        if let first = before.first, let row = lines.firstIndex(where: { $0.id == first.id }) { now += table.rect(ofRow: row).minY - first.y }
+        let rows = before.marks.isEmpty ? [:] : Dictionary(lines.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        if let mark = before.marks.first(where: { rows[$0.id] != nil }), let row = rows[mark.id] {
+            now += (mark.isAbove ? table.rect(ofRow: row).maxY : table.rect(ofRow: row).minY) - mark.y
+        }
         var next = min(max(now, top), end)
         if page.rows.cardIsOpen(), !isUnderFingers, let old = before.add, let row = addRow {
             let new = table.rect(ofRow: row), moved = new.minY - old.minY - (now - before.offset)
@@ -426,6 +444,9 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         let looks = NSWorkspace.shared
         guard !looks.isVoiceOverEnabled, !TaskRowSpeech.forced, !looks.accessibilityDisplayShouldDifferentiateWithoutColor,
               !looks.accessibilityDisplayShouldIncreaseContrast else { return .never }
+        #if DEBUG
+        if let goesByKeyboard = TaskTableRecord.goesByKeyboard { return goesByKeyboard ? .onTheWay : .atRest }
+        #endif
         return NSApp.isFullKeyboardAccessEnabled ? .onTheWay : .atRest
     }
 
@@ -480,7 +501,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     }
 
     private func comeAlive(_ cell: TaskTableCell) {
-        guard cell.isInk, let line = lines.first(where: { $0.id == cell.line }) else { return }
+        guard cell.isInk, let line = lines.first(where: { $0.id == cell.line }), !isGone(line) else { return }
         fill(cell, with: line, isNeeded: true)
     }
 
@@ -491,6 +512,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         let isLive = cell.line == line.id && cell.superview != nil && !cell.isInk
         cell.line = line.id
         cell.comesAlive = { [weak self] in self?.comeAlive($0) }
+        if case .gap = line { return cell.showNothing() }
         if !isNeeded, !isLive, let facts = ink(for: line) { return cell.show(facts, compact: page.rows.style(line.section).compact) }
         let hosted = hosted(line) { [weak self] in self?.hasMeasured(line.id, $0) }
         if let host = cell.host as? TaskTableHost<Hosted> {
@@ -535,7 +557,8 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         case .header: EdgeInsets(top: TaskTableRowView.headerMargin, leading: 0, bottom: TaskTableRowView.headerMargin, trailing: 0)
         case .add: ListMetrics.rowInsets(compact: false)
         case .row(_, let section): ListMetrics.rowInsets(compact: page.rows.style(section).compact)
-        case .event, .foot: ListMetrics.rowInsets(compact: page.rows.style(0).compact)
+        case .foot: page.rows.footInsets ?? ListMetrics.rowInsets(compact: page.rows.style(0).compact)
+        case .event, .gap: ListMetrics.rowInsets(compact: page.rows.style(0).compact)
         }
         return Hosted(id: line.id, insets: insets, environment: environment, measured: measured, content: page.content(line))
     }
@@ -544,10 +567,12 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     private func dress(_ view: NSTableRowView, _ row: Int) {
         guard let view = view as? TaskTableRowView, row < lines.count else { return }
         view.isHeader = lines[row].isHeader
+        // Under the very last there is nothing to be told apart.
         switch lines[row] {
+        case _ where row == lines.count - 1: view.line = nil
         case .header: view.line = TaskTableRowView.margin
         case .row, .event: view.line = TaskTableRowView.margin + ListMetrics.horizontalInset + TaskRowMetrics.checkSize + 2 + TaskRowMetrics.checkGap
-        case .add, .foot: view.line = nil
+        case .gap, .add, .foot: view.line = nil
         }
         if case .row(let task, _) = lines[row], page.rows.isFlashing(task.id) {
             view.flash = NSColor(Theme.accent.opacity(0.12))
@@ -616,7 +641,18 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         return task.filterTitle
     }
 
-    // MARK: - Drags and swipes
+    // MARK: - Menus, drags and swipes
+
+    private func menu(_ row: Int, for event: NSEvent) -> NSMenu? {
+        guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TaskTableCell else { return nil }
+        comeAlive(cell)
+        guard let host = cell.host as? TaskTableHost<Hosted>, host.superview === cell else { return nil }
+        if let menu = host.menuOfItsOwn(for: event) { return menu }
+        // Beside the row it is the row's too.
+        let middle = host.convert(NSPoint(x: host.bounds.midX, y: host.bounds.midY), to: nil)
+        return NSEvent.mouseEvent(with: event.type, location: middle, modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: event.windowNumber,
+                                  context: nil, eventNumber: event.eventNumber, clickCount: 1, pressure: 1).flatMap(host.menuOfItsOwn)
+    }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
         guard case .row(let row, _) = lines[row] else { return nil }

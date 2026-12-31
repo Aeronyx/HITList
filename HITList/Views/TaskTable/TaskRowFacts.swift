@@ -24,6 +24,8 @@ struct TaskRowFacts: Equatable {
         var text: String?
         var symbol: SymbolInk.Look?
         var color: Color
+        /// Room for something else than words: the faces of whom a shared task is shared with.
+        var room: CGFloat = 0
     }
 
     let title: String
@@ -64,6 +66,28 @@ struct TaskRowFacts: Equatable {
         let one = labels.firstIndex { HiddenFromClaude.shared.hides($0.name) } ?? 0
         fewer = labels.count > 1 ? first + [words[one], Item(text: "+\(labels.count - 1)", color: Theme.secondaryText)] : nil
         group = style.showsProject ? task.project.map { Item(text: $0.name, symbol: .dot, color: Color(itemHex: $0.colorHex)) } : nil
+    }
+
+    /// A shared task's row, for its measures alone: with its faces it is always the live one.
+    @MainActor init(_ row: SharedRow, _ style: TaskRowStyle) {
+        let task = row.task
+        title = task.title.value
+        isChecked = task.isCompleted
+        checkColor = Theme.secondaryText
+        notes = TaskNotes.firstLine(of: task.notes.value)
+        var line: [Item] = []
+        if row.sendProblem != nil { line.append(Item(text: SharedSendProblem.rowWords, symbol: .small("exclamationmark.icloud"), color: Theme.secondaryText)) }
+        if let due = task.due.value {
+            if !style.hidesDay {
+                line.append(Item(text: DueFormatter.text(for: due.date, hasTime: due.hasTime, now: style.now), symbol: .small("calendar"), color: Theme.secondaryText))
+            } else if due.hasTime {
+                line.append(Item(text: DueFormatter.timeText(for: due.date), symbol: .small("clock"), color: Theme.secondaryText))
+            }
+        }
+        if !row.people.isEmpty { line.append(Item(color: Theme.secondaryText, room: SharedAvatarStack.width(count: row.people.count, size: TaskRowHeight.metaLine))) }
+        items = line
+        fewer = nil
+        group = style.showsProject ? Item(text: SharedTasksGroup.name, symbol: .dot, color: Theme.secondaryText) : nil
     }
 
     /// In the label's own color; the one that hides the task from Claude with its lock.
@@ -107,7 +131,7 @@ struct TaskRowFacts: Equatable {
 
     @MainActor static func width(_ item: Item) -> CGFloat {
         let words = item.text.map { SetWords.of($0, HITType.rowMetaFont).width } ?? 0
-        return words + (item.symbol?.width ?? 0) + (item.symbol != nil && item.text != nil ? symbolGap : 0)
+        return item.room + words + (item.symbol?.width ?? 0) + (item.symbol != nil && item.text != nil ? symbolGap : 0)
     }
 }
 

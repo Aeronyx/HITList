@@ -251,13 +251,10 @@ private struct InboxContent: View {
 
     private func table(_ sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool, byHand hand: HandSort?) -> some View {
         let room = leftOutCompleted ? 0 : ListMetrics.addRowRoom
-        var lines: [TaskTableLine] = []
-        for (index, section) in sections.enumerated() {
-            if section.key != .all { lines.append(.header("\(section.key)", section: index, kind: "group")) }
-            lines += section.tasks.map { .row($0, section: index) }
-        }
-        lines.append(.add(InlineAddRow.closedHeight(room: room)))
-        if leftOutCompleted { lines.append(.foot) }
+        // As `keepsPlace` names them.
+        let lines = [TaskTableLine](sections.enumerated().map { index, section in
+            (section.key == .all ? nil : .header("\(section.key)", section: index, kind: "group"), section.tasks.map { .row($0, section: index) })
+        } + [(nil, [.add(InlineAddRow.closedHeight(room: room))])] + (leftOutCompleted ? [(nil, [.foot])] : []))
         let rows = TaskTableRows(
             style: { TaskRowStyle(showsProject: sort != .group, hidesDay: sections.indices.contains($0) && Self.namesDay(sections[$0].key), compact: compactRows, now: now) },
             isFlashing: { completions.phase(of: $0) == .pending }, isBusy: { completions.phase(of: $0) != nil }, tomorrow: moveToTomorrow, delete: delete, isByHand: hand != nil,
@@ -272,7 +269,7 @@ private struct InboxContent: View {
                 }
             case .add: InlineAddRow(context: .inbox, key: Self.addRowKey, room: room)
             case .foot: ShowCompletedFoot().padding(.bottom, ListMetrics.addRowRoom)
-            case .event: EmptyView()
+            case .gap, .event: EmptyView()
             }
         }
         .ignoresSafeArea(.container, edges: .top)

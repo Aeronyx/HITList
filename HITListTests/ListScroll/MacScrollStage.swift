@@ -15,6 +15,8 @@ final class MacScrollStage {
     let container: ModelContainer
     let window: NSWindow
     let page: Page
+    /// The Group whose list `Page.group` is.
+    let group: Project
     private static var kept: [ModelContainer] = []
     /// About what the app has on a MacBook's screen beside its sidebar.
     static let size = NSSize(width: 1100, height: 860)
@@ -25,7 +27,7 @@ final class MacScrollStage {
         TaskTableRecord.corrections = []
         container = ModelContainerFactory.preview()
         let context = container.mainContext
-        let group = try Self.fill(context, with: count, inOneGroup: page == .group)
+        group = try Self.fill(context, with: count, inOneGroup: page == .group)
         let host = NSHostingController(rootView: ContentView().preferredColorScheme(.dark).tint(Theme.accent).font(HITType.body).modelContainer(container))
         host.sceneBridgingOptions = [.toolbars, .title]
         host.sizingOptions = []
@@ -124,7 +126,7 @@ final class MacScrollStage {
         /// How long its content is.
         let length: CGFloat
         let height: CGFloat
-        /// Where each row that stands begins, from the top of what is seen, and the view it has.
+        /// Where each row that stands begins, from the top of what is seen, and the view it has. Without the headers, one of which floats.
         let rows: [Int: (y: CGFloat, view: ObjectIdentifier)]
         /// How many rows' bodies have run so far.
         let bodies: Int
@@ -139,7 +141,7 @@ final class MacScrollStage {
         let table = table!, scroll = table.enclosingScrollView!, clip = scroll.contentView
         var rows: [Int: (y: CGFloat, view: ObjectIdentifier)] = [:]
         table.enumerateAvailableRowViews { view, row in
-            if !view.isHidden { rows[row] = (view.frame.minY - clip.bounds.minY, ObjectIdentifier(view)) }
+            if !view.isHidden, !view.isGroupRowStyle { rows[row] = (view.frame.minY - clip.bounds.minY, ObjectIdentifier(view)) }
         }
         return Look(offset: clip.bounds.minY + scroll.contentInsets.top, length: table.frame.height + scroll.contentInsets.top + scroll.contentInsets.bottom,
                     height: clip.bounds.height, rows: rows, bodies: TaskRowToolChoice.asked, thumb: scroll.verticalScroller?.knobProportion ?? 0)

@@ -24,11 +24,20 @@ struct TaskRowHeight {
     private let insets: CGFloat
 
     init(_ task: TaskItem, _ style: TaskRowStyle) {
-        title = task.title
+        self.init(title: task.title, notes: task.notes, metaMost: style.showsProject ? task.project.map { Self.most(task, group: $0.name) } : nil, style)
+    }
+
+    /// A shared task's is laid out as one of yours (`SharedListsTests`), the faces in the line's height.
+    init(_ row: SharedRow, _ style: TaskRowStyle) {
+        self.init(title: row.task.title.value, notes: row.task.notes.value, metaMost: style.showsProject ? Self.most(row) : nil, style)
+    }
+
+    private init(title: String, notes: String, metaMost: CGFloat?, _ style: TaskRowStyle) {
+        self.title = title
         titleMost = LetterWidths.title.most(title)
-        hasNotes = TaskNotes.firstLine(of: task.notes) != nil
+        hasNotes = TaskNotes.firstLine(of: notes) != nil
         insets = 2 * ListMetrics.rowInsets(compact: style.compact).top
-        metaMost = style.showsProject ? task.project.map { Self.most(task, group: $0.name) } : nil
+        self.metaMost = metaMost
     }
 
     /// `width`: the line's, with its insets. `facts`: what the row says, asked for only where the second line may not hold it all.
@@ -46,17 +55,27 @@ struct TaskRowHeight {
     static let notesLine = LetterWidths.line(of: HITType.rowNotesFont)
     static let metaLine = LetterWidths.line(of: HITType.rowMetaFont)
 
+    /// More than a day and a time are in any language: "Wednesday 12:45 PM" is 118.
+    private static let date: CGFloat = 200
+
     /// The second line judged by its letters, which costs nothing; what it says is put together only where that may be too much.
     private static func most(_ task: TaskItem, group: String) -> CGFloat {
         let gap = TaskRowFacts.gap, letters = LetterWidths.meta
-        /// More than a day and a time are in any language: "Wednesday 12:45 PM" is 118.
-        let date: CGFloat = 200
         var most = letters.most(group) + 16 + 2 * gap + HITSpacing.s
         if task.dueDate != nil { most += date + gap }
         if task.reminderDate != nil { most += date + gap }
         if !(task.subtasks ?? []).isEmpty { most += 80 }
         // Its "@", and the lock that one of them may have.
         for label in task.labels ?? [] { most += letters.most(label.name) + 14 + 13 + gap }
+        return most
+    }
+
+    private static func most(_ row: SharedRow) -> CGFloat {
+        let gap = TaskRowFacts.gap, letters = LetterWidths.meta
+        var most = letters.most(SharedTasksGroup.name) + 16 + 2 * gap + HITSpacing.s
+        if row.task.due.value != nil { most += date + gap }
+        if row.sendProblem != nil { most += letters.most(SharedSendProblem.rowWords) + 16 + gap }
+        if !row.people.isEmpty { most += SharedAvatarStack.width(count: row.people.count, size: metaLine) + gap }
         return most
     }
 }

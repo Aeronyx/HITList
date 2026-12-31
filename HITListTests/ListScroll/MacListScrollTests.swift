@@ -14,7 +14,10 @@ final class MacListScrollTests: XCTestCase {
     private var stage: MacScrollStage!
     private static var kept: [ModelContainer] = []
 
+    override func setUp() async throws { TaskTableRecord.goesByKeyboard = false }
+
     override func tearDown() async throws {
+        TaskTableRecord.goesByKeyboard = nil
         stage?.close()
         stage = nil
     }
@@ -109,7 +112,11 @@ final class MacListScrollTests: XCTestCase {
     func testAPressOnARowInInk() throws {
         try open(.group)
         stage.go(to: 2000)
-        let cell = try XCTUnwrap(cells.first { let y = $0.convert($0.bounds, to: nil).midY; return $0.isInk && y > 200 && y < 500 })
+        // One that does not repeat: that would only move to its next day.
+        func repeats(_ cell: TaskTableCell) -> Bool {
+            if case .row(let id)? = cell.line { TaskActions.task(withID: id, in: stage.container.mainContext)?.recurrence != nil } else { true }
+        }
+        let cell = try XCTUnwrap(cells.first { let y = $0.convert($0.bounds, to: nil).midY; return $0.isInk && y > 200 && y < 500 && !repeats($0) })
         guard case .row(let id)? = cell.line else { return XCTFail("a task's row") }
         let circle = cell.convert(NSPoint(x: 22, y: 20), to: nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -120,6 +127,32 @@ final class MacListScrollTests: XCTestCase {
         XCTAssertFalse(cell.isInk)
         let task = try XCTUnwrap(TaskActions.task(withID: id, in: stage.container.mainContext))
         XCTAssertTrue(task.isCompleted, "the check circle took the press")
+    }
+
+    /// The right button on a row in ink: the row's own menu, which the table is the first to have (it draws the ring round the row). Beside
+    /// the row too. No menu is opened here: that would go on until somebody closes it.
+    func testTheRightButtonOnARowInInk() throws {
+        try open(.inbox)
+        stage.go(to: 1500)
+        let table = try XCTUnwrap(stage.table), root = try XCTUnwrap(stage.window.contentView?.superview)
+        for x in [300.0, 4] {
+            let cell = try XCTUnwrap(cells.first { let y = $0.convert($0.bounds, to: nil).midY; return $0.isInk && y > 200 && y < 500 }), row = table.row(for: cell)
+            let place = table.convert(NSPoint(x: x, y: table.rect(ofRow: row).minY + 20), to: nil)
+            let press = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                         windowNumber: stage.window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            for state in ["ink", "live"] {
+                // As AppKit asks: whoever is under the mouse, then what that is in.
+                var asked = root.hitTest(place), menu: NSMenu?
+                while let view = asked, view !== table {
+                    XCTAssertNil(view.menu(for: press), "\(type(of: view)), \(state) at \(x)")
+                    asked = view.superview
+                }
+                XCTAssertTrue(asked === table)
+                menu = table.menu(for: press)
+                XCTAssertEqual(menu?.items.map(\.title).filter { !$0.isEmpty }, ["Priority", "Reschedule…", "Add to Calendar", "Delete"], "\(state) at \(x)")
+                XCTAssertFalse(cell.isInk, "\(state) at \(x)")
+            }
+        }
     }
 
     /// The chosen row is live, for the key that may complete it: down the list with the arrow keys.
@@ -138,6 +171,18 @@ final class MacListScrollTests: XCTestCase {
             let chosen = try XCTUnwrap(table.view(atColumn: 0, row: table.selectedRow, makeIfNecessary: false) as? TaskTableCell)
             XCTAssertFalse(chosen.isInk, "step \(step)")
         }
+    }
+
+    /// With Keyboard navigation on, Tab goes to the controls in the rows too: they are all live once the list rests, and ink on the way.
+    func testEveryRowIsLiveAtRestForTheKeyboard() throws {
+        TaskTableRecord.goesByKeyboard = true
+        try open(.inbox)
+        MadeUpMouse.leave()
+        let film = ScrollFilm(ScrollPlayer.flick(90, glides: 40), on: stage)
+        XCTAssertGreaterThan(film.built, 30)
+        XCTAssertLessThan(film.bodies, 6)
+        for _ in 0..<100 where cells.contains(where: \.isInk) { EventLoop.wait(0.02) }
+        XCTAssertEqual(cells.count(where: \.isInk), 0)
     }
 
     /// VoiceOver asks a row what is in it: it is live from then on.
@@ -271,6 +316,31 @@ final class MacListScrollTests: XCTestCase {
         }
     }
 
+    /// Tasks deleted under the eyes, in ink and live, one of them at the top of what is in sight, and others above it in the same moment: the
+    /// rows that stay close up from where the first of them was.
+    func testWhatIsDeletedInSightGoesAndTheRestClosesUp() throws {
+        try open(.inbox)
+        let context = stage.container.mainContext
+        MadeUpMouse.leave()
+        stage.go(to: 3000)
+        EventLoop.wait(0.3)
+        let table = try XCTUnwrap(stage.table), first = try XCTUnwrap(stage.first)
+        func task(_ row: Int) throws -> TaskItem {
+            guard case .row(let id)? = (table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskTableCell)?.line else { throw XCTSkip("no task's row") }
+            return try XCTUnwrap(TaskActions.task(withID: id, in: context))
+        }
+        let live = try XCTUnwrap(table.view(atColumn: 0, row: first.row + 3, makeIfNecessary: false) as? TaskTableCell)
+        live.comesAlive(live)
+        let next = try task(first.row + 1).id, count = table.numberOfRows
+        for row in [2, 5, first.row, first.row + 3, first.row + 4] { context.delete(try task(row)) }
+        try context.save()
+        EventLoop.wait(0.6)
+        XCTAssertEqual(table.numberOfRows, count - 5)
+        let row = try XCTUnwrap(cells.first { $0.line == .row(next) })
+        XCTAssertEqual(stage.window.frame.height - row.convert(row.bounds, to: nil).maxY, first.y, accuracy: 0.5, "the next one stands where the first was")
+        XCTAssertEqual(TaskTableRecord.corrections, [])
+    }
+
     /// The window made narrower and wider again: the first row in sight keeps its place, and the end is right at once each time.
     func testAnotherWidthMovesNothingEither() throws {
         try open(.inbox)
@@ -334,6 +404,48 @@ final class MacListScrollTests: XCTestCase {
         let today = seen(opening: .today), inbox = seen(opening: .inbox)
         XCTAssertEqual(today.filter { $0 != "no rows" }.count, 1, "Today, for the first time: \(today)")
         XCTAssertEqual(inbox.filter { $0 != "no rows" }, ["\(left.row) at \(Int(left.y.rounded()))"], "the Inbox, where it was left: \(inbox)")
+    }
+
+    /// Windows go with a list in them, which has the keys or not, at rest and in the middle of a scroll: closed, emptied first, or simply let
+    /// go of. (On its way out nothing may take hold of a window, not even weakly: HITList ended there, and left no report of it.)
+    func testWindowsCloseWithAListInThem() throws {
+        let container = ModelContainerFactory.preview()
+        Self.kept.append(container)
+        try MacScrollStage.fill(container.mainContext, with: 60, inOneGroup: false)
+        var gone = 0
+        final class Watch { let tell: () -> Void; init(_ tell: @escaping () -> Void) { self.tell = tell }; deinit { tell() } }
+        var key = 0
+        let ends = ["closed", "emptied", "let go of"], turns = TestDepth.of(1, whole: 4) * 24
+        for turn in 0..<turns {
+            try autoreleasepool {
+                let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "MacListScrollTests")!, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))
+                let window = NSWindow(contentRect: NSRect(x: -6000, y: 200, width: 700, height: 500), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                objc_setAssociatedObject(window, &key, Watch { gone += 1 }, .OBJC_ASSOCIATION_RETAIN)
+                let host = NSHostingView(rootView: ListScreen(item: turn % 2 == 0 ? .inbox : .today).environment(popouts).modelContainer(container))
+                window.contentView = host
+                window.orderFrontRegardless()
+                EventLoop.wait(0.15)
+                let table = try XCTUnwrap(MacListPage.all(host).compactMap { $0 as? NSTableView }.first)
+                if turn % 4 < 2 { XCTAssertTrue(window.makeFirstResponder(table)) }
+                if turn % 8 < 4 {
+                    // Two fingers that are still on the trackpad.
+                    let reports = Array(Rev219Trackpad.gesture(Array(repeating: (0, -30), count: 6)).dropLast())
+                    Rev219Trackpad.play(reports, at: NSPoint(x: 300, y: 200), in: window, atOnce: true, rest: 0.02)
+                }
+                switch ends[turn / 8 % 3] {
+                case "closed": window.close()
+                case "emptied":
+                    window.contentView = nil
+                    window.close()
+                default: window.orderOut(nil)
+                }
+            }
+            EventLoop.wait(0.05)
+        }
+        EventLoop.wait(0.5)
+        // (AppKit keeps one whose scroll nobody has ended.)
+        XCTAssertGreaterThanOrEqual(gone, turns / 2, "the windows are gone, not kept somewhere")
     }
 
     /// The fingers are still down, or their glide goes on, as another list comes: it opens at its place and stays there.

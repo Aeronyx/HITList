@@ -104,18 +104,18 @@ struct SearchScreen: View {
     }
 
     private func table(_ model: SearchResultsModel) -> some View {
-        var lines: [TaskTableLine] = []
-        for (section, tasks) in [model.tasks, model.completed].enumerated() where !tasks.isEmpty {
-            lines.append(.header("\(section)", section: section, kind: "words"))
-            lines += tasks.map { .row(.own($0), section: section) }
-        }
+        var lines = [TaskTableLine]([model.tasks, model.completed].enumerated().filter { !$1.isEmpty }.map { section, tasks in
+            (.header("\(section)", section: section, kind: "words"), tasks.map { .row(.own($0), section: section) })
+        })
         if !model.completed.isEmpty, model.leadsToCompleted { lines.append(.foot) }
-        return TaskTable(lines: lines, selection: popouts.listSelection, rows: TaskTableRows(style: { _ in TaskRowStyle(compact: compactRows, now: now) })) { line in
+        // The system's own insets of a row that names none.
+        let rows = TaskTableRows(style: { _ in TaskRowStyle(compact: compactRows, now: now) }, footInsets: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+        return TaskTable(lines: lines, selection: popouts.listSelection, rows: rows) { line in
             switch line {
             case .header(_, let section, _): header(of: section, model)
             case .row(let row, _): if let task = row.ownTask { self.row(task) }
             case .foot: allCompleted(model)
-            case .event, .add: EmptyView()
+            case .gap, .event, .add: EmptyView()
             }
         }
         .ignoresSafeArea(.container, edges: .top)

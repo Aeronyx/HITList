@@ -223,21 +223,28 @@ final class PlacedList {
         return max(0, clip.constrainBoundsRect(end).minY + bars)
     }
 
-    /// A header is a row of the table like any other, and a section without one has an empty row in its place (macOS 27), or none:
-    /// the number of rows tells (`draws`).
-    private var emptyHeadersAreRows = true
-    private func headerRows(_ section: PlaceSection) -> Int { section.hasHeader || emptyHeadersAreRows ? 1 : 0 }
+    /// A header is a row of the table like any other. A section without one has an empty row in its place in the system's list (macOS 27), or
+    /// none; in ours (`TaskTable`) it has one unless it is the first. The number of rows tells (`draws`).
+    private enum EmptyHeaders { case rows, gaps, nothing }
+    private var emptyHeaders = EmptyHeaders.rows
+    private func headerRows(_ index: Int, of sections: [PlaceSection]) -> Int {
+        sections[index].hasHeader || emptyHeaders == .rows || (emptyHeaders == .gaps && index > 0) ? 1 : 0
+    }
 
     private func index(of place: PlaceRow, in sections: [PlaceSection]) -> Int {
-        let before = sections[..<place.section].reduce(0) { $0 + $1.rows.count + headerRows($1) }
-        return before + (place.row.map { $0 + headerRows(sections[place.section]) } ?? 0)
+        let before = (0..<place.section).reduce(0) { $0 + sections[$1].rows.count + headerRows($1, of: sections) }
+        return before + (place.row.map { $0 + headerRows(place.section, of: sections) } ?? 0)
     }
 
     func draws(_ sections: [PlaceSection]) -> Bool {
         guard let table else { return false }
-        let headers = table.numberOfRows - sections.reduce(0) { $0 + $1.rows.count }
-        emptyHeadersAreRows = headers == sections.count
-        return emptyHeadersAreRows || headers == sections.count { $0.hasHeader }
+        switch table.numberOfRows - sections.reduce(0, { $0 + $1.rows.count }) {
+        case sections.count: emptyHeaders = .rows
+        case sections.count - (sections.first?.hasHeader == false ? 1 : 0): emptyHeaders = .gaps
+        case sections.count(where: \.hasHeader): emptyHeaders = .nothing
+        default: return false
+        }
+        return true
     }
 
     func y(of place: PlaceRow, in sections: [PlaceSection]) -> CGFloat? {
@@ -254,8 +261,8 @@ final class PlacedList {
         let top = top, inSight = table.rows(in: clip.bounds)
         var index = 0
         var found: [(id: String, y: CGFloat)] = []
-        for section in sections {
-            index += headerRows(section)
+        for (number, section) in sections.enumerated() {
+            index += headerRows(number, of: sections)
             for row in section.rows {
                 defer { index += 1 }
                 guard inSight.contains(index) else { continue }

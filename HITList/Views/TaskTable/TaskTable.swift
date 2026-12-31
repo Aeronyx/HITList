@@ -6,11 +6,13 @@ import HITListCore
 /// A line of a list of the Mac, from the page's top.
 enum TaskTableLine: Identifiable {
     enum ID: Hashable {
-        case header(String), row(UUID), event(String), add, foot
+        case header(String), gap(String), row(UUID), event(String), add, foot
     }
 
     /// A section's header. `kind`: headers of one kind are equally tall.
     case header(String, section: Int, kind: String)
+    /// What stands above a section without one.
+    case gap(String)
     case row(TaskListRow, section: Int)
     case event(DayEvent)
     /// "Add task", or its card: so tall while it is closed, the room under it included.
@@ -21,6 +23,7 @@ enum TaskTableLine: Identifiable {
     var id: ID {
         switch self {
         case .header(let id, _, _): .header(id)
+        case .gap(let id): .gap(id)
         case .row(let row, _): .row(row.id)
         case .event(let event): .event(event.id)
         case .add: .add
@@ -31,7 +34,7 @@ enum TaskTableLine: Identifiable {
     var section: Int {
         switch self {
         case .header(_, let section, _), .row(_, let section): section
-        case .event, .add, .foot: 0
+        case .gap, .event, .add, .foot: 0
         }
     }
 
@@ -44,6 +47,16 @@ enum TaskTableLine: Identifiable {
         return switch row.kind {
         case .own(let task): .task(task)
         case .shared(let shared): .shared(SharedTaskRef(shared))
+        }
+    }
+}
+
+extension [TaskTableLine] {
+    /// The lines of a page's sections, spaced as the system's list does it: one that has no header stands a little below what is above it.
+    init(_ sections: [(header: TaskTableLine?, rows: [TaskTableLine])]) {
+        self = sections.enumerated().flatMap { index, section -> [TaskTableLine] in
+            let above: [TaskTableLine] = if let header = section.header { [header] } else if index > 0 { [.gap(section.rows.first.map { "\($0.id)" } ?? "\(index)")] } else { [] }
+            return above + section.rows
         }
     }
 }
@@ -62,6 +75,8 @@ struct TaskTableRows {
     var delete: ((TaskListRow) -> Void)?
     /// The list is sorted by hand: a Flipboard switch has a place too, and can be dragged.
     var isByHand = false
+    /// Round the last line (`TaskTableLine.foot`), where it is not a task's row in this too.
+    var footInsets: EdgeInsets?
     /// "Add task" is a card now.
     var cardIsOpen: () -> Bool = { false }
     /// A line has come near the screen.
