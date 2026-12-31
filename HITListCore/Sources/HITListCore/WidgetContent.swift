@@ -151,12 +151,18 @@ public enum WidgetContent {
     /// `snapshot` as the widget draws it with the taps in its outbox (`requests`, read by the extension): a row the app
     /// has picked up is drawn as the widget showed it (`WidgetSnapshot.pending`), in place of the task the store has
     /// now (completed, or rolled on to its next date), until iCloud has the completion; a tap the app hasn't picked up
-    /// checks the row the snapshot has.
-    public static func marks(_ snapshot: WidgetSnapshot, requests: [WidgetRequest], at now: Date) -> Marks {
-        let pending = snapshot.pending ?? []
-        let pendingIDs = Set(pending.map(\.taskID))
+    /// checks the row the snapshot has. Where iCloud does not answer for a day, a row checked yesterday gives way to the
+    /// task's next time once its day has come: what is due today never stands there as done.
+    public static func marks(_ snapshot: WidgetSnapshot, requests: [WidgetRequest], at now: Date,
+                             calendar: Calendar = .current) -> Marks {
+        let pending = snapshot.pending ?? [], today = calendar.startOfDay(for: now)
+        let rows = pending.filter { row in
+            guard row.askedAt < today, let next = snapshot.task(row.taskID)?.due, next != row.task.due else { return true }
+            return calendar.startOfDay(for: next) > today
+        }
+        let pendingIDs = Set(rows.map(\.taskID))
         var drawn = snapshot
-        drawn.tasks = snapshot.tasks.filter { !pendingIDs.contains($0.id) } + pending.map(\.task)
+        drawn.tasks = snapshot.tasks.filter { !pendingIDs.contains($0.id) } + rows.map(\.task)
         let heard = Set(pending.map(\.requestID))
         let unheard = requests.filter { !heard.contains($0.id) }
         let checked = pendingIDs.union(unheard.map(\.taskID))
