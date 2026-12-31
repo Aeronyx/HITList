@@ -125,4 +125,26 @@ final class ManualOrderTests: XCTestCase {
             }
         }
     }
+
+    /// Two devices that each move a row before they hear of each other. What the engine makes of the numbers: one that one of them wrote
+    /// stands, of two the moved row's own, else either. Each row is where it was put, and the others are as they were.
+    func testTwoDevicesThatMoveARowEachKeepBoth() {
+        var random = SeededRandom(247)
+        for history in 0..<600 {
+            let count = Int.random(in: 3...12, using: &random)
+            var start = Model(base: (0..<count).map { "t\($0)" })
+            func anywhere() -> Int { Int.random(in: 0...count, using: &random) }
+            if history % 2 == 1 { _ = start.move("t\(anywhere() % count)", to: anywhere()) }
+            let names = start.base.shuffled(using: &random), mine = names[0], theirs = names[1]
+            var here = start, there = start, both = start
+            _ = here.move(mine, to: anywhere())
+            _ = there.move(theirs, to: anywhere())
+            for name in names {
+                let (a, b) = (here.numbers[name], there.numbers[name]), old = start.numbers[name]
+                both.numbers[name] = a == old ? b : b == old || name == mine ? a : name == theirs ? b : Bool.random(using: &random) ? a : b
+            }
+            XCTAssertEqual(both.shown.filter { $0 != theirs }, here.shown.filter { $0 != theirs }, "\(history): \(start.shown), \(mine) here")
+            XCTAssertEqual(both.shown.filter { $0 != mine }, there.shown.filter { $0 != mine }, "\(history): \(start.shown), \(theirs) there")
+        }
+    }
 }

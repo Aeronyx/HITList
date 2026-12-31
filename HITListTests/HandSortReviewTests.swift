@@ -244,4 +244,25 @@ final class HandSortReviewTests: XCTestCase {
             }
         }
     }
+
+    // MARK: Two devices at once
+
+    /// Each moves a row before it hears of the other's: both stand where they were put.
+    func testTwoDevicesThatSortAtOnceKeepBothMoves() async throws {
+        let names = (0..<10).map { "Task \($0)" }
+        // The phone's row goes above one that the Mac's passed, which got the very number the phone gave its own.
+        var (mac, phone) = try await two(names)
+        try drag("Task 5", above: "Task 2", in: inbox(mac.context), mac.context)
+        try await later()
+        try drag("Task 7", above: "Task 1", in: inbox(phone.context), phone.context)
+        try await meet(mac, phone)
+        for device in [mac, phone] { XCTAssertEqual(try titles(inbox(device.context)), [0, 7, 1, 5, 2, 3, 4, 6, 8, 9].map { names[$0] }, device.name) }
+        // The phone's row passes the place where the Mac's still stands there: the phone's word on it, though later, was no move.
+        (mac, phone) = try await two(names)
+        try drag("Task 1", above: "Task 5", in: inbox(mac.context), mac.context)
+        try await later()
+        try drag("Task 6", above: "Task 3", in: inbox(phone.context), phone.context)
+        try await meet(mac, phone)
+        for device in [mac, phone] { XCTAssertEqual(try titles(inbox(device.context)), [0, 2, 6, 3, 4, 1, 5, 7, 8, 9].map { names[$0] }, device.name) }
+    }
 }
