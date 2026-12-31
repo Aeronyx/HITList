@@ -30,6 +30,7 @@ struct ClaudeSettings {
             defaults.set(newValue, forKey: allowedKey)
             // Switched off, no number of the last list means anything, and nothing is kept (brief 216).
             if !newValue { lastList = nil; lastWrites = [] }
+            HiddenFromClaude.settingsChanged()
         }
     }
 
@@ -82,6 +83,7 @@ struct ClaudeSettings {
             defaults.set(newValue.sharedLabel, forKey: sharedLabelKey)
             // A list given under another rule is no list any more.
             lastList = nil
+            HiddenFromClaude.settingsChanged()
         }
     }
 }

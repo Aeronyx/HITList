@@ -21,6 +21,8 @@ enum TaskRowSpeech {
         var priority: Priority = .p4
         var checklist: SubtaskProgress?
         var labels: [String] = []
+        /// One of them hides it from Claude (the row's lock).
+        var isHiddenFromClaude = false
         /// A shared task's people ("Shared with Sam and Alex").
         var people: String?
         var group: String?
@@ -40,6 +42,7 @@ enum TaskRowSpeech {
         if !parts.labels.isEmpty {
             words.append((parts.labels.count == 1 ? "label " : "labels ") + parts.labels.joined(separator: ", "))
         }
+        if parts.isHiddenFromClaude { words.append(HiddenFromClaude.spoken) }
         if let people = parts.people { words.append(people) }
         if let group = parts.group { words.append(group) }
         if let notes = parts.notes, !notes.isEmpty { words.append(notes) }

@@ -223,8 +223,13 @@ struct SettingsGearButton: View {
             Text(Self.title)
         }
         #endif
+        #if os(iOS)
+        // A button in the system's bar passes no value on (seen on iOS 27.2), so its name says it.
+        .accessibilityLabel(AppUpdateMark.isShown ? "\(Self.title). \(AppUpdateMark.words)" : Self.title)
+        #else
         .accessibilityLabel(Self.title)
         .accessibilityValue(AppUpdateMark.isShown ? AppUpdateMark.words : "")
+        #endif
         .accessibilityIdentifier(Self.identifier)
         .help(Self.title)
     }

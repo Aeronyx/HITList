@@ -89,6 +89,16 @@ over them, so a layer has to say that it is up:
 
 `HoverSourcesTests` holds the sources to it, and `HoverCoverTests` moves a made-up mouse under each layer.
 
+## The Mac's pointer (`HITPointer.swift`, round 45)
+An I-beam lasts as long as the mouse is where a click would write. `PointerKeeper` sees to it for every field and every layer, by a hit
+test as the app comes to rest, so a new field, card or tip has nothing to do for it. Nobody else sets a pointer by hand (`NSCursor…set()`,
+a cursor rect, `.pointerStyle(.horizontalText)`): macOS never takes it back when the view goes.
+- **A text view of our own** (an `NSTextView` in a representable): `PointerText` says what the pointer is over it, `cursorUpdate` and
+  `mouseMoved` go to `PointerKeeper.heard`, `viewDidMoveToWindow` to `PointerKeeper.stands`, and `textPointer()` tells SwiftUI.
+- **Another shape over a control** (a link, a handle): SwiftUI's own `.pointerStyle(.link)`, `.grabIdle`. The keeper leaves it alone.
+
+`PointerSourcesTests` holds the sources to it, and `PointerTests` closes every card under a made-up mouse and goes over every field.
+
 ## Material (`HITMaterial.swift`)
 `hitGlass(in:tint:interactive:fallback:)` is the one way to draw Liquid Glass: glass on iOS 26 / macOS 26 when
 effects are allowed, the slate fill otherwise (`fallback`, else the tint, else `Theme.surface`). Glass is off
@@ -127,9 +137,10 @@ every theme. Every text/surface pair passes WCAG AA (`ThemeTests`).
 | Smaller buttons in rows | `HITButtonStyle(.secondary, size: .small)` (28 pt; regular is 34) |
 | On/off | `Toggle(...).toggleStyle(.hit)` |
 | Date, priority, project, label, reminder tokens | `HITChip`, several in `HITChipRow` (wraps) |
+| A task's labels, or one label anywhere | `LabelsChip`; ask `HiddenFromClaude.shared.hides(name)`: the label that hides a task from Claude has a lock, a color of its own (`HiddenFromClaude.tint`) and, where there is room, its words (`HiddenFromClaudeMark(says: true)`), but only while Claude integration is on and it does hide |
 | A chip as a `Menu` label | `HITChipLabel` |
 | Text input | `HITField` (single or `axis: .vertical`); a `TextField` you can't replace: `.textFieldStyle(HITTextFieldStyle())` |
-| A task's description | `NotesField` with a `NotesFormatter`, and `NotesFormatBar` at the start of the card's last line (below) |
+| A task's description | `NotesBox` with a `NotesFormatter`: the words, their box, and the formatting buttons at its lower edge (below) |
 | 2-4 exclusive options (P1-P4, date presets, a filter) | `HITSegmented` + `HITSegment`; `size: .small` (28 pt in all) beside small buttons |
 | A color choice | `HITColorDots(selection: $hex, preview: .group(name))`: eight dots, and a wheel after the last (below) |
 | A day (due date, deadline), a time and a repeat with it | the date menu, `DatePickerCard` (below); a calendar alone: `HITCalendar`, never the system `DatePicker` |
@@ -326,15 +337,22 @@ writes and edits it without a view). Return makes a line, ⌘Return is the owner
   view. `NotesLook` has every font, colour and distance; `NotesTextStack.restyle` makes them from two attributes of ours, so
   nothing else a letter carries is ever stored. Never set a text view's `font`: it takes the styles from every letter.
 - Undo is whole states (`NotesHistory` says why the system's was no use).
-- `NotesFormatBar` shows only while the description is written in, in room that is empty otherwise, so nothing moves. It
-  alone reads the `NotesFormatter`: a card that read it would be drawn again at every move of the caret.
-- The keys are `NotesKey`; their combinations stand once, in `HITShortcuts`.
+- **`NotesBox`** is what a card draws (round 45): the field, its box and, while it is written in, the formatting buttons at the box's
+  lower edge under a thin line. In quick add the box is always there (`place: .box`); in the editors the words stand plainly under the title
+  and get their box with the writing (`place: .card`), in room they have anyway. The words never move for it, and what is below the box goes
+  down by the buttons' height alone (`NotesFormatBar.height`). The iPhone's quick add stands on the keyboard and grows upward: its foot
+  takes one line instead of two meanwhile (`QuickAddFoot`), 40 pt for 40.
+- Where the box goes on under the card's foot, which stands over the keyboard, the buttons stand at the edge of what one sees of it
+  (`NotesFormatBar.lift`), and the caret's line is kept above them (`NotesField.foot`).
+- `formatter.expect()` where a control leads to the description: the buttons come with the box and not after the keyboard. The box reads
+  `NotesFormatter.isUp`, the buttons the rest: a card that read what is on at the caret would be drawn again at every move of it.
+- The keys are `NotesKey`; their combinations stand once, in `HITShortcuts`. Esc is told by the text itself (`onExit`).
 
 ```swift
 @State private var isWriting = false // plain, as the title's
 @State private var formatter = NotesFormatter()
-NotesField(placeholder: "Description", text: $draft.notes, focus: $isWriting, formatter: formatter, onSubmit: confirm)
-HStack(spacing: 0) { NotesFormatBar(formatter: formatter); Spacer(minLength: HITSpacing.m); ConfirmPill(action: confirm) }
+NotesBox(text: $draft.notes, focus: $isWriting, formatter: formatter, identifier: "editorDescription", onExit: close, onSubmit: confirm)
+    .padding(NotesBox.outsets) // in the title card
 ```
 
 ## Places (`HITList/Views/Places/`)

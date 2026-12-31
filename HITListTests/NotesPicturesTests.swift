@@ -104,6 +104,20 @@ final class NotesPicturesTests: XCTestCase {
         try picture("mac editor in a list")
     }
 
+    /// The smallest window, whose edge cuts the panel.
+    func testPictureOfTheEditorInTheSmallestWindow() async throws {
+        let task = try XCTUnwrap(try container.mainContext.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.title)])).first { !$0.isCompleted })
+        task.notes = Self.notes + "\n" + Self.notes
+        let before = Set(PopoutController.live.map(ObjectIdentifier.init))
+        await open(ContentView(), size: NSSize(width: 760, height: 560))
+        PopoutController.live.filter { !before.contains(ObjectIdentifier($0)) }.forEach { $0.open(task) }
+        await spin(1)
+        window.makeFirstResponder(try field())
+        try field().selection = NSRange(location: 0, length: 0)
+        await spin(0.5)
+        try picture("mac editor in the smallest window")
+    }
+
     func testPicturesOfQuickAdd() async throws {
         let controllers = await openTheApp()
         for (name, notes) in [("empty", ""), ("written", Self.notes)] {
@@ -125,10 +139,81 @@ final class NotesPicturesTests: XCTestCase {
         }
     }
 
+    func testPicturesOfASharedTask() async throws {
+        let store = SharedTasksStore(persistence: .memory)
+        store.setMe("_me000000000000000000000000000000")
+        let list = try store.createList(title: "Shared Tasks"), task = try store.addTask(to: list.id, title: "Book the cabin by the lake", notes: Self.notes)
+        let popouts = PopoutController(draftDefaults: try XCTUnwrap(UserDefaults(suiteName: "notes-pictures")), center: NotificationCenter(),
+                                       sharedRows: SharedRows(store: { store }))
+        let ref = SharedTaskRef(taskID: task.id, listID: list.id)
+        popouts.openShared(ref)
+        await open(PanelBackdrop(onDismiss: {}) { SharedTaskPopout(ref: ref).panelChrome() }.environment(popouts).background(Theme.background),
+                   size: NSSize(width: 900, height: 740))
+        try picture("mac shared resting")
+        window.makeFirstResponder(try field())
+        await spin(0.5)
+        try picture("mac shared writing")
+    }
+
+    /// The label that hides a task from Claude (brief 244): as it is typed, on its chips, in the labels card and in a row; and the same words
+    /// with Claude integration off, where it is a label like any other.
+    func testPicturesOfTheLabelThatHidesFromClaude() async throws {
+        let suite = "notes-pictures-claude", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let settings = ClaudeSettings(defaults: defaults, storeSuffix: nil), before = HiddenFromClaude.shared
+        settings.isAllowed = true
+        settings.rule = ClaudeAccessRule(mode: .allExceptHidden)
+        HiddenFromClaude.shared = HiddenFromClaude(settings: settings)
+        defer {
+            HiddenFromClaude.shared = before
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let context = container.mainContext, label = try TaskActions.findOrCreateLabel(named: "private", in: context)
+        let tasks = try context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.title)])).filter { !$0.isCompleted }
+        for task in tasks where ["Gym", "Buy groceries"].contains(task.title) { task.labels = (task.labels ?? []) + [label] }
+        try context.save()
+        let controllers = await openTheApp()
+        try picture("mac label in rows")
+        func quickAdd(_ words: String, _ name: String) async throws {
+            for popouts in controllers {
+                popouts.openQuickAdd(.inbox)
+                popouts.state.quickAdd.map { QuickAddDraftStore.save(QuickAddDraft(context: .inbox, text: words), card: $0.id, to: popouts.draftDefaults) }
+                await spin(0.6)
+            }
+            await spin(0.6)
+            try picture(name)
+            controllers.forEach { $0.closeQuickAdd() }
+            await spin(0.6)
+        }
+        try await quickAdd("Call the doctor @private tomorrow", "mac label typed")
+        try await quickAdd("Call the doctor @errands @private tomorrow", "mac label typed beside another")
+        for task in tasks where ["Gym", "Buy groceries"].contains(task.title) {
+            controllers.forEach { $0.open(task) }
+            await spin(1)
+            try picture("mac label in the editor, \(task.title)")
+            controllers.forEach { $0.closeAll() }
+            await spin(0.6)
+        }
+        settings.isAllowed = false
+        await spin(0.3)
+        try await quickAdd("Call the doctor @errands @private tomorrow", "mac label typed, integration off")
+        settings.isAllowed = true
+        await spin(0.3)
+        window.close()
+        let labels = try context.fetch(FetchDescriptor<TaskLabel>(sortBy: [SortDescriptor(\.name)]))
+        await open(LabelsChipPopover(labels: labels, selected: ["private"], onToggle: { _ in }).frame(width: 300).background(Theme.surface)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Theme.background), size: NSSize(width: 340, height: 330))
+        try picture("mac label in the labels card")
+    }
+
+    private struct ButtonsAlone: View {
+        let formatter: NotesFormatter
+        var body: some View { ZStack { if formatter.isUp { NotesFormatBar(formatter: formatter) } } }
+    }
+
     func testPicturesOfTheButtons() async throws {
         let formatter = NotesFormatter()
         formatter.show(isWriting: true, style: [.bold, .underline], list: .number)
-        await open(NotesFormatBar(formatter: formatter).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.surface),
+        await open(ButtonsAlone(formatter: formatter).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.surface),
                    size: NSSize(width: 320, height: 90))
         try picture("mac buttons lit from the start")
         formatter.show(isWriting: true, style: .italic, list: nil)

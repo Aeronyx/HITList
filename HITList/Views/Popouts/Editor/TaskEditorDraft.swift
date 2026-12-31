@@ -242,7 +242,8 @@ struct TaskEditorDraft: Equatable {
         if !title.isEmpty { title += titleTail }
         // The description stands in its field as it was typed, unless another one is stored now. (Its end added to what is stored put one
         // more blank line under a description that ends with one, each time the app was left: review 247.)
-        if TaskNotes.savedParts(typed).kept == TaskNotes.savedParts(notes).kept { notes = typed }
+        // Nothing but spaces is an empty field.
+        if !typed.allSatisfy(\.isWhitespace), TaskNotes.savedParts(typed).kept == TaskNotes.savedParts(notes).kept { notes = typed }
         return changed
     }
 

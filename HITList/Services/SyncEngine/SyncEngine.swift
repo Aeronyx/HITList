@@ -195,7 +195,12 @@ final class SyncEngine {
         let arguments = ProcessInfo.processInfo.arguments
         let zone = SyncEngineSwitch.zoneName(storeName: storeName, isDebug: SyncEngineSwitch.isDebugBuild, arguments: arguments)
         let pretend = SyncEngineSwitch.pretendName(storeName: storeName, isDebug: SyncEngineSwitch.isDebugBuild, arguments: arguments)
-        let engine = SyncEngine(container: container, ledger: ledger, storeURL: url, board: board, drivesSync: pretend == nil) { ledger in
+        #if DEBUG
+        let patience = SyncEngineRehearsal.patience()
+        #else
+        let patience: PatientTransport.Patience? = nil
+        #endif
+        let engine = SyncEngine(container: container, ledger: ledger, storeURL: url, board: board, drivesSync: pretend == nil, patience: patience) { ledger in
             #if DEBUG
             if let pretend {
                 return PretendCloudTransport(name: pretend, device: storeName, state: ledger)

@@ -123,16 +123,22 @@ final class ColorWheelTests: XCTestCase {
             window.close()
         }
 
+        func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: host.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
+        }
+
         func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
-            window.sendEvent(NSEvent.mouseEvent(with: type, location: host.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [],
-                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                                                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!)
+            window.sendEvent(event(type, x, y))
             EventLoop.wait(0.05)
         }
 
+        /// The button's release waits in the queue as it goes down: macOS 26's text fields stand still in a press until they hear of it, on
+        /// macOS 27 it is the app's to hand on.
         func click(_ x: CGFloat, _ y: CGFloat) {
-            mouse(.leftMouseDown, x, y)
-            mouse(.leftMouseUp, x, y)
+            NSApp.postEvent(event(.leftMouseUp, x, y), atStart: false)
+            window.sendEvent(event(.leftMouseDown, x, y))
+            EventLoop.turn(0.05)
         }
 
         /// A point of the disc, from its middle, in halves of it.

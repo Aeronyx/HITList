@@ -186,10 +186,11 @@ final class CardInsetsUITests: XCTestCase {
         let cells = gridCells(items)
         for item in items where item.visible.width > 0.5 && item.visible.height > 0.5 {
             let f = item.visible
-            // A square icon button without a border (the editor's ×) is measured by its glyph, about 16 pt across in
-            // the middle of its hit area.
-            let icon = item.kind == "button" && abs(f.width - f.height) < 1 && f.width <= 36
-            let side = min(f.width, f.height)
+            // A square icon button without a border (the editor's ×, the calendar's arrows) is measured by its glyph, about 16 pt
+            // across in the middle of its hit area.
+            let icon = item.kind == "button" && abs(f.width - f.height) < 1 && f.width <= 44.5
+            // The calendar's mark is 41 pt at the most, however far its days stand apart for a thumb.
+            let side = min(f.width, f.height, 41)
             // A list's row without a box of its own (the Group card's): its line of text, about 20 pt, in its middle.
             let listRow = item.kind == "button" && abs((f.minX - bounds.minX) - (bounds.maxX - f.maxX)) < 1
                 && f.width >= bounds.width * 0.8 && f.height > 20

@@ -282,30 +282,30 @@ struct SharedTaskPopout: View {
         let checked = row.task.isCompleted || completing
         let now = Date()
         return EditorCard {
-            HStack(alignment: .top, spacing: EditorMetrics.gap) {
-                Button { toggleCompletion(row) } label: {
-                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: EditorMetrics.checkSize, weight: .light))
-                        .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.titleLine)
-                        .foregroundStyle(checked ? (priority == .p4 ? Theme.accent : priority.color)
-                                         : priority == .p4 ? Theme.secondaryText : priority.color)
-                        .contentTransition(checked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
-                        .hitCelebratePop(trigger: pops)
-                        .contentShape(Rectangle())
-                        #if os(macOS)
-                        // 24 × 24, as the editor's (brief 99).
-                        .hitOutset(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
-                        #endif
-                }
-                .buttonStyle(.plain)
-                #if os(macOS)
-                .hitOutsetLayout(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
-                #endif
-                .disabled(!row.canWrite)
-                .accessibilityLabel(row.task.isCompleted ? "Mark incomplete" : "Complete task")
-                .accessibilityIdentifier("popoutCheckbox")
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: EditorMetrics.gap) {
+                    Button { toggleCompletion(row) } label: {
+                        Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: EditorMetrics.checkSize, weight: .light))
+                            .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.titleLine)
+                            .foregroundStyle(checked ? (priority == .p4 ? Theme.accent : priority.color)
+                                             : priority == .p4 ? Theme.secondaryText : priority.color)
+                            .contentTransition(checked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
+                            .hitCelebratePop(trigger: pops)
+                            .contentShape(Rectangle())
+                            #if os(macOS)
+                            // 24 × 24, as the editor's (brief 99).
+                            .hitOutset(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
+                            #endif
+                    }
+                    .buttonStyle(.plain)
+                    #if os(macOS)
+                    .hitOutsetLayout(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
+                    #endif
+                    .disabled(!row.canWrite)
+                    .accessibilityLabel(row.task.isCompleted ? "Mark incomplete" : "Complete task")
+                    .accessibilityIdentifier("popoutCheckbox")
 
-                VStack(alignment: .leading, spacing: HITSpacing.xs) {
                     TextField("Task name", text: draft.title, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(HITType.title2Bold)
@@ -328,17 +328,17 @@ struct SharedTaskPopout: View {
                         }
                         .accessibilityIdentifier("editorTitle")
                         .pickerTitle()
-                    if showsNotes {
-                        NotesField(placeholder: "Description", text: draft.notes, focus: $notesFocused, formatter: notesFormatter,
-                                   isEditable: row.canWrite, onSubmit: { confirm(row) })
-                            .transition(.opacity)
-                            .accessibilityIdentifier("editorDescription")
-                    }
+                }
+                .padding(.horizontal, EditorMetrics.inset)
+                if showsNotes {
+                    NotesBox(text: draft.notes, focus: $notesFocused, formatter: notesFormatter, isEditable: row.canWrite, isGoing: isClosing,
+                             identifier: "editorDescription", onExit: { requestClose(row) }, onSubmit: { confirm(row) })
+                        .padding(NotesBox.outsets)
+                        .transition(.opacity)
                 }
             }
-            .padding(.horizontal, EditorMetrics.inset)
             .padding(.top, EditorMetrics.inset)
-            .padding(.bottom, HITSpacing.m)
+            .padding(.bottom, showsNotes ? 0 : HITSpacing.m)
 
             SharedEditorGroupRow()
             EditorHairline()
@@ -422,6 +422,7 @@ struct SharedTaskPopout: View {
             HITChip("Description", systemImage: "text.alignleft", tint: hasNotes ? Theme.accent : Theme.secondaryText,
                     isSelected: hasNotes, size: .compact) {
                 withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) { showsNotes = true }
+                notesFormatter.expect()
                 Task { @MainActor in notesFocused = true }
             }
             .accessibilityIdentifier("editorDescriptionPill")
@@ -438,15 +439,15 @@ struct SharedTaskPopout: View {
         }
         .disabled(!row.canWrite)
         .frame(height: HITChip.Size.compact.height + 2)
+        .accessibilityElement(children: .contain) // each pill keeps its own name
         .accessibilityIdentifier("editorPills")
     }
 
     // MARK: Footer and Discard
 
     private func footer(_ row: SharedRow) -> some View {
-        HStack(spacing: 0) {
-            NotesFormatBar(formatter: notesFormatter)
-            Spacer(minLength: HITSpacing.m)
+        HStack(spacing: HITSpacing.m) {
+            Spacer(minLength: HITSpacing.s)
             ConfirmPill { confirm(row) }
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel("Confirm")

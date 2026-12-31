@@ -5,9 +5,9 @@ import HITListCore
 /// editors with bolding, bullet points, underlines, smart spacing"): bold, italic, underline, strikethrough, code, links, and bullets
 /// and numbers of five levels. It shows the words and never a mark; what it reads and tells its owner is Markdown (`NotesText`).
 ///
-/// Return makes a line, on the Mac too, and goes on with a list; ⌘Return is the owner's (`onSubmit`), and so is Esc. It grows with the text to
-/// `maxLines` lines and then scrolls inside. `focus` is a plain binding like the title's (`TokenHighlightField.focus`), for the same
-/// reason. The buttons are `NotesFormatBar`, which stands elsewhere in the card and finds the text through `formatter`.
+/// Return makes a line, on the Mac too, and goes on with a list; ⌘Return is the owner's (`onSubmit`), and so is Esc (`onExit`). It grows with
+/// the text to `maxLines` lines and then scrolls inside. `focus` is a plain binding like the title's (`TokenHighlightField.focus`), for the
+/// same reason. The cards draw it in `NotesBox`, whose buttons (`NotesFormatBar`) find the text through `formatter`.
 struct NotesField: View {
     let placeholder: String
     @Binding var text: String
@@ -17,6 +17,11 @@ struct NotesField: View {
     var maxLines = 12
     /// A shared task its reader may not change: the words stand there, their links open.
     var isEditable = true
+    /// How much of what stands under the words is to be in sight with the caret's line (the buttons).
+    var foot: CGFloat = 0
+    /// Esc, on the Mac. Told by the text itself and not left to SwiftUI's exit command, which on macOS 26 did not come to the card from here
+    /// (GitHub's machine, round 45); nil leaves it to that.
+    var onExit: (() -> Void)?
     var onSubmit: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -24,11 +29,9 @@ struct NotesField: View {
     var body: some View {
         let look = NotesLook.current(place, typeSize: typeSize)
         NotesTextField(placeholder: placeholder, text: $text, look: look, maxLines: maxLines, isEditable: isEditable,
-                       isFocused: focus.wrappedValue, formatter: formatter, onFocusChange: { report($0) }, onSubmit: onSubmit)
-            #if os(macOS)
-            // As over the title: told nothing, SwiftUI shows the arrow over the words.
-            .pointerStyle(.horizontalText)
-            #endif
+                       isFocused: focus.wrappedValue, formatter: formatter, foot: foot, onFocusChange: { report($0) }, onExit: onExit,
+                       onSubmit: onSubmit)
+            .textPointer(isWritten: isEditable)
             .frame(maxWidth: .infinity, alignment: .leading)
             .alignmentGuide(.firstTextBaseline) { _ in look.font.ascender }
     }

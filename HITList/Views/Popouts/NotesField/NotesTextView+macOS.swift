@@ -16,7 +16,9 @@ struct NotesTextField: NSViewRepresentable {
     var isEditable: Bool
     var isFocused: Bool
     var formatter: NotesFormatter
+    var foot: CGFloat
     var onFocusChange: (Bool) -> Void
+    var onExit: (() -> Void)?
     var onSubmit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -117,9 +119,12 @@ struct NotesTextField: NSViewRepresentable {
             parent.text = told
         }
 
-        func focusChanged(_ focused: Bool) {
-            lastFocus = focused
+        /// Noted once the owner knows, not before: telling it draws first what was still to be drawn, with the owner's older word, and that
+        /// was taken for its answer (round 45: the keyboard went again as it came).
+        func focusChanged(_ focused: Bool, in view: NotesNSTextView) {
             parent.onFocusChange(focused)
+            lastFocus = focused
+            view.wantsFocus = focused
         }
 
         func textDidChange(_ notification: Notification) {
@@ -138,7 +143,7 @@ struct NotesTextField: NSViewRepresentable {
 }
 
 /// The text view under `NotesTextField`.
-final class NotesNSTextView: NSTextView, NotesTextView {
+final class NotesNSTextView: NSTextView, NotesTextView, PointerText {
     let editor: NotesEditor
     weak var coordinator: NotesTextField.Coordinator?
     var openURL: (URL) -> Void = { _ in }
@@ -200,15 +205,6 @@ final class NotesNSTextView: NSTextView, NotesTextView {
     }
 
     var isComposing: Bool { hasMarkedText() }
-
-    var isOffered: Bool {
-        let offered = markedRange()
-        return offered.length > 0 && selectedRange() == NSRange(location: offered.location, length: 0)
-    }
-
-    func dropOffer() {
-        setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-    }
 
     func editText(_ change: () -> Void) {
         isChangingItself = true
@@ -290,9 +286,13 @@ final class NotesNSTextView: NSTextView, NotesTextView {
         }
     }
 
-    /// Escape belongs to the card, as in the title.
+    /// Escape belongs to the card, as in the title; it is told directly (`NotesField.onExit`).
     override func cancelOperation(_ sender: Any?) {
-        nextResponder?.tryToPerform(#selector(NSResponder.cancelOperation(_:)), with: sender)
+        if let exit = coordinator?.parent.onExit {
+            exit()
+        } else {
+            nextResponder?.tryToPerform(#selector(NSResponder.cancelOperation(_:)), with: sender)
+        }
     }
 
     // MARK: Undo
@@ -361,6 +361,7 @@ final class NotesNSTextView: NSTextView, NotesTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        PointerKeeper.stands(self)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.wantsFocus, let window = self.window, window.firstResponder !== self else { return }
             window.makeFirstResponder(self)
@@ -372,7 +373,7 @@ final class NotesNSTextView: NSTextView, NotesTextView {
         if became {
             wantsFocus = true
             editor.isWriting = isEditable
-            coordinator?.focusChanged(true)
+            coordinator?.focusChanged(true, in: self)
             showCaretNextTurn()
         }
         return became
@@ -387,15 +388,15 @@ final class NotesNSTextView: NSTextView, NotesTextView {
             // A selection nobody can type over any more would stand there grey.
             selection = NSRange(location: NSMaxRange(selectedRange()), length: 0)
             editor.isWriting = false
-            coordinator?.focusChanged(false)
+            coordinator?.focusChanged(false, in: self)
         }
         return resigned
     }
 
     private var isShowingCaret = false
 
-    /// Keeps the caret's line in sight in the card that scrolls around the field, once the field has its new height: AppKit does so inside
-    /// the field alone.
+    /// Keeps the caret's line in sight in the card that scrolls around the field, and the buttons under it, once the field has its new
+    /// height: AppKit does so inside the field alone.
     private func showCaretNextTurn() {
         guard !isShowingCaret else { return }
         isShowingCaret = true
@@ -407,11 +408,24 @@ final class NotesNSTextView: NSTextView, NotesTextView {
             page?.layoutSubtreeIfNeeded()
             self.scrollRangeToVisible(self.selectedRange())
             guard let page else { return }
-            var actual = NSRange()
-            let screen = self.firstRect(forCharacterRange: NSRange(location: NSMaxRange(self.selectedRange()), length: 0), actualRange: &actual)
-            guard let window = self.window, screen.height > 0 else { return }
-            page.scrollToVisible(page.convert(window.convertFromScreen(screen), from: nil).insetBy(dx: 0, dy: -12))
+            var seen = page.convert(self.caretLine, from: self).insetBy(dx: 0, dy: -12)
+            let more = max(0, (self.coordinator?.parent.foot ?? 0) - 12)
+            seen.size.height += more
+            if !page.isFlipped { seen.origin.y -= more }
+            page.scrollToVisible(seen)
         }
+    }
+
+    /// The beginning of the caret's line, in this view: also of one that is out of sight, for which `firstRect` has no place (⌘↓ in a long
+    /// description left the caret under the card's foot).
+    private var caretLine: NSRect {
+        guard let layoutManager, let textContainer, let length = textStorage?.length else { return .zero }
+        layoutManager.ensureLayout(for: textContainer)
+        let caret = NSMaxRange(selectedRange())
+        let line = caret == length && (length == 0 || layoutManager.extraLineFragmentTextContainer != nil) ? layoutManager.extraLineFragmentRect
+            : layoutManager.lineFragmentUsedRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: min(caret, length - 1)), effectiveRange: nil)
+        return NSRect(x: textContainerOrigin.x, y: textContainerOrigin.y + line.minY, width: 1,
+                      height: max(line.height, HighlightGeometry.lineHeight(of: editor.look.font)))
     }
 
     // MARK: Links and the pointer
@@ -447,16 +461,16 @@ final class NotesNSTextView: NSTextView, NotesTextView {
         super.mouseDown(with: event)
     }
 
-    /// As the title's: the pointer is set here on every move, so nothing in the window fights it.
-    override func cursorUpdate(with event: NSEvent) { cursor(for: event).set() }
-
-    override func mouseMoved(with event: NSEvent) {
-        let cursor = cursor(for: event)
-        if cursor != .pointingHand { super.mouseMoved(with: event) }
-        cursor.set()
+    /// The hand over a link that a click would open (⌘ held makes it one while the text is written in), the I-beam over the words where they
+    /// can be changed.
+    func pointer(at point: NSPoint) -> NSCursor? {
+        link(under: point, command: NSEvent.modifierFlags.contains(.command)) != nil ? .pointingHand : isEditable ? .iBeam : nil
     }
 
-    private func cursor(for event: NSEvent) -> NSCursor { link(under: event) == nil ? .iBeam : .pointingHand }
+    /// As the title's.
+    override func cursorUpdate(with event: NSEvent) { PointerKeeper.heard(event, over: self) }
+
+    override func mouseMoved(with event: NSEvent) { PointerKeeper.heard(event, over: self) { super.mouseMoved(with: event) } }
 
     /// The system's menu without its fonts and text directions, which a description does not keep, and with the styles it does.
     override func menu(for event: NSEvent) -> NSMenu? {

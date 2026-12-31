@@ -112,6 +112,7 @@ struct PastedTasksQuestion: View {
                                 .foregroundStyle(HITColor.due(due, hasTime: task.hasTime))
                                 .layoutPriority(1)
                         }
+                        if task.labels.contains(where: HiddenFromClaude.shared.hides) { HiddenFromClaudeMark() }
                     }
                 }
                 if let rest = question.rest {

@@ -512,6 +512,11 @@ ledger file lost whole, or one that belonged to another store file, takes these 
    YES -ApplePersistenceIgnoreState YES` (and once without `-disableCloudKit YES` for the mirror's step), and
    `open -g -n --env HITLIST_STORE_SUFFIX=<a> --stdout <file> …/Debug/HITList.app --args
    -ApplePersistenceIgnoreState YES -syncEngine own -syncEngineZone <zone> [-seedSampleData]`, twice.
+   With `-rehearsalPatience <seconds>` (round 45) most requests are given up while they run. **Run on 2026-12-31, two side stores,
+   Apple's engine and the real Development side**: given up after 0.12 to 0.14 s it let go of each fetch within hundredths of a
+   second, told no good end, and the brain waited with its first whole fetch until one had really ended; 3,009 records sent and
+   fetched with some thirty sends and fetches cut off in the middle and both apps killed on the way: Check iCloud… the same 3,009 on
+   both. No engine had to be replaced.
 5. The move rehearsed before any real device moves. **Done in round 32** (`dev/briefs/ROUND-32.md` has each run):
    on CloudKit Development with George's iPhone 16 and this Mac as the two devices, Debug builds on side stores,
    driven from a terminal by `SyncEngineRehearsal`'s hooks and judged by Check iCloud… on the engine

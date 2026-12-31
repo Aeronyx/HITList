@@ -184,7 +184,7 @@ extension QuickAddParser {
         result.tokens = result.tokens.map { token in
             let offsets = masked.originalOffsets(of: token.range)
             let range = masked.originalIndex(offsets.lowerBound)..<masked.originalIndex(offsets.upperBound)
-            return QuickAddToken(kind: token.kind, range: range, text: String(input[range]), isSuperseded: token.isSuperseded)
+            return QuickAddToken(kind: token.kind, range: range, text: String(input[range]), isSuperseded: token.isSuperseded, labelName: token.labelName)
         }
         result.title = masked.restoringPlaceholders(in: result.title)
         return result
