@@ -63,7 +63,8 @@ busy=(); alone=""
 interrupted() {
   deaf
   local s i; [[ -n "$alone" ]] && s="$(underway "$alone")"; stop_all
-  print; [[ -n "$s" ]] && print -r -- "▸ ${${alone:t}:r}"$'\n'"$s"
+  print; (( ${#summary} )) && print -rl -- "${summary[@]}" # what had ended before
+  [[ -n "$s" ]] && print -r -- "▸ ${${alone:t}:r}"$'\n'"$s"
   for s in $busy; do
     [[ -e "$LOGS/$s.code" ]] && { finish $s; print -r -- "${summary[-1]}"; continue; } # it had ended
     for i in {1..100}; do grep -q "^✘ $s: interrupted" "$LOGS/$s.out" 2>/dev/null && break; zselect -t 10; done

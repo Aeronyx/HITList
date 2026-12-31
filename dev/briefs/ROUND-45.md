@@ -49,6 +49,14 @@ George is asleep while this round runs. They allowed the simulators, window capt
 
 The supervisor's own: the tests GitHub fails, the screen tests 1.0.3 never ran, pictures on an iPad and a folded Duo, `connector-e2e.sh`, and an update from 1.0.3.
 
+## What George said after the first draft (2026-12-30, before midnight)
+
+- **The Flipboard page stays exactly as it is.** The three places offered (beside the Inbox, a strip on Today, a panel lifted from the bar) were all redesigns and turned down: "I just wanted it to be easily accessible
+  from another place that isn't the home bar and is easy to click on the iPhone screen." Then, shown one round button at the bottom left, across from the "+": "Yes, bottom left is good for now."
+- **The sync error** was seen on a network that carried nothing: every request of the iPhone's timed out for half an hour, the ring's relay and Claude's too. Their sync log showed a second thing, which is ours: a push
+  that launches the app gave up after a second (14 times in three days; four times the phone then stayed behind, once for over two and a half hours). Both are in brief 240 now.
+- **GitHub**: "Yes, push to test": the round's finished branch may be pushed so that macOS 26 is asked before the release. `master` and the release are theirs.
+
 ## Decided by the supervisor (George's to reverse)
 
 Each brief lists its own.
