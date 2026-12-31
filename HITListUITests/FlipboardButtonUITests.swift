@@ -32,6 +32,8 @@ final class FlipboardButtonUITests: XCTestCase {
     func testItStandsAcrossFromThePlusOnEveryScreen() throws {
         app.launch()
         XCTAssertTrue(flipboard.waitForExistence(timeout: 20))
+        // On a folded Duo it stands beside the "+", away from the bar's column (`DuoColumnUITests`).
+        try XCTSkipIf(app.frame.width > 450)
         for tab in ["inbox", "today", "upcoming", "browse", "flipboard"] {
             XCTAssertEqual(app.buttons.matching(identifier: "tab-\(tab)").count, 1, "one button for \(tab), for VoiceOver too")
         }

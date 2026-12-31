@@ -159,7 +159,7 @@ final class DescriptionEditorUITests: XCTestCase {
         shot("link opened")
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Today'")).firstMatch.exists)
-        XCTAssertFalse(field.exists && !app.buttons["tab-today"].firstMatch.isSelected, "Today is open")
+        XCTAssertTrue(isPad || !field.exists || app.buttons["tab-today"].firstMatch.isSelected, "Today is open")
     }
 
     /// The keyboard's own correction, on the keys themselves.

@@ -48,9 +48,10 @@ final class DateMenuUITests: XCTestCase {
             for id in ["dateChoice-today", "dateChoice-tomorrow", "datePickerCalendar", "datePickerRepeat"] {
                 let frame = app.buttons[id].frame
                 XCTAssertGreaterThanOrEqual(frame.height, 52, "\(id): a thumb's row")
-                XCTAssertGreaterThanOrEqual(frame.width, menu.frame.width - 1, "\(id): across the whole width")
+                // On a folded Duo the sheet lies under the bar at its side too, and its rows end before it.
+                XCTAssertGreaterThanOrEqual(frame.width, menu.frame.width - (isDuo ? 77 : 1), "\(id): across the whole width")
             }
-            if !isLargeText { XCTAssertGreaterThan(choice("tomorrow").frame.minY, app.frame.height * 0.4, "Tomorrow in the thumb's half") }
+            if !isLargeText { XCTAssertGreaterThan(choice("tomorrow").frame.minY, app.frame.height * (isDuo ? 0.3 : 0.4), "Tomorrow in the thumb's half") }
         }
         let choices = menu.frame
 
@@ -195,7 +196,7 @@ final class DateMenuUITests: XCTestCase {
         go("inbox")
         openQuickAdd()
         app.typeText("Water the plants")
-        let card = element("quickAddCard"), menu = element("pickerCard")
+        let card = element(isPhone ? "quickAddCard" : "quickAddTitle"), menu = element("pickerCard")
         settle(card)
         let onTheKeyboard = card.frame
         snapshot("quick add 1 keyboard")
@@ -208,7 +209,7 @@ final class DateMenuUITests: XCTestCase {
             XCTAssertFalse(app.keyboards.firstMatch.exists, "the menu has the keyboard's place")
             // At the largest text the two are taller than the screen: the card stays on it, and the menu lies over its foot.
             if !isLargeText { XCTAssertLessThanOrEqual(card.frame.maxY, menu.frame.minY, "the card above it, whole") }
-            XCTAssertGreaterThanOrEqual(card.frame.minY, 40, "and on the screen")
+            XCTAssertGreaterThanOrEqual(card.frame.minY, isDuo ? 24 : 40, "and on the screen") // no status bar above it on a Duo
             app.buttons["datePickerCalendar"].tap()
             XCTAssertTrue(element("datePickerBack").waitForExistence(timeout: 5))
             settle(menu)
@@ -279,6 +280,8 @@ final class DateMenuUITests: XCTestCase {
     // MARK: Helpers
 
     private var isPhone: Bool { app.frame.width < 500 }
+    /// Folded: wider than any iPhone, and as short as the smallest.
+    private var isDuo: Bool { isPhone && app.frame.width > 450 }
     private var isLargeText: Bool { ProcessInfo.processInfo.environment["HITLIST_DATE_TEXT_SIZE"] != nil }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }

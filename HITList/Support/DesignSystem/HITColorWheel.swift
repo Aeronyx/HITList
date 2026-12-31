@@ -330,6 +330,9 @@ private struct HexField: View {
     @State private var typed = ""
     @State private var marked: TextSelection?
     @FocusState private var isTyping: Bool
+    /// The color as it was when something was typed that no color was made of yet (three digits wait for Return). Another one since then was
+    /// picked on the wheel, and counts: the press that picks it is what ends the typing.
+    @State private var colorAsTyped: HueColor?
     #if os(iOS)
     /// Seven digits and the field's own padding, wider with the text.
     @ScaledMetric(relativeTo: .callout) private var width: CGFloat = 124
@@ -378,12 +381,17 @@ private struct HexField: View {
             return
         }
         // Three digits are a color as well, but may be the first half of six: those wait for Return.
-        guard text.count >= 6, let picked = HexColor(text) else { return }
+        guard text.count >= 6, let picked = HexColor(text) else {
+            colorAsTyped = color
+            return
+        }
+        colorAsTyped = nil
         color = HueColor(picked, before: color)
     }
 
     private func settle() {
-        if let picked = HexColor(typed), picked.hex != color.color.hex { color = HueColor(picked, before: color) }
+        if color == colorAsTyped, let picked = HexColor(typed) { color = HueColor(picked, before: color) }
+        colorAsTyped = nil
         typed = color.color.hex
     }
 }
