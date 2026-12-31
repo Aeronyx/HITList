@@ -84,6 +84,8 @@ final class PatientChaosTests: XCTestCase {
         var parent: String?
     }
 
+    private let trees = ProcessInfo.processInfo.environment["HITLIST_CHAOS_TREES"].flatMap(Int.init) ?? 0
+
     private func pause(_ random: inout SimRandom) async { for _ in 0..<random.below(40) { await Task.yield() } }
 
     @discardableResult
@@ -117,7 +119,9 @@ final class PatientChaosTests: XCTestCase {
             let name = device.name, core = device.core!, patient = device.patient!, road = device.road!
             var mine = owned[name]!
             let stamp = SyncValue.date(device.now)
-            switch random.below(100) {
+            // `HITLIST_CHAOS_TREES`: so many steps in a hundred are in the trees, which else get three.
+            let isInTrees = trees > 0 && random.chance(trees)
+            switch isInTrees ? 48 : random.below(100) {
             case 0..<16: // makes one, now and then under another
                 counter += 1
                 let key = "\(name)\(counter)"
@@ -180,19 +184,22 @@ final class PatientChaosTests: XCTestCase {
                 case 4..<6:
                     guard let one = random.pick(here) else { continue }
                     await device.store.edit(one.key, ["title": .string("t\(counter)"), "updatedAt": stamp])
+                    guard await device.store.record(one.key) != nil else { continue } // gone since `here` was read
                     keys = [one.key]
                     say("\(name) changes \(one.key.name)")
                 case 6..<8: // moves a task of its own, with nothing under it, under another
                     guard let one = random.pick(tops.filter { !withLines.contains($0.key.name) }),
                           let to = random.pick(tops.filter { $0.key != one.key }) else { continue }
+                    guard await device.store.record(to.key) != nil else { continue }
                     await device.store.edit(one.key, ["parent": .reference(to.key.name), "updatedAt": stamp])
+                    guard await device.store.record(one.key) != nil else { continue }
                     parents[one.key.name, default: []].insert(to.key.name)
                     keys = [one.key]
                     say("\(name) moves \(one.key.name) under \(to.key.name)")
                 default:
                     guard let one = random.pick(here) else { continue }
-                    await device.store.delete(one.key)
-                    keys = Set(here.filter { $0.key == one.key || $0.fields["parent"] == .reference(one.key.name) }.map(\.key))
+                    // By the store's own word: since `here` was read the engine may have moved a task out from under this one.
+                    keys = await device.store.delete(one.key)
                     for key in keys { deleted[key.name] = time.millis }
                     say("\(name) deletes \(one.key.name) (\(keys.count))")
                 }
@@ -375,7 +382,10 @@ final class PatientChaosTests: XCTestCase {
             // A deletion is dated when the engine takes note of it, a while after it here: nothing is said of what was so close.
             let close: Int64 = 60_000
             for (key, last) in touched.sorted(by: { $0.key < $1.key }) {
-                var ends: [Int64] = (parents[key] ?? []).compactMap { deleted[$0] }
+                // Everything it was ever put under, and what that was put under: two devices make a tree of three stories between them.
+                var above = Set<String>(), next = [key]
+                while let one = next.popLast() { for parent in parents[one] ?? [] where above.insert(parent).inserted { next.append(parent) } }
+                var ends: [Int64] = above.compactMap { deleted[$0] }
                 if let own = deleted[key] { ends.append(own) }
                 let isHere = here.contains { $0.key.name == key }
                 if !isHere, !ends.contains(where: { $0 > last - close }) { found.append("\(key) is not on \(device.name), touched after every deletion") }
@@ -419,7 +429,9 @@ final class PatientChaosTests: XCTestCase {
         let count = environment["HITLIST_CHAOS_SEEDS"].flatMap(UInt64.init) ?? 12
         let steps = environment["HITLIST_CHAOS_STEPS"].flatMap(Int.init) ?? 200
         var failing: [UInt64] = []
-        for seed in first..<(first + count) {
+        // One and the same seed goes another way each time, by who has a turn first: `HITLIST_CHAOS_REPEATS` for the rare ones.
+        let repeats = environment["HITLIST_CHAOS_REPEATS"].flatMap(Int.init) ?? 1
+        for seed in (first..<(first + count)).flatMap({ Array(repeating: $0, count: repeats) }) {
             // Every third with clocks that disagree by seconds.
             if await !run(seed, steps: steps, skews: seed % 3 == 0 ? [0, 4000, -7000] : [0, 0, 0]).isEmpty { failing.append(seed) }
         }
