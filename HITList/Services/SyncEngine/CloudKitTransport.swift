@@ -746,6 +746,7 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
         var shrank = false
         // Before anything in this batch changes it: did this device know the zone to exist?
         let zoneWasKnown = stored.zoneReady
+        var unsent = SyncAlike()
 
         for record in sent.savedRecords where record.recordID.zoneID == zoneID {
             // Read before the asset's file goes: the record as iCloud now holds it is ours plus its new token.
@@ -802,7 +803,7 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
                 shrank = true
                 addNow.append(.saveRecord(id))
             }
-            log.write("\(key) not saved: \(CloudKitTransportRules.words(cloud)) → \(outcome)")
+            unsent.note(key, "not saved: \(CloudKitTransportRules.words(cloud)) → \(outcome)")
         }
 
         for (id, error) in sent.failedRecordDeletes where id.zoneID == zoneID {
@@ -825,8 +826,9 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
                 shrank = true
                 addNow.append(.deleteRecord(id))
             }
-            log.write("\(key) not deleted: \(CloudKitTransportRules.words(cloud)) → \(outcome)")
+            unsent.note(key, "not deleted: \(CloudKitTransportRules.words(cloud)) → \(outcome)")
         }
+        unsent.lines.forEach(log.write)
 
         batchLimit = CloudKitTransportRules.nextBatchLimit(current: batchLimit, batchSize: batchSize, limitExceeded: shrank)
         // Off the list before the brain hears of them (T6, T7, T9): it adds again what is still to go, and that
@@ -1244,6 +1246,23 @@ struct CloudFailure: Error, Equatable, Sendable {
     init(_ error: CKError) {
         let reset = (error.userInfo[CKErrorUserDidResetEncryptedDataKey] as? NSNumber)?.boolValue ?? false
         self.init(code: error.code, encryptedDataReset: reset, message: error.localizedDescription)
+    }
+}
+
+/// What a batch's changes met, a line for each kind of trouble: a batch that is cut off says the same 250 times, and pushed a week of the
+/// sync log out of it (round 45, seen against the real iCloud).
+struct SyncAlike {
+    private var first: [String: SyncKey] = [:]
+    private var counts: [String: Int] = [:]
+    private var order: [String] = []
+
+    mutating func note(_ key: SyncKey, _ what: String) {
+        if first[what] == nil { (first[what], order) = (key, order + [what]) }
+        counts[what, default: 0] += 1
+    }
+
+    var lines: [String] {
+        order.compactMap { what in first[what].map { counts[what, default: 1] > 1 ? "\($0) and \(counts[what]! - 1) more \(what)" : "\($0) \(what)" } }
     }
 }
 

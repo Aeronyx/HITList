@@ -7,6 +7,16 @@ import HITListCore
 /// serialization, so every decision lives in `CloudKitTransportRules` and is tested here, each against the rule of
 /// `dev/SYNC-ENGINE.md` section 6 it keeps. What only a server can show is the probe's (`SyncTransportProbe`).
 final class CloudKitTransportTests: XCTestCase {
+    /// A batch that is cut off meets the same trouble 250 times: one line of the log, not all of it.
+    func testABatchThatIsCutOffIsOneLineOfTheLog() {
+        var unsent = SyncAlike()
+        XCTAssertEqual(unsent.lines, [])
+        let keys = (0..<250).map { SyncKey(type: "TaskItem", name: "\($0)") }
+        for key in keys { unsent.note(key, "not saved: cut off → keep") }
+        unsent.note(keys[7], "not saved: iCloud has another → conflict")
+        XCTAssertEqual(unsent.lines, ["\(keys[0]) and 249 more not saved: cut off → keep", "\(keys[7]) not saved: iCloud has another → conflict"])
+    }
+
     private let zone = CloudRecordCodec.zoneID("HITList")
     private typealias Rules = CloudKitTransportRules
 
