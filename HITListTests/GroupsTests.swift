@@ -147,7 +147,7 @@ final class GroupsTests: XCTestCase {
         let before = b.updatedAt
         GroupReorder.move([a, b, c], from: IndexSet(integer: 0), to: 3)
         XCTAssertEqual([b, c, a].map(\.sortOrder), [0, 1, 2])
-        XCTAssertGreaterThanOrEqual(b.updatedAt, before, "a changed Group is touched so the change syncs")
+        XCTAssertEqual(b.updatedAt, before, "only the dragged one is dated; a new number syncs without")
     }
 
     // MARK: - Deleting a Group

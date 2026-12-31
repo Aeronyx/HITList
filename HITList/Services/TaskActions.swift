@@ -365,14 +365,15 @@ enum TaskActions {
         try? context.saveUnlessHeld()
     }
 
-    /// Puts a subtask at `index` in its parent's checklist (clamped) and numbers the checklist 0, 1, 2…
+    /// Puts a subtask at `index` in its parent's checklist (clamped) and numbers the checklist 0, 1, 2… Only the one that was moved is
+    /// dated (`place`).
     static func moveSubtask(_ subtask: TaskItem, to index: Int, in context: ModelContext) {
         guard let parent = subtask.parent else { return }
         var order = parent.orderedSubtasks.filter { $0.persistentModelID != subtask.persistentModelID }
         order.insert(subtask, at: max(0, min(index, order.count)))
         for (i, item) in order.enumerated() where item.sortOrder != i {
             item.sortOrder = i
-            item.touch()
+            if item.persistentModelID == subtask.persistentModelID { item.touch() }
         }
         try? context.save()
     }

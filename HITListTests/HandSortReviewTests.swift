@@ -308,4 +308,34 @@ final class HandSortReviewTests: XCTestCase {
         try drag("Two", above: "c, longer", in: inbox(mac.context), mac.context)
         XCTAssertEqual(try titles(inbox(mac.context)), ["Two", "c, longer", "Three"])
     }
+
+    // MARK: Lines, Groups and boards
+
+    /// A checklist's lines, the Groups and the Switchboards are numbered from the first to the last: what the phone had deleted came back
+    /// when another was dragged past it on the Mac.
+    func testWhatIsDeletedStaysDeletedWhenAnotherIsDraggedPastIt() async throws {
+        let (mac, phone) = try await two(["One"])
+        for title in ["a", "b", "c"] { _ = try TaskActions.addSubtask(title, to: try task("One", mac.context), in: mac.context) }
+        for (index, name) in ["Home", "Old", "Work"].enumerated() { mac.context.insert(Project(name: name, sortOrder: index)) }
+        for name in ["Morning", "Noon", "Evening"] { _ = try Flipboard.createSwitchboard(name: name, in: mac.context) }
+        try mac.save()
+        try await meet(mac, phone)
+        func groups(_ device: Device) throws -> [Project] { try device.context.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.sortOrder)])) }
+        func boards(_ device: Device) throws -> [Switchboard] { try Flipboard.switchboards(in: device.context) }
+        TaskActions.delete(try task("b", phone.context), in: phone.context)
+        phone.context.delete(try groups(phone)[1])
+        try phone.save()
+        Flipboard.deleteSwitchboard(try boards(phone)[1], deletingSwitches: false, in: phone.context)
+        await phone.engine.settle()
+        try await later()
+        TaskActions.moveSubtask(try task("c", mac.context), to: 0, in: mac.context)
+        GroupReorder.move(try groups(mac), from: IndexSet(integer: 2), to: 0)
+        for _ in 0..<2 { Flipboard.moveSwitchboard(try XCTUnwrap(boards(mac).first { $0.name == "Evening" }), by: -1, in: mac.context) }
+        try await meet(mac, phone)
+        for device in [mac, phone] {
+            XCTAssertEqual(try task("One", device.context).orderedSubtasks.map(\.title), ["c", "a"], device.name)
+            XCTAssertEqual(try groups(device).map(\.name), ["Work", "Home"], device.name)
+            XCTAssertEqual(try boards(device).map(\.name), ["Evening", "Morning"], device.name)
+        }
+    }
 }
