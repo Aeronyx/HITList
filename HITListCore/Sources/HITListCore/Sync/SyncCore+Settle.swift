@@ -570,7 +570,13 @@ extension SyncCore {
         // iCloud holds these now, as `saved` says: they are the new bases.
         var write = LedgerWrite()
         for record in saved {
-            write.upsert.append(LedgerEntry(key: record.key, base: Self.base(record.record), system: record.system))
+            var entry = LedgerEntry(key: record.key, base: Self.base(record.record), system: record.system)
+            // Deleted here while this save was on its way, and noted: the marker is still to go. (The note wiped with the base's
+            // coming, the item read as missing, and iCloud's copy came back: M14.)
+            if !record.record.isDeleted, let at = entries[record.key]?.deletedHereAt {
+                entry.deletedHereAt = max(at, record.record.updatedAt ?? at)
+            }
+            write.upsert.append(entry)
         }
         write.remove = removed.filter { entries[$0] != nil }
         // The answer came: what was remembered of these sends is replaced by the answer itself. A conflict answers the last send

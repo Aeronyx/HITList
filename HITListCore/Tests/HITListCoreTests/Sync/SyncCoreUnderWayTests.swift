@@ -88,5 +88,43 @@ final class SyncCoreUnderWayTests: XCTestCase {
             XCTAssertEqual(record?["notes"], .string("He is called Sam"))
         }
     }
+
+    /// Made, and deleted in the second its save is on its way: iCloud's "saved" comes after the deletion was taken down.
+    func testATaskDeletedWhileItsFirstSaveIsOnItsWayStaysDeleted() async throws {
+        let phone = try await Phone().ready()
+        await phone.store.put(task("a", "By mistake", updated: 1))
+        await phone.core.localChanged([taskKey("a")])
+        await phone.road.hang(after: 1, onceTaken: true)
+        let sync = Task { try await phone.core.syncNow() }
+        await until { await phone.road.isHanging }
+        await phone.store.delete(taskKey("a"))
+        await phone.core.localChanged([taskKey("a")])
+        await phone.road.letGo() // iCloud's answer, a moment later
+        try await sync.value
+        for _ in 0..<2 { try await phone.core.syncNow() }
+        let here = await phone.store.record(taskKey("a"))
+        let there = await phone.cloud.record(taskKey("a"))
+        XCTAssertNil(here, "it came back")
+        XCTAssertEqual(there?.record.isDeleted, true)
+    }
+
+    /// The same with a task iCloud has long held, changed and then deleted.
+    func testATaskDeletedWhileAChangeToItIsOnItsWayStaysDeleted() async throws {
+        let phone = try await Phone([task("a", "Water the plants")]).ready()
+        await phone.store.edit(taskKey("a"), later("Water the ferns", by: 5))
+        await phone.core.localChanged([taskKey("a")])
+        await phone.road.hang(after: 1, onceTaken: true)
+        let sync = Task { try await phone.core.syncNow() }
+        await until { await phone.road.isHanging }
+        await phone.store.delete(taskKey("a"))
+        await phone.core.localChanged([taskKey("a")])
+        await phone.road.letGo()
+        try await sync.value
+        for _ in 0..<2 { try await phone.core.syncNow() }
+        let here = await phone.store.record(taskKey("a"))
+        let there = await phone.cloud.record(taskKey("a"))
+        XCTAssertNil(here, "it came back")
+        XCTAssertEqual(there?.record.isDeleted, true)
+    }
 }
 #endif
