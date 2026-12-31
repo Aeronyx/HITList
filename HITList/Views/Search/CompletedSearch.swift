@@ -121,7 +121,11 @@ enum CompletedSearchHandoff {
         #if os(macOS)
         // Whoever has the keys lets go of them: before macOS 27 Completed's field asked in vain for those of a list (GitHub's macOS 26,
         // 2026-12-31).
-        if focus { NSApp?.windows.first(where: \.isKeyWindow)?.makeFirstResponder(nil) }
+        if focus {
+            // The window in front. (None is while the app is behind another one: then the one whose list has them.)
+            let windows = NSApp?.windows ?? [], front = windows.filter(\.isKeyWindow)
+            for window in front.isEmpty ? windows.filter({ $0.firstResponder is TaskTableView }) : front { window.makeFirstResponder(nil) }
+        }
         #endif
         return true
     }
