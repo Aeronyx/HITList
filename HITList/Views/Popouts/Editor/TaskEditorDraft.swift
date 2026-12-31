@@ -130,12 +130,14 @@ struct TaskEditorDraft: Equatable {
     }
 
     /// The description as Confirm saves it, without the blank space and the empty items of a list at its end (`TaskNotes.savedParts`); nil
-    /// for one nobody typed in: whatever the task holds now stands. A task's and a shared task's.
+    /// for one nobody typed in: whatever the task holds now stands. What another device or Claude wrote in it since it was opened stands
+    /// beside what was typed (`TaskNotes.merged`; until 1.0.3 it was written over). A task's and a shared task's.
     static func notesToSave(_ edited: String, opened: String, current: String) -> String? {
         let typed = TaskNotes.savedParts(edited).kept
         guard edited != opened, typed != TaskNotes.savedParts(opened).kept else { return nil }
+        let both = current == opened ? typed : TaskNotes.savedParts(TaskNotes.merged(typed, with: current, from: opened)).kept
         // Cut to the limit a record can carry (round 32, brief 157; `TaskLimits.notesCharacters`).
-        let notes = TaskLimits.clampedNotes(typed)
+        let notes = TaskLimits.clampedNotes(both)
         return notes == TaskNotes.savedParts(current).kept ? nil : notes
     }
 
@@ -235,10 +237,12 @@ struct TaskEditorDraft: Equatable {
     @MainActor
     @discardableResult
     mutating func commitOnLeaving(to task: TaskItem, in context: ModelContext, parser: QuickAddParser? = nil) throws -> Bool {
-        let titleTail = Self.trailingWhitespace(title), notesTail = TaskNotes.savedParts(notes).tail
+        let titleTail = Self.trailingWhitespace(title), typed = notes
         let changed = try commit(to: task, in: context, parser: parser, confirming: false)
         if !title.isEmpty { title += titleTail }
-        if !notes.isEmpty { notes += notesTail }
+        // The description stands in its field as it was typed, unless another one is stored now. (Its end added to what is stored put one
+        // more blank line under a description that ends with one, each time the app was left: review 247.)
+        if TaskNotes.savedParts(typed).kept == TaskNotes.savedParts(notes).kept { notes = typed }
         return changed
     }
 

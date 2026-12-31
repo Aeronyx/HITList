@@ -281,8 +281,10 @@ final class PopoutController {
 
     // MARK: Quick add
 
-    /// A fresh card: it starts empty, whatever is stored (only the card that was open gets that back).
+    /// A fresh card: it starts empty, whatever is stored (only the card that was open gets that back). Asked for over a card with a task
+    /// begun in it (⌘N once more), that one stays: until 1.0.3 it was emptied without a word (review 247).
     func openQuickAdd(_ context: QuickAddContext? = nil, placement: PopoutState.Placement = .floating) {
+        guard !nextTaskIsBegun || state.quickAdd?.isClosing != false else { return }
         setTask(nil)
         dismissAddedToast()
         update { $0.openQuickAdd(context ?? listContext, placement: placement) }

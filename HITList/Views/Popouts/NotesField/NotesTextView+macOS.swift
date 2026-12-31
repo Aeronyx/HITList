@@ -201,6 +201,15 @@ final class NotesNSTextView: NSTextView, NotesTextView {
 
     var isComposing: Bool { hasMarkedText() }
 
+    var isOffered: Bool {
+        let offered = markedRange()
+        return offered.length > 0 && selectedRange() == NSRange(location: offered.location, length: 0)
+    }
+
+    func dropOffer() {
+        setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+
     func editText(_ change: () -> Void) {
         isChangingItself = true
         change()
@@ -210,6 +219,14 @@ final class NotesNSTextView: NSTextView, NotesTextView {
     }
 
     func typeNext(_ attributes: [NSAttributedString.Key: Any]) { typingAttributes = attributes }
+
+    /// AppKit tells nobody of a composition, and the owner did not know its letters: ⌘Return lost them. One that goes again (Esc, or a word
+    /// the Mac only offered) leaves the text at rest, and an editor that has not heard of it is deaf to the caret: the next button changed the
+    /// line it was in before (review 247).
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        editor.changed()
+    }
 
     func editorDidChange(text: Bool) {
         if text {
@@ -223,7 +240,7 @@ final class NotesNSTextView: NSTextView, NotesTextView {
 
     /// ⌘B and the others, ⌘Return, ⌥⇧⌘V; a menu's or the card's same key comes after.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if window?.firstResponder === self, isEditable, !hasMarkedText(), event.modifierFlags.contains(.command),
+        if window?.firstResponder === self, isEditable, !hasMarkedText() || isOffered, event.modifierFlags.contains(.command),
            let key = NotesKey.pressed(event) {
             press(key)
             return true
@@ -255,6 +272,8 @@ final class NotesNSTextView: NSTextView, NotesTextView {
     }
 
     override func doCommand(by selector: Selector) {
+        // A key over a word that is only offered does what it does without it: Return took that word and made no line.
+        if isOffered { dropOffer() }
         switch selector {
         // Return with any modifier is a line (⌥Return was the only one that was, until 1.0.2).
         case #selector(insertLineBreak(_:)), #selector(insertParagraphSeparator(_:)), #selector(insertNewlineIgnoringFieldEditor(_:)):
@@ -363,6 +382,8 @@ final class NotesNSTextView: NSTextView, NotesTextView {
         let resigned = super.resignFirstResponder()
         if resigned {
             wantsFocus = false
+            // What was being composed stays as it stands; a word that was only offered goes.
+            if isOffered { dropOffer() } else if hasMarkedText() { unmarkText() }
             // A selection nobody can type over any more would stand there grey.
             selection = NSRange(location: NSMaxRange(selectedRange()), length: 0)
             editor.isWriting = false

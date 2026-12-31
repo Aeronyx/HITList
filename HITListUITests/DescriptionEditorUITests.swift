@@ -185,6 +185,37 @@ final class DescriptionEditorUITests: XCTestCase {
         print("NOTES undone: \(seen)")
     }
 
+    /// The keyboard offers the rest of a word in gray, and it stands in the text as if it were typed: until 1.0.3 Confirm saved it. Return over
+    /// it goes on with the list, and Confirm saves what was typed and no more (review 247).
+    func testAWordTheKeyboardOffersIsNotSaved() throws {
+        /// On the keys themselves, and then a moment for the keyboard to make its offer: the letters typed, and more.
+        func type(_ text: String) throws {
+            for letter in text {
+                let key = letter == " " ? app.keys["space"] : app.keys[String(letter)].exists ? app.keys[String(letter)] : app.keys[letter.uppercased()]
+                guard key.firstMatch.exists else { throw XCTSkip("no keys on the screen") }
+                key.firstMatch.tap()
+                pause(0.12)
+            }
+            pause(1.5)
+            try XCTSkipIf(words.lowercased().hasSuffix(text), "this keyboard offers nothing: \(words)")
+        }
+        openEditor()
+        beginDescription()
+        element("notes-bullets").tap()
+        pause(0.4)
+        try type("thank you very mu")
+        shot("offered")
+        (app.buttons["Return"].exists ? app.buttons["Return"] : app.buttons["return"]).firstMatch.tap()
+        pause()
+        XCTAssertTrue(words.hasSuffix("\n•\t"), "Return makes the next item: \(words.debugDescription)")
+        try type("thank you very mu")
+        app.buttons["editorConfirm"].firstMatch.tap()
+        pause(1.2)
+        openTask()
+        XCTAssertTrue(words.lowercased().hasSuffix("•\tthank you very mu"), "saved as it was typed: \(words.debugDescription)")
+        shot("saved")
+    }
+
     /// The buttons come and go with the keyboard and nothing moves; the keyboard is as high for the title as for the description.
     func testNothingJumps() throws {
         openEditor()

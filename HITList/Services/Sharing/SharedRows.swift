@@ -187,8 +187,10 @@ final class SharedRows {
     func add(title: String, notes: String, priority: Int, due: SharedDue?, subtasks: [String] = []) throws -> SharedRow {
         let list = try listForNewTask()
         guard let store else { throw Refusal.off }
-        let lines = subtasks.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.map { "• " + $0 }
-        let body = ([notes.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty } + (lines.isEmpty ? [] : [lines.joined(separator: "\n")]))
+        // A title is words: its stars and underscores are none of Markdown's.
+        let lines = subtasks.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            .map { "• " + NotesText(text: $0).markdown(over: "") }
+        let body = ([TaskNotes.savedParts(notes).kept].filter { !$0.isEmpty } + (lines.isEmpty ? [] : [lines.joined(separator: "\n")]))
             .joined(separator: "\n\n")
         let task = try store.addTask(to: list.id, title: title, notes: body, priority: priority, due: due)
         guard let saved = store.list(list.id) else { throw Refusal.gone }
