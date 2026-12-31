@@ -151,6 +151,8 @@ extension SyncCore {
             await enterHold(.needsUpdate)
             return false
         }
+        // In iCloud, whoever sent it: one of this device's own that arrived unheard waits no longer.
+        if waiting.contains(Self.metaKey) { await compare([Self.metaKey]) }
         return true
     }
 

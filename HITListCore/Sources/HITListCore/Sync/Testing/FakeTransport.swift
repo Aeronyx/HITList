@@ -446,6 +446,9 @@ public actor FakeTransport: SyncTransport {
         hangsAlways = false
     }
 
+    /// Nor is there any trouble left to come (`trouble(_:times:)`).
+    public func troubleNoMore() { troubles = [] }
+
     /// From now on each batch of a send, or each page of a fetch, is this long on its way, on `clock`: a slow line. (That
     /// something changed is known before a fetch's first page, as from iCloud. One given up meanwhile has brought nothing.)
     public func take(_ seconds: TimeInterval, for work: SyncWork, on clock: any SyncClock) { paces[work] = (seconds, clock) }

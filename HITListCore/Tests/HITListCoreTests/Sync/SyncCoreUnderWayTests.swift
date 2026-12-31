@@ -150,6 +150,21 @@ final class SyncCoreUnderWayTests: XCTestCase {
         XCTAssertEqual(there?.record.isDeleted, true)
     }
 
+    /// The first device of an account sends the zone's own record; it arrives, and the answer is lost. The next fetch brings it, and
+    /// nothing waits any more: not "1 change waiting" for good, with a sync every ten minutes for a change there is not.
+    func testTheZonesOwnRecordThatArrivedUnheardIsWaitedForNoLonger() async throws {
+        let phone = Phone([task("a", "Call the plumber")], patience: .once)
+        await phone.core.start()
+        await phone.road.loseNextResponse()
+        _ = await Task { try await phone.core.syncNow() }.result
+        let arrived = await phone.cloud.record(SyncCore.metaKey)
+        XCTAssertNotNil(arrived, "setup: it is in iCloud, and nobody heard")
+        try await phone.core.syncNow()
+        let status = await phone.core.status
+        XCTAssertEqual(status.waiting, 0)
+        XCTAssertTrue(status.isSynced, "\(status)")
+    }
+
     // MARK: While what iCloud holds is being settled
 
     /// A device whose person does something at one moment of the engine's reading, with a pretend iCloud that has taken `records`

@@ -342,6 +342,60 @@ final class SyncEngineAskingTests: XCTestCase {
         }
     }
 
+    /// Whatever has gone wrong, in whatever order, with whoever asking meanwhile: once the line lives, what waits goes and the trouble
+    /// ends by itself. Nobody comes forward, no push arrives, nothing says that the network is back.
+    func testTheEngineFindsItsWayBackFromAnythingWithNobodyAsking() async throws {
+        for seed in 1...UInt64(TestDepth.of(6, whole: 100)) {
+            var random = SimRandom(seed: seed)
+            cloud = FakeCloud()
+            let phone = phone(pumps: true, inFront: seed % 2 == 0)
+            phone.engine.begin()
+            var made = 0
+            for _ in 0..<60 {
+                switch random.below(16) {
+                case 0..<3:
+                    made += 1
+                    phone.context.insert(TaskItem(title: "Task \(made)"))
+                    try phone.context.save()
+                case 3: await phone.fake.hang(after: random.below(3), onceTaken: random.chance(50))
+                case 4: await phone.fake.letGo(failing: random.chance(50))
+                case 5: await phone.fake.setNetwork(up: random.chance(50))
+                case 6:
+                    let kind = SyncTrouble.Kind.allCases[random.below(SyncTrouble.Kind.allCases.count)]
+                    await phone.fake.trouble(SyncTrouble(kind, "x", retryAfter: random.chance(50) ? Double(1 + random.below(90)) : nil), times: 1 + random.below(3))
+                case 7: phone.engine.cameForward()
+                case 8: phone.engine.networkLives(SyncSign.allCases[random.below(SyncSign.allCases.count)])
+                case 9: Task { await phone.engine.syncWithin(25, reason: "a push") }
+                case 10: phone.place.inFront(random.chance(50)); phone.engine.seenChanged()
+                case 11: phone.clock.standStill(for: Double(random.below(700)))
+                default:
+                    try await Task.sleep(for: .milliseconds(random.below(3)))
+                    phone.clock.advance(by: [0.5, 1, 5, 15, 40, 120][random.below(6)])
+                }
+                for _ in 0..<random.below(30) { await Task.yield() }
+            }
+            // The line lives, and only time goes by.
+            await phone.fake.hangNoMore()
+            await phone.fake.troubleNoMore()
+            await phone.fake.setNetwork(up: true)
+            phone.place.path(isReachable: true, "wifi", hasTunnel: false)
+            await phone.fake.letGo(failing: true)
+            let healed = phone.clock.now
+            var isWell = false
+            for _ in 0..<4000 where !isWell {
+                await phone.engine.settle()
+                if let status = phone.board.status, phone.engine.syncsAsked == 0, status.isSynced { isWell = true; break }
+                try await Task.sleep(for: .milliseconds(1))
+                if let next = phone.clock.untilNext { phone.clock.advance(by: max(0, min(next, 30))) }
+            }
+            let there = await cloud.records().filter { $0.key.type == "TaskItem" }.count
+            XCTAssertTrue(isWell, "seed \(seed), \(phone.clock.now - healed) s on: \(String(describing: phone.board.status)), \(phone.lines.all.suffix(6))")
+            XCTAssertEqual(there, made, "seed \(seed)")
+            // Ten minutes is the pump's longest wait, behind other apps, and a try that hung or iCloud's own limit comes on top.
+            XCTAssertLessThan(phone.clock.now - healed, 1200, "seed \(seed)")
+        }
+    }
+
     // MARK: - Signs
 
     /// A sign is a reason to ask where something is owed, and none where all is well: a phone that walks from Wi-Fi to
