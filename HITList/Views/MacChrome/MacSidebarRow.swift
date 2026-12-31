@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// The Mac sidebar's rows, drawn by us (brief 70, item 2); the iPad keeps its system list. (Not limited to macOS only
 /// because the Mac Settings page, which the iPhone build also compiles, uses them.) Until 0.9.0 the sidebar was `List(selection:)` in
-/// `.listStyle(.sidebar)`, and the system drew the selection (accent while the list held the keyboard, grey otherwise,
+/// `.listStyle(.sidebar)`, and the system drew the selection (accent while the list held the keyboard, gray otherwise,
 /// bold on macOS 27), sized the icons (System Settings → Appearance → Sidebar icon size, and the OS) and set the row
 /// metrics. Every value here was measured on macOS 26.7.1's own drawing of that list (0.9.0 (20), slate, a focused
 /// list, 2x captures), so the window looks as it did there, on any macOS, whichever view holds the keyboard.
@@ -16,9 +16,9 @@ enum MacSidebarMetrics {
     static let rowRadius: CGFloat = 8
     /// The symbols, at the medium scale (a Group's dot at the small one): the list drew them at the rows' 13 pt.
     static let iconPointSize: CGFloat = 13
-    /// A symbol sits this much below the row's centre (the list's did; a Group's dot sits on it).
+    /// A symbol sits this much below the row's center (the list's did; a Group's dot sits on it).
     static let symbolDrop: CGFloat = 0.5
-    /// The icon's column inside the pill: its centre 19 pt from the pill's leading edge.
+    /// The icon's column inside the pill: its center 19 pt from the pill's leading edge.
     static let iconLeading: CGFloat = 8
     static let iconWidth: CGFloat = 22
     /// From the pill's leading edge to the title.
@@ -34,7 +34,7 @@ enum MacSidebarMetrics {
     static let bottomPadding: CGFloat = 8
 }
 
-/// The colours of a row. The list drew its text in white at an opacity over the sidebar (measured on Slate's surface:
+/// The colors of a row. The list drew its text in white at an opacity over the sidebar (measured on Slate's surface:
 /// titles #F4F4F4, counts #A4A6A9, headers #5C5E65), and its selection from the accent; these are those, ours.
 enum MacSidebarStyle {
     static let title = Color.white.opacity(0.95)
@@ -57,7 +57,7 @@ enum MacSidebarStyle {
     /// The selected row's fill: the accent the way 26.7.1 drew a focused sidebar's selection from it (in HSB, the
     /// same hue, 9.6% more saturated, 18% darker; Slate's #6C9EFF came out #4D79D1).
     static var selectionFill: Color { Color(hex: selectionFillHex(accent: Theme.palette.hex.accent)) }
-    /// The selected row's title and count colour.
+    /// The selected row's title and count color.
     static var selectedForeground: Color {
         selectedTextIsDark(accent: Theme.palette.hex.accent) ? HITColor.onAccent : selectedTitle
     }
@@ -197,7 +197,7 @@ struct MacSidebarHeader: View {
         SidebarSectionHeader(title: title, add: add)
             .font(MacSidebarStyle.headerFont)
             .foregroundStyle(MacSidebarStyle.header)
-            // The "+" is 24 pt tall; the title keeps its own line's height and the "+" hangs centred on it.
+            // The "+" is 24 pt tall; the title keeps its own line's height and the "+" hangs centered on it.
             .frame(height: 13.3)
             .padding(.leading, MacSidebarMetrics.headerLeading)
             .padding(.trailing, MacSidebarMetrics.rowInset)

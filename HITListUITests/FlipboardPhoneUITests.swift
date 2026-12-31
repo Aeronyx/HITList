@@ -126,7 +126,7 @@ final class FlipboardPhoneUITests: XCTestCase {
 
         // Back off it: from near the top of its tile, now on Before Bed's row, onto the lower part of the loose switches'
         // Add outline, which stands just above the panel: both held clear of the screen's edges, where a held drag
-        // scrolls the board (brief 126: the panel's header between them made the old centre-to-centre drag too long).
+        // scrolls the board (brief 126: the panel's header between them made the old center-to-center drag too long).
         let addTile = app.buttons["addSwitchTile"]
         let moved = tile("Water the plants")
         XCTAssertTrue(moved.waitForExistence(timeout: 3))

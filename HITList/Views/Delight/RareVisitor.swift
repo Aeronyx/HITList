@@ -29,7 +29,7 @@ enum RareVisitor {
     }
 
     /// Where the whale's top-left corner is `time` seconds into its crossing of a `width`-wide window,
-    /// swimming along `cruise` (the centre line's y). Snapped to whole sprite pixels so it stays crisp.
+    /// swimming along `cruise` (the center line's y). Snapped to whole sprite pixels so it stays crisp.
     static func position(at time: TimeInterval, width: CGFloat, cruise: CGFloat) -> CGPoint {
         let progress = min(max(time / duration, 0), 1)
         // A gentle ease in and out, so it glides rather than slides.
@@ -76,7 +76,7 @@ enum RareVisitor {
         }
     }
 
-    /// The pixel art, as horizontal runs of one colour (built once from the maps below).
+    /// The pixel art, as horizontal runs of one color (built once from the maps below).
     enum Sprite {
         struct Run {
             let x: Int, y: Int, length: Int, color: Int

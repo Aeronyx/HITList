@@ -41,8 +41,15 @@ enum SyncState: Equatable {
         case .localOnly(let reason): return "Local only: \(reason)"
         case .retrying: return Self.retryingWords
         case .differs(let words, _): return words
-        case .engine(let marks): return marks.words
+        case .engine(let marks): return marks.line(now: now)
         }
+    }
+
+    /// `summary` without a number that counts down, for marks that are not drawn again every second (the bolt's label and
+    /// tooltip: at rest the bolt draws nothing).
+    func calmSummary(now: Date = .now) -> String {
+        if case .engine(let marks) = self, marks.retry != nil { return "\(marks.words). \(SyncWords.keepsTrying)" }
+        return summary(now: now)
     }
 
     /// What `.retrying` says.
@@ -67,7 +74,16 @@ enum SyncState: Equatable {
 
     var isSynced: Bool { if case .synced = self { true } else { false } }
 
-    /// Whether the marks draw it as trouble (struck through, grey or red): offline, an error, signed out, restricted.
+    /// No network, or no answer from iCloud.
+    var isOutOfReach: Bool {
+        switch self {
+        case .offline: true
+        case .engine(let marks): marks.look == .offline
+        default: false
+        }
+    }
+
+    /// Whether the marks draw it as trouble (struck through, gray or red): offline, an error, signed out, restricted.
     /// Syncing, "will keep trying" and local only are not trouble.
     var showsTrouble: Bool {
         switch self {
@@ -128,7 +144,11 @@ enum SyncState: Equatable {
         if !isOnline { return .offline }
         if let stalledSince { return .error(stalledReason, stalledSince) }
         if isSyncing { return .syncing }
-        if let lastError, lastSynced.map({ lastError.at > $0 }) ?? true { return .error(lastError.reason, lastError.at) }
+        if let lastError, lastSynced.map({ lastError.at > $0 }) ?? true {
+            // iCloud that can't be reached is no fault to act on: it reads as offline does, on either sync (round 45).
+            if lastError.reason == networkReason { return .offline }
+            return .error(lastError.reason, lastError.at)
+        }
         if let lastSynced { return .synced(lastSynced) }
         return .syncing  // launched, nothing has finished yet
     }
@@ -141,41 +161,30 @@ enum SyncState: Equatable {
     static let stalledReason = "stuck, reopen HITList"
     #endif
 
-    /// A few words for "Sync paused: …". Looks at the error, then its underlying error, for a CKError.
+    /// A few words for "Sync paused: …". Looks at the error, then its underlying error, for a CKError (`CloudErrorWords`).
+    /// Never a domain or a number (round 45): what it was exactly is in the sync log, beside every place that says this.
     static func shortReason(for error: Error) -> String {
+        if let trouble = (error as? any SyncTroubled)?.trouble { return trouble.words }
         let ns = error as NSError
         let candidates = [ns] + [ns.userInfo[NSUnderlyingErrorKey] as? NSError].compactMap { $0 }
-        for candidate in candidates where candidate.domain == CKErrorDomain {
-            if let reason = reason(forCKErrorCode: candidate.code, in: candidate) { return reason }
+        for candidate in candidates {
+            guard let code = CloudErrorWords.code(of: candidate) else { continue }
+            // The first per-record error usually says what went wrong (often quotaExceeded).
+            if code == .partialFailure, let inner = (candidate.userInfo[CKPartialErrorsByItemIDKey] as? [AnyHashable: Error])?.values.first {
+                return shortReason(for: inner)
+            }
+            return CloudErrorWords.plain(code)
         }
         // Core Data's mirroring delegate reports a missing account as NSCocoaErrorDomain 134400.
         if ns.domain == NSCocoaErrorDomain, ns.code == 134400 { return "not signed in to iCloud" }
-        let text = ns.localizedDescription
-        return text.count <= 60 ? text : "error \(ns.domain) \(ns.code)"
+        if ns.domain == NSURLErrorDomain { return networkReason }
+        // HITList's own errors say what they mean; of the system's, only a short sentence without its domain and number.
+        if let own = (error as? any LocalizedError)?.errorDescription, !CloudErrorWords.namesACode(own) { return own }
+        return CloudErrorWords.isReadable(ns.localizedDescription) ? ns.localizedDescription : unknownReason
     }
 
-    private static func reason(forCKErrorCode code: Int, in error: NSError) -> String? {
-        guard let code = CKError.Code(rawValue: code) else { return nil }
-        switch code {
-        case .networkUnavailable, .networkFailure: return "network unavailable"
-        case .notAuthenticated: return "not signed in to iCloud"
-        case .accountTemporarilyUnavailable: return "iCloud needs you to sign in again"
-        case .quotaExceeded: return "iCloud storage is full"
-        case .serviceUnavailable, .requestRateLimited, .zoneBusy: return "iCloud is busy, will retry"
-        case .userDeletedZone: return "iCloud data was deleted"
-        case .badContainer, .missingEntitlement, .permissionFailure: return "app can't use iCloud"
-        case .incompatibleVersion: return "update HITList"
-        case .serverRejectedRequest: return "iCloud rejected a change"
-        case .limitExceeded: return "too many changes at once"
-        case .partialFailure:
-            // The first per-record error usually says what went wrong (often quotaExceeded).
-            if let inner = (error.userInfo[CKPartialErrorsByItemIDKey] as? [AnyHashable: Error])?.values.first {
-                return shortReason(for: inner)
-            }
-            return "some changes didn't sync"
-        default: return "iCloud error \(code.rawValue)"
-        }
-    }
+    static let networkReason = CloudErrorWords.plain(CKError.Code.networkFailure)
+    static let unknownReason = "something went wrong on this device"
 }
 
 /// When the sync dot pulses and Settings' status line flashes its checkmark: each time
@@ -305,19 +314,39 @@ struct SyncEngineMarks: Hashable {
         /// Hollow in the theme's tint: something is still to happen and nothing is wrong (changes waiting, the first
         /// fetch, tidying up, items iCloud refused).
         case hollow
-        /// Hollow in the colour of trouble: the engine holds until the person acts (`SyncWords.engineNeedsYou`).
+        /// Hollow in the color of trouble: the engine holds until the person acts (`SyncWords.engineNeedsYou`).
         case needsYou
-        /// Struck through in grey, as today's offline bolt: this device cannot reach iCloud now (the words say what
+        /// Struck through in gray, as today's offline bolt: this device cannot reach iCloud now (the words say what
         /// waits).
         case offline
     }
 
+    /// While iCloud can't be reached or is busy: when the engine asks it again by itself.
+    enum Retry: Hashable {
+        case now, at(Date)
+    }
+
     var look: Look
     var words: String
+    var retry: Retry? = nil
+
+    /// The words, and while the engine tries again the seconds until it does: "Can't reach iCloud. Trying again in 20 s".
+    func line(now: Date) -> String {
+        guard let retry else { return words }
+        return "\(words). \(SyncWords.tryingAgain(retry, now: now))"
+    }
 
     /// A sync that stopped early (`SyncStatus.lastError`) reads as today's "will keep trying" this long before its own
     /// words show in red: never red in the first minute; today's two minutes (`SyncSteadiness.Windows.errorWords`).
     static let errorWordsAfter: TimeInterval = SyncSteadiness.Windows().errorWords
+
+    /// Since when the present error counts for a person who is back: the time they were away is none in which it lasted (nothing could
+    /// be tried), and what had run of its two minutes before stays. Begun afresh at every return, somebody who only ever looks for a
+    /// moment would never be told that iCloud wants them to sign in again.
+    static func errorSince(_ since: Date?, leftAt: Date?, backAt now: Date) -> Date? {
+        guard let since, let leftAt else { return since }
+        return since.addingTimeInterval(max(0, now.timeIntervalSince(max(since, leftAt))))
+    }
 
     /// The marks for the engine's status. `status` nil: the engine has not said anything yet this launch. `account` is
     /// iCloud's own answer (`CloudSyncMonitor.rawAccountStatus`), `isOnline` the network path, `errorSince` when the
@@ -327,9 +356,13 @@ struct SyncEngineMarks: Hashable {
     /// remembers across launches that its first whole fetch was made, so its first status of a launch is "idle,
     /// nothing waiting" before it has asked iCloud anything, and the marks said "Synced just now" for the half
     /// second before the launch's fetch began (George's Mac, 2026-11-20 11:31:33.244). It is checking.
+    ///
+    /// iCloud that can't be reached (round 45; George's iPhone, 2026-12-30: red, "networkFailure (4)") is not a fault and
+    /// not red: it reads as offline does, from the moment the engine says so (it has tried by then), with when it asks again
+    /// (`nextTry`).
     @MainActor
     static func state(status: SyncStatus?, account: CKAccountStatus?, isOnline: Bool, errorSince: Date?,
-                      now: Date) -> SyncState {
+                      nextTry: Date? = nil, now: Date) -> SyncState {
         // The account first, as on the mirror: without one nothing can sync, whatever the engine last said.
         switch account {
         case .noAccount: return .notSignedIn
@@ -342,6 +375,17 @@ struct SyncEngineMarks: Hashable {
         if !isOnline {
             let words = SyncWords.engineOffline(waiting: status.waiting, firstFetchDone: status.firstFetchDone)
             return .engine(SyncEngineMarks(look: .offline, words: words))
+        }
+        if let trouble = status.trouble {
+            let retry: Retry? = status.state == .fetching || status.state == .sending ? .now : nextTry.map(Retry.at)
+            switch trouble.kind {
+            case .network:
+                return .engine(SyncEngineMarks(look: .offline, words: SyncWords.engineUnreachable(waiting: status.waiting), retry: retry))
+            case .busy, .limited:
+                return .engine(SyncEngineMarks(look: .hollow, words: SyncWords.engineBusy(waiting: status.waiting), retry: retry))
+            case .account, .ended, .other:
+                break
+            }
         }
         if let error = syncError(status) {
             let since = errorSince ?? now

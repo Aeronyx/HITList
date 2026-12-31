@@ -66,7 +66,7 @@ enum ClaudeExport {
     /// Never longer than an answer, as no more of it is ever given: the descriptions go first, then the last tasks, and it says so.
     static func copy(from handler: ClaudeToolHandler) throws -> String {
         let open = try handler.visibleTasks(openOnly: true)
-        let tasks = FilterQuery.defaultSort(open.filter { !$0.isSubtask }, now: handler.now, calendar: handler.calendar, flipboardRule: false)
+        let tasks = FilterQuery.defaultSort(open.filter { !$0.isSubtask }, now: handler.now, calendar: handler.calendar)
         var copy: ClaudeAnswer.Fields = [:]
         for field in ClaudeToolHandler.fitted(overview: try handler.overview(of: open)).all {
             copy[field.name == "now" ? "as_of" : field.name] = field.value

@@ -1,12 +1,16 @@
 import SwiftUI
 
-/// The iPhone's four main screens, in tab bar order: Inbox, Today, Upcoming, Flipboard (furthest right;
-/// George swapped it back in 0.6.0). The raw values are stored (the start screen), so the order may change
-/// but they may not.
-/// Browse is not a tab: it is pushed onto the current tab's stack by the magnifying glass at the top right
-/// (`MobileDestination.browse`, `screenChrome`).
+/// The iPhone's pages. The bar at the bottom holds four of them (`bar`; George, 2026-12-30: "'Browse' simply has to be fourth home bar
+/// button on iOS; we can't hide things like Groups and Labels in a top right submenu"). The Flipboard is a page as they are, opened by
+/// the round button across from the "+" (`FlipboardButton`), Browse's row, a link, a widget or Siri.
+///
+/// The raw values are stored (the start screen), so the order may change but they may not: a start screen of "flipboard" still opens the
+/// Flipboard, and "browse", which builds before 0.6.0 stored, Browse again.
 enum MobileTab: String, CaseIterable, Identifiable, Hashable {
-    case inbox, today, upcoming, flipboard
+    case inbox, today, upcoming, browse, flipboard
+
+    /// The bar's four, left to right (top to bottom upright). Never more: a fifth would have no thumb's width left.
+    static let bar: [MobileTab] = [.inbox, .today, .upcoming, .browse]
 
     var id: String { rawValue }
 
@@ -14,8 +18,9 @@ enum MobileTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .inbox: "Inbox"
         case .today: "Today"
-        case .flipboard: "Flipboard"
         case .upcoming: "Upcoming"
+        case .browse: "Browse"
+        case .flipboard: "Flipboard"
         }
     }
 
@@ -25,16 +30,11 @@ enum MobileTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .inbox: "tray"
         case .today: "calendar"
-        case .flipboard: "switch.2"
         case .upcoming: "calendar.badge.clock"
+        case .browse: "text.magnifyingglass"
+        case .flipboard: "switch.2"
         }
     }
-}
-
-/// Screens the iPhone pushes onto a tab's stack that are not a `SidebarItem` list.
-enum MobileDestination: Hashable {
-    /// Groups, labels, filters, Completed and Settings: what was the Browse tab.
-    case browse
 }
 
 /// The floating island's measurements, as plain values (`MobileChromeTests` pins them). The island is a
@@ -61,10 +61,21 @@ enum IslandMetrics {
     /// Between the top of the island and the bottom of the "+".
     static let addButtonGap: CGFloat = HITSpacing.m
     /// From the home indicator to the bottom of the "+"; the undo toast (`PopoutHost`) sits to its left,
-    /// centred on it.
+    /// centered on it.
     static var addButtonBottom: CGFloat { bottomGap + height + addButtonGap }
     /// Everything the shell adds at the bottom, from the home indicator to the top of the "+".
     static var chromeHeight: CGFloat { addButtonBottom + FloatingAddButton.size.height }
+
+    // The Flipboard's round button (`FlipboardButton`, round 45). Its place is said here and in `MobileShell.chrome`, nowhere else.
+
+    /// As tall as the "+" it stands across from, on whose line its middle is; and round.
+    static var flipboardButtonSize: CGFloat { FloatingAddButton.size.height }
+    /// From the side of the screen: its left edge is the island's.
+    static var flipboardButtonInset: CGFloat { sideInset }
+    /// The bar's glyph a little larger, as no word stands under it.
+    static let flipboardGlyphSize: CGFloat = 21
+    /// Beside the upright island: from the bar column to the button, which stands left of the "+" at the foot of the lists.
+    static let flipboardButtonSideGap: CGFloat = HITSpacing.m
 
     // The island on its side (the iPhone Duo's outer display, brief 50), in the column the system leaves for
     // its vertical bar.
@@ -78,7 +89,7 @@ enum IslandMetrics {
     static let labelGap: CGFloat = 3
     static let sideLabelGap: CGFloat = 5
     /// The four cells and the pill's inset above and below them.
-    static var sideHeight: CGFloat { CGFloat(MobileTab.allCases.count) * sideItemHeight + 2 * pillInset }
+    static var sideHeight: CGFloat { CGFloat(MobileTab.bar.count) * sideItemHeight + 2 * pillInset }
     /// The "+" at the island's foot: as wide as the island, as tall as the bottom island's "+".
     static var sideAddButtonSize: CGSize { CGSize(width: sideWidth, height: FloatingAddButton.size.height) }
     /// Between the foot of the upright island and the "+" under it (the bottom island's `addButtonGap` is 12).
@@ -144,10 +155,10 @@ enum IslandPlacement: Equatable {
 
     var isSide: Bool { self != .bottom }
 
-    /// The lists' bottom content margin: the island and the "+" below them, or (on the side) only a gap above
-    /// the home indicator.
+    /// The lists' bottom content margin: the island, the "+" and the Flipboard's button below them, or (on the side) that button alone.
     var listBottomMargin: CGFloat {
-        isSide ? HITSpacing.s : IslandMetrics.chromeHeight + HITSpacing.s
+        let chrome: CGFloat = isSide ? IslandMetrics.bottomGap + IslandMetrics.flipboardButtonSize : IslandMetrics.chromeHeight
+        return chrome + HITSpacing.s
     }
 
     /// On the side: how much more room than the system's bar column (`columnWidth`, the safe area on that edge)
@@ -156,14 +167,14 @@ enum IslandPlacement: Equatable {
         isSide ? max(0, IslandMetrics.sideColumnWidth - columnWidth) : 0
     }
 
-    /// How far to move the upright island from the middle of the bar column so it shares the system's centre
+    /// How far to move the upright island from the middle of the bar column so it shares the system's center
     /// line. The system lines its vertical bar up with the outer camera ("vertically aligned with controls on the
-    /// side"), which the system reports as an `occlusion` reserved region; `cameraCentre` is its middle, measured
+    /// side"), which the system reports as an `occlusion` reserved region; `cameraCenter` is its middle, measured
     /// from the column's inner edge. A camera outside the column, or one the island can't follow without leaving
     /// the column, leaves the island in the middle.
-    static func sideOffset(columnWidth: CGFloat, cameraCentre: CGFloat?) -> CGFloat {
-        guard let cameraCentre, cameraCentre > 0, cameraCentre < columnWidth else { return 0 }
-        let offset = cameraCentre - columnWidth / 2
+    static func sideOffset(columnWidth: CGFloat, cameraCenter: CGFloat?) -> CGFloat {
+        guard let cameraCenter, cameraCenter > 0, cameraCenter < columnWidth else { return 0 }
+        let offset = cameraCenter - columnWidth / 2
         let room = (columnWidth - IslandMetrics.sideWidth) / 2
         return abs(offset) <= room ? offset : 0
     }
@@ -231,8 +242,9 @@ enum BarColumnBudget {
 /// with Inter labels, the selected one in accent on a faint pill. The pill is one view that slides to the
 /// tapped tab (`IslandPill`, along whichever axis the island runs; it jumps under Reduce Motion), as
 /// in George's Todoist recording (brief 58). Tapping the selected tab again calls
-/// `onReselect` (the shell pops that tab to its root). The island is Liquid Glass tinted slate on iOS 26
-/// (`hitGlass`), plain `Theme.surface` before that and under Reduce Transparency / Reduce Effects.
+/// `onReselect` (the shell pops that tab to its root). On a page that is not in the bar (the Flipboard) none of the four is lit.
+/// The island is Liquid Glass tinted slate on iOS 26 (`hitGlass`), plain `Theme.surface` before that and under Reduce
+/// Transparency / Reduce Effects.
 struct MobileTabBar: View {
     @Binding var selection: MobileTab
     /// Today's day of the month, for the Today icon.
@@ -281,39 +293,27 @@ struct MobileTabBar: View {
         }
     }
 
-    /// The four tabs, in `MobileTab` order whichever way the island runs.
+    /// The four tabs, in `MobileTab.bar`'s order whichever way the island runs.
     private var buttons: some View {
-        ForEach(MobileTab.allCases) { tab in
-            Button {
-                switch TabTap(tapped: tab, selected: selection) {
-                case .reselect:
-                    onReselect(tab)
-                case .change:
-                    TapHaptic.selectionChanged()
-                    selection = tab
-                }
-            } label: {
-                item(tab, selected: selection == tab)
-            }
-            .buttonStyle(TabItemPressStyle(preparesSelectionHaptic: true))
-            .frame(height: axis == .vertical ? IslandMetrics.sideItemHeight : nil)
-            .accessibilityLabel(tab.title)
-            .accessibilityAddTraits(selection == tab ? [.isButton, .isSelected] : .isButton)
-            .accessibilityIdentifier("tab-\(tab.rawValue)")
-            // The labels stop growing (`labelSizeCap`); at an accessibility text size a long press shows the tab large,
-            // as the system's tab bars do.
-            .accessibilityShowsLargeContentViewer {
-                Label(tab.title, systemImage: tab.symbol)
+        ForEach(MobileTab.bar) { tab in
+            let button = TabButton(tab: tab, selection: $selection, onReselect: onReselect) { item(tab, selected: $0) }
+                .frame(height: axis == .vertical ? IslandMetrics.sideItemHeight : nil)
+            if tab == .browse {
+                // What Browse is for, once, to somebody new. On Browse itself nobody needs telling. (Outside what names the button: a tip's
+                // modifier is an element of its own, and inside it each button was there twice for VoiceOver.)
+                button.hitTip(selection == .browse ? nil : HITTip(.browse), arrowEdge: axis == .vertical ? .trailing : .bottom)
+            } else {
+                button
             }
         }
     }
 
     /// The selected tab's pill: one capsule, inset `pillInset` across the island so its curve is concentric
-    /// with the island's, in the selected cell's place (`IslandPill`).
+    /// with the island's, in the selected cell's place (`IslandPill`). None on a page that has no cell.
     private var pill: some View {
-        IslandPill(place: IslandPillPlace(index: MobileTab.allCases.firstIndex(of: selection) ?? 0,
-                                          count: MobileTab.allCases.count, axis: axis),
-                   color: Theme.accent.opacity(IslandMetrics.pillOpacity), still: reduceMotion)
+        let cell = MobileTab.bar.firstIndex(of: selection)
+        return IslandPill(place: cell.map { IslandPillPlace(index: $0, count: MobileTab.bar.count, axis: axis) },
+                          color: Theme.accent.opacity(IslandMetrics.pillOpacity), still: reduceMotion)
             .accessibilityHidden(true)
     }
 
@@ -339,8 +339,42 @@ struct MobileTabBar: View {
         .foregroundStyle(selected ? Theme.accent : Theme.secondaryText)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        // The tapped tab is lit and the last one grey in the first frame after the tap, with no animation of ours: the frames
+        // The tapped tab is lit and the last one gray in the first frame after the tap, with no animation of ours: the frames
         // after it are the new page's to build (`MobileShell.turn(to:)`), and one begun here stood still until that was done.
+    }
+}
+
+/// A page of the shell as a button, in the bar and outside it (`FlipboardButton`): a press shows the page, with the selection tick; on
+/// the page on show the shell says what a press does (`onReselect`).
+struct TabButton<Face: View>: View {
+    let tab: MobileTab
+    @Binding var selection: MobileTab
+    var onReselect: (MobileTab) -> Void
+    /// How it looks, lit (its page is on show) or not.
+    @ViewBuilder var face: (Bool) -> Face
+
+    var body: some View {
+        let isLit = selection == tab
+        Button {
+            switch TabTap(tapped: tab, selected: selection) {
+            case .reselect:
+                onReselect(tab)
+            case .change:
+                TapHaptic.selectionChanged()
+                selection = tab
+            }
+        } label: {
+            face(isLit)
+        }
+        .buttonStyle(TabItemPressStyle(preparesSelectionHaptic: true))
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isLit ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("tab-\(tab.rawValue)")
+        // The bar's labels stop growing (`IslandMetrics.labelSizeCap`) and the Flipboard's button has none: at an accessibility text size a
+        // long press shows the tab large, as the system's tab bars do.
+        .accessibilityShowsLargeContentViewer {
+            Label(tab.title, systemImage: tab.symbol)
+        }
     }
 }
 
@@ -365,8 +399,9 @@ struct IslandPillPlace: Equatable {
 #if os(iOS)
 /// The pill, slid from cell to cell by Core Animation (round 43): the system moves it, so it keeps moving while the app builds the
 /// page that was asked for. Drawn by SwiftUI it began with the page, a fifth of a second or more after the tap.
-private struct IslandPill: UIViewRepresentable {
-    let place: IslandPillPlace
+struct IslandPill: UIViewRepresentable {
+    /// Nil: no pill.
+    let place: IslandPillPlace?
     let color: Color
     /// Reduce Motion: it jumps.
     let still: Bool
@@ -392,7 +427,10 @@ final class IslandPillView: UIView {
     }
 
     let pill = Shape()
+    /// Where the pill is, or was when it went out.
     private(set) var place = IslandPillPlace()
+    /// Whether a cell is lit.
+    private(set) var isLit = false
     private var laidOut = CGSize.zero
     var color = UIColor.clear {
         didSet { if color != oldValue { pill.shape?.fillColor = color.cgColor } }
@@ -402,6 +440,7 @@ final class IslandPillView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         pill.shape?.fillColor = color.cgColor
+        pill.alpha = 0
         addSubview(pill)
     }
 
@@ -419,7 +458,21 @@ final class IslandPillView: UIView {
         UIView.performWithoutAnimation { pill.frame = target }
     }
 
-    func go(to new: IslandPillPlace, still: Bool) {
+    /// Slides to `new`. With nowhere to slide from it comes up in its place; for a page without a cell (nil) it goes out where it is.
+    func go(to new: IslandPillPlace?, still: Bool) {
+        let wasLit = isLit
+        isLit = new != nil
+        guard let new else {
+            if wasLit { fade(to: 0, still: still) }
+            return
+        }
+        guard wasLit else {
+            let isNew = laidOut == .zero
+            place = new
+            laidOut = .zero
+            setNeedsLayout()
+            return fade(to: 1, still: still || isNew)
+        }
         guard new != place else { return }
         let moves = new.axis == place.axis && new.count == place.count && window != nil && laidOut == bounds.size && !still
         place = new
@@ -442,11 +495,19 @@ final class IslandPillView: UIView {
         stretch.duration = out + back
         pill.layer.add(stretch, forKey: "stretch")
     }
+
+    /// By the system too, whatever the app is at. `still`: at once.
+    private func fade(to opacity: CGFloat, still: Bool) {
+        guard window != nil, !still else { return pill.alpha = opacity }
+        UIView.animate(withDuration: HITMotion.Role.standard.arrival, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            self.pill.alpha = opacity
+        }
+    }
 }
 #else
 /// The Mac has no island; only this file's measurements are tested there.
-private struct IslandPill: View {
-    let place: IslandPillPlace
+struct IslandPill: View {
+    let place: IslandPillPlace?
     let color: Color
     let still: Bool
 

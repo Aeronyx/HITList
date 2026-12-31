@@ -27,6 +27,11 @@ enum PopoutTint {
         case .label: return label
         }
     }
+
+    /// A phrase's own: the label that hides the task from Claude has a color of its own (`HiddenFromClaude`).
+    @MainActor static func token(_ token: QuickAddToken, priority: Priority) -> Color {
+        token.hidesFromClaude ? HiddenFromClaude.tint : self.token(token.kind, priority: priority)
+    }
 }
 
 // The Date and Deadline card is `DatePickerCard`, the Reminder card `ReminderPickerCard` (Pickers/).
@@ -87,7 +92,7 @@ enum ReminderChipText {
     }
 
     /// "In 15 min · 3:47 PM" / "in 15 min" for a typed span, "Remind 4:30 PM" / "remind Tomorrow 9:00 AM" for
-    /// a moment; capitalised when it leads the chip.
+    /// a moment; capitalized when it leads the chip.
     static func moment(_ date: Date, fromNow: ReminderSpan?, now: Date = Date(), calendar: Calendar = .current,
                        leading: Bool = true) -> String {
         let when = when(date, now: now, calendar: calendar)
@@ -155,7 +160,7 @@ struct ProjectChipPopover: View {
                         switch ref {
                         case .group(let id):
                             if let project = projects.first(where: { $0.id == id }) {
-                                HITMenuRow(project.name, systemImage: GroupDot.symbol, iconTint: Color(hex: project.colorHex),
+                                HITMenuRow(project.name, systemImage: GroupDot.symbol, iconTint: Color(itemHex: project.colorHex),
                                            value: isSelected(project.name) ? "✓" : nil, accessory: .none) { onPick(project) }
                             }
                         case .sharedTasks:
@@ -237,11 +242,11 @@ struct LabelsChipPopover: View {
                         row(name, color: PopoutTint.label)
                     }
                     ForEach(matches) { label in
-                        row(label.name, color: Color(hex: label.colorHex))
+                        row(label.name, color: Color(itemHex: label.colorHex))
                     }
                     if !query.isEmpty, !labels.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame }) {
-                        HITMenuRow("Create “@\(query)”", systemImage: "plus", iconTint: Theme.accent, accessory: .none) {
-                            createTyped()
+                        HITMenuRow(title: "Create “@\(query)”", systemImage: "plus", iconTint: Theme.accent, accessory: .none, action: createTyped) {
+                            if HiddenFromClaude.shared.hides(query) { HiddenFromClaudeMark(says: true) }
                         }
                     }
                 }
@@ -254,9 +259,11 @@ struct LabelsChipPopover: View {
     }
 
     private func row(_ name: String, color: Color) -> some View {
-        HITMenuRow("@" + name, systemImage: isSelected(name) ? "checkmark.square.fill" : "square",
-                   iconTint: isSelected(name) ? color : Theme.secondaryText, accessory: .none) {
-            onToggle(name)
+        let hides = HiddenFromClaude.shared.hides(name)
+        return HITMenuRow(title: "@" + name, systemImage: isSelected(name) ? "checkmark.square.fill" : "square",
+                          iconTint: !isSelected(name) ? Theme.secondaryText : hides ? HiddenFromClaude.tint : color, accessory: .none,
+                          action: { onToggle(name) }) {
+            if hides { HiddenFromClaudeMark(says: true) }
         }
     }
 

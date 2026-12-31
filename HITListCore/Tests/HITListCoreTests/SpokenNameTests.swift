@@ -8,7 +8,7 @@ final class SpokenNameTests: XCTestCase {
     static let moments = [(7, 0), (13, 0), (18, 30), (23, 50)].map { Fixed.date(2026, 12, 31, $0.0, $0.1) }
         + [Fixed.date(2027, 2, 28, 13, 0)]
 
-    /// The brief's list, and its neighbours. "May the fourth party" is no date: "May the 4th party" is not read either
+    /// The brief's list, and its neighbors. "May the fourth party" is no date: "May the 4th party" is not read either
     /// (a day is read after a month's name, never after "the"); "May fourth party" is May 4, as "May 4th party" is.
     static let names = [
         "First Republic statement", "Third Street parking", "Fifth Avenue errand", "the third man", "Twentieth Century Fox box set",

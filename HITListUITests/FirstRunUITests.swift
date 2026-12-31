@@ -6,7 +6,7 @@ import XCTest
 /// step for George (`xcrun xcresulttool export attachments …`).
 ///
 /// It also proves a tip never takes a tap: the very first tap goes to the "+" and opens the card, Add adds
-/// with the quick-add tip showing, and Browse's tip waits until the person comes back to the app.
+/// with the quick-add tip showing, and Browse's tip, over its button in the bar, waits until the person comes back to the app.
 final class FirstRunUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -75,12 +75,12 @@ final class FirstRunUITests: XCTestCase {
         XCTAssertTrue(call.waitForExistence(timeout: 5), "tomorrow's call on Upcoming")
         snapshot("07 Upcoming")
 
-        // Away and back: now the person has settled in, and Browse's tip explains the magnifying glass.
+        // Away and back: now the person has settled in, and Browse's tip says what Browse is for.
         XCTAssertFalse(tip.exists, "still no tip in the first session")
         XCUIDevice.shared.press(.home)
         app.activate()
-        let browse = app.buttons["browseButton"].firstMatch
-        XCTAssertTrue(browse.waitForExistence(timeout: 10), "the magnifying glass")
+        let browse = app.buttons["tab-browse"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 10), "Browse in the bar")
         XCTAssertTrue(tip.waitForExistence(timeout: 5), "Browse's tip, back in the app after the first task")
         snapshot("08 Back in the app, Browse tip")
         dismissTipIfShown()
@@ -127,8 +127,8 @@ final class FirstRunUITests: XCTestCase {
             XCTAssertFalse(app.staticTexts["See your calendar here"].waitForExistence(timeout: 2), "and no other under it")
             XCTAssertEqual(app.buttons.matching(identifier: "Dismiss tip").count, 1)
             snapshot("Second launch, one tip, \(closed ? "to be closed" : "left up")")
-            XCTAssertTrue(tipPoints(at: app.buttons["browseButton"].firstMatch), "it points at the magnifying glass")
-            XCTAssertFalse(tipPoints(at: app.buttons["settingsButton"].firstMatch), "and at nothing else")
+            XCTAssertTrue(tipPoints(at: app.buttons["tab-browse"].firstMatch), "it points at Browse")
+            XCTAssertFalse(tipPoints(at: app.buttons["tab-inbox"].firstMatch), "and at nothing else")
             if closed {
                 app.buttons["Dismiss tip"].firstMatch.tap()
             } else {
@@ -146,8 +146,8 @@ final class FirstRunUITests: XCTestCase {
 
     // MARK: Helpers
 
-    /// Whether a popover's arrow ends under `control` in the top bar: just above the popover's edge the screen has its colour
-    /// there and not a control's width to the left.
+    /// Whether a popover's arrow ends over `control` in the bar at the bottom: just under the popover's edge the screen has its color
+    /// there and not half a control's width to the left.
     private func tipPoints(at control: XCUIElement) -> Bool {
         guard let image = XCUIScreen.main.screenshot().image.cgImage else { return false }
         let scale = CGFloat(image.width) / app.frame.width
@@ -158,9 +158,9 @@ final class FirstRunUITests: XCTestCase {
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
             return Int(rgba[0]) + Int(rgba[1]) + Int(rgba[2])
         }
-        // The capsule ends 4 pt under its controls and the popover begins some 9 pt lower.
-        let x = control.frame.midX, y = control.frame.maxY + 10
-        return brightness(x, y) > brightness(x - control.frame.width, y) + 20
+        // The arrow is the last 13 pt over the bar, which begins where its buttons do.
+        let x = control.frame.midX, y = control.frame.minY - 7
+        return brightness(x, y) > brightness(x - control.frame.width / 2, y) + 20
     }
 
     /// Any first-run tip on screen: its × ("Dismiss tip") or its title. (A popover tip's own identifier does

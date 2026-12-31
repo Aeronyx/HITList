@@ -64,10 +64,11 @@ enum NotificationScheduler {
     /// after the first pass (brief 214, item 5). The plan applies the default reminder itself: applied to the tasks
     /// beforehand, it would read as an offset of their own.
     static func reminderPlan(tasks: [NotificationPlan.Item], settings: Settings, now: Date,
+                             limit: Int = NotificationPlan.defaultLimit,
                              alreadyScheduled: Set<String> = [], calendar: Calendar = .current,
                              arrivals: [UUID: NotificationPlan.Arrival] = [:]) -> NotificationPlan {
         guard settings.remindersOn else { return NotificationPlan(requests: [], droppedCount: 0) }
-        return NotificationPlan.make(tasks: tasks, now: now, alreadyScheduled: alreadyScheduled,
+        return NotificationPlan.make(tasks: tasks, now: now, limit: limit, alreadyScheduled: alreadyScheduled,
                                      defaultOffsetMinutes: settings.defaultOffsetMinutes, calendar: calendar,
                                      arrivals: arrivals, everyTimedTask: settings.everyTimedTask)
     }
@@ -120,7 +121,7 @@ enum NotificationScheduler {
         }
     }
 
-    /// Switches Reminders on when `turnsOnByPermission` says so; true if it did. Asks the centre nothing (and reads it
+    /// Switches Reminders on when `turnsOnByPermission` says so; true if it did. Asks the center nothing (and reads it
     /// only once) when the person ever chose, so most passes stop at the first line.
     @MainActor
     @discardableResult
@@ -224,14 +225,14 @@ enum NotificationScheduler {
 
     // MARK: - A device whose settings came from another (brief 209)
 
-    /// What the restored device's ask needs of the notification centre, so its tests pass a fake: never the real
-    /// centre from a test.
+    /// What the restored device's ask needs of the notification center, so its tests pass a fake: never the real
+    /// center from a test.
     protocol PermissionAsking {
         func authorizationStatus() async -> UNAuthorizationStatus
         func requestAuthorization() async -> Bool
     }
 
-    /// The system's own centre.
+    /// The system's own center.
     struct SystemPermissionAsking: PermissionAsking {
         func authorizationStatus() async -> UNAuthorizationStatus { await NotificationScheduler.authorizationStatus() }
         func requestAuthorization() async -> Bool { await NotificationScheduler.requestPermission() }
@@ -239,7 +240,7 @@ enum NotificationScheduler {
 
     /// What a reschedule settles before it plans: Reminders on by a permission already granted (brief 214), then the
     /// questions, the first reminder's (round 32) and the restored device's (brief 209), in that order. `reschedule`
-    /// passes the system's centre; the tests a fake.
+    /// passes the system's center; the tests a fake.
     @MainActor
     static func askBeforeReschedule(context: ModelContext, reason: String, center: some PermissionAsking,
                                     latch: OnceLatch) async {
@@ -311,7 +312,7 @@ enum NotificationScheduler {
                                             latch: OnceLatch, remindersOn: Bool, everyTimedTask: Bool = true,
                                             inFront: @MainActor () -> Bool,
                                             refused: @MainActor () -> Void) async -> Bool {
-        // The cheap checks first: most reschedules stop here without a fetch or a call to the centre.
+        // The cheap checks first: most reschedules stop here without a fetch or a call to the center.
         guard remindersOn, !latch.done, inFront(), isAPersonsSave(reason) else { return false }
         let something = hasOwnReminder(in: context) || (everyTimedTask && hasTimedTask(in: context))
         guard something else { return false }
@@ -337,9 +338,11 @@ enum NotificationScheduler {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
-    /// Settings' "Scheduled" row: "12 · next 10:45 AM" (`NotificationStatus.pendingText`).
+    /// Settings' "Scheduled" row: "12 · next 10:45 AM" (`NotificationStatus.pendingText`). Not the icon's number at midnight, which
+    /// reminds nobody.
     static func pendingSummary(now: Date = Date()) async -> String {
         let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
+            .filter { !NotificationPlan.isBadgeOnly($0.identifier) }
         return NotificationStatus.pendingText(fireDates: NotificationStatus.fireDates(pending), now: now)
     }
 
@@ -391,7 +394,7 @@ enum NotificationScheduler {
     /// line beside its own `[launch]` line planned no reminders and set no badge. (A 0.9.21 launch, or a log trimmed past
     /// the line, has none either. The backups read their own defaults; the day's backup says itself it was written.)
     @MainActor
-    static func bootstrap(container: ModelContainer, isMainStore: Bool = ModelContainerFactory.ownsDeviceState) {
+    static func bootstrap(container: ModelContainer, isMainStore: Bool = ownsReminders) {
         guard self.container == nil else { return }
         defer { LaunchTiming.mark("reminders") }
         // Brief 214: first, before anything here may change `notifications.enabled`. In this launch's own settings
@@ -414,6 +417,16 @@ enum NotificationScheduler {
         CalendarChange.shared.start()
         observers = observeTriggers { scheduleReschedule(reason: $0) }
         scheduleReschedule(reason: "launch")
+    }
+
+    /// Whether the pending reminders and the icon's number are this launch's to plan: `ModelContainerFactory.ownsDeviceState`. A
+    /// simulator is nobody's: a Debug build there may on a side store as well when it is told to (`-ownReminders YES`: the screen
+    /// tests of the number, and a look at it).
+    static var ownsReminders: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "ownReminders"), !ModelContainerFactory.hostsTests { return true }
+        #endif
+        return ModelContainerFactory.ownsDeviceState
     }
 
     /// The sync log's line from a launch whose reminders and badge are its own (brief 198): only what `bootstrap`'s own
@@ -522,11 +535,12 @@ enum NotificationScheduler {
     @MainActor private static var rerunReasons: Set<String> = []
 
     /// Brings the pending set in line with `NotificationPlan`: the soonest 60 incomplete, timed tasks due in
-    /// the next 14 days (plus a summary if more), changing only what differs. Calls that arrive while one is running are folded into a single rerun, so passes never interleave.
+    /// the next 14 days (plus a summary if more; fewer by the changes of the icon's number that are planned with them),
+    /// changing only what differs, and puts the number on the icon. Calls that arrive while one is running are folded into a single rerun, so passes never interleave.
     /// Does nothing when this launch does not own the device's state (see `bootstrap`).
     @MainActor
     static func reschedule(context: ModelContext, reason: String = "app",
-                           isMainStore: Bool = ModelContainerFactory.ownsDeviceState) async {
+                           isMainStore: Bool = ownsReminders) async {
         guard isMainStore else { return }
         await askBeforeReschedule(context: context, reason: reason, center: SystemPermissionAsking(), latch: restoredAsk)
         guard !isRescheduling else {
@@ -592,24 +606,38 @@ enum NotificationScheduler {
         let counted = summaryOn || badgeOn
             ? NotificationPlan.todayItems(own: dated + undatedSwitches(in: context, now: now), shared: SharedRows.shared.open)
             : []
-        await updateBadge(count: badgeOn ? NotificationPlan.badgeCount(tasks: counted, now: now, calendar: calendar) : 0)
+        let badge = badgeOn ? BadgePlan.make(tasks: counted, now: now, includingOverdue: Preferences.badgeIncludesOverdue,
+                                             calendar: calendar) : .none
+        let allowed = await center.notificationSettings()
+        if IconBadge.standing(allowed.authorizationStatus, badges: allowed.badgeSetting) == .shows { await IconBadge.show(badge.count) }
+        #if os(iOS)
+        let badgeRequests = NotificationPlan.badgeRequests(badge)
+        #else
+        let badgeRequests: [NotificationPlan.Request] = [] // the Dock's number is the running app's (`IconBadge`)
+        #endif
 
         // Settings' test notification is not the plan's to manage.
         let pending = await center.pendingNotificationRequests().filter { $0.identifier != testIdentifier }
-        guard settings.remindersOn || summaryOn else {
+        guard settings.remindersOn || summaryOn || !badgeRequests.isEmpty else {
             if !pending.isEmpty { center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier)) }
             log.info("Rescheduled (\(reason, privacy: .public)): reminders off, removed \(pending.count) pending")
             return
         }
-        switch await center.notificationSettings().authorizationStatus {
+        switch allowed.authorizationStatus {
         case .denied:
             if !loggedDenied {
                 loggedDenied = true
-                log.notice("Reminders are on but notification permission is denied; nothing scheduled")
+                log.notice("Notification permission is denied; nothing scheduled")
             }
             return
         case .notDetermined:
             log.info("Notification permission not requested yet; nothing scheduled (\(reason, privacy: .public))")
+            #if os(iOS)
+            BadgeQuestion.look(count: badge.count) {
+                _ = await requestPermission()
+                await reschedule(context: context, reason: "the badge's question")
+            }
+            #endif
             return
         default:
             break
@@ -630,13 +658,14 @@ enum NotificationScheduler {
         })
         // The Stream ring's captures of the last hour come with when they were said (round 3: what fell due before
         // they arrived goes off now).
-        var plan = reminderPlan(tasks: planned, settings: settings, now: now, alreadyScheduled: ledger,
+        var plan = reminderPlan(tasks: planned, settings: settings, now: now,
+                                limit: NotificationPlan.defaultLimit - badgeRequests.count, alreadyScheduled: ledger,
                                 calendar: calendar, arrivals: NotificationPlan.arrivals(now: now))
         // One more request at most (61 + 1 stays under the system's 64), its text computed now.
         let summary = summaryOn
             ? NotificationPlan.summaryRequest(tasks: counted, at: Preferences.morningSummaryTime, now: now, calendar: calendar)
             : nil
-        if let summary { plan = NotificationPlan(requests: plan.requests + [summary], droppedCount: plan.droppedCount) }
+        plan = NotificationPlan(requests: plan.requests + (summary.map { [$0] } ?? []) + badgeRequests, droppedCount: plan.droppedCount)
         let pendingFingerprints = Dictionary(
             pending.map { ($0.identifier, $0.content.userInfo[fingerprintKey] as? String ?? "") },
             uniquingKeysWith: { first, _ in first })
@@ -668,6 +697,7 @@ enum NotificationScheduler {
                                               reminderDate: (info[reminderKey] as? Double).map(Date.init(timeIntervalSince1970:)))
         }
         let stale = NotificationPlan.staleDelivered(delivered, tasks: planned)
+            + delivered.map(\.identifier).filter(NotificationPlan.isBadgeOnly) // nothing of them shows; none is kept either
         if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
 
         let overdue = diff.add.filter { $0.kind == .overdue }.count
@@ -701,43 +731,26 @@ enum NotificationScheduler {
         center.removeAllDeliveredNotifications()
         do {
             try await center.setBadgeCount(0)
-            lastBadge = 0
         } catch {
-            lastBadge = nil
             log.error("Clearing the badge failed: \(error.localizedDescription, privacy: .public)")
         }
+        #if os(macOS)
+        if isDeviceCenter(center) { await IconBadge.show(0) }
+        #endif
         defaults.removeObject(forKey: ledgerKey)
-        let line = accountChangeNotice(isDeviceCentre: isDeviceCentre(center))
+        let line = accountChangeNotice(isDeviceCenter: isDeviceCenter(center))
         if let notice { notice(line) } else { log.notice("\(line, privacy: .public)") }
     }
 
-    /// Whether `center` is the device's own notification centre rather than a test's.
-    static func isDeviceCentre(_ center: Clearing) -> Bool { center is UNUserNotificationCenter }
+    /// Whether `center` is the device's own notification center rather than a test's.
+    static func isDeviceCenter(_ center: Clearing) -> Bool { center is UNUserNotificationCenter }
 
-    /// The log's line after clearing for an account change (brief 198, review 5): the device's centre keeps 0.9.21's
-    /// words; a test's own centre says so, so a test run never writes the line that says the device's reminders went.
-    static func accountChangeNotice(isDeviceCentre: Bool) -> String {
-        isDeviceCentre
+    /// The log's line after clearing for an account change (brief 198, review 5): the device's center keeps 0.9.21's
+    /// words; a test's own center says so, so a test run never writes the line that says the device's reminders went.
+    static func accountChangeNotice(isDeviceCenter: Bool) -> String {
+        isDeviceCenter
             ? "Account changed: pending and delivered reminders, the badge and the ledger cleared"
-            : "Account changed (a test's centre): its reminders, badge and ledger cleared; the device's were not touched"
-    }
-
-    /// The last badge number set, so an unchanged count isn't written again on every reschedule.
-    @MainActor private static var lastBadge: Int?
-
-    /// Settings → General → "Show task count on the app icon": overdue + today's open tasks
-    /// (`NotificationPlan.badgeCount`), or no badge when the setting is off. Needs the `.badge`
-    /// authorization `requestPermission()` asks for.
-    @MainActor
-    private static func updateBadge(count: Int) async {
-        guard count != lastBadge else { return }
-        do {
-            try await UNUserNotificationCenter.current().setBadgeCount(count)
-            lastBadge = count
-            log.info("Badge: \(count)")
-        } catch {
-            log.error("Setting the badge failed: \(error.localizedDescription, privacy: .public)")
-        }
+            : "Account changed (a test's center): its reminders, badge and ledger cleared; the device's were not touched"
     }
 
     static func summaryLog(_ summary: NotificationPlan.Request?, on: Bool) -> String {
@@ -747,8 +760,22 @@ enum NotificationScheduler {
         return "; morning summary at \(summary.triggerDate.formatted(date: .abbreviated, time: .shortened))"
     }
 
-    private static func systemRequest(for request: NotificationPlan.Request, now: Date, calendar: Calendar) -> UNNotificationRequest {
+    /// In `HITList/Resources/Sounds`: every sample is 0.
+    static let silence = "silence.caf"
+
+    static func systemRequest(for request: NotificationPlan.Request, now: Date, calendar: Calendar) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
+        if let badge = request.badge {
+            // The number and nothing else: without words there is nothing to show, and passive plays nothing.
+            content.badge = NSNumber(value: badge)
+            content.interruptionLevel = .passive
+            // iOS throws a request away that brings only a 0 ("it will not notify user on delivery", 27.2), so the one that takes the
+            // number off carries a sound as well: 50 ms of silence.
+            if badge == 0 { content.sound = UNNotificationSound(named: UNNotificationSoundName(silence)) }
+            content.userInfo = [fingerprintKey: request.fingerprint]
+            return UNNotificationRequest(identifier: request.identifier, content: content,
+                                         trigger: calendarTrigger(for: request.triggerDate, calendar: calendar, isWallClock: request.isWallClock))
+        }
         content.title = request.title
         content.body = request.body
         content.sound = .default
@@ -767,11 +794,14 @@ enum NotificationScheduler {
     }
 
     /// Pinned to the time zone, so it fires at the same instant the app shows as due even if the zone
-    /// changes before the reschedule that follows the change runs.
-    static func calendarTrigger(for date: Date, calendar: Calendar) -> UNCalendarNotificationTrigger {
+    /// changes before the reschedule that follows the change runs. `isWallClock`: not pinned, so that midnight is
+    /// midnight where the iPhone is by then.
+    static func calendarTrigger(for date: Date, calendar: Calendar, isWallClock: Bool = false) -> UNCalendarNotificationTrigger {
         var comps = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-        comps.calendar = calendar
-        comps.timeZone = calendar.timeZone
+        if !isWallClock {
+            comps.calendar = calendar
+            comps.timeZone = calendar.timeZone
+        }
         return UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
     }
 }

@@ -27,7 +27,7 @@ struct QuickAddPopout: View {
     /// pill had a line to themselves under the chips on every device: on the Mac a 66 pt band with nothing at its left, in a card
     /// 151 pt tall. There and on the iPad they stand at the end of the chips' line now, so a card is its title and one line: 87 pt in
     /// a list and 97 as the ⌘N panel. The iPhone and the board's 270 pt card keep two lines, closer together: one line would leave
-    /// the chips two thirds of the row they have.
+    /// the chips two thirds of the row they have (the iPhone's takes one all the same while the description is written in, `QuickAddFoot`).
     struct Metrics: Equatable {
         /// From the card's border to its words and controls. Never under 12 (the floors of round 22).
         var sides: CGFloat, top: CGFloat, bottom: CGFloat
@@ -69,6 +69,9 @@ struct QuickAddPopout: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     /// Says which card this is (`PopoutState.QuickAdd.id`), for the "don't lose it" store.
     @Environment(PopoutController.self) private var popouts: PopoutController?
     @Query(sort: \Project.sortOrder) private var projects: [Project]
@@ -93,6 +96,8 @@ struct QuickAddPopout: View {
     /// Nor is the description's (`NotesField`).
     @State private var notesFocused = false
     @State private var notesFormatter = NotesFormatter()
+    /// The description's buttons are in its box (`NotesBox.onTools`).
+    @State private var toolsAreUp = false
     @FocusState private var locationFocused: Bool
     /// The sub-task line with the cursor (`SubtaskLineField` keeps its own focus; this asks for it).
     @State private var focusedLine: Int?
@@ -115,7 +120,7 @@ struct QuickAddPopout: View {
     /// Paste was pressed and the system kept the clipboard to itself.
     @State private var pasteWasRefused = false
 
-    enum Chip: Hashable { case date, priority, reminder, project, labels, deadline, repeating }
+    enum Chip: Hashable { case date, priority, reminder, project, labels, hidden, deadline, repeating }
 
     init(context: QuickAddContext, style: Style = .floating, isClosing: Bool = false, closesAfterSave: Bool = false,
          isPaused: Bool = false, onClose: @escaping () -> Void, onSaved: @escaping () -> Void = {},
@@ -174,7 +179,9 @@ struct QuickAddPopout: View {
                 // First-run tips (brief 52): the syntax, then, once something lights up, how to undo a highlight.
                 .quickAddTips(hasHighlight: parsed.tokens.contains { !$0.isSuperseded })
             if draft.shows(.description) {
-                descriptionField
+                NotesBox(text: $draft.notes, focus: $notesFocused, formatter: notesFormatter, place: .box, maxLines: 5,
+                         isGoing: isClosing, identifier: "quickAddDescription", onTools: { toolsAreUp = $0 },
+                         onExit: pasted == nil ? onClose : forgetPasted, onSubmit: save)
                     .transition(.opacity)
             }
             if draft.shows(.subtasks) {
@@ -250,9 +257,11 @@ struct QuickAddPopout: View {
         .onChange(of: titleFocused) { _, focused in if focused { focusedLine = nil } }
         .onChange(of: openChip) { _, chip in
             tellNextTask()
-            // iPhone: the keyboard steps aside while a chip's popover needs the room, then comes back.
+            // iPhone: the keyboard steps aside while a chip's popover needs the room, then comes back. For the date menu it goes as the menu
+            // comes, which takes its place (`PickerSheet`).
             #if os(iOS)
-            if chip != nil {
+            if let chip {
+                if chip == .date || chip == .deadline, PickerKind.date.isSheet(in: sizeClass) { return }
                 titleFocused = false; notesFocused = false; locationFocused = false; endLineEditing()
             } else {
                 titleFocused = true
@@ -376,7 +385,7 @@ struct QuickAddPopout: View {
     /// fades over `QuickAddChipRow.fade`, so a chip leaves softly instead of ending in a cut; a chip that changes or
     /// appears scrolls itself into view.
     private func optionBar(_ chips: QuickAddChips, parser: QuickAddParser) -> some View {
-        QuickAddChipRow(signature: chipSignature(chips)) {
+        QuickAddChipRow(signature: chipSignature(chips), rather: hidingChip(chips)) {
             optionChips(chips, parser: parser)
         }
         // 30 pt chips in one line: past the first accessibility size their words outgrow them (round 34, brief 173).
@@ -394,12 +403,20 @@ struct QuickAddPopout: View {
             .reminder: "\(chips.hasDueTime)|\(chips.reminderOffsetMinutes ?? -1)|\(chips.reminderDate?.timeIntervalSinceReferenceDate ?? -1)",
             .project: chips.projectName ?? "",
         ]
-        if !chips.labelNames.isEmpty || draft.shows(.labels) { signature[.labels] = chips.labelNames.joined(separator: " ") }
+        let labels = LabelChips(chips.labelNames)
+        if !labels.first.isEmpty || draft.shows(.labels) { signature[.labels] = labels.first.joined(separator: " ") + (labels.firstHides ? "|hidden" : "") }
+        if !labels.second.isEmpty { signature[.hidden] = labels.second.joined(separator: " ") }
         if chips.deadline != nil || draft.shows(.deadline) {
             signature[.deadline] = "\(chips.deadline?.timeIntervalSinceReferenceDate ?? -1)"
         }
         if chips.recurrence != nil || draft.shows(.repeating) { signature[.repeating] = chips.recurrence?.rowText ?? "" }
         return signature
+    }
+
+    /// The chip that says "Hidden from Claude": of several that come at once, dictated or pasted, the one to be seen whole.
+    private func hidingChip(_ chips: QuickAddChips) -> Chip? {
+        let labels = LabelChips(chips.labelNames)
+        return labels.firstHides ? .labels : labels.second.isEmpty ? nil : .hidden
     }
 
     @ViewBuilder
@@ -409,7 +426,9 @@ struct QuickAddPopout: View {
         priorityChip(chips, parser: parser).id(Chip.priority)
         reminderChip(chips, parser: parser).id(Chip.reminder)
         groupChip(chips, parser: parser).id(Chip.project)
+        let hiding = LabelChips(chips.labelNames).second
         if !chips.labelNames.isEmpty || draft.shows(.labels) { labelsChip(chips, parser: parser).id(Chip.labels) }
+        if !hiding.isEmpty { LabelsChip(names: hiding, hides: true) { openChip = .labels }.id(Chip.hidden) }
         if chips.deadline != nil || draft.shows(.deadline) { deadlineChip(chips).id(Chip.deadline) }
         if chips.recurrence != nil || draft.shows(.repeating) { repeatChip(chips, parser: parser).id(Chip.repeating) }
     }
@@ -440,6 +459,7 @@ struct QuickAddPopout: View {
     /// menu has gone (presenting while the menu is still dismissing would be dropped).
     private func reveal(_ extra: QuickAddDraft.Extra) {
         withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { draft.reveal(extra) }
+        if extra == .description { notesFormatter.expect() }
         let chip: Chip? = switch extra {
         case .labels: .labels
         case .deadline: .deadline
@@ -485,11 +505,11 @@ struct QuickAddPopout: View {
                 }, time: chips.hasDueTime ? chips.dueDate.map { PickerTime($0) } : nil, onTime: { time in
                     if let time {
                         draft.setTime(hour: time.hour, minute: time.minute, parser)
-                        done()
                     } else {
                         draft.clearTime(parser)
                         draft.setReminderOffset(nil, parser)
                     }
+                    done()
                 }, recurrence: chips.recurrence, onRepeat: { rule in
                     draft.setRecurrence(rule, parser, keepingDay: chips.dueDate)
                     done()
@@ -574,10 +594,8 @@ struct QuickAddPopout: View {
     }
 
     private func labelsChip(_ chips: QuickAddChips, parser: QuickAddParser) -> some View {
-        HITChip(chips.labelNames.isEmpty ? "Labels" : chips.labelNames.map { "@" + $0 }.joined(separator: " "),
-                systemImage: "tag", tint: chips.labelNames.isEmpty ? Theme.secondaryText : PopoutTint.label,
-                isSelected: !chips.labelNames.isEmpty, size: .compact, speech: ChipSpeech.labels(chips.labelNames),
-                action: { openChip = .labels })
+        let shown = LabelChips(chips.labelNames)
+        return LabelsChip(names: shown.first, hides: shown.firstHides) { openChip = .labels }
             .pickerAnchor(.labels, isPresented: chipBinding(.labels)) {
                 LabelsChipPopover(labels: labels, selected: chips.labelNames) { name in
                     draft.toggleLabel(name, parser)
@@ -622,45 +640,24 @@ struct QuickAddPopout: View {
 
     private func projectTint(_ name: String?) -> Color {
         guard let name else { return Theme.accent }
-        return projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map { Color(hex: $0.colorHex) } ?? PopoutTint.project
+        return projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map { Color(itemHex: $0.colorHex) } ?? PopoutTint.project
     }
 
     // MARK: The foot: the chips, the × and the pill
 
-    /// One line or two (`Metrics.isOneLine`). With the description open there are always two: its formatting stands at the second line's
-    /// start (`footLeading`). One layout that changes, never two of them, so the chips' row stays the same view and keeps its place.
+    /// One line or two (`Metrics.isOneLine`). On the iPhone one while the description is written in: what its buttons take, the foot gives
+    /// (`QuickAddFoot`).
     private func foot(_ chips: QuickAddChips, parser: QuickAddParser, metrics: Metrics, canAdd: Bool) -> some View {
-        let isOneLine = metrics.isOneLine && !draft.shows(.description)
-        let layout = isOneLine ? AnyLayout(HStackLayout(spacing: HITSpacing.s))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: metrics.gap))
-        return layout {
+        let makesRoom = closesAfterSave && toolsAreUp && draft.shows(.description)
+        return QuickAddFoot(together: metrics.isOneLine || makesRoom ? 1 : 0, gap: metrics.gap) {
             optionBar(chips, parser: parser)
             HStack(spacing: HITSpacing.s) {
-                if !isOneLine {
-                    footLeading
-                    Spacer(minLength: 0)
-                }
                 closeButton
                 addButton(canAdd: canAdd)
             }
         }
-    }
-
-    /// At the start of the second line: empty but for what the description needs while it is written in.
-    private var footLeading: some View { NotesFormatBar(formatter: notesFormatter) }
-
-    /// The description in the box of the card's other fields (`HITField`).
-    private var descriptionField: some View {
-        HStack(alignment: .firstTextBaseline, spacing: HITSpacing.s) {
-            Image(systemName: "text.alignleft")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(notesFocused ? Theme.accent : Theme.secondaryText)
-                .accessibilityHidden(true)
-            NotesField(placeholder: "Description", text: $draft.notes, focus: $notesFocused, formatter: notesFormatter, place: .box, maxLines: 5,
-                       onSubmit: save)
-                .accessibilityIdentifier("quickAddDescription")
-        }
-        .modifier(HITFieldChrome(isFocused: notesFocused))
+        // As the box's own (`NotesBox`): the two must be the same at every frame.
+        .animation(makesRoom ? HITMotion.enter(reduceMotion: reduceMotion) : HITMotion.exit(reduceMotion: reduceMotion), value: makesRoom)
     }
 
     private var closeButton: some View {
@@ -863,27 +860,13 @@ struct QuickAddPopout: View {
         let result = draft.result(parser)
         guard !result.title.isEmpty, !hasSavedForClose else { return }
         do {
-            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame).
-            let arrives = HITMotion.enter(reduceMotion: reduceMotion)
-            let notes = TaskLimits.clampedNotes(TaskNotes.savedParts(draft.notes).kept)
-            let added: PopoutController.AddedToast.Added, place: String
-            if group(result.projectName) == .sharedTasks {
-                // Into the shared store, for the people it is shared with (brief 64).
-                let row = try withAnimation(arrives) { try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles) }
-                added = .shared(SharedTaskRef(row))
-                place = SharedTasksGroup.name
-            } else {
-                let task = try withAnimation(arrives) { try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext) }
-                if !notes.isEmpty {
-                    task.notes = notes
-                    task.touch() // brief 143: the notes carry their own moment
-                    try? modelContext.save()
-                }
-                try TaskActions.addSubtasks(draft.subtaskTitles, to: task, in: modelContext)
-                added = .task(task.id)
-                // A switch is on the Flipboard and in no list ("Floss every day @Flipboard").
-                place = Flipboard.isMember(task) ? "Flipboard" : task.project?.name ?? "Inbox"
+            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame). With its
+            // description and sub-tasks in one save, or none of it: what is added is never half of what the card holds, nor added twice.
+            let (new, place) = try withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) {
+                try SeveralTasks.add([draft], parser: parser, groups: projects.map(\.name), in: modelContext)
             }
+            let added = new.shared.first.map(PopoutController.AddedToast.Added.shared) ?? new.tasks.first.map(PopoutController.AddedToast.Added.task)
+            guard let added else { return }
             CompletionFeedback.shared.taskAdded() // round 44: once, however many sub-tasks this saved
             errorMessage = nil
             // A task added from the card: the syntax tip has done its work (brief 162).
@@ -918,6 +901,8 @@ struct QuickAddChipRow<Chips: View, ID: Hashable>: View {
     static var minimumHeight: CGFloat { HITChip.Size.compact.height + 2 }
 
     let signature: [ID: String]
+    /// The one to show, if it is among several that changed at once.
+    var rather: ID?
     @ViewBuilder var chips: () -> Chips
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -955,10 +940,11 @@ struct QuickAddChipRow<Chips: View, ID: Hashable>: View {
             }
             .mask { mask }
             .onChange(of: signature) { old, new in
-                // The chip that is new or whose words changed; the last such, as a typed token lights its own chip.
-                guard let changed = new.keys.filter({ old[$0] != new[$0] }).first else { return }
+                // The chip that is new or whose words changed, as a typed token lights its own chip; of several, `rather`.
+                let all = new.keys.filter { old[$0] != new[$0] }
+                guard let changed = all.first(where: { $0 == rather }) ?? all.first else { return }
                 withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
-                    // Centred, as near as the row allows: at either end the row stops at its own content, so the
+                    // Centered, as near as the row allows: at either end the row stops at its own content, so the
                     // first and last chips land whole against the padding.
                     proxy.scrollTo(changed, anchor: .center)
                 }

@@ -26,7 +26,7 @@ struct SharedAvatarStack: View {
     let people: [SharedPerson]
     var size: CGFloat = 22
     var limit = 3
-    /// The ring that separates overlapping faces: the colour of what they sit on.
+    /// The ring that separates overlapping faces: the color of what they sit on.
     var ring: Color = Theme.background
 
     /// How far each face overlaps the one before it.
@@ -92,7 +92,7 @@ struct SharedRowPeople: View {
 }
 
 /// A shared task as a row of your lists (briefs 62, 64): a task of yours to look at, drawn from `TaskRow`'s own parts
-/// (the check circle in its priority's colour, the title, the description's first line, the date), with the people it
+/// (the check circle in its priority's color, the title, the description's first line, the date), with the people it
 /// is shared with where your labels go and "Shared Tasks" with its dot where your Group sits. No people glyph and no
 /// list name. Completing, Undo and opening it are the list's (`onToggleCompletion`, the list's selection); its menu
 /// changes it in the shared store.
@@ -104,8 +104,7 @@ struct SharedTaskListRow: View {
     /// Under a header that names the day: the row shows only the time (or nothing for an all-day task).
     var hidesDay = false
     var completionPhase: CompletionPhase? = nil
-    /// Pick Date…'s calendar on this row, where the list opens it from elsewhere too (Upcoming's swipe); nil: the row
-    /// keeps its own.
+    /// This row's date menu is open, where the list opens it from elsewhere too (Upcoming's swipe); nil: the row keeps its own.
     var pickingDate: Binding<Bool>? = nil
     /// How the list moves the task (Upcoming's, with its word when the list refuses); nil: the shared store's
     /// `reschedule`. Nil `Date`: no date.
@@ -114,7 +113,7 @@ struct SharedTaskListRow: View {
     var byHand: HandSort? = nil
     var onToggleCompletion: () -> Void
     @State private var picksDate = false
-    /// Pick Date…'s ask, kept honest (brief 196).
+    /// Reschedule's ask, kept honest (brief 196).
     @State private var calendar = RowCalendarOpener()
     /// Optional: a row drawn outside the app shell (tests) deletes at once.
     @Environment(PopoutController.self) private var popouts: PopoutController?
@@ -128,7 +127,7 @@ struct SharedTaskListRow: View {
     private let showsTools = false
     #endif
     @HITEffectsSetting private var effects
-    /// The priority written out under Differentiate Without Colour, as `TaskRow` (brief 94).
+    /// The priority written out under Differentiate Without Color, as `TaskRow` (brief 94).
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     private var task: SharedTask { row.task }
@@ -154,7 +153,7 @@ struct SharedTaskListRow: View {
                                        compact: compactRows, isHeld: pickDateShown.wrappedValue,
                                        edit: { popouts?.openShared(SharedTaskRef(row)) }, reschedule: { calendar.toggle(pickDateShown) }))
                 #endif
-                // Pick Date…: the app's calendar on the row, as on a row of yours (brief 183), fitted as the editor's (brief 196).
+                // Reschedule: the date menu, as on a row of yours (brief 183).
                 .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.due.value?.date, now: now,
                              onPick: { move(to: $0) }, onRemove: { move(to: nil) })
         }
@@ -288,7 +287,7 @@ struct SharedTaskListRow: View {
 
     // MARK: The menu
 
-    /// Priority, Reschedule (ending in Pick Date…, brief 183) and Delete, as on a row of yours, through the shared store;
+    /// Priority, Reschedule… (the date menu, brief 242) and Delete, as on a row of yours, through the shared store;
     /// nothing for a member who can only look.
     @ViewBuilder
     private var menu: some View {
@@ -298,7 +297,7 @@ struct SharedTaskListRow: View {
                     Button { try? SharedRows.shared.setPriority(p.rawValue, row) } label: { Label(p.displayName, systemImage: p.symbol) }
                 }
             }
-            RescheduleMenu(now: now, move: { move(to: $0) }, pickDate: { calendar.open(pickDateShown) })
+            Button("Reschedule…") { calendar.open(pickDateShown) }
             Divider()
             Button(role: .destructive) {
                 let delete = { try? SharedRows.shared.delete(row) }
@@ -327,7 +326,7 @@ struct SharedSetHeading: Equatable {
 
     var names: String { SharedSets.names(people) }
 
-    /// The names and the count after a middle dot as one run of text, the count in grey, as `GroupSectionHeading`.
+    /// The names and the count after a middle dot as one run of text, the count in gray, as `GroupSectionHeading`.
     var label: AttributedString {
         var label = AttributedString(names)
         guard count > 0 else { return label }

@@ -82,11 +82,12 @@ struct SyncStuckRow: View {
     var body: some View {
         #if os(macOS)
         HITMenuRow("Sync is stuck", subtitle: Self.detail(for: stall), systemImage: "exclamationmark.arrow.circlepath",
-                   iconTint: HITColor.danger) {
+                   iconTint: HITColor.danger, trailing: {
             Button("Relaunch") { SyncRecovery.relaunch { relaunchFailed = true } }
                 .buttonStyle(HITButtonStyle(.primary, size: .small))
+                .fixedSize()
                 .accessibilityIdentifier("settings-sync-relaunch")
-        }
+        })
         .accessibilityIdentifier("settings-sync-stuck")
         .alert("Quit and reopen HITList", isPresented: $relaunchFailed) {
             Button("OK") {}
@@ -386,7 +387,7 @@ final class SyncAuditModel {
                               fields: ["records": Self.hashes(items), "backup": backup?.lastPathComponent ?? "none (store empty)"])
                 monitor.recordsSentAgain()
             } catch {
-                repairMessage = "Nothing was sent: \(error.localizedDescription)"
+                repairMessage = "Nothing was sent: \(SyncState.shortReason(for: error))"
                 monitor.write(.note, "Check iCloud: sending failed", level: .error, fields: SyncLogFormat.errorFields(error))
                 return
             }
@@ -421,7 +422,7 @@ final class SyncAuditModel {
                 repairMessage = "Removed \(SyncAuditWords.counted(items)) from this device. "
                     + "A backup was saved first (Settings → iCloud & data → Backups)."
             } catch {
-                repairMessage = "Nothing was removed: \(error.localizedDescription)"
+                repairMessage = "Nothing was removed: \(SyncState.shortReason(for: error))"
                 monitor.write(.note, "Check iCloud: removing failed", level: .error, fields: SyncLogFormat.errorFields(error))
                 return
             }

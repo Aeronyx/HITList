@@ -91,12 +91,14 @@ public actor MemoryLocalStore: SyncLocalStore {
 
     /// Deletes an item, as the app would: a task's sub-tasks with it, and references to it cleared, and every row
     /// that went written down as deleted (`deletions`). (A person's own deletion cascades; the engine's writes
-    /// through `apply` never do, and are never written down.)
-    public func delete(_ key: SyncKey) {
-        guard items[key] != nil else { return }
-        deleted.insert(key)
-        deleted.formUnion(descendants(of: key))
+    /// through `apply` never do, and are never written down.) What went is the answer.
+    @discardableResult
+    public func delete(_ key: SyncKey) -> Set<SyncKey> {
+        guard items[key] != nil else { return [] }
+        let gone = descendants(of: key).union([key])
+        deleted.formUnion(gone)
         remove(key)
+        return gone
     }
 
     /// The first half of a person's deletion as the app makes it: the note taken at `willSave`, while the save that

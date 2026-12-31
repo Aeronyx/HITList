@@ -139,6 +139,22 @@ final class ListPlaceKeeperTests: XCTestCase {
         XCTAssertEqual(stage.top, 0, accuracy: 0.5, "from there to the top")
     }
 
+    #if os(macOS)
+    /// The calendar answers a moment after the page has opened, as at a launch or on a busy Mac: the page stands at the day, the events come
+    /// above it, and it goes up to them. (The Mac's table keeps in its place what is in sight, and that was taken for somebody's scroll.)
+    func testTodayGoesUpToEventsThatComeLate() throws {
+        try seed(overdue: 40, today: 30)
+        let source = LateEvents(after: 0.8)
+        CalendarEvents.shared = CalendarEvents(source: source, onForTheRun: true)
+        stage.show(.today)
+        stage.wait(0.4)
+        XCTAssertEqual(try XCTUnwrap(stage.drop(headerOf: day(below: 40))), 0, accuracy: 0.5, "the day, while there are no events")
+        stage.wait { CalendarEvents.shared.loads > 0 && !CalendarEvents.shared.events(on: Date()).isEmpty && self.stage.keeper?.drawsWhatItNames == true }
+        stage.wait(0.5)
+        XCTAssertEqual(try XCTUnwrap(stage.drop(headerOf: .init(index: 1, headers: 2, rowsBefore: 40))), 0, accuracy: 0.5, "the events' header at the top")
+    }
+    #endif
+
     /// The rows that come into sight are only then measured, and the list grows: it stays under the person's hand all the same.
     func testAScrollRightAfterThePageOpenedIsNotUndone() throws {
         try seed(overdue: 60, today: 30)
@@ -390,6 +406,48 @@ final class ListPlaceKeeperTests: XCTestCase {
     }
     #endif
 
+    #if os(iOS)
+    private func openBrowse() {
+        stage.close()
+        stage = PlaceStage(container)
+        stage.open(NavigationStack { BrowseView() }.environment(stage.popouts).modelContainer(container))
+        stage.wait { self.stage.keeper?.drawsWhatItNames == true }
+        stage.wait(0.3)
+    }
+
+    /// Browse is a page of the bar (round 45) and keeps its place as the others do. It names what it draws, with nothing in it and with
+    /// Groups, labels and filters.
+    func testBrowseComesBackWhereItWasLeft() throws {
+        openBrowse()
+        XCTAssertEqual(stage.rowCounts, [0, 1, 2, 1, 2], "the filters' chips, the Flipboard, the Inbox and Shared Tasks, no label yet, the last two")
+        XCTAssertEqual(stage.keeper?.drawsWhatItNames, true, "empty")
+        for n in 0..<14 { context.insert(Project(name: "Group \(n)")) }
+        for n in 0..<25 { context.insert(TaskLabel(name: "label \(n)")) }
+        context.insert(SavedFilter(name: "Urgent", query: "p1"))
+        try context.save()
+        stage.wait { self.stage.rowCounts == [0, 1, 16, 25, 2] }
+        XCTAssertEqual(stage.rowCounts, [0, 1, 16, 25, 2])
+        XCTAssertEqual(stage.keeper?.drawsWhatItNames, true, "with Groups and labels")
+
+        openBrowse()
+        XCTAssertEqual(stage.top, 0, accuracy: 0.5, "never left anywhere else, it opens at its top")
+        stage.scrollTo(700)
+        stage.wait(0.5)
+        let left = try XCTUnwrap(stage.first)
+        XCTAssertGreaterThan(left.path.section, 1, "down among the Groups or labels")
+        for how in ["opened again", "after a restart"] {
+            PagePlaces.shared.keepLive()
+            if how == "after a restart" {
+                PagePlaces.shared.save()
+                launch()
+            }
+            openBrowse()
+            XCTAssertEqual(stage.first?.path, left.path, how)
+            XCTAssertEqual(try XCTUnwrap(stage.first).drop, left.drop, accuracy: 0.5, how)
+        }
+    }
+    #endif
+
     #if os(macOS)
     /// Not by the sidebar's row, which reads the place first, but by Siri, a link or a menu, before the list has come to rest.
     func testAListLeftRightAfterAScrollIsReadAllTheSame() throws {
@@ -585,3 +643,25 @@ final class ListPlaceKeeperTests: XCTestCase {
         XCTAssertEqual(keeper.reads, before + 1, "and never by itself")
     }
 }
+
+#if os(macOS)
+/// The demo's calendar, which takes its time.
+private final class LateEvents: CalendarEventSource, @unchecked Sendable {
+    private let demo = DemoEventSource(), after: TimeInterval
+
+    init(after: TimeInterval) { self.after = after }
+
+    func access() -> CalendarAccess { demo.access() }
+    func requestAccess() async -> CalendarAccess { await demo.requestAccess() }
+    func calendars() -> [CalendarInfo] { demo.calendars() }
+    func events(from start: Date, to end: Date) -> [CalendarEvent] {
+        Thread.sleep(forTimeInterval: after)
+        return demo.events(from: start, to: end)
+    }
+    func observeChanges(_ onChange: @escaping @Sendable () -> Void) { demo.observeChanges(onChange) }
+    func requestWriteAccess() async -> CalendarAccess { await demo.requestWriteAccess() }
+    func add(_ draft: CalendarDay.EventDraft, calendarID: String?) throws -> AddedCalendarEvent { try demo.add(draft, calendarID: calendarID) }
+    func remove(eventID: String) throws { try demo.remove(eventID: eventID) }
+    func defaultCalendarID() -> String? { demo.defaultCalendarID() }
+}
+#endif

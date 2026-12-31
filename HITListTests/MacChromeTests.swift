@@ -10,7 +10,7 @@ final class MacChromeTests: XCTestCase {
     /// Every glyph that sits in the trailing pill: the filter lines (task lists, Upcoming), the flip sound on and
     /// off (the Flipboard) and the Settings gear (the "…" until brief 99). The speaker is the widest, and before brief 66
     /// it pushed the pill out.
-    static let pillGlyphs = ["line.3.horizontal.decrease", "speaker.wave.2", "speaker.slash", MobileTopControl.settings.symbol]
+    static let pillGlyphs = ["line.3.horizontal.decrease", "speaker.wave.2", "speaker.slash", SettingsGearButton.symbol]
 
     func testEveryControlInTheTrailingPillTakesTheSameFrame() {
         let size = CGSize(width: ScreenControlMetrics.width, height: ScreenControlMetrics.height)
@@ -60,7 +60,7 @@ final class MacChromeTests: XCTestCase {
         XCTAssertEqual(ToolbarPillMetrics.height, 36)
         let pill = ToolbarPill {
             Image(systemName: "line.3.horizontal.decrease").screenControlFrame()
-            Image(systemName: MobileTopControl.settings.symbol).screenControlFrame()
+            Image(systemName: SettingsGearButton.symbol).screenControlFrame()
         }
         // `fittingSize` rounds up to whole points; the window draws it at 67.5 (135 px at 2x, measured).
         let size = NSHostingView(rootView: pill).fittingSize
@@ -173,7 +173,7 @@ final class MacChromeTests: XCTestCase {
     }
 
     /// The selected row looks the same in a key window, a background window and with the keyboard elsewhere: nothing
-    /// in it reads the window's state (macOS drew a focused list's selection in accent, any other grey, bold on 27).
+    /// in it reads the window's state (macOS drew a focused list's selection in accent, any other gray, bold on 27).
     func testASelectedRowIsDrawnTheSameInAKeyAndABackgroundWindow() throws {
         func render(_ state: ControlActiveState) throws -> Data {
             let row = MacSidebarRow(title: "Today", isSelected: true) {
@@ -210,7 +210,7 @@ final class MacChromeTests: XCTestCase {
     // MARK: - Nothing takes the keyboard at launch (brief 70, item 1)
 
     /// On macOS 27.2 the sidebar's search field held the keyboard when the window opened (the friend's screenshot:
-    /// an accent ring, the sidebar's selection drawn grey). The guard's rule, every case.
+    /// an accent ring, the sidebar's selection drawn gray). The guard's rule, every case.
     func testTheGuardTakesBackOnlyATextViewTheSystemHandedTheKeyboard() {
         func release(_ text: Bool, guarding: Bool = true, heldAtResign: Bool = false, allowed: Bool = false) -> Bool {
             WindowFocusGuard.releases(responderIsText: text, guarding: guarding, heldAtResign: heldAtResign, allowed: allowed)

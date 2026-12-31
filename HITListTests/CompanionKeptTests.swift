@@ -43,7 +43,7 @@ final class CompanionKeptTests: XCTestCase {
         XCTAssertEqual(Set(Self.hushWet).subtracting(hush.frames.map(\.name)), [], "every rain frame named is one of Hush's")
         XCTAssertEqual(digest(hush.frames.sorted { $0.name < $1.name }.map { $0.name + "\n" + $0.rows.joined(separator: "\n") }),
                        "eee32bbd6b8b351fb97cbd78be6d8531602e11c666315848b0b98f7cd1e0f947", "all 98 frames are round 39's")
-        // Its own colours (pinned here, with the drawing, since round 39; until then in `CompanionSpriteTests`, with the
+        // Its own colors (pinned here, with the drawing, since round 39; until then in `CompanionSpriteTests`, with the
         // accent's shade where frost is now).
         XCTAssertEqual(hush.inks, [.ink, .dark, .mid, .light, .accent, .frost])
     }
@@ -164,10 +164,10 @@ final class CompanionKeptTests: XCTestCase {
             let rows = try XCTUnwrap(hush.rows(name)).map(Array.init)
             for y in 0..<hush.seatRow {
                 for x in 0..<hush.width where rows[y][x] == "l" {
-                    let neighbours = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)].filter {
+                    let neighbors = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)].filter {
                         (0..<hush.width).contains($0.0) && (0..<hush.height).contains($0.1)
                     }
-                    XCTAssertTrue(neighbours.contains { rows[$0.1][$0.0] != CompanionInk.clear },
+                    XCTAssertTrue(neighbors.contains { rows[$0.1][$0.0] != CompanionInk.clear },
                                   "\(name) (\(x), \(y)): a drop in its own pale ink")
                 }
             }

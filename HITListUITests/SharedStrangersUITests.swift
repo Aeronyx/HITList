@@ -17,7 +17,7 @@ final class SharedStrangersUITests: XCTestCase {
     func testTheOffScreenSaysItIsSwitchedOnPerDevice() {
         app.launch()
         XCTAssertTrue(app.buttons["tab-today"].waitForExistence(timeout: 15))
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         let group = app.buttons["browse-shared-tasks"].firstMatch
         XCTAssertTrue(group.waitForExistence(timeout: 5))
         group.tap()
@@ -60,7 +60,7 @@ final class SharedStrangersUITests: XCTestCase {
         shot("5-editor-not-in-icloud")
         app.buttons["Close"].firstMatch.tap()
 
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         let group = app.buttons["browse-shared-tasks"].firstMatch
         XCTAssertTrue(group.waitForExistence(timeout: 5))
         group.tap()

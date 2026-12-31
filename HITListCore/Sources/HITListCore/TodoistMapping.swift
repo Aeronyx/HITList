@@ -203,7 +203,7 @@ public struct TodoistPlan: Equatable, Sendable {
         public var destination: Destination
         /// Tasks to be made from it (skipped ones not counted).
         public var taskCount: Int
-        /// The palette colour a new Group gets (Todoist's API); nil: the palette's next, as for the files.
+        /// The palette color a new Group gets (Todoist's API); nil: the palette's next, as for the files.
         public var colorHex: String?
         /// Todoist's project id (the API), for the device's record of what came from where.
         public var todoistID: String?
@@ -295,9 +295,9 @@ public struct TodoistPlan: Equatable, Sendable {
         public var archivedTruncated = false
         /// The incremental read after the full one: nil when none was made, false when it did not answer.
         public var caughtUp: Bool?
-        /// Descriptions of projects, sections, labels and filters, and favourites: they stay in Todoist (API review 12).
+        /// Descriptions of projects, sections, labels and filters, and favorites: they stay in Todoist (API review 12).
         public var descriptionsLeft = 0
-        public var favouritesLeft = 0
+        public var favoritesLeft = 0
         /// Sub-tasks that became checklist lines with a duration: kept in the parent's notes.
         public var subtaskDurations = 0
         /// Round 3 (API review N2): tasks whose parent was completed or deleted, or whose section was deleted, in Todoist:
@@ -362,7 +362,7 @@ public struct TodoistPlan: Equatable, Sendable {
     public var choices: [String] = []
 
     // Brief 187: Todoist's API.
-    /// A label to make (lowercased name) → its palette colour; one not here keeps the default.
+    /// A label to make (lowercased name) → its palette color; one not here keeps the default.
     public var labelColors: [String: String] = [:]
     /// A label's name here (lowercased) → the Todoist label's name, for the device's record.
     public var labelTodoistNames: [String: String] = [:]

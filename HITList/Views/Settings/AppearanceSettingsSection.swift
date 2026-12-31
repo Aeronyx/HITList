@@ -80,7 +80,7 @@ struct ThemeSwatchRise: LayoutValueKey {
 }
 
 /// A grid of equal cells on whole points: each cell's width is whole and leaves an even margin round
-/// `cellContentWidth` (so a swatch centred in it starts on a whole point), the grid is centred within a point, every
+/// `cellContentWidth` (so a swatch centered in it starts on a whole point), the grid is centered within a point, every
 /// row starts on a whole point, and each row keeps the room its companions reach above it (`ThemeSwatchRise`): above
 /// the first row on top of `companionTop` (`top` when nothing rises there), between rows out of `rowSpacing` first.
 struct ThemeSwatchGrid: Layout {
@@ -271,9 +271,9 @@ struct ThemeSwatch: View {
             let card: CGFloat = (base * 0.42).rounded()
             cardHeight = card * unit
             let dotSide: CGFloat = 12
-            let centreX: CGFloat = base / 2 + 8
+            let centerX: CGFloat = base / 2 + 8
             let dotBottom: CGFloat = base - card - 2
-            dot = CGRect(x: (centreX - dotSide / 2) * unit, y: (dotBottom - dotSide) * unit, width: dotSide * unit, height: dotSide * unit)
+            dot = CGRect(x: (centerX - dotSide / 2) * unit, y: (dotBottom - dotSide) * unit, width: dotSide * unit, height: dotSide * unit)
             line = ThemeCompanion.floorLine * unit
         }
 

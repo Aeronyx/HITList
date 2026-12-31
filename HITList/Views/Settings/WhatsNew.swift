@@ -20,6 +20,21 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
+        // 1.0.4 (round 45): George's notes on 1.0.3, and the reviews it went out without.
+        Entry(version: "1.0.4", items: [
+            "iPhone: changes from your other devices arrive while HITList is closed. After a bad connection, sync finds its own way back, and Try Now asks at once.",
+            "Mac: lists scroll smoothly, however long and however fast, and stop where they end.",
+            "Dates in one press: tap a date and choose Today, Tomorrow, This weekend or Next week. The calendar is one step further.",
+            "iPhone: Browse is in the bar at the bottom, with your Groups, labels, filters and search.",
+            "iPhone: the Flipboard is the round button at the bottom left, on every page.",
+            "The app icon shows how many tasks are due today. Settings → General turns it off.",
+            "HITList tells you when an update is out.",
+            "New sounds for adding and completing. The old ones: Settings → Extras → Sound set.",
+            "Any color for a Group, label or filter: the wheel after the last dot.",
+            "The formatting buttons stand right at the description you are writing.",
+            "What you type is safer: a card that something else takes the place of is saved, and what you, another device and Claude write in one description all stays.",
+            "Mac: the mouse pointer goes back to an arrow when it should.",
+        ]),
         // 1.0.3 (round 44): the first day with HITList as George's main app.
         Entry(version: "1.0.3", items: [
             "Descriptions are a little editor: bold, italic, underline, bullets, numbers and links. Return starts a new line on the Mac, and lists carry on by themselves.",
@@ -58,7 +73,7 @@ enum WhatsNew {
             "iPhone and iPad: editing a task stays calm. The keyboard keeps still, and a tap puts the cursor right where your finger is.",
             "A date that was already in a task’s title, or a switch’s name, stays a word while you edit it. Only what you type now is read.",
             "Fast typing loses nothing, in a title or in a task’s sub-tasks, and the next sub-task’s field stays in sight.",
-            "“#Inbox” no longer makes a Group of that name, nor does a full stop after “#Work” make a second Group.",
+            "“#Inbox” no longer makes a Group of that name, nor does a period after “#Work” make a second Group.",
             "Mac: quitting with a task open keeps what you typed.",
             "Mac: Claude Duet can work with your tasks through a shortcut. Turn on Settings → Claude to see how.",
             "A task with @private is hidden from Claude whatever other label it has.",
@@ -86,7 +101,7 @@ enum WhatsNew {
         // 0.9.21: George's notes on 0.9.20 and the whole Todoist account. The ring's share of the spoken times is said
         // as Siri's and dictation's, which a friend has too.
         Entry(version: "0.9.21", items: [
-            "Bring your whole Todoist over: Settings → iCloud & data → Import from Todoist lets you paste your Todoist token and reads your account once: tasks on Todoist’s own dates, repeats, reminders, filters, colours and comments. You see what will come before anything is saved, and Undo last import takes it back.",
+            "Bring your whole Todoist over: Settings → iCloud & data → Import from Todoist lets you paste your Todoist token and reads your account once: tasks on Todoist’s own dates, repeats, reminders, filters, colors and comments. You see what will come before anything is saved, and Undo last import takes it back.",
             "Swipe a task all the way right and it moves to tomorrow, no tap needed. Swiping to Delete now always asks first.",
             "A task’s menu (long press) ends Reschedule with Pick Date…, which opens the calendar on that task.",
             "The buttons at the top right are the same on every screen. Upcoming’s List and Week are now inside its menu.",
@@ -130,7 +145,7 @@ enum WhatsNew {
             "A Switchboard's reset is a default now, not a lock. A new switch on a board starts on the board's Daily or Weekly and resets with it; choose any other interval in the switch's card and it keeps its own days.",
         ]),
         Entry(version: "0.9.12", items: [
-            "Tapping a reminder on the Lock Screen or in Notification Centre no longer crashes HITList.",
+            "Tapping a reminder on the Lock Screen or in Notification Center no longer crashes HITList.",
             "Quill sleeps on the corner of his theme's box as himself again, and on the Mac every companion is drawn to fit its larger box. See them in Settings → Appearance → Themes.",
             "Editing a task while it changes on another device no longer puts old text back: the editor saves only what you changed. The same goes for a Group, a label and a filter.",
             "Under the hood, a new sync engine of HITList's own is being built and tested. It is switched off in this version: sync works exactly as before.",
@@ -184,7 +199,7 @@ enum WhatsNew {
             "VoiceOver reads tasks, switches and Settings in full, and the Mac's sync bolt takes a click anywhere on it.",
         ]),
         Entry(version: "0.9.2", items: [
-            "Check off a task right on the Today and Upcoming widgets, or flip a switch on the Flipboard widget. It stays ticked until iCloud has it, then the next one takes its place.",
+            "Check off a task right on the Today and Upcoming widgets, or flip a switch on the Flipboard widget. It stays checked until iCloud has it, then the next one takes its place.",
             "Companions keep still now: a blink or a swing of a leg every minute or two, and their party trick so rarely you might miss it for a day. Tap one to ask for it.",
             "One companion for each theme: Nod on Slate, Quill on Midnight, Hush on Nord, Pip on Rosé (more to come). It sits on the search field on the Mac and on the + on iPhone.",
             "Companions sleep at night, and dress for rain and snow if you switch on Settings → Extras → Weather.",
@@ -220,7 +235,7 @@ enum WhatsNew {
         ]),
         Entry(version: "0.8.0", items: [
             "Group the Inbox and Today by Group, filter the Inbox, and on iPhone tap the Inbox or Today title to jump to a Group.",
-            "The tab bar's highlight slides to the tab you tap, with a tick; screens crossfade.",
+            "The tab bar's highlight slides to the tab you tap, with a light tap you can feel; screens crossfade.",
             "Flipboard switches stay off your lists until they're due; a red one is in Today until you flip it. Long-press a switch for its menu.",
             "Review Inbox is one card at a time, only for tasks with no date or Group: swipe right for Today, left to delete.",
             "Sync fix: flipping a switch, or giving a task a deadline or location, no longer stops that device syncing.",
@@ -273,10 +288,10 @@ enum WhatsNew {
             "iPhone: the quick-add card fades away in place with the keyboard after adding a task.",
         ]),
         Entry(version: "0.3.3", items: [
-            "Slimmer task rows, all the same height; priority is the checkbox's colour, with no badge.",
+            "Slimmer task rows, all the same height; priority is the checkbox's color, with no badge.",
             "Section headers line up the same on every list; the Inbox's priority headers are readable.",
             "Mac: Settings sections live in the sidebar, System Settings style, with Back on top.",
-            "A slightly shorter + oval, and the sync bolt sits nearer its neighbours.",
+            "A slightly shorter + oval, and the sync bolt sits nearer its neighbors.",
         ]),
         Entry(version: "0.3.2", items: [
             "The sync bolt's shape says its state: filled, hollow while syncing, struck through when it can't.",

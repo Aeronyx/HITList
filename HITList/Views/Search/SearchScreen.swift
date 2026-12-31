@@ -14,6 +14,10 @@ struct SearchScreen: View {
     @State private var now = Date()
     /// A result's checkbox and the toast it shows (brief 212, item 7).
     @State private var toggles = SearchToggles()
+    #if os(macOS)
+    /// The table knows how tall its rows are before it draws one.
+    @AppStorage(Preferences.compactRows, store: AppGroup.defaults) private var compactRows = Preferences.compactRowsDefault
+    #endif
     /// "Save as filter…": the query typed, for the filter editor to name.
     @State private var savingQuery: QueryToSave?
     /// What the results are for: the field's text once it has rested `feedDelay` (review 154, finding 6: every keystroke
@@ -78,48 +82,99 @@ struct SearchScreen: View {
                 }
                 .frame(maxHeight: .infinity)
             } else {
-                List(selection: popouts.selection) {
-                    if !model.tasks.isEmpty {
-                        Section {
-                            ForEach(model.tasks) { row($0) }
-                        } header: {
-                            Text(model.countLine).taskSectionHeader(color: Theme.secondaryText)
-                        }
-                    }
-                    if !model.completed.isEmpty {
-                        Section {
-                            ForEach(model.completed) { row($0) }
-                            if model.leadsToCompleted {
-                                SearchAllCompletedRow(count: model.completedCount, text: model.text)
-                                    .completionRowBackground(flashing: false)
-                            }
-                        } header: {
-                            SearchCompletedHeader(color: Theme.secondaryText)
-                        }
-                    }
-                }
-                #if os(macOS)
-                .listStyle(.inset)
-                #endif
-                .environment(\.defaultMinListHeaderHeight, 0)
-                .slateList()
-                // A filter's tasks by date, a text's open matches by priority.
-                .taskRowTools(sortedBy: model.query == nil ? .priority : .date)
-                .accessibilityIdentifier("searchResults")
+                list(model)
+                    // A filter's tasks by date, a text's open matches by priority.
+                    .taskRowTools(sortedBy: model.query == nil ? .priority : .date)
+                    .accessibilityIdentifier("searchResults")
             }
         }
         // No clock at rest (review 154, finding 3): drawn again at the next moment a result changes by itself.
         .listClock(ListClock.next(after: now, tasks: model.tasks), now: $now)
     }
 
-    private func row(_ task: TaskItem) -> some View {
-        TaskRow(task: task, now: now) { toggles.toggle(task, in: context) }
+    #if os(macOS)
+    /// The Mac's own table (`TaskTable`).
+    @ViewBuilder
+    private func list(_ model: SearchResultsModel) -> some View {
+        #if DEBUG
+        if TaskTableRecord.usesTheSystemsList { systemList(model) } else { table(model) }
+        #else
+        table(model)
+        #endif
+    }
+
+    private func table(_ model: SearchResultsModel) -> some View {
+        var lines = [TaskTableLine]([model.tasks, model.completed].enumerated().filter { !$1.isEmpty }.map { section, tasks in
+            (.header("\(section)", section: section, kind: "words"), tasks.map { .row(.own($0), section: section) })
+        })
+        if !model.completed.isEmpty, model.leadsToCompleted { lines.append(.foot) }
+        // The system's own insets of a row that names none.
+        let rows = TaskTableRows(style: { _ in TaskRowStyle(compact: compactRows, now: now) }, footInsets: EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+        return TaskTable(lines: lines, selection: popouts.listSelection, rows: rows) { line in
+            switch line {
+            case .header(_, let section, _): header(of: section, model)
+            case .row(let row, _): if let task = row.ownTask { self.row(task) }
+            case .foot: allCompleted(model)
+            case .gap, .event, .add: EmptyView()
+            }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+    #else
+    private func list(_ model: SearchResultsModel) -> some View { systemList(model) }
+    #endif
+
+    #if os(iOS) || DEBUG
+    private func systemList(_ model: SearchResultsModel) -> some View {
+        List(selection: popouts.selection) {
+            if !model.tasks.isEmpty {
+                Section {
+                    ForEach(model.tasks) { listRow($0) }
+                } header: {
+                    header(of: 0, model)
+                }
+            }
+            if !model.completed.isEmpty {
+                Section {
+                    ForEach(model.completed) { listRow($0) }
+                    if model.leadsToCompleted {
+                        allCompleted(model)
+                            .completionRowBackground(flashing: false)
+                    }
+                } header: {
+                    header(of: 1, model)
+                }
+            }
+        }
+        #if os(macOS)
+        .listStyle(.inset)
+        #endif
+        .environment(\.defaultMinListHeaderHeight, 0)
+        .slateList()
+    }
+
+    private func listRow(_ task: TaskItem) -> some View {
+        row(task)
             .tag(task)
             .dragsTask(task)
             // The lists' row background: on the Duo's inner display (brief 108) the open result was the system's bright
             // selection fill, its meta line blue on blue; the Mac keeps its selection.
             .completionRowBackground(flashing: false)
     }
+    #endif
+
+    @ViewBuilder
+    private func header(of section: Int, _ model: SearchResultsModel) -> some View {
+        if section == 0 {
+            Text(model.countLine).taskSectionHeader(color: Theme.secondaryText)
+        } else {
+            SearchCompletedHeader(color: Theme.secondaryText)
+        }
+    }
+
+    private func allCompleted(_ model: SearchResultsModel) -> some View { SearchAllCompletedRow(count: model.completedCount, text: model.text) }
+
+    private func row(_ task: TaskItem) -> some View { TaskRow(task: task, now: now) { toggles.toggle(task, in: context) } }
 
     /// Above the rows while the field holds a query: "Save as filter…", which opens the filter editor on it to name
     /// it, and what the query means.

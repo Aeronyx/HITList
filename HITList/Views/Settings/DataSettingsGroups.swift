@@ -41,7 +41,7 @@ struct ExportImportGroup: View {
                     .disabled(todoist.isBusy)
                     .accessibilityIdentifier("todoist-import-row")
                 if showTodoistWays, !todoist.isBusy {
-                    HITMenuRow("With your Todoist token", subtitle: "The whole account: repeats on their days, reminders, filters, colours",
+                    HITMenuRow("With your Todoist token", subtitle: "The whole account: repeats on their days, reminders, filters, colors",
                                systemImage: "key", accessory: .none) {
                         showTodoistWays = false
                         todoist.openToken()

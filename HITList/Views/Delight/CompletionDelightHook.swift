@@ -3,7 +3,7 @@ import SwiftUI
 extension View {
     /// On a row's checkbox: when `completing` turns true (the list has started this row's completion
     /// animation), plays whatever `CompletionCelebration` the moment calls for: the holiday's burst from the
-    /// checkbox's centre, and once in 10,000 the rare visitor across the top of the window; and the companion on
+    /// checkbox's center, and once in 10,000 the rare visitor across the top of the window; and the companion on
     /// screen cheers (brief 132).
     /// One line in `TaskRow`, so every list and the Mac board's cards get it.
     func completionDelight(completing: Bool) -> some View {
@@ -14,7 +14,7 @@ extension View {
 private struct CompletionDelightHook: ViewModifier {
     let completing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Not observed: the frame changes on every scroll step, and only the moment of completion reads it.
+    /// Not observed: the frame changes on every scroll step, and only the moment of completion reads it. (On the Mac it is read only then.)
     @State private var anchor = Anchor()
 
     private final class Anchor {
@@ -22,13 +22,26 @@ private struct CompletionDelightHook: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        // Where the checkbox is, is asked once, as it is checked: told at every step of a scroll, a screen of rows took 6 ms of each frame.
+        content.background {
+            if completing {
+                Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    guard anchor.frame == nil else { return }
+                    anchor.frame = frame
+                    celebrate()
+                }
+                .onDisappear { anchor.frame = nil }
+            }
+        }
+        #else
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.frame = $0 }
             .onChange(of: completing) { _, isCompleting in
                 if isCompleting { celebrate() }
             }
+        #endif
     }
-
 
     private func celebrate() {
         // Brief 132: the companion on screen cheers (its own rules: one in any 6 seconds, Reduce Motion, asleep…).

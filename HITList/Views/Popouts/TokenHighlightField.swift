@@ -2,8 +2,8 @@ import SwiftUI
 import HITListCore
 
 /// The quick-add title: `HITField`'s box (`HITFieldChrome`) around a wrapping text field, with each
-/// recognised token (dates, times, repeats, `#project`, `@label`, `p1`-`p4`, `!15mb`) tinted behind the
-/// text as you type, in a lightly rounded box that reads as a button. Highlights of the same colour with
+/// recognized token (dates, times, repeats, `#project`, `@label`, `p1`-`p4`, `!15mb`) tinted behind the
+/// text as you type, in a lightly rounded box that reads as a button. Highlights of the same color with
 /// only spaces between them are one box ("[tom 4]", brief 37). A box is switched off two ways (George,
 /// 2026-11-05): a tap or click on it, or Backspace with the caret right after it, which deletes nothing the
 /// first time (the next Backspace deletes a letter). Either way `onDisable` runs once per token in the box
@@ -65,12 +65,12 @@ struct TokenHighlightField: View {
                            isFocused: focus.wrappedValue, onFocusChange: { report($0) },
                            onCaretChange: onCaretChange, caretRequest: caretRequest, onLines: onLines, insertion: insertion,
                            onSubmit: onSubmit)
-            #if os(macOS)
-            // SwiftUI sets the pointer over its own views; told nothing, it showed the arrow over the title's
-            // words (2026-11-05). The text view puts the hand over the boxes itself, on every move.
-            .pointerStyle(.horizontalText)
-            #endif
+            .textPointer()
             .frame(maxWidth: .infinity, alignment: .leading)
+            // For who does not see the lock.
+            .onChange(of: tokens.contains { !$0.isSuperseded && $0.hidesFromClaude }) { _, hides in
+                if hides { AccessibilityNotification.Announcement(HiddenFromClaude.words).post() }
+            }
             .onChange(of: text) { old, new in
                 // The text views turn Return and pasted line breaks into what they should be before they land;
                 // a line break that arrives some other way (the owner's text) is resolved here, as before.
@@ -88,16 +88,19 @@ struct TokenHighlightField: View {
         withTransaction(transaction) { focus.wrappedValue = focused }
     }
 
-    /// The boxes as the text view keeps them: place, colour, words, and switching off and back on.
+    /// The boxes as the text view keeps them: place, color, words, and switching off and back on.
     private var runs: [HighlightRun] {
         let tokens = Self.drawable(tokens, in: text)
         return Self.spans(tokens, in: text, priority: priority).map { span in
             let members = span.tokens.map { tokens[$0] }
-            let tint = PopoutTint.token(members[0].kind, priority: priority).opacity(Self.highlightOpacity)
+            let tint = PopoutTint.token(members[0], priority: priority).opacity(Self.highlightOpacity)
             return HighlightRun(range: span.range, color: HighlightPlatformColor(tint).cgColor,
                                 words: Self.words(of: members, in: text),
                                 switchOff: { [onDisable] in members.forEach { onDisable?($0) } },
-                                switchOn: onEnable.map { enable in { members.reversed().forEach(enable) } })
+                                switchOn: onEnable.map { enable in { members.reversed().forEach(enable) } },
+                                locks: members.filter(\.hidesFromClaude).compactMap {
+                                    HighlightRules.nsRange($0.range, in: text).map { $0.location - span.range.location }
+                                })
         }
     }
 
@@ -121,9 +124,9 @@ struct TokenHighlightField: View {
 
     // MARK: Boxes (internal for the tests)
 
-    /// Which box each of `tokens` (drawable, in order) belongs to: neighbours of the same colour with only
+    /// Which box each of `tokens` (drawable, in order) belongs to: neighbors of the same color with only
     /// spaces between them share one (George, 2026-11-04: "[tom] [4]" should be "[tom 4]"). Numbered from 0
-    /// in order; a word, an overridden phrase or another colour between two tokens starts a new box.
+    /// in order; a word, an overridden phrase or another color between two tokens starts a new box.
     static func groups(_ tokens: [QuickAddToken], in text: String, priority: Priority) -> [Int] {
         var groups: [Int] = []
         for (index, token) in tokens.enumerated() {
@@ -132,7 +135,7 @@ struct TokenHighlightField: View {
             let gap = before.range.upperBound <= token.range.lowerBound && token.range.lowerBound <= text.endIndex
                 ? text[before.range.upperBound..<token.range.lowerBound] : "x"
             let joins = gap.allSatisfy { $0.isWhitespace && !$0.isNewline }
-                && PopoutTint.token(before.kind, priority: priority) == PopoutTint.token(token.kind, priority: priority)
+                && PopoutTint.token(before, priority: priority) == PopoutTint.token(token, priority: priority)
             groups.append(joins ? previous : previous + 1)
         }
         return groups

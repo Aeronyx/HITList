@@ -73,9 +73,9 @@ final class CompanionSeatTests: XCTestCase {
         let offset = CompanionPerch.offset(character, spot: host.spot)
         let spriteWidth: CGFloat = CGFloat(character.width) * CompanionCharacter.pointsPerPixel
         if host.spot == .island {
-            // Aligned top centre (`CompanionPerch.alignment(.island)`).
-            let centred: CGFloat = hostLeft(host) + (hostSize(host).width - spriteWidth) / 2
-            return CGPoint(x: centred + offset.width, y: hostTop + offset.height)
+            // Aligned top center (`CompanionPerch.alignment(.island)`).
+            let centered: CGFloat = hostLeft(host) + (hostSize(host).width - spriteWidth) / 2
+            return CGPoint(x: centered + offset.width, y: hostTop + offset.height)
         }
         let right: CGFloat = hostLeft(host) + hostSize(host).width
         return CGPoint(x: right - spriteWidth + offset.width, y: hostTop + offset.height)
@@ -169,7 +169,7 @@ final class CompanionSeatTests: XCTestCase {
         return renderer.cgImage
     }
 
-    /// What a device pixel shows: the nearest of the background, the host's colours and the inks.
+    /// What a device pixel shows: the nearest of the background, the host's colors and the inks.
     enum Shows { case background, host, creature }
 
     struct Palette {
@@ -201,12 +201,12 @@ final class CompanionSeatTests: XCTestCase {
         func shows(_ rgb: [Int]) -> Shows {
             var best = Self.distance(rgb, background)
             var shows = Shows.background
-            for colour in host {
-                let d = Self.distance(rgb, colour)
+            for color in host {
+                let d = Self.distance(rgb, color)
                 if d < best { best = d; shows = .host }
             }
-            for colour in inks {
-                let d = Self.distance(rgb, colour)
+            for color in inks {
+                let d = Self.distance(rgb, color)
                 if d < best { best = d; shows = .creature }
             }
             return shows
@@ -291,7 +291,7 @@ final class CompanionSeatTests: XCTestCase {
         guard let image = render(Scene(character: character, pose: pose, host: host, palette: palette, seat: seat), scale: scale)
         else { return result }
         let full = Pixels(image)
-        let colours = Palette(palette, host: host)
+        let colors = Palette(palette, host: host)
         let origin = spriteOrigin(character, host: host)
         let p = CompanionCharacter.pointsPerPixel
         let spriteTop: Int = Int((origin.y * scale).rounded())
@@ -311,7 +311,7 @@ final class CompanionSeatTests: XCTestCase {
             for x in from..<to where x >= 0 && x < full.width {
                 // The host's top in this device column: its first pixel that shows the host.
                 var top: Int?
-                for y in 0..<bare.height where colours.shows(bare.rgb(x, y)) == .host {
+                for y in 0..<bare.height where colors.shows(bare.rgb(x, y)) == .host {
                     top = y
                     break
                 }
@@ -321,10 +321,10 @@ final class CompanionSeatTests: XCTestCase {
                     continue
                 }
                 // Something hangs in front of the host's edge here: nothing shows between them.
-                if colours.shows(full.rgb(x, top)) == .creature { continue }
+                if colors.shows(full.rgb(x, top)) == .creature { continue }
                 var gap = 0
                 var y = top - 1
-                while y >= spriteTop, colours.shows(full.rgb(x, y)) == .background {
+                while y >= spriteTop, colors.shows(full.rgb(x, y)) == .background {
                     gap += 1
                     y -= 1
                 }
@@ -499,7 +499,7 @@ final class CompanionSeatTests: XCTestCase {
         }
     }
 
-    /// One still: the real-size scene, then the meeting strip enlarged eight times (nearest neighbour), with a label.
+    /// One still: the real-size scene, then the meeting strip enlarged eight times (nearest neighbor), with a label.
     static func strip(_ image: CGImage, character: CompanionCharacter, host: Host, label: String) -> CGImage {
         let scale = host.scale
         let origin = spriteOrigin(character, host: host)

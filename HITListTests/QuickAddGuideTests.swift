@@ -134,7 +134,7 @@ final class QuickAddGuideTests: XCTestCase {
 
     // MARK: Drawing
 
-    func testABoxCoversNeighboursOfOneColourAsTheFieldDoes() {
+    func testABoxCoversNeighborsOfOneColorAsTheFieldDoes() {
         let parser = QuickAddParser(now: Date(), calendar: calendar("Europe/London"))
         let typed = "standup tom 9 p1"
         let r = parser.parse(typed)

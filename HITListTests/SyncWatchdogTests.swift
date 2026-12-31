@@ -502,6 +502,18 @@ final class SyncWatchdogTests: XCTestCase {
         }
     }
 
+    /// A control at a row's end is the row's `trailing`. Without that word the closure may be the row's action, and the button in it is made and
+    /// thrown away: from 2026-11-02 to 1.0.3 "Sync is stuck" had no Relaunch, and a press on the row did nothing.
+    func testARowThatOffersAButtonHasIt() {
+        let update = AppUpdateRow(state: .released(AppRelease(version: "1.0.5", build: 43, released: .distantPast), .projectFile),
+                                  running: AppBuild(version: "1.0.4", build: 42), act: {})
+        XCTAssertFalse("\(type(of: update.body))".contains("HITMenuRow<EmptyView>"), "\(type(of: update.body))")
+        #if os(macOS)
+        let stuck = SyncStuckRow(stall: .quiet(since: at(0), saves: 6))
+        XCTAssertFalse("\(type(of: stuck.body))".contains("HITMenuRow<EmptyView>"), "\(type(of: stuck.body))")
+        #endif
+    }
+
     func testAfterGeorgesBlipTheSavesThatNeverExportedAreCalledStuckAfterTwoMinutes() throws {
         var dog = makeWatchdog()
         _ = georgesBlip(&dog)
@@ -763,7 +775,7 @@ final class ImportWaiterTests: XCTestCase {
         let outcome = await wait.value
         XCTAssertEqual(outcome, .succeeded, "released when the import ends, not after 25 s")
         XCTAssertEqual(waiter.waitingCount, 0)
-        clock.fire()   // the cancelled timer waking later changes nothing
+        clock.fire()   // the canceled timer waking later changes nothing
         await settle { false }
         XCTAssertEqual(waiter.waitingCount, 0)
     }

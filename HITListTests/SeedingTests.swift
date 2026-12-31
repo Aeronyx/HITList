@@ -4,7 +4,7 @@ import HITListCore
 @testable import HITList
 
 /// `TaskActions.seedDefaultsIfNeeded` across repeated launches and across two devices. A "device" is its own
-/// in-memory container and its own `UserDefaults` suite; sync between them is modelled with a snapshot restore,
+/// in-memory container and its own `UserDefaults` suite; sync between them is modeled with a snapshot restore,
 /// which upserts by id the way CloudKit mirroring does.
 @MainActor
 final class SeedingTests: XCTestCase {

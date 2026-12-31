@@ -54,7 +54,7 @@ final class PhoneResponseUITests: XCTestCase {
             }
             pause(4)
 
-            timed("browse open \(round)", tap: app.buttons["browseButton"].firstMatch) {
+            timed("browse open \(round)", tap: app.buttons["tab-browse"].firstMatch) {
                 self.app.textFields["browseSearch"].exists
             }
             pause()
@@ -67,8 +67,6 @@ final class PhoneResponseUITests: XCTestCase {
             timed("label open \(round)", tap: app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "errands")).firstMatch) {
                 self.text("Buy groceries").exists || self.text("Perf task \(round)").exists
             }
-            pause()
-            app.navigationBars.buttons.firstMatch.tap()
             pause()
             app.navigationBars.buttons.firstMatch.tap()
             pause()
@@ -154,15 +152,15 @@ final class MobileTabsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-today"].waitForExistence(timeout: 30))
         expect(context: "today")
         for _ in 1...3 {
-            for (tab, context) in [("inbox", "inbox"), ("upcoming", "upcoming"), ("flipboard", "plain"), ("today", "today")] {
+            for (tab, context) in [("inbox", "inbox"), ("upcoming", "upcoming"), ("browse", "inbox"), ("flipboard", "plain"), ("today", "today")] {
                 app.buttons["tab-\(tab)"].firstMatch.tap()
                 expect(context: context, "after a tap on \(tab)")
             }
         }
 
-        // A screen pushed on a tab: Browse, then a Group from it, each sets the "+"; leaving the tab and coming back
+        // A Group opened from Browse sets the "+"; leaving Browse and coming back
         // shows its first screen again and gives the "+" back to it.
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         expect(context: "inbox", "on Browse") // Browse adds to the Inbox
         let home = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Home")).firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 5))
@@ -174,17 +172,19 @@ final class MobileTabsUITests: XCTestCase {
         XCTAssertNotEqual(onGroup, "today")
         app.navigationBars.buttons.firstMatch.tap()
         expect(context: "inbox", "back on Browse")
+        home.tap()
+        expect(context: onGroup, "on the Group again")
         app.buttons["tab-upcoming"].firstMatch.tap()
-        expect(context: "upcoming", "a tab left from a pushed screen")
-        app.buttons["tab-today"].firstMatch.tap()
-        expect(context: "today", "back on a tab whose pushed screens went")
-        XCTAssertFalse(app.buttons["browse-settings-row"].exists, "Today came back on its first screen")
+        expect(context: "upcoming", "Browse left from a pushed screen")
+        app.buttons["tab-browse"].firstMatch.tap()
+        expect(context: "inbox", "back on Browse, whose pushed screens went")
+        XCTAssertTrue(app.textFields["browseSearch"].exists, "on its first screen")
 
         // A tap on the tab on show takes it back to its first screen.
-        app.buttons["browseButton"].firstMatch.tap()
-        expect(context: "inbox", "on Browse again")
-        app.buttons["tab-today"].firstMatch.tap()
-        expect(context: "today", "after a tap on the tab on show")
+        home.tap()
+        expect(context: onGroup, "on the Group once more")
+        app.buttons["tab-browse"].firstMatch.tap()
+        expect(context: "inbox", "after a tap on the tab on show")
 
         // The "+" itself: from Inbox, the card adds a task that the Inbox shows.
         app.buttons["tab-inbox"].firstMatch.tap()
@@ -219,7 +219,7 @@ final class MobileTabsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Buy groceries")).firstMatch
                           .waitForExistence(timeout: 5))
         XCTAssertTrue(inboxOnly.waitForNonExistence(timeout: 0.5), "the Inbox's row, as the switch begins")
-        XCTAssertEqual(app.buttons.matching(identifier: "browseButton").count, 1, "one Browse control: Today's")
+        XCTAssertEqual(app.buttons.matching(identifier: "viewOptions").count, 1, "one view options control: Today's")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertFalse(inboxOnly.exists, "the Inbox's row, after the fade")
         XCTAssertEqual(app.buttons.matching(identifier: "syncBolt").count, 1, "one bolt: Today's")

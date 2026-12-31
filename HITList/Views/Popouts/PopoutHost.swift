@@ -15,9 +15,9 @@ extension View {
 
 /// Where the popouts appear. iPhone: the quick-add card as a detached oval floating 12 pt above the
 /// keyboard (12 pt from the screen edges) over a black 0.5 backdrop that closes it on tap; the task in a
-/// bottom sheet. Mac (and iPad): both as a 560 pt panel centred about 18% from the top of
+/// bottom sheet. Mac (and iPad): both as a 560 pt panel centered about 18% from the top of
 /// the window over a dimmed backdrop. iPhone Duo, inner display (brief 45): the iPhone's oval card
-/// (centred, no wider than the panel), the task in the column beside the list (`DuoDetail`), and the
+/// (centered, no wider than the panel), the task in the column beside the list (`DuoDetail`), and the
 /// undo toasts where the iPad has them.
 struct PopoutHost: ViewModifier {
     @Bindable var popouts: PopoutController
@@ -33,6 +33,7 @@ struct PopoutHost: ViewModifier {
     @State private var heldKeyboardHeight: CGFloat = 0
     /// iPhone: the oval card's top, down from the screen's safe area: the room its reminder list has above it (brief 175).
     @State private var ovalCardTop: CGFloat = 0
+    @State private var ovalCardHeight: CGFloat = 0
     /// The card's reminder list is up: the first-run tip, which hangs in its place, waits.
     @State private var reminderListShows = false
     /// iPad: the panel's room down to the keyboard, for its reminder list.
@@ -62,9 +63,9 @@ struct PopoutHost: ViewModifier {
     /// How the popouts are drawn for each shell (`AppShell`).
     enum Style: Equatable {
         /// The iPhone's four tabs: the oval card above the keyboard, the editor in a sheet, undo toasts
-        /// beside the "+".
+        /// above the "+".
         case phone
-        /// The Mac and the iPad (and an iPhone Max on its side): both in the centred panel.
+        /// The Mac and the iPad (and an iPhone Max on its side): both in the centered panel.
         case panel
         /// The iPhone Duo's inner display: the oval card, the editor in a column of the layout.
         case duo
@@ -89,7 +90,7 @@ struct PopoutHost: ViewModifier {
 
         /// The quick-add card in the panel (else the oval).
         var panelQuickAdd: Bool { self == .panel }
-        /// Undo toasts at the bottom-trailing corner, lists drawing their own (else beside the iPhone's
+        /// Undo toasts at the bottom-trailing corner, lists drawing their own (else above the iPhone's
         /// "+", the host drawing the lists' too).
         var cornerToasts: Bool { self != .phone }
         /// The oval card's widest: the phone's full width, the panel's on the Duo's big screen.
@@ -130,7 +131,7 @@ struct PopoutHost: ViewModifier {
             .environment(\.toastScrolls, coversContent ? .covered : .list)
             .overlay(alignment: style.cornerToasts ? .bottomTrailing : .bottomLeading) {
                 // iPhone: every undo toast is drawn here, the lists' included (`completionToast`), over
-                // the shell, to the left of the oval "+" and centred on it (George, build 13: not above it).
+                // the shell, above the line of the "+" and the Flipboard's button (`toastClearance`).
                 // This overlay has the shell's own frame, so its bottom edge is the one the island stands
                 // on whatever the screen size; a toast inside a list sat under the chrome and depended on
                 // that list's frame. Mac and iPad: the popout's toast at the window's bottom-trailing
@@ -321,7 +322,7 @@ struct PopoutHost: ViewModifier {
                 .hoverWindow()
                 #if os(iOS)
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                    guard !isRaised else { return }
+                    guard !isRaised, PickerSheetMetrics.open == 0 else { return }
                     detent = .large
                     isRaised = true
                 }
@@ -359,7 +360,7 @@ struct PopoutHost: ViewModifier {
     private func retireQuickAdd() {
         guard !popouts.state.isQuickAddClosing else { return }
         #if os(iOS)
-        heldKeyboardHeight = keyboard.height
+        heldKeyboardHeight = keyboard.top
         #endif
         // `confirmingDiscard` is left as it is until the overlay has gone (the onChange above resets it):
         // clearing it here un-paused the card a pass before `isClosing` reached it, and the keyboard
@@ -475,7 +476,11 @@ struct PopoutHost: ViewModifier {
                 // The card is placed above the keyboard by hand (`KeyboardObserver`), not by the keyboard
                 // safe area, so that while closing it can hold its height and fade in place.
                 let keyboardHeight = closing ? heldKeyboardHeight : keyboard.height
-                let aboveKeyboard = max(0, keyboardHeight - geo.safeAreaInsets.bottom)
+                // The date menu, while it has the keyboard's place (brief 242), is the taller of the two: the card goes up with it as far as
+                // the screen has room for the whole card.
+                let roof = geo.size.height - ovalCardHeight - 2 * Self.ovalInset
+                let aboveKeyboard = max(0, keyboardHeight - geo.safeAreaInsets.bottom,
+                                        closing ? 0 : min(keyboard.sheetHeight - geo.safeAreaInsets.bottom, roof))
                 ZStack(alignment: .bottom) {
                     Color.black.opacity(closing ? 0 : 0.5)
                         .ignoresSafeArea()
@@ -498,7 +503,7 @@ struct PopoutHost: ViewModifier {
                             .environment(\.pickerSettleInset, geo.safeAreaInsets.bottom)
                             // A first-run tip floats above the card over the dimmed list, never inside it; it waits
                             // while the reminder list hangs there.
-                            .floatingQuickAddTip(isHidden: confirmingDiscard || reminderListShows)
+                            .floatingQuickAddTip(isHidden: confirmingDiscard || reminderListShows || keyboard.sheetIsUp)
                             // The title's reminder list on "!" stands on the card's top edge, never taller than the
                             // room up to the screen's safe area (brief 175).
                             .floatingReminderList(.above, room: ovalCardTop)
@@ -506,6 +511,7 @@ struct PopoutHost: ViewModifier {
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.ovalSpace)).minY } action: { top in
                                 ovalCardTop = top
                             }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ovalCardHeight = $0 }
                             // A tap on the card itself also means "keep editing".
                             .simultaneousGesture(TapGesture().onEnded { if confirmingDiscard { resumeDraft() } })
                     }
@@ -659,7 +665,7 @@ struct ConfirmPill: View {
     }
 }
 
-/// `HITButtonStyle`'s colours and states at the Confirm pill's size. `tint`: the glyph in a colour of its own (quick add's microphone,
+/// `HITButtonStyle`'s colors and states at the Confirm pill's size. `tint`: the glyph in a color of its own (quick add's microphone,
 /// the accent on the hollow pill).
 struct ConfirmPillStyle: ButtonStyle {
     let kind: HITButtonStyle.Kind
@@ -696,7 +702,7 @@ private struct ConfirmPillBody: View {
 }
 
 /// "Discard" in a speech bubble pointing down at the quick-add card: a slate bubble, a lighter pill with
-/// the word in the danger colour, and a small pointer. Tapping it throws the draft away; tapping anywhere
+/// the word in the danger color, and a small pointer. Tapping it throws the draft away; tapping anywhere
 /// else keeps it.
 struct DiscardBubble: View {
     var action: () -> Void
@@ -802,7 +808,7 @@ extension View {
 }
 
 /// The Mac panel's surroundings: a dimmed backdrop that closes on click, and the content 560 pt wide,
-/// centred, its top about 18% down the window.
+/// centered, its top about 18% down the window.
 struct PanelBackdrop<Content: View>: View {
     var onDismiss: () -> Void
     @ViewBuilder var content: Content
@@ -901,11 +907,13 @@ private struct TaskDeletionWatch: View {
 
 extension PopoutHost {
     /// iPhone: from the bottom of the shell (the top of the home indicator, where the island stands) to
-    /// the toast's frame, which is centred on the "+" beside it.
-    static var toastClearance: CGFloat {
-        IslandMetrics.addButtonBottom + (FloatingAddButton.size.height - CompletionToast.height) / 2
-    }
-    /// iPhone: from the right edge of the shell to the toast, clear of the "+" and a gap.
+    /// the toast's frame: above the line of the "+" and the Flipboard's button, the island's own gap over them.
+    ///
+    /// It stood on that line, left of the "+", until the Flipboard's button came there (round 45). Between the two are 211 pt on an
+    /// iPhone 16 and 193 on an SE, and what a toast says takes more: "Completed ‘Gym’ · Undo" 243, "Moved to Tomorrow · Undo" 263.
+    static var toastClearance: CGFloat { IslandMetrics.chromeHeight + IslandMetrics.addButtonGap }
+    /// iPhone: from the right edge of the shell to the toast: clear of the "+" and a gap, as it was beside it, so its words have the room
+    /// they had and the creature that stands on the "+" has its own.
     static var toastTrailingClearance: CGFloat {
         IslandMetrics.sideInset + FloatingAddButton.size.width + HITSpacing.m
     }
@@ -913,9 +921,10 @@ extension PopoutHost {
         EdgeInsets(top: 0, leading: IslandMetrics.sideInset, bottom: toastClearance, trailing: toastTrailingClearance)
     }
     /// iPhone, wherever the island stands. Upright in the system's bar column (the Duo's outer display, brief
-    /// 50) the toast sits at the bottom of the content, centred on the "+" at the island's foot; the safe area
-    /// already keeps it off the column, so only a gap separates them.
+    /// 50) the toast sits at the bottom of the content, on the line of the "+" at the island's foot, and ends before the Flipboard's
+    /// button, which stands beside that "+": there are 288 pt for it.
     static func phoneToastInsets(for placement: IslandPlacement, listMargin: CGFloat? = nil) -> EdgeInsets {
+        let besideTheButton = IslandMetrics.flipboardButtonSideGap + IslandMetrics.flipboardButtonSize + HITSpacing.m
         let bottom = IslandMetrics.bottomGap + (IslandMetrics.sideAddButtonSize.height - CompletionToast.height) / 2
         // A list's toast starts on its rows' left edge, the list's margin (brief 114), where the island is not there.
         let leading = listMargin ?? IslandMetrics.sideInset
@@ -925,9 +934,9 @@ extension PopoutHost {
             insets.leading = leading
             return insets
         case .side(.leading):
-            return EdgeInsets(top: 0, leading: HITSpacing.m, bottom: bottom, trailing: IslandMetrics.sideInset)
+            return EdgeInsets(top: 0, leading: besideTheButton, bottom: bottom, trailing: IslandMetrics.sideInset)
         case .side:
-            return EdgeInsets(top: 0, leading: leading, bottom: bottom, trailing: HITSpacing.m)
+            return EdgeInsets(top: 0, leading: leading, bottom: bottom, trailing: besideTheButton)
         }
     }
     /// Mac and iPad: the popout's toast sits one toast and a gap above a list's (`ListCompletionToast`).
@@ -950,7 +959,7 @@ extension PopoutHost {
 extension View {
     /// A list's undo toast. Mac and iPad: at the bottom-trailing corner of the list (on iPad above the
     /// floating "+", which `quickAddEntry` insets below it). iPhone: handed to `PopoutHost`
-    /// (`PopoutController.listToast`), which draws it beside the "+"; the list itself sits under the
+    /// (`PopoutController.listToast`), which draws it above the "+"; the list itself sits under the
     /// shell's chrome, so a toast drawn inside it could end up hidden behind it. `message` is nil while
     /// there is no toast; `onDismiss` clears it without undoing after a swipe.
     func completionToast(_ message: String?, onUndo: @escaping () -> Void,

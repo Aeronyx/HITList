@@ -287,11 +287,14 @@ final class FlipboardListingTests: XCTestCase {
                        ["Pay rent", "Call Sam", "Floss", "Groceries", "Water plants", "Dentist"])
     }
 
-    func testAQueryThatNamesTheFlipboardSeesSwitchesAsTheyAre() throws {
+    /// Every switch, those on the Flipboard only too, by their real dates; one that has become a task is due today here as on every
+    /// list (round 45: "always due 'today' until you complete them").
+    func testAQueryThatNamesTheFlipboardSeesEverySwitch() throws {
         XCTAssertEqual(Set(try apply("@flipboard")), ["Shave", "Water plants", "Floss", "Stretch"], "every switch, opted in or not")
         XCTAssertEqual(Set(try apply("@FlipBoard")), ["Shave", "Water plants", "Floss", "Stretch"], "any case")
-        XCTAssertEqual(try apply("@flipboard & overdue"), ["Water plants", "Stretch"], "its real date")
-        XCTAssertEqual(try apply("@flipboard & 7 days | @flipboard & next 30 days"), ["Shave"])
+        XCTAssertEqual(try apply("@flipboard & overdue"), ["Stretch"], "never one that is a task")
+        XCTAssertEqual(try apply("@flipboard & today"), ["Floss", "Water plants"])
+        XCTAssertEqual(try apply("@flipboard & 7 days | @flipboard & next 30 days"), ["Floss", "Water plants", "Shave"], "today is one of the seven")
         XCTAssertEqual(try apply("!@flipboard & #Home"), [], "naming it to leave it out is naming it too")
         XCTAssertTrue(try FilterQuery("@flipboard", calendar: cal, now: now).namesFlipboard)
         XCTAssertTrue(try FilterQuery("p1 | @flip*", calendar: cal, now: now).namesFlipboard)
@@ -305,7 +308,9 @@ final class FlipboardListingTests: XCTestCase {
         XCTAssertTrue(every.contains("Shave"))
         let overdue = try FilterQuery("overdue", calendar: cal, now: now)
         XCTAssertEqual(titles(overdue.apply(to: all, now: now, calendar: cal, flipboardRule: false)),
-                       ["Pay rent", "Water plants", "Stretch", "Call Sam"])
+                       ["Pay rent", "Stretch", "Call Sam"], "a switch that has become a task is due today for them too")
+        let today = try FilterQuery("today", calendar: cal, now: now)
+        XCTAssertEqual(titles(today.apply(to: all, now: now, calendar: cal, flipboardRule: false)), ["Floss", "Groceries", "Water plants"])
     }
 
     func testOrdinaryRecurringTasksKeepTheirDatesEverywhere() throws {

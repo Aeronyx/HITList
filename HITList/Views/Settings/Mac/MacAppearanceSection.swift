@@ -54,7 +54,7 @@ struct MacAppearanceSection: View {
     }
 }
 
-/// A small page in `palette`'s colours, drawn from the palette itself rather than the current theme so a
+/// A small page in `palette`'s colors, drawn from the palette itself rather than the current theme so a
 /// hovered theme can be shown before it is picked: a task row (check circle, title, due date, label,
 /// Group, priority badge), a row of chips and the accent button.
 struct ThemePreviewCard: View {

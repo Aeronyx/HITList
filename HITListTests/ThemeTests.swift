@@ -10,7 +10,7 @@ final class ThemeTests: XCTestCase {
 
     private func resolved(_ color: Color) -> Color.Resolved { color.resolve(in: EnvironmentValues()) }
 
-    /// WCAG 2 relative luminance, from the resolved colour's linear sRGB channels.
+    /// WCAG 2 relative luminance, from the resolved color's linear sRGB channels.
     private func luminance(_ color: Color) -> Double {
         let r = resolved(color)
         return 0.2126 * Double(r.linearRed) + 0.7152 * Double(r.linearGreen) + 0.0722 * Double(r.linearBlue)
@@ -28,12 +28,12 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(x.blue, y.blue, accuracy: 0.002, message, file: file, line: line)
     }
 
-    /// WCAG AA for normal-size text (captions and footers use these colours, so no large-text allowance).
+    /// WCAG AA for normal-size text (captions and footers use these colors, so no large-text allowance).
     private let aaNormalText = 4.5
 
     // MARK: - Palettes
 
-    func testEightPalettesEachWithNineColours() {
+    func testEightPalettesEachWithNineColors() {
         XCTAssertEqual(ThemePalette.all.map(\.id), ["slate", "graphite", "midnight", "moss", "nord", "tokyo", "mocha", "rose"])
         XCTAssertEqual(ThemePalette.all.map(\.name), ["Slate", "Graphite", "Midnight", "Moss", "Nord", "Tokyo Night", "Mocha", "Rosé"])
         for palette in ThemePalette.all {
@@ -56,7 +56,7 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(slate.hex.secondaryText, "#9AA4B8")
         XCTAssertEqual(slate.hex.text, "#E8ECF3")
         XCTAssertEqual(slate.hex.onAccent, "#0B0E14")
-        // And the resolved colours are those bytes.
+        // And the resolved colors are those bytes.
         let accent = resolved(slate.accent)
         XCTAssertEqual(Double(accent.red), 0x6C / 255.0, accuracy: 0.002)
         XCTAssertEqual(Double(accent.green), 0x9E / 255.0, accuracy: 0.002)
@@ -143,7 +143,7 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: Preferences.theme), "midnight", "persist: false only switches")
     }
 
-    func testThemeColoursFollowTheSharedStore() {
+    func testThemeColorsFollowTheSharedStore() {
         let original = ThemeStore.shared.palette
         defer { ThemeStore.shared.select(original, persist: false) }
         for palette in ThemePalette.all {
@@ -160,7 +160,7 @@ final class ThemeTests: XCTestCase {
         }
     }
 
-    func testDueAndPriorityColoursAreTheSameInEveryTheme() {
+    func testDueAndPriorityColorsAreTheSameInEveryTheme() {
         let original = ThemeStore.shared.palette
         defer { ThemeStore.shared.select(original, persist: false) }
         ThemeStore.shared.select(.slate, persist: false)

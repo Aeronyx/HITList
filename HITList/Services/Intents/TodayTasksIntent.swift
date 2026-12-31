@@ -60,7 +60,10 @@ struct TodaySummary: Equatable {
 extension IntentActions {
     /// The Today screen's open tasks (sub-tasks stay with their parent), overdue first.
     static func today(in context: ModelContext, now: Date = Date(), calendar: Calendar = .current) throws -> TodaySummary {
-        let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted && $0.dueDate != nil }))
+        // A repeating one without a date may be a switch that was never flipped: today's too, once it becomes a task.
+        let open = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate {
+            !$0.isCompleted && ($0.dueDate != nil || $0.recurrence != nil)
+        }))
         let list = TaskOrdering.today(open.filter { !$0.isSubtask }, now: now, calendar: calendar)
         let overdue = list.overdue.map { task in
             TodaySummary.Line(id: task.id, title: task.title,
@@ -77,7 +80,7 @@ extension IntentActions {
 }
 
 /// The list Siri shows under its answer: titles and times, overdue in red. Siri draws it on its own
-/// material, so it uses the system's text colours rather than the app's slate.
+/// material, so it uses the system's text colors rather than the app's slate.
 struct TodaySnippet: View {
     let summary: TodaySummary
     static let maxLines = 8

@@ -49,7 +49,7 @@ final class HITListUITests: XCTestCase {
     }
 
     /// Brief 65 (George, 0.8.1: clicking "No date" in the editor did nothing, and the title did not "respect
-    /// quickadd"). The date row is the editor's way to a date: an undated task's "No date" opens the date card at
+    /// quickadd"). The date row is the editor's way to a date: an undated task's "No date" opens the date menu at
     /// once, Tomorrow closes it and the row reads Tomorrow. The title reads quick-add phrases: "Call mom" with
     /// " tomorrow 5pm p1" typed at its end shows tomorrow 5 PM and P1 in the rows below, and Confirm saves them
     /// with "Call mom" as the title.
@@ -60,7 +60,7 @@ final class HITListUITests: XCTestCase {
         addFromTheCard("Pay rent")
         addFromTheCard("Call mom")
 
-        // The date row: "No date" → the date card → Tomorrow.
+        // The date row: "No date" → the date menu → Tomorrow.
         openEditor("Pay rent")
         let dateRow = app.buttons["popoutDateRow"].firstMatch
         XCTAssertTrue(dateRow.waitForExistence(timeout: 5), "the editor's date row")
@@ -68,8 +68,8 @@ final class HITListUITests: XCTestCase {
         snapshot("1 Editor with no date")
         dateRow.tap()
         let tomorrow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow, ")).firstMatch
-        XCTAssertTrue(tomorrow.waitForExistence(timeout: 3), "the date card, at once")
-        snapshot("2 The date card")
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 3), "the date menu, at once")
+        snapshot("2 The date menu")
         tomorrow.tap()
         XCTAssertTrue(tomorrow.waitForNonExistence(timeout: 5), "picking a day closes the card")
         XCTAssertTrue(dateRow.label.hasPrefix("Tomorrow"), "the row shows the day: \(dateRow.label)")
@@ -199,7 +199,7 @@ final class HITListUITests: XCTestCase {
         sort(by: "Priority")
 
         // Browse: Shared Tasks last under Groups; no Shared Tasks section and no shared lists of their own.
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         let group = app.buttons["browse-shared-tasks"].firstMatch
         XCTAssertTrue(group.waitForExistence(timeout: 5), "Shared Tasks under Groups")
         let last = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Health")).firstMatch
@@ -246,9 +246,10 @@ final class HITListUITests: XCTestCase {
     func testTabSwitchCrossfadesAndThePlusFollowsTheScreen() throws {
         app.launchArguments.append("-seedDemoData")
         app.launch()
-        let tabs = ["inbox", "today", "upcoming", "flipboard"].map { app.buttons["tab-\($0)"] }
+        // The bar's four and the Flipboard, whose button stands across from the "+".
+        let tabs = ["inbox", "today", "upcoming", "browse", "flipboard"].map { app.buttons["tab-\($0)"] }
         XCTAssertTrue(tabs[1].waitForExistence(timeout: 15))
-        for index in [0, 1, 2, 3, 1, 0, 1] {
+        for index in [0, 1, 2, 3, 4, 1, 4, 0, 1] {
             let tab = tabs[index]
             tab.tap()
             XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 3), "tab \(index) selected")
@@ -270,36 +271,39 @@ final class HITListUITests: XCTestCase {
         snapshot("Added on Today")
     }
 
-    /// Brief 63: a tab left for another comes back on its first screen. Browse opened on the Inbox is gone after
-    /// a visit to Today; re-tapping the tab on show still takes it back too.
+    /// Brief 63: a tab left for another comes back on its first screen. A Group opened from Browse is gone after
+    /// a visit to Today; re-tapping the tab on show takes it back too.
     func testLeavingATabTakesItBackToItsFirstScreen() throws {
+        app.launchArguments += ["-seedDemoData", "YES"]
         app.launch()
-        let inbox = app.buttons["tab-inbox"], today = app.buttons["tab-today"]
-        XCTAssertTrue(inbox.waitForExistence(timeout: 15))
-        inbox.tap()
-        XCTAssertTrue(inbox.wait(for: \.isSelected, toEqual: true, timeout: 3))
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"], today = app.buttons["tab-today"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 15))
         let browseSearch = app.descendants(matching: .any)["browseSearch"].firstMatch
-        XCTAssertTrue(browse.waitForExistence(timeout: 5))
+        let work = app.buttons["Work, 2"].firstMatch, group = app.navigationBars["Work"]
         browse.tap()
-        XCTAssertTrue(browseSearch.waitForExistence(timeout: 5), "Browse is pushed on the Inbox")
-        snapshot("1 Browse on the Inbox")
+        XCTAssertTrue(browse.wait(for: \.isSelected, toEqual: true, timeout: 3))
+        XCTAssertTrue(browseSearch.waitForExistence(timeout: 5), "Browse")
+        XCTAssertFalse(app.navigationBars.buttons["BackButton"].exists, "a page of its own: no Back")
+        work.tap()
+        XCTAssertTrue(group.waitForExistence(timeout: 5), "a Group, opened from it")
+        XCTAssertTrue(browse.isSelected, "still on Browse")
+        snapshot("1 A Group on Browse")
 
         today.tap()
         XCTAssertTrue(today.wait(for: \.isSelected, toEqual: true, timeout: 3))
-        XCTAssertTrue(browseSearch.waitForNonExistence(timeout: 3))
-        inbox.tap()
-        XCTAssertTrue(inbox.wait(for: \.isSelected, toEqual: true, timeout: 3))
-        XCTAssertTrue(browse.waitForExistence(timeout: 5), "the Inbox is back at its root, the magnifying glass on show")
-        XCTAssertFalse(browseSearch.exists, "Browse is gone")
-        snapshot("2 Inbox at its root after Today")
-
-        // Re-tapping the tab on show pops it as before.
+        XCTAssertTrue(group.waitForNonExistence(timeout: 3))
         browse.tap()
+        XCTAssertTrue(browseSearch.waitForExistence(timeout: 5), "Browse is back at its first screen")
+        XCTAssertFalse(group.exists, "the Group is gone")
+        snapshot("2 Browse at its first screen after Today")
+
+        // Re-tapping the tab on show pops it as well.
+        work.tap()
+        XCTAssertTrue(group.waitForExistence(timeout: 5))
+        browse.tap()
+        XCTAssertTrue(group.waitForNonExistence(timeout: 5), "re-tapping Browse goes back to it")
         XCTAssertTrue(browseSearch.waitForExistence(timeout: 5))
-        inbox.tap()
-        XCTAssertTrue(browseSearch.waitForNonExistence(timeout: 5), "re-tapping the Inbox pops Browse")
-        XCTAssertTrue(browse.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "and no farther")
     }
 
     /// Review Inbox (brief 60): three tasks added on the Inbox with no date or Group are offered as "Review 3
@@ -688,7 +692,7 @@ final class HITListUITests: XCTestCase {
     func testPlusOnAGroupAddsToIt() throws {
         app.launchArguments += ["-seedDemoData", "YES"]
         app.launch()
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         let workRow = app.buttons["Work, 2"].firstMatch
@@ -717,7 +721,7 @@ final class HITListUITests: XCTestCase {
     func testBrowseTakesFiltersInTheSearchField() throws {
         app.launchArguments += ["-seedDemoData", "YES"]
         app.launch()
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         XCTAssertTrue(app.navigationBars["Browse"].waitForExistence(timeout: 5))
@@ -780,7 +784,7 @@ final class HITListUITests: XCTestCase {
     func testReorderGroupsInBrowse() throws {
         app.launchArguments += ["-seedDemoData", "YES"]
         app.launch()
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         let health = app.buttons["Health, 1"].firstMatch, home = app.buttons["Home, 2"].firstMatch
@@ -796,7 +800,7 @@ final class HITListUITests: XCTestCase {
     func testDeletingAGroupWithTasksAsks() throws {
         app.launchArguments += ["-seedDemoData", "YES"]
         app.launch()
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         let work = app.buttons["Work, 2"].firstMatch

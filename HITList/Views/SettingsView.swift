@@ -104,7 +104,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// The SF Symbol in the row's coloured square: the Mac's section symbol for the same home.
+    /// The SF Symbol in the row's colored square: the Mac's section symbol for the same home.
     var systemImage: String {
         switch self {
         case .account: MacSettingsSection.account.systemImage
@@ -122,7 +122,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// The square's colour, the Mac's for the same home.
+    /// The square's color, the Mac's for the same home.
     var tint: Color {
         switch self {
         case .account: MacSettingsSection.account.tint
@@ -173,6 +173,7 @@ struct SettingsHome: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Self.spacing) {
+            AppUpdateLiveRow() // a newer version is out (round 45); nothing otherwise
             HITGroup {
                 SettingsProfileRow { pages(SettingsPage.account) }
             }
@@ -197,7 +198,7 @@ struct SettingsHome: View {
 }
 
 /// The first screen's top row: the picture and the name ("Add your name" before there is one), and under it what
-/// Account holds, or the iCloud account's trouble when there is some (the warning colour). Opens Account.
+/// Account holds, or the iCloud account's trouble when there is some (the warning color). Opens Account.
 struct SettingsProfileRow: View {
     let action: () -> Void
     @Query private var profiles: [Profile]
@@ -243,8 +244,8 @@ struct SettingsProfileRow: View {
     }
 }
 
-/// One page on the first screen: its coloured square, its name and one line of what is inside, and the chevron.
-/// iCloud & data says when sync is in trouble instead (the warning colour), so a problem shows on the first screen.
+/// One page on the first screen: its colored square, its name and one line of what is inside, and the chevron.
+/// iCloud & data says when sync is in trouble instead (the warning color), so a problem shows on the first screen.
 struct SettingsPageRow: View {
     let page: SettingsPage
     let action: () -> Void
@@ -261,8 +262,9 @@ struct SettingsPageRow: View {
         case .error, .offline: return (sync.summary(now: .now), true)
         // Records that differ and have stayed so (0.9.11): what differs, on the first screen.
         case .differs(_, stuck: true): return (sync.summary(now: .now), true)
-        // HITList's own engine holding until the person acts (round 28): its words, on the first screen.
-        case .engine(let marks) where marks.look == .needsYou: return (marks.words, true)
+        // HITList's own engine holding until the person acts (round 28), or out of reach of iCloud (round 45): its words, on
+        // the first screen. The page behind the row has Try Now.
+        case .engine(let marks) where marks.look != .hollow: return (marks.words, true)
         default: return (page.summary, false)
         }
     }
@@ -309,7 +311,7 @@ struct SettingsChevron: View {
     }
 }
 
-/// A white SF Symbol in a small rounded square of a fixed colour: the Settings pages on the iPhone's first screen
+/// A white SF Symbol in a small rounded square of a fixed color: the Settings pages on the iPhone's first screen
 /// and the Mac's sections (`MacSettingsIcon`).
 struct SettingsSymbolSquare: View {
     let systemImage: String

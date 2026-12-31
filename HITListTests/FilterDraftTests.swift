@@ -98,7 +98,7 @@ final class FilterDraftTests: XCTestCase {
         XCTAssertEqual(FilterDraftStatus.saveBlocker(name: "X", status: invalid), "Fix the query to save: Missing ')'")
     }
 
-    func testTemplatesParseAndUsePaletteColours() {
+    func testTemplatesParseAndUsePaletteColors() {
         XCTAssertEqual(FilterTemplate.all.map(\.name), ["Focus", "This week", "Someday", "Waiting", "Quick wins", "Overdue"])
         let palette = Set(Color.palette.map(\.hex))
         for template in FilterTemplate.all {

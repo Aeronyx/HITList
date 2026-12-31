@@ -21,7 +21,7 @@ public struct ReminderSuggestion: Equatable, Sendable, Identifiable {
     public var phrase: String
     /// What a person can type instead next time: "!0mb", "!10mb", "!15m", "!4pm".
     public var code: String
-    /// The grey line under the label: the code; for Later its time ("4:00 PM", "Tomorrow 9:00 AM").
+    /// The gray line under the label: the code; for Later its time ("4:00 PM", "Tomorrow 9:00 AM").
     public var detail: String
     /// What the phrase sets.
     public var reminder: ReminderPhrase

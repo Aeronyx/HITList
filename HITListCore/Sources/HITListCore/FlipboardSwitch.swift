@@ -96,9 +96,16 @@ public enum FlipboardSwitch {
 /// Claude's. "Overdue becomes task" (on the switch or its Switchboard: `filterSwitchOptedIn`) brings it back as round
 /// 13 listed every red switch: a task for today, never overdue, once, from the moment it is due.
 ///
+/// George, 2026-12-30 (round 45): "Flipboard tasks with 'become task when overdue' checked should keep reassigning themselves to
+/// the next day at midnight when they're still incomplete, as such they should never actually become 'overdue tasks', just tasks
+/// that are always due 'today' until you complete them/flip the switch." So once it is a task it is one of today's every day until
+/// it is flipped, on a Switchboard too, whatever its time is; and wherever its date is shown, spoken or sent, it reads as today
+/// (`shownDueDate`). **Its stored date does not move**: a write on every device every night would sync for nothing, and could undo a
+/// flip made on another one.
+///
 /// Every list (Inbox, Today, Upcoming, filters, search, Siri) asks `listing(for:now:)`, so they all agree. A query
-/// that names `@flipboard` opts out (`FilterQuery.namesFlipboard`): it sees every switch as the task it is, so
-/// "switches" filters work.
+/// that names `@flipboard` sees the hidden ones too (`FilterQuery.namesFlipboard`), so "switches" filters work; one that has
+/// become a task is due today there as well.
 extension FlipboardSwitch {
     public enum Listing: Sendable, Equatable {
         /// A switch: on the Flipboard only.
@@ -113,8 +120,16 @@ extension FlipboardSwitch {
     public static func listing(isSwitch: Bool, optedIn: Bool, due: Date?, hasTime: Bool, board: SwitchboardSchedule?,
                                now: Date, calendar: Calendar = .current) -> Listing {
         guard isSwitch else { return .unchanged }
-        guard optedIn, isDueNow(due: due, hasTime: hasTime, board: board, now: now, calendar: calendar) else { return .hidden }
+        guard optedIn, isDueNow(due: due, hasTime: hasTime, board: board, now: now, calendar: calendar)
+            || wasMissed(due: due, hasTime: hasTime, board: board, now: now, calendar: calendar) else { return .hidden }
         return .today
+    }
+
+    /// Left red in an earlier period of its Switchboard: it was a task then, and stays one. (Its light on the board waits for its time
+    /// again: `SwitchboardSchedule.dueMoment`. A loose switch past its day is due at any hour already: `isDueNow`.)
+    static func wasMissed(due: Date?, hasTime: Bool, board: SwitchboardSchedule?, now: Date, calendar: Calendar) -> Bool {
+        guard let board, let due else { return false }
+        return board.boardDay(ofDue: due, hasTime: hasTime, calendar: calendar) < board.periodDay(containing: now, calendar: calendar)
     }
 
     /// A task that is no switch (nearly all) is `unchanged` at once: its Switchboard, its repeat and its toggles
@@ -128,6 +143,21 @@ extension FlipboardSwitch {
     /// The date a list files the task under: the start of today for a switch listed as today's, its own otherwise.
     public static func listedDueDate<T: FilterableTask>(for task: T, now: Date, calendar: Calendar = .current) -> Date? {
         listing(for: task, now: now, calendar: calendar) == .today ? calendar.startOfDay(for: now) : task.filterDueDate
+    }
+
+    /// The date to show, speak or send for the task: a switch that is one of today's tasks reads as today, at its own time if it has
+    /// one, however long ago it was due; anything else as it is.
+    public static func shownDueDate<T: FilterableTask>(for task: T, now: Date, calendar: Calendar = .current) -> Date? {
+        guard listing(for: task, now: now, calendar: calendar) == .today else { return task.filterDueDate }
+        return today(at: task.filterHasDueTime ? task.filterDueDate : nil, now: now, calendar: calendar)
+    }
+
+    /// Today at `time`'s time of day; its start for no time.
+    public static func today(at time: Date?, now: Date, calendar: Calendar = .current) -> Date {
+        let today = calendar.startOfDay(for: now)
+        guard let time else { return today }
+        let clock = calendar.dateComponents([.hour, .minute], from: time)
+        return calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: today) ?? today
     }
 
     /// The task as lists see it: a switch listed as today's is due at the start of today, without a time; anything

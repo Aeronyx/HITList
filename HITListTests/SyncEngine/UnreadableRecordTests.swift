@@ -107,7 +107,8 @@ final class UnreadableRecordTests: XCTestCase {
         try await sync(b)
         let held = await b.core.status
         XCTAssertNotNil(held.lastError, "the words say a record is owed")
-        XCTAssertTrue(held.lastError?.contains("TaskItem/\(ferryID.uuidString)") == true, "the first one by name: \(held.lastError ?? "")")
+        XCTAssertEqual(held.lastError, "1 item in iCloud can't be read here yet", "the person reads how many")
+        XCTAssertTrue(held.trouble?.detail.contains("TaskItem/\(ferryID.uuidString)") == true, "and the log the first one by name: \(String(describing: held.trouble))")
         XCTAssertFalse(held.isSynced, "the bolt is not filled while a record is owed")
         XCTAssertTrue(held.firstFetchDone, "the first fetch was whole for everything else: what iCloud lacks went")
         let ferryAfterB = await cloudTitle(ferryID)

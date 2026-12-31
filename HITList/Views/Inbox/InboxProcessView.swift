@@ -123,6 +123,8 @@ struct InboxProcessView: View {
         #if os(macOS)
         .frame(minWidth: 520, idealWidth: 560, minHeight: 600, idealHeight: 660)
         #endif
+        // The date menu, inside this sheet's window on the Mac.
+        .pickerOverlay()
         .slateSheet()
         .sheet(isPresented: editorShown) { editorSheet }
         .onAppear(perform: start)
@@ -205,7 +207,6 @@ struct InboxProcessView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { frames.titleBottom = $0 }
                 // A short screen (the iPhone Duo's outer display): the card hangs from here, under the title, rather
                 // than rising over it from the actions (its arrow on its top edge).
-                .popover(isPresented: isOpen(.date, at: .underTitle), arrowEdge: .top) { dateCard(task) }
                 .popover(isPresented: isOpen(.project, at: .underTitle), arrowEdge: .top) { groupCard(task) }
             if !task.notes.isEmpty, !editingTitle {
                 NotesPreview(notes: task.notes)
@@ -277,6 +278,7 @@ struct InboxProcessView: View {
             .help("Edit the title (Return)")
             .accessibilityHint("Edits the title")
             .accessibilityIdentifier("reviewTitle")
+            .pickerTitle()
         }
     }
 
@@ -294,7 +296,10 @@ struct InboxProcessView: View {
                         || InboxGroup.isNamed(name, groups: projects.map(\.name))
                     chip(known ? "#\(name)" : "#\(name) (new)", "number", known ? .purple : .orange)
                 }
-                ForEach(p.labelNames, id: \.self) { chip("@\($0)", "tag", .gray) }
+                ForEach(p.labelNames, id: \.self) { name in
+                    let hides = HiddenFromClaude.shared.hides(name)
+                    chip("@\(name)", hides ? HiddenFromClaude.symbol : "tag", hides ? HiddenFromClaude.tint : .gray)
+                }
             }
         }
     }
@@ -315,7 +320,7 @@ struct InboxProcessView: View {
                    shortcut: KeyboardShortcut("d", modifiers: []), id: "reviewPickDate") {
                 open(.date)
             }
-            .popover(isPresented: isOpen(.date, at: .actions)) { dateCard(task) }
+            .pickerAnchor(.date, isPresented: isOpen(.date, at: .actions)) { dateCard(task) }
             // "Pick a Group" (was "Move to a Group", which was shrunk to fit its button on every iPhone; brief 107): the
             // card it opens still says "Move to a Group".
             action("Pick a Group", "number", key: "P", tint: HITColor.dueLater,
@@ -477,14 +482,15 @@ struct InboxProcessView: View {
     private func open(_ which: Popover) {
         endEditing(save: true)
         #if os(iOS)
-        let height = which == .date ? DatePickerCardLayout.regularHeight(hasFoot: false) : InboxPicker.height(options: projects.count)
-        popoverPlace = ReviewPopoverPlace.place(cardHeight: height, titleBottom: frames.titleBottom, actionsTop: frames.actionsTop)
+        // The date menu finds its own place (`pickerAnchor`).
+        popoverPlace = which == .date ? .actions
+            : ReviewPopoverPlace.place(cardHeight: InboxPicker.height(options: projects.count), titleBottom: frames.titleBottom, actionsTop: frames.actionsTop)
         #endif
         popover = which
     }
 
     private func dateCard(_ task: TaskItem) -> some View {
-        PickDatePopover(selected: task.dueDate, now: now) { day in
+        PickDateCard(selected: task.dueDate, now: now) { day in
             popover = nil
             schedule(task, to: day)
         }
@@ -796,10 +802,9 @@ private struct KeyHint: View {
 }
 #endif
 
-/// Where Review Inbox's date and Group cards open (brief 107). Over the actions, as they always have, when the card fits
-/// between them and the task's title; otherwise (the iPhone Duo's outer display: 295 pt between them for a 309 pt
-/// calendar, which covered the title) hanging from the line under the title, so the task it is about stays in sight.
-/// Pure, so tests pin it.
+/// Where Review Inbox's Group card opens (brief 107). Over the actions, as it always has, when it fits between them and the
+/// task's title; otherwise (the iPhone Duo's outer display) hanging from the line under the title, so the task it is about
+/// stays in sight. Pure, so tests pin it.
 enum ReviewPopoverPlace: Equatable {
     case actions, underTitle
 

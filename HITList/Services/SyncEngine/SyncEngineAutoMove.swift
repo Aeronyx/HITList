@@ -53,7 +53,7 @@ import AppKit
 ///   right thing with a stale copy (an item deleted on the engine since stays deleted, an item changed since keeps
 ///   the change), and that taking a copy could hide everything when the engine's zone was not yet whole. It is gone.
 /// - **R4 Words.** One line, nothing to tap (`line`); the group "For troubleshooting", shown only where it was
-///   revealed by the seven taps, stays as the way back. A move that waits and is cancelled there is the person's word
+///   revealed by the seven taps, stays as the way back. A move that waits and is canceled there is the person's word
 ///   like a move back: the app never makes it again (the "stay" key). A move the app takes back because the Apple
 ///   Account changed before it finished (`SyncEngineMoveFinish.checkAccount`) is not: the app may make it again.
 ///

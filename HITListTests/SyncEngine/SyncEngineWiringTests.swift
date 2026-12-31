@@ -354,7 +354,7 @@ final class SyncEngineWiringTests: XCTestCase {
             case .wrote: seen.append("wrote")
             case .accepted: seen.append("accepted")
             case .status: seen.append("status")
-            case .log, .barrier: seen.append("other")
+            case .log, .barrier, .tried: seen.append("other")
             }
         }
         XCTAssertEqual(seen, ["wrote", "accepted", "status"], "in order, nothing for an empty set")

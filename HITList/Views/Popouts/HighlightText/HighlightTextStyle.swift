@@ -11,7 +11,7 @@ typealias HighlightPlatformColor = NSColor
 #endif
 
 /// How the quick-add title's native text view looks: `HITType.taskName` (Inter bold, 19 pt on iPhone, 15 on
-/// the Mac, no extra tracking), the theme's text colour, the secondary colour for the placeholder, the accent
+/// the Mac, no extra tracking), the theme's text color, the secondary color for the placeholder, the accent
 /// for the caret. Built in SwiftUI from the theme each time the field updates, so a theme switch reaches it.
 struct HighlightTextStyle {
     /// `HITType.taskName`'s size; `HighlightFieldTests` checks the two measure the same.
@@ -69,7 +69,7 @@ struct HighlightTextStyle {
     /// The editor's title grows to six lines, as its old field did, then scrolls.
     static let editorMaxLines = 6
 
-    /// The task editor's title: the same field as quick add's in the editor's larger type, grey once the check is
+    /// The task editor's title: the same field as quick add's in the editor's larger type, gray once the check is
     /// ticked and struck through while the task is completed (as the old field was).
     static func editorTitle(isChecked: Bool, isCompleted: Bool) -> HighlightTextStyle {
         HighlightTextStyle(font: font(size: editorFontSize),

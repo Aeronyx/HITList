@@ -183,8 +183,8 @@ final class MacListStage {
     /// How bright the window is seen at `point`, 0 to 1.
     func brightness(at point: CGPoint) -> Double? {
         guard let dot = drawn(CGRect(x: point.x, y: point.y, width: 1, height: 1), scale: 1),
-              let colour = NSBitmapImageRep(cgImage: dot).colorAt(x: 0, y: 0) else { return nil }
-        return Double(colour.redComponent + colour.greenComponent + colour.blueComponent) / 3
+              let color = NSBitmapImageRep(cgImage: dot).colorAt(x: 0, y: 0) else { return nil }
+        return Double(color.redComponent + color.greenComponent + color.blueComponent) / 3
     }
 
     // MARK: Typing and clicking, through the app's own events
@@ -220,13 +220,6 @@ final class MacListStage {
     }
 
     /// A click at `point`, in points from the window's top left.
-    func click(_ point: CGPoint) {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: point.x, y: content.bounds.height - point.y), modifierFlags: [],
-                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                                                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!)
-            wait(0.02)
-        }
-    }
+    func click(_ point: CGPoint) { EventLoop.click(NSPoint(x: point.x, y: content.bounds.height - point.y), in: window) }
 }
 #endif

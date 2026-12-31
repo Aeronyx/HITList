@@ -1113,7 +1113,7 @@ final class ClaudeAskTests: XCTestCase {
         XCTAssertFalse(both.isCompleted)
     }
 
-    /// Nothing is shared until a task is labelled, and an empty list says how, whatever else the store holds.
+    /// Nothing is shared until a task is labeled, and an empty list says how, whatever else the store holds.
     func testAnEmptyShareSaysHowToShare() throws {
         settings.rule = Self.onlyShared
         let empty = ask("today")

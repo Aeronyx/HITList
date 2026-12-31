@@ -10,7 +10,7 @@ import AppKit
 ///
 /// Copied: the Markdown for HITList itself, styled text (RTF) for other apps, and the plain words. Pasted: the first of ours, styled text
 /// with a style in it, and plain text read as Markdown, which is how Claude and most apps with styles hand theirs over. Of styled text
-/// only what a description has is taken: bold, italic, underline, strikethrough, links and lists; never a font, a size or a colour.
+/// only what a description has is taken: bold, italic, underline, strikethrough, links and lists; never a font, a size or a color.
 /// Never HTML: reading it starts WebKit on the main thread and may fetch what a stranger's page names.
 @MainActor
 enum NotesPasteboard {
@@ -143,12 +143,14 @@ enum NotesPasteboard {
         return NotesText(text: text, spans: spans)
     }
 
-    /// The marker that stands as letters at a list's line ("\t•\t", "\t3.\t"), its length and its number.
+    /// The marker that stands as letters at a list's line ("\t•\t", "\t3.\t"), its length and its number. macOS and iOS 27 leave it out of
+    /// what they read, and then the line begins with its words, which may have tabs of their own.
     private static func marker(in string: NSString, of line: NSRange) -> (length: Int, number: Int?) {
         let start = string.substring(with: NSRange(location: line.location, length: min(line.length, 12)))
         let parts = start.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
-        // An empty part, the marker, the words; some apps leave the first tab out.
-        guard parts.count >= 2, let marker = parts.prefix(2).last(where: { !$0.isEmpty }), marker.utf16.count <= 5,
+        // An empty part, the marker, the words; some apps leave the first tab out. A word or a number alone is no marker.
+        guard parts.count >= 2, let marker = parts.prefix(2).first(where: { !$0.isEmpty }), marker.utf16.count <= 5,
+              !marker.contains(where: { $0.isLetter || $0.isNumber }) || marker.last == "." || marker.last == ")",
               let from = start.range(of: marker + "\t") else { return (0, nil) }
         let digits = marker.prefix { $0.isASCII && $0.isNumber }
         return (start[..<from.upperBound].utf16.count, digits.isEmpty ? nil : Int(digits))

@@ -26,7 +26,7 @@ final class Review212KeystrokeFetchUITests: XCTestCase {
         let inbox = app.buttons["tab-inbox"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 90))
         inbox.tap()
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 10))
         browse.tap()
         let field = app.textFields["browseSearch"]

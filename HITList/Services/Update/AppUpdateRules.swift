@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// A build of HITList: its version ("0.9.21") and build number (36), as its Info.plist says.
@@ -13,6 +12,8 @@ struct AppRelease: Equatable, Codable, Sendable {
     var version: String
     var build: Int?
     var released: Date?
+    /// HITList's number in the store, where the answer names it: the store then opens at HITList.
+    var appID: Int?
 }
 
 /// Whom the outside check asks: the project's own file (a TestFlight build) or Apple's lookup (an App Store build).
@@ -38,15 +39,16 @@ enum AppUpdateCheckResult: Equatable, Sendable {
 /// The three states of brief 186. Ready wins over released.
 enum AppUpdateState: Equatable, Sendable {
     case none
-    /// A newer version is out and not on this Mac yet.
+    /// A newer version is out and not on this device yet.
     case released(AppRelease, AppUpdateSource)
-    /// A newer build is on disk, in the bundle this process was started from: a restart uses it.
+    /// A newer build is on disk, in the bundle this process was started from: a restart uses it. The Mac alone.
     case ready(AppBuild)
 
     var isNone: Bool { self == .none }
 }
 
-/// Brief 186's rules, pure (`AppUpdateTests`). macOS only: on the iPhone and iPad nothing of this exists.
+/// The rules, pure (`AppUpdateTests`): brief 186's for the Mac, and since round 45 the same for the iPhone and iPad, where iOS puts an
+/// update in the closed app's place: there only a release can be learned of.
 ///
 /// What is true on a Mac (the brief's findings, 2026-12-01): only the system installs HITList, and it swaps the bundle
 /// only once HITList has quit (or, for an automatic update, when it is in the background and can be quit and relaunched
@@ -62,17 +64,23 @@ enum AppUpdateRules {
     /// answers with the iPhone listing (review 1, item 2). No country: the US store.
     static func lookupURL(bundleID: String) -> URL {
         var components = URLComponents(string: "https://itunes.apple.com/lookup")!
-        components.queryItems = [URLQueryItem(name: "bundleId", value: bundleID), URLQueryItem(name: "entity", value: "macSoftware")]
+        components.queryItems = [URLQueryItem(name: "bundleId", value: bundleID), URLQueryItem(name: "entity", value: listing.entity)]
         return components.url!
     }
 
-    /// The lookup's kind for a Mac app.
-    static let macSoftwareKind = "mac-software"
+    /// What the lookup calls this device's app, asked and answered.
+    #if os(macOS)
+    static let listing = (entity: "macSoftware", kind: "mac-software")
+    #else
+    static let listing = (entity: "software", kind: "software")
+    #endif
 
     /// A release younger than this is not believed yet: a build reaches TestFlight some minutes after `release.sh`.
     static let settle: TimeInterval = 30 * 60
     /// The outside check gives up after this long, and says nothing.
     static let timeout: TimeInterval = 10
+    /// An answer holds this long before the next question (round 45; it was the day until then).
+    static let checkEvery: TimeInterval = 4 * 60 * 60
     /// After a check that got no answer, the next may ask no sooner than this (review 1, item 1).
     static let retryAfterFailure: TimeInterval = 60 * 60
     /// The most of an answer that is read: the file is under 100 bytes, the lookup a few kilobytes.
@@ -145,19 +153,13 @@ enum AppUpdateRules {
         }
     }
 
-    /// "2026-12-02": the day of a check, in this Mac's calendar. It is all that is kept of when.
-    static func dayKey(_ date: Date, calendar: Calendar) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-    }
-
-    /// At most one answered check a day (`lastCheckDay` is the day of the last check that got an answer), and after a
-    /// check that got none, no sooner than an hour after it (`lastAttempt`, the last attempt with no answer, kept only
-    /// until an answer; a clock set back does not wait).
-    static func isDue(lastCheckDay: String?, lastAttempt: Date? = nil, now: Date, calendar: Calendar) -> Bool {
-        guard lastCheckDay != dayKey(now, calendar: calendar) else { return false }
-        guard let lastAttempt else { return true }
-        return now.timeIntervalSince(lastAttempt) >= retryAfterFailure || now < lastAttempt
+    /// Four hours after the last answer (`lastCheck`), and an hour after a check that got none (`lastAttempt`, kept only until an
+    /// answer). A clock set back does not wait.
+    static func isDue(lastCheck: Date?, lastAttempt: Date? = nil, now: Date) -> Bool {
+        func holds(_ last: Date?, for wait: TimeInterval) -> Bool {
+            last.map { now >= $0 && now.timeIntervalSince($0) < wait } ?? false
+        }
+        return !holds(lastCheck, for: checkEvery) && !holds(lastAttempt, for: retryAfterFailure)
     }
 
     /// Whether an answer may be read: a 200 from the host that was asked (after any redirect), not longer than
@@ -199,14 +201,9 @@ enum AppUpdateRules {
         next.host?.lowercased() == asked.host?.lowercased() && next.scheme?.lowercased() == asked.scheme?.lowercased()
     }
 
-    /// Whether a person may be typing in a card: a quick-add, task or shared task's card (`PopoutController`) or an
-    /// inline card that says so (`OpenInlineCards`: the Flipboard's switch and Switchboard cards).
-    @MainActor
-    static var anyCardOpen: Bool { PopoutController.isAnyCardOpen || OpenInlineCards.isAnyOpen }
-
     // MARK: - The request
 
-    /// The headers the request sets, and the only ones it sets (brief 197, F6): every Mac sends the same.
+    /// The headers the request sets, and the only ones it sets (brief 197, F6): every device sends the same.
     static let headers = ["User-Agent": "HITList", "Accept-Language": "en"]
 
     /// A plain GET: no cookies, no cache, no body, nothing but the request itself, and a short timeout.
@@ -214,10 +211,10 @@ enum AppUpdateRules {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
-        // User-Agent: the system's default names the app, its build and the Mac's Darwin; the plain name is enough.
+        // User-Agent: the system's default names the app, its build and the device's Darwin; the plain name is enough.
         // Accept-Language: left unset, the system adds the person's own list of languages; a fixed one says nothing
         // about them (the privacy page: the request "carries nothing about you"). The system still adds its Accept and
-        // Accept-Encoding, which are the same on every Mac.
+        // Accept-Encoding, which are the same on every device.
         for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
         return request
     }
@@ -242,15 +239,18 @@ enum AppUpdateRules {
         var version: String
         var build: Int
         var released: String
+        /// HITList's number in App Store Connect, should the release script ever write it.
+        var app: Int?
 
-        private enum Keys: String, CodingKey { case version, build, released }
+        private enum Keys: String, CodingKey { case version, build, released, app }
 
         /// The build is a number; a number written as text ("36") is taken too, so a quoting slip in the release script
-        /// does not silence every Mac's dot.
+        /// does not silence everybody's dot.
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: Keys.self)
             version = try container.decode(String.self, forKey: .version)
             released = try container.decode(String.self, forKey: .released)
+            app = try? container.decode(Int.self, forKey: .app)
             if let number = try? container.decode(Int.self, forKey: .build) {
                 build = number
             } else if let text = try? container.decode(String.self, forKey: .build), let number = Int(text) {
@@ -274,7 +274,7 @@ enum AppUpdateRules {
     static func parseProjectFile(_ data: Data) -> AppRelease? {
         guard let file = try? JSONDecoder().decode(ProjectFile.self, from: data),
               !file.version.isEmpty, let released = date(file.released) else { return nil }
-        return AppRelease(version: file.version, build: file.build, released: released)
+        return AppRelease(version: file.version, build: file.build, released: released, appID: file.app)
     }
 
     private struct Lookup: Decodable {
@@ -283,18 +283,39 @@ enum AppUpdateRules {
             var kind: String?
             var bundleId: String?
             var currentVersionReleaseDate: String?
+            var trackId: Int?
         }
         var results: [Result]
     }
 
-    /// Apple's lookup: the version of our Mac listing (`kind` "mac-software", our bundle id) and when it was released;
-    /// nil when the store has none (an iPhone listing is never taken for the Mac's).
+    /// Apple's lookup: the version of our listing for this device (`listing`, our bundle id) and when it was released;
+    /// nil when the store has none (an iPhone listing is never taken for the Mac's, nor the Mac's for the iPhone's).
     static func parseLookup(_ data: Data, bundleID: String) -> AppRelease? {
         guard let lookup = try? JSONDecoder().decode(Lookup.self, from: data),
-              let mac = lookup.results.first(where: { $0.kind == macSoftwareKind && $0.bundleId == bundleID }),
-              !mac.version.isEmpty else { return nil }
-        return AppRelease(version: mac.version, build: nil, released: date(mac.currentVersionReleaseDate))
+              let ours = lookup.results.first(where: { $0.kind == listing.kind && $0.bundleId == bundleID }),
+              !ours.version.isEmpty else { return nil }
+        return AppRelease(version: ours.version, build: nil, released: date(ours.currentVersionReleaseDate), appID: ours.trackId)
     }
+
+    // MARK: - The store
+
+    #if os(iOS)
+    /// TestFlight or the App Store: at HITList where the answer named it (`AppRelease.appID`), else as the person left it.
+    static func storeURL(_ source: AppUpdateSource, appID: Int?) -> URL {
+        switch (source, appID) {
+        case (.projectFile, let id?): URL(string: "itms-beta://beta.itunes.apple.com/v1/app/\(id)")!
+        case (.projectFile, nil): URL(string: "itms-beta://")!
+        case (.appleLookup, let id?): URL(string: "itms-apps://apps.apple.com/app/id\(id)")!
+        case (.appleLookup, nil): URL(string: "itms-apps://")!
+        }
+    }
+    #endif
+
+    #if os(macOS)
+    /// Whether a person may be typing in a card: a quick-add, task or shared task's card (`PopoutController`) or an
+    /// inline card that says so (`OpenInlineCards`: the Flipboard's switch and Switchboard cards).
+    @MainActor
+    static var anyCardOpen: Bool { PopoutController.isAnyCardOpen || OpenInlineCards.isAnyOpen }
 
     // MARK: - The bundle on disk
 
@@ -322,6 +343,7 @@ enum AppUpdateRules {
         if let baked = SyncStoreGuard.validSuffix(bakedSuffix), storeName == ModelContainerFactory.storeName(suffix: baked) { return true }
         return false
     }
+    #endif
 
     // MARK: - Debug: looking at it without an update
 
@@ -358,4 +380,3 @@ enum AppUpdateRules {
         return url
     }
 }
-#endif

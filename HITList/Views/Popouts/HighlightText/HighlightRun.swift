@@ -8,7 +8,7 @@ import AppKit
 
 /// One highlight box in the quick-add title as the native text view keeps it (brief 47): the stretch of the
 /// title from a box's first token to its last ("tom 4" in "[tom 4]", spaces between included), as UTF-16
-/// offsets of the text view's string, with the box's colour and what switching it off and back on does.
+/// offsets of the text view's string, with the box's color and what switching it off and back on does.
 /// `TokenHighlightField` builds them from the parse; the text views draw, hit-test and Backspace by them.
 struct HighlightRun {
     /// From the first token's first character to the last token's last (`NSString` offsets).
@@ -21,10 +21,17 @@ struct HighlightRun {
     var switchOff: () -> Void
     /// Undo of `switchOff`: the box lights up again. Nil leaves nothing to undo.
     var switchOn: (() -> Void)?
+    /// The "@"s in the box that are drawn as a lock, from its start: of a label that hides the task from Claude.
+    var locks: [Int] = []
 
-    /// Same place and colour: nothing to redraw.
+    /// Same place and color: nothing to redraw.
     func looksLike(_ other: HighlightRun) -> Bool {
-        NSEqualRanges(range, other.range) && color == other.color
+        NSEqualRanges(range, other.range) && color == other.color && locks == other.locks
+    }
+
+    /// What a click on the box does, for the Mac's tooltip.
+    var help: String {
+        (locks.isEmpty ? "" : HiddenFromClaude.words + ". ") + "Click to keep “\(words)” as text"
     }
 }
 

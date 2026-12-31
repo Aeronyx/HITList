@@ -118,12 +118,12 @@ repeatsWithEnd=0
 archivedTruncated=false
 caughtUp=nil
 descriptionsLeft=0
-favouritesLeft=2
+favoritesLeft=2
 subtaskDurations=0
 goneWithParentOrSection=0
 dayOrdered=0
 CHOICES
-11 projects become new Groups, in Todoist’s order and nearest colours.
+11 projects become new Groups, in Todoist’s order and nearest colors.
 A project inside a project becomes a Group of its own name, or “Parent / Child” when that name is taken.
 Sections become labels: Weekend, This week, Later, Pharmacy.
 3 sub-tasks with nothing of their own become checklist lines.
@@ -142,7 +142,7 @@ Todoist’s label “flipboard” is HITList’s Flipboard label: its 2 tasks be
 1 task in a project Todoist did not send comes into your Inbox.
 1 task assigned to someone else in Todoist comes in as yours, with a note saying who.
 1 task in archived sections stays in Todoist.
-2 favourites stay in Todoist: HITList has none.
+2 favorites stay in Todoist: HITList has none.
 169 completed tasks stay in Todoist.
 1 comment on a project stays in Todoist.
 1 task could not be read.
@@ -177,7 +177,7 @@ Titles shortened: 1
 Tasks whose project Todoist did not send: 1
 Tasks in archived sections, left in Todoist: 1
 Tasks assigned to someone else, brought as yours: 1
-Favourites, left in Todoist: 2
+Favorites, left in Todoist: 2
 1 task could not be read
 1 reminder could not be read
 """#
@@ -298,12 +298,12 @@ repeatsWithEnd=0
 archivedTruncated=false
 caughtUp=nil
 descriptionsLeft=0
-favouritesLeft=2
+favoritesLeft=2
 subtaskDurations=0
 goneWithParentOrSection=0
 dayOrdered=0
 CHOICES
-11 projects become new Groups, in Todoist’s order and nearest colours.
+11 projects become new Groups, in Todoist’s order and nearest colors.
 A project inside a project becomes a Group of its own name, or “Parent / Child” when that name is taken.
 Sections are kept in the notes of 10 tasks.
 3 sub-tasks with nothing of their own become checklist lines.
@@ -322,7 +322,7 @@ Todoist’s label “flipboard” is HITList’s Flipboard label: its 2 tasks be
 1 task in a project Todoist did not send comes into your Inbox.
 1 task assigned to someone else in Todoist comes in as yours, with a note saying who.
 1 task in archived sections stays in Todoist.
-2 favourites stay in Todoist: HITList has none.
+2 favorites stay in Todoist: HITList has none.
 169 completed tasks stay in Todoist.
 1 comment on a project stays in Todoist.
 1 task could not be read.
@@ -358,7 +358,7 @@ Titles shortened: 1
 Tasks whose project Todoist did not send: 1
 Tasks in archived sections, left in Todoist: 1
 Tasks assigned to someone else, brought as yours: 1
-Favourites, left in Todoist: 2
+Favorites, left in Todoist: 2
 1 task could not be read
 1 reminder could not be read
 """#
@@ -421,7 +421,7 @@ repeatsWithEnd=0
 archivedTruncated=false
 caughtUp=nil
 descriptionsLeft=0
-favouritesLeft=2
+favoritesLeft=2
 subtaskDurations=0
 goneWithParentOrSection=0
 dayOrdered=0
@@ -431,7 +431,7 @@ Comments, durations and assignees go in each task’s notes.
 NOTES
 Todoist gives each new timed task a reminder 30 minutes before; HITList’s own default reminder comes with Settings → Reminders → Tasks with a time.
 1 task in archived sections stays in Todoist.
-2 favourites stay in Todoist: HITList has none.
+2 favorites stay in Todoist: HITList has none.
 169 completed tasks stay in Todoist.
 1 comment on a project stays in Todoist.
 1 task could not be read.
@@ -453,7 +453,7 @@ Archived projects, left in Todoist: 2019 Taxes, Old apartment
 Completed tasks, left in Todoist: 169
 Comments on projects, left in Todoist: 1
 Tasks in archived sections, left in Todoist: 1
-Favourites, left in Todoist: 2
+Favorites, left in Todoist: 2
 1 task could not be read
 1 reminder could not be read
 """#

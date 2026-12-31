@@ -193,7 +193,7 @@ final class NotesWriterTests: XCTestCase {
         XCTAssertEqual(shown.markdown(over: stored), "1. __a__\n2. b\n3. new\n4. c\n\n1. other\n1. list")
     }
 
-    func testALineTakesTheIndentationAndTheMarkOfItsNeighbours() {
+    func testALineTakesTheIndentationAndTheMarkOfItsNeighbors() {
         let stored = "* a\n  * b\n  * c\n* d"
         var shown = NotesText(markdown: stored)
         shown.text = "\u{2022}\ta\n\t\u{2022}\tb\n\t\u{2022}\tnew\n\t\u{2022}\tc\n\u{2022}\td\n\u{2022}\tlast"

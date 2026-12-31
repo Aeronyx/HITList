@@ -167,7 +167,7 @@ final class NotesEditingTests: XCTestCase {
             ("te|xt", nil),
             ("•→a\n•→b|", "•→a\n→•→b|"),
             ("•→a\n•→b|\n•→c", "•→a\n→•→b|\n•→c"),
-            // The first of a list, and one that is under its neighbour already, stay; the key is used up.
+            // The first of a list, and one that is under its neighbor already, stay; the key is used up.
             ("•→a|", "•→a|"),
             ("text\n•→a|", "text\n•→a|"),
             ("•→a\n→•→b|", "•→a\n→•→b|"),

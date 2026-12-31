@@ -1,9 +1,6 @@
 import SwiftUI
 import SwiftData
 import UserNotifications
-#if os(iOS)
-import UIKit
-#endif
 
 /// Settings → Reminders: the choices (Reminders, Tasks with a time and its default reminder, the morning summary), then
 /// at the foot "If reminders don't arrive": the system's side (the permission, a link to the system's settings, what is
@@ -274,17 +271,12 @@ struct RemindersSettingsSection: View {
     }
 
     private func openSystemSettings() {
-        #if os(iOS)
-        let url = URL(string: UIApplication.openNotificationSettingsURLString)
-        #else
-        let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")
-        #endif
-        if let url { openURL(url) }
+        if let url = NotificationStatus.systemSettingsURL { openURL(url) }
     }
 }
 
-/// The label of a Menu in a settings row: the current value in grey with an up-down chevron, like a
-/// pop-up button drawn in the design system's colours.
+/// The label of a Menu in a settings row: the current value in gray with an up-down chevron, like a
+/// pop-up button drawn in the design system's colors.
 struct MenuValueLabel: View {
     let text: String
 

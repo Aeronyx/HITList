@@ -5,7 +5,7 @@ import Observation
 import SwiftData
 @testable import HITList
 
-/// Brief 186, round 3 (`ROUND-3.md`, the reviewer's `REVIEW-2.md`): an answer of "nothing newer" spends the day; the
+/// Brief 186, round 3 (`ROUND-3.md`, the reviewer's `REVIEW-2.md`): "nothing newer" is an answer; the
 /// request as it is really made, through a stub `URLProtocol` (nothing leaves this Mac); the four mutations that
 /// survived (N2, N9, N12, N10); `SyncRecovery.isNewInstance` failing in the safe direction; About's row; the registry
 /// observed.
@@ -33,24 +33,18 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         OpenInlineCards.reset() // a failure part-way never leaves "open" for later tests
     }
 
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
-        return calendar
-    }
-
     private func environment(source: AppUpdateSource? = .projectFile, clock: @escaping () -> Date,
                              fetch: @escaping (URL) async -> Data?) -> AppUpdate.Environment {
         AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: clock, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: clock,
             source: source, feedURL: nil, forced: nil, fetch: fetch, cardOpen: { false },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in }, open: { _ in true })
     }
 
-    // MARK: - 1: an answer of "nothing newer" spends the day; only no answer is asked again
+    // MARK: - 1: an answer of "nothing newer" holds as any does; only no answer is asked again an hour on
 
     /// The reviewer's R2-1: Apple's lookup with no Mac listing is an answer.
-    func testR2AnAnswerWithNoListingSpendsTheDay() async {
+    func testR2AnAnswerWithNoListingHolds() async {
         var clock = now
         var asked = 0
         let empty = Data(#"{"resultCount":0,"results":[]}"#.utf8)
@@ -58,14 +52,14 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         await update.checkOutsideIfDue()
         clock = now.addingTimeInterval(2 * 3600)
         await update.checkOutsideIfDue()
-        clock = now.addingTimeInterval(4 * 3600)
+        clock = now.addingTimeInterval(4 * 3600 - 60)
         await update.checkOutsideIfDue()
-        XCTAssertEqual(asked, 1, "Apple said there is nothing: one request a day, not one an hour")
+        XCTAssertEqual(asked, 1, "Apple said there is nothing: not one request an hour")
     }
 
-    /// The project's file not published yet (a 404 from the host asked) is "nothing published": the day is spent, and
+    /// The project's file not published yet (a 404 from the host asked) is "nothing published": that is an answer, and
     /// what an earlier check said is no longer believed.
-    func testANotFoundFromTheHostAskedSpendsTheDay() async {
+    func testANotFoundFromTheHostAskedIsAnAnswer() async {
         var clock = now
         var asked = 0
         var outcome = AppUpdateFetchOutcome.answer(Data(#"{"version": "0.9.22", "build": 37, "released": "2026-12-01T12:00:00Z"}"#.utf8))
@@ -81,7 +75,7 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         XCTAssertEqual(update.state, .none, "nothing is published")
         clock = now.addingTimeInterval(27 * 3600)
         await update.checkOutsideIfDue()
-        XCTAssertEqual(asked, 2, "a 404 is an answer: the day is spent")
+        XCTAssertEqual(asked, 2, "a 404 is an answer: it holds")
     }
 
     /// A captive portal's page (a 200 that is not the file) is no answer: kept, and asked again an hour on.
@@ -91,14 +85,14 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         let page = Data("<html><body>Sign in to the café's Wi-Fi</body></html>".utf8)
         let update = AppUpdate(environment: environment(clock: { clock }) { _ in asked += 1; return page })
         await update.checkOutsideIfDue()
-        XCTAssertNil(defaults.string(forKey: AppUpdate.Keys.lastCheckDay))
+        XCTAssertNil(defaults.object(forKey: AppUpdate.Keys.lastCheck))
         clock = now.addingTimeInterval(61 * 60)
         await update.checkOutsideIfDue()
         XCTAssertEqual(asked, 2, "asked again an hour on")
     }
 
-    /// The project's file naming this build (or an older one) is an answer: nothing newer, and the day is spent.
-    func testTheFileNamingThisBuildSpendsTheDay() async {
+    /// The project's file naming this build (or an older one) is an answer: nothing newer.
+    func testTheFileNamingThisBuildIsAnAnswer() async {
         var clock = now
         var asked = 0
         let same = Data(#"{"version": "0.9.21", "build": 36, "released": "2026-12-01T12:00:00Z"}"#.utf8)
@@ -294,14 +288,14 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         XCTAssertFalse(SyncRecovery.pathDiffers(URL(fileURLWithPath: "/Applications/HITList.app/"), from: ours))
     }
 
-    // MARK: - 5: About's row clears the problem sentence when it appears
+    // MARK: - 5: Settings' row clears the problem sentence when it appears
 
-    func testAboutsRowClearsTheProblemWhenItAppears() throws {
+    func testSettingsRowClearsTheProblemWhenItAppears() throws {
         let plist: [String: Any] = ["CFBundleShortVersionString": "0.9.22", "CFBundleVersion": "37"]
         try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
             .write(to: bundleURL.appending(path: "Contents/Info.plist"))
         let update = AppUpdate(environment: AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now },
             source: nil, feedURL: nil, forced: nil, fetch: { _ in nil }, cardOpen: { false },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { failed in failed() }, open: { _ in true }))
         update.refresh(.launch)
@@ -312,7 +306,7 @@ final class AppUpdateRoundThreeTests: XCTestCase {
         window.contentView = NSHostingView(rootView: AppUpdateLiveRow(update: update))
         window.contentView?.layoutSubtreeIfNeeded()
         spin(for: 0.3)
-        XCTAssertNil(update.problem, "About shows the row afresh")
+        XCTAssertNil(update.problem, "Settings shows the row afresh")
         window.contentView = nil
     }
 

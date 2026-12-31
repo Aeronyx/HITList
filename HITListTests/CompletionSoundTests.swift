@@ -47,25 +47,25 @@ final class CompletionSoundTests: XCTestCase {
             XCTAssertEqual(CompletionSound(rawValue: sound.rawValue), sound)
             XCTAssertFalse(sound.displayName.isEmpty)
         }
-        XCTAssertEqual(CompletionSound.builtIns.map(\.rawValue), ["bubble", "swish"])
+        XCTAssertEqual(CompletionSound.builtIns.map(\.rawValue), ["shot", "whiz", "bubble", "swish"])
         for sound in CompletionSound.builtIns {
             let url = try XCTUnwrap(sound.bundleURL, "\(sound.rawValue).caf missing from the bundle")
-            XCTAssertLessThanOrEqual(try CustomSoundStore.duration(of: url), 0.35)
+            XCTAssertLessThanOrEqual(try CustomSoundStore.duration(of: url), 0.4)
         }
         XCTAssertNil(CompletionSound.custom.bundleURL)
         XCTAssertNil(CompletionSound.none.bundleURL)
     }
 
-    func testSelectionDefaultsToPopAndPersists() {
+    func testSelectionDefaultsToTheShotAndPersists() {
         let defaults = makeDefaults()
-        XCTAssertEqual(CompletionSound.selected(in: defaults), .bubble)
+        XCTAssertEqual(CompletionSound.selected(in: defaults), .shot)
 
         CompletionSound.select(.swish, in: defaults)
         XCTAssertEqual(defaults.string(forKey: CompletionSound.key), "swish")
         XCTAssertEqual(CompletionSound.selected(in: defaults), .swish)
 
         defaults.set("no-such-sound", forKey: CompletionSound.key)
-        XCTAssertEqual(CompletionSound.selected(in: defaults), .bubble)
+        XCTAssertEqual(CompletionSound.selected(in: defaults), .shot)
     }
 
     func testOldToggleOffReadsAsNoneAndPickingASoundTurnsItBackOn() {
@@ -122,19 +122,19 @@ final class CompletionSoundTests: XCTestCase {
         XCTAssertNil(store.displayName)
     }
 
-    func testCustomFallsBackToPopWhenItsFileIsMissing() throws {
+    func testCustomFallsBackToTheDefaultWhenItsFileIsMissing() throws {
         let defaults = makeDefaults()
         let store = CustomSoundStore(directory: makeDirectory(), defaults: defaults)
         CompletionSound.select(.custom, in: defaults)
-        XCTAssertEqual(CompletionSound.resolvedURL(in: defaults, custom: store), CompletionSound.bubble.bundleURL)
+        XCTAssertEqual(CompletionSound.resolvedURL(in: defaults, custom: store), CompletionSound.fallback.bundleURL)
 
         let stored = try store.importSound(from: try makeWav(seconds: 0.3, in: makeDirectory()))
         XCTAssertEqual(CompletionSound.resolvedURL(in: defaults, custom: store), stored)
 
         // Deleted behind the app's back.
         try FileManager.default.removeItem(at: stored)
-        XCTAssertEqual(CompletionSound.resolvedURL(in: defaults, custom: store), CompletionSound.bubble.bundleURL)
-        XCTAssertNotNil(CompletionSound.bubble.bundleURL)
+        XCTAssertEqual(CompletionSound.resolvedURL(in: defaults, custom: store), CompletionSound.fallback.bundleURL)
+        XCTAssertNotNil(CompletionSound.fallback.bundleURL)
 
         CompletionSound.select(.none, in: defaults)
         XCTAssertNil(CompletionSound.resolvedURL(in: defaults, custom: store))

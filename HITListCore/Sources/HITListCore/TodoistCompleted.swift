@@ -174,7 +174,7 @@ public enum TodoistCompleted {
     }
 
     /// `completed_at` / `added_at` (a moment in UTC, "2025-01-16T10:30:00Z", perhaps with fractions of a second): the
-    /// moment, fractions kept. A written offset is honoured, a lowercase "z" too (RFC 3339). A time written with no zone
+    /// moment, fractions kept. A written offset is honored, a lowercase "z" too (RFC 3339). A time written with no zone
     /// is taken as UTC: a choice, the documentation writes every moment with one.
     public static func moment(_ text: String) -> Date? {
         let trimmed = text.trimmingCharacters(in: .whitespaces).uppercased()

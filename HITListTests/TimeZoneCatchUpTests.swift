@@ -153,8 +153,13 @@ final class TimeZoneCatchUpTests: XCTestCase {
                        [["Wednesday"], ["Thursday"]])
 
         let items = tasks.map { NotificationPlan.Item($0) }
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: items, now: instant, calendar: chicago), 2)
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: items, now: instant, calendar: la), 1)
+        func badge(_ calendar: Calendar, overdue: Bool) -> BadgePlan {
+            BadgePlan.make(tasks: items, now: instant, includingOverdue: overdue, calendar: calendar)
+        }
+        XCTAssertEqual(badge(chicago, overdue: false).count, 1)
+        XCTAssertEqual(badge(chicago, overdue: true).count, 2)
+        XCTAssertEqual(badge(la, overdue: true).count, 1)
+        XCTAssertEqual(badge(la, overdue: false).count, 1)
     }
 
     /// The source's change reaches a screen's clock: the moment it posts is the `now` a screen redraws with.

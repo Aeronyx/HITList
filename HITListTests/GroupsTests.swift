@@ -62,8 +62,8 @@ final class GroupsTests: XCTestCase {
         XCTAssertEqual(heading.accessibilityLabel, "Work, 3 tasks")
     }
 
-    func testTheTitleAndCountAreOneRunOfTextWithTheCountInGrey() {
-        // George, 0.8.0: "Priority 4 1 in different fonts". One Text, one font; only the count's colour differs.
+    func testTheTitleAndCountAreOneRunOfTextWithTheCountInGray() {
+        // George, 0.8.0: "Priority 4 1 in different fonts". One Text, one font; only the count's color differs.
         let work = project("Work", order: 0)
         let label = GroupSectionHeading.make(for: .group(work.id), count: 3, projects: [work]).label
         XCTAssertEqual(String(label.characters), "Work · 3")
@@ -91,7 +91,7 @@ final class GroupsTests: XCTestCase {
         XCTAssertEqual(heading.title, "Ungrouped")
     }
 
-    func testDateHeadingsUseTheDueColoursAndNoDot() {
+    func testDateHeadingsUseTheDueColorsAndNoDot() {
         // Noon of a fixed day, not the wall clock (a test must not change its answer at midnight).
         let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 11, hour: 12))!
         let overdue = GroupSectionHeading.make(for: .due(.overdue), count: 2, projects: [], now: now)
@@ -147,7 +147,7 @@ final class GroupsTests: XCTestCase {
         let before = b.updatedAt
         GroupReorder.move([a, b, c], from: IndexSet(integer: 0), to: 3)
         XCTAssertEqual([b, c, a].map(\.sortOrder), [0, 1, 2])
-        XCTAssertGreaterThanOrEqual(b.updatedAt, before, "a changed Group is touched so the change syncs")
+        XCTAssertEqual(b.updatedAt, before, "only the dragged one is dated; a new number syncs without")
     }
 
     // MARK: - Deleting a Group

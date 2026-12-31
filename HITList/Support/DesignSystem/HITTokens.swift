@@ -5,7 +5,7 @@ import UIKit
 #endif
 
 // The design system's shared numbers. Components in this folder read these instead of inventing their
-// own; views outside it should too. Colours stay in `Theme` and `Priority.color`; this file only adds
+// own; views outside it should too. Colors stay in `Theme` and `Priority.color`; this file only adds
 // the few the controls need. See README.md in this folder for which component to use where.
 
 /// Spacing scale. Use these for padding and stack spacing; anything else is a one-off that needs a reason.
@@ -194,8 +194,8 @@ enum HITType {
     static let monoCaption = Font.caption.monospaced()
 }
 
-/// Colours the controls need beyond `Theme`. `onAccent`, `text` and `trackOff` follow the theme; the thumb,
-/// danger and due colours are the same in every theme.
+/// Colors the controls need beyond `Theme`. `onAccent`, `text` and `trackOff` follow the theme; the thumb,
+/// danger and due colors are the same in every theme.
 enum HITColor {
     /// Text and icons on an accent fill: near-black in every theme, so the accent reads as a light surface.
     static var onAccent: Color { Theme.palette.onAccent }
@@ -215,7 +215,7 @@ enum HITColor {
     static let dueLater = Color(hex: "#B07CF5")
     static let dueOverdue = danger
 
-    /// The colour for a due date; nil (no date) is the secondary text colour.
+    /// The color for a due date; nil (no date) is the secondary text color.
     static func due(_ date: Date?, hasTime: Bool = false, now: Date = Date(), calendar: Calendar = .current) -> Color {
         guard let date else { return Theme.secondaryText }
         if DueFormatter.isOverdue(date, hasTime: hasTime, isCompleted: false, now: now, calendar: calendar) { return dueOverdue }
@@ -425,7 +425,7 @@ extension View {
 }
 
 extension Color {
-    /// This colour with each sRGB channel scaled by `1 - fraction` (0.08 = 8% darker). Opacity is kept.
+    /// This color with each sRGB channel scaled by `1 - fraction` (0.08 = 8% darker). Opacity is kept.
     func darkened(by fraction: Double) -> Color {
         let r = resolve(in: EnvironmentValues())
         let k = Float(max(0, 1 - fraction))

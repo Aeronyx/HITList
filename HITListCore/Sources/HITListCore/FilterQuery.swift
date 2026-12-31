@@ -703,7 +703,7 @@ public struct FilterQuery: Sendable, Equatable {
     }
 
     /// Whether the query names the `flipboard` label (`@flipboard`, `!@flipboard`, `@flip*`). Such a query
-    /// opts out of the Flipboard's listing rule and sees switches as the tasks they are (brief 59).
+    /// sees every switch, listed as a task or not (brief 59).
     public var namesFlipboard: Bool { Self.namesFlipboard(root) }
 
     private static func namesFlipboard(_ node: FilterNode) -> Bool {
@@ -715,8 +715,8 @@ public struct FilterQuery: Sendable, Equatable {
         }
     }
 
-    /// Whether `task` matches. Unless the query names `@flipboard`, a switch never does, except an opted-in one
-    /// that is due, judged as due today (`FlipboardSwitch.listing`); `flipboardRule: false` judges every task as it is.
+    /// Whether `task` matches. An opted-in switch that is due is judged as due today (`FlipboardSwitch.listing`); any other switch
+    /// never matches, unless the query names `@flipboard` or `flipboardRule` is false: then it is judged as it is.
     public func matches(_ task: FilterableTask, now: Date = Date(), calendar: Calendar = .current,
                         flipboardRule: Bool = true) -> Bool {
         let ctx = EvalContext(parser: DateExpressionParser(calendar: calendar, now: now))
@@ -736,15 +736,15 @@ public struct FilterQuery: Sendable, Equatable {
             if hideCompleted && task.filterIsCompleted { return false }
             return Self.evalListed(root, task, ctx, flipboardRule: rule)
         }
-        return Self.defaultSort(matched, now: now, calendar: calendar, flipboardRule: rule)
+        return Self.defaultSort(matched, now: now, calendar: calendar)
     }
 
-    /// `eval` with the Flipboard's listing rule: switches are left out, opted-in ones that are due are due today.
+    /// `eval` with the Flipboard's listing rule: switches are left out (`flipboardRule` false: judged as they are), opted-in ones that
+    /// are due are due today.
     private static func evalListed(_ node: FilterNode, _ task: FilterableTask, _ ctx: EvalContext, flipboardRule: Bool) -> Bool {
-        guard flipboardRule else { return eval(node, task, ctx) }
         func listed<T: FilterableTask>(_ task: T) -> Bool {
             switch FlipboardSwitch.listing(for: task, now: ctx.parser.now, calendar: ctx.parser.calendar) {
-            case .hidden: return false
+            case .hidden: return !flipboardRule && eval(node, task, ctx)
             case .today: return eval(node, FlipboardSwitch.listed(task, now: ctx.parser.now, calendar: ctx.parser.calendar), ctx)
             case .unchanged: return eval(node, task, ctx)
             }
@@ -754,11 +754,9 @@ public struct FilterQuery: Sendable, Equatable {
 
     /// `TaskOrdering.dueThenPriority`: the day (undated last); inside a day as on Today, by priority, then the tasks
     /// with a time by time before those without (brief 194); then creation order. Each task by the date it is listed under (a switch
-    /// listed as today's: today, without a time) unless `flipboardRule` is false.
-    public static func defaultSort<T: FilterableTask>(_ tasks: [T], now: Date = Date(), calendar: Calendar = .current,
-                                                      flipboardRule: Bool = true) -> [T] {
-        guard flipboardRule else { return dueThenPriority(tasks, calendar: calendar) }
-        return dueThenPriority(tasks.map { FlipboardSwitch.listed($0, now: now, calendar: calendar) }, calendar: calendar)
+    /// listed as today's: today, without a time).
+    public static func defaultSort<T: FilterableTask>(_ tasks: [T], now: Date = Date(), calendar: Calendar = .current) -> [T] {
+        dueThenPriority(tasks.map { FlipboardSwitch.listed($0, now: now, calendar: calendar) }, calendar: calendar)
             .map(\.base)
     }
 
@@ -1084,7 +1082,7 @@ enum FilterDescriber {
             if p.caseInsensitiveCompare("inbox") == .orderedSame { return "in the Inbox" }
             return p.contains("*") ? "in a project matching \(p)" : "in #\(p)"
         case .label(nil): return "no labels"
-        case .label(let l?): return l.contains("*") ? "with a label matching @\(l)" : "labelled @\(l)"
+        case .label(let l?): return l.contains("*") ? "with a label matching @\(l)" : "labeled @\(l)"
         case .search(let s): return "containing “\(s)”"
         case .completed(true): return "completed"
         case .completed(false): return "not completed"

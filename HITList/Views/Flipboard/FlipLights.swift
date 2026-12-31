@@ -13,7 +13,7 @@ import HITListCore
 // spent half of every second on its main thread while the Flipboard was on show (round 34, measured: 28 s of work
 // a minute). Now the pill is drawn twice, once at its dimmest and once fully lit, and only the lit one's opacity
 // is animated, by an animation scoped to that one modifier (`BreathingPill`): nothing is redrawn, and the
-// animation cannot reach layout. A light changes colour and glow; its frame never animates.
+// animation cannot reach layout. A light changes color and glow; its frame never animates.
 
 /// The pills' look, from plain values.
 enum FlipLightStyle {
@@ -45,7 +45,7 @@ enum FlipLightStyle {
         return breathLow + (1 - breathLow) * (0.5 - 0.5 * cos(2 * .pi * phase))
     }
 
-    /// How brightly `index` of a switch's pills shines, and in which colour (nil: unlit).
+    /// How brightly `index` of a switch's pills shines, and in which color (nil: unlit).
     static func pill(_ index: Int, target: Int, lit: Int, side: Flipboard.Side) -> (tint: Color?, level: Double, ember: Double) {
         if target <= 1 {
             return side == .green ? (green, doneLevel, 0) : (red, 1, 0)
@@ -64,7 +64,7 @@ struct FlipPill: View {
 
     var body: some View {
         let lit = tint != nil && level > 0
-        let colour = tint ?? FlipLightStyle.red
+        let color = tint ?? FlipLightStyle.red
         Capsule(style: .continuous)
             .fill(.white.opacity(0.07))
             .overlay {
@@ -74,7 +74,7 @@ struct FlipPill: View {
             }
             .overlay {
                 Capsule(style: .continuous)
-                    .fill(LinearGradient(colors: [colour.mix(with: .white, by: 0.35), colour],
+                    .fill(LinearGradient(colors: [color.mix(with: .white, by: 0.35), color],
                                          startPoint: .top, endPoint: .bottom))
                     .opacity(lit ? 0.3 + 0.7 * level : 0)
             }
@@ -84,7 +84,7 @@ struct FlipPill: View {
                     .strokeBorder(LinearGradient(colors: [.white.opacity(lit ? 0.35 : 0.12), .clear],
                                                  startPoint: .top, endPoint: .bottom), lineWidth: 0.5)
             }
-            .shadow(color: colour.opacity(lit ? 0.6 * level : 0), radius: 1.5 + 2.5 * level)
+            .shadow(color: color.opacity(lit ? 0.6 * level : 0), radius: 1.5 + 2.5 * level)
             .accessibilityHidden(true)
     }
 }
@@ -277,7 +277,7 @@ struct FlipLights: View {
     }
 }
 
-/// The thin line under the rocker that fills as the interval goes by, in the switch's colour. Drawn by a shape that
+/// The thin line under the rocker that fills as the interval goes by, in the switch's color. Drawn by a shape that
 /// takes its width from the line it fills, so it never measures anything.
 struct FlipLightBar: View {
     var fraction: Double
@@ -286,13 +286,13 @@ struct FlipLightBar: View {
     static let height: CGFloat = 3
 
     var body: some View {
-        let colour = side == .green ? FlipLightStyle.green : FlipLightStyle.red
+        let color = side == .green ? FlipLightStyle.green : FlipLightStyle.red
         Capsule(style: .continuous)
             .fill(.white.opacity(0.07))
             .overlay {
                 FractionCapsule(fraction: min(1, max(0, fraction)))
-                    .fill(colour.opacity(0.9))
-                    .shadow(color: colour.opacity(0.45), radius: 2)
+                    .fill(color.opacity(0.9))
+                    .shadow(color: color.opacity(0.45), radius: 2)
             }
             .frame(height: Self.height)
             .accessibilityHidden(true)
@@ -425,25 +425,25 @@ struct BoardLightsStrip: View {
         }
     }
 
-    private func colour(_ light: BoardLight) -> Color { light.isOn ? FlipLightStyle.green : FlipLightStyle.red }
+    private func color(_ light: BoardLight) -> Color { light.isOn ? FlipLightStyle.green : FlipLightStyle.red }
 
     @ViewBuilder
     private func dot(_ light: BoardLight) -> some View {
         let size = BoardLights.dot
         if shapes && !light.isOn {
-            Circle().strokeBorder(colour(light), lineWidth: 1.6).frame(width: size, height: size)
+            Circle().strokeBorder(color(light), lineWidth: 1.6).frame(width: size, height: size)
         } else {
             Circle()
-                .fill(colour(light).opacity(light.isOn ? FlipLightStyle.doneLevel + 0.13 : 1))
+                .fill(color(light).opacity(light.isOn ? FlipLightStyle.doneLevel + 0.13 : 1))
                 .frame(width: size, height: size)
-                .shadow(color: colour(light).opacity(0.5), radius: 1.5)
+                .shadow(color: color(light).opacity(0.5), radius: 1.5)
         }
     }
 
     private func segment(_ light: BoardLight) -> some View {
         let height = shapes && !light.isOn ? BoardLights.segmentHeight * 0.45 : BoardLights.segmentHeight
         return Capsule(style: .continuous)
-            .fill(colour(light).opacity(light.isOn ? FlipLightStyle.doneLevel + 0.13 : 1))
+            .fill(color(light).opacity(light.isOn ? FlipLightStyle.doneLevel + 0.13 : 1))
             .frame(width: BoardLights.segment, height: height)
             .frame(height: BoardLights.segmentHeight)
     }

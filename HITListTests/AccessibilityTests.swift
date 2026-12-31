@@ -41,8 +41,8 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertEqual(TaskRowSpeech.actionName(isChecked: true, isSwitch: true), "Mark incomplete")
     }
 
-    /// Under Differentiate Without Colour an open task's priority is written as well as coloured.
-    func testPriorityIsWrittenOnlyWhereColourAloneToldIt() {
+    /// Under Differentiate Without Color an open task's priority is written as well as colored.
+    func testPriorityIsWrittenOnlyWhereColorAloneToldIt() {
         XCTAssertEqual(PriorityWords.shown(.p1, isChecked: false), "P1")
         XCTAssertEqual(PriorityWords.shown(.p3, isChecked: false), "P3")
         XCTAssertNil(PriorityWords.shown(.p4, isChecked: false), "no priority, nothing to say")

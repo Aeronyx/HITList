@@ -21,6 +21,8 @@ enum TaskRowSpeech {
         var priority: Priority = .p4
         var checklist: SubtaskProgress?
         var labels: [String] = []
+        /// One of them hides it from Claude (the row's lock).
+        var isHiddenFromClaude = false
         /// A shared task's people ("Shared with Sam and Alex").
         var people: String?
         var group: String?
@@ -40,6 +42,7 @@ enum TaskRowSpeech {
         if !parts.labels.isEmpty {
             words.append((parts.labels.count == 1 ? "label " : "labels ") + parts.labels.joined(separator: ", "))
         }
+        if parts.isHiddenFromClaude { words.append(HiddenFromClaude.spoken) }
         if let people = parts.people { words.append(people) }
         if let group = parts.group { words.append(group) }
         if let notes = parts.notes, !notes.isEmpty { words.append(notes) }
@@ -59,8 +62,8 @@ enum TaskRowSpeech {
     #endif
 }
 
-/// The priority written out ("P1") where colour alone told it, for Differentiate Without Colour (brief 94): an open
-/// task's P1 to P3; nothing for P4 (no priority) or a checked task, whose circle is grey anyway.
+/// The priority written out ("P1") where color alone told it, for Differentiate Without Color (brief 94): an open
+/// task's P1 to P3; nothing for P4 (no priority) or a checked task, whose circle is gray anyway.
 enum PriorityWords {
     static func shown(_ priority: Priority, isChecked: Bool) -> String? {
         guard !isChecked, priority != .p4 else { return nil }

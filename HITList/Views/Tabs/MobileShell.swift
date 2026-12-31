@@ -5,10 +5,10 @@ import HITListCore
 #endif
 
 #if os(iOS)
-/// The iPhone shell (compact width): one screen per tab (Inbox, Today, Upcoming, Flipboard), each in its
-/// own `NavigationStack`, Browse pushed onto the current tab's stack (`MobileDestination.browse`), the floating island `MobileTabBar` near the bottom and the oval "+" above its right
-/// end. The island and the "+" are on every tab and every pushed screen (a Group, a label, a filter); the
-/// "+" hides while a popout is up. `ContentView` applies `popoutHost` outside this view, so popouts draw
+/// The iPhone shell (compact width): one page per `MobileTab` (Inbox, Today, Upcoming, Browse, and the Flipboard, which the bar does
+/// not hold), each in its own `NavigationStack`, the floating island `MobileTabBar` near the bottom, the oval "+" above its right
+/// end and the Flipboard's round button above its left. They are on every page and every pushed screen (a Group, a label, a filter); the
+/// two buttons hide while a popout is up. `ContentView` applies `popoutHost` outside this view, so popouts draw
 /// over the island. On iOS 26 the island and the "+" are Liquid Glass (`hitGlass`) in one `HITGlassContainer`.
 ///
 /// `place` (kept by `ContentView`) is where the shell starts and what it reports back: the tab and what
@@ -16,8 +16,8 @@ import HITListCore
 /// and unfolding hands the sidebar the list on show here (brief 45).
 ///
 /// Where the system puts its bars in a column on one edge (the Duo's outer display, `\.islandPlacement`), the
-/// island stands upright in that column with the "+" at its foot, and the lists keep the whole height
-/// (`IslandPlacement`, brief 50). The tab, the pushed screens and any open popout stay as they are when it
+/// island stands upright in that column with the "+" at its foot, the Flipboard's button beside the "+", and the lists keep the whole
+/// height (`IslandPlacement`, brief 50). The tab, the pushed screens and any open popout stay as they are when it
 /// changes sides: only the chrome moves.
 struct MobileShell: View {
     @Environment(PopoutController.self) private var popouts
@@ -33,26 +33,22 @@ struct MobileShell: View {
     @State private var nextFrame = NextFrame()
     /// How many times the page has changed: each page lies over the one it takes the place of (`HITMotion.tabSwitchTransition`).
     @State private var turns = 0
-    /// The pushed screens of the tab on show: `MobileDestination.browse` and the `SidebarItem` lists pushed
-    /// from Browse. A tab left for another goes back to its first screen (`popToRoot`); only the start place
+    /// The lists pushed on the tab on show: those opened from Browse, and Completed from another list's foot.
+    /// A tab left for another goes back to its first screen (`popToRoot`); only the start place
     /// (`place`, handed over by a fold) arrives with screens already pushed.
-    @State private var paths: [MobileTab: NavigationPath]
-    /// The same screens as values (`PhoneStack`): a `NavigationPath` can't be read back.
-    @State private var stacks: [MobileTab: PhoneStack]
+    @State private var paths: [MobileTab: [SidebarItem]]
     @State private var now = Date()
-    /// What the magnifying glass at the top right does, on every screen.
-    @State private var browse = BrowseOpener()
+    /// What the pages ask of the shell and hear from it.
+    @State private var pages = ShellPages()
     /// The on-screen keyboard is up: the upright island and its "+" step aside (`IslandPlacement.showsChrome`).
     @State private var keyboardUp = false
 
     init(place: Binding<ShellPlace>) {
         _place = place
         let start = place.wrappedValue
-        let stack = PhoneStack(start.routes)
         _tab = State(initialValue: start.tab)
         _chosen = State(initialValue: start.tab)
-        _paths = State(initialValue: start.routes.isEmpty ? [:] : [start.tab: stack.path])
-        _stacks = State(initialValue: start.routes.isEmpty ? [:] : [start.tab: stack])
+        _paths = State(initialValue: [start.tab: start.routes])
     }
 
     private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
@@ -95,7 +91,7 @@ struct MobileShell: View {
             popouts.closeAll()
             turn(to: new)
         }
-        // Leaving a tab takes it back to its first screen (brief 63, George: Browse opened on a tab should be
+        // Leaving a tab takes it back to its first screen (brief 63, George: what was opened on a tab should be
         // gone when you come back to it). Its stack is still fading out, and keeps the frame it left on.
         .onChange(of: tab) { left, new in
             turns += 1
@@ -116,20 +112,8 @@ struct MobileShell: View {
         }
         // Siri / Shortcuts "Open Today / Inbox / Upcoming" (brief 46).
         .intentRouting(tab: $tab)
-        .onAppear {
-            // By the bindings alone: a closure over the shell would hold the opener that holds it.
-            let paths = $paths, stacks = $stacks, tab = $tab
-            browse.open = { [weak browse] screen in
-                let tab = tab.wrappedValue
-                let depth = paths.wrappedValue[tab]?.count ?? 0
-                switch stacks.wrappedValue[tab, default: PhoneStack()].browseStep(from: screen, depth: depth) {
-                case .push?: paths.wrappedValue[tab, default: NavigationPath()].append(MobileDestination.browse)
-                case .back(let screens)?: paths.wrappedValue[tab]?.removeLast(screens)
-                case .search?: browse?.searchRequests += 1
-                case nil: break
-                }
-            }
-        }
+        // By the binding alone: a closure over the shell would hold the object that holds it.
+        .onAppear { pages.show = { [chosen = $chosen] in chosen.wrappedValue = $0 } }
         #if DEBUG || RESPONSE_PROBE
         .modifier(ProbeHooks(tab: $chosen, open: probeOpen))
         #endif
@@ -192,18 +176,12 @@ struct MobileShell: View {
     #endif
 
     #if DEBUG || RESPONSE_PROBE
-    /// The autopilot's "open" (brief 193): a tab's own list switches to that tab; any other list is pushed on the tab on
-    /// show behind Browse, as Browse's row pushes it; nil pushes Browse alone.
+    /// The autopilot's "open" (brief 193): a tab's own list switches to that tab; any other list is pushed on Browse, as its row
+    /// there pushes it; nil is Browse alone.
     private func probeOpen(_ item: SidebarItem?) {
-        if let item, let own = ShellPlace.tab(for: item) {
-            if own == tab { popToRoot(own) } else { tab = own }
-            return
-        }
-        var path = NavigationPath()
-        path.append(MobileDestination.browse)
-        if let item { path.append(item) }
-        stacks[tab] = PhoneStack()
-        paths[tab] = path
+        let own = item.flatMap(ShellPlace.tab(for:)) ?? .browse
+        if own == tab { popToRoot(own) } else { tab = own }
+        if let item, own == .browse { paths[own] = [item] }
     }
     #endif
 
@@ -217,7 +195,7 @@ struct MobileShell: View {
     }
 
     /// The outer camera's middle, measured from the bar column's left edge, when the system reports it.
-    private func cameraCentre(_ placement: IslandPlacement) -> CGFloat? {
+    private func cameraCenter(_ placement: IslandPlacement) -> CGFloat? {
         guard let camera = bar.camera else { return nil }
         return placement == .side(.leading) ? camera.midX + bar.insets.leading : camera.midX - bar.width
     }
@@ -251,6 +229,10 @@ struct MobileShell: View {
                     .padding(.trailing, IslandMetrics.sideInset)
                 tabBar(axis: .horizontal)
             }
+            // Across from the "+", on its line: both are as tall.
+            .overlay(alignment: .topLeading) {
+                flipboardButton.padding(.leading, IslandMetrics.flipboardButtonInset)
+            }
         case .side(let edge):
             // Upright in the bar column, the "+" at its foot, standing on the home indicator's gap. The column
             // is the safe area on that edge, so the stack steps out of it; where the column is narrower than the
@@ -265,49 +247,59 @@ struct MobileShell: View {
                 if placement.showsChrome(keyboardUp: keyboardUp) {
                     VStack(spacing: IslandMetrics.sideAddButtonGap) {
                         tabBar(axis: .vertical)
-                            .overlay(alignment: CompanionPerch.alignment(.island)) { CompanionPerch.island(pushed: !(paths[tab]?.isEmpty ?? true)) }
+                            .overlay(alignment: CompanionPerch.alignment(.island)) { CompanionPerch.island(pushed: isPushed) }
                         IslandAddButton { popouts.openQuickAdd() }
                     }
                     .transition(.opacity)
                 }
             }
-            // On the system's centre line: under the camera, as its own controls are.
-            .offset(x: IslandPlacement.sideOffset(columnWidth: column, cameraCentre: cameraCentre(placement)))
+            // On the system's center line: under the camera, as its own controls are.
+            .offset(x: IslandPlacement.sideOffset(columnWidth: column, cameraCenter: cameraCenter(placement)))
             .padding(.bottom, IslandMetrics.bottomGap + BarColumnDebug.statusPad)
             .frame(width: column)
             .ignoresSafeArea(.container, edges: edge == .leading ? .leading : .trailing)
             .transition(.opacity)
+            // Beside the "+", on its line, at the foot of the lists: under the same thumb, and the system's column keeps its room.
+            ZStack {
+                if placement.showsChrome(keyboardUp: keyboardUp) { flipboardButton.transition(.opacity) }
+            }
+            .padding(edge == .leading ? .leading : .trailing, IslandMetrics.flipboardButtonSideGap)
+            .padding(.bottom, IslandMetrics.bottomGap + BarColumnDebug.statusPad)
+            .transition(.opacity)
         }
     }
+
+    private var flipboardButton: some View { FlipboardButton(selection: $chosen, onReselect: pressedAgain) }
 
     private func tabBar(axis: Axis) -> some View {
-        MobileTabBar(selection: $chosen, day: Calendar.current.component(.day, from: now), axis: axis) { reselected in
-            // Tapping the current tab again goes back to its first screen; on it, to where it opens and then to its top.
-            let isPushed = !(paths[reselected] ?? NavigationPath()).isEmpty
-            popToRoot(reselected)
+        MobileTabBar(selection: $chosen, day: Calendar.current.component(.day, from: now), axis: axis, onReselect: pressedAgain)
+    }
+
+    /// The current tab pressed again goes back to its first screen; on it, to where it opens and then to its top. Browse goes on from
+    /// there into its search field, and says itself how (`BrowseView.pressedAgain`).
+    private func pressedAgain(_ tab: MobileTab) {
+        guard tab == self.tab else { return } // the second press of a quick two: the page is still on its way
+        if isPushed {
+            popToRoot(tab)
             report()
-            if !isPushed { PagePlaces.shared.pressedAgain() }
+        } else if tab == .browse {
+            pages.browsePresses += 1
+        } else {
+            PagePlaces.shared.pressedAgain()
         }
     }
 
-    /// Takes `tab` back to its first screen: re-tapping it, or leaving it for another tab.
-    private func popToRoot(_ tab: MobileTab) {
-        paths[tab] = nil
-        stacks[tab] = nil
-    }
+    /// A list lies over the first screen of the tab on show.
+    private var isPushed: Bool { !(paths[tab] ?? []).isEmpty }
 
-    private func path(_ tab: MobileTab) -> Binding<NavigationPath> {
-        Binding(get: { paths[tab] ?? NavigationPath() }, set: { path in
-            paths[tab] = path
-            stacks[tab, default: PhoneStack()].sync(count: path.count)
+    /// Takes `tab` back to its first screen: re-tapping it, or leaving it for another tab.
+    private func popToRoot(_ tab: MobileTab) { paths[tab] = nil }
+
+    private func path(_ tab: MobileTab) -> Binding<[SidebarItem]> {
+        Binding(get: { paths[tab] ?? [] }, set: {
+            paths[tab] = $0
             report()
         })
-    }
-
-    /// A pushed screen is on show on `tab`'s stack, at its path's depth.
-    private func appeared(_ route: MobileRoute, on tab: MobileTab) {
-        stacks[tab, default: PhoneStack()].appeared(route, depth: paths[tab]?.count ?? 0)
-        report()
     }
 
     /// Shows the page of the tab just tapped, one frame after the island has shown the tap (round 43). Building a page takes
@@ -324,7 +316,9 @@ struct MobileShell: View {
 
     /// Hands `ContentView` where this shell is.
     private func report() {
-        let now = ShellPlace(tab: tab, routes: stacks[tab]?.routes ?? [])
+        var now = place
+        now.tab = tab
+        now.routes = paths[tab] ?? []
         if place != now { place = now }
     }
 
@@ -332,21 +326,10 @@ struct MobileShell: View {
     private func stack(for tab: MobileTab) -> some View {
         NavigationStack(path: path(tab)) {
             root(tab)
-                .environment(\.mobileChrome, MobileChrome(screen: .tabRoot, browse: browse))
+                .environment(\.mobileChrome, MobileChrome(pages: pages))
                 .navigationDestination(for: SidebarItem.self) { item in
                     ListScreen(item: item)
-                        .environment(\.mobileChrome, MobileChrome(screen: .list, browse: browse))
-                        .onAppear { appeared(.list(item), on: tab) }
-                }
-                .navigationDestination(for: MobileDestination.self) { destination in
-                    switch destination {
-                    case .browse:
-                        BrowseView()
-                            .environment(\.mobileChrome, MobileChrome(screen: .browse, browse: browse))
-                            // Brief 212: search's "All N completed matches" pushes Completed on this stack.
-                            .environment(\.pushList) { paths[tab, default: NavigationPath()].append($0) }
-                            .onAppear { appeared(.browse, on: tab) }
-                    }
+                        .environment(\.mobileChrome, MobileChrome(pages: pages))
                 }
         }
     }
@@ -367,8 +350,12 @@ struct MobileShell: View {
         switch tab {
         case .inbox: ListScreen(item: .inbox)
         case .today: ListScreen(item: .today)
-        case .flipboard: ListScreen(item: .flipboard)
         case .upcoming: ListScreen(item: .upcoming)
+        case .browse:
+            BrowseView()
+                // Brief 212: search's "All N completed matches" pushes Completed on this stack.
+                .environment(\.pushList) { paths[tab, default: []].append($0) }
+        case .flipboard: ListScreen(item: .flipboard)
         }
     }
 }

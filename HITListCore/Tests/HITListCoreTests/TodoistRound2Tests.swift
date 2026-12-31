@@ -234,9 +234,9 @@ final class TodoistRound2Tests: XCTestCase {
     }
 }
 
-/// Item 22: the "does not come across" list names descriptions, favourites and sub-tasks' durations.
+/// Item 22: the "does not come across" list names descriptions, favorites and sub-tasks' durations.
 final class TodoistRound2LeftBehindTests: XCTestCase {
-    func testDescriptionsFavouritesAndSubTaskDurationsAreSaid() throws {
+    func testDescriptionsFavoritesAndSubTaskDurationsAreSaid() throws {
         let account = try TodoistAccount.read(sync: Data(#"""
         {"projects":[{"id":"inbox","name":"Inbox","inbox_project":true,"description":""},
                      {"id":"w","name":"Work","description":"Stuff to buy","is_favorite":true,"child_order":1}],
@@ -248,13 +248,13 @@ final class TodoistRound2LeftBehindTests: XCTestCase {
         """#.utf8))
         let plan = TodoistAccountMapping.plan(account, existing: TodoistExisting(), now: Fixed.now, calendar: Fixed.calendar)
         XCTAssertEqual(plan.account?.descriptionsLeft, 4)
-        XCTAssertEqual(plan.account?.favouritesLeft, 2)
+        XCTAssertEqual(plan.account?.favoritesLeft, 2)
         XCTAssertEqual(plan.account?.subtaskDurations, 1)
         XCTAssertTrue(plan.accountNotes.contains("4 descriptions of projects, sections, labels or filters stay in Todoist."), "\(plan.accountNotes)")
-        XCTAssertTrue(plan.accountNotes.contains("2 favourites stay in Todoist: HITList has none."))
+        XCTAssertTrue(plan.accountNotes.contains("2 favorites stay in Todoist: HITList has none."))
         XCTAssertTrue(plan.accountNotes.contains("1 sub-task’s duration is kept in its parent’s notes."))
         XCTAssertTrue(plan.leftBehindText.contains("Descriptions of projects, sections, labels and filters, left in Todoist: 4"))
-        XCTAssertTrue(plan.leftBehindText.contains("Favourites, left in Todoist: 2"))
+        XCTAssertTrue(plan.leftBehindText.contains("Favorites, left in Todoist: 2"))
         XCTAssertTrue(plan.leftBehindText.contains("Sub-tasks’ durations, kept in their parent’s notes: 1"))
     }
 }

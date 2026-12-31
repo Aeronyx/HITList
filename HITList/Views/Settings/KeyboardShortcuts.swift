@@ -13,7 +13,7 @@ struct HITShortcut: Identifiable, Equatable {
             case .lists: "Task lists"
             case .cards: "Task and quick-add cards"
             case .notes: "Descriptions"
-            case .calendar: "Calendar card"
+            case .calendar: "Date menu"
             case .editors: "Editors (Group, label, filter)"
             case .inboxReview: "Inbox review"
             }
@@ -84,17 +84,22 @@ enum HITShortcuts {
     static let notesPasteLetters = HITShortcut("notesPasteLetters", "Paste without formatting", .notes,
                                                KeyboardShortcut("v", modifiers: [.command, .option, .shift]))
     static let notesConfirm = HITShortcut("notesConfirm", "Save or add the task", .notes, KeyboardShortcut(.return, modifiers: .command))
-    // Calendar
-    static let calendarMove = HITShortcut("calendarMove", "Move the selected day", .calendar, keys: ["←", "→", "↑", "↓"])
-    static let calendarPick = HITShortcut("calendarPick", "Pick the selected day", .calendar,
+    // The date menu (`DatePreset.key` reads the first four)
+    static let dateToday = HITShortcut("dateToday", "Today", .calendar, KeyboardShortcut("t", modifiers: []))
+    static let dateTomorrow = HITShortcut("dateTomorrow", "Tomorrow", .calendar, KeyboardShortcut("m", modifiers: []))
+    static let dateWeekend = HITShortcut("dateWeekend", "This weekend", .calendar, KeyboardShortcut("w", modifiers: []))
+    static let dateNextWeek = HITShortcut("dateNextWeek", "Next week", .calendar, KeyboardShortcut("n", modifiers: []))
+    static let calendarMove = HITShortcut("calendarMove", "Move along the choices, or the days", .calendar, keys: ["←", "→", "↑", "↓"])
+    static let calendarPick = HITShortcut("calendarPick", "Pick the one you are on", .calendar,
                                           KeyboardShortcut(.return, modifiers: []))
+    static let calendarBack = HITShortcut("calendarBack", "Back to the choices, then close", .calendar, KeyboardShortcut(.escape, modifiers: []))
     // Editors
     static let editorSave = HITShortcut("editorSave", "Save", .editors, KeyboardShortcut(.return, modifiers: .command))
     static let editorCancel = HITShortcut("editorCancel", "Cancel", .editors, KeyboardShortcut(.escape, modifiers: []))
     // Inbox review (the keys on each button there)
     static let reviewToday = HITShortcut("reviewToday", "Today", .inboxReview, KeyboardShortcut("t", modifiers: []))
     static let reviewTomorrow = HITShortcut("reviewTomorrow", "Tomorrow", .inboxReview, KeyboardShortcut("m", modifiers: []))
-    static let reviewPickDate = HITShortcut("reviewPickDate", "Pick date…", .inboxReview, KeyboardShortcut("d", modifiers: []))
+    static let reviewPickDate = HITShortcut("reviewPickDate", "Pick a date…", .inboxReview, KeyboardShortcut("d", modifiers: []))
     static let reviewGroup = HITShortcut("reviewGroup", "Move to Group", .inboxReview, KeyboardShortcut("p", modifiers: []))
     static let reviewLabel = HITShortcut("reviewLabel", "Add label", .inboxReview, KeyboardShortcut("l", modifiers: []))
     static let reviewSkip = HITShortcut("reviewSkip", "Skip", .inboxReview, KeyboardShortcut(.rightArrow, modifiers: []))
@@ -112,7 +117,7 @@ enum HITShortcuts {
         dayEarlier, dayLater, addAndContinue, closeCard, intoPicker,
         notesBold, notesItalic, notesUnderline, notesStrikethrough, notesBullets, notesNumbers, notesIndent, notesOutdent,
         notesPasteLetters, notesConfirm,
-        calendarMove, calendarPick,
+        dateToday, dateTomorrow, dateWeekend, dateNextWeek, calendarMove, calendarPick, calendarBack,
         editorSave, editorCancel,
         reviewToday, reviewTomorrow, reviewPickDate, reviewGroup, reviewLabel, reviewSkip, reviewDelete,
         reviewEditTitle, reviewUndo, reviewDone,

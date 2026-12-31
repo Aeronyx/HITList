@@ -11,13 +11,13 @@ import Foundation
 
 extension CompanionCharacter {
     /// Phase: Mocha's companion (round 23, brief 118). One sheet, floating: a small cloth dropped over nothing and
-    /// hanging in the air, in the "+"'s own colour (the theme's accent, Mocha's mauve), see-through (round 24, brief 121:
+    /// hanging in the air, in the "+"'s own color (the theme's accent, Mocha's mauve), see-through (round 24, brief 121:
     /// `seeThrough` at the crown, clearing down its rows by `thinning` to a nearly clear hem whose lowest row breaks into
     /// a checker of the veil; the crown's upper side lit in the accent's light). No head and no body: one drape, its crown rounded and leaning two pixels as it drifts, its sides
     /// soft S-curves widening to a hem of four waves of unequal width and depth, the last trailing off to the left at
     /// hem level like the tail of a sheet in a draught; a few folds in the accent's shade follow the waves. Nothing
     /// sticks out sideways above the hem, in any frame; its tail thins to a wisp of the veil. Its face is two black eyes
-    /// (round 25, brief 129: 0.9.7's again, the window's colour, solid on the see-through body, no glow), each with a
+    /// (round 25, brief 129: 0.9.7's again, the window's color, solid on the see-through body, no glow), each with a
     /// white pupil, low and to the right by day, set a little above the middle and well apart, and a one-pixel mouth;
     /// they stay solid while its body fades. In the rain it looks down and to the left, at the water gathering under it
     /// (round 27, brief 134); in light snow it looks down

@@ -99,9 +99,10 @@ public enum TransportEvent: Sendable {
     /// T11.
     case zoneLost(ZoneLoss)
     /// The fetch ended: everything up to now has been delivered (`error` nil), or it stopped early and will be
-    /// tried again (`error`: its words, for the log and the status line). `CloudKitTransport` also gives words, from
-    /// the second fetch under its state on, while a record it could not read is still owed (brief 149).
-    case didFetch(error: String?)
+    /// tried again (`error`: what kind of trouble it was, its words for the status line, and the log's own).
+    /// `CloudKitTransport` also tells one, from the second fetch under its state on, while a record it could not read is
+    /// still owed (brief 149).
+    case didFetch(error: SyncTrouble?)
     /// Told during a fetch, before its `didFetch`: records of ours iCloud holds that this transport fetched and could
     /// not read and still owes (`CloudKitTransport`, 16c; brief 160). The brain does not take the fetch as proof that
     /// iCloud lacks these keys. Told only when some are owed: a fetch that tells none owes none.
@@ -112,7 +113,7 @@ public enum TransportEvent: Sendable {
     /// named here has left the pending list before the event is delivered, so one the delegate adds back while
     /// handling it stays.
     case sent(saved: [CloudRecord], removed: [SyncKey], failed: [SyncKey: SendFailure])
-    case didSend(error: String?)
+    case didSend(error: SyncTrouble?)
 }
 
 public protocol SyncTransportDelegate: AnyObject, Sendable {
@@ -124,6 +125,14 @@ public protocol SyncTransportDelegate: AnyObject, Sendable {
     /// The record to send for a pending save, as it is now (T3). Nil when there is nothing to send for it after all:
     /// the transport drops the pending change.
     func recordToSend(_ key: SyncKey) async -> OutgoingRecord?
+
+    /// T15: iCloud answered something in the fetch or the send under way that is no event of the brain's (which zones
+    /// changed, the zone made). A sign of life for whoever waits (`PatientTransport`); the brain has no use for it.
+    func heardFromICloud(_ work: SyncWork) async
+}
+
+extension SyncTransportDelegate {
+    public func heardFromICloud(_ work: SyncWork) async {}
 }
 
 /// The road to iCloud. The transport owns: the zone (it makes it when it is missing), the bookmark of what has been
@@ -157,6 +166,16 @@ public protocol SyncTransport: AnyObject, Sendable {
     /// Forgets the bookmark and the pending list: the next fetch brings every record in the zone (T13). For a
     /// ledger that was reset.
     func reset() async
+
+    /// T15: gives up the fetch or the send under way, in which iCloud has been silent for too long. Its call returns
+    /// soon, throwing, and tells no end (unless it ended well in that moment); a new one may be asked for as soon as this
+    /// returns, which it always does within seconds. The bookmark, the list, the account and the zone stay as they are,
+    /// and what arrived until now was delivered as ever.
+    func giveUp(_ work: SyncWork) async
+}
+
+extension SyncTransport {
+    public func giveUp(_ work: SyncWork) async {}
 }
 
 /// Where a transport keeps its own state between launches (CloudKit: `CKSyncEngine.State.Serialization`, encoded).

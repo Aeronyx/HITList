@@ -4,7 +4,7 @@ extension View {
     /// Grows what takes a press, and VoiceOver's frame, by `horizontal` and `vertical` points on each side, into
     /// empty space around a small control (brief 94: the audit's targets too small). Put it on the control's label and
     /// `hitOutsetLayout` with the same values on the control: the layout, and so everything on screen, stays where it
-    /// was. Never grow into a neighbour that takes presses itself.
+    /// was. Never grow into a neighbor that takes presses itself.
     ///
     ///     Button(action: back) { Image(systemName: "chevron.left").hitOutset(horizontal: 12, vertical: 6) }
     ///         .hitOutsetLayout(horizontal: 12, vertical: 6)

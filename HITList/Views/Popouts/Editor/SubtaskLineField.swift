@@ -48,7 +48,7 @@ import UIKit
 
 private final class BackspaceTextField: UITextField {
     var onDeleteEmpty: () -> Void = {}
-    /// The owner asked for the cursor; honoured as soon as the field is in a window (a line just
+    /// The owner asked for the cursor; honored as soon as the field is in a window (a line just
     /// revealed is updated before it is).
     var wantsFocus = false
 
@@ -329,7 +329,7 @@ private struct LineFieldRepresentable: NSViewRepresentable {
 /// Reports when a click (or Tab) puts the cursor in it.
 private final class FocusReportingTextField: NSTextField {
     var onFocus: () -> Void = {}
-    /// The owner asked for the cursor and has not changed its mind; honoured once the field is in a window.
+    /// The owner asked for the cursor and has not changed its mind; honored once the field is in a window.
     var wantsFocus = false
 
     func takeWantedFocus(tint: NSColor? = nil) {

@@ -101,7 +101,7 @@ final class TimedBeforeUntimedUITests: XCTestCase {
     private func openFromBrowse(_ name: String) {
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         if !(row.exists && row.isHittable) {
-            let browse = app.buttons["browseButton"].firstMatch
+            let browse = app.buttons["tab-browse"].firstMatch
             XCTAssertTrue(browse.waitForExistence(timeout: 3), "Browse")
             browse.tap()
             pause()

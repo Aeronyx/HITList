@@ -9,7 +9,7 @@ extension CompanionCharacter {
     /// on a lion cub's body, drawn as the other seven are drawn. He sits three-quarters on, his head facing you on the
     /// left: two feathered ear tufts, two large eyes, each a dark 2 x 2 pupil in a ring of light, a small hooked beak in
     /// the theme's warm peach; a pale ruff; his front feet an eagle's talons in the same peach, his back half a lion
-    /// cub's, one flat grey with a rounded rump and a pale hind paw; a folded wing lying on his flank like a saddle,
+    /// cub's, one flat gray with a rounded rump and a pale hind paw; a folded wing lying on his flank like a saddle,
     /// darker than him, its leading edge light along his back and three light feather tips; a short lion's tail curled
     /// up behind with a soft, lopsided tuft. Every few seconds an idle: a blink, a slow blink, a twinkle, a glance, an
     /// ear tuft flicked, the tuft swished, a cheep, his feathers ruffled; or a little loop: the tuft wagged, a yawn, a

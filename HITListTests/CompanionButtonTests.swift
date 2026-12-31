@@ -457,7 +457,7 @@ final class CompanionButtonTests: XCTestCase {
     /// Its seat (briefs 100 and 109): it stands on top of its host. On the "+" (SwiftUI's continuous capsule, the lower
     /// of it and the circular one at each point) every column of every still on the edge row (its soles) has the "+"
     /// right under it, to under half a device pixel at 3x, and nothing of it is below that row in any frame it has:
-    /// no boot over the "+"'s face. Centred on the "+". On the Mac's field (flat) the same.
+    /// no boot over the "+"'s face. Centered on the "+". On the Mac's field (flat) the same.
     func testItStandsOnThePlus() {
         let size = FloatingAddButton.size
         let rect = CGRect(origin: .zero, size: size)
@@ -489,7 +489,7 @@ final class CompanionButtonTests: XCTestCase {
             let below = frame.rows[button.seatRow...].joined()
             XCTAssertTrue(below.allSatisfy { $0 == CompanionInk.clear }, "\(frame.name): nothing over the host's face")
         }
-        // Centred on the "+": its soles' middle within a point of the button's.
+        // Centered on the "+": its soles' middle within a point of the button's.
         let seat = button.rows("rest")![edge].map { $0 }
         let first = seat.firstIndex { $0 != CompanionInk.clear }!
         let last = seat.lastIndex { $0 != CompanionInk.clear }!

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The task editor's measurements. Everything in the editor shares two left edges: icons and check
-/// circles centre in `iconColumn`, and text starts at `textLeading`, so the title, the Group, the date
+/// circles center in `iconColumn`, and text starts at `textLeading`, so the title, the Group, the date
 /// and every sub-task line up the way George checks them.
 enum EditorMetrics {
     /// Inside a card, left and right.
@@ -13,7 +13,7 @@ enum EditorMetrics {
     static let checkSize: CGFloat = 20
     static let subtaskCheckSize: CGFloat = 17
     static let iconSize: CGFloat = 14
-    /// One line of the title, which the check circle centres on.
+    /// One line of the title, which the check circle centers on.
     static let titleLine: CGFloat = 24
     /// One line of a sub-task.
     static let subtaskLine: CGFloat = 20
@@ -40,7 +40,7 @@ enum EditorMetrics {
 
 /// A card in the task editor: the slate surface on the editor's darker ground, 14 pt corners and the
 /// faint border `HITGroup` uses, so the title block and the checklist read as cards (Todoist's task view,
-/// in HITList's colours).
+/// in HITList's colors).
 struct EditorCard<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -63,7 +63,7 @@ struct EditorHairline: View {
     }
 }
 
-/// A tappable row of the title card: a tinted icon in the icon column, its value (or a grey placeholder),
+/// A tappable row of the title card: a tinted icon in the icon column, its value (or a gray placeholder),
 /// and an optional trailing detail. Pressed and hovered rows lift to `Theme.elevated`.
 struct EditorRow<Trailing: View>: View {
     let title: String
@@ -86,14 +86,17 @@ struct EditorRow<Trailing: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: EditorMetrics.gap) {
-                Image(systemName: systemImage)
-                    .font(.system(size: EditorMetrics.iconSize, weight: .medium))
-                    .foregroundStyle(tint)
-                    .frame(width: EditorMetrics.iconColumn)
-                Text(title)
-                    .font(HITType.body)
-                    .foregroundStyle(isPlaceholder ? Theme.secondaryText : HITColor.text)
-                    .lineLimit(1)
+                HStack(spacing: EditorMetrics.gap) {
+                    Image(systemName: systemImage)
+                        .font(.system(size: EditorMetrics.iconSize, weight: .medium))
+                        .foregroundStyle(tint)
+                        .frame(width: EditorMetrics.iconColumn)
+                    Text(title)
+                        .font(HITType.body)
+                        .foregroundStyle(isPlaceholder ? Theme.secondaryText : HITColor.text)
+                        .lineLimit(1)
+                }
+                .pickerWords()
                 Spacer(minLength: HITSpacing.s)
                 trailing
             }

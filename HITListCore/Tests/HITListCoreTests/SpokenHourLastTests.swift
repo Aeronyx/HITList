@@ -2,8 +2,8 @@ import XCTest
 @testable import HITListCore
 
 /// Brief 185, the supervisor's last refinements of its own guards (after the third review): the plural guard only where
-/// the time opens the text, and a capitalised word a plural only before another capital; "oven" in the temperature rule;
-/// the street guard only on the word after a capitalised next word, and "place" no count's word.
+/// the time opens the text, and a capitalized word a plural only before another capital; "oven" in the temperature rule;
+/// the street guard only on the word after a capitalized next word, and "place" no count's word.
 final class SpokenHourLastTests: XCTestCase {
     func read(_ text: String) -> QuickAddResult {
         QuickAddParser(now: Fixed.now, calendar: Fixed.calendar).parse(SpokenTask.text(from: text) ?? text)
@@ -37,7 +37,7 @@ final class SpokenHourLastTests: XCTestCase {
     func testAPluralWhereTheTimeOpensTheText() {
         assertNoTime(["Task, at three locations, check the stock.", "At ten classes start", "at four Corners Pizza",
                       "At two Rivers Casino trip"])
-        // A capitalised word is a name, not a plural, unless the next word has a capital too.
+        // A capitalized word is a name, not a plural, unless the next word has a capital too.
         assertTime(["At one James lunch", "At four Chris drops off the car"])
     }
 
@@ -51,7 +51,7 @@ final class SpokenHourLastTests: XCTestCase {
 
     // MARK: 3 The street guard, and "place"
 
-    func testOnlyAStreetWordAfterACapitalisedWordMakesAnAddress() {
+    func testOnlyAStreetWordAfterACapitalizedWordMakesAnAddress() {
         assertTime(["Task, tomorrow at two Court hearing.", "tomorrow at four Way of the Warrior class",
                     "tomorrow at ten Drive In Movie night", "Task, tomorrow at three place the order."])
         assertNoTime(["tomorrow at five Main Street drop off the keys", "tomorrow at one Oak Court party",

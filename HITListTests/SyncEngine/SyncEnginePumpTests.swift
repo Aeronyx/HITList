@@ -25,7 +25,7 @@ final class SyncEnginePumpTests: XCTestCase {
     private func engine(_ name: String, pumps: Bool, container: ModelContainer) async -> SyncEngine {
         let cloud = self.cloud!
         let engine = SyncEngine(container: container, ledger: .inMemory(), storeURL: nil, board: SyncEngineBoard(),
-                                drivesSync: pumps, retryDelays: [.milliseconds(40), .milliseconds(80)]) { ledger in
+                                drivesSync: pumps, ladder: [0.04, 0.08], patience: .once) { ledger in
             FakeTransport(cloud: cloud, device: name, state: ledger)
         }
         engines.append(engine)

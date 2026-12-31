@@ -117,6 +117,9 @@ public struct SyncStatus: Equatable, Sendable {
     /// The words of the last thing that went wrong and has not been put right since: a fetch or a send that stopped
     /// early, or a backup that failed. (Refusals for good are `refusal`, apart, since 2026-11-15.)
     public var lastError: String?
+    /// The same trouble with its kind, when it was a fetch's or a send's: what the marks and the next try go by. Nil for a
+    /// backup that failed (`lastError` alone), and with nothing wrong.
+    public var trouble: SyncTrouble?
     /// Records iCloud refused for good (too large, or rejected): kept out of the pending list until the item
     /// changes again, never retried in a loop.
     public var refused: [SyncKey]
@@ -125,13 +128,15 @@ public struct SyncStatus: Equatable, Sendable {
     public var refusal: String?
 
     public init(state: State = .off, waiting: Int = 0, firstFetchDone: Bool = false, lastFetchEnded: Date? = nil,
-                lastSendEnded: Date? = nil, lastError: String? = nil, refused: [SyncKey] = [], refusal: String? = nil) {
+                lastSendEnded: Date? = nil, lastError: String? = nil, trouble: SyncTrouble? = nil, refused: [SyncKey] = [],
+                refusal: String? = nil) {
         self.state = state
         self.waiting = waiting
         self.firstFetchDone = firstFetchDone
         self.lastFetchEnded = lastFetchEnded
         self.lastSendEnded = lastSendEnded
-        self.lastError = lastError
+        self.lastError = lastError ?? trouble?.words
+        self.trouble = trouble
         self.refused = refused
         self.refusal = refusal
     }

@@ -364,7 +364,7 @@ public struct RecurrenceRule: Codable, Hashable, Sendable {
     ///   cycle counted from `due`, unless the two or three periods it still walks hold such a night, where it loses that
     ///   day as the walk does (Troll, every 5 days at 02:30 from Thu 13 Nov 2025, completed Sun 4 Apr 2027 at noon: the
     ///   leap stops at Tue 23 Mar, the walk meets Sun 28 Mar, and the task lands Thu 8 Apr where the cycle says Wed 7 Apr;
-    ///   leap and walk agree, so it is 0.9.21's behaviour). The leap's day is kept: it is the cycle the rule names, and
+    ///   leap and walk agree, so it is 0.9.21's behavior). The leap's day is kept: it is the cycle the rule names, and
     ///   the walk's lost day is `nextOccurrence`'s, which brief 208 may not change (round 39's review, finding 1). A
     ///   completion that does not leap (on time, or under three periods behind) walks, and so keeps 0.9.21's series, its
     ///   lost days included.

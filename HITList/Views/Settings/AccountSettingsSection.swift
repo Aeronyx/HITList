@@ -130,7 +130,7 @@ enum AccountState: Equatable {
         }
     }
 
-    /// Whether the row should draw attention (the warning colour). Never for someone who never used iCloud.
+    /// Whether the row should draw attention (the warning color). Never for someone who never used iCloud.
     var isWarning: Bool {
         switch self {
         case .signedIn, .checking, .neverSignedIn, .switched: false
@@ -199,6 +199,8 @@ struct AccountSettingsSection: View {
 
         HITGroup("iCloud account", footer: AccountCopy.storage) {
             AccountStatusRow(state: AccountState.current)
+            // The words stand here too: so does what a person can do about them (round 45).
+            if CloudSyncMonitor.shared.isOnEngine { SyncNowRows(onlyInTrouble: true) }
             if AccountState.current.offersSignOut {
                 HITMenuRow(AccountCopy.signOutTitle, systemImage: "rectangle.portrait.and.arrow.right",
                            accessory: .expand(isExpanded: showSignOut)) {
@@ -327,10 +329,19 @@ struct AccountStatusRow: View {
         SyncHealth(account: account, sync: sync).line(now: now)
     }
 
+    /// The row's icon: the account's, and the sync's where its words say that iCloud is out of reach (a check mark beside
+    /// "Can't reach iCloud" said two things).
+    static func symbol(account: AccountState, sync: SyncState) -> String {
+        account == .signedIn && sync.isOutOfReach ? sync.symbol : account.systemImage
+    }
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { tick in
-            HITMenuRowLabel(Self.title(account: state, sync: sync ?? CloudSyncMonitor.shared.state, now: tick.date),
-                            subtitle: state.detail(onEngine: CloudSyncMonitor.shared.isOnEngine), systemImage: state.systemImage,
+        let shown = sync ?? CloudSyncMonitor.shared.state
+        TimelineView(.periodic(from: .now, by: SyncStatusLine.tick(shown))) { tick in
+            HITMenuRowLabel(Self.title(account: state, sync: shown, now: tick.date),
+                            subtitle: CloudSyncMonitor.shared.tunnelNote
+                                ?? state.detail(onEngine: CloudSyncMonitor.shared.isOnEngine),
+                            systemImage: Self.symbol(account: state, sync: shown),
                             iconTint: state.isWarning ? HITColor.dueTomorrow : Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

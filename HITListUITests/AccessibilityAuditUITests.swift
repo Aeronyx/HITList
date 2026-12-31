@@ -48,9 +48,7 @@ final class AccessibilityAuditUITests: XCTestCase {
             tab(name)
             audit("Tab \(name)")
         }
-        tab("inbox")
-        tapElement("browseButton")
-        pause()
+        tab("browse")
         audit("Browse")
         let work = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Work")).firstMatch
         if work.waitForExistence(timeout: 3) {
@@ -238,7 +236,7 @@ final class AccessibilityAuditUITests: XCTestCase {
         pause(9)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         pause(2)
-        tapElement("browseButton")
+        tapElement("tab-browse")
         pause(9)
         tapElement("settingsButton")
         pause(9)
@@ -333,7 +331,6 @@ final class AccessibilityAuditUITests: XCTestCase {
         let matches: (Finding) -> Bool
     }
 
-    private static let datePresets: Set<String> = ["Today", "Tomorrow", "Next week", "Weekend", "No date", "No deadline"]
     private static let themeNames: Set<String> = ["Slate", "Graphite", "Midnight", "Moss", "Nord", "Tokyo", "Mocha", "Rosé"]
     /// Rows shown dimmed because they can't be used here (sync is off in the test, there is no profile to delete).
     private static let disabledRows: Set<String> = ["Delete profile…", "Reset local cache…",
@@ -349,10 +346,6 @@ final class AccessibilityAuditUITests: XCTestCase {
         Exclusion(reason: "fixed sizes in the design system (README): the sheet bars' titles (HITType.title), the card's "
                   + "and the editor's title (HITType.taskName) and the Today tab's day number in its 23 pt page glyph") {
             $0.type == .dynamicType && ($0.identifier == "editorTitle" || $0.frame.minY < 125 || $0.inTabBar)
-        },
-        Exclusion(reason: "the date card's five preset tiles share its width at a fixed 40 pt; their words keep the "
-                  + "default size from xLarge up so they are never cut (one size up they were: \"Tomorr…\")") {
-            $0.type == .dynamicType && datePresets.contains($0.label) && $0.screen.lowercased().contains("date")
         },
         Exclusion(reason: "the audit's guess at the largest accessibility sizes, where one-line labels (chips, a row's "
                   + "second line, the island's names) truncate by design; at one size up, brief 94's bar, none is cut "

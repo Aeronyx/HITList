@@ -64,6 +64,55 @@ final class KeyboardObserver {
         }
     }
 
+    // MARK: A sheet in the keyboard's place
+
+    /// How far a sheet reaches up from the bottom of the screen that has taken the keyboard's place: quick add's date menu (brief 242).
+    /// 0 with none.
+    private(set) var sheetHeight: CGFloat = 0
+    /// A sheet is there, or on its way up; not once it goes, when it still says where it is.
+    private(set) var sheetIsUp = false
+    /// The keyboard's height as the sheet came, to give its place back to.
+    @ObservationIgnored private var heightBeforeSheet: CGFloat = 0
+    /// The last sheet's height, for the next to begin with: it is known only once the sheet has been laid out.
+    @ObservationIgnored private var lastSheetHeight: CGFloat = 440
+    @ObservationIgnored private var letsGo: Task<Void, Never>?
+
+    /// What the card stands on: the keyboard, or the sheet that is there instead of it. As the one goes the other comes, and the card
+    /// between them goes straight from the one's top to the other's.
+    var top: CGFloat { max(height, sheetHeight) }
+
+    /// A sheet comes up in the keyboard's place.
+    func sheetComes() {
+        letsGo?.cancel()
+        letsGo = nil
+        if !sheetIsUp { heightBeforeSheet = target }
+        sheetIsUp = true
+        sheetReaches(lastSheetHeight)
+    }
+
+    /// The sheet has been laid out, or has grown.
+    func sheetReaches(_ height: CGFloat) {
+        guard sheetIsUp, height > 0, height < UIScreen.main.bounds.height, sheetHeight != height else { return }
+        lastSheetHeight = height
+        withAnimation(Self.follow(duration: Self.sheetDuration)) { sheetHeight = height }
+    }
+
+    /// The sheet goes and the keyboard comes back, which says so a moment later: until then the card has the keyboard's place to go
+    /// to. Where none comes (a keyboard of its own is connected), the card comes to rest after it.
+    func sheetGoes() {
+        guard sheetIsUp else { return }
+        sheetIsUp = false
+        withAnimation(Self.follow(duration: Self.sheetDuration)) { sheetHeight = heightBeforeSheet }
+        letsGo = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, !Task.isCancelled else { return }
+            withAnimation(Self.follow(duration: Self.sheetDuration)) { self.sheetHeight = 0 }
+        }
+    }
+
+    /// The keyboard's usual time: the card keeps to its curve whichever it goes with.
+    static let sheetDuration: TimeInterval = 0.383
+
     /// Tests and previews: set the height without a notification.
     func set(height: CGFloat) {
         target = height

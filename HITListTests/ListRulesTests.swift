@@ -128,7 +128,7 @@ final class ListRulesTests: XCTestCase {
         XCTAssertEqual(DueFormatter.sectionTitle(for: date(2026, 11, 1), now: now, calendar: calendar, locale: locale), "Tomorrow")
     }
 
-    func testTodayHeaderTitlesAndColours() {
+    func testTodayHeaderTitlesAndColors() {
         XCTAssertEqual(DueFormatter.sectionTitle(for: now, now: now, style: .dated, calendar: calendar, locale: locale),
                        "Oct 31 · Today · Saturday")
         XCTAssertEqual(DueFormatter.sectionTitle(for: date(2026, 10, 30), now: now, style: .dated, calendar: calendar, locale: locale),

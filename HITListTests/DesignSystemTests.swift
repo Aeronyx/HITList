@@ -7,7 +7,7 @@ import HITListCore
 final class DesignSystemTests: XCTestCase {
     private var originalPalette: ThemePalette?
 
-    // The colour checks below are written against Slate; pin it whatever theme this Mac has chosen
+    // The color checks below are written against Slate; pin it whatever theme this Mac has chosen
     // (without saving, so the real preference is untouched).
     override func setUp() {
         super.setUp()
@@ -59,7 +59,10 @@ final class DesignSystemTests: XCTestCase {
         render(HITField("Notes", text: .constant(""), axis: .vertical), "multi-line field")
         render(TextField("q", text: .constant("today")).textFieldStyle(HITTextFieldStyle(isInvalid: true)), "text field style")
         render(HITSegmented(selection: .constant(Priority.p1), segments: Priority.allCases.map { HITSegment($0, "P\($0.rawValue)") }), "segmented")
-        render(HITColorDots(selection: .constant("#12A594")), "colour dots")
+        render(HITColorDots(selection: .constant("#12A594")), "color dots")
+        for preview in [HITColorPreview.group("Work"), .label("errands"), .filter("")] {
+            render(HITColorWheel(selection: .constant("#12A594"), preview: preview), "color wheel, \(preview.name)")
+        }
         render(HITGroup("Group", footer: "Footer") {
             HITMenuRow("Row", systemImage: "gear", value: "Value") {}
             HITMenuRow("Read-only", value: "x")
@@ -262,15 +265,26 @@ final class DesignSystemTests: XCTestCase {
         XCTAssertEqual(HITFlowLayout.arrange([], maxWidth: 100, spacing: 6, lineSpacing: 6).size, .zero)
     }
 
-    // MARK: - Colour dots
+    // MARK: - Color dots
 
-    func testColorDotsShowEightColoursAndKeepAnOffPaletteSelectionVisible() {
+    /// Eight dots and, after the last, the wheel (brief 245): a color that is none of the dots' is the wheel's, and shows there.
+    func testColorDotsAreEightAndTheWheelHasEveryOtherColor() {
         let palette = HITColorDots.defaultPalette
         XCTAssertEqual(palette.count, 8)
-        XCTAssertEqual(HITColorDots.dots(for: palette[2].hex.lowercased(), palette: palette).count, 8, "match is case-insensitive")
-        let teal = HITColorDots.dots(for: "#12A594", palette: palette)
-        XCTAssertEqual(teal.count, 9)
-        XCTAssertEqual(teal.last?.name, "Teal")
-        XCTAssertEqual(HITColorDots.dots(for: "#123456", palette: palette).last?.name, "Current colour")
+        XCTAssertTrue(HITColorDots.isDot(palette[2].hex.lowercased(), palette: palette), "match is case-insensitive")
+        XCTAssertFalse(HITColorDots.isDot("#12A594", palette: palette), "teal, which an older Group may have")
+        XCTAssertFalse(HITColorDots.isDot("#123456", palette: palette))
+    }
+
+    /// The nine in one row on every iPhone: 375 pt and 393 pt less the sheet's sides.
+    func testTheDotsFitTheNarrowestIPhone() throws {
+        for width in [343.0, 361] {
+            let renderer = ImageRenderer(content: HITColorDots(selection: .constant("#123456")))
+            renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+            renderer.scale = 1
+            let image = try XCTUnwrap(renderer.cgImage)
+            XCTAssertLessThanOrEqual(image.width, Int(width))
+            XCTAssertGreaterThan(image.width, 9 * 30, "and none is squeezed")
+        }
     }
 }

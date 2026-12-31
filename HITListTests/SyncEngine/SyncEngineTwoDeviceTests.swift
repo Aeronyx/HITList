@@ -235,6 +235,48 @@ final class SyncEngineTwoDeviceTests: XCTestCase {
         XCTAssertEqual(marker?.record.isDeleted, true, "a marker stays in iCloud")
     }
 
+    /// Section 8 of `dev/SYNC-ENGINE.md` with the app's own actions and SwiftData's own cascade (round 45, found by the review of
+    /// brief 247). The phone, away, deletes a task; the Mac then renames one of its lines and moves another task under it. What
+    /// was changed after the deletion stays, on both, whichever of the two is in iCloud first, and what nobody touched goes.
+    /// (With the Mac first, the usual order, both were deleted everywhere, the other task among them.)
+    func testWhatIsChangedUnderATaskAfterItWasDeletedElsewhereStaysWhicheverIsInICloudFirst() async throws {
+        for macIsFirst in [false, true] {
+            cloud = FakeCloud()
+            let phone = await device("Phone"), mac = await device("Mac")
+            let errand = try makeErrand(on: phone), errandID = errand.id
+            let own = TaskItem(title: "Water the plants")
+            let ownID = own.id
+            phone.context.insert(own)
+            try phone.save()
+            try await phone.sync()
+            try await mac.sync()
+
+            TaskActions.delete(errand, in: phone.context)
+            await phone.engine.settle() // taken down, and not sent: the phone is away
+            try await Task.sleep(for: .milliseconds(5))
+            let there = try XCTUnwrap(try mac.task(errandID))
+            let line = try XCTUnwrap((there.subtasks ?? []).first { $0.title == "Oat" })
+            line.title = "Oat, two bottles"
+            line.touch()
+            XCTAssertTrue(TaskActions.makeSubtask(try XCTUnwrap(try mac.task(ownID)), of: there, in: mac.context))
+            try mac.save()
+
+            for device in macIsFirst ? [mac, phone, mac, phone] : [phone, mac, phone, mac] { try await device.sync() }
+            for device in [phone, mac] {
+                let left = try device.tasks()
+                XCTAssertEqual(left.map(\.title), ["Oat, two bottles", "Water the plants"], "\(device.name), the Mac first: \(macIsFirst)")
+                XCTAssertTrue(left.allSatisfy { $0.parent == nil }, "tasks of their own on \(device.name), the Mac first: \(macIsFirst)")
+                let status = await device.status
+                XCTAssertTrue(status.isSynced, "\(device.name): \(status)")
+            }
+            let quiet = await cloud.lastChange
+            try await phone.sync()
+            try await mac.sync()
+            let after = await cloud.lastChange
+            XCTAssertEqual(after, quiet, "I7: nothing more is sent once both agree")
+        }
+    }
+
     func testAnUndoOfADeletedSwitchComesBackEverywhere() async throws {
         let a = await device("A"), b = await device("B")
         let floss = try Flipboard.createSwitch(title: "Floss", rule: .daily, in: a.context)

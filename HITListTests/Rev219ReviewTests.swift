@@ -155,7 +155,7 @@ final class Rev219ReviewTests: XCTestCase {
     }
 
     /// The toast's middle, from the top left: its trackpad reader has the pill's frame.
-    private func toastCentre(in host: NSView) throws -> CGPoint {
+    private func toastCenter(in host: NSView) throws -> CGPoint {
         let reader = try XCTUnwrap(views(TrackpadSwipeView.self, in: host).last, "a toast is up")
         let frame = reader.convert(reader.bounds, to: host)
         return CGPoint(x: frame.midX, y: host.isFlipped ? frame.midY : host.bounds.height - frame.midY)
@@ -250,7 +250,7 @@ final class Rev219ReviewTests: XCTestCase {
         let (window, host) = panel(popouts)
         defer { popouts.closeAll(); close(window) }
         try type("Buy milk", window, host, return: true)
-        click(window, host, try toastCentre(in: host))
+        click(window, host, try toastCenter(in: host))
         spin(0.4)
         XCTAssertEqual(popouts.task?.title, "Buy milk")
         XCTAssertFalse(popouts.state.isQuickAddOpen)
@@ -292,10 +292,10 @@ final class Rev219ReviewTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === title, "\(String(describing: window.firstResponder))")
         popouts.showAdded(.task(milk.id), to: "Inbox")
         spin(0.5)
-        let centre = try toastCentre(in: host)
-        mouse(.leftMouseDown, window, host, centre)
-        for step in 1...8 { mouse(.leftMouseDragged, window, host, CGPoint(x: centre.x - CGFloat(step) * 14, y: centre.y)) }
-        mouse(.leftMouseUp, window, host, CGPoint(x: centre.x - 112, y: centre.y))
+        let center = try toastCenter(in: host)
+        mouse(.leftMouseDown, window, host, center)
+        for step in 1...8 { mouse(.leftMouseDragged, window, host, CGPoint(x: center.x - CGFloat(step) * 14, y: center.y)) }
+        mouse(.leftMouseUp, window, host, CGPoint(x: center.x - 112, y: center.y))
         spin(0.4)
         XCTAssertNil(popouts.addedToast, "sent away")
         XCTAssertNil(popouts.task, "and nothing opened")
@@ -424,11 +424,12 @@ final class Rev219ScrollTests: XCTestCase {
 
     /// A pixel scroll as the window server sends it. `phase`: 1 began, 2 changed, 4 ended; `momentum`: 1 begin, 2 continue,
     /// 3 end.
-    static func wheel(_ window: NSWindow, at point: NSPoint, dx: Int32, dy: Int32, phase: Int64 = 0, momentum: Int64 = 0) -> NSEvent {
+    static func wheel(_ window: NSWindow, at point: NSPoint, dx: Int32, dy: Int32, phase: Int64 = 0, momentum: Int64 = 0,
+                      time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> NSEvent {
         let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)!
         let screen = window.convertPoint(toScreen: point)
         cg.location = CGPoint(x: screen.x, y: (NSScreen.screens.first?.frame.height ?? 0) - screen.y)
-        cg.timestamp = CGEventTimestamp(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+        cg.timestamp = CGEventTimestamp(time * 1_000_000_000)
         cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
         cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)

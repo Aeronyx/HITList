@@ -6,10 +6,10 @@ import AppKit
 /// the highlight boxes behind the glyphs (`HighlightLayoutManager`), in a borderless scroll view that shows
 /// up to `HighlightTextStyle.maxLines` lines.
 ///
-/// The text view decides its own pointer: the pointing hand over a box and the I-beam elsewhere, from
-/// `cursorUpdate` and `mouseMoved` alike, with one I-beam cursor rect (no edges at the boxes) and SwiftUI told
-/// the field is text (`.pointerStyle(.horizontalText)` in `TokenHighlightField`), so nothing in the window
-/// fights it (what made the old overlay's hand flicker). A click on a box switches it off and leaves the
+/// The text view says what the pointer is over it: the pointing hand over a box and the I-beam elsewhere
+/// (`PointerText`), from `cursorUpdate` and `mouseMoved` alike, with one I-beam cursor rect (no edges at the
+/// boxes) and SwiftUI told the field is text (`textPointer`), so nothing in the window fights it (what made the
+/// old overlay's hand flicker). `PointerKeeper` sets it, and takes it back. A click on a box switches it off and leaves the
 /// caret where it was; a click elsewhere places the caret. Backspace with the caret right after a box
 /// switches the box off and deletes nothing; ⌘Z brings it back. Return (and ⌘Return, ⌥Return, Enter)
 /// confirms; a pasted or dropped line break becomes a space.
@@ -61,8 +61,8 @@ struct HighlightTextField: NSViewRepresentable {
         // Never while an input method is composing: setting the text would throw the composition away. A caret asked
         // for with the text (a pick from the reminder list) goes where asked, once; otherwise to the end.
         // A text drawn from before the last keys is not the owner's word (`TextAgreement`): it is asked again a turn later.
-        if !textView.hasMarkedText() {
-            switch context.coordinator.agreement.read(text, shown: textView.string) {
+        if !textView.isComposingLetters {
+            switch context.coordinator.agreement.read(text, shown: textView.typedText) {
             case .inStep:
                 if let caret = context.coordinator.newCaret() { textView.placeCaretFromOwner(caret) }
             case .older:
@@ -71,18 +71,18 @@ struct HighlightTextField: NSViewRepresentable {
                 context.coordinator.takeOwnersText(text, into: textView)
             }
         }
-        textView.highlightLayout.runs = runs
+        textView.highlightLayout.runs = HighlightRules.placed(runs, around: textView.offer)
         // After this update: it changes the text, which the owner is then told.
         if let insertion = context.coordinator.newInsertion() {
             DispatchQueue.main.async { textView.insertFromOwner(insertion) }
         }
         textView.onSubmit = { [weak coordinator = context.coordinator, weak textView] in
             // What the owner makes of the text now is its own (the card empties for the next task), never an older text.
-            if let textView { coordinator?.agreement.agree(textView.string) }
+            if let textView { coordinator?.agreement.agree(textView.typedText) }
             coordinator?.parent.onSubmit()
             // At once, not at the next draw: the next task's letters may already be waiting, and they landed behind the task
             // just added ("Buy milkeggs"; the review of brief 220).
-            if let textView, let coordinator, !textView.hasMarkedText(), coordinator.parent.text != textView.string {
+            if let textView, let coordinator, !textView.isComposingLetters, coordinator.parent.text != textView.typedText {
                 coordinator.takeOwnersText(coordinator.parent.text, into: textView)
             }
         }
@@ -162,8 +162,8 @@ struct HighlightTextField: NSViewRepresentable {
             DispatchQueue.main.async { [weak self, weak textView] in
                 guard let self else { return }
                 self.isSettling = false
-                guard let textView, !textView.hasMarkedText() else { return }
-                switch self.agreement.settle(owner: self.parent.text, shown: textView.string) {
+                guard let textView, !textView.isComposingLetters else { return }
+                switch self.agreement.settle(owner: self.parent.text, shown: textView.typedText) {
                 case .nothing: break
                 case .tellOwner: self.tellText(textView)
                 case .takeOwners: self.takeOwnersText(self.parent.text, into: textView)
@@ -172,13 +172,14 @@ struct HighlightTextField: NSViewRepresentable {
         }
 
         private func tellText(_ textView: HighlightNSTextView) {
-            guard parent.text != textView.string else {
+            let text = textView.typedText
+            guard parent.text != text else {
                 // As the iPhone's: the same text, and perhaps not the same words.
-                if TitleUndo.isUnderWay(undoManager) { TitleUndo.telling(undoManager) { parent.text = textView.string } }
+                if TitleUndo.isUnderWay(undoManager) { TitleUndo.telling(undoManager) { parent.text = text } }
                 return
             }
-            agreement.tell(textView.string)
-            TitleUndo.telling(undoManager) { parent.text = textView.string }
+            agreement.tell(text)
+            TitleUndo.telling(undoManager) { parent.text = text }
         }
 
         func textDidChange(_ notification: Notification) {
@@ -205,11 +206,11 @@ struct HighlightTextField: NSViewRepresentable {
             guard let tell = parent.onCaretChange else { return }
             let range = textView.selectedRange()
             let focused = textView.window?.firstResponder === textView
-            let caret: Int? = focused && !textView.hasMarkedText() && range.length == 0 && range.location != NSNotFound
+            let caret: Int? = focused && !textView.isComposingLetters && range.length == 0 && range.location != NSNotFound
                 ? range.location : nil
             guard lastCaret != .some(caret) else { return }
             lastCaret = .some(caret)
-            if textView.isApplyingOwnerText || parent.text != textView.string {
+            if textView.isApplyingOwnerText || parent.text != textView.typedText {
                 settleNextTurn(textView)
                 DispatchQueue.main.async { tell(caret) }
             } else {
@@ -227,12 +228,12 @@ struct HighlightTextField: NSViewRepresentable {
 }
 
 /// The text view under `HighlightTextField`.
-final class HighlightNSTextView: NSTextView {
+final class HighlightNSTextView: NSTextView, PointerText {
     private let stack: HighlightTextStack
     var highlightLayout: HighlightLayoutManager { stack.layoutManager }
     weak var coordinator: HighlightTextField.Coordinator?
     var onSubmit: () -> Void = {}
-    /// The owner wants the keyboard here; honoured once the view is in a window.
+    /// The owner wants the keyboard here; honored once the view is in a window.
     var wantsFocus = false
     private(set) var style = HighlightTextStyle.current()
     private var placeholder = NSAttributedString()
@@ -305,6 +306,7 @@ final class HighlightNSTextView: NSTextView {
     func placeCaretFromOwner(_ offset: Int) {
         isApplyingOwnerText = true
         defer { isApplyingOwnerText = false }
+        if isOffered { dropOffer() }
         let length = (string as NSString).length
         setSelectedRange(NSRange(location: min(max(offset, 0), length), length: 0))
     }
@@ -342,6 +344,7 @@ final class HighlightNSTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        PointerKeeper.stands(self)
         // After the update that inserted the view: taking focus reports it to SwiftUI, which must not happen
         // inside that update.
         DispatchQueue.main.async { [weak self] in
@@ -358,7 +361,12 @@ final class HighlightNSTextView: NSTextView {
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        if resigned { wantsFocus = false; coordinator?.focusChanged(false); reportCaretSoon() }
+        if resigned {
+            if isOffered { dropOffer() }
+            wantsFocus = false
+            coordinator?.focusChanged(false)
+            reportCaretSoon()
+        }
         return resigned
     }
 
@@ -373,7 +381,7 @@ final class HighlightNSTextView: NSTextView {
     // MARK: Keys
 
     /// Return confirms (with any modifier, as Enter does); while an input method composes, Return commits
-    /// the composition as usual.
+    /// the composition as usual. Over a word that is only offered it comes back as a command (`doCommand`).
     override func keyDown(with event: NSEvent) {
         if !hasMarkedText(), Self.returnKeys.contains(event.keyCode) {
             onSubmit()
@@ -386,6 +394,9 @@ final class HighlightNSTextView: NSTextView {
     static let returnKeys: Set<UInt16> = [36, 76]
 
     override func doCommand(by selector: Selector) {
+        // A key over a word that is only offered does what it does without it. (Up to 1.0.3 Return added the task and left its words in
+        // the title: nothing may be changed while something is marked, and the next task's letters landed behind them.)
+        if isOffered { dropOffer() }
         switch selector {
         case #selector(insertNewline(_:)), #selector(insertLineBreak(_:)), #selector(insertParagraphSeparator(_:)),
              #selector(insertNewlineIgnoringFieldEditor(_:)):
@@ -410,8 +421,13 @@ final class HighlightNSTextView: NSTextView {
     /// A paste, drop or dictation with line breaks is the owner's to ask about (`onLines`), else it lands as the same words on one
     /// line, still undoable.
     override func shouldChangeText(in range: NSRange, replacementString replacement: String?) -> Bool {
-        guard let replacement, replacement.contains(where: \.isNewline), !hasMarkedText() else {
+        guard let replacement, replacement.contains(where: \.isNewline), !isComposingLetters else {
             return super.shouldChangeText(in: range, replacementString: replacement)
+        }
+        var range = range
+        if isOffered {
+            dropOffer()
+            range = selectedRange()
         }
         if coordinator?.parent.onLines?(replacement, range) != true { insertOnOneLine(replacement, over: range) }
         return false
@@ -419,20 +435,21 @@ final class HighlightNSTextView: NSTextView {
 
     /// Words of the owner's where the caret is, as a paste puts them there: undoable, and the owner is told the text as for typing.
     func insertFromOwner(_ insertion: HighlightInsertion) {
-        guard !hasMarkedText() else { return }
-        let range = selectedRange(), (before, after) = neighbours(of: range)
+        guard !isComposingLetters else { return }
+        if isOffered { dropOffer() }
+        let range = selectedRange(), (before, after) = neighbors(of: range)
         if insertion.asksAboutLines, coordinator?.parent.onLines?(insertion.text, range) == true { return }
         insertText(insertion.words(before: before, after: after), replacementRange: range)
     }
 
     /// Pasted `lines` over `range`, their line breaks made spaces.
     private func insertOnOneLine(_ lines: String, over range: NSRange) {
-        let (before, after) = neighbours(of: range)
+        let (before, after) = neighbors(of: range)
         insertText(TitleReturn.singleLine(lines, before: before, after: after), replacementRange: range)
     }
 
     /// The characters on either side of `range`, nil at an end of the text.
-    private func neighbours(of range: NSRange) -> (before: Character?, after: Character?) {
+    private func neighbors(of range: NSRange) -> (before: Character?, after: Character?) {
         let text = string as NSString
         return (range.location > 0 ? Character(text.substring(with: NSRange(location: range.location - 1, length: 1))) : nil,
                 NSMaxRange(range) < text.length ? Character(text.substring(with: NSRange(location: NSMaxRange(range), length: 1))) : nil)
@@ -515,37 +532,20 @@ final class HighlightNSTextView: NSTextView {
         }
     }
 
-    /// The pointer for `point` (this view's coordinates): the hand over a box, the I-beam over the text, set
-    /// here on every cursor update and move rather than left to the text view's own handling.
-    func cursor(at point: NSPoint) -> NSCursor {
-        run(at: point) != nil ? .pointingHand : .iBeam
+    /// The hand over a box, the I-beam over the text.
+    func pointer(at point: NSPoint) -> NSCursor? {
+        run(at: point) != nil ? .pointingHand : isEditable ? .iBeam : nil
     }
 
-    override func cursorUpdate(with event: NSEvent) {
-        guard isOnTop(at: event) else { return }
-        cursor(at: convert(event.locationInWindow, from: nil)).set()
-    }
+    override func cursorUpdate(with event: NSEvent) { PointerKeeper.heard(event, over: self) }
 
-    /// The text view sets the I-beam on every move; over a box it does not get the chance, and over the words
-    /// the I-beam is set again after it, whatever else answered.
-    override func mouseMoved(with event: NSEvent) {
-        guard isOnTop(at: event) else { return }
-        let cursor = cursor(at: convert(event.locationInWindow, from: nil))
-        if cursor != .pointingHand { super.mouseMoved(with: event) }
-        cursor.set()
-    }
-
-    /// Whether a click there would be the title's. It hears the mouse also under a picker's card or a toast, whose pointer it then is
-    /// (round 44).
-    private func isOnTop(at event: NSEvent) -> Bool {
-        window?.contentView?.superview?.hitTest(event.locationInWindow)?.isDescendant(of: self) ?? false
-    }
+    override func mouseMoved(with event: NSEvent) { PointerKeeper.heard(event, over: self) { super.mouseMoved(with: event) } }
 
     /// A click (or a tap on a touch Mac) on a box switches it off; anywhere else it is the text view's.
     override func mouseDown(with event: NSEvent) {
         if let index = run(at: convert(event.locationInWindow, from: nil)) {
             switchOff(index)
-            NSCursor.iBeam.set()
+            PointerKeeper.heard(event, over: self)
             return
         }
         super.mouseDown(with: event)
@@ -556,8 +556,7 @@ extension HighlightNSTextView: NSViewToolTipOwner {
     /// Over a box: what a click does (as the old click target's help said).
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint,
               userData data: UnsafeMutableRawPointer?) -> String {
-        guard let index = run(at: point) else { return "" }
-        return "Click to keep “\(highlightLayout.runs[index].words)” as text"
+        run(at: point).map { highlightLayout.runs[$0].help } ?? ""
     }
 }
 

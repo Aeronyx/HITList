@@ -888,7 +888,7 @@ private struct Planner0923 {
         report.descriptionsLeft = projects.filter { said($0.description) }.count
             + account.sections.filter { !$0.isDeleted && !$0.isArchived && said($0.description) }.count
             + labels.filter { said($0.description) }.count + filters.filter { said($0.description) }.count
-        report.favouritesLeft = projects.filter(\.isFavorite).count + labels.filter(\.isFavorite).count
+        report.favoritesLeft = projects.filter(\.isFavorite).count + labels.filter(\.isFavorite).count
             + filters.filter(\.isFavorite).count
         report.secondDevice = existing.brought.isEmpty && !plan.skipped.isEmpty
         plan.account = report
@@ -898,7 +898,7 @@ private struct Planner0923 {
     func choices() -> [String] {
         var lines: [String] = []
         let made = plan.groupsToMake.count
-        if made > 0 { lines.append("\(TodoistMapping.count(made, "project")) become\(made == 1 ? "s a new Group" : " new Groups"), in Todoist’s order and nearest colours.") }
+        if made > 0 { lines.append("\(TodoistMapping.count(made, "project")) become\(made == 1 ? "s a new Group" : " new Groups"), in Todoist’s order and nearest colors.") }
         if report.nestedProjects > 0 {
             lines.append("A project inside a project becomes a Group of its own name, or “Parent / Child” when that name is taken.")
         }

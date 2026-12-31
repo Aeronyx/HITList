@@ -36,7 +36,7 @@ final class SyncEngineStatusTests: XCTestCase {
     private let filled = SyncBolt.Look(symbol: "bolt.fill", color: Theme.bolt, opacity: 0.85)
     private let hollow = SyncBolt.Look(symbol: "bolt", color: Theme.bolt, opacity: 0.85)
     private let hollowRed = SyncBolt.Look(symbol: "bolt", color: HITColor.dueOverdue, opacity: 0.85)
-    private let struckGrey = SyncBolt.Look(symbol: "bolt.slash.fill", color: Theme.secondaryText, opacity: 0.9)
+    private let struckGray = SyncBolt.Look(symbol: "bolt.slash.fill", color: Theme.secondaryText, opacity: 0.9)
     private let struckRed = SyncBolt.Look(symbol: "bolt.slash.fill", color: HITColor.dueOverdue, opacity: 0.85)
 
     // MARK: The bolt is filled exactly when the status says synced
@@ -86,10 +86,10 @@ final class SyncEngineStatusTests: XCTestCase {
         // Struck through whatever waits, as today's offline bolt; the words carry the exact count.
         let offline = marks(idle(waiting: 3), online: false)
         XCTAssertEqual(words(offline), "Offline: 3 changes go to iCloud when you are back online")
-        XCTAssertEqual(look(offline), struckGrey)
+        XCTAssertEqual(look(offline), struckGray)
         XCTAssertEqual(words(marks(idle(waiting: 1), online: false)), "Offline: 1 change goes to iCloud when you are back online")
         XCTAssertEqual(words(marks(idle(), online: false)), "Offline: nothing is waiting to go to iCloud")
-        XCTAssertEqual(look(marks(idle(), online: false)), struckGrey)
+        XCTAssertEqual(look(marks(idle(), online: false)), struckGray)
         XCTAssertEqual(words(marks(idle(firstFetchDone: false), online: false)),
                        "Offline: HITList checks with iCloud when you are back online")
         XCTAssertFalse(marks(idle(waiting: 3), online: false).isHealthyForStrike)
@@ -176,6 +176,119 @@ final class SyncEngineStatusTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(SyncEngineMarks.errorWordsAfter, 60, "never red in the first minute")
     }
 
+    // MARK: iCloud can't be reached (round 45, brief 240)
+
+    private func unreachable(waiting: Int = 0, state: SyncStatus.State = .idle, _ kind: SyncTrouble.Kind = .network, after: TimeInterval? = nil) -> SyncStatus {
+        SyncStatus(state: state, waiting: waiting, firstFetchDone: true, lastFetchEnded: ago(600),
+                   trouble: SyncTrouble(kind, "network unavailable", detail: "networkFailure ← NSURLErrorDomain -1001", retryAfter: after))
+    }
+
+    private func marks(_ status: SyncStatus, nextIn: TimeInterval?, errorSince: Date? = nil, online: Bool = true) -> SyncState {
+        SyncEngineMarks.state(status: status, account: .available, isOnline: online, errorSince: errorSince,
+                              nextTry: nextIn.map { now.addingTimeInterval($0) }, now: now)
+    }
+
+    /// George's iPhone, 2026-12-30: "Sync paused: networkFailure (4): The operation couldn't be completed. (CKErrorDomain error
+    /// 4.)", in red. A connection that is gone is no fault: gray as offline is, in words, with when it is tried again.
+    func testOutOfReachReadsAsOfflineDoesWithWhenItIsTriedAgain() {
+        for since in [nil, ago(1), ago(3600)] {
+            let state = marks(unreachable(), nextIn: 20, errorSince: since)
+            XCTAssertEqual(words(state), "Can't reach iCloud. Trying again in 20 s")
+            XCTAssertEqual(look(state), struckGray, "never red, however long it lasts")
+            XCTAssertTrue(state.showsTrouble)
+            XCTAssertFalse(state.isHealthyForStrike, "the bolt's good to go plays when it is over")
+        }
+        XCTAssertEqual(words(marks(unreachable(waiting: 1), nextIn: 5)), "Can't reach iCloud, 1 change waits. Trying again in 5 s")
+        XCTAssertEqual(words(marks(unreachable(waiting: 3), nextIn: 0.4)), "Can't reach iCloud, 3 changes wait. Trying again in 1 s")
+        XCTAssertEqual(words(marks(unreachable(), nextIn: 590)), "Can't reach iCloud. Trying again in 10 min")
+        XCTAssertEqual(words(marks(unreachable(state: .fetching), nextIn: nil)), "Can't reach iCloud. Trying again now…")
+        XCTAssertEqual(words(marks(unreachable(), nextIn: -1)), "Can't reach iCloud. Trying again now…", "due, and about to begin")
+        XCTAssertEqual(words(marks(unreachable(), nextIn: nil)), "Can't reach iCloud", "nobody asks again by itself: nothing is promised")
+        XCTAssertEqual(words(marks(unreachable(waiting: 2), nextIn: 20, online: false)), "Offline: 2 changes go to iCloud when you are back online",
+                       "with no network at all, the offline words")
+    }
+
+    /// iCloud wants the person to sign in again, and they only ever look for half a minute. Two minutes in which the app ran are two
+    /// minutes in all, and never the hours between.
+    func testWhatNeedsThePersonIsSaidAfterTwoMinutesInAllHoweverShortTheLooks() {
+        let status = SyncStatus(state: .idle, firstFetchDone: true, lastFetchEnded: ago(9000),
+                                trouble: SyncTrouble(.account, "iCloud needs you to sign in again", detail: "accountTemporarilyUnavailable"))
+        func words(since: Date?, at moment: Date) -> String {
+            SyncEngineMarks.state(status: status, account: .available, isOnline: true, errorSince: since, now: moment).summary(now: moment)
+        }
+        var since: Date? = now, clock = now, seen: [String] = []
+        for _ in 0..<5 {
+            clock += 30
+            seen.append(words(since: since, at: clock))
+            let left = clock
+            clock += 3 * 3600
+            since = SyncEngineMarks.errorSince(since, leftAt: left, backAt: clock)
+        }
+        XCTAssertEqual(seen, Array(repeating: SyncState.retryingWords, count: 3) + Array(repeating: "Sync paused: iCloud needs you to sign in again", count: 2))
+        // Begun while nobody looked: from now on.
+        XCTAssertEqual(SyncEngineMarks.errorSince(ago(60), leftAt: ago(600), backAt: now), now)
+        XCTAssertNil(SyncEngineMarks.errorSince(nil, leftAt: ago(600), backAt: now))
+        XCTAssertEqual(SyncEngineMarks.errorSince(ago(60), leftAt: nil, backAt: now), ago(60))
+    }
+
+    func testABusyICloudIsNoAlarmEither() {
+        for kind in [SyncTrouble.Kind.busy, .limited] {
+            let state = marks(unreachable(waiting: 2, kind, after: 40), nextIn: 40, errorSince: ago(3600))
+            XCTAssertEqual(words(state), "iCloud is busy, 2 changes wait. Trying again in 40 s")
+            XCTAssertEqual(look(state), hollow)
+        }
+    }
+
+    /// The bolt is drawn once a minute at the most (at rest it draws nothing), so its label and tooltip carry no number that
+    /// would stand still; and its look and the log go by what the words are about, not by the clock.
+    func testTheBoltsOwnWordsCountNothing() {
+        let state = marks(unreachable(waiting: 3), nextIn: 20)
+        XCTAssertEqual(state.calmSummary(now: now), "Can't reach iCloud, 3 changes wait. HITList keeps trying.")
+        XCTAssertEqual(marks(idle()).calmSummary(now: now), "Synced just now")
+        XCTAssertEqual(SyncSteadiness.kind(state), SyncSteadiness.kind(marks(unreachable(waiting: 3), nextIn: 19)))
+        XCTAssertNotEqual(SyncSteadiness.kind(state), SyncSteadiness.kind(marks(unreachable(waiting: 2), nextIn: 20)))
+        XCTAssertEqual(SyncStatusLine.tick(state), 1, "the status line counts")
+        XCTAssertEqual(SyncStatusLine.tick(marks(idle())), 30)
+        XCTAssertEqual(SyncStatusLine.tick(marks(unreachable(state: .fetching), nextIn: nil)), 30, "nothing to count while it tries")
+    }
+
+    /// A VPN is named only when one is on, the network stands, and HITList has waited a minute for iCloud and heard nothing.
+    func testAVPNIsNamedOnlyWhenOneIsOnAndNothingAnswersForAWhile() {
+        func note(_ trouble: SyncTrouble? = SyncTrouble(.network, "x"), waited: TimeInterval = 60, tunnel: Bool = true, online: Bool = true) -> String? {
+            SyncWords.tunnelNote(trouble: trouble, unanswered: waited, hasTunnel: tunnel, isOnline: online)
+        }
+        XCTAssertEqual(note(), "A VPN is on. If this lasts, turn it off and on.")
+        XCTAssertNil(note(waited: 59))
+        XCTAssertNil(note(waited: 0), "iCloud has answered something")
+        XCTAssertNil(note(tunnel: false))
+        XCTAssertNil(note(online: false), "without a network it is not the VPN")
+        XCTAssertNil(note(nil), "all is well")
+        XCTAssertNil(note(SyncTrouble(.busy, "x")), "iCloud answered that it is busy")
+    }
+
+    func testAPathIsATunnelOnlyByItsKindAndItsName() {
+        typealias Interface = (name: String, isOther: Bool)
+        XCTAssertTrue(SyncPlace.isTunnel(usesOther: true, interfaces: [Interface("en0", false), Interface("utun4", true)]))
+        XCTAssertTrue(SyncPlace.isTunnel(usesOther: true, interfaces: [Interface("ipsec0", true)]))
+        XCTAssertFalse(SyncPlace.isTunnel(usesOther: false, interfaces: [Interface("en0", false), Interface("utun0", true)]), "there, and not used")
+        XCTAssertFalse(SyncPlace.isTunnel(usesOther: true, interfaces: [Interface("bridge100", true)]), "something else: not claimed")
+        XCTAssertFalse(SyncPlace.isTunnel(usesOther: true, interfaces: []))
+    }
+
+    func testTheAccountRowsIconSaysWhatItsWordsSay() {
+        typealias Row = AccountStatusRow
+        XCTAssertEqual(Row.symbol(account: .signedIn, sync: marks(unreachable(), nextIn: 20)), "icloud.slash")
+        XCTAssertEqual(Row.symbol(account: .signedIn, sync: .offline), "icloud.slash")
+        XCTAssertEqual(Row.symbol(account: .signedIn, sync: marks(idle())), AccountState.signedIn.systemImage)
+        XCTAssertEqual(Row.symbol(account: .neverSignedIn, sync: .offline), AccountState.neverSignedIn.systemImage, "the account first")
+    }
+
+    func testTheFirstScreenOfSettingsSaysItToo() {
+        let line = SettingsPageRow.subtitle(for: .iCloud, sync: marks(unreachable(waiting: 3), nextIn: 20), stuck: false)
+        XCTAssertEqual(line.text, "Can't reach iCloud, 3 changes wait", "without the seconds: the row is not drawn again for them")
+        XCTAssertTrue(line.isWarning)
+    }
+
     func testOfflineOutranksAnError() {
         XCTAssertEqual(words(marks(idle(waiting: 2, lastError: "network unavailable"), online: false)),
                        "Offline: 2 changes go to iCloud when you are back online")
@@ -211,6 +324,9 @@ final class SyncEngineStatusTests: XCTestCase {
             "failed": "Sync stopped: this device's sync records could not be read",
             "refused2": "2 items couldn't go to iCloud; Settings → \(SyncWords.settingsPage) names them",
             "signedout": "Not signed in to iCloud",
+            "unreachable": "Can't reach iCloud",
+            "vpn3": "Can't reach iCloud, 3 changes wait",
+            "busy": "iCloud is busy, 1 change waits",
         ]
         XCTAssertEqual(Set(expected.keys), Set(SyncEngineDemo.names))
         for name in SyncEngineDemo.names {

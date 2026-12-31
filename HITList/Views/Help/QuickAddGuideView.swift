@@ -51,14 +51,14 @@ struct QuickAddGuideLine: View {
     let tokens: [QuickAddToken]
     let priority: Priority
 
-    /// Pieces of `text` in order: plain words, or a box (its index and colour).
+    /// Pieces of `text` in order: plain words, or a box (its index and color).
     struct Piece: Equatable {
         var text: String
         var box: Int?
         var kind: QuickAddToken.Kind?
     }
 
-    /// `text` cut into plain words and boxes, as `TokenHighlightField` draws them (neighbours of one colour with only
+    /// `text` cut into plain words and boxes, as `TokenHighlightField` draws them (neighbors of one color with only
     /// spaces between are one box: "tom 9").
     static func pieces(_ text: String, tokens: [QuickAddToken], priority: Priority) -> [Piece] {
         let drawable = TokenHighlightField.drawable(tokens, in: text)

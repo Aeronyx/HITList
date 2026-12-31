@@ -145,7 +145,7 @@ struct FlipboardPillButton: View {
     }
 }
 
-/// One switch: a small capsule in its light's colour with the switch's name, the board's light at its start. Flipping
+/// One switch: a small capsule in its light's color with the switch's name, the board's light at its start. Flipping
 /// (brief 81): green, dimmed, until iCloud has the flip.
 struct FlipboardPill: View {
     let light: WidgetContent.Flipboard.Light

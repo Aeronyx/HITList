@@ -133,7 +133,7 @@ struct SidebarView: View {
                             if n > 0 { Text("\(n)").foregroundStyle(.secondary).monospacedDigit() }
                         }
                     } icon: {
-                        Image(systemName: "circle.fill").foregroundStyle(Color(hex: project.colorHex)).imageScale(.small)
+                        Image(systemName: "circle.fill").foregroundStyle(Color(itemHex: project.colorHex)).imageScale(.small)
                     }
                     .tag(SidebarItem.project(project.id))
                     .iPadSidebarRow(isSelected: selection == .project(project.id))
@@ -157,7 +157,7 @@ struct SidebarView: View {
                     Label {
                         Text(filter.name)
                     } icon: {
-                        Image(systemName: "line.3.horizontal.decrease.circle.fill").foregroundStyle(Color(hex: filter.colorHex))
+                        Image(systemName: "line.3.horizontal.decrease.circle.fill").foregroundStyle(Color(itemHex: filter.colorHex))
                     .offset(y: MacSidebarMetrics.symbolDrop)
                     }
                     .tag(SidebarItem.filter(filter.id))
@@ -167,7 +167,7 @@ struct SidebarView: View {
                         Button("Delete", role: .destructive) { delete(filter) }
                     }
                 }
-                .onMove { from, to in move(&filtersSnapshot, from, to) }
+                .onMove { from, to in GroupReorder.move(filters, from: from, to: to) }
             } header: {
                 sectionHeader("Filters") { creatingFilter = true }
             }
@@ -177,7 +177,7 @@ struct SidebarView: View {
                     Label {
                         Text(label.name)
                     } icon: {
-                        Image(systemName: "tag.fill").foregroundStyle(Color(hex: label.colorHex))
+                        Image(systemName: "tag.fill").foregroundStyle(Color(itemHex: label.colorHex))
                     }
                     .tag(SidebarItem.label(label.id))
                     .iPadSidebarRow(isSelected: selection == .label(label.id))
@@ -241,7 +241,7 @@ struct SidebarView: View {
                     ForEach(labels) { label in
                         selectable(.label(label.id)) {
                             MacSidebarRow(title: label.name, isSelected: selection == .label(label.id)) {
-                                Image(systemName: "tag.fill").foregroundStyle(Color(hex: label.colorHex))
+                                Image(systemName: "tag.fill").foregroundStyle(Color(itemHex: label.colorHex))
                                     .offset(y: MacSidebarMetrics.symbolDrop)
                             } trailing: { EmptyView() }
                         }
@@ -329,7 +329,7 @@ struct SidebarView: View {
         let count = counts.group(project.id)
         return selectable(item) {
             MacSidebarRow(title: project.name, isSelected: selection == item) {
-                Image(systemName: "circle.fill").foregroundStyle(Color(hex: project.colorHex)).imageScale(.small)
+                Image(systemName: "circle.fill").foregroundStyle(Color(itemHex: project.colorHex)).imageScale(.small)
             } trailing: {
                 MacSidebarCount(count)
             }
@@ -371,7 +371,7 @@ struct SidebarView: View {
         let item = SidebarItem.filter(filter.id)
         return selectable(item) {
             MacSidebarRow(title: filter.name, isSelected: selection == item) {
-                Image(systemName: "line.3.horizontal.decrease.circle.fill").foregroundStyle(Color(hex: filter.colorHex))
+                Image(systemName: "line.3.horizontal.decrease.circle.fill").foregroundStyle(Color(itemHex: filter.colorHex))
                     .offset(y: MacSidebarMetrics.symbolDrop)
             } trailing: { EmptyView() }
         }
@@ -383,7 +383,7 @@ struct SidebarView: View {
                      accepts: { if case .filter = $0 { true } else { false } }) { source, below in
             guard let from = filters.firstIndex(where: { SidebarItem.filter($0.id) == source }),
                   let move = SidebarReorder.move(from: from, onto: index, below: below) else { return }
-            self.move(&filtersSnapshot, move.from, move.to)
+            GroupReorder.move(filters, from: move.from, to: move.to)
         }
     }
     #endif
@@ -466,20 +466,6 @@ struct SidebarView: View {
         #else
         settingsRequest = SettingsSheetRequest()
         #endif
-    }
-
-    private var filtersSnapshot: [SavedFilter] {
-        get { filters }
-        nonmutating set {
-            for (i, f) in newValue.enumerated() where f.sortOrder != i { f.sortOrder = i; f.touch() }
-            try? context.save()
-        }
-    }
-
-    private func move(_ items: inout [SavedFilter], _ from: IndexSet, _ to: Int) {
-        var copy = items
-        copy.move(fromOffsets: from, toOffset: to)
-        items = copy
     }
 
     #if os(iOS)
@@ -618,8 +604,8 @@ struct SidebarSectionHeader: View {
 
 #if os(iOS)
 extension View {
-    /// The iPad sidebar's row on our own fill when selected (brief 99): the Mac's selection colour in an 8 pt rounded fill
-    /// inside the row, its title and count in the Mac's selected colours. The system's selection drew only its
+    /// The iPad sidebar's row on our own fill when selected (brief 99): the Mac's selection color in an 8 pt rounded fill
+    /// inside the row, its title and count in the Mac's selected colors. The system's selection drew only its
     /// keyboard-focus outline in the accent, and differently with and without a keyboard.
     func iPadSidebarRow(isSelected: Bool) -> some View {
         listRowBackground(

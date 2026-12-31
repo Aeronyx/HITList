@@ -156,7 +156,7 @@ final class WeatherLaunchQuestionTests: XCTestCase {
 
 @MainActor
 final class Review209EngineAuthorTests: XCTestCase {
-    /// A save by a context labelled the engine's (`SwiftDataSyncStore.author`) is tasks from iCloud; any other save of
+    /// A save by a context labeled the engine's (`SwiftDataSyncStore.author`) is tasks from iCloud; any other save of
     /// a task is a person's. Read on the posting thread, inside `save()`, as `CompanionWeather.start` does.
     func testTheEnginesSaveIsNotATaskAddedHere() throws {
         let container = ModelContainerFactory.preview()

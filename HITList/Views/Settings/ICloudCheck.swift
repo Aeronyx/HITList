@@ -74,7 +74,7 @@ struct ICloudCheck: Equatable, Sendable {
         let initial = ICloudCheck(duration: 0, isDevelopmentEnvironment: developmentEnvironment)
         let steps = Steps(containerID: containerID)
         // A race rather than a task group: a group waits for every child, and a CloudKit call that hangs
-        // (no network, cloudd stuck) doesn't stop when cancelled.
+        // (no network, cloudd stuck) doesn't stop when canceled.
         let finished: ICloudCheck? = await withCheckedContinuation { continuation in
             let once = ResumeOnce(continuation)
             Task { once.resume(await steps.perform(into: initial)) }

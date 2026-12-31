@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// A settings/list row: icon, title (and optional subtitle), optional grey value, then a chevron
+/// A settings/list row: icon, title (and optional subtitle), optional gray value, then a chevron
 /// (when it has an action) or any trailing control. Rows go inside a `HITGroup`.
 ///
-///     HITMenuRow("Completion sound", systemImage: "speaker.wave.2", value: "Bubble") { showSounds = true }
+///     HITMenuRow("Completion sound", systemImage: "speaker.wave.2", value: "Shot") { showSounds = true }
 ///     HITMenuRow("Back up now", systemImage: "externaldrive", accessory: .none) { backUp() }
 ///     HITMenuRow("Details", accessory: .expand(isExpanded: showDetails)) { showDetails.toggle() }
 ///     HITMenuRow("Account", value: "Available")                          // read-only
-///     HITMenuRow("Sound", systemImage: "speaker.wave.2") { Button("Play") { … }.buttonStyle(.hitIcon) }
+///     HITMenuRow("Sound", systemImage: "speaker.wave.2", trailing: { Button("Play") { … }.buttonStyle(.hitIcon) })
 ///     Toggle(isOn: $haptics) { HITMenuRowLabel("Haptics", systemImage: "hand.tap") }.toggleStyle(.hit)
 ///         .hitRowPadding()
 struct HITMenuRow<Trailing: View>: View {
@@ -74,8 +74,9 @@ extension HITMenuRow where Trailing == EmptyView {
 }
 
 extension HITMenuRow {
-    /// A row with a trailing control (a button, a menu, a progress view). Disfavoured so that
-    /// `HITMenuRow("Title") { action() }` always means a tappable row.
+    /// A row with a trailing control (a button, a menu, a progress view). Always with the word `trailing:`. Disfavored so that
+    /// `HITMenuRow("Title") { action() }` means a tappable row: a button in such a closure is made and thrown away (the app's target
+    /// does not compile then, `-Werror NoUsage`).
     @_disfavoredOverload
     init(_ title: String, subtitle: String? = nil, systemImage: String? = nil, iconTint: Color = Theme.secondaryText,
          value: String? = nil, @ViewBuilder trailing: () -> Trailing) {

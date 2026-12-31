@@ -27,7 +27,7 @@ enum Troubleshooting {
         revealed || isDebugSideStore
     }
 
-    /// The live answer. A move asked for by hand that waits for a reopen keeps the group, so it can be cancelled.
+    /// The live answer. A move asked for by hand that waits for a reopen keeps the group, so it can be canceled.
     @MainActor
     static func isShown(revealed: Bool) -> Bool {
         isShown(revealed: revealed, isDebugSideStore: isDebugSideStore) || SyncEngineSwitchRows.handMoveWaits
@@ -111,7 +111,8 @@ struct SyncDetails: View {
                 detailRow("Syncs through", Self.engineName)
                 detailRow("Last fetch", timestamp(status?.lastFetchEnded))
                 detailRow("Last accepted send", timestamp(status?.lastSendEnded))
-                if let error = status?.lastError { detailBlock("Last error", error) }
+                // In words: what it was exactly is in the sync log, a row further down.
+                if let error = status?.lastError { detailBlock("Last trouble", error) }
             } else {
                 detailRow("Last import", timestamp(monitor.lastImportAt))
                 detailRow("Last export", timestamp(monitor.lastExportAt))
@@ -124,8 +125,8 @@ struct SyncDetails: View {
             if let err = ModelContainerFactory.startupError {
                 detailBlock("Startup error", err)
             }
-            if let detail = monitor.lastErrorDetail {
-                detailBlock("Last error, \(timestamp(monitor.lastErrorAt))", detail)
+            if let reason = monitor.lastErrorReason {
+                detailBlock("Last trouble, \(timestamp(monitor.lastErrorAt))", reason)
             }
             detailBlock("Store", context.container.configurations.first?.url.path ?? "unknown")
         }

@@ -300,7 +300,7 @@ final class ReminderGrammarTests: XCTestCase {
         XCTAssertEqual(parser.parse("Call !!1").priority, .p1)
     }
 
-    func testTheLiveParseHonoursSwitchedOffPhrases() {
+    func testTheLiveParseHonorsSwitchedOffPhrases() {
         let off: Set<QuickAddTokenKey> = [QuickAddTokenKey(kind: .reminder, text: "!15m")]
         let r = parser.parse("Call !15m !1h", disabling: off, mode: .live)
         XCTAssertNil(r.reminderDate, "the first is switched off and the second not finished")

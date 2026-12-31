@@ -70,7 +70,7 @@ final class CompanionWeather {
     @ObservationIgnored private let run: LaunchLocationQuestion.Run
     @ObservationIgnored private let screen: @MainActor () -> (inFront: Bool, clear: Bool)
     @ObservationIgnored private var question: Task<Void, Never>?
-    /// Which look is current, so a look cancelled by the app going away never clears the next one's place.
+    /// Which look is current, so a look canceled by the app going away never clears the next one's place.
     @ObservationIgnored private var questionLook = UUID()
     /// The question is settled for this run (asked, or not to be asked).
     @ObservationIgnored private var questionSettled = false

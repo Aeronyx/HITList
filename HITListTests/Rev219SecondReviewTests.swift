@@ -99,6 +99,8 @@ final class Rev219WholeAppTests: XCTestCase {
         for model in try context.fetch(FetchDescriptor<TaskItem>()) { context.delete(model) }
         for model in try context.fetch(FetchDescriptor<Project>()) { context.delete(model) }
         try context.save()
+        // Today opens at its top, not where another test has left it: at the foot there is nowhere for a scroll to go.
+        PagePlaces.shared = PagePlaces(defaults: UserDefaults(suiteName: "Rev219") ?? .standard, forgets: true)
     }
 
     override func tearDown() async throws {
@@ -183,20 +185,12 @@ final class Rev219WholeAppTests: XCTestCase {
         spin(0.5)
     }
 
-    private func toastCentre() throws -> NSPoint {
+    private func toastCenter() throws -> NSPoint {
         let reader = try XCTUnwrap(views(TrackpadSwipeView.self, in: content).last, "a toast is up")
         return reader.convert(NSPoint(x: reader.bounds.midX, y: reader.bounds.midY), to: nil)
     }
 
-    private func click(_ point: NSPoint) {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                                                pressure: type == .leftMouseUp ? 0 : 1)!)
-            spin(0.03)
-        }
-        spin(0.3)
-    }
+    private func click(_ point: NSPoint) { EventLoop.click(point, in: window, settle: 0.36) }
 
     /// The list's scroll view: the widest one in the window.
     private func list() throws -> NSScrollView {
@@ -425,7 +419,7 @@ final class Rev219WholeAppTests: XCTestCase {
         for _ in 0..<5 { wheel(NSPoint(x: 300, y: 60), dy: -20); spin(0.03) }
         spin(0.2)
         let dim = scrolling.contentView.bounds.origin.y - start
-        for _ in 0..<5 { wheel(try toastCentre(), dy: -20); spin(0.03) }
+        for _ in 0..<5 { wheel(try toastCenter(), dy: -20); spin(0.03) }
         spin(0.2)
         let toast = scrolling.contentView.bounds.origin.y - start - dim
         XCTAssertEqual(toast, dim, accuracy: 1, "the list behind the dimmed window moved for a wheel over the toast")
@@ -474,10 +468,12 @@ final class Rev219WholeAppTests: XCTestCase {
     // MARK: A swipe
 
     /// Two fingers as the app gets them, through its queue: a scroll view follows a gesture by taking its events from there
-    /// itself, so they are all in it.
+    /// itself, so they are all in it. All of one moment: with the time it took the test to make them between them, a few milliseconds on a busy
+    /// Mac, AppKit saw a flick in them now and then, and the list glided on for 2,000 points.
     private func fingers(at point: NSPoint, first: (dx: Int32, dy: Int32), then steps: [(dx: Int32, dy: Int32)]) {
+        let now = ProcessInfo.processInfo.systemUptime
         func post(_ dx: Int32, _ dy: Int32, _ phase: Int64) {
-            NSApp.postEvent(Rev219ScrollTests.wheel(window, at: point, dx: dx, dy: dy, phase: phase), atStart: false)
+            NSApp.postEvent(Rev219ScrollTests.wheel(window, at: point, dx: dx, dy: dy, phase: phase, time: now), atStart: false)
         }
         post(first.dx, first.dy, 1)
         for step in steps { post(step.dx, step.dy, 2) }
@@ -522,7 +518,7 @@ final class Rev219WholeAppTests: XCTestCase {
         EventLoop.turn(0.4)
         for (first, way) in zip(firsts, travel) {
             try showToast()
-            XCTAssertEqual(moved(at: try toastCentre(), first), way, accuracy: 1, "first report \(first): as with no toast there")
+            XCTAssertEqual(moved(at: try toastCenter(), first), way, accuracy: 1, "first report \(first): as with no toast there")
             XCTAssertNotNil(popouts.addedToast, "first report \(first): and the toast stays")
         }
     }

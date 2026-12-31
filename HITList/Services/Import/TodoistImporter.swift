@@ -11,7 +11,7 @@ import HITListCore
 /// exactly those. The sync mirror is left alone: the saves are ordinary saves.
 ///
 /// Brief 187: a plan from Todoist's API brings more through the same path: every project's Group (in Todoist's order,
-/// with its colour), every personal label (with its colour), each task's reminders and place, and saved filters. The
+/// with its color), every personal label (with its color), each task's reminders and place, and saved filters. The
 /// receipt names the filters too, and the run (`runID`) whose Todoist ids the device remembers beside it
 /// (`TodoistImportLedger`), so a second connection brings only what is new and Undo forgets that run's ids.
 ///
@@ -215,7 +215,7 @@ enum TodoistImporter {
 
         func group(named name: String, colorHex: String? = nil) -> Project {
             if let found = groups[name.lowercased()] { return found }
-            // As `TaskActions.findOrCreateProject` makes one: at the end; the palette's next colour unless Todoist's is given.
+            // As `TaskActions.findOrCreateProject` makes one: at the end; the palette's next color unless Todoist's is given.
             let color = colorHex ?? Color.palette[allGroups.count % Color.palette.count].hex
             let made = Project(name: name, colorHex: color, sortOrder: allGroups.count)
             context.insert(made)
@@ -266,7 +266,7 @@ enum TodoistImporter {
         }
         do {
             if plan.account != nil {
-                // Every project's Group in Todoist's order and colour, and every label, worn or not (brief 187).
+                // Every project's Group in Todoist's order and color, and every label, worn or not (brief 187).
                 for line in plan.projects {
                     guard let todoistID = line.todoistID else { continue }
                     let destination: Project

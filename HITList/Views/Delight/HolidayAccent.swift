@@ -23,7 +23,7 @@ enum HolidayAccent {
         }
     }
 
-    /// Its colour: the burst's first colour, so the accent and the completions agree.
+    /// Its color: the burst's first color, so the accent and the completions agree.
     static func tint(for holiday: Holiday) -> Color {
         switch holiday {
         case .stPatricks: Color(hex: "#3FB56B")
@@ -43,8 +43,8 @@ enum HolidayAccent {
 
 extension View {
     /// Overlays the current holiday's tiny glyph at `alignment`: just past the view's edge in the holiday's
-    /// colour (`outside`), or tucked inside its corner in the accent's text colour, for a control filled with
-    /// the accent such as the "+" oval (the holiday colours wash out on it).
+    /// color (`outside`), or tucked inside its corner in the accent's text color, for a control filled with
+    /// the accent such as the "+" oval (the holiday colors wash out on it).
     func holidayAccent(alignment: Alignment = .topTrailing, size: CGFloat = 9, outside: Bool = true) -> some View {
         modifier(HolidayAccentModifier(alignment: alignment, size: size, outside: outside))
     }

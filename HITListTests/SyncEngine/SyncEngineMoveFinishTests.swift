@@ -61,6 +61,10 @@ final class SyncEngineMoveFinishTests: XCTestCase {
                                                       presented: false, wasActive: false))
         XCTAssertTrue(SyncEngineMoveFinish.mayFinish(waiting: true, inMemory: false, quiet: true, cardOpen: false,
                                                      presented: false, wasActive: true))
+        #if os(macOS)
+        // A sheet that a test before this one left on a window of its own is none of the app's (2026-12-31, on a busy Mac).
+        for window in NSApplication.shared.windows { window.sheets.forEach(window.endSheet) }
+        #endif
         // Under hosted tests nothing is presented over the host app's window.
         XCTAssertFalse(SyncEngineMoveFinish.isSomethingPresented)
         // A tip's popover is presented as a sheet is, and is nothing a person types in: seen on George's phone,
@@ -491,7 +495,7 @@ final class SyncEngineMoveFinishTests: XCTestCase {
         XCTAssertFalse(check("acct1:bbbb", .available))
         XCTAssertFalse(check(nil, .noAccount))
         XCTAssertEqual(next, .own)
-        // Cancelled by the person: the account is forgotten with the move (and their stay key written, as before).
+        // Canceled by the person: the account is forgotten with the move (and their stay key written, as before).
         try await move(account: "acct1:aaaa")
         try await SyncEngine.move(to: .mirror, container: container, storeName: store, defaults: defaults, current: .mirror,
                                   backUp: { _ in nil }, relaunch: false)

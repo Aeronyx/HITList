@@ -38,7 +38,7 @@ final class SettingsTests: XCTestCase {
                                                     now: now.addingTimeInterval(60), reduceMotion: true))
     }
 
-    func testDotStaysSixPointsWithItsThreeColours() {
+    func testDotStaysSixPointsWithItsThreeColors() {
         XCTAssertEqual(SyncIndicatorDot.size, 6)
         XCTAssertEqual(SyncIndicatorDot.pulseScale, 1.6)
         XCTAssertEqual(SyncIndicatorDot.color(for: .synced(now)), HITColor.dueToday)
@@ -202,7 +202,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(Preferences.startTabValue(nil), .today)
         XCTAssertEqual(Preferences.startTabValue("nonsense"), .today, "an unknown value falls back")
         XCTAssertEqual(Preferences.startTabValue("inbox"), .inbox)
-        XCTAssertEqual(Preferences.startTabValue("browse"), .today, "Browse is no longer a tab (brief 35)")
+        XCTAssertEqual(Preferences.startTabValue("browse"), .browse, "a page of the bar again (round 45)")
+        XCTAssertEqual(Preferences.startTabValue("flipboard"), .flipboard, "a page still, though the bar has no button for it")
         XCTAssertEqual(MobileTab(rawValue: Preferences.startTabDefault), .today)
     }
 
@@ -222,25 +223,10 @@ final class SettingsTests: XCTestCase {
     }
 
     func testOtherGeneralDefaults() {
-        XCTAssertFalse(Preferences.showBadgeDefault)
+        XCTAssertTrue(Preferences.showBadgeDefault, "round 45: on unless somebody switched it off")
+        XCTAssertFalse(Preferences.badgeIncludesOverdueDefault)
         XCTAssertFalse(Preferences.morningSummaryEnabledDefault)
         XCTAssertEqual(Preferences.morningSummaryMinutesDefault, 480, "8:00")
-    }
-
-    func testBadgeCountsOverdueAndTodaysOpenTasks() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "America/New_York")!
-        let now = cal.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: 9))!
-        func item(_ dayOffset: Int, hour: Int? = nil, done: Bool = false) -> NotificationPlan.Item {
-            let day = cal.date(byAdding: .day, value: dayOffset, to: cal.startOfDay(for: now))!
-            let due = hour.map { cal.date(bySettingHour: $0, minute: 0, second: 0, of: day)! } ?? day
-            return NotificationPlan.Item(id: UUID(), title: "t", projectName: nil, priority: .p4, dueDate: due,
-                                         hasDueTime: hour != nil, isCompleted: done, updatedAt: now)
-        }
-        let tasks = [item(-3), item(-1, hour: 18), item(0), item(0, hour: 7), item(0, hour: 22),
-                     item(0, done: true), item(1), item(5, hour: 9)]
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: tasks, now: now, calendar: cal), 5)
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: [], now: now, calendar: cal), 0)
     }
 
     // MARK: About
@@ -291,7 +277,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(WhatsNew.isBehind(version: AppInfo.version, build: AppInfo.build),
                        "add a What's New entry for \(AppInfo.versionLabel)")
         XCTAssertFalse(current.items.isEmpty)
-        XCTAssertEqual(current.label, "1.0.3", "this round's list")
+        XCTAssertEqual(current.label, "1.0.4", "this round's list")
         XCTAssertTrue(WhatsNew.isNewer("0.10.0", than: "0.9.1"))
         XCTAssertFalse(WhatsNew.isNewer("0.2.0", than: "0.2.0"))
     }
@@ -388,7 +374,7 @@ final class SettingsTidyTests: XCTestCase {
             XCTAssertFalse(page.summary.isEmpty)
             // One line under the row's name on an iPhone (about 40 characters of the caption type).
             XCTAssertLessThanOrEqual(page.summary.count, 40, "\(page)'s line fits one line")
-            // The back control leaves the bar's centred title its room.
+            // The back control leaves the bar's centered title its room.
             XCTAssertLessThanOrEqual(page.backTitle.count, 10, "\(page)'s back words")
         }
         XCTAssertEqual(SettingsPage.iCloud.backTitle, "iCloud")
@@ -422,11 +408,13 @@ final class SettingsTidyTests: XCTestCase {
             "Account": ["Your name", "Delete profile", "iCloud account", "Sign out"],
             "Appearance": ["Reduce effects", "Compact rows", "Themes"],
             // "Confirm before deleting" left in brief 213: every Delete asks.
-            "General": ["Start screen", "Week starts on", "App icon badge", "Keyboard shortcuts", "Quick add guide"],
+            "General": ["Start screen", "Week starts on", "App icon badge", "Include overdue tasks", "Keyboard shortcuts",
+                        "Quick add guide"],
             "Calendar": ["Show calendar events", "Access", "Add tasks to", "Add to Calendar", "Google Calendar"],
             "Reminders": ["Reminders", "Tasks with a time", "Default reminder", "Morning summary",
                           "If reminders don't arrive", "Send a test notification"],
-            "Extras": ["Sounds and haptics", "Completing a task", "Adding a task", "Choose your own sound", "Haptics",
+            "Extras": ["Sounds and haptics", "Sound set", "Completing a task", "Adding a task", "Flipping a switch",
+                       "Choose your own sound", "Haptics",
                        "Companions", "Show companions", "Weather", "Sync bolt", "Holiday touches", "Rare surprises",
                        "Creaky hinge", "Effects"],
             "iCloud": ["Sync", "Sync log", "Check iCloud", "Reset local cache", "If something doesn't sync"],
@@ -461,6 +449,7 @@ final class SettingsTidyTests: XCTestCase {
         XCTAssertEqual(Preferences.startTab, "pref.startTab")
         XCTAssertEqual(Preferences.weekStart, "pref.weekStart")
         XCTAssertEqual(Preferences.showBadge, "pref.showBadge")
+        XCTAssertEqual(Preferences.badgeIncludesOverdueKey, "pref.badge.includesOverdue")
         // "pref.confirmDelete" (Confirm before deleting) was removed on George's word (brief 213: every Delete asks); its
         // stored value is left where it lies and read nowhere (`DeleteAlwaysAsksTests`).
         XCTAssertEqual(Preferences.defaultReminderOffsetMinutes, "pref.defaultReminderOffsetMinutes")
@@ -480,6 +469,9 @@ final class SettingsTidyTests: XCTestCase {
         XCTAssertEqual(CompletionFeedback.hapticsKey, "delight.haptics")
         XCTAssertEqual(CompletionSound.key, "delight.soundName")
         XCTAssertEqual(AddSound.key, "delight.addSound")
+        XCTAssertEqual(SoundSet.adoptedKey, "delight.soundsOf104")
+        XCTAssertEqual(FlipSound.key, "flipboard.sound")
+        XCTAssertEqual(FlipSound.Choice.key, "flipboard.flipSound")
         XCTAssertEqual(BoltStyle.key, "delight.boltStyle")
         XCTAssertEqual(HingeCreak.key, "delight.squeakyHinge")
         XCTAssertEqual(Set(MacSettingsSection.allCases.map(\.rawValue)),
@@ -671,7 +663,7 @@ final class SettingsTidyTests: XCTestCase {
         for character in CompanionCharacter.all {
             XCTAssertNotNil(ThemeCompanion.seats[character.id], "\(character.name) has its own seat")
         }
-        // Neighbours sit differently, side by side in a row of four and one above the other: a different placement,
+        // Neighbors sit differently, side by side in a row of four and one above the other: a different placement,
         // or the same one at least `apart` points along the iPhone's swatch (Tuck in the middle over Button at the left).
         let order = ThemePalette.all.map { CompanionCast.byTheme[$0.id] }
         for (i, id) in order.enumerated() {
@@ -1020,13 +1012,13 @@ final class SettingsTidyTests: XCTestCase {
         }
     }
 
-    /// Where they reach out of their boxes: nothing over the accent dot's centre, the selection ring in sight (a seat
+    /// Where they reach out of their boxes: nothing over the accent dot's center, the selection ring in sight (a seat
     /// covers at most a sixth of it: Quill along the top covered 12% in 0.9.8), and what reaches past the ring sideways
-    /// fits half the gap between two cells (the grid's spacing), so neighbours never meet however narrow the cells.
+    /// fits half the gap between two cells (the grid's spacing), so neighbors never meet however narrow the cells.
     func testTheDotTheRingAndTheGapsStayClear() {
         for side in [ThemeSwatch.size] {
             let metrics = ThemeSwatch.Metrics(side: side)
-            let centre = CGPoint(x: metrics.dot.midX, y: metrics.dot.midY)
+            let center = CGPoint(x: metrics.dot.midX, y: metrics.dot.midY)
             let r: CGFloat = metrics.radius
             let inset = ThemeSwatch.ringInset
             let outer = RoundedRectangle(cornerRadius: r + inset, style: .continuous)
@@ -1044,7 +1036,7 @@ final class SettingsTidyTests: XCTestCase {
                 let layout = ThemeCompanion.layout(for: character, seat: ThemeCompanion.seat(for: character), side: side)
                 let pixels = ThemeCompanion.drawnPixels(for: character, layout: layout)
                 let label = "\(character.name) at \(side)"
-                XCTAssertFalse(pixels.contains { $0.contains(centre) }, "\(label): over the accent dot's centre")
+                XCTAssertFalse(pixels.contains { $0.contains(center) }, "\(label): over the accent dot's centre")
                 let covered = ring.filter { point in pixels.contains { $0.contains(point) } }.count
                 print("RING-HIDDEN \(label): \(Double(covered) / Double(ring.count))")
                 XCTAssertLessThanOrEqual(Double(covered) / Double(ring.count), 1.0 / 6, "\(label): the ring hidden")

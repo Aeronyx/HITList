@@ -5,7 +5,7 @@ import HITListCore
 @testable import HITList
 
 /// Brief 101, redrawn in briefs 110 and 118: Phase, Mocha's ghost, in Mallow's place. Since brief 118 one sheet,
-/// floating: a single wavy drape in the "+"'s own colour with a wavy hem, no head and body, nothing that can read as an
+/// floating: a single wavy drape in the "+"'s own color with a wavy hem, no head and body, nothing that can read as an
 /// arm or a hand in any frame, no horn, two eyes and a one-pixel mouth; it hovers wholly on top of what it sits on
 /// (nothing hangs over it or lies behind it), alive at round 20's pace, weather going through it, nothing between it
 /// and the "+", and see-through drawing (`seeThrough`, and the veil while it phases) at the right opacity. Round 24
@@ -104,7 +104,7 @@ final class CompanionPhaseTests: XCTestCase {
         XCTAssertTrue(rest[9][11...13].allSatisfy { $0 == "a" }, "well apart: three pixels of cloth between them")
         let marks = rest[11...13].joined().filter { !"ar".contains($0) && $0 != CompanionInk.clear }
         XCTAssertEqual(marks.count, 1, "a one-pixel mouth")
-        // Round 25 (brief 129): 0.9.7's eyes again, black (`k`, the window's colour), each with its white pupil low and
+        // Round 25 (brief 129): 0.9.7's eyes again, black (`k`, the window's color), each with its white pupil low and
         // to the right (he looks down to the right by day), the mouth dark.
         for x in [9, 14] {
             XCTAssertEqual(eyeRows.flatMap { y in rest[y][x...(x + 1)] }.filter { $0 == "k" }.count, 5, "eye at \(x): black")
@@ -489,7 +489,7 @@ final class CompanionPhaseTests: XCTestCase {
     }
 
     /// Its body, over every theme's window, stands apart from it (a little see-through, so mixed toward it), and its
-    /// eyes (the window's colour) stand apart from its body.
+    /// eyes (the window's color) stand apart from its body.
     func testItReadsOnEveryTheme() {
         for palette in ThemePalette.all {
             let inks = CompanionInks(palette: palette)
@@ -536,7 +536,7 @@ final class CompanionPhaseTests: XCTestCase {
                         let opacity: Double = phase.opacity(ink, pose: frame, row: y)
                         let alpha: Int = Int((opacity * 255).rounded())
                         XCTAssertLessThanOrEqual(abs(px.alpha - alpha), 2, "\(palette.id) \(name) \(x),\(y) \(c)")
-                        // Premultiplied: the ink's colour times its opacity.
+                        // Premultiplied: the ink's color times its opacity.
                         let want: [Int] = CompanionInks.rgb(inks.hex[ink]!).map { Int((Double($0) * opacity).rounded()) }
                         for (have, need) in zip(px.rgb, want) {
                             XCTAssertLessThanOrEqual(abs(have - need), 3, "\(palette.id) \(name) \(x),\(y) \(c)")
@@ -674,7 +674,7 @@ final class CompanionPhaseTests: XCTestCase {
     /// rounds "tiny adjustments to his body (not his face!) … I really do like him so don't ruin him please". The detail
     /// is in the cloth and nowhere else: against 0.9.21 (the `v0.9.21` tag, digests in the generated block at the end of
     /// this file), in every frame his face (every `k` and `l`) and his outline (the pixels that are not clear) are
-    /// 0.9.21's; the pixels the detail recoloured are listed frame by frame, each his body's `a` turned into his
+    /// 0.9.21's; the pixels the detail recolored are listed frame by frame, each his body's `a` turned into his
     /// shade `r`, three at most in a frame; and with those put back, every frame is 0.9.21's pixel for pixel. The
     /// detail is one fold, the third, down his right (the supervisor's rulings after the first review): a pixel of it
     /// never makes an edge (nothing clear beside it in its row) and is never alone (another fold pixel touches it);
@@ -782,7 +782,7 @@ extension CompanionPhaseTests {
     /// The detail on `rest` and on `sleep` (x, y, ink).
     static let detailOnRest: [(x: Int, y: Int, ink: Character)] = [(14, 13, "r"), (15, 14, "r"), (16, 15, "r")]
     static let detailOnSleep: [(x: Int, y: Int, ink: Character)] = []
-    /// Every frame the detail is carried onto, with each pixel it recoloured: "x,y,was,now" by spaces.
+    /// Every frame the detail is carried onto, with each pixel it recolored: "x,y,was,now" by spaces.
     static let carried: [String: String] = [
         "along": "12,13,a,r 13,14,a,r 14,15,a,r",
         "alongL": "12,13,a,r 13,14,a,r 14,15,a,r",

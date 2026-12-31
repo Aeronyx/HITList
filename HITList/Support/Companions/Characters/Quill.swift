@@ -21,7 +21,7 @@ extension CompanionCharacter {
     /// the 0.9.6 version as it now looks out of place") puts 0.9.6's back, pixel for pixel: dark inner ears, the M on
     /// its brow, narrow eyes with an accent iris beside each pupil, a pale muzzle round the nose and a whisker out to
     /// each side. 0.9.7's rain (ears laid back) and snow stay. A touch friendlier (George: "with slight modifications
-    /// … to make him look a tad more friendly", the supervisor's pick of three): the M's centre stroke, which pointed
+    /// … to make him look a tad more friendly", the supervisor's pick of three): the M's center stroke, which pointed
     /// down between its eyes like a frown, is gone, and a small cat's mouth sits under the nose; three pixels at
     /// `sit`, on every awake frame (asleep its face is 0.9.6's).
     static let quill: CompanionCharacter = CompanionCharacter(

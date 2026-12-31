@@ -103,7 +103,7 @@ struct UpcomingBoard: View {
         .onDisappear {
             if openInlineKey != nil, !inlineHasContent { popouts.closeQuickAdd() }
         }
-        // The month calendar and the Reschedule card are the popouts' picker cards (drawn inside the window
+        // The month calendar and Reschedule's date menu are the popouts' picker cards (drawn inside the window
         // on the Mac, popovers on iPad).
         .pickerOverlay()
     }
@@ -126,7 +126,7 @@ struct UpcomingBoard: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(window.title(now: now, calendar: calendar)), pick a day")
             .help("Jump to a day")
-            .pickerAnchor(.date, isPresented: $pickingMonth) {
+            .pickerAnchor(.month, isPresented: $pickingMonth) {
                 HITCalendar(selection: window.start(now: now, calendar: calendar), today: now,
                             weekStart: Preferences.weekStartWeekday(), calendar: calendar) { day in
                     pickingMonth = false
@@ -291,8 +291,7 @@ struct UpcomingBoard: View {
                         if let day = column.day, let context = column.addContext {
                             ZStack(alignment: .top) { addSlot(context, day: day) }
                                 #if os(macOS)
-                                .background(InlineCardInView(place: .boardColumn,
-                                                             isOpen: popouts.state.isInlineOpen(BoardInlineAdd.key(for: day, calendar: calendar))))
+                                .background(InlineCardInView(isOpen: popouts.state.isInlineOpen(BoardInlineAdd.key(for: day, calendar: calendar))))
                                 #endif
                                 .padding(.bottom, Self.addCardMargin)
                                 .id(Self.addSlotID)

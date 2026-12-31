@@ -275,7 +275,7 @@ actor SwiftDataSyncStore: SyncLocalStore {
         }
 
         guard changedSomething else { return stale }
-        // The save is labelled the engine's for its length (`author`), and on the main context the store says what
+        // The save is labeled the engine's for its length (`author`), and on the main context the store says what
         // the person had pending in it (`savingOnMainContext`): `SyncSaveHints` then tells the brain of the person's
         // rows only, not of what it just wrote itself. The notification still goes to every other listener
         // (reminders, widgets, Spotlight), which must hear of the engine's writes.

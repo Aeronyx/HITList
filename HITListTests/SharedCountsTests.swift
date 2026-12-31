@@ -29,6 +29,10 @@ final class SharedCountsTests: XCTestCase {
                               isCompleted: false, updatedAt: now, isSwitch: isSwitch, switchOptedIn: optedIn, switchboard: board)
     }
 
+    private func badge(_ tasks: [NotificationPlan.Item], at moment: Date? = nil, overdue: Bool = false) -> Int {
+        BadgePlan.make(tasks: tasks, now: moment ?? now, includingOverdue: overdue, calendar: calendar).count
+    }
+
     // MARK: - Switches: none of today's by default; opted in, today's once due, never overdue
 
     func testNoSwitchIsInTheBadgeByDefault() {
@@ -40,7 +44,8 @@ final class SharedCountsTests: XCTestCase {
             item("green switch", due: day(3), isSwitch: true),
             item("tomorrow", due: day(1)),
         ]
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: tasks, now: now, calendar: calendar), 2)
+        XCTAssertEqual(badge(tasks), 1)
+        XCTAssertEqual(badge(tasks, overdue: true), 2)
     }
 
     func testAnOptedInRedSwitchIsOneOfTodaysTasksInTheBadge() {
@@ -53,8 +58,8 @@ final class SharedCountsTests: XCTestCase {
             item("timed switch, due tonight", due: day(0, hour: 21), timed: true, isSwitch: true, optedIn: true),
             item("tomorrow", due: day(1)),
         ]
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: tasks, now: now, calendar: calendar), 4,
-                       "the timed one counts from 21:00, not at 09:00")
+        XCTAssertEqual(badge(tasks), 3, "the timed one counts from 21:00, not at 09:00")
+        XCTAssertEqual(badge(tasks, overdue: true), 4, "the switches once, as today's")
     }
 
     func testABoardsSwitchCountsFromTheBoardsReset() {
@@ -62,8 +67,8 @@ final class SharedCountsTests: XCTestCase {
         let board = SwitchboardSchedule(cadence: .daily)
         let floss = item("Floss", due: day(0), isSwitch: true, optedIn: true, board: board)
         let three = calendar.date(byAdding: .hour, value: 3, to: today)!
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: [floss], now: three, calendar: calendar), 0, "03:00: still yesterday's")
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: [floss], now: now, calendar: calendar), 1)
+        XCTAssertEqual(badge([floss], at: three), 0, "03:00: still yesterday's")
+        XCTAssertEqual(badge([floss]), 1)
     }
 
     func testTheMorningSummaryCountsAnOptedInSwitchAsTodaysNotOverdue() throws {
@@ -102,7 +107,8 @@ final class SharedCountsTests: XCTestCase {
         let rows = try sharedRows()
         let counted = NotificationPlan.todayItems(own: [item("mine", due: day(0))], shared: rows.open)
         XCTAssertEqual(Set(counted.map(\.title)), ["mine", "Oat milk", "Cabin", "Tent"], "the open dated ones; Someday has no date")
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: counted, now: now, calendar: calendar), 3)
+        XCTAssertEqual(badge(counted), 2, "mine and the oat milk")
+        XCTAssertEqual(badge(counted, overdue: true), 3, "and the cabin, three days late")
         let shared = try XCTUnwrap(counted.first { $0.title == "Oat milk" })
         XCTAssertEqual(shared.projectName, "Shared Tasks")
         XCTAssertEqual(shared.priority, .p2)

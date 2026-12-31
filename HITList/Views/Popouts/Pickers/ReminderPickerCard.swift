@@ -358,7 +358,7 @@ private struct CustomOffsetField: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: HITRadius.chip, style: .continuous)
         let selected = minutes != nil
-        // Laid out as its neighbours are (brief 114): the icon, 5 pt, then "N min" as one label, the number's box as wide
+        // Laid out as its neighbors are (brief 114): the icon, 5 pt, then "N min" as one label, the number's box as wide
         // as what is typed in it, so "N" sits where "5" does in "5 min".
         HStack(spacing: 5) {
             Image(systemName: "timer")

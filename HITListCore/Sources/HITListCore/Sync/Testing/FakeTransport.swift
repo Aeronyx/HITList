@@ -11,7 +11,7 @@ import Foundation
 // noticing an account change) happens here when a test calls `syncByItself()` or `noticeChanges()`, so every run is
 // the same run.
 
-public enum FakeTransportError: Error, Equatable, Sendable {
+public enum FakeTransportError: Error, Equatable, Sendable, SyncTroubled {
     /// `fetch()` or `send()` before `start(delegate:)` or after `stop()`.
     case notStarted
     /// No iCloud account on the device: nothing is fetched or sent (T12).
@@ -26,6 +26,22 @@ public enum FakeTransportError: Error, Equatable, Sendable {
     case crashed
     /// `fetch()` or `send()` from inside `handle` (only when `Options.onMisuse` returns instead of stopping).
     case calledFromHandle
+    /// Given up while it hung (`FakeTransport.giveUp`, T15).
+    case givenUp
+    /// iCloud answered with trouble a test gave it (`FakeTransport.trouble(_:times:)`).
+    case troubled(SyncTrouble)
+
+    /// What kind of trouble it is, as `CloudKitTransport` tells CloudKit's; nil for what is no trouble with iCloud.
+    public var trouble: SyncTrouble? {
+        switch self {
+        case .networkDown: SyncTrouble(.network, SyncTrouble.unreachableWords, detail: "the network is down")
+        case .responseLost: SyncTrouble(.network, SyncTrouble.unreachableWords, detail: "the answer was lost")
+        case .noAccount: SyncTrouble(.account, "not signed in to iCloud")
+        case .givenUp: SyncTrouble(.ended, "Sync stopped early", detail: "given up")
+        case .troubled(let trouble): trouble
+        case .notStarted, .crashed, .calledFromHandle: nil
+        }
+    }
 }
 
 /// The events a transport can deliver, by kind, for the switches that pick one.
@@ -83,10 +99,16 @@ public actor FakeTransport: SyncTransport {
         /// Deliver the records of each fetched page in an order drawn from `seed` instead of the log's (T2: "in no
         /// particular order"; a task before its Group).
         public var shuffleFetches: Bool
-        /// A device's next fetch brings back what it saved itself (T2). On by default: the real engine's behaviour is
+        /// A device's next fetch brings back what it saved itself (T2). On by default: the real engine's behavior is
         /// not documented, so the brain must not care either way.
         public var echo: Bool
         public var seed: UInt64
+        /// A send with nothing on the list tells `willSend` and `didSend`. Off: it returns without a word. (Neither is
+        /// documented of `CKSyncEngine`, so the brain and the road above must bear both.)
+        public var tellsEmptySends = true
+        /// A fetch or a send that fails for want of a network tells its beginning and its end. Off: it only throws ("might
+        /// not always occur", the SDK says of `willFetchChanges`).
+        public var tellsWhenDown = true
         /// What a programming error does (a call from inside `handle`): stops the process by default, as the real
         /// engine would hang it. A test of the check passes a closure that records the words instead.
         public var onMisuse: @Sendable (String) -> Void
@@ -198,6 +220,14 @@ public actor FakeTransport: SyncTransport {
     // Switches.
     private var networkUp = true
     private var networkFailsAfter: Int?
+    private var hangsAfter: Int?
+    private var hangsOnceTaken = false
+    private var hangsAlways = false
+    private var paces: [SyncWork: (seconds: TimeInterval, clock: any SyncClock)] = [:]
+    private var arrival: Task<Void, Never>?
+    private var hanging: CheckedContinuation<Void, any Error>?
+    private var onHang: (@Sendable () -> Void)?
+    private var troubles: [SyncTrouble] = []
     private var loseNextResponse = false
     private var crashPoint: FakeCrash?
     private var twice: Set<FakeEventKind> = []
@@ -210,7 +240,7 @@ public actor FakeTransport: SyncTransport {
 
     // One operation at a time (T1): a second fetch or send waits for the first.
     private var busy = false
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var waiting: [(work: SyncWork?, turn: CheckedContinuation<Bool, Never>)] = []
 
     /// How many events were delivered, all kinds (a repeat counts), for tests.
     public private(set) var deliveredCount = 0
@@ -299,19 +329,50 @@ public actor FakeTransport: SyncTransport {
 
     public func fetch() async throws {
         try check("fetch()")
-        await acquire()
+        guard await acquire(for: .fetch) else { throw FakeTransportError.givenUp }
         defer { release() }
+        try check("fetch()") // stopped while it waited
         try await announceAccount()
+        if isGivenUp { throw FakeTransportError.givenUp }
         try await runFetch()
     }
 
     public func send() async throws {
         try check("send()")
-        await acquire()
+        guard await acquire(for: .send) else { throw FakeTransportError.givenUp }
         defer { release() }
+        try check("send()")
         try await announceAccount()
+        if isGivenUp { throw FakeTransportError.givenUp }
         try await runSend()
     }
+
+    /// T15: what is under way throws at the next page or batch (at once when it hangs), tells no end, and gives its turn
+    /// back. One that had no further page or batch to go ends well after all.
+    public func giveUp(_ work: SyncWork) async {
+        // One that waits its turn here behind another has not begun: it returns at once, and never begins.
+        if let index = waiting.firstIndex(where: { $0.work == work }) {
+            givenUp += 1
+            return waiting.remove(at: index).turn.resume(returning: false)
+        }
+        guard running == work else { return }
+        givenUp += 1
+        if let waiting = hanging {
+            hanging = nil
+            arrival?.cancel()
+            waiting.resume(throwing: FakeTransportError.givenUp)
+        } else {
+            isGivenUp = true
+        }
+    }
+
+    /// The fetch or the send under way, and whether it was given up (`giveUp`).
+    private var running: SyncWork?
+    private var isGivenUp = false
+
+    /// How often something was given up, and how often something hung, for tests.
+    public private(set) var givenUp = 0
+    public private(set) var hangs = 0
 
     public func reset() async {
         guard !dead else { return }
@@ -374,6 +435,49 @@ public actor FakeTransport: SyncTransport {
     /// progress stops there (T5), what was not acknowledged stays pending.
     public func dropNetwork(after count: Int) { networkFailsAfter = count }
 
+    /// The next fetch or send that is asked for stops answering after `count` more batches or pages, as over a tunnel that is
+    /// up and carries nothing: it neither fails nor ends, until it is given up (`giveUp`) or goes on (`letGo`). Once.
+    /// `onceTaken`: a send hangs after iCloud took the batch, so that only its answer is missing.
+    public func hang(after count: Int = 0, onceTaken: Bool = false) {
+        hangsAfter = count
+        hangsOnceTaken = onceTaken
+    }
+
+    /// Every fetch and send from now on, until `hangNoMore`: a VPN that is up and carries nothing.
+    public func hangAlways() {
+        hangsAlways = true
+        hang()
+    }
+
+    /// Nothing hangs any more that has not begun to.
+    public func hangNoMore() {
+        hangsAfter = nil
+        hangsAlways = false
+    }
+
+    /// Nor is there any trouble left to come (`trouble(_:times:)`).
+    public func troubleNoMore() { troubles = [] }
+
+    /// From now on each batch of a send, or each page of a fetch, is this long on its way, on `clock`: a slow line. (That
+    /// something changed is known before a fetch's first page, as from iCloud. One given up meanwhile has brought nothing.)
+    public func take(_ seconds: TimeInterval, for work: SyncWork, on clock: any SyncClock) { paces[work] = (seconds, clock) }
+
+    /// Hears that something hangs, as it begins to (a rig moves its clock on then).
+    public func whenHanging(_ heard: (@Sendable () -> Void)?) { onHang = heard }
+
+    /// Whether a fetch or a send hangs now.
+    public var isHanging: Bool { hanging != nil }
+
+    /// What hangs goes on, as if the network had only been slow; or fails, as after CloudKit's own sixty seconds.
+    public func letGo(failing: Bool = false) {
+        let waiting = hanging
+        hanging = nil
+        if failing { waiting?.resume(throwing: FakeTransportError.networkDown) } else { waiting?.resume() }
+    }
+
+    /// The next `times` fetches end in this trouble without having reached the zone.
+    public func trouble(_ trouble: SyncTrouble, times: Int = 1) { troubles += Array(repeating: trouble, count: times) }
+
     /// iCloud applies the next batch, and its answer is lost on the way back (`serverResponseLost`).
     public func loseNextResponse(_ lose: Bool = true) { loseNextResponse = lose }
 
@@ -404,12 +508,21 @@ public actor FakeTransport: SyncTransport {
     private func runFetch() async throws {
         guard let account = state.account else { throw FakeTransportError.noAccount }
         guard networkUp else {
-            // T5. SDK: `willFetchChanges` "might not always occur"; here it does, so the words reach the status.
-            try await deliver(.willFetch)
-            try await deliver(.didFetch(error: "The network is unavailable."))
+            // T5. SDK: `willFetchChanges` "might not always occur"; here it does (unless asked not to), so the words reach
+            // the status.
+            if options.tellsWhenDown {
+                try await deliver(.willFetch)
+                try await deliver(.didFetch(error: FakeTransportError.networkDown.trouble))
+            }
             throw FakeTransportError.networkDown
         }
         try await deliver(.willFetch)
+        if !troubles.isEmpty {
+            let trouble = troubles.removeFirst()
+            try await deliver(.didFetch(error: trouble))
+            throw FakeTransportError.troubled(trouble)
+        }
+        try await hangIfAsked(.fetch, isFirst: true)
         if let known = state.zone, let reason = await cloud.loss(account: account, incarnation: known) {
             // T11: by the time the brain hears of it, the bookmark and the list are forgotten.
             forget()
@@ -432,8 +545,14 @@ public actor FakeTransport: SyncTransport {
             let page = Array(entries[start..<min(start + max(1, options.fetchPageSize), entries.count)])
             start += page.count
             guard networkStillUp() else {
-                try await deliver(.didFetch(error: "The network connection was lost."))
+                try await deliver(.didFetch(error: FakeTransportError.networkDown.trouble))
                 throw FakeTransportError.networkDown
+            }
+            if start > page.count {
+                try await hangIfAsked(.fetch)
+            } else if paces[.fetch] != nil { // otherwise the first page is what the fetch began with
+                await delegate?.heardFromICloud(.fetch)
+                try await hangIfAsked(.fetch)
             }
             var changed: [CloudRecord] = []
             var removed: [SyncKey] = []
@@ -470,9 +589,12 @@ public actor FakeTransport: SyncTransport {
 
     private func runSend() async throws {
         guard let account = state.account else { throw FakeTransportError.noAccount }
+        if !options.tellsEmptySends, state.pending.isEmpty { return }
         guard networkUp else {
-            try await deliver(.willSend)
-            try await deliver(.didSend(error: "The network is unavailable."))
+            if options.tellsWhenDown {
+                try await deliver(.willSend)
+                try await deliver(.didSend(error: FakeTransportError.networkDown.trouble))
+            }
             throw FakeTransportError.networkDown
         }
         try await deliver(.willSend)
@@ -493,9 +615,10 @@ public actor FakeTransport: SyncTransport {
             let batch = try await nextBatch(skipping: &attempted)
             if batch.saves.isEmpty && batch.deletes.isEmpty && batch.failed.isEmpty { break }
             guard networkStillUp() else {
-                try await deliver(.didSend(error: "The network connection was lost."))
+                try await deliver(.didSend(error: FakeTransportError.networkDown.trouble))
                 throw FakeTransportError.networkDown
             }
+            if !hangsOnceTaken { try await hangIfAsked(.send) }
             var result = FakeCloud.BatchResult()
             if !batch.saves.isEmpty || !batch.deletes.isEmpty {
                 if state.zone == nil {
@@ -513,9 +636,10 @@ public actor FakeTransport: SyncTransport {
                 }
                 result = applied
             }
+            if hangsOnceTaken { try await hangIfAsked(.send) }
             if loseNextResponse {
                 loseNextResponse = false
-                try await deliver(.didSend(error: "The network connection was lost before iCloud answered."))
+                try await deliver(.didSend(error: FakeTransportError.responseLost.trouble))
                 throw FakeTransportError.responseLost
             }
             if crashPoint == .beforeSent {
@@ -638,8 +762,8 @@ public actor FakeTransport: SyncTransport {
             deliveredCount += 1
             if let observer {
                 var failed = false
-                if case .didFetch(let error?) = event { failed = !error.isEmpty }
-                if case .didSend(let error?) = event { failed = !error.isEmpty }
+                if case .didFetch(.some) = event { failed = true }
+                if case .didSend(.some) = event { failed = true }
                 await observer(FakeDelivery(kind: kind, round: round, willRepeat: round + 1 < rounds, failed: failed))
             }
         }
@@ -669,6 +793,9 @@ public actor FakeTransport: SyncTransport {
         switch (previous, current) {
         case (nil, let current?): return .signedIn(current: current)
         case (let previous?, nil): return .signedOut(previous: previous)
+        // Out and in again before the brain heard of it: no other account came. (As `CloudKitTransport`: a sign-in to the ledger's
+        // own account, with the bookmark forgotten.)
+        case (let previous?, let current?) where previous == current: return .signedIn(current: current)
         case (let previous?, let current?): return .switched(previous: previous, current: current)
         case (nil, nil): return nil
         }
@@ -706,6 +833,40 @@ public actor FakeTransport: SyncTransport {
         return networkUp
     }
 
+    /// Between two batches or pages, where a request to iCloud would be on its way.
+    private func hangIfAsked(_ work: SyncWork, isFirst: Bool = false) async throws {
+        if isGivenUp { throw FakeTransportError.givenUp }
+        if running == work, !isFirst, let pace = paces[work] {
+            try await withCheckedThrowingContinuation { (over: CheckedContinuation<Void, any Error>) in
+                hanging = over
+                arrival = Task {
+                    guard (try? await pace.clock.sleep(for: pace.seconds)) != nil, !Task.isCancelled else { return }
+                    letGo()
+                }
+            }
+            return
+        }
+        // Only what was asked for: nobody waits for what the transport does by itself, and nobody would give it up.
+        guard let count = hangsAfter, running == work else { return }
+        guard count <= 0 else {
+            hangsAfter = count - 1
+            return
+        }
+        hangsAfter = hangsAlways ? 0 : nil
+        hangs += 1
+        do {
+            try await withCheckedThrowingContinuation { (over: CheckedContinuation<Void, any Error>) in
+                hanging = over
+                onHang?()
+            }
+        } catch FakeTransportError.networkDown {
+            // It failed at last, by itself.
+            let trouble = FakeTransportError.networkDown.trouble
+            try await deliver(work == .fetch ? .didFetch(error: trouble) : .didSend(error: trouble))
+            throw FakeTransportError.networkDown
+        }
+    }
+
     private func forget() {
         state.zone = nil
         state.bookmark = nil
@@ -725,23 +886,33 @@ public actor FakeTransport: SyncTransport {
         await store.saveTransportState(state.data)
     }
 
-    private func acquire() async {
-        if busy {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                waiting.append(continuation)
-            }
-        } else {
+    /// The turn, for `work` (nil: what the transport does by itself, which nobody gives up). False: given up while it waited.
+    @discardableResult
+    private func acquire(for work: SyncWork? = nil) async -> Bool {
+        guard busy else {
             busy = true
+            hasTurn(work)
+            return true
+        }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            waiting.append((work, continuation))
         }
     }
 
     private func release() {
-        if waiting.isEmpty {
+        guard !waiting.isEmpty else {
             busy = false
-        } else {
-            // Handed straight to the next in line: `busy` stays true.
-            waiting.removeFirst().resume()
+            return hasTurn(nil)
         }
+        // Handed straight to the next in line: `busy` stays true, and from this moment on it can be given up.
+        let next = waiting.removeFirst()
+        hasTurn(next.work)
+        next.turn.resume(returning: true)
+    }
+
+    private func hasTurn(_ work: SyncWork?) {
+        running = work
+        isGivenUp = false
     }
 }
 #endif

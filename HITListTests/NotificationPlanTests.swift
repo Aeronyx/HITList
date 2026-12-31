@@ -259,11 +259,11 @@ final class NotificationPlanTests: XCTestCase {
         XCTAssertEqual(withDefault.requests.map(\.kind), [.due, .reminder])
     }
 
-    /// The system's centre and the ledger as `NotificationScheduler.performReschedule` keeps them, pass by pass: a pending
+    /// The system's center and the ledger as `NotificationScheduler.performReschedule` keeps them, pass by pass: a pending
     /// request goes off at its time; a pass removes what the plan no longer wants, adds what is new or changed (one whose
     /// time has come goes off at once), records each wanted request's ledger key and prunes the ledger. `banners` is
     /// every notification that went out, by identifier and when.
-    private struct Centre {
+    private struct Center {
         var pending: [String: (trigger: Date, fingerprint: String)] = [:]
         var ledger: Set<String> = []
         var banners: [(identifier: String, at: Date)] = []
@@ -317,17 +317,17 @@ final class NotificationPlanTests: XCTestCase {
         ]
         for (form, item) in forms {
             let moment = try XCTUnwrap(item.reminderDate)
-            var centre = Centre()
-            centre.pass([item], at: moment.addingTimeInterval(-hour), calendar: calendar)
-            XCTAssertEqual(Array(centre.pending.keys), [item.id.uuidString], "\(form): one request, the due-time one")
-            XCTAssertEqual(centre.ledger, [NotificationPlan.ledgerKey(taskID: item.id, dueDate: moment),
+            var center = Center()
+            center.pass([item], at: moment.addingTimeInterval(-hour), calendar: calendar)
+            XCTAssertEqual(Array(center.pending.keys), [item.id.uuidString], "\(form): one request, the due-time one")
+            XCTAssertEqual(center.ledger, [NotificationPlan.ledgerKey(taskID: item.id, dueDate: moment),
                                            NotificationPlan.reminderLedgerKey(taskID: item.id, at: moment)],
                            "\(form): the due request's key and the moment's it stands for, each in 0.9.19's form")
-            centre.pass([item], at: moment.addingTimeInterval(10 * 60), calendar: calendar)
-            XCTAssertEqual(centre.banners.map(\.identifier), [item.id.uuidString], "\(form): one banner")
-            XCTAssertEqual(centre.banners.map(\.at), [moment], "\(form): at its moment")
+            center.pass([item], at: moment.addingTimeInterval(10 * 60), calendar: calendar)
+            XCTAssertEqual(center.banners.map(\.identifier), [item.id.uuidString], "\(form): one banner")
+            XCTAssertEqual(center.banners.map(\.at), [moment], "\(form): at its moment")
             // And a ledger 0.9.19 wrote (the due-time key only), read by the first pass after the update.
-            var updated = Centre(ledger: [NotificationPlan.ledgerKey(taskID: item.id, dueDate: moment)])
+            var updated = Center(ledger: [NotificationPlan.ledgerKey(taskID: item.id, dueDate: moment)])
             updated.pass([item], at: moment.addingTimeInterval(10 * 60), calendar: calendar)
             XCTAssertTrue(updated.banners.isEmpty, "\(form): nothing after an update from 0.9.19")
         }
@@ -335,11 +335,11 @@ final class NotificationPlanTests: XCTestCase {
         // at 4:45:30) goes out as the 5 pm request, once.
         let halfMinute = task("Call mom", due: wednesday5pm, offset: 0, remindAt: wednesday5pm.addingTimeInterval(30),
                               typed: wednesday5pm.addingTimeInterval(-hour))
-        var centre = Centre()
-        centre.pass([halfMinute], at: wednesday5pm.addingTimeInterval(-15 * 60), calendar: calendar)
-        centre.pass([halfMinute], at: wednesday5pm.addingTimeInterval(10 * 60), calendar: calendar)
-        XCTAssertEqual(centre.banners.map(\.identifier), [halfMinute.id.uuidString], "one banner in the same minute")
-        XCTAssertEqual(centre.banners.map(\.at), [wednesday5pm])
+        var center = Center()
+        center.pass([halfMinute], at: wednesday5pm.addingTimeInterval(-15 * 60), calendar: calendar)
+        center.pass([halfMinute], at: wednesday5pm.addingTimeInterval(10 * 60), calendar: calendar)
+        XCTAssertEqual(center.banners.map(\.identifier), [halfMinute.id.uuidString], "one banner in the same minute")
+        XCTAssertEqual(center.banners.map(\.at), [wednesday5pm])
     }
 
     /// Finding 1, the ledger's half: a moment a due-time request went out for is known to have gone out, even when the
@@ -349,14 +349,14 @@ final class NotificationPlanTests: XCTestCase {
         var call = NotificationPlan.Item(id: UUID(), title: "Call mom", projectName: nil, priority: .p4, dueDate: fivePm,
                                          hasDueTime: true, isCompleted: false, updatedAt: fivePm.addingTimeInterval(-hour),
                                          reminderOffsetMinutes: 0, reminderDate: fivePm)
-        var centre = Centre()
-        centre.pass([call], at: fivePm.addingTimeInterval(-hour), calendar: calendar)
+        var center = Center()
+        center.pass([call], at: fivePm.addingTimeInterval(-hour), calendar: calendar)
         // At 4:30 the other device moves the call to 7 pm; this one hears of it at 5:10, after its own banner at 5.
         call.dueDate = fivePm.addingTimeInterval(2 * hour)
         call.updatedAt = fivePm.addingTimeInterval(-30 * 60)
-        centre.pass([call], at: fivePm.addingTimeInterval(10 * 60), calendar: calendar)
-        XCTAssertEqual(centre.banners.map(\.at), [fivePm], "the 5 pm one, and no second for the same moment")
-        XCTAssertEqual(Array(centre.pending.keys), [call.id.uuidString], "7 pm is still to come")
+        center.pass([call], at: fivePm.addingTimeInterval(10 * 60), calendar: calendar)
+        XCTAssertEqual(center.banners.map(\.at), [fivePm], "the 5 pm one, and no second for the same moment")
+        XCTAssertEqual(Array(center.pending.keys), [call.id.uuidString], "7 pm is still to come")
     }
 
     /// Finding 1 on the arrival path: a late capture whose offset moment and clock moment are the same minute rings once,
@@ -376,12 +376,12 @@ final class NotificationPlanTests: XCTestCase {
                                             hasDueTime: true, isCompleted: false, updatedAt: arrived,
                                             reminderOffsetMinutes: 30, reminderDate: moment)
             let arrivals = [sam.id: NotificationPlan.Arrival(taskID: sam.id, saidAt: said, arrivedAt: arrived)]
-            var centre = Centre()
-            centre.pass([sam], at: arrived, calendar: calendar, arrivals: arrivals)
-            XCTAssertEqual(centre.banners.map(\.at), [arrived], "\(name): on arrival")
-            centre.pass([sam], at: arrived.addingTimeInterval(5 * 60), calendar: calendar, arrivals: arrivals)
-            centre.pass([sam], at: arrived.addingTimeInterval(20 * 60), calendar: calendar, arrivals: arrivals)
-            XCTAssertEqual(centre.banners.map(\.at), [arrived], "\(name): once")
+            var center = Center()
+            center.pass([sam], at: arrived, calendar: calendar, arrivals: arrivals)
+            XCTAssertEqual(center.banners.map(\.at), [arrived], "\(name): on arrival")
+            center.pass([sam], at: arrived.addingTimeInterval(5 * 60), calendar: calendar, arrivals: arrivals)
+            center.pass([sam], at: arrived.addingTimeInterval(20 * 60), calendar: calendar, arrivals: arrivals)
+            XCTAssertEqual(center.banners.map(\.at), [arrived], "\(name): once")
         }
     }
 
@@ -431,10 +431,10 @@ final class NotificationPlanTests: XCTestCase {
         let pills = NotificationPlan.Item(id: UUID(), title: "Pills", projectName: nil, priority: .p4, dueDate: nil,
                                           hasDueTime: false, isCompleted: false, updatedAt: at(15, 10), reminderDate: at(13, 0))
         let pillsArrival = [pills.id: NotificationPlan.Arrival(taskID: pills.id, saidAt: at(12, 0), arrivedAt: at(15, 10))]
-        var centre = Centre()
-        centre.pass([pills], at: at(15, 10), calendar: calendar, arrivals: pillsArrival)
-        centre.pass([pills], at: at(15, 15), calendar: calendar, arrivals: pillsArrival)
-        XCTAssertEqual(centre.banners.map(\.at), [at(15, 10)], "once, on arrival")
+        var center = Center()
+        center.pass([pills], at: at(15, 10), calendar: calendar, arrivals: pillsArrival)
+        center.pass([pills], at: at(15, 15), calendar: calendar, arrivals: pillsArrival)
+        XCTAssertEqual(center.banners.map(\.at), [at(15, 10)], "once, on arrival")
     }
 
     // MARK: Round 37, brief 181, round 2 (the breaking review)
@@ -451,18 +451,18 @@ final class NotificationPlanTests: XCTestCase {
     func testAMomentTheDueRequestStoodInForStaysGoneWhenTheDefaultChangesAfter() {
         var call = NotificationPlan.Item(id: UUID(), title: "Call mom", projectName: nil, priority: .p4, dueDate: at(17, 0),
                                          hasDueTime: true, isCompleted: false, updatedAt: at(15, 0), reminderDate: at(16, 0))
-        var centre = Centre()
-        centre.pass([call], at: at(15, 0), calendar: calendar)
+        var center = Center()
+        center.pass([call], at: at(15, 0), calendar: calendar)
         call.reminderDate = at(17, 0, 20)  // Snooze, from the 4 pm banner
         call.updatedAt = at(16, 0, 20)
-        centre.pass([call], at: at(16, 0, 22), calendar: calendar)
-        centre.pass([call], at: at(17, 5), calendar: calendar, defaultOffset: 15)
-        XCTAssertEqual(centre.banners.map(\.at), [at(16, 0), at(17, 0)], "a snoozed moment: the 4 pm one and the 5 pm one")
+        center.pass([call], at: at(16, 0, 22), calendar: calendar)
+        center.pass([call], at: at(17, 5), calendar: calendar, defaultOffset: 15)
+        XCTAssertEqual(center.banners.map(\.at), [at(16, 0), at(17, 0)], "a snoozed moment: the 4 pm one and the 5 pm one")
 
         // "Pills 4pm": its 4 pm banner snoozed at 16:00:20 moves it to 17:00:20; at 16:30 "!5pm" is typed beside it.
         var pills = NotificationPlan.Item(id: UUID(), title: "Pills", projectName: nil, priority: .p4, dueDate: at(16, 0),
                                           hasDueTime: true, isCompleted: false, updatedAt: at(15, 0))
-        var snoozed = Centre()
+        var snoozed = Center()
         snoozed.pass([pills], at: at(15, 0), calendar: calendar)
         pills.dueDate = at(17, 0, 20)
         pills.updatedAt = at(16, 0, 20)
@@ -475,7 +475,7 @@ final class NotificationPlanTests: XCTestCase {
 
         // A ledger 0.9.19 wrote holds the 5 pm request's key and not the snoozed moment's it stood in for: the first pass
         // after the update, with the default changed, still knows the moment went out with it.
-        var updated = Centre(ledger: [NotificationPlan.ledgerKey(taskID: call.id, dueDate: at(17, 0))])
+        var updated = Center(ledger: [NotificationPlan.ledgerKey(taskID: call.id, dueDate: at(17, 0))])
         updated.pass([call], at: at(17, 5), calendar: calendar, defaultOffset: 15)
         XCTAssertTrue(updated.banners.isEmpty, "a 0.9.19 ledger")
     }
@@ -486,10 +486,10 @@ final class NotificationPlanTests: XCTestCase {
         let sam = NotificationPlan.Item(id: UUID(), title: "Call Sam", projectName: nil, priority: .p4, dueDate: at(15, 0),
                                         hasDueTime: true, isCompleted: false, updatedAt: at(15, 10), reminderDate: at(15, 0, 30))
         let arrivals = [sam.id: NotificationPlan.Arrival(taskID: sam.id, saidAt: at(14, 50, 30), arrivedAt: at(15, 10))]
-        var centre = Centre()
-        centre.pass([sam], at: at(15, 10), calendar: calendar, arrivals: arrivals)
-        centre.pass([sam], at: at(15, 15), calendar: calendar, arrivals: arrivals, defaultOffset: 15)
-        XCTAssertEqual(centre.banners.map(\.at), [at(15, 10)], "once, on arrival")
+        var center = Center()
+        center.pass([sam], at: at(15, 10), calendar: calendar, arrivals: arrivals)
+        center.pass([sam], at: at(15, 15), calendar: calendar, arrivals: arrivals, defaultOffset: 15)
+        XCTAssertEqual(center.banners.map(\.at), [at(15, 10)], "once, on arrival")
     }
 
     /// Finding 2 (the supervisor's ruling): the same moment is under 60 seconds apart either way, not the same minute on
@@ -501,12 +501,12 @@ final class NotificationPlanTests: XCTestCase {
             let call = NotificationPlan.Item(id: UUID(), title: "Call mom", projectName: nil, priority: .p4, dueDate: at(17, 0),
                                              hasDueTime: true, isCompleted: false, updatedAt: at(15, 0),
                                              reminderDate: at(17, 0).addingTimeInterval(offset))
-            var centre = Centre()
-            centre.pass([call], at: at(16, 0), calendar: calendar)
+            var center = Center()
+            center.pass([call], at: at(16, 0), calendar: calendar)
             XCTAssertEqual(NotificationPlan.make(tasks: [call], now: at(16, 0), calendar: calendar).requests.map(\.kind), kinds,
                            "\(Int(offset)) s from 5 pm")
-            centre.pass([call], at: at(17, 10), calendar: calendar)
-            XCTAssertEqual(centre.banners.count, kinds.count, "\(Int(offset)) s from 5 pm: rings \(kinds.count), and not again")
+            center.pass([call], at: at(17, 10), calendar: calendar)
+            XCTAssertEqual(center.banners.count, kinds.count, "\(Int(offset)) s from 5 pm: rings \(kinds.count), and not again")
         }
     }
 
@@ -734,9 +734,9 @@ final class NotificationPlanTests: XCTestCase {
 
         var elsewhere = calendar
         elsewhere.timeZone = TimeZone(identifier: "America/Los_Angeles")!
-        let travelled = NotificationPlan.make(tasks: [task], now: now, calendar: elsewhere).requests[0]
-        XCTAssertNotEqual(travelled.fingerprint, first)
-        XCTAssertEqual(travelled.triggerDate, task.dueDate)
+        let traveled = NotificationPlan.make(tasks: [task], now: now, calendar: elsewhere).requests[0]
+        XCTAssertNotEqual(traveled.fingerprint, first)
+        XCTAssertEqual(traveled.triggerDate, task.dueDate)
 
         XCTAssertEqual(NotificationPlan.fingerprint(["x", "y"]), "x\u{1F}y".fnv1aForTest)
     }
@@ -856,7 +856,7 @@ final class SwitchReminderTests: XCTestCase {
 
 /// Brief 214: only a task's own reminder ("!": `reminderOffsetMinutes`, 0 included, or `reminderDate`) notifies; a task
 /// with a time and nothing more notifies only while Settings → Reminders → "Tasks with a time" is on. Reminders are on
-/// once the person has said yes. The plan and the settings only: never the real notification centre (a fake answers).
+/// once the person has said yes. The plan and the settings only: never the real notification center (a fake answers).
 final class OnlyAReminderRemindsTests: XCTestCase {
     private var calendar: Calendar = {
         var c = Calendar(identifier: .gregorian)

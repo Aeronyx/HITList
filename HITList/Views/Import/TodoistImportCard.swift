@@ -88,7 +88,7 @@ final class TodoistImportModel {
     let reader: TodoistAccountReading
     /// Round 2 (data review B3): the backup before an import, the reminders' planning after one, and whether the store
     /// is the in-memory fallback are the caller's to give. The app's are `app()`'s; a test passes harmless ones, so no
-    /// test reaches the real app's backups, Application Support or notification centre.
+    /// test reaches the real app's backups, Application Support or notification center.
     let backup: (ModelContext) throws -> Void
     let reschedule: (ModelContext) async -> Void
     let isInMemory: () -> Bool
@@ -151,7 +151,7 @@ final class TodoistImportModel {
     static func hearing(on board: SyncEngineBoard) -> (() async -> Bool)? {
         if TodoistAccountFixture.unheard { return { try? await Task.sleep(for: .seconds(4)); return false } }
         guard board.engine == .own else { return nil }
-        return { await SyncEngine.shared?.hearsWithin(.seconds(15), reason: "Undo last import") ?? false }
+        return { await SyncEngine.shared?.hearsWithin(15, reason: "Undo last import") ?? false }
     }
 
     /// Reading, or importing: the ways in and Undo take no press (round 2, C4). Reading the completed listing too
@@ -903,7 +903,7 @@ struct TodoistImportCard: View {
 }
 
 /// A line the preview cannot let be missed (round 2, B1): the second device's warning, a preview shown again, or what an
-/// earlier import brought and stays as it is (brief 218). Its triangle sits in the rows' icon column, centred on the first
+/// earlier import brought and stays as it is (brief 218). Its triangle sits in the rows' icon column, centered on the first
 /// line's capitals, and its words start on the rows' titles; being sentences and often the card's first row, they keep
 /// 12 pt from its border, above and below too.
 struct TodoistWarningLine: View {

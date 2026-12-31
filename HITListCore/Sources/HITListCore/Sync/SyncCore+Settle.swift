@@ -65,7 +65,7 @@ extension SyncCore {
         }
     }
 
-    func didFetch(error: String?) async {
+    func didFetch(error: SyncTrouble?) async {
         if let error {
             fetchError = error
             log("A fetch stopped early: \(error). It will be tried again")
@@ -95,8 +95,9 @@ extension SyncCore {
         // Deletions kept across a forgotten memory that this whole fetch did not bring: iCloud does not hold the
         // item, so there is nothing to delete there. Not one whose record the transport still owes: iCloud holds that
         // one, and dropping the deletion would bring the item back once the record can be read (brief 160).
-        // (Nor one the sign-in's check kept: `rejoinKept`.)
-        let kept = entries.values.filter {
+        // (Nor one the sign-in's check kept: `rejoinKept`. And none while everything is still to be fetched again: this fetch
+        // was no whole one.)
+        let kept = refetch ? [] : entries.values.filter {
             $0.base == nil && $0.deletedHereAt != nil && !owedKeys.contains($0.key) && !rejoinKept.contains($0.key)
         }.map(\.key)
         if !kept.isEmpty {
@@ -150,6 +151,8 @@ extension SyncCore {
             await enterHold(.needsUpdate)
             return false
         }
+        // In iCloud, whoever sent it: one of this device's own that arrived unheard waits no longer.
+        if waiting.contains(Self.metaKey) { await compare([Self.metaKey]) }
         return true
     }
 
@@ -188,10 +191,12 @@ extension SyncCore {
 
         // What was deleted here is noted first, so each decision below knows it: an item that is not here with no
         // deletion written down is missing, and iCloud's record comes back (M14).
-        guard await noteDeletions() else { return false }
         var local: [SyncKey: SyncRecord]
         do {
-            local = try await localRecords(keys)
+            repeat {
+                guard await noteDeletions() else { return false }
+                local = try await localRecords(keys)
+            } while try await wasDeletedMeanwhile(keys, notIn: local)
         } catch {
             await storeFailed(error)
             return false
@@ -265,10 +270,12 @@ extension SyncCore {
             guard !staleSettled.isEmpty else { break }
             round += 1
             // What the person did meanwhile may have been a deletion: noted before the item is read as not here.
-            guard await noteDeletions() else { return false }
-            let fresh: [SyncKey: SyncRecord]
+            var fresh: [SyncKey: SyncRecord]
             do {
-                fresh = try await localRecords(staleSettled)
+                repeat {
+                    guard await noteDeletions() else { return false }
+                    fresh = try await localRecords(staleSettled)
+                } while try await wasDeletedMeanwhile(staleSettled, notIn: fresh)
             } catch {
                 await storeFailed(error)
                 return false
@@ -304,7 +311,12 @@ extension SyncCore {
             // earlier than the deletion here): its time is kept, and the compare and `recordToSend` send it.
             let merged = decision.outcome.merged
             let markerToGo = merged?.isDeleted == true && decision.target == nil && !RecordMerge.same(merged, server.record)
-            let deletedHereAt = markerToGo ? merged?.deletedAt : nil
+            var deletedHereAt = markerToGo ? merged?.deletedAt : nil
+            // It was here when this was decided, and a deletion of it has been noted since (a round above): still to go. (One
+            // from before, of an item that is here again, the compare below clears.)
+            if decision.local != nil, !server.record.isDeleted, let at = entries[key]?.deletedHereAt {
+                deletedHereAt = max(at, server.record.updatedAt ?? at)
+            }
             let entry = LedgerEntry(key: key, base: Self.base(server.record), system: server.system,
                                     deletedHereAt: deletedHereAt)
             if entries[key] != entry { write.upsert.append(entry) }
@@ -357,10 +369,10 @@ extension SyncCore {
     func decide(_ key: SyncKey, server: CloudRecord?, local: SyncRecord?) -> Settling {
         let entry = entries[key]
         var base = entry?.base
-        if base == nil, local != nil, let server, !server.record.isDeleted, let sent = remembered[key] {
-            // M5's amendment: no base, but this device remembers what it sent and heard no answer: that is the base,
-            // and the two are settled as M7.
-            base = sent
+        if base == nil, local != nil, let server, !server.record.isDeleted, let sends = remembered[key] {
+            // M5's amendment: no base, but this device remembers what it sent and heard no answer: that is the base (of
+            // several, the one iCloud took), and the two are settled as M7.
+            base = Self.taken(sends, server: server.record)
         } else if let agreed = base, !agreed.isDeleted, local != nil, let server, !server.record.isDeleted {
             let sends = sendsWithoutAnswer(key)
             if !sends.isEmpty { base = Self.agreedThroughSends(agreed, sends: sends, server: server.record) }
@@ -419,13 +431,21 @@ extension SyncCore {
     }
 
     /// The supervisor's rule of 2026-11-15 (review finding 1): **a deletion arriving from iCloud never takes with it
-    /// an item that was made or changed here after that deletion.** Before a task's deletion is written, every
+    /// an item that was made or changed after that deletion.** Before a task's deletion is written, every
     /// sub-task the device holds under it (at any depth) is settled as if its own deletion had arrived at the same
-    /// moment D (the parent marker's time): unchanged here since its base, or last changed here at or before D, it goes
-    /// with the parent, named in the same apply and stamped with D (not "now": it would beat a later change made
-    /// elsewhere); made here (no base), changed here after D, or moved under the parent here (its base says another
-    /// parent or none), it stays: written out from under the parent, its whole record keeping the parent as a reference
-    /// it waits for (section 8), and then sent like any change.
+    /// moment D (the parent marker's time): last changed at or before D, it goes with the parent, named in the same
+    /// apply and stamped with D (not "now": it would beat a later change made elsewhere); made here and not in iCloud yet
+    /// (no base), changed after D, or moved under the parent here (its base says another parent or none), it stays:
+    /// written out from under the parent, its whole record keeping the parent as a reference it waits for (section 8), and
+    /// then sent like any change.
+    ///
+    /// By the two times alone (round 45, found by the review of brief 247). Until then a sub-task unchanged since its base
+    /// went too, whatever its time. In M9 that is right: a marker of the item's own is never earlier than the version it
+    /// deletes, so an item still at its base was changed before it. The parent's marker says nothing of the kind about what
+    /// is under the parent: a base later than D is a change made after the deletion that has reached iCloud already, by
+    /// this device or another, and it was deleted everywhere, a whole task of its own if it had been moved here. And had the
+    /// deleting device seen it all the same (its clock runs behind), the sub-task's own marker is on its way with the
+    /// parent's, never earlier than that version, and takes it.
     ///
     /// And section 8 for a Group, label or board deleted here: the records on the device that point at it keep that
     /// reference in their whole record, as one they wait for, whether iCloud has heard of it or not (brief 145, seed
@@ -481,9 +501,8 @@ extension SyncCore {
                 let entry = entries[child.key]
                 let base = entry?.base
                 let sameParent = base?.isDeleted == false && base?.fields["parent"] == .reference(parent)
-                let unchanged = base.map { RecordMerge.same(Self.whole(child, waiting: waitsFor(child.key)), $0) } ?? false
                 let before = (child.updatedAt ?? .distantPast) <= at
-                if sameParent, unchanged || before {
+                if sameParent, before {
                     out.writes.append(LocalWrite(key: child.key, expected: child, record: nil))
                     if var noticed = entry, noticed.deletedHereAt == nil {
                         noticed.deletedHereAt = at
@@ -497,7 +516,7 @@ extension SyncCore {
                     free.fields["parent"] = nil
                     out.writes.append(LocalWrite(key: child.key, expected: child, record: free))
                     wait(child.key, "parent", .reference(parent))
-                    log("\(child.key): made or changed here after the task above it was deleted in iCloud; it stays")
+                    log("\(child.key): made or changed after the task above it was deleted; it stays")
                 }
             }
         }
@@ -532,6 +551,15 @@ extension SyncCore {
         return out
     }
 
+    /// Whether one of `keys` was deleted after the deletions were noted and before the items were read (`local`). It is then gone
+    /// with nothing that says why: iCloud's copy would be written back, or everything fetched again for an item missing (M14).
+    /// Whoever hears so begins again with the note. (Never the note after the read: an item read as here, and deleted since,
+    /// would seem to be back.)
+    func wasDeletedMeanwhile(_ keys: Set<SyncKey>, notIn local: [SyncKey: SyncRecord]) async throws -> Bool {
+        let unexplained = keys.filter { local[$0] == nil && entries[$0]?.deletedHereAt == nil && entries[$0]?.base?.isDeleted != true }
+        return unexplained.isEmpty ? false : !(try await store.deletions()).isDisjoint(with: unexplained)
+    }
+
     func localRecords(_ keys: Set<SyncKey>) async throws -> [SyncKey: SyncRecord] {
         let records = try await store.records(keys)
         return Dictionary(records.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
@@ -563,18 +591,33 @@ extension SyncCore {
         // iCloud holds these now, as `saved` says: they are the new bases.
         var write = LedgerWrite()
         for record in saved {
-            write.upsert.append(LedgerEntry(key: record.key, base: Self.base(record.record), system: record.system))
+            var entry = LedgerEntry(key: record.key, base: Self.base(record.record), system: record.system)
+            // Deleted here while this save was on its way, and noted: the marker is still to go. (The note wiped with the base's
+            // coming, the item read as missing, and iCloud's copy came back: M14.)
+            if !record.record.isDeleted, let at = entries[record.key]?.deletedHereAt {
+                entry.deletedHereAt = max(at, record.record.updatedAt ?? at)
+            }
+            write.upsert.append(entry)
         }
         write.remove = removed.filter { entries[$0] != nil }
-        // The answer came: what was remembered of these sends is replaced by the answer itself.
-        forgetSends((saved.map(\.key) + removed + Array(failed.keys)).sorted(), in: &write)
+        // The answer came: what was remembered of these sends is replaced by the answer itself. A conflict answers the last send
+        // alone: one before it may have arrived with its answer lost, and what iCloud holds is then settled against that one.
+        var arrived: [SyncKey: [SyncRecord]] = [:]
+        for (key, failure) in failed { if case .conflict = failure { arrived[key] = sendsBefore(key) } }
+        let over: [SyncKey] = failed.keys.filter { arrived[$0] == nil }
+        var answered: [SyncKey] = saved.map(\.key)
+        answered += removed
+        answered += over
+        forgetSends(answered.sorted(), in: &write)
+        for (key, sends) in arrived { write.facts[Self.sentFact(key)] = rememberedFact(sends) }
         do {
             try await commit(write)
         } catch {
             await fail(SyncFailureWords.recordsNotSaved, error)
             return
         }
-        for key in saved.map(\.key) + removed + Array(failed.keys) { remembered[key] = nil }
+        for key in answered { remembered[key] = nil }
+        for (key, sends) in arrived { remembered[key] = sends }
         let accepted = Set(saved.map(\.key)).union(removed)
         for key in accepted { refused[key] = nil }
         if !accepted.isEmpty {

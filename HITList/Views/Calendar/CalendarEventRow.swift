@@ -2,8 +2,8 @@ import SwiftUI
 import HITListCore
 
 /// A calendar event among the tasks (brief 77). Not a task: no checkbox, no priority, no swipe, no drag, no editor.
-/// A tap opens its read-only card where a list hosts one (`calendarEventCards()`, brief 136). As tall as a task row so the list keeps its rhythm: a 3 pt bar in the calendar's colour
-/// where the checkbox would be, the title in the secondary text colour, and the time on the second line in the meta
+/// A tap opens its read-only card where a list hosts one (`calendarEventCards()`, brief 136). As tall as a task row so the list keeps its rhythm: a 3 pt bar in the calendar's color
+/// where the checkbox would be, the title in the secondary text color, and the time on the second line in the meta
 /// style ("9:30 – 10:15 AM", "All day"). Today's past events dim.
 ///
 /// Built from the task row's measurements (`TaskRowMetrics`, `ListMetrics`, `HITType`), never from `TaskRow` itself.
@@ -16,7 +16,7 @@ struct CalendarEventRow: View {
     /// Opens the event's card (brief 136); nil where no list hosts one.
     @Environment(\.openCalendarEvent) private var openEvent
 
-    /// The checkbox's column: the bar sits centred in it, so titles line up with the tasks' titles.
+    /// The checkbox's column: the bar sits centered in it, so titles line up with the tasks' titles.
     static let markerWidth = TaskRowMetrics.checkSize + 2
     static let barWidth: CGFloat = 3
     /// Past events of today.

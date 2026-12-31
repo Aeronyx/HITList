@@ -1,7 +1,7 @@
 import XCTest
 
 /// Brief 114: the room inside every card that opens over a list (quick add, the editor, every picker). For an open card
-/// it lists each text and control with its distance to the card's border and to its nearest neighbours, and fails
+/// it lists each text and control with its distance to the card's border and to its nearest neighbors, and fails
 /// under the floors: text or a control 12 pt from the card's border, 6 pt between two controls, nothing cut by the
 /// border. A chip row that scrolls is measured by its own frame (its fade is looked at by eye).
 ///
@@ -17,8 +17,8 @@ final class CardInsetsUITests: XCTestCase {
 
     /// Text or a control to the card's border.
     static let borderFloor: CGFloat = 12
-    /// Two neighbouring controls.
-    static let neighbourFloor: CGFloat = 6
+    /// Two neighboring controls.
+    static let neighborFloor: CGFloat = 6
     /// Frames come back in fractions of a point: a quarter point under a floor is the floor.
     static let slack: CGFloat = 0.25
 
@@ -123,6 +123,8 @@ final class CardInsetsUITests: XCTestCase {
         var isControl: Bool { kind != "text" }
     }
 
+    private static let arrows: Set = ["Previous month", "This month", "Next month"]
+
     /// Opens `id`'s card, measures it and closes it.
     private func measureCard(opening id: String, _ name: String, keepOpen: Bool = false) {
         let chip = element(id)
@@ -139,9 +141,25 @@ final class CardInsetsUITests: XCTestCase {
         }
         chip.tap()
         pause(1.2)
-        guard app.popovers.firstMatch.waitForExistence(timeout: 3) else { return note("\(name): no card opened") }
+        // A popover, or the date menu's sheet.
+        guard openCard.waitForExistence(timeout: 3) else { return note("\(name): no card opened") }
         measure(name, card: openCard)
+        if id == "quickAddDateChip" || id == "popoutDateRow" { measureDateMenuSteps(name) }
         if !keepOpen { dismissPopover() }
+    }
+
+    /// The date menu's other steps (brief 242), each back to the choices.
+    private func measureDateMenuSteps(_ name: String) {
+        for (row, step) in [("datePickerCalendar", "calendar"), ("datePickerTime", "time"), ("datePickerRepeat", "repeat")] {
+            let row = app.buttons[row].firstMatch
+            guard row.waitForExistence(timeout: 2), row.isHittable else { note("\(name): no \(step)"); continue }
+            row.tap()
+            guard element("datePickerBack").waitForExistence(timeout: 3) else { note("\(name): \(step) did not open"); continue }
+            pause(1)
+            measure("\(name)-\(step)", card: openCard)
+            element("datePickerBack").tap()
+            pause(0.8)
+        }
     }
 
     /// The open picker card itself (inside its popover, whose frame takes in the arrow).
@@ -150,7 +168,7 @@ final class CardInsetsUITests: XCTestCase {
         return card.exists ? card : app.popovers.firstMatch
     }
 
-    /// Lists every text and control in `card` with its distance to the card's four borders and its nearest neighbour,
+    /// Lists every text and control in `card` with its distance to the card's four borders and its nearest neighbor,
     /// writes the table (and a picture of the card), and fails each one under the floors.
     private func measure(_ name: String, card: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         guard card.waitForExistence(timeout: 3), let root = try? card.snapshot() else {
@@ -161,7 +179,7 @@ final class CardInsetsUITests: XCTestCase {
         collect(root, clip: bounds, inRow: false, into: &items)
         var lines = [String(format: "%@ — card %.0f × %.0f at (%.0f, %.0f); floors %.0f to the border, %.0f between controls",
                             name, bounds.width, bounds.height, bounds.minX, bounds.minY,
-                            Self.borderFloor, Self.neighbourFloor)]
+                            Self.borderFloor, Self.neighborFloor)]
         var failures: [String] = []
         // A layer over the whole card (the Discard question's "Keep editing") is not a control in it.
         // (On the Duo's outer display the editor's sheet takes in the bar column: its layer is 83% of the sheet's width.)
@@ -170,10 +188,12 @@ final class CardInsetsUITests: XCTestCase {
         let cells = gridCells(items)
         for item in items where item.visible.width > 0.5 && item.visible.height > 0.5 {
             let f = item.visible
-            // A square icon button without a border (the editor's ×) is measured by its glyph, about 16 pt across in
-            // the middle of its hit area.
-            let icon = item.kind == "button" && abs(f.width - f.height) < 1 && f.width <= 36
-            let side = min(f.width, f.height)
+            // A square icon button without a border (the editor's ×, the calendar's arrows) is measured by its glyph, about 16 pt
+            // across in the middle of its hit area.
+            // (Those are as wide as a day's column under a thumb, so they are known by name.)
+            let icon = item.kind == "button" && (abs(f.width - f.height) < 1 && f.width <= 44.5 || Self.arrows.contains(item.name))
+            // The calendar's mark is 41 pt at the most, however far its days stand apart for a thumb.
+            let side = min(f.width, f.height, 41)
             // A list's row without a box of its own (the Group card's): its line of text, about 20 pt, in its middle.
             let listRow = item.kind == "button" && abs((f.minX - bounds.minX) - (bounds.maxX - f.maxX)) < 1
                 && f.width >= bounds.width * 0.8 && f.height > 20
@@ -203,7 +223,7 @@ final class CardInsetsUITests: XCTestCase {
             var near = ""
             if item.isControl, !fullWidth, !icon, whole(item), let gap = nearestGap(item, among: items) {
                 near = String(format: "  next %.1f (%@)", gap.0, gap.1)
-                if gap.0 < Self.neighbourFloor - Self.slack { problems.append(String(format: "next %.1f to %@", gap.0, gap.1)) }
+                if gap.0 < Self.neighborFloor - Self.slack { problems.append(String(format: "next %.1f to %@", gap.0, gap.1)) }
             }
             let row = String(format: "%@ %-6@ %-34@ L %5.1f  R %5.1f  T %5.1f  B %5.1f%@%@",
                              problems.isEmpty ? "  " : "✘ ", item.kind, "\"\(item.name.prefix(32))\"",
@@ -393,7 +413,7 @@ final class CardInsetsUITests: XCTestCase {
 
     /// A tap just outside the open card, which its dismissal layer takes.
     private func dismissPopover() {
-        let popover = app.popovers.firstMatch
+        let popover = app.popovers.firstMatch.exists ? app.popovers.firstMatch : element("pickerCard")
         if popover.exists {
             let card = popover.frame
             let y = card.minY > 90 ? card.minY - 30 : min(card.maxY + 30, app.frame.height - 40)

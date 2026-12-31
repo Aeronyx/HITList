@@ -2,7 +2,7 @@ import Foundation
 import HITListCore
 
 /// A believable few days for the widget gallery and the placeholder, before the app has written a snapshot of its own
-/// (a fresh install). The same flavour as the app's demo week (`TaskActions.demoLines`).
+/// (a fresh install). The same flavor as the app's demo week (`TaskActions.demoLines`).
 enum WidgetSamples {
     static func snapshot(now: Date, calendar: Calendar = .current) -> WidgetSnapshot {
         let today = calendar.startOfDay(for: now)

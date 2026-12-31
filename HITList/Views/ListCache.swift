@@ -118,7 +118,7 @@ enum ListSources {
     static func of<Model: AnyObject>(_ models: [Model]) -> [ObjectIdentifier] { models.map(ObjectIdentifier.init) }
 }
 
-/// The cache's observers, removed from the default centre when the cache goes (its list closed).
+/// The cache's observers, removed from the default center when the cache goes (its list closed).
 final class ListCacheTokens: @unchecked Sendable {
     var list: [NSObjectProtocol] = []
     deinit { for token in list { NotificationCenter.default.removeObserver(token) } }

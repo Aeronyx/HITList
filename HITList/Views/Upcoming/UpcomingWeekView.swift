@@ -135,7 +135,7 @@ struct UpcomingWeekView: View {
         withAnimation(reduceMotion ? nil : .snappy) { window = .startingToday(strip: strip, now: now) }
     }
 
-    /// iPhone: a sideways swipe moves the days by as many whole days as it travelled (at least one) and settles there.
+    /// iPhone: a sideways swipe moves the days by as many whole days as it traveled (at least one) and settles there.
     private func swiped(by dx: CGFloat) {
         guard abs(dx) > 40 else { return }
         let width = max(columnWidth, 1)
@@ -442,7 +442,7 @@ private struct NowLine: View {
     }
 }
 
-/// A task on the Week layout: its priority's colour (`Priority.color`) and its title on one line, a ring that completes
+/// A task on the Week layout: its priority's color (`Priority.color`) and its title on one line, a ring that completes
 /// it through the list's own completion (with its toast and Undo), a tap that opens it as a row's tap does.
 /// VoiceOver reads it as the list reads the row (`TaskRowSpeech`).
 struct WeekChip: View {
@@ -462,6 +462,7 @@ struct WeekChip: View {
 
     private var priority: Priority { Priority(clamping: entry.filterPriority) }
     private var isChecked: Bool { entry.filterIsCompleted || phase != nil }
+    private var isSwitch: Bool { entry.ownTask.map { TaskRow.showsSwitch($0, now: now, completing: phase != nil) } ?? false }
     private var canToggle: Bool { entry.sharedTask?.canWrite ?? true }
     private var tint: Color { priority == .p4 ? Theme.accent : priority.color }
 
@@ -507,7 +508,7 @@ struct WeekChip: View {
         .accessibilityAction(.default, onOpen)
         .accessibilityActions {
             if canToggle {
-                Button(TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false), action: onToggle)
+                Button(TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: isSwitch), action: onToggle)
             }
         }
         .help(entry.filterTitle)
@@ -516,8 +517,8 @@ struct WeekChip: View {
     /// The row's facts as Upcoming's list reads them under a day's header: the time (no day), the repeat, the priority,
     /// the labels, the Group, the description's first line.
     var speech: TaskRowSpeech.Parts {
-        var parts = TaskRowSpeech.Parts(completed: entry.filterIsCompleted, priority: priority)
-        if let due = entry.filterDueDate {
+        var parts = TaskRowSpeech.Parts(completed: entry.filterIsCompleted, isSwitch: isSwitch, priority: priority)
+        if let due = entry.filterDueDate, !isSwitch { // a switch under today is due today, and never late (as `TaskRow` has it)
             if entry.filterHasDueTime { parts.due = DueFormatter.timeText(for: due) }
             parts.overdue = DueFormatter.isOverdue(due, hasTime: entry.filterHasDueTime,
                                                    isCompleted: entry.filterIsCompleted, now: now)
@@ -626,7 +627,7 @@ private struct OverdueList: ViewModifier {
 /// The iPhone's sideways swipe across the Week layout. A UIKit pan and not a SwiftUI `DragGesture`: a drag gesture
 /// on a view that holds a scroll view, even a simultaneous one, has stopped that scroll view scrolling on some
 /// versions of iOS, and nothing here may ever take the hours' own scrolling away. This one begins only for a mostly
-/// sideways move and recognises beside the scroll view's pan, so a finger going up or down never reaches it
+/// sideways move and recognizes beside the scroll view's pan, so a finger going up or down never reaches it
 /// (`UpcomingWeekUITests.testTheHoursScrollAndASidewaysSwipeMovesTheDays`: a drag, a flick, then a swipe across).
 private struct SidewaysSwipe: ViewModifier {
     let isOn: Bool

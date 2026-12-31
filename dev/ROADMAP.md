@@ -5,14 +5,20 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 1.0.3, the first day as the main app (round 44, 2026-12-28 to 29)
+## Now: 1.0.4, their notes on 1.0.3 (round 45, the night of 2026-12-30 to 31)
+
+George's second list as somebody who lives in it (`dev/briefs/ROUND-45.md`, briefs 240 to 247): sync that heals itself, lists on the Mac that keep up with a
+finger, a date in one press, Browse in the home bar with the Flipboard's round button, sounds that fit the name, a color wheel, the number on the icon, "an
+update is out", the description's tools at the description; and the reviews 1.0.3 went out without. On master, waiting for their release.
+
+After it, theirs to say: "Use with Siri Requests" (finished, needs the App ID's Siri capability); what "Move it to 5 PM" does to an overdue task; sections in a
+Group, if they are missed; the friends' move to the new sync engine, as below.
+
+## Before: 1.0.3, the first day as the main app (round 44, 2026-12-28 to 29)
 
 George's notes after a day of living in it (`dev/briefs/ROUND-44.md`, briefs 228 to 239): "Add task" and lists that keep still, a text editor for descriptions,
 places that are kept, the row under the mouse and sorting by hand, rain on the Mac's creature, a sound, Settings at the top right of every iPhone page, a task on
-the Lock Screen, speech, paste, Siri in one breath; and tests and a release that take a fraction of the time. On master, waiting for their release.
-
-After it, theirs to say: "Use with Siri Requests" (finished, needs the App ID's Siri capability); sections in a Group, if they are missed; the friends' move to
-the new sync engine, as below.
+the Lock Screen, speech, paste, Siri in one breath; and tests and a release that take a fraction of the time. Released 2026-12-29.
 
 ## Before: 1.0.2, the bottom bar answers at once (round 43, 2026-12-28)
 

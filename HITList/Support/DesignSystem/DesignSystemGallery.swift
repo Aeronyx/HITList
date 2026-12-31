@@ -76,7 +76,8 @@ struct DesignSystemGalleryContent: View {
                     HITSegmented(selection: $preset, segments: ["Today", "Tomorrow", "Next week"].map { HITSegment($0, $0) })
                 }
             }
-            HITSection("Colour dots") { HITColorDots(selection: $colorHex) }
+            HITSection("Color dots") { HITColorDots(selection: $colorHex) }
+            HITSection("Color wheel") { HITColorWheel(selection: $colorHex, preview: .label("errands")) }
             HITSection("Calendar", footer: "Today ringed, the pick filled; arrows and Return with focus.") {
                 HITCalendar(selection: calendarDay, weekStart: 2) { calendarDay = $0 }
                     .frame(width: 296)
@@ -85,14 +86,14 @@ struct DesignSystemGalleryContent: View {
                 ForEach(HITMotion.Role.allCases, id: \.self) { role in HITMotionSample(role: role) }
             }
             HITGroup("Menu rows", footer: "A group is a card of rows.") {
-                HITMenuRow("Completion sound", systemImage: "speaker.wave.2", value: "Bubble") {}
+                HITMenuRow("Completion sound", systemImage: "speaker.wave.2", value: "Shot") {}
                 Toggle(isOn: $toggleOn) { HITMenuRowLabel("Haptics", systemImage: "hand.tap") }
                     .toggleStyle(.hit)
                     .hitRowPadding()
                 HITMenuRow("Account", subtitle: "Read-only row with a value", systemImage: "person.crop.circle", value: "Available")
-                HITMenuRow("Play", systemImage: "play") {
+                HITMenuRow("Play", systemImage: "play", trailing: {
                     Button {} label: { Image(systemName: "play.fill") }.buttonStyle(.hitIcon)
-                }
+                })
                 HITMenuRow("Reset local cache…", systemImage: "arrow.counterclockwise", role: .destructive, accessory: .none) {}
             }
         }

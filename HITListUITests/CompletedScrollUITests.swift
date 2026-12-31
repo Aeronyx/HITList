@@ -26,7 +26,7 @@ final class CompletedScrollUITests: XCTestCase {
         let inbox = app.buttons["tab-inbox"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 60))
         inbox.tap()
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 10))
         browse.tap()
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 10))
@@ -60,7 +60,7 @@ final class CompletedScrollUITests: XCTestCase {
     /// Rows that show through the field. The list scrolls under the field (an inset over the list, on the screen's
     /// ground), so XCUITest lists the rows there; what matters is what is drawn. The field's own fill is opaque; around it
     /// (the strip above it and the strip under it, the field's padding) the picture must be the screen's ground alone,
-    /// one colour from edge to edge. Returns how many points of those two lines differ from their first pixel.
+    /// one color from edge to edge. Returns how many points of those two lines differ from their first pixel.
     private func rowsUnderTheField(_ field: XCUIElement) -> Int {
         let image = XCUIScreen.main.screenshot().image
         guard let cg = image.cgImage, let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return -1 }

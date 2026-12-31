@@ -79,8 +79,18 @@ final class TakeBackTests: XCTestCase {
         context.delete(later)
         try context.save()
         XCTAssertEqual(try told(context), before, "\(what): after the next saves", line: line)
-        let anew = ModelContainerFactory.open(schema: HITListSchema.schema, url: file, useCloudKit: false).container
-        XCTAssertEqual(try told(anew.mainContext), before, "\(what): opened anew", line: line)
+        func opened() throws -> [String] {
+            // A context does not keep its container.
+            let anew = ModelContainerFactory.open(schema: HITListSchema.schema, url: file, useCloudKit: false).container
+            return try withExtendedLifetime(anew) { try told(anew.mainContext) }
+        }
+        XCTAssertEqual(try opened(), before, "\(what): opened anew", line: line)
+        // The same once more, as Confirm does after "Couldn't save": now it is kept.
+        try change()
+        try context.save()
+        let wanted = try told(context)
+        XCTAssertNotEqual(wanted, before, "\(what): made again", line: line)
+        XCTAssertEqual(try opened(), wanted, "\(what): made again and saved", line: line)
     }
 
     // MARK: New rows
@@ -138,6 +148,22 @@ final class TakeBackTests: XCTestCase {
             (two.title, two.project, two.labels) = ("No", new, [fresh])
             (step.parent, step.project) = (two, new)
         }
+    }
+
+    /// The editor goes on with the task it has, and asks the store for nothing: what it holds is as it was at once.
+    func testWhatIsHeldIsAsItWasAtOnce() throws {
+        let two = try task("Two"), home = try group("Home"), step = try task("a")
+        try sql(["create trigger no before update on ZTASKITEM begin select abs(-9223372036854775807 - 1); end;"])
+        (two.title, two.notes, two.priority, two.project, step.title) = ("No", "No", 1, try group("Work"), "No")
+        XCTAssertThrowsError(try context.save())
+        context.takeBack()
+        XCTAssertEqual([two.title, two.notes, "\(two.priority)", two.project?.name ?? "-", step.title], ["Two", "", "4", "Home", "a"])
+        XCTAssertTrue((home.tasks ?? []).contains { $0 === two })
+        try sql(["drop trigger no;"])
+        two.notes = "Yes"
+        try context.save()
+        let anew = ModelContainerFactory.open(schema: HITListSchema.schema, url: file, useCloudKit: false).container
+        XCTAssertEqual(try anew.mainContext.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.title == "Two" })).map(\.notes), ["Yes"])
     }
 
     // MARK: Deletions

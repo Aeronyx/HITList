@@ -11,7 +11,7 @@ import UIKit
 ///   "Allowed", "Not allowed"…); refused, the Access row is the one tap to the system's settings. Switching on asks
 ///   for full access (the system's prompt, once); nothing asks before that.
 /// - **The calendars, by account** (iCloud, Gmail, Exchange, Subscribed Calendars, Birthdays…), only while events
-///   show: each account a group of its own with its calendars, each with its colour and a tick while it shows; all
+///   show: each account a group of its own with its calendars, each with its color and a tick while it shows; all
 ///   show by default.
 /// - **Google Calendar**: one row, connected through the device's accounts, or the device's own path to add it. No
 ///   button that leaves the app.
@@ -251,7 +251,7 @@ enum CalendarSettingsDevice: Equatable {
     }
 }
 
-/// One calendar on the Calendar page: its colour, its name, a tick while it shows. A row of a `HITGroup`.
+/// One calendar on the Calendar page: its color, its name, a tick while it shows. A row of a `HITGroup`.
 struct CalendarChoiceRow: View {
     let calendar: CalendarInfo
     let isShown: Bool

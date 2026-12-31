@@ -59,6 +59,8 @@ delete anything for anyone, and the engine never has to ask a person whether the
 | `RecordMerge` | core | How one record is settled (section 5). Pure |
 | `SyncCore` | core | The brain: finds what changed here, settles what arrives, keeps the ledger, says the status |
 | `SyncTransport` | core (protocol) | The road to iCloud (section 6) |
+| `PatientTransport` | core | The same road with patience, between the brain and the transport: tries again what passes, gives up what hangs (section 6, T16 to T18; round 45) |
+| `SyncPump` | core | When the next sync is asked for (section 6a). Pure |
 | `FakeCloud` | core | A pretend iCloud in memory that keeps the transport's rules, for tests with many devices |
 | `MemoryLocalStore`, `MemoryLedger` | core | The device's side in memory, for tests |
 | `SwiftDataSyncStore` | app | The six models as records, and records written back (`SyncLocalStore`). Reads on contexts of its own, off the main actor; **writes through the app's main context**: SwiftData's main context does not take in a save made by another context, and the person's next save of a row it held would write its old copy back over the engine's (found by session 141) |
@@ -145,6 +147,9 @@ notes them (`deletedHereAt`) before it compares or settles anything, held or not
 - a deletion written down, no `base` (never agreed with iCloud, or before the first fetch): kept until a fetch
   shows whether iCloud holds the item (M3 against the deletion), then dropped;
 - an item that is here again while `deletedHereAt` is set (an undo before the marker went): cleared;
+- a deletion noted while the item's own save is on its way, or while what iCloud holds of it is being settled, stays
+  noted whatever arrives (round 45); and one made between the two questions, what was deleted and what is here, has both
+  asked again. An item is missing only where neither explains it;
 - **an item iCloud holds that is not here and has no deletion written down: missing.** Its entry is forgotten and
   every record is asked for again, so iCloud's comes back (M14). Nothing is deleted in iCloud, nobody is asked.
 
@@ -171,7 +176,7 @@ The result is what both sides should end with: the item, a marker, or nothing.
 | M2 | Here, no B, not there | L (new: it goes to iCloud) |
 | M3 | Not here, no B, alive there | S (new: it arrives). Unless this device holds a deletion of its own still to send for it (`deletedHereAt` set, kept across a forgotten ledger, never "now"): then as M8 against that time |
 | M4 | Not here, no B, a marker there | S (nothing to delete). With a deletion of this device's own still to send: a marker at the later of the two times |
-| M5 | Here and alive there, no B | Same: S. Else the record changed last, whole (`updatedAt`; a tie goes to S); a field with a clock of its own goes by its clock. Unless this device remembers what it last sent for the record and never had an answer (the save was accepted and the reply lost): then what it sent is the base and the two are settled as M7, so an edit here after that send and an edit elsewhere both survive (found by session 145's rig) |
+| M5 | Here and alive there, no B | Same: S. Else the record changed last, whole (`updatedAt`; a tie goes to S); a field with a clock of its own goes by its clock. Unless this device remembers what it sent for the record and never had an answer (the save was accepted and the reply lost): then what it sent is the base and the two are settled as M7, so an edit here after that send and an edit elsewhere both survive (found by session 145's rig). **Every such send is remembered, not the last alone** (round 45): one is made again without a fetch between, so the first may have arrived and the second, with a later change in it, not; the base is the one most like what iCloud holds. A conflict (T6) answers the last send only: those before it still count |
 | M6 | Here, no B, a marker there | L if `L.updatedAt` is after the deletion (it comes back there), else the marker (it goes here) |
 | M7 | Here and alive there, B alive | (When this device sent the record and never had an answer, the save may have landed: for each field, the value it sent and iCloud holds is taken as agreed, so a field the person has since changed back still counts as changed here; round 29, seed 284.) Field by field: changed on one side only since B: that side's. Changed on both: `lastWriter` → the record changed last (tie: S); `clock(c)` → the later clock (tie: S); `union` → S plus what L added less what L removed. `updatedAt` and clocks: the later |
 | M8 | Deleted here (D written down), B alive, alive there | S same as B: a marker at D. S changed after D: S (it comes back here). S changed before D: a marker at D. The marker is never earlier than the version it deletes (the later of D and `S.updatedAt`): a device whose clock runs behind still deletes what it held |
@@ -243,9 +248,11 @@ means the same on CloudKit. `SyncCore` relies on nothing else.
   (as an answered change does under T6, T7 and T9), so a change the brain adds back while it handles `sent` (the
   person changed the item again while the save was on its way) stays on the list.
 - **T5 Passing trouble** (no network, iCloud busy or limiting, the account briefly unavailable): the change stays on
-  the list and is tried again without the person: by the engine's pump in the app (section 6a), by the next
-  `send()` in a test. `didSend(error:)` / `didFetch(error:)` carry the words. `internalError`, `assetFileNotFound`
-  and `assetFileModified` are passing trouble too.
+  the list and is tried again without the person: inside the same sync (T16), then by the engine's pump in the app
+  (section 6a), by the next `send()` in a test. `didSend(error:)` / `didFetch(error:)` carry a `SyncTrouble`: its kind
+  (`network`, `busy`, `limited`, `account`, `ended`, `other`), plain words for a person, how long iCloud asked to be left
+  alone, and for the sync log CloudKit's own name with what lay under it. `internalError`, `assetFileNotFound` and
+  `assetFileModified` are passing trouble too.
 - **T6 Conflict.** A save whose `system` is not the token of iCloud's current version (or that has none while iCloud
   holds the record) is refused whole. The failure carries iCloud's version. The change leaves the list; the brain
   settles and adds it again if something is still to go. A conflict whose iCloud version cannot be read is not
@@ -285,6 +292,45 @@ means the same on CloudKit. `SyncCore` relies on nothing else.
   (round 32, review 148).
 - **T14 Now.** `fetch()` and `send()` return when their events have been handled and throw when they could not run.
   The transport may also sync by itself at any time (a push, its schedule): the same events arrive.
+- **T15 Given up.** `giveUp(work)` ends the fetch or the send under way, in which iCloud has been silent for too long. Its
+  call returns soon, throwing, and tells no end (unless it ended well in that very moment, which is told as ever);
+  `giveUp` itself returns within seconds, and a new one may be asked for then. The bookmark, the list, the account and the
+  zone stay as they are, and what had arrived was delivered. `CloudKitTransport` has Apple's engine cancel, and waits
+  three seconds at the most for the call to return *and* the cancel to be carried out (one still on its way would hit the
+  next request). An engine that does not answer even that is replaced by one made from the state it last handed over, as
+  after a relaunch: nothing is lost (the bookmark never runs ahead of the ledger, T1; the list is taken over as it is
+  now), and a save that lands all the same comes back as a conflict with our own version (T6). A transport reports every
+  answer of iCloud's that is no event of the brain's as a sign of life (`heardFromICloud`).
+
+**The road with patience** (`PatientTransport`, round 45, brief 240) stands between the brain and the transport, in the
+app and in the simulation. It is a transport to the brain and the delegate of the one below, keeps T1 to T14, and adds:
+
+- **T16 Tried again.** A passing failure is tried again inside the same sync, before the brain or a person hears of it:
+  `network` (`networkFailure`, `serverResponseLost`, and `networkUnavailable` while the system has a path), `busy`,
+  `limited` and `ended`, after `CKRetryAfter` or a second, three tries in all; no third once thirty seconds have passed
+  (a silent try is dear). A wait of more than ten seconds that iCloud asks for is left to the pump. Not the account, nor
+  anything else. A send after a fetch that failed for good has one try; so has a sync behind other apps whose trouble is
+  told already, until something new is heard of the network. **Where iCloud named a time (`busy`, `limited`) nothing is
+  asked before it has passed, whoever asks.** Everything a try brings passes to the brain at once, whatever becomes of the
+  try; only the end of one that failed is held back while another follows. An end is never made up as a good one: a fetch
+  that began and told no end is trouble (T2, the review's finding 3), and one that threw without a word is told. A send
+  with nothing left to send is told as ended, or the trouble of an earlier send would stand for good.
+- **T17 A try always ends.** One in which iCloud has answered nothing for 15 s is given up; every fourth such in a row may
+  take a minute, or as long as a page may where a fetch was cut off in the middle of one (which zones changed is not said
+  twice, so nothing is heard before that page is there). One iCloud has answered in may be quiet for 75 s. **And a slow line still syncs**: iCloud is heard only
+  when a whole page has arrived or a whole batch has gone, so silence alone does not tell a dead line from a slow one. A
+  send has a tenth of a second more for each record and a second for each 4 KB it carries (a picture of 200 KB: 50 s), and
+  what was given up while it may have been moving has twice the time when it is tried again, and twice that, until a fetch
+  or a send ends well. (A line that is truly dead costs no more for it: CloudKit ends a request itself after 60 s without a
+  byte.) Nothing is given up in the middle of an event: the brain at work is not iCloud silent. A try whose patience ran
+  out long before anybody could notice (the app was suspended in the middle of it) is worth nothing: neither its failure
+  nor its silence is told or counted, and a fresh one begins at once.
+- **T18 A sign of life** (`sign`: a push, another path, another request of the app's answered, the device unlocked, the app
+  in front again, a person's Try Now) ends the wait between two tries and gives up a try that hangs. One younger than two
+  seconds is left alone. Signs that come faster than a slow line answers never keep it from answering: each try given up
+  for one doubles those two seconds for the next until iCloud answers (not for the app in front again nor for a person:
+  somebody is there now), and one iCloud has answered in is left alone for half a minute, ten seconds when the path is
+  another one: it is receiving, as far as anyone can tell.
 
 ## 6a. How the engine is driven (round 32)
 
@@ -297,12 +343,43 @@ them; CloudKit asked directly, beside the engine, reported the zone as changed. 
 fetch asks the database what changed and brings it (73 records, the comparison exact). That is also the only mode
 the transport's probe ever ran in, so the mode that was proven is now the mode that runs.
 
-What asks for a sync (`SyncEngine`): the launch; the app coming forward (everything compared first); a push (the
-app's delegate, `syncWithin`); the person's Sync now and Check iCloud…; and **the pump** (`pumpAfter`): one sleep
-to a known deadline, armed by what the brain just said. A new change is sent a second later; a try that left
-something waiting, or ended in trouble, is followed by the next after 5 s, 30 s, 2 min, then every 10 min; nothing
-waiting and no trouble arms nothing; a hold arms nothing (the person lifts it, or coming forward tries again). T5's
-"tries again by itself" is kept by this pump, not by Apple's scheduler.
+What asks for a sync (`SyncEngine+Asking`): the launch; the app coming forward (everything compared first); a push, the
+background refresh, the ring's captures and what Claude changed (`syncWithin`, within the time the system gives); the
+network coming back; the person's Sync now, Try Now and Check iCloud…; and **the pump** (`pumpAfter`, `SyncPump`): one
+sleep to a known deadline, armed by what the brain just said. A new change is sent a second later; a sync that left
+something waiting, or ended in trouble, is followed by the next after 5 s, 30 s, 2 min, then every 10 min; **never sooner
+than `CKRetryAfter` allows, and while somebody can see the app and the system has a path never later than 30 s after
+iCloud merely could not be reached** (round 45). (On a Mac a window in sight beside another app's counts as seen.) Nothing
+waiting and no trouble arms nothing; a hold arms nothing (the person lifts it, or coming forward tries again). T5's "tries
+again by itself" is kept by the road's patience and this pump, not by Apple's scheduler.
+
+**A sign that the network lives again** (`networkLives`, T18) is a reason to ask now where something is owed: another path
+(Wi-Fi to cellular, expensive, a VPN on or off), the device unlocked, a push of anybody's, an answer of the app's own relay
+or of Shared Tasks' container (one sync in ten seconds at the most). With nothing owed nothing is asked. A Mac that woke
+asks always: pushes were missed.
+
+**Never two syncs at once** (`SyncCore+Asking`). Whoever asks while one is under way gets the one after it, together with
+everyone else who asks meanwhile: the one under way may have heard iCloud before what they know of happened. Only a fetch
+asked for alone (Undo last import) runs beside a send, which may take minutes. **What waits here goes even when nothing
+could be fetched**: a send needs no fetch before it (a record another device changed meanwhile comes back as a conflict,
+T6, as when the transport sends by itself, T14). Not before the first whole fetch, not while held, not where iCloud asked
+to be left alone or the account is away.
+
+**Whoever asks while the engine starts waits for the start** (round 45). A push may be the reason the process runs at all,
+and arrives before the ledger is read (ten thousand records took George's iPhone one to three seconds): until 1.0.3 it was
+told "not finished" at once, the system heard that the app was done and suspended it before anything was fetched, 14 times
+in three days, and the phone stayed behind for up to two and a half hours. `begin()` makes the start something to wait
+for from the moment the engine exists; the push gets the answer of the sync that ends it, and the system is told only
+then. The log says which it was: done, out of time and at what, or stopped and why.
+
+**Awake** (`SyncAwake`, iPhone and iPad): while the engine starts, a sync is under way or the next is a moment away, the app
+holds iOS's background time, so that what was begun while somebody looked ends although they look away. Given back the
+moment nothing is under way, or when iOS says that it is up.
+
+**The sync log has a line for every try that failed** (`SyncTryWords`): which try of how many and when the next begins, how
+long it took, CloudKit's name for the error with what lay under it (domain and number, never a sentence or an address),
+`CKRetryAfter`, the kind of path and whether it is a tunnel's, whether the app was in front, whether iCloud had answered
+anything, and how long nothing has been answered.
 
 **The push subscription is the engine's own** (`CloudKitTransport.ensureSubscription`, id `HITListSync-Private`):
 saved once per device and account after a fetch that reached iCloud. Apple's engine keeps one of its own only while
@@ -359,14 +436,25 @@ ledger file lost whole, or one that belonged to another store file, takes these 
     A name the person took off a set while its item was here likewise (`<field>.removed` in the wait).
   - What is waiting to go is sent with the items pointed at before those that point at them (`SyncSchema.types`
     order, a task after its parent), so iCloud rarely holds a record ahead of its target.
-- **A deletion that arrives never takes with it an item made or changed here after it** (found by the review,
+- **A deletion that arrives never takes with it an item made or changed after it** (found by the review,
   finding 1: a sub-task added or edited under a task after another device deleted that task vanished with it, and
   an older one's marker then deleted it everywhere). Before a task's deletion is written, every sub-task the device
-  holds under it is settled as if its own deletion had arrived at the same moment: unchanged here, or last changed
-  at or before that moment: it goes, named as a deletion of its own; made here, changed here after it, or moved
-  under the task here: it stays, written out from under the task first (its `parent` then waits, as above). And
+  holds under it is settled as if its own deletion had arrived at the same moment: last changed at or before that
+  moment: it goes, named as a deletion of its own; changed after it, made here and not in iCloud yet, or moved
+  under the task here since the two last agreed: it stays, written out from under the task first (its `parent` then
+  waits, as above: a task put back takes it in again). And
   the store is strict: it deletes exactly the rows the writes name, and a deletion whose cascade would take a row
   no write names comes back stale and deletes nothing.
+  - **The two times alone decide it, so every device decides the same, whichever of the two reached iCloud first**
+    (round 45, found by the review of brief 247). Until then a sub-task unchanged since its base went too, whatever
+    its time. For an item's own marker that is right (M9): a marker is never earlier than the version it deletes, so
+    an item still at its base was changed before it. The marker of the task above says nothing of the kind: a base
+    later than it is a change made after the deletion that has reached iCloud already, and it was deleted everywhere,
+    with a marker older than the change. That is the usual order: the phone, away, deletes a task; the Mac renames one
+    of its lines, or moves another task under it, and has that in iCloud a second later; then the phone is back.
+  - A deleting device that had seen the later version all the same (its clock runs behind) sends the sub-task's own
+    marker with the task's, no earlier than that version, and it goes: at the worst, when a page of the fetch ends
+    between the two, it is a task of its own for that moment.
 - A type this build does not know is ignored and nothing is kept for it.
 - `Meta/meta` with a `formatVersion` above `SyncSchema.formatVersion`: the engine holds (`needsUpdate`).
 - After a fetch that wrote anything the app runs what the mirror's import used to trigger (the name deduplication,
@@ -396,6 +484,15 @@ ledger file lost whole, or one that belonged to another store file, takes these 
    - **I9 References kept**: no device sends a record without a reference iCloud holds unless a person on that
      device made the item or changed that field (section 8).
    - **I10 Accounts apart**: each account's iCloud holds only that account's items.
+   - **I11 Kept at a sign-out**: what was on the device is still there, as it was.
+   - **I12 Later stays** (round 45): when the last thing anybody did to an item was to make or change it, iCloud does
+     not hold it as deleted by an older deletion, of the item or of a task it was under. I2 leaves out every item
+     under a deleted task, so no run had ever judged those.
+   Round 45 put `PatientTransport` on every device's road (`HITLIST_SIM_PATIENT=1`), as the app has it, and had requests
+   hang, a send also after iCloud had taken the batch, on devices that stand still meanwhile: 540 histories of 300 steps
+   (60 of each set but `all`), 40,500 records made, 80,600 saves accepted, 1,900 conflicts settled, 2,800 crashes ridden
+   out, 62,000 tries that failed and 790 given up: nothing found. `all` (section 13) finds what it found before, on the
+   very same seeds: 7 of 60 with and without patience, 57 of 150 whether its requests hang or not.
    As run in round 28 (`SyncCoreSimulationTests`; the commands are at the top of that file): about 3,200 histories
    of 300 to 1,000 steps on three devices, some 310,000 records made and 610,000 saves accepted, 14,000 crashes
    ridden out, 172 conflicts settled. Nineteen kept seeds and a spread of short runs are part of `swift test`.
@@ -415,6 +512,11 @@ ledger file lost whole, or one that belonged to another store file, takes these 
    YES -ApplePersistenceIgnoreState YES` (and once without `-disableCloudKit YES` for the mirror's step), and
    `open -g -n --env HITLIST_STORE_SUFFIX=<a> --stdout <file> …/Debug/HITList.app --args
    -ApplePersistenceIgnoreState YES -syncEngine own -syncEngineZone <zone> [-seedSampleData]`, twice.
+   With `-rehearsalPatience <seconds>` (round 45) most requests are given up while they run. **Run on 2026-12-31, two side stores,
+   Apple's engine and the real Development side**: given up after 0.12 to 0.14 s it let go of each fetch within hundredths of a
+   second, told no good end, and the brain waited with its first whole fetch until one had really ended; 3,009 records sent and
+   fetched with some thirty sends and fetches cut off in the middle and both apps killed on the way: Check iCloud… the same 3,009 on
+   both. No engine had to be replaced.
 5. The move rehearsed before any real device moves. **Done in round 32** (`dev/briefs/ROUND-32.md` has each run):
    on CloudKit Development with George's iPhone 16 and this Mac as the two devices, Debug builds on side stores,
    driven from a terminal by `SyncEngineRehearsal`'s hooks and judged by Check iCloud… on the engine
@@ -474,6 +576,16 @@ arrives and counts what waits, and is tried again on return to the app only (nev
 **The bolt** is filled exactly when: idle, nothing waiting, the first fetch finished, no error. Hollow with the
 number when changes are waiting ("3 changes waiting to go to iCloud"). No comparison of every record, no gates, no
 guessing; Check iCloud… stays as the person's own audit.
+
+**iCloud that can't be reached is no fault and never red** (round 45). Once the tries of T16 have failed the marks
+read as offline does, struck through in gray: "Can't reach iCloud, 3 changes wait. Trying again in 20 s", with **Try
+Now** where the words stand (Settings → iCloud & data, Settings → Account, Sharing…; the bolt opens the first of them,
+and counts no seconds itself: at rest it draws nothing). Busy is hollow, in the same words. While the network runs
+through a VPN and HITList has asked in vain for a minute (its tries and the waits between them, never the hours an app
+was away), a second line says "A VPN is on. If this lasts, turn it off and on.": what is known and what helps, no
+diagnosis. What does not pass by itself says so after two minutes in which the app ran, never on the strength of the
+hours it was away. **Nobody reads a code, a domain or a name of CloudKit's**: `CloudErrorWords` has plain words for
+every `CKError.Code`, and a test takes all of them down every road to a person's eyes.
 
 ## 11. Moving from the mirror
 
@@ -595,7 +707,8 @@ owners, and items iCloud never held travelling into another account.
   at all), after the engine's Development side had been reset; the Mac to the phone was, within seconds, and in
   round 31 both were. On a Mac with a TestFlight build and a Debug build of one bundle the two register different
   push tokens, which may be the whole of it. George's first week on real builds says: the sync log's "Sync for a
-  push" lines. **A push that has to launch the app** is still unproven (the phone locked before the test).
+  push" lines. **A push that has to launch the app** does launch it (his iPhone's log of 1.0.3); until round 45 the
+  engine answered it too early and nothing was fetched (section 6a).
 - **The engine in Production**: nothing has run there. Stage 5 is that proof.
 - **One contract suite run against both the pretend iCloud and CloudKit** (stage 2, item 6): not built. The probe
   proves the transport's rules on the service in the mode the app now runs; the pump is proven on the pretend
@@ -616,8 +729,13 @@ owners, and items iCloud never held travelling into another account.
   sentence shows in Settings.
 - **Records owed** (brief 149's "brain gap"): a fetch that left records owed is still not counted as whole from
   its first telling, and the owed words show from the second fetch.
-- **The status line shows iCloud's own words** for passing trouble that has lasted a while
-  (`SyncStatus.lastError`), raw. Holds have plain words; this does not yet.
+- **Closed in round 45** (brief 240): the status line no longer shows iCloud's own words, raw, for trouble that lasts
+  (section 10).
+- **What only real iCloud can show of round 45** (nothing in that brief asked it): that Apple's engine lets go of a hanging
+  request within the three seconds T15 gives it, and how one made anew in its place behaves (the log says "the engine
+  answered nothing, its own cancel among it" if that ever happens); how much of the 15 s of T17 a healthy phone needs on a
+  bad line (the log's "given up, no answer in 15 s" followed by "went through on try 2" says that it was too short);
+  and whether iCloud Private Relay is ever taken for a VPN (section 10's second line).
 - **A device reinstalled or new comes up on the mirror** with stale data until it is moved (section 11): fine while
   only George's devices move. Stage 6 answers it without a rule of its own: the device downloads the mirror's
   frozen copy, finds the zone (R2), follows, and the merge settles it (nothing deleted on the engine since comes

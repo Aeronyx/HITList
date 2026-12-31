@@ -5,6 +5,83 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 1.0.4
+
+George's notes on 1.0.3, and the reviews 1.0.3 went out without (round 45, `dev/briefs/ROUND-45.md`).
+
+Sync:
+
+- **iPhone: changes from your other devices arrive while HITList is closed.** A change that woke HITList was given up after a second, because sync was still
+  starting; the phone then stayed behind until it was opened.
+- **A dropped connection heals itself.** A request iCloud does not answer is given up after about fifteen seconds and asked again at once; while HITList is open
+  no more than half a minute passes between two tries, and any sign that the network is back starts one right away.
+- "Can't reach iCloud" is said in words and in gray, as being offline is, with **Try Now**. No error codes anywhere. After a minute without an answer it says
+  so when a VPN is on.
+- What you change under a task after it was deleted on another device stays.
+- A change made right after adding a task is kept when the connection drops in between, and a task deleted while it is syncing stays deleted.
+- A first sync over a very slow connection finishes. "1 change waiting" no longer stays when nothing is waiting.
+- When iCloud needs you (to sign in again, say), HITList says so after two minutes of use in all, however short each look.
+- Mac: **"Sync is stuck" in Settings has its Relaunch button**. It was missing, and a press on the row did nothing.
+
+Lists on the Mac:
+
+- **Lists scroll without a hitch, however fast, and stop where they end.** The system's list builds every row that comes by and learns only then how tall it is:
+  at speed it fell behind, and the end of a long list was somewhere else each time one got there. HITList's lists are now a table of its own that knows every
+  row before it shows the first. A frame in the middle of a fast flick takes a quarter of the time it took.
+- What you are looking at stays where it is when tasks arrive, change or go above it, also when the window gets wider.
+- Today opens at the day's events when the calendar answers late.
+
+Dates:
+
+- **Picking a date starts with the days, not a calendar.** Today, Tomorrow, This weekend, Next week and No date are full-width rows with the day each one means;
+  one press sets it. Pick a date…, Time and Repeat open in the same place, with a way back. A time or a repeat stays when only the day changes. The same menu
+  opens from the editor, quick add, a row's Reschedule…, the board, Shared Tasks and Review Inbox.
+- iPhone: it comes from the bottom, under the thumb; in quick add it takes the keyboard's place and gives it back.
+- Mac: it never covers the task's title. The arrow keys and Return pick a row; T, M, W and N take the four days.
+
+On the iPhone:
+
+- **Browse is the fourth button of the bar**, so Groups, labels, filters, search and Completed are one press away. Pressed again it goes to its top, then into
+  its search.
+- **The Flipboard is the round button at the bottom left**, on every page, and a row in Browse. The board itself is as it was.
+- The top right holds the same two buttons everywhere, as on the Mac: the page's own and Settings.
+- Undo messages stand above the two round buttons.
+- Fixed: on iOS 26 one of Browse's buttons was hidden behind a "…" beside your name.
+
+The app icon, and updates:
+
+- **The app icon shows how many tasks are due today**, right even while HITList is closed. Settings → General turns it off or adds the overdue ones.
+- **HITList tells you when an update is out**, once for each version, on the iPhone and iPad too.
+
+Sounds and colors:
+
+- **New sounds**: adding a task loads (chk-chk), completing one fires a soft shot. Extras → Sound set → Classic brings Drop and Bubble back. A sound you had
+  chosen, your own or none stays.
+- **A color wheel** for Groups, labels and filters, after the last dot, with the hex value to type or paste. A color too dark to read is drawn lighter in lists.
+
+Descriptions:
+
+- **The formatting buttons stand right at the description you are writing**, in its own box.
+- What you type in a task's card is saved when a new task, a reminder or another list takes its place. A shared task's card is saved when you leave the app.
+- You, another device and Claude can write in the same description at once: everyone's lines stay.
+- iPhone: a gray word the keyboard only suggests is no longer saved, in a description or a title.
+- New Task no longer empties a task you have begun. Lists pasted from other apps keep all their words.
+
+More:
+
+- The label that hides a task from Claude (@private) shows a lock and a color of its own as soon as you type it.
+- A switch that becomes a task is due today, every day, until you flip it. It is in Upcoming too, and never overdue.
+- Mac: the mouse pointer no longer stays an I-beam after a card closes or when something covers a text field.
+- Sorting by hand: what you deleted on one device no longer comes back when something is dragged past it on another (sub-tasks, Groups, filters and Switchboards
+  too); a row lands at the height it is let go; a Group's order leaves the Inbox's alone; rows moved on two devices at once both stay where they were put.
+- Siri acts only on the task or Group you name, and always writes your note. A repeating task said to be done twice is done once, and "not done after all" brings
+  it back.
+- Spoken tasks keep their last words after Return, even if you go to another list.
+- What you are typing stays when you come in from a reminder, a widget or the Lock Screen: what you tapped opens once your card is closed.
+- Checks on widgets and the Lock Screen count the next day too while iCloud can't be reached. A task that couldn't be saved is no longer added twice.
+- iOS 26 and macOS 26: a task that could not be saved, on a full disk for one, is saved when you press Confirm again.
+- American spelling throughout.
+
 ## 1.0.3 — build 41, 2026-12-29
 
 The first day with HITList as the main app (round 44, `dev/briefs/ROUND-44.md`).
@@ -173,7 +250,7 @@ The last import from Todoist (brief 218), rehearsed on an account like his with 
 - **Undo saves a backup first and, on the new sync, asks iCloud**, so what you added on another device under those tasks is
   known before anything goes. If iCloud can't be asked it says so and asks you again. (On the earlier sync it says to wait
   for the filled bolt.)
-- One task of yours stands for one of Todoist's with the same title, not for two, and never a ticked one for an open one.
+- One task of yours stands for one of Todoist's with the same title, not for two, and never a completed one for an open one.
   Sub-tasks that stay in Todoist are counted and listed under "Copy what can't come across".
 
 Small things:
@@ -451,8 +528,8 @@ Your whole Todoist account (brief 187; two reviewers, three readings each):
 - **What comes that the files could not carry**: every task on Todoist's own date (a repeating task on the day
   Todoist has it, where a file's words were counted from today); a repeat's time from its words and this occurrence
   from Todoist's date; reminders (the nearest lead and the soonest moment; any others as lines in the notes); the
-  saved filters HITList can say exactly; projects as Groups in Todoist's order with the nearest colour, projects
-  inside projects, every label with its colour; comments with their dates; deadlines.
+  saved filters HITList can say exactly; projects as Groups in Todoist's order with the nearest color, projects
+  inside projects, every label with its color; comments with their dates; deadlines.
 - **Nothing is dropped without a word.** The preview lists what stays in Todoist and why (completed tasks, archived
   projects and sections, repeats HITList cannot hold, filters it cannot say the same way, what a team project
   assigns to someone else), and "Copy what can't come across" puts that list on the clipboard.
@@ -752,7 +829,7 @@ The move to the new sync:
   time short. A device left on an older build goes on looking synced and reaches nobody until it is updated.
 - Rehearsed on iCloud's test side: the word itself (not yet, go, paused, limited to a build, cleared); a Mac that
   waits, then moves, relaunches itself and checks itself; a first send of 6,005 records in a minute and a half,
-  every record the same afterwards; a second device that follows under a pause (`dev/briefs/ROUND-34.md`).
+  every record the same afterward; a second device that follows under a pause (`dev/briefs/ROUND-34.md`).
 
 From a walk through every screen as a stranger sees it (358 pictures on an iPhone, an iPad and the Mac, each one
 read by eye):
@@ -819,7 +896,7 @@ Settings:
 Quicker on iPhone:
 
 - Switching tabs does less: the app no longer redraws for popouts that are not open (measured on a simulator, a
-  Debug build: a third less work on the main thread per switch). Taps were found to be recognised at once; the time
+  Debug build: a third less work on the main thread per switch). Taps were found to be recognized at once; the time
   goes into drawing the screen that answers. What George's own phone does with his real data and iCloud on could
   not be measured this round (its UI automation is switched off) and is the next thing to measure.
 
@@ -854,9 +931,9 @@ Safer:
 - **Two Groups, two labels or two filters can no longer share a name**: the editor says so. Before, HITList merged
   such pairs later by itself, and a filter's query could be lost with it.
 - **The question before deleting a task names its sub-tasks**, which go with it.
-- **Undo after completing a repeating task puts everything back**: its reminder and its ticked sub-tasks too.
+- **Undo after completing a repeating task puts everything back**: its reminder and its completed sub-tasks too.
 - **Moving a task to Shared Tasks asks first** when the move would drop something a shared task cannot hold (a
-  label, a repeat, a reminder, a deadline, a location, ticked sub-tasks).
+  label, a repeat, a reminder, a deadline, a location, completed sub-tasks).
 - **What you type in a task's card is kept** if you leave HITList before confirming.
 - **Import JSON asks** before bringing back what was deleted since the backup; **Import from Todoist** keeps two
   tasks with the same title, and an import that stops part way says what it wrote and can be undone.
@@ -878,7 +955,7 @@ Clearer:
 Private:
 
 - The sync log never holds a task's title or a Group's name (a share or a widget's completion wrote them), nor the
-  Mac's user name; the copy made for sharing the log is removed afterwards.
+  Mac's user name; the copy made for sharing the log is removed afterward.
 - With "All tasks but @private", a sub-task that carries the label is hidden from Claude wherever it sits. Claude
   can no longer clear a task's description without saying so, and is told that edits cannot be undone.
 - The location question says where the location goes: only Apple's weather and map services.
@@ -921,7 +998,7 @@ these, each fixed with a test:
   the moment the app goes to the background (so nothing is lost if iOS ends it there); the space, or the line
   break in the description, was dropped with it, so "Call Sam about " came back as "Call Sam about" and the next
   word, or what you pasted from the other app, ran into it.
-- **Week: "Previous week" is greyed out while this week is showing.** On an iPad or a Mac it was a live button
+- **Week: "Previous week" is grayed out while this week is showing.** On an iPad or a Mac it was a live button
   that changed nothing until it had been pressed once.
 - **Week: the open all-day row scrolls after six tasks.** A day with twenty tasks that have a date and no time
   pushed the hours off the screen and its own last tasks out of reach.
@@ -991,7 +1068,7 @@ efficient simplicity."
 A crash:
 
 - **Tapping a reminder no longer crashes HITList.** Two reports from a friend's iPhone 17 Pro on iOS 26.5.1 (0.9.3
-  and 0.9.9): tapping a reminder on the Lock Screen, or in Notification Centre, opened HITList and it crashed. The
+  and 0.9.9): tapping a reminder on the Lock Screen, or in Notification Center, opened HITList and it crashed. The
   app answered the system on a background thread, where iOS requires the main one; iOS 26 aborts the app for it.
   It answers on the main thread now, for a reminder tapped, completed, snoozed, or shown while the app is open.
   (Not reproduced here: the only simulators on this Mac run iOS 27, and a Debug build never handles reminders. The
@@ -1013,7 +1090,7 @@ Editing while another device edits:
 - **An open editor no longer puts old text back.** With a task open in the editor, if its notes were changed on
   another device meanwhile and you then changed only the title, Confirm saved the notes the editor had opened with
   over the newer ones, and they won on every device. The same held for the title, and for a Group's, a label's and a
-  filter's name, colour and query. Each editor now saves only what you changed. (Found by the review of the new sync
+  filter's name, color and query. Each editor now saves only what you changed. (Found by the review of the new sync
   engine; the hole was there under today's sync too.)
 
 HITList's own sync engine (built this round, **switched off in this version**: every device syncs exactly as in 0.9.11):
@@ -1106,11 +1183,11 @@ Companions:
 - **They cheer when a task is completed**, each in its own way and only with frames it already had: Nod's lamp
   flares twice, Quill kneads, Tuck's sprout puts up a bud, Hush's ears shoot up, Glim's lantern burns brighter, Phase
   jumps up tall, Button springs up blushing, Flint lifts his wings and giggles. One cheer in any six seconds (ten
-  tasks ticked in a row cheer once); it never cuts a routine or the flourish short; asleep, the creature opens an eye
+  tasks completed in a row cheer once); it never cuts a routine or the flourish short; asleep, the creature opens an eye
   instead, at most once a minute; in the rain or snow it gives its usual reply over its weather pose, never a dry
   frame; nothing plays with Reduce Motion, Reduce Effects, Low Power Mode or Companions switched off. Any list's
   task counts, shared tasks and Flipboard switches flipped green included.
-- **Flint's blink** painted his eyes grey and left a sliver of pupil over a white bar, so for two ticks his eyes
+- **Flint's blink** painted his eyes gray and left a sliver of pupil over a white bar, so for two ticks his eyes
   dropped and shrank to a scowl. Now the pale eye stays where it is and a lid closes over it, with a dark lash low
   in the eye; the same shut eye is his asleep eye, and his glad eyes (the wink, the giggle, the cheer) are two arcs
   curving up. **His rain** drew a white ring round his whole head: a helmet, with no ears and no tail tuft. Now he
@@ -1128,7 +1205,7 @@ Calendar:
 
 - HITList has shown the device's calendars in Today and Upcoming since 0.9.1, behind a switch in Settings → General
   that George, who asked for "calendar/GCal integration", had never met. It has **a page of its own now: Settings →
-  Calendar** (a section on the Mac). The switch, the calendars listed by account with their colours (iCloud, Google,
+  Calendar** (a section on the Mac). The switch, the calendars listed by account with their colors (iCloud, Google,
   Exchange, subscribed), and what to do when access was refused.
 - **Google Calendar** arrives through the device's own accounts; HITList signs in to nothing. The page says so, and
   while the device has no Google account among its calendars it gives the path to add one.
@@ -1207,7 +1284,7 @@ The creatures:
   that doesn't fit the theme. He needs to have more cartoonish eyes and appearance (not necessarily sillier, just
   less real), and perhaps make him a Gryffin … (Also, please rename him; Gargle is a bad name)". Flint is drawn as
   the other seven are: a round owl's face looking at you, eyes ringed in light, a peach beak and talons, and behind
-  it a lion cub's body in flat greys with one folded wing and a short tail that ends in a soft tuft. He preens a
+  it a lion cub's body in flat grays with one folded wing and a short tail that ends in a soft tuft. He preens a
   wing, pounces on his own tail and misses, and flaps until he lifts off the bar for a moment; now and then he lets
   out a squeaky screech and giggles. Asleep he lies down with the tuft over his talons; in the rain he holds his
   wing over his head in an arc; snow gathers between his ear tufts, on his wing and on his tail, never over his
@@ -1220,7 +1297,7 @@ The creatures:
   vibe"). By day he looks down and to the right; in rain up and away to the left; in snow at the pile under him,
   and when it is deep he looks a little worried. Rain falls through him to a puddle on the bar; snow gathers under him in one
   mound.
-- A companion can give real light: it names the inks that glow, and the app draws a soft halo of their colour
+- A companion can give real light: it names the inks that glow, and the app draws a soft halo of their color
   under the crisp pixels. Glim's lantern does (fainter in his lap, fainter still asleep). With Reduce Transparency
   on, a see-through body is drawn solid.
 - Glim, Tokyo Night's mouse, is 0.9.5's drawing again, every frame; 0.9.6 had redrawn him and he was "so much
@@ -1229,7 +1306,7 @@ The creatures:
   and a small flat line for a mouth (0.9.6 left him smiling in his sleep on upright stalks; 0.9.8 took the mouth
   away altogether). In the rain he is himself, in a puddle that laps at his foot, his pot brimming, and now and
   then a drop falls from a leaf into the pot.
-- Quill, Midnight's cat, keeps 0.9.6's face, three pixels friendlier: the centre stroke of the M on his brow, which
+- Quill, Midnight's cat, keeps 0.9.6's face, three pixels friendlier: the center stroke of the M on his brow, which
   read as a frown, is gone, and he has a small mouth under his nose.
 - Nod has eyes two pixels tall; George: "an art style where none of the characters have just single-pixel dots for
   eyes". In the rain 0.9.6's little canopy floats over his cap, with beads on it and a drop off its rim, and it
@@ -1281,15 +1358,15 @@ The creatures:
   ember; nothing ever hangs from his mouth. His tail still drops behind the bar and he still sleeps as a statue.
 - Hush and Quill are drawn with more care, in the same places and poses. Hush's ears have an inside, there is a peak
   of fur over the brow, a soft lower lid, a small round belly. Quill is a tabby: an M on his brow, inner ears, a pale
-  muzzle, whiskers, a ringed tail, stripes down his side, and cat's eyes in his theme's colour.
-- Glim, Tokyo Night's mouse, has a head that reads as a head (round ears with a pale centre, a moon-pale face, a
+  muzzle, whiskers, a ringed tail, stripes down his side, and cat's eyes in his theme's color.
+- Glim, Tokyo Night's mouse, has a head that reads as a head (round ears with a pale center, a moon-pale face, a
   nose, peach cheeks) and eyes with his lantern's light low in each. In rain and snow he takes his tail out of the
   weather and holds its light to his chest in both paws; now and then he peeks at it, blows on it and tucks it back.
 - Tuck, Moss's snail, sleeps with his eye stalks lowered and his eyes shut on them. He used to pull the stalks in
   while two lines appeared on his face, which read as his eyes turning into lines.
 - Snow is powder: three tones (a lit crest, pale blue, a deeper blue in the shade) lying where snow would fall and
   stay, thin on a slope and deep in a hollow, ragged at its edge. It was a white cap in the creature's own light ink,
-  and read as a hat. The three snow inks are the same in every theme and do not count among a creature's colours.
+  and read as a hat. The three snow inks are the same in every theme and do not count among a creature's colors.
 - The large black eye with a glint is Button's alone now; every other creature has eyes of its own.
 - Each companion moves like itself (from 0.9.5). Watched for two minutes on 0.9.4, Nod did seven things and six of
   them were his feet. Now Nod nods off and jerks awake, rubs his eyes, yawns and pulls his nightcap down; Quill turns
@@ -1308,7 +1385,7 @@ Room around the words (George: "some text is right next to a border"), on every 
 - The reminder card: every label, chip and field is 12 pt inside the card (they were 6 to 8, and "Later today…"
   ended on the border). On a narrow card the three "from now" choices fit one row as "In 15 min", "In 1 hour",
   "Later…", and the note about notifications is left out so the card needs no scrolling. "N min" is laid out like
-  its neighbours, the four times keep the card's two columns where they do not fit one row ("8 PM" sat alone on a
+  its neighbors, the four times keep the card's two columns where they do not fit one row ("8 PM" sat alone on a
   second one), and the card is never wider than the screen.
 - The date card: the five quick choices have 8 pt either side of their words and 6 pt between them (the words
   filled them from border to border), and the month's name, the day grid, the choices and the time field share one
@@ -1326,7 +1403,7 @@ Room around the words (George: "some text is right next to a border"), on every 
 - Review Inbox: the three tiles stand equally tall with their symbols on one line, and a name keeps clear of its
   tile's sides. The "task done" toast starts on the list's own margin.
 - Two tests measure it from now on. `CardInsetsUITests` opens quick add, the editor and every card under them and
-  fails when a text or a control is under 12 pt from the card's border, under 6 pt from its neighbour, or cut;
+  fails when a text or a control is under 12 pt from the card's border, under 6 pt from its neighbor, or cut;
   `ScreenInsetsUITests` pins the Flipboard's and Browse's edges.
 
 The iPhone Duo (from 0.9.5, the first full pass over it since October):
@@ -1462,7 +1539,7 @@ sweep, and accessibility.
 - Accessibility. VoiceOver hears a task as one stop (its title, then its second line, with completing as an
   action), the iPhone's tabs as a tab bar, a Flipboard switch as off or on instead of red or green, a chip by what it
   is ("Date: Tomorrow", "Priority: P1"), an open card alone, and the Undo toast when it appears. Under Differentiate
-  Without Colour a priority is written as well as coloured. Small iPhone controls take a press in the space around
+  Without Color a priority is written as well as colored. Small iPhone controls take a press in the space around
   them. On the Mac the keyboard reaches the editor, and the toolbar's sync bolt takes a click anywhere on it (it
   used to answer only on a 4 pt strip). The system's accessibility audit can be run on every main screen, card
   and Settings page (`TEST_RUNNER_HITLIST_AUDIT=1`).
@@ -1486,7 +1563,7 @@ task off and wait for iCloud. Three sessions at once.
 - Weather for your companion: Settings → Extras → Weather. Off until you switch it on; it uses only your approximate
   location, and only to ask Apple Weather whether it's raining or snowing.
 - Check off a task from the Today and Upcoming widgets, and flip a switch from the Flipboard widget. A checked task
-  stays on the widget, ticked, until iCloud has it; then the next one takes its place. If iCloud is slow or offline
+  stays on the widget, checked, until iCloud has it; then the next one takes its place. If iCloud is slow or offline
   the widget says "Waiting for iCloud"; if the Mac app isn't running it says "Open HITList to finish".
 - Widgets catch up after changes from your other devices while HITList is closed (a push now ends in a fresh
   widget, and there is an hourly background refresh), and say "As of yesterday" when they haven't heard anything in
@@ -1548,7 +1625,7 @@ the bolt's coin spin. The version stays 0.9.0 from here on; each release is a ne
   build before this one reads the weekday repeats as plain "every month".
 - Mac: HITList draws what macOS used to decide, so the window looks the same on macOS 26 and 27. The sidebar's rows
   and selection are ours (the selected list stays accent-filled while you type in Search or the window is in the
-  background), the toolbar is the list's own slate with no grey band and no dark strip behind the first header, and the
+  background), the toolbar is the list's own slate with no gray band and no dark strip behind the first header, and the
   view-options pill and the sidebar toggle are drawn by the app. Nothing takes the keyboard when the window opens. On
   macOS 27 the sidebar still sits flush with the window's edge where 26 floats it: that shape is the system's.
 - Browse's last row (Settings) no longer hides behind the tab bar on iPhone. Swipe left on a Group or a label in
@@ -1570,7 +1647,7 @@ card for adding Flipboard switches. 0.8.2 (the Mac's invisible picker cards) was
   pictures where labels go, and open in the same editor. Sharing… in its view options invites people, shows who's in,
   leaves, or switches sharing off. Type `#Shared` in quick add, or pick Shared Tasks in the Group card, to add one.
 - The badge, the morning summary and the sidebar count shared tasks, and count a red Flipboard switch as one of today's
-  tasks, never as overdue. Groups show their coloured dot everywhere instead of "#".
+  tasks, never as overdue. Groups show their colored dot everywhere instead of "#".
 - The task editor's title understands quick-add phrases: type "tomorrow 5pm p1" and the date row and Priority show it
   before you Confirm. Words already in the title stay as they are.
 - Mac: the date, Group, priority, label, reminder and repeat cards show again (built with Xcode 27.2 they opened
@@ -1622,7 +1699,7 @@ George meant it, and a Review Inbox that is one card and two swipes. First, the 
 first Mac tester's first day (2026-11-06), each with its own cause and fix.
 
 - The iPad build no longer runs on a Mac. TestFlight offers "iPhone and iPad apps" to Apple silicon Macs unless the
-  build opts out, and he installed that one: the iPad layout in a plain Mac window (grey title bar, cramped sidebar,
+  build opts out, and he installed that one: the iPad layout in a plain Mac window (gray title bar, cramped sidebar,
   a tip cut off), not the Mac app uploaded beside it. The iOS build now declares that it runs on neither a Mac nor a
   Vision Pro; the Mac app is the macOS build.
 - Sync: three task fields (deadline, location, and the Flipboard's period start) had never reached CloudKit's schema,
@@ -1643,7 +1720,7 @@ Groups (brief 57)
 - Filter the Inbox by Group, label, priority or "No date"; the active choices show as chips, and "Save as filter…"
   keeps the query as a saved filter.
 - On iPhone, tap the Inbox or Today title to jump to any Group or label; a Group's section header opens it too.
-- Drag Groups to reorder them in the Mac sidebar and in Browse; a Group's screen shows its colour and open count;
+- Drag Groups to reorder them in the Mac sidebar and in Browse; a Group's screen shows its color and open count;
   deleting a Group that still has tasks asks first and says where they go.
 - The Group and label editors, and Browse, say the difference: a task lives in one Group; a label is a tag any task
   can carry.
@@ -1746,7 +1823,7 @@ holidays, and the iPhone Duo.
   chip waits on the chip). In the task editor, × and Esc ask Discard when you have typed something.
 - Claude: on the Mac, Settings → Claude → Allow Claude lets Claude Desktop and Claude Code list, add, complete
   and edit your tasks while HITList is open (a small helper inside the app, reached only by HITList; no server).
-  Choose what Claude sees: everything except tasks labelled @private, or only tasks labelled @claude. Copy for
+  Choose what Claude sees: everything except tasks labeled @private, or only tasks labeled @claude. Copy for
   Claude on both platforms copies the allowed tasks as JSON. Setup guide at aeronyx.github.io/HITList/claude.
 - Siri and Shortcuts: "Add a task in HITList" (spoken the way you type, "Buy milk tomorrow 5pm p1 #Home"),
   "What's on my HITList today", Complete Task, and Open Today / Inbox / Upcoming, from Siri, Shortcuts or the
@@ -1789,14 +1866,14 @@ policy, the iPhone tabs, a roomier editor, quick-add highlights, and a board for
 - iPhone: the keyboard has a plain return key and only the Confirm pill saves a task; Return in a title
   does nothing. Swiping the editor down after typing asks Discard; with nothing typed it just closes.
 - Quick add: type a second date, time, priority, Group, repeat or reminder and the later one wins; tap it off
-  and the earlier one comes back ("jan 6 zach fox in a month" → tap "in a month" → Jan 6). Same-coloured
+  and the earlier one comes back ("jan 6 zach fox in a month" → tap "in a month" → Jan 6). Same-colored
   highlights next to each other read as one box ("tom 4"), and one tap turns the whole box back into text.
   A reminder picked before the task has a time lights up at once and counts as soon as a time is added.
 - Mac (and iPad at full width): Upcoming is a board, an Overdue column then seven days side by side, each
   with its count and its own scrolling. ‹ › move a day, Today comes back, the month title jumps to any day.
   Drag a task to another day and it keeps its time and its repeat's time; Overdue's Reschedule moves every
   overdue task; each day's "+ Add task" adds on that day. iPhone keeps its list.
-- The sync bolt stays grey, not red, for someone who has never signed in to iCloud; a task added from an
+- The sync bolt stays gray, not red, for someone who has never signed in to iCloud; a task added from an
   Upcoming day with a time and a priority or label lands on that day, not today.
 - Schema V4 adds `Profile` (additive; deployed to CloudKit Production before this build).
 
@@ -1806,7 +1883,7 @@ George's notes on build 13, split across three sessions: sub-tasks, a real task 
 phrases, and the feel of taps, toasts and buttons.
 
 - Sub-tasks: a checklist inside any task, one level deep. Add them from the quick-add "+" (Subtasks: one
-  line each, Return for the next) or in the editor; rows show "2/5". Completing a task ticks its open
+  line each, Return for the next) or in the editor; rows show "2/5". Completing a task completes its open
   sub-tasks and Undo reopens them; a repeating task's next occurrence starts with its checklist open.
   Sub-tasks never appear as rows of their own and are not counted in Group and label counts.
 - The task editor is rebuilt: a title card with Group and date rows, value pills for Description,
@@ -1895,7 +1972,7 @@ George's decisions on dates, times, taps and drafts.
 ## 0.3.3 — build 10, 2026-11-01
 
 - Task rows are slimmer and all the same height, with the same air above and below (`ListMetrics`), on
-  both platforms; Compact rows trims it further. The "P1"/"P2" badge is gone: the checkbox's colour is
+  both platforms; Compact rows trims it further. The "P1"/"P2" badge is gone: the checkbox's color is
   the priority.
 - Section headers ("Overdue", "Nov 1, Sunday", "Priority 1") share one type size and one padding on
   every list, so the gap to the first row is the same under every header; the Inbox's priority headers
@@ -1907,7 +1984,7 @@ George's decisions on dates, times, taps and drafts.
 ## 0.3.2 — build 9, 2026-11-01
 
 - The sync bolt says its state by shape: filled when synced, hollow and breathing while syncing, struck
-  through when it cannot sync or has not synced in a day. Each theme has its own pastel bolt colour
+  through when it cannot sync or has not synced in a day. Each theme has its own pastel bolt color
   (Slate's is a soft yellow); errors and sign-out turn it red.
 - Mac: Settings is a full-window page with its own Back; the sidebar slides away while it shows. ⌘,, the
   gear, the "…" and the bolt all open it. Sections: General (with every keyboard shortcut), iCloud,
@@ -1916,13 +1993,13 @@ George's decisions on dates, times, taps and drafts.
 - Inbox: one section per priority, Priority 1 first.
 - Upcoming: the filter-lines menu holds Show overdue and Days shown (2 weeks, 1 month, 2 months); Jump to
   today moved into the "…".
-- Mac: the quick-add title no longer draws a grey box behind the words; the Add task row reads at body size.
+- Mac: the quick-add title no longer draws a gray box behind the words; the Add task row reads at body size.
 - iPhone: the theme swatches in Settings wrap to two rows (they overflowed the sheet in 0.3.1).
 
 ## 0.3.1 — build 8, 2026-11-01
 
 - Sync status is a small bolt in the toolbar's empty space, soft accent when synced, breathing while it
-  syncs, slashed grey offline, orange when it needs attention; the cloud icon in the pill is gone.
+  syncs, slashed gray offline, orange when it needs attention; the cloud icon in the pill is gone.
 - Every screen has two controls beside it: Upcoming gets Jump to today, Browse gets New… (Group, label,
   filter), the Flipboard gets Add switch; the "…" on the Mac now holds Settings… and the version too.
 - iPhone: the quick-add card is put away in one motion, fading as it rides the keyboard down.
@@ -1942,12 +2019,12 @@ George's decisions on dates, times, taps and drafts.
   capsule so the two no longer look alike.
 - iPhone: adding a task puts the quick-add card away (sliding back down behind the keyboard); lists show
   no "Add task" row, only the oval "+", and an empty list says "No tasks" (or "All clear for today",
-  "Nothing due") in grey; every list leaves room for the floating island, so the last row (Browse →
+  "Nothing due") in gray; every list leaves room for the floating island, so the last row (Browse →
   Settings) is reachable again.
 - Task rows: the second line is always laid out, so rows with and without dates line up; the Group sits
-  at its trailing end with its colour dot after the name.
+  at its trailing end with its color dot after the name.
 - Mac: the toolbar "Add task" is the same accent oval as the iPhone's; the quick-add title no longer shows
-  a grey text-view box when focused; Inbox review ("Review Inbox…") and the Flipboard's actions live in
+  a gray text-view box when focused; Inbox review ("Review Inbox…") and the Flipboard's actions live in
   the "…" menu on every platform; the review sheet's Done buttons use the design system; the popout
   panel's shadow is flattened before animating.
 

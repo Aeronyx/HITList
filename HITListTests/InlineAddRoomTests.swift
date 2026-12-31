@@ -102,15 +102,21 @@ final class InlineAddRoomTests: XCTestCase {
         stage.scrollToTheFoot()
         openCard()
         stage.wait(0.5)
+        // From the card's own edge: with scroll bars that always show, as on a Mac with a mouse, the list is narrower.
+        let right = try XCTUnwrap(stage.popouts.inlineCard).maxX - 16
         for index in 1...2 {
             try stage.type("New \(index)")
-            stage.click(CGPoint(x: 1000 - 28.5 - 16 - 28, y: try card().bottom - 12 - 17))
+            stage.click(CGPoint(x: right - 28, y: try card().bottom - 12 - 17))
             stage.wait(0.6)
             XCTAssertEqual(try stage.context.fetchCount(FetchDescriptor<TaskItem>()), 40 + index)
         }
-        stage.click(CGPoint(x: 1000 - 28.5 - 16 - 56 - 8 - 14, y: try card().bottom - 12 - 17))
+        let close = CGPoint(x: right - 56 - 8 - 14, y: try card().bottom - 12 - 17), height = stage.content.bounds.height
+        let under = stage.window.contentView?.superview?.hitTest(NSPoint(x: close.x, y: height - close.y))
+        let there = sequence(first: under, next: { $0?.superview }).prefix(5).map { $0.map { "\(type(of: $0))".prefix(60) + " \($0.convert($0.bounds, to: nil))" } ?? "nobody" }
+        let before = stage.popouts.inlineCard, stood = try card()
+        stage.click(close)
         stage.wait(0.6)
-        XCTAssertFalse(stage.popouts.state.isInlineOpen("list"))
+        XCTAssertFalse(stage.popouts.state.isInlineOpen("list"), "a click at \(close), the card \(stood), told as \(String(describing: before)) of \(height), typed “\(stage.views(HighlightNSTextView.self).first?.string ?? "nothing")”, toast \(String(describing: stage.popouts.addedToast?.message)); under it \(there); the keys are \(String(describing: stage.window.firstResponder.map { type(of: $0) }))'s")
     }
 
     // MARK: Opening and closing
@@ -206,6 +212,7 @@ final class InlineAddRoomTests: XCTestCase {
             let film = try stage.film(["card": stage.addRow, "above": above], until: { stage.table.numberOfRows > last }) { try stage.pressReturn() }
             assertStands("card", in: film, "added \(index + 1)")
             XCTAssertEqual(stage.table.numberOfRows, last + 1)
+            stage.wait(0.4) // a Mac that is busy elsewhere has drawn little of it by now
             let new = try XCTUnwrap(stage.rowView(last - 2)), row = try XCTUnwrap(stage.seen(new))
             XCTAssertEqual(try XCTUnwrap(stage.seen(above)).top, start - (row.bottom - row.top), accuracy: 1, "the rows above have risen by one")
             // It slides: some of the moments are on the way.
@@ -270,7 +277,7 @@ final class InlineAddRoomTests: XCTestCase {
         try open(tasks: 40)
         for attempt in 1...4 {
             stage.waitForRows()
-            let rows = (1...3).map { stage.rowView($0 + 1) }, start = CACurrentMediaTime()
+            let rows = (1...3).map { stage.rowView($0 + 1) }, height = stage.table.rect(ofRow: 2).height, start = CACurrentMediaTime()
             var taps: [TimeInterval] = []
             let count = stage.table.numberOfRows
             let film = try stage.film(["under": stage.rowView(8)], for: 1, until: { stage.table.numberOfRows <= count - 3 }) {
@@ -283,7 +290,7 @@ final class InlineAddRoomTests: XCTestCase {
             let from = try XCTUnwrap(film.first?.tops["under"]), to = try XCTUnwrap(film.last?.tops["under"])
             // A Mac with too much to do let the first one go before the next was checked: again.
             if attempt < 4, zip(taps, taps.dropFirst()).contains(where: { $1 - $0 > 0.3 }) || !film.isSmooth { continue }
-            XCTAssertEqual(from - to, 3 * 58.5, accuracy: 1, "three rows have gone")
+            XCTAssertEqual(from - to, 3 * height, accuracy: 1, "three rows have gone")
             let setsOut = try XCTUnwrap(film.setsOut("under")).time
             XCTAssertGreaterThan(setsOut, taps[2] + 0.36, "the list moved before the last check was seen: \(taps)")
             XCTAssertLessThan(try XCTUnwrap(film.first { abs(($0.tops["under"] ?? 0) - to) < 0.5 }).time - setsOut, 0.45, "in one movement")

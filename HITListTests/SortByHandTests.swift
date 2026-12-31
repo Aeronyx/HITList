@@ -79,7 +79,7 @@ final class SortByHandTests: XCTestCase {
         hand.move(tasks[2].id, to: 1)
         XCTAssertEqual(ManualOrder.ordered(tasks).map(\.title), ["One", "Three", "Two", "Four"])
         XCTAssertEqual(tasks.map { $0.sortOrder != 0 }, [true, false, true, false], "its own place and the one above it")
-        XCTAssertEqual(zip(tasks, before).map { $0.updatedAt != $1 }, [true, false, true, false])
+        XCTAssertEqual(zip(tasks, before).map { $0.updatedAt != $1 }, [false, false, true, false], "and only its own date")
         XCTAssertEqual(saves.count, 1)
         hand.move(tasks[0].id, to: 0)
         XCTAssertEqual(saves.count, 1, "a row put back writes nothing")
@@ -265,6 +265,8 @@ final class SortByHandTests: XCTestCase {
         try add("One", "Two", "Three", "Four")
         defaults.set("manual", forKey: Preferences.inboxSort)
         open(.inbox)
+        // A row is live once the mouse has come to it, and is from then on.
+        XCTAssertEqual(page.rows.count, 4)
         let before = TaskRowToolChoice.asked
         for row in 0..<4 { page.hover(row: row) }
         XCTAssertEqual(TaskRowToolChoice.asked, before)

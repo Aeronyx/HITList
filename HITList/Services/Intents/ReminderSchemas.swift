@@ -123,7 +123,8 @@ struct SiriTaskEntity {
         note = task.notes.isEmpty ? nil : AttributedString(task.notes)
         tags = Set(task.labelList.map(\.name))
         urls = []
-        dueDate = task.dueDate.map { SystemDates.parts(of: $0, hasTime: task.hasDueTime) }
+        // A switch that has become a task is due today (round 45).
+        dueDate = FlipboardSwitch.shownDueDate(for: task, now: Date()).map { SystemDates.parts(of: $0, hasTime: task.hasDueTime) }
         recurrence = task.recurrenceRule.map { SystemDates.system($0) }
         isCompleted = task.isCompleted
         isFlagged = task.priorityValue == .p1

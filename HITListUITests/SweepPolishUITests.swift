@@ -75,7 +75,7 @@ final class SweepPolishUITests: XCTestCase {
 
     // MARK: iPad
 
-    /// The iPad sidebar's selected row is our own fill (the Mac's selection colour), with no accent outline round it.
+    /// The iPad sidebar's selected row is our own fill (the Mac's selection color), with no accent outline round it.
     func testTheIPadSidebarsSelectionIsOurFill() throws {
         // On its side, where the split view keeps the sidebar beside the list (in portrait it slides away on a pick).
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -217,7 +217,7 @@ final class SweepPolishUITests: XCTestCase {
     }
 
     /// How many pixels on a rectangle's border (a point inside and outside each edge) are the accent's light blue, the
-    /// system focus outline's colour (the selected fill is darker: the Mac's selection colour).
+    /// system focus outline's color (the selected fill is darker: the Mac's selection color).
     private func accentPixels(in image: UIImage, onTheBorderOf frame: CGRect) throws -> (ring: Int, fill: Int) {
         let cg = try XCTUnwrap(image.cgImage)
         // On its side the picture's pixels stay in the device's upright frame (the image only says it is turned).
@@ -239,7 +239,7 @@ final class SweepPolishUITests: XCTestCase {
         }
         func isAccent(_ x: Int, _ y: Int) -> Bool {
             guard let (r, g, b) = rgb(x, y) else { return false }
-            return b > 220 && g > 130 && r > 80 && r < 150 // #6C9EFF and its neighbours
+            return b > 220 && g > 130 && r > 80 && r < 150 // #6C9EFF and its neighbors
         }
         func isFill(_ x: Int, _ y: Int) -> Bool {
             guard let (r, g, b) = rgb(x, y) else { return false }
@@ -263,7 +263,7 @@ final class SweepPolishUITests: XCTestCase {
     }
 
     /// The rows of pixels between two heights (points) where at least 60% of the screen's width differs from the
-    /// background by a line's worth (a hairline is a faint colour drawn across the list), in points.
+    /// background by a line's worth (a hairline is a faint color drawn across the list), in points.
     private func hairlines(in image: UIImage, from top: CGFloat, to bottom: CGFloat) throws -> [CGFloat] {
         let cg = try XCTUnwrap(image.cgImage)
         let scale = CGFloat(cg.width) / image.size.width

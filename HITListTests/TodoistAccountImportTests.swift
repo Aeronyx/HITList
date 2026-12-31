@@ -110,7 +110,7 @@ final class TodoistAccountImportTests: XCTestCase {
         XCTAssertEqual(receipt.madeFilterIDs.count, 6)
         XCTAssertNotNil(receipt.runID)
 
-        // Rule 6: Groups in Todoist's order, with the nearest palette colour.
+        // Rule 6: Groups in Todoist's order, with the nearest palette color.
         let groups = try fetch(Project.self).sorted { $0.sortOrder < $1.sortOrder }
         XCTAssertEqual(groups.map(\.name), ["Home", "Kitchen", "Pantry", "Garden", "Work", "Work / Admin", "Side Project",
                                             "Side Project / Admin", "Reading list", "Errands", "Launch"])
@@ -121,7 +121,7 @@ final class TodoistAccountImportTests: XCTestCase {
         XCTAssertNil(try fetch(TaskItem.self).first { $0.title == "Get the deposit back" }, "an archived project's tasks stay in Todoist")
         XCTAssertNil(try fetch(TaskItem.self).first { $0.title == "An old thing, done" }, "completed tasks stay in Todoist")
 
-        // Rule 9: every personal label, worn or not, with its colour; Flipboard's own label with its stable id.
+        // Rule 9: every personal label, worn or not, with its color; Flipboard's own label with its stable id.
         let labels = try fetch(TaskLabel.self)
         XCTAssertEqual(Set(labels.map(\.name)), ["Focus", "Phone", "Waiting", "someday", "flipboard", "Weekend", "This week", "Later",
                                                  "family", "Pharmacy"])
@@ -180,7 +180,7 @@ final class TodoistAccountImportTests: XCTestCase {
         XCTAssertNotNil(gift.reminderDate)
         XCTAssertGreaterThan(try XCTUnwrap(gift.reminderDate), now, "the past one is dropped, the first to come kept")
 
-        // Rule 10: saved filters, parsed, in Todoist's order and colours.
+        // Rule 10: saved filters, parsed, in Todoist's order and colors.
         let filters = try fetch(SavedFilter.self).sorted { $0.sortOrder < $1.sortOrder }
         XCTAssertEqual(filters.map(\.name), plan.filters.map(\.name))
         for filter in filters { XCTAssertNil(FilterQuery.validate(filter.query), filter.query) }
@@ -395,9 +395,9 @@ final class TodoistAccountImportTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: ledgerURL.path))
     }
 
-    // MARK: Rules 6 and 9: the colours are HITList's
+    // MARK: Rules 6 and 9: the colors are HITList's
 
-    func testEveryColourInTheTableIsOneOfThePalettes() {
+    func testEveryColorInTheTableIsOneOfThePalettes() {
         let palette = Set(Color.palette.map(\.hex))
         for (name, hex) in TodoistColors.table { XCTAssertTrue(palette.contains(hex), "\(name) → \(hex)") }
         XCTAssertEqual(Set(TodoistColors.table.values).count, palette.count, "every colour of the palette is someone's nearest")
@@ -811,7 +811,7 @@ final class TodoistRound2ImportTests: XCTestCase {
 
     // MARK: C6: the reviewer's two guard tests
 
-    func testGuard_AnExistingGroupKeepsItsColourAndPlace() async throws {
+    func testGuard_AnExistingGroupKeepsItsColorAndPlace() async throws {
         let mine = Project(name: "work", colorHex: "#123456", sortOrder: 0)
         context.insert(mine)
         try context.save()

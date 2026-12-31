@@ -216,8 +216,11 @@ final class CompactQuickAddTests: XCTestCase {
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: root)
             window.makeKeyAndOrderFront(nil)
-            spin(0.6)
-            if let field = textView(in: window.contentView!), window.firstResponder === field {} else { missed.append(attempt) }
+            // The first card of a process takes longer than the ones after it: on GitHub's slow Mac more than half a second.
+            func hasKeyboard() -> Bool { textView(in: window.contentView!).map { window.firstResponder === $0 } ?? false }
+            for _ in 0..<30 where !hasKeyboard() { spin(0.1) }
+            spin(0.2)
+            if !hasKeyboard() { missed.append(attempt) }
             popouts.closeAll()
             tearDown(window)
         }

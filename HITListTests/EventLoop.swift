@@ -41,5 +41,19 @@ enum EventLoop {
             if isEmpty { left -= min(now - start, round) }
         }
     }
+
+    /// A click in `window`, in its own coordinates; `count` 2 for the second of a double click.
+    ///
+    /// What is pressed may follow the button in a loop of its own until it comes up: a table, a field, and on macOS 26 more than on 27. So that event
+    /// is in the queue before the press. (Sent after it, the press never returned, and a whole run stood still: GitHub, 2026-12-31.)
+    static func click(_ point: NSPoint, in window: NSWindow, count: Int = 1, settle: TimeInterval = 0.04) {
+        func event(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1)!
+        }
+        NSApp.postEvent(event(.leftMouseUp), atStart: false)
+        window.sendEvent(event(.leftMouseDown))
+        turn(settle) { $0.windowNumber == window.windowNumber ? window.sendEvent($0) : NSApp.sendEvent($0) }
+    }
 }
 #endif

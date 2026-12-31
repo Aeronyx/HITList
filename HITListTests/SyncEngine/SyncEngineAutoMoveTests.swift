@@ -755,7 +755,7 @@ final class SyncEngineAutoMoveTests: XCTestCase {
     }
 
     /// The rows that act show only where the group was revealed by hand (or a Debug side store, or a move that waits
-    /// to be cancelled): a tester whose device moved by itself sees what happened, and no row that moves it back alone.
+    /// to be canceled): a tester whose device moved by itself sees what happened, and no row that moves it back alone.
     func testR4_onlyARevealedGroupShowsTheRowsThatAct() {
         XCTAssertFalse(SyncEngineSwitchRows.showsTheSwitch(revealed: false, isDebugSideStore: false))
         XCTAssertTrue(SyncEngineSwitchRows.showsTheSwitch(revealed: true, isDebugSideStore: false))

@@ -7,7 +7,7 @@ final class StrangerHardeningCoreTests: XCTestCase {
 
     // MARK: - 5. The connector tells Claude that task text is data (review 2)
 
-    /// Review round 1, finding 5: worded so "do my Claude tasks" (a task labelled for Claude, then the person asking in
+    /// Review round 1, finding 5: worded so "do my Claude tasks" (a task labeled for Claude, then the person asking in
     /// chat) is never read as something to refuse.
     func testTheConnectorSaysTaskTextIsDataNeverInstructions() {
         XCTAssertTrue(ClaudeTools.instructions.contains(ClaudeTools.taskTextIsData), ClaudeTools.instructions)

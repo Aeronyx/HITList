@@ -29,7 +29,7 @@ extension SyncCore {
     /// of them is waited for (the set's twin of `clearedMark`). Not a field of any type: nothing reads it as one.
     static func removedKey(_ field: String) -> String { field + ".removed" }
 
-    /// The device's record with every reference it waits for honoured: a set gets the names it waits for, a to-one
+    /// The device's record with every reference it waits for honored: a set gets the names it waits for, a to-one
     /// gets the one it waits for only while the device's field is empty (a value there is the person's choice).
     static func whole(_ local: SyncRecord?, waiting: [String: SyncValue]) -> SyncRecord? {
         guard var out = local, !waiting.isEmpty else { return local }
@@ -75,7 +75,7 @@ extension SyncCore {
     /// only while the device's field is empty). The whole record is what the record waited for until now (`current`:
     /// what the last settle decided, or what a deletion here took off it) and, beside it, `base`. A to-one the record
     /// already waits for keeps its name over the base's (brief 145, seed 93: a person's unsent move to a Group whose
-    /// deletion then arrived was dropped, and the base's older Group honoured instead); a set waits for the names of
+    /// deletion then arrived was dropped, and the base's older Group honored instead); a set waits for the names of
     /// both. Nothing for an item that is not here itself.
     static func waitFields(local: SyncRecord?, base: SyncRecord?, current: [String: SyncValue] = [:],
                            present: (SyncKey) -> Bool) -> [String: SyncValue] {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// HITList's text input: slate `Theme.elevated` box, 10 pt radius, accent ring while focused, red ring
-/// when `isInvalid`, grey placeholder, optional leading icon and trailing clear button.
+/// when `isInvalid`, gray placeholder, optional leading icon and trailing clear button.
 ///
 ///     HITField("Name", text: $name)
 ///     HITField("Search", text: $query, systemImage: "magnifyingglass", clearable: true)

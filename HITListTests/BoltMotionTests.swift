@@ -77,7 +77,7 @@ final class BoltMotionTests: XCTestCase {
     }
 
     /// Drawn by the app's own view code, the frame nearest the quarter turn is a sliver of the glyph's width, and the
-    /// half turn's is the glyph's mirror image: as wide as at rest, its ink on the other side of the centre line.
+    /// half turn's is the glyph's mirror image: as wide as at rest, its ink on the other side of the center line.
     @MainActor
     func testTheSpinIsEdgeOnAtTheQuarterTurnAndMirroredAtTheHalf() throws {
         let slam = BoltSlamMotion.timeline()
@@ -153,12 +153,12 @@ final class BoltMotionTests: XCTestCase {
         // Most of the travel is fast (the hop and the slam), the settle soft: from 0.3 s after the impact on it moves
         // less than half a point and nothing lights up.
         let all = samples()
-        var travelled: CGFloat = 0, byImpact: CGFloat = 0
+        var traveled: CGFloat = 0, byImpact: CGFloat = 0
         for (previous, sample) in zip(all, all.dropFirst()) {
-            travelled += abs(sample.frame.lift - previous.frame.lift)
-            if sample.time <= BoltSlamMotion.impactAt { byImpact = travelled }
+            traveled += abs(sample.frame.lift - previous.frame.lift)
+            if sample.time <= BoltSlamMotion.impactAt { byImpact = traveled }
         }
-        XCTAssertGreaterThan(byImpact / travelled, 0.75, "most of the travel is over by the impact")
+        XCTAssertGreaterThan(byImpact / traveled, 0.75, "most of the travel is over by the impact")
         for sample in all where sample.time >= BoltSlamMotion.impactAt + 0.3 {
             XCTAssertLessThan(abs(sample.frame.lift), 0.5, "at \(sample.time) s")
             XCTAssertEqual(sample.frame.squash, 1, accuracy: 0.02, "at \(sample.time) s")
@@ -167,7 +167,7 @@ final class BoltMotionTests: XCTestCase {
         }
     }
 
-    /// The bolt's colour in the default theme, so the frames don't depend on the test host's theme.
+    /// The bolt's color in the default theme, so the frames don't depend on the test host's theme.
     private let boltColor = ThemePalette.slate.bolt
 
     /// The bolt as the toolbar draws it after a good sync (in Slate), wearing `effect`, in its 16 × 23 pt frame, in the

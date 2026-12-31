@@ -3,7 +3,7 @@ import SwiftUI
 import HITListCore
 @testable import HITList
 
-/// Brief 37 (George, 2026-11-04): highlights of the same colour with only spaces between them read as one
+/// Brief 37 (George, 2026-11-04): highlights of the same color with only spaces between them read as one
 /// box ("[tom 4]", not "[tom] [4]"); a phrase overridden by a later one of its kind is not drawn, and
 /// comes back when the later one is tapped off. Brief 41: a reminder lights up only beside a time.
 /// Brief 47: the boxes are placed by the title's own TextKit layout (`HighlightGeometry`), as drawn.
@@ -62,7 +62,7 @@ final class HighlightAreaTests: XCTestCase {
         XCTAssertEqual(pieces[0].rect, words[2].rect)
     }
 
-    func testSameColourKindsJoinOthersDoNot() {
+    func testSameColorKindsJoinOthersDoNot() {
         // Date, time, repeat and reminder share the date green; labels share their orange.
         let green = layout("Pills tom 9am every day !15mb")
         XCTAssertEqual(green.boxes.count, 1)

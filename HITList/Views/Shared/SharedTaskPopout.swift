@@ -6,18 +6,21 @@ import HITListCore
 struct SharedTaskDraft: Equatable {
     var title: String
     var notes: String
-    /// The description as it was when the editor opened: one nobody typed in is not written back over what another member wrote meanwhile.
+    /// The title and the description as they were when the editor opened: one nobody typed in is not written back over what another member
+    /// wrote meanwhile.
+    private var openedTitle: String
     private var openedNotes: String
 
     init(task: SharedTask) {
         title = task.title.value
         notes = task.notes.value
-        openedNotes = task.notes.value
+        openedTitle = title
+        openedNotes = notes
     }
 
     /// One line, capped, as a task of yours; nil keeps the stored title (left blank, or unchanged).
     private func titleToSave(for task: SharedTask) -> String? {
-        TaskEditorDraft.titleToSave(title, current: task.title.value)
+        title == openedTitle ? nil : TaskEditorDraft.titleToSave(title, current: task.title.value)
     }
 
     /// As a task of yours (`TaskEditorDraft.notesToSave`): only what was typed, without what is empty at its end, cut to the limit.
@@ -43,15 +46,25 @@ struct SharedTaskDraft: Equatable {
         var changed = false
         if let title = titleToSave(for: row.task) {
             try rows.setTitle(title, row)
+            openedTitle = title
             changed = true
         }
-        if let notes = notesToSave(for: row.task) {
-            try rows.setNotes(notes, row)
-            openedNotes = notes
+        if let saved = notesToSave(for: row.task) {
+            try rows.setNotes(saved, row)
+            // With another member's lines in it, the card goes on from what is stored.
+            if TaskNotes.savedParts(notes).kept != saved { notes = saved }
+            openedNotes = saved
             changed = true
         }
         if changed { title = TaskEditorDraft.titleToSave(title, current: "") ?? title }
         return changed
+    }
+
+    /// The app is left with the editor open, as with a task of yours (`TaskEditorDraft.commitOnLeaving`): the space typed last stays in the title.
+    @MainActor
+    mutating func commitOnLeaving(to row: SharedRow, in rows: SharedRows) throws {
+        let tail = TaskEditorDraft.trailingWhitespace(title)
+        if try commit(to: row, in: rows) { title += tail }
     }
 }
 
@@ -66,6 +79,7 @@ struct SharedTaskPopout: View {
 
     @Environment(PopoutController.self) private var popouts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -176,10 +190,15 @@ struct SharedTaskPopout: View {
         } message: {
             Text("“\(row.filterTitle)” will be deleted for everyone it is shared with.")
         }
+        // The app is left, which iOS may then end, or the card is taken away: what was typed lands, as in your own task's editor (review 247).
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background, !isClosing { commitOnLeaving(row) }
+        }
+        .onDisappear { if !isClosing { commitOnLeaving(row) } }
         #if os(macOS)
         // ⌘Q with the editor open: what was typed lands, as in your own task's editor (the review of brief 220).
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            if !isClosing { commit(row) }
+            if !isClosing { commitOnLeaving(row) }
         }
         .onExitCommand { requestClose(row) }
         #endif
@@ -263,30 +282,30 @@ struct SharedTaskPopout: View {
         let checked = row.task.isCompleted || completing
         let now = Date()
         return EditorCard {
-            HStack(alignment: .top, spacing: EditorMetrics.gap) {
-                Button { toggleCompletion(row) } label: {
-                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: EditorMetrics.checkSize, weight: .light))
-                        .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.titleLine)
-                        .foregroundStyle(checked ? (priority == .p4 ? Theme.accent : priority.color)
-                                         : priority == .p4 ? Theme.secondaryText : priority.color)
-                        .contentTransition(checked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
-                        .hitCelebratePop(trigger: pops)
-                        .contentShape(Rectangle())
-                        #if os(macOS)
-                        // 24 × 24, as the editor's (brief 99).
-                        .hitOutset(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
-                        #endif
-                }
-                .buttonStyle(.plain)
-                #if os(macOS)
-                .hitOutsetLayout(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
-                #endif
-                .disabled(!row.canWrite)
-                .accessibilityLabel(row.task.isCompleted ? "Mark incomplete" : "Complete task")
-                .accessibilityIdentifier("popoutCheckbox")
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: EditorMetrics.gap) {
+                    Button { toggleCompletion(row) } label: {
+                        Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: EditorMetrics.checkSize, weight: .light))
+                            .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.titleLine)
+                            .foregroundStyle(checked ? (priority == .p4 ? Theme.accent : priority.color)
+                                             : priority == .p4 ? Theme.secondaryText : priority.color)
+                            .contentTransition(checked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
+                            .hitCelebratePop(trigger: pops)
+                            .contentShape(Rectangle())
+                            #if os(macOS)
+                            // 24 × 24, as the editor's (brief 99).
+                            .hitOutset(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
+                            #endif
+                    }
+                    .buttonStyle(.plain)
+                    #if os(macOS)
+                    .hitOutsetLayout(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
+                    #endif
+                    .disabled(!row.canWrite)
+                    .accessibilityLabel(row.task.isCompleted ? "Mark incomplete" : "Complete task")
+                    .accessibilityIdentifier("popoutCheckbox")
 
-                VStack(alignment: .leading, spacing: HITSpacing.xs) {
                     TextField("Task name", text: draft.title, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(HITType.title2Bold)
@@ -308,17 +327,18 @@ struct SharedTaskPopout: View {
                             if outcome.submits { confirm(row) }
                         }
                         .accessibilityIdentifier("editorTitle")
-                    if showsNotes {
-                        NotesField(placeholder: "Description", text: draft.notes, focus: $notesFocused, formatter: notesFormatter,
-                                   isEditable: row.canWrite, onSubmit: { confirm(row) })
-                            .transition(.opacity)
-                            .accessibilityIdentifier("editorDescription")
-                    }
+                        .pickerTitle()
+                }
+                .padding(.horizontal, EditorMetrics.inset)
+                if showsNotes {
+                    NotesBox(text: draft.notes, focus: $notesFocused, formatter: notesFormatter, isEditable: row.canWrite, isGoing: isClosing,
+                             identifier: "editorDescription", onExit: { requestClose(row) }, onSubmit: { confirm(row) })
+                        .padding(NotesBox.outsets)
+                        .transition(.opacity)
                 }
             }
-            .padding(.horizontal, EditorMetrics.inset)
             .padding(.top, EditorMetrics.inset)
-            .padding(.bottom, HITSpacing.m)
+            .padding(.bottom, showsNotes ? 0 : HITSpacing.m)
 
             SharedEditorGroupRow()
             EditorHairline()
@@ -373,11 +393,9 @@ struct SharedTaskPopout: View {
                     openChip = nil
                     perform { try rows.reschedule(row, to: day) }
                 }, time: timeParts(due).map { PickerTime(hour: $0.hour, minute: $0.minute) }, onTime: { time in
-                    if let time {
-                        openChip = nil
-                        perform { try rows.setTime(row, hour: time.hour, minute: time.minute) }
-                    } else {
-                        perform { try rows.clearTime(row) }
+                    openChip = nil
+                    perform {
+                        if let time { try rows.setTime(row, hour: time.hour, minute: time.minute) } else { try rows.clearTime(row) }
                     }
                 })
             }
@@ -404,6 +422,7 @@ struct SharedTaskPopout: View {
             HITChip("Description", systemImage: "text.alignleft", tint: hasNotes ? Theme.accent : Theme.secondaryText,
                     isSelected: hasNotes, size: .compact) {
                 withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) { showsNotes = true }
+                notesFormatter.expect()
                 Task { @MainActor in notesFocused = true }
             }
             .accessibilityIdentifier("editorDescriptionPill")
@@ -420,15 +439,15 @@ struct SharedTaskPopout: View {
         }
         .disabled(!row.canWrite)
         .frame(height: HITChip.Size.compact.height + 2)
+        .accessibilityElement(children: .contain) // each pill keeps its own name
         .accessibilityIdentifier("editorPills")
     }
 
     // MARK: Footer and Discard
 
     private func footer(_ row: SharedRow) -> some View {
-        HStack(spacing: 0) {
-            NotesFormatBar(formatter: notesFormatter)
-            Spacer(minLength: HITSpacing.m)
+        HStack(spacing: HITSpacing.m) {
+            Spacer(minLength: HITSpacing.s)
             ConfirmPill { confirm(row) }
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel("Confirm")
@@ -466,6 +485,12 @@ struct SharedTaskPopout: View {
     private func commit(_ row: SharedRow) {
         guard row.canWrite, var draft else { return }
         perform { try draft.commit(to: row, in: rows) }
+        self.draft = draft
+    }
+
+    private func commitOnLeaving(_ row: SharedRow) {
+        guard row.canWrite, var draft else { return }
+        try? draft.commitOnLeaving(to: row, in: rows)
         self.draft = draft
     }
 

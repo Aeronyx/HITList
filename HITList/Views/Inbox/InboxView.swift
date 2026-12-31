@@ -40,6 +40,10 @@ private struct InboxContent: View {
     /// View options → Sort by, remembered for the Inbox (brief 61), read through `Preferences.sort`.
     @AppStorage(Preferences.inboxSort, store: AppGroup.defaults) private var storedSort = ""
     @AppStorage(Preferences.inboxSortBeforeHand, store: AppGroup.defaults) private var storedSortBeforeHand = ""
+    #if os(macOS)
+    /// The table knows how tall its rows are before it draws one.
+    @AppStorage(Preferences.compactRows, store: AppGroup.defaults) private var compactRows = Preferences.compactRowsDefault
+    #endif
     /// The rows, held between bodies (review 154, finding 2(b)).
     @State private var listing = ListCache<ListingKey, Listing>()
     @State private var now = Date()
@@ -194,7 +198,7 @@ private struct InboxContent: View {
         // Mac sidebar.
         .navigationBarTitleDisplayMode(.large)
         #endif
-        // Show completed and Sort by behind the filter-lines icon, the only control beside the magnifying glass;
+        // Show completed and Sort by behind the filter-lines icon, the only control beside the gear;
         // reviewing the inbox one task at a time under their divider.
         .screenChrome {
             ViewOptionsMenu {
@@ -220,20 +224,85 @@ private struct InboxContent: View {
     private static let addRowKey = "inbox"
 
     private func list(_ sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool) -> some View {
-        let mixes = !sharedRows.rows.isEmpty
         let hand = sort != .manual ? nil : HandSort(rows: sections.first?.tasks ?? [], popouts: popouts, context: context, reduceMotion: reduceMotion)
+        return rows(of: sections, leftOutCompleted: leftOutCompleted, byHand: hand)
+            .taskRowTools(sortedBy: sort, byHand: hand, sortByHand: { sortBinding.wrappedValue = .manual })
+            .keepsPlace(.inbox, now: now) {
+                sections.map { PlaceSection(id: "\($0.key)", hasHeader: $0.key != .all, rows: $0.tasks.map(\.id.uuidString)) }
+                    + (isCompact ? [] : [PlaceSection(id: "add", hasHeader: false, rows: ["add"])])
+                    + (leftOutCompleted ? [PlaceSection(id: "foot", hasHeader: false, rows: ["foot"])] : [])
+            }
+    }
+
+    #if os(macOS)
+    /// The Mac's own table (`TaskTable`).
+    @ViewBuilder
+    private func rows(of sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool, byHand hand: HandSort?) -> some View {
+        #if DEBUG
+        if TaskTableRecord.usesTheSystemsList {
+            systemList(sections, leftOutCompleted: leftOutCompleted, byHand: hand)
+        } else {
+            table(sections, leftOutCompleted: leftOutCompleted, byHand: hand)
+        }
+        #else
+        table(sections, leftOutCompleted: leftOutCompleted, byHand: hand)
+        #endif
+    }
+
+    private func table(_ sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool, byHand hand: HandSort?) -> some View {
+        let room = leftOutCompleted ? 0 : ListMetrics.addRowRoom
+        // As `keepsPlace` names them.
+        let lines = [TaskTableLine](sections.enumerated().map { index, section in
+            (section.key == .all ? nil : .header("\(section.key)", section: index, kind: "group"), section.tasks.map { .row($0, section: index) })
+        } + [(nil, [.add(InlineAddRow.closedHeight(room: room))])] + (leftOutCompleted ? [(nil, [.foot])] : []))
+        let rows = TaskTableRows(
+            style: { TaskRowStyle(showsProject: sort != .group, hidesDay: sections.indices.contains($0) && Self.namesDay(sections[$0].key), compact: compactRows, now: now) },
+            isFlashing: { completions.phase(of: $0) == .pending }, isBusy: { completions.phase(of: $0) != nil }, tomorrow: moveToTomorrow, delete: delete, isByHand: hand != nil,
+            cardIsOpen: { popouts.state.isInlineOpen(Self.addRowKey) })
+        return TaskTable(lines: lines, selection: popouts.listSelection, rows: rows) { line in
+            switch line {
+            case .header(_, let section, _): header(of: sections[section])
+            case .row(let row, let section):
+                switch row.kind {
+                case .own(let task): self.row(task, hidesDay: Self.namesDay(sections[section].key), byHand: hand)
+                case .shared(let shared): self.row(shared, hidesDay: Self.namesDay(sections[section].key), byHand: hand)
+                }
+            case .add: InlineAddRow(context: .inbox, key: Self.addRowKey, room: room)
+            case .foot: ShowCompletedFoot().padding(.bottom, ListMetrics.addRowRoom)
+            case .gap, .event: EmptyView()
+            }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Theme.background)
+    }
+    #else
+    private func rows(of sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool, byHand hand: HandSort?) -> some View {
+        systemList(sections, leftOutCompleted: leftOutCompleted, byHand: hand)
+    }
+    #endif
+
+    #if os(iOS) || DEBUG
+    /// The system's list: the iPhone's and the iPad's. (On the Mac the tests lay it over the table.)
+    private func systemList(_ sections: [ListSection<ListRowGroup, TaskListRow>], leftOutCompleted: Bool, byHand hand: HandSort?) -> some View {
+        let mixes = !sharedRows.rows.isEmpty
         return List(selection: popouts.listSelection) {
             ForEach(sections, id: \.key) { section in
                 Section {
                     ListRowsForEach(rows: section.tasks, mixes: mixes, byHand: hand) { task in
                         row(task, hidesDay: Self.namesDay(section.key), byHand: hand)
+                            .tag(ListSelection.task(task))
+                            .dragsTask(task, byHand: hand != nil)
+                            .completionRowBackground(flashing: completions.phase(of: task.id) == .pending)
+                            .taskRowSwipes(tomorrow: { moveToTomorrow(.own(task)) }, delete: { delete(.own(task)) })
                     } shared: { shared in
-                        sharedRow(shared, hidesDay: Self.namesDay(section.key), byHand: hand)
+                        row(shared, hidesDay: Self.namesDay(section.key), byHand: hand)
+                            .tag(ListSelection.shared(SharedTaskRef(shared)))
+                            .dragsTask(shared)
+                            .completionRowBackground(flashing: completions.phase(of: shared.id) == .pending)
+                            .taskRowSwipes(canWrite: shared.canWrite, tomorrow: { moveToTomorrow(.shared(shared)) }, delete: { delete(.shared(shared)) })
                     }
                 } header: {
-                    if section.key != .all {
-                        GroupSectionHeader(heading: .make(row: section.key, count: section.openCount, projects: projects, now: now))
-                    }
+                    if section.key != .all { header(of: section) }
                 }
                 // No hairline between the large title and the first row (brief 99): a section with no header drew one.
                 .hidesTopSeparatorWithoutHeader(section.key == .all)
@@ -254,12 +323,11 @@ private struct InboxContent: View {
         #endif
         .environment(\.defaultMinListHeaderHeight, 0)
         .slateList()
-        .taskRowTools(sortedBy: sort, byHand: hand, sortByHand: { sortBinding.wrappedValue = .manual })
-        .keepsPlace(.inbox, now: now) {
-            sections.map { PlaceSection(id: "\($0.key)", hasHeader: $0.key != .all, rows: $0.tasks.map(\.id.uuidString)) }
-                + (isCompact ? [] : [PlaceSection(id: "add", hasHeader: false, rows: ["add"])])
-                + (leftOutCompleted ? [PlaceSection(id: "foot", hasHeader: false, rows: ["foot"])] : [])
-        }
+    }
+    #endif
+
+    private func header(of section: ListSection<ListRowGroup, TaskListRow>) -> some View {
+        GroupSectionHeader(heading: .make(row: section.key, count: section.openCount, projects: projects, now: now))
     }
 
     /// Rows under a header that names their one day ("Today", "Tomorrow", "Friday, Nov 13") show only their time.
@@ -270,45 +338,47 @@ private struct InboxContent: View {
         }
     }
 
-    /// Rows name their Group except under that Group's own header.
+    /// A task's row, in whichever list. Rows name their Group except under that Group's own header.
     private func row(_ task: TaskItem, hidesDay: Bool, byHand hand: HandSort?) -> some View {
         let phase = completions.phase(of: task.id)
         return TaskRow(task: task, now: now, showProject: sort != .group, hidesDay: hidesDay, completionPhase: phase,
                        byHand: hand, onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
-            .tag(ListSelection.task(task))
-            .dragsTask(task, byHand: hand != nil)
-            .completionRowBackground(flashing: phase == .pending)
-            // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again
-            // (`NotificationScheduler.triggers`), as on every list, and its toast offers Undo (brief 213).
-            .taskRowSwipes(tomorrow: {
-                popouts.move(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now), in: context)
-            }, delete: {
-                popouts.requestSwipeDelete(task) {
-                    if popouts.selectedTask?.id == task.id { popouts.selectedTask = nil }
-                    TaskActions.delete(task, in: context)
-                }
-            })
     }
 
     /// A shared task (briefs 62, 64): drawn as yours, the people where labels go and Shared Tasks where a Group sits
     /// (except under its own header); completing goes through the shared store; selecting it opens its editor.
-    private func sharedRow(_ row: SharedRow, hidesDay: Bool, byHand hand: HandSort?) -> some View {
+    private func row(_ row: SharedRow, hidesDay: Bool, byHand hand: HandSort?) -> some View {
         let phase = completions.phase(of: row.id)
         return SharedTaskListRow(row: row, now: now, showGroup: sort != .group, hidesDay: hidesDay, completionPhase: phase,
                                  byHand: hand, onToggleCompletion: { toggleCompletion(row) })
             .opacity(phase == .animating ? 0 : 1)
-            .tag(ListSelection.shared(SharedTaskRef(row)))
-            .dragsTask(row)
-            .completionRowBackground(flashing: phase == .pending)
-            .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
-                try? popouts.moveShared(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
-            }, delete: {
-                popouts.requestSwipeDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
-            })
     }
 
-    // MARK: - Completion (the same behaviour as TaskListView)
+    /// Carried through, a swipe runs its side's first button: Tomorrow moves the task (brief 183). A move's save plans its reminders again
+    /// (`NotificationScheduler.triggers`), as on every list, and its toast offers Undo (brief 213).
+    private func moveToTomorrow(_ row: TaskListRow) {
+        let tomorrow = TaskRescheduling.QuickDate.tomorrow.date(now: now)
+        switch row.kind {
+        case .own(let task): popouts.move(task, to: tomorrow, in: context)
+        case .shared(let shared): _ = try? popouts.moveShared(shared, to: tomorrow)
+        }
+    }
+
+    /// And Delete asks.
+    private func delete(_ row: TaskListRow) {
+        switch row.kind {
+        case .own(let task):
+            popouts.requestSwipeDelete(task) {
+                if popouts.selectedTask?.id == task.id { popouts.selectedTask = nil }
+                TaskActions.delete(task, in: context)
+            }
+        case .shared(let shared):
+            popouts.requestSwipeDelete(title: shared.filterTitle) { try? sharedRows.delete(shared) }
+        }
+    }
+
+    // MARK: - Completion (the same behavior as TaskListView)
 
     /// A shared row: completed in the shared store (who and when, so the others see it), with the same check, toast
     /// and Undo as yours.

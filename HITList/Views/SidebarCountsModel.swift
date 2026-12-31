@@ -146,7 +146,7 @@ final class SidebarCountsModel {
     }
 }
 
-/// The model's observers, removed from the default centre when the model goes (a window closed).
+/// The model's observers, removed from the default center when the model goes (a window closed).
 private final class ObserverTokens: @unchecked Sendable {
     var list: [NSObjectProtocol] = []
     deinit { for token in list { NotificationCenter.default.removeObserver(token) } }

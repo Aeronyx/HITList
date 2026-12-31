@@ -498,10 +498,10 @@ extension ClaudeToolHandler {
             return "HITList can't make it a task of its own again."
         }
         let wasSwitch = Flipboard.isMember(task)
-        let labelling = try newLabels(fields, of: task, isSwitch: wasSwitch, lists)
+        let labeling = try newLabels(fields, of: task, isSwitch: wasSwitch, lists)
         let place = try switchPlace(fields.switchboard)
-        guard place.isSwitch == nil || labelling.asks == nil || place.isSwitch == labelling.asks else { throw ToolError.switchBothWays }
-        let isSwitch = place.isSwitch ?? labelling.asks ?? wasSwitch
+        guard place.isSwitch == nil || labeling.asks == nil || place.isSwitch == labeling.asks else { throw ToolError.switchBothWays }
+        let isSwitch = place.isSwitch ?? labeling.asks ?? wasSwitch
         guard !isSwitch || wasSwitch || !task.isCompleted else {
             throw ToolError("It is completed, and a Flipboard switch is a task still to be done: reopen_tasks opens it again first.")
         }
@@ -516,18 +516,18 @@ extension ClaudeToolHandler {
         }
         let notes = try newNotes(fields, of: task, room: &room)
         // Everything is found and read: from here on it is done.
-        let new = QuickAddResult(projectName: group, labelNames: labelling.added)
+        let new = QuickAddResult(projectName: group, labelNames: labeling.added)
         let names = unseenNames(of: new, lists).filter { !FlipboardSwitch.hasLabel([String($0.dropFirst())]) }
 
         write(to: task, title: fields.title, notes: notes)
-        try writeFields(to: task, fields, date: date, deadline: deadline, reminderAt: reminderAt, labels: labelling.names)
+        try writeFields(to: task, fields, date: date, deadline: deadline, reminderAt: reminderAt, labels: labeling.names)
         if fields.group != nil, group.map({ !Self.isSame($0, task.project?.name) }) ?? (task.project != nil) {
             TaskActions.setProject(try group.map { try TaskActions.findOrCreateProject(named: $0, in: context) }, of: task, in: context)
         }
         try TaskActions.addSubtasks(fields.subtasks, to: task, in: context)
         try changeSwitch(task, wasSwitch: wasSwitch, isSwitch: isSwitch, place: place, date: date, flips: fields.flips)
         unseen += names.filter { !unseen.contains($0) }
-        guard !isVisible(task) else { return labelling.note }
+        guard !isVisible(task) else { return labeling.note }
         return Self.isHidden(rule)
     }
 
@@ -759,7 +759,7 @@ extension ClaudeToolHandler {
     }
 
     /// What the label fields make of a task's labels.
-    private struct Labelling {
+    private struct Labeling {
         var names: [String]
         /// Those it did not have.
         var added: [String]
@@ -768,7 +768,7 @@ extension ClaudeToolHandler {
         var note: String?
     }
 
-    private func newLabels(_ fields: ClaudeTaskFields, of task: TaskItem, isSwitch: Bool, _ lists: Lists) throws -> Labelling {
+    private func newLabels(_ fields: ClaudeTaskFields, of task: TaskItem, isSwitch: Bool, _ lists: Lists) throws -> Labeling {
         let had = Self.labelNames(task)
         let added = try labelNames((fields.labels ?? []) + fields.addLabels, lists), removed = try labelNames(fields.removeLabels, lists)
         var names = fields.labels == nil ? had : [], notes: [String] = []
@@ -791,7 +791,7 @@ extension ClaudeToolHandler {
         }
         // A task joins the Flipboard whole, with the repeat and the day a switch needs, and its label comes with that (`changeSwitch`).
         if joins, !isSwitch { names = names.filter { name in !FlipboardSwitch.hasLabel([name]) || Self.holds(had, name) } }
-        return Labelling(names: names, added: names.filter { !Self.holds(had, $0) }, asks: leaves ? false : joins ? true : nil,
+        return Labeling(names: names, added: names.filter { !Self.holds(had, $0) }, asks: leaves ? false : joins ? true : nil,
                          note: notes.isEmpty ? nil : notes.joined(separator: " "))
     }
 

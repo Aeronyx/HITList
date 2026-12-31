@@ -111,7 +111,7 @@ final class LastReadingUITests: XCTestCase {
     /// its keyboard back as the sheet leaves, and the leaving sheet must not climb for it.
     func testAnEditorOverASearchLeavesQuietly() throws {
         launchToInbox()
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         let search = app.textFields["browseSearch"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()

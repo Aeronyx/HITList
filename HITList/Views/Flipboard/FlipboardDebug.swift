@@ -53,6 +53,42 @@ enum FlipboardDebug {
         try? context.save()
     }
 
+    /// `-seedBoardReset 60` (round 45): on a side store, once, a Switchboard that resets at the first minute at least that many seconds
+    /// from now, with one switch, flipped, that becomes a task again then: midnight's kind of change, in a minute (`BadgeUITests`).
+    static let resetArgument = "-seedBoardReset"
+
+    static func seedBoardResetIfRequested(in context: ModelContext, arguments: [String] = CommandLine.arguments, now: Date = Date()) {
+        guard let index = arguments.firstIndex(of: resetArgument), arguments.indices.contains(index + 1),
+              let seconds = TimeInterval(arguments[index + 1]), ModelContainerFactory.storeName != ModelContainerFactory.mainStoreName,
+              let boards = try? context.fetch(FetchDescriptor<Switchboard>()), !boards.contains(where: { $0.name == "Soon" }) else { return }
+        let reset = Calendar.current.dateComponents([.hour, .minute], from: now.addingTimeInterval(seconds + 59))
+        guard let board = try? Flipboard.createSwitchboard(name: "Soon", resetMinutes: (reset.hour ?? 0) * 60 + (reset.minute ?? 0),
+                                                           overdueBecomesTask: true, in: context),
+              let task = try? Flipboard.createSwitch(title: "Floss", rule: .daily, board: board, in: context, now: now) else { return }
+        Flipboard.flip(task, in: context, now: now)
+    }
+
+    /// `-seedSwitchesLeft` (round 45): on a side store, once, switches that become tasks, due three days ago and left: two loose ones, and
+    /// one each on a daily and a weekly Switchboard (`SwitchTodayUITests`).
+    static let leftArgument = "-seedSwitchesLeft"
+
+    static func seedSwitchesLeftIfRequested(in context: ModelContext, arguments: [String] = CommandLine.arguments, now: Date = Date()) {
+        guard arguments.contains(leftArgument), ModelContainerFactory.storeName != ModelContainerFactory.mainStoreName,
+              ((try? context.fetchCount(FetchDescriptor<TaskItem>())) ?? 1) == 0 else { return }
+        let calendar = Calendar.current, before = calendar.date(byAdding: .day, value: -10, to: now)!
+        let day = calendar.date(byAdding: .day, value: -3, to: calendar.startOfDay(for: now))!, nine = PickerTime(hour: 21, minute: 0)
+        let daily = try? Flipboard.createSwitchboard(name: "Before Bed", overdueBecomesTask: true, in: context)
+        let weekly = try? Flipboard.createSwitchboard(name: "Deep Clean", cadence: .weekly, overdueBecomesTask: true, in: context)
+        for (title, rule, time, board) in [("Water the ferns", RecurrenceRule(frequency: .daily, interval: 2), nil, nil),
+                                           ("Shave", .daily, nil, nil), ("Take meds", .daily, nine, daily),
+                                           ("Vacuum", .weekly, nil, weekly)] as [(String, RecurrenceRule, PickerTime?, Switchboard?)] {
+            let task = try? Flipboard.createSwitch(title: title, rule: rule, time: time, board: board, overdueBecomesTask: board == nil,
+                                                   in: context, now: before)
+            task?.dueDate = time.map { $0.on(day, calendar: calendar) } ?? day
+        }
+        try? context.save()
+    }
+
     /// `-seedFlipboardRows N` (brief 126): two more Switchboards on a side store, once: "Kitchen", N switches (12, 20, 40)
     /// with about two in three flipped, for the lights' backups; "Morning", three switches all on, for a board that is
     /// wholly green. Debug builds only, side stores only.
@@ -64,9 +100,9 @@ enum FlipboardDebug {
         let count = arguments.indices.contains(index + 1) ? Int(arguments[index + 1]) ?? 20 : 20
         let boards = (try? context.fetch(FetchDescriptor<Switchboard>())) ?? []
         guard !boards.contains(where: { $0.name == "Kitchen" }) else { return }
-        let chores = ["Wipe the counters", "Empty the dishwasher", "Take out the bins", "Clean the hob", "Descale the kettle",
+        let chores = ["Wipe the counters", "Empty the dishwasher", "Take out the trash", "Clean the stove", "Descale the kettle",
                       "Water the herbs", "Sweep the floor", "Wipe the fridge door", "Restock the soap", "Clean the sink",
-                      "Change the dish towel", "Check the pantry", "Wipe the microwave", "Mop", "Polish the taps",
+                      "Change the dish towel", "Check the pantry", "Wipe the microwave", "Mop", "Polish the faucets",
                       "Clear the table", "Run the disposal", "Sort the recycling", "Clean the toaster", "Dust the shelves"]
         guard let kitchen = try? Flipboard.createSwitchboard(name: "Kitchen", cadence: .weekly, in: context),
               let morning = try? Flipboard.createSwitchboard(name: "Morning", cadence: .daily, in: context) else { return }

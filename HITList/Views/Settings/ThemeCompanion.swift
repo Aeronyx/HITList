@@ -56,7 +56,7 @@ enum ThemeCompanion {
     /// Where one companion sits.
     struct Seat: Equatable {
         var placement: Placement
-        /// The sprite's centre across the swatch, 0 at its leading edge, 1 at its trailing edge. (Asleep on the dot,
+        /// The sprite's center across the swatch, 0 at its leading edge, 1 at its trailing edge. (Asleep on the dot,
         /// the dot decides.)
         var along: CGFloat
         var mirrored = false
@@ -66,7 +66,7 @@ enum ThemeCompanion {
     }
 
     /// Each companion's own way of sitting, by character id, in the grid's order (Slate, Graphite, Midnight, Moss;
-    /// Nord, Tokyo Night, Mocha, Rosé), so neighbours differ, across a row and down a column (a different placement, or
+    /// Nord, Tokyo Night, Mocha, Rosé), so neighbors differ, across a row and down a column (a different placement, or
     /// the same one at least `apart` points along). The second row's sit low (inside the swatch, or a peek): what rises
     /// there pushes the rows apart, and the iPhone's first screen has no room to spare. Round 25 (George, on 0.9.8) moved
     /// Flint, Quill, Tuck and Glim; Hush is the only one behind his box.
@@ -93,7 +93,7 @@ enum ThemeCompanion {
         "button": Seat(placement: .onFloor, along: 0.34),
     ]
 
-    /// Two neighbours on the same placement sit at least this far apart along the swatch, in points at the iPhone's
+    /// Two neighbors on the same placement sit at least this far apart along the swatch, in points at the iPhone's
     /// size (Tuck in the middle of his floor, Button at the left of his, one above the other).
     static let apart: CGFloat = 6
 
@@ -184,8 +184,8 @@ enum ThemeCompanion {
         let first = CGFloat(firstOpaqueRow(rows) ?? 0)
         let drawn = drawnBox(rows, width: character.width, mirrored: seat.mirrored)
         let width = CGFloat(character.width)
-        let centre: CGFloat = side * seat.along
-        var x: CGFloat = (centre - width / 2).rounded()
+        let center: CGFloat = side * seat.along
+        var x: CGFloat = (center - width / 2).rounded()
         var y: CGFloat
         var visibleRows: Int?
         switch seat.placement {

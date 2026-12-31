@@ -1,6 +1,9 @@
 import Foundation
 import SwiftData
 import HITListCore
+#if os(macOS)
+import AppKit
+#endif
 
 /// Completed tasks found by the store (brief 212): search's few rows and its count, and Completed's own field. A
 /// keystroke never walks the completed tasks in memory: George's store holds about five thousand of them after his
@@ -86,6 +89,7 @@ enum CompletedSearchHandoff {
     /// When the row was last pressed. Kept after the words are taken (third review of 212): Completed can appear and
     /// take them before a second quick tap lands, and that tap must still open nothing.
     private static var handedAt: Date?
+    private static var keysHandedAt: Date?
     /// How long after a press another press opens nothing (two quick taps open Completed once).
     static let opening: TimeInterval = 1
     /// How long handed words wait for the Completed they were handed to. A push that never happened (the person left
@@ -113,8 +117,21 @@ enum CompletedSearchHandoff {
         pending = text
         wantsKeyboard = focus
         handedAt = now
+        keysHandedAt = focus ? now : nil
+        #if os(macOS)
+        // Whoever has the keys lets go of them: before macOS 27 Completed's field asked in vain for those of a list (GitHub's macOS 26,
+        // 2026-12-31).
+        if focus {
+            // The window in front. (None is while the app is behind another one: then the one whose list has them.)
+            let windows = NSApp?.windows ?? [], front = windows.filter(\.isKeyWindow)
+            for window in front.isEmpty ? windows.filter({ $0.firstResponder is TaskTableView }) : front { window.makeFirstResponder(nil) }
+        }
+        #endif
         return true
     }
+
+    /// The keyboard is on its way to Completed's field, and nobody else's meanwhile (`TaskTableView`).
+    static var handsTheKeys: Bool { keysHandedAt.map { abs($0.timeIntervalSinceNow) < opening } ?? false }
 
     /// Completed opens: the words handed to it, once, if they were handed a moment ago.
     static func take(now: Date = Date()) -> String? {
@@ -130,5 +147,6 @@ enum CompletedSearchHandoff {
         pending = nil
         wantsKeyboard = false
         handedAt = nil
+        keysHandedAt = nil
     }
 }

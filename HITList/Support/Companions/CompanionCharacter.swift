@@ -42,14 +42,14 @@ import HITListCore
 // - Behind the host (brief 104): a capital ink letter is that ink behind the host (`M` is `m` behind), drawn only where
 //   the host's shape is not (a tail dropped behind the "+" shows down to its curve); only below the seat row.
 // - Light and fade (round 24, brief 121): `glow:` names inks that give light (Phase's eyes, Glim's lantern); each run of
-//   one casts a soft halo of its own colour over the creature, drawn outside the sprite's frame where it reaches, never
+//   one casts a soft halo of its own color over the creature, drawn outside the sprite's frame where it reaches, never
 //   laid out or tapped; a frame dims or swells it (`Frame(…, light:)`, 1 by default; asleep it is halved). A frame says
 //   how much of the body is there (`Frame(…, fade:)`, 1 by default): it multiplies the body's inks and the veil, never
 //   the eyes, glints or the weather. `thinning:` clears a see-through body down its rows. With Reduce Transparency the
 //   body is solid and fades no lower than half; the light stays.
 // `problems` lists what is wrong with a character; `CompanionSpriteTests` runs it on every one.
 
-/// A colour a companion is drawn in. Frames are rows of these letters ("." is clear); `CompanionInks` maps
+/// A color a companion is drawn in. Frames are rows of these letters ("." is clear); `CompanionInks` maps
 /// each to the palette in use, so the creatures belong to the slate window and change with the eight themes.
 enum CompanionInk: Character, CaseIterable {
     /// The theme's background: eyes, an open mouth.
@@ -58,10 +58,10 @@ enum CompanionInk: Character, CaseIterable {
     case dark = "d"
     /// The secondary text: bodies.
     case mid = "m"
-    /// The text colour: faces, highlights.
+    /// The text color: faces, highlights.
     case light = "l"
     /// The accent: one small detail at most (the tip of Quill's tail). Phase alone is drawn mostly in it: a ghost in
-    /// the "+"'s own colour, which George asked to be purple, and in Mocha the purple is the accent (brief 101).
+    /// the "+"'s own color, which George asked to be purple, and in Mocha the purple is the accent (brief 101).
     case accent = "a"
     /// The warm light (the sync bolt's pastel): one small detail at most (Nod's bobble).
     case warm = "w"
@@ -74,7 +74,7 @@ enum CompanionInk: Character, CaseIterable {
     /// Over the "+" (the accent) it is the body's own dusky tone with the button showing through; over the window
     /// or the Mac's field it is fainter, and what is behind shows through.
     case veil = "v"
-    /// The accent lightened toward the text colour, as `accentDark` is the accent darkened (round 24, brief 121): a lit
+    /// The accent lightened toward the text color, as `accentDark` is the accent darkened (round 24, brief 121): a lit
     /// edge on a body drawn in the accent (the top of Phase's crown). Part of the body: see-through with it.
     case accentLight = "e"
     /// Fallen snow (round 22; George: "powdery, pixelated fallen snow … add some blue hues"), three tones that are the
@@ -102,7 +102,7 @@ enum CompanionInk: Character, CaseIterable {
     static let snowInks: Set<CompanionInk> = [.snow, .snowBlue, .snowShade]
     /// Water's three tones (round 24): beads on a creature, a drop running off it, the puddle at its feet.
     static let waterInks: Set<CompanionInk> = [.water, .waterLight, .waterDeep]
-    /// The weather's own inks, the same on every creature in every theme: never among a creature's own colours.
+    /// The weather's own inks, the same on every creature in every theme: never among a creature's own colors.
     static let weatherInks: Set<CompanionInk> = snowInks.union(waterInks)
 
     /// Clear.
@@ -474,7 +474,7 @@ struct CompanionCharacter: Identifiable {
     /// (1 − seeThrough) × (1 − thinning × t²), so a ghost is full at the crown and nearly clear at the hem. The veil
     /// thins with it.
     let thinning: Double
-    /// The inks that give light (round 24, brief 121): each run of one casts a soft halo of its own colour, drawn over
+    /// The inks that give light (round 24, brief 121): each run of one casts a soft halo of its own color, drawn over
     /// the creature's body and under its solid pixels (eyes, pupils, the weather) and the glowing ones, which stay
     /// crisp. Empty (every companion before): the sprite is drawn exactly as it was, at no cost.
     let glow: Set<CompanionInk>
@@ -718,9 +718,9 @@ struct CompanionCharacter: Identifiable {
         return out
     }
 
-    /// The character's own colours: the inks it uses anywhere, without the weather's (`CompanionInk.weatherInks`:
+    /// The character's own colors: the inks it uses anywhere, without the weather's (`CompanionInk.weatherInks`:
     /// fallen snow's three and water's three), which are the same on every creature and are not counted among a
-    /// creature's "few colours from the theme".
+    /// creature's "few colors from the theme".
     var inks: Set<CompanionInk> { allInks.subtracting(CompanionInk.weatherInks) }
 
     /// Every ink in its frames, snow and water included.
@@ -906,7 +906,7 @@ struct CompanionCharacter: Identifiable {
         if !(4...10).contains(gestureFPS) { out.append("\(id): gestures at \(gestureFPS) fps, not 4…10") }
         if !(8...10).contains(flourishFPS) { out.append("\(id): flourish at \(flourishFPS) fps, not 8…10") }
         let inks = inks
-        if !(4...6).contains(inks.count) { out.append("\(id): \(inks.count) colours, not 4…6") }
+        if !(4...6).contains(inks.count) { out.append("\(id): \(inks.count) colors, not 4…6") }
         let accented = inks.contains(.accent) || inks.contains(.veil) || inks.contains(.accentLight) || inks.contains(.frost)
         if accented && (inks.contains(.warm) || inks.contains(.glow)) {
             out.append("\(id): both an accent and a warm detail")

@@ -109,27 +109,27 @@ final class SyncInvariantsTests: XCTestCase {
     func testI2_aSetOfReferencesIsJudgedNameByName_aNameTheStoreTookOffIsNotAPersonsRemoval() {
         let l1 = SyncRecord(type: "TaskLabel", name: "l1", fields: ["name": .string("one"), "updatedAt": .millis(1)])
         let l2 = SyncRecord(type: "TaskLabel", name: "l2", fields: ["name": .string("two"), "updatedAt": .millis(1)])
-        func labelled(_ names: [String]) -> SyncRecord {
+        func labeled(_ names: [String]) -> SyncRecord {
             var record = task("t1", "x")
             if !names.isEmpty { record["labels"] = .references(names) }
             return record
         }
         var intent = SimIntent()
         intent.record(step: 1, device: "B", before: [:], after: [l1.key: l1, l2.key: l2])
-        intent.record(step: 2, device: "A", before: [:], after: [key("t1"): labelled(["l1"])])
+        intent.record(step: 2, device: "A", before: [:], after: [key("t1"): labeled(["l1"])])
         // On A the store took l1 off when l1's deletion arrived (no person's action), then A's person added l2.
-        intent.record(step: 3, device: "A", before: [key("t1"): labelled([])], after: [key("t1"): labelled(["l2"])])
-        let both = labelled(["l1", "l2"])
+        intent.record(step: 3, device: "A", before: [key("t1"): labeled([])], after: [key("t1"): labeled(["l2"])])
+        let both = labeled(["l1", "l2"])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [both, l1, l2]), holder("B", [both, l1, l2])],
                                                  cloud: [cloud(both), cloud(l1), cloud(l2)], intent: intent), [],
                        "l1 was made with the task and nobody removed it; l2 was added by A")
         // The same history with l2 lost, or with l1 dropped, is a lost edit, named by the name.
-        let onlyOne = labelled(["l1"])
+        let onlyOne = labeled(["l1"])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [onlyOne, l1, l2]), holder("B", [both, l1, l2])],
                                                  cloud: [cloud(both), cloud(l1), cloud(l2)], intent: intent).map(\.description), [
             "I2 TaskItem/t1 labels should hold →l2: device A added it at step 3 and no other device changed it; device A does not",
         ])
-        let dropped = labelled(["l2"])
+        let dropped = labeled(["l2"])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [dropped, l1, l2]), holder("B", [dropped, l1, l2])],
                                                  cloud: [cloud(dropped), cloud(l1), cloud(l2)], intent: intent).map(\.description), [
             "I2 TaskItem/t1 labels should hold →l1: device A made it so at step 2 and nobody changed it; device A does not; device B does not; iCloud does not",
@@ -138,21 +138,21 @@ final class SyncInvariantsTests: XCTestCase {
 
     func testI2_aNameAPersonRemovedIsGoneEverywhere_andTwoDevicesTouchingOneNameAreNotJudged() {
         let l1 = SyncRecord(type: "TaskLabel", name: "l1", fields: ["name": .string("one"), "updatedAt": .millis(1)])
-        func labelled(_ names: [String]) -> SyncRecord {
+        func labeled(_ names: [String]) -> SyncRecord {
             var record = task("t1", "x")
             if !names.isEmpty { record["labels"] = .references(names) }
             return record
         }
         var intent = SimIntent()
-        intent.record(step: 1, device: "A", before: [:], after: [l1.key: l1, key("t1"): labelled(["l1"])])
-        intent.record(step: 2, device: "B", before: [key("t1"): labelled(["l1"])], after: [key("t1"): labelled([])])
-        let kept = labelled(["l1"])
+        intent.record(step: 1, device: "A", before: [:], after: [l1.key: l1, key("t1"): labeled(["l1"])])
+        intent.record(step: 2, device: "B", before: [key("t1"): labeled(["l1"])], after: [key("t1"): labeled([])])
+        let kept = labeled(["l1"])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [kept, l1])], cloud: [cloud(kept), cloud(l1)],
                                                  intent: intent).map(\.description), [
             "I2 TaskItem/t1 labels should not hold →l1: device B removed it at step 2 and no other device changed it; device A holds it; iCloud holds it",
         ])
-        intent.record(step: 3, device: "A", before: [key("t1"): labelled(["l1"])], after: [key("t1"): labelled([])])
-        intent.record(step: 4, device: "A", before: [key("t1"): labelled([])], after: [key("t1"): labelled(["l1"])])
+        intent.record(step: 3, device: "A", before: [key("t1"): labeled(["l1"])], after: [key("t1"): labeled([])])
+        intent.record(step: 4, device: "A", before: [key("t1"): labeled([])], after: [key("t1"): labeled(["l1"])])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [kept, l1])], cloud: [cloud(kept), cloud(l1)],
                                                  intent: intent), [], "A and B both touched l1: either outcome")
     }
@@ -171,7 +171,7 @@ final class SyncInvariantsTests: XCTestCase {
         let findings = SyncInvariants.nothingComesBack(devices: [holder("A", []), holder("B", [task("t1", "x")])],
                                                        cloud: [cloud(task("t1", "x"))], intent: intent)
         XCTAssertEqual(findings.map(\.description), [
-            "I3 TaskItem/t1 was deleted on device A at step 2 and not changed afterwards; device B holds it (title 'x'); "
+            "I3 TaskItem/t1 was deleted on device A at step 2 and not changed afterward; device B holds it (title 'x'); "
                 + "iCloud holds it alive (title 'x')",
         ])
     }
@@ -441,6 +441,10 @@ final class SyncInvariantsTests: XCTestCase {
         print("  replay: SyncSimulation.randomRun(seed: \(report.seed), devices: \(report.devices), steps: \(report.steps), brain: NaiveBrain.make)")
     }
 
+    /// What `MergingBrain` is held to: all but I12. It takes every sub-task with its task, whenever that was changed, on purpose
+    /// (`applyCascading`); the app's own brain is held to that one too (`SyncCoreSimulationTests`).
+    private static func held(_ findings: [SyncFinding]) -> [SyncFinding] { findings.filter { $0.invariant != .laterStays } }
+
     /// The other side of the demonstration: a brain that keeps section 5's rules (`MergingBrain`, below) meets every
     /// everyday fault on several seeds and the invariants find nothing. What they report is the brain's, not theirs.
     func testABrainThatKeepsTheRulesGetsNoFindings() async {
@@ -449,13 +453,13 @@ final class SyncInvariantsTests: XCTestCase {
             reports.append(await SyncSimulation.randomRun(seed: seed, devices: 3, steps: 300, brain: MergingBrain.make))
         }
         for report in reports {
-            XCTAssertEqual(report.findings, [], report.description)
+            XCTAssertEqual(Self.held(report.findings), [], report.description)
         }
         // Not an empty victory: a longer run, and what it left in iCloud.
         let sim = SyncSimulation(seed: 99, brain: MergingBrain.make)
         for name in ["A", "B", "C"] { await sim.addDevice(name) }
         await sim.runRandom(steps: 600)
-        let findings = await sim.check()
+        let findings = Self.held(await sim.check())
         XCTAssertEqual(findings, [], findings.map(\.description).joined(separator: "\n"))
         let held = await sim.cloud.records()
         let alive = held.filter { !$0.record.isDeleted }.count
@@ -479,7 +483,7 @@ final class SyncInvariantsTests: XCTestCase {
                 config.faults = SimFaultKind.everyday.union(kinds)
                 config.faultPercent = 10
                 let report = await SyncSimulation.randomRun(seed: seed, devices: 3, steps: 300, config: config, brain: MergingBrain.make)
-                XCTAssertEqual(report.findings, [], "\(kinds.map(\.rawValue)): \(report.description)")
+                XCTAssertEqual(Self.held(report.findings), [], "\(kinds.map(\.rawValue)): \(report.description)")
             }
         }
     }
@@ -538,7 +542,7 @@ final class SyncInvariantsTests: XCTestCase {
         for kept in SyncInvariantsTests.keptSeeds {
             let report = await SyncSimulation.randomRun(seed: kept.seed, devices: 3, steps: kept.steps,
                                                         config: SyncInvariantsTests.config(kept.faults), brain: MergingBrain.make)
-            XCTAssertEqual(report.findings, [], "seed \(kept.seed) (\(kept.faults)), which found: \(kept.found)\n\(report.description)")
+            XCTAssertEqual(Self.held(report.findings), [], "seed \(kept.seed) (\(kept.faults)), which found: \(kept.found)\n\(report.description)")
             // Record names are hex; a word ("project", "hears") is a trace filter, not a name to look for.
             let names = kept.keys.filter { $0.allSatisfy(\.isHexDigit) }
             let plays = names.allSatisfy { name in report.script.contains { $0.contains(name) } }
@@ -562,7 +566,7 @@ final class SyncInvariantsTests: XCTestCase {
         var failing: [UInt64] = []
         for seed in UInt64(1)...count {
             let report = await SyncSimulation.randomRun(seed: seed, devices: 3, steps: steps, config: config, brain: MergingBrain.make)
-            if !report.findings.isEmpty {
+            if !Self.held(report.findings).isEmpty {
                 failing.append(seed)
                 print(report.description)
             }
@@ -598,7 +602,7 @@ final class SyncInvariantsTests: XCTestCase {
     /// what crashed, heals, and still reaches its checks. (The simple brain's findings are not the point here.)
     func testEveryFaultKindPlaysThroughTheRig() async {
         var config = SimConfig()
-        config.faults = Set(SimFaultKind.allCases)
+        config.faults = SimFaultKind.withoutPatience
         config.faultPercent = 30
         // Two seeds, so that every kind shows whatever the draw (a kind added later moves each seed's draws).
         var script: [String] = []
@@ -816,13 +820,13 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
     }
 
     /// Section 4: an item that differs from its base, an item deleted here, an item made again: waiting to go. Each
-    /// record is compared as it would be with every reference honoured (section 8).
+    /// record is compared as it would be with every reference honored (section 8).
     private func reconcile(_ keys: Set<SyncKey>?) async throws {
         guard try await ledger.fact(LedgerFact.firstFetchDone) != nil else {
             log("\(device) reconcile skipped: no whole fetch yet")
             return
         }
-        try await honourWaits()
+        try await honorWaits()
         let entries = Dictionary(try await ledger.entries().map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         let records = Dictionary(try await store.records().map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         var waits = try await allWaits()
@@ -858,7 +862,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
                         if wait.isEmpty { write.deferRemove.append(waitKey(key)) } else { write.deferUpsert.append(waitRecord(key, wait)) }
                     }
                 }
-                let whole = honoured(local, waits[key])
+                let whole = honored(local, waits[key])
                 if entry?.base == nil || !RecordMerge.same(whole, entry?.base) { changes.append(.save(key)) }
                 if var back = entry, back.deletedHereAt != nil {
                     // Here again (an undo): the deletion noticed before is over. Kept, a later deletion would carry
@@ -920,7 +924,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
     }
 
     /// The device's record with the references it waits for: what is compared, merged and sent.
-    private func honoured(_ local: SyncRecord?, _ wait: [String: SyncValue]?) -> SyncRecord? {
+    private func honored(_ local: SyncRecord?, _ wait: [String: SyncValue]?) -> SyncRecord? {
         guard var out = local, let wait else { return local }
         for (field, value) in wait {
             switch value {
@@ -957,11 +961,11 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
     }
 
     /// An item waited for is here now: its references are written on the device and stop waiting.
-    private func honourWaits() async throws {
+    private func honorWaits() async throws {
         let waits = try await allWaits()
         guard !waits.isEmpty else { return }
         for key in waits.keys.sorted() {
-            guard let local = await store.record(key), let whole = honoured(local, waits[key]) else { continue }
+            guard let local = await store.record(key), let whole = honored(local, waits[key]) else { continue }
             if whole != local { _ = try await store.applyCascading([LocalWrite(key: key, expected: local, record: whole)]) }
             try await wait(for: whole, key)
         }
@@ -1042,7 +1046,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
     func recordToSend(_ key: SyncKey) async -> OutgoingRecord? {
         let entry = await ledger.entry(key)
         let waits = (try? await allWaits()) ?? [:]
-        if let local = honoured(await store.record(key), waits[key]) {
+        if let local = honored(await store.record(key), waits[key]) {
             log("\(device) sends \(key): \(local.fields.keys.sorted().map { "\($0)=\(SyncInvariants.say(local.fields[$0]))" }.joined(separator: " "))")
             return OutgoingRecord(record: local, system: entry?.system)
         }
@@ -1090,7 +1094,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
         _ = try await store.applyCascading(writes)
         try await ledger.write(write)
         for key in merged.keys.sorted() { try await wait(for: merged[key] ?? nil, key) }
-        try await honourWaits()
+        try await honorWaits()
         await transport.add(try await inSendingOrder(again))
     }
 
@@ -1113,13 +1117,13 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
         if outcome.merged != nil, !RecordMerge.same(outcome.merged, server) { await transport.add([.save(key)]) }
     }
 
-    /// The merge, with the device's record as it would be with every waited-for reference honoured (section 8). The
+    /// The merge, with the device's record as it would be with every waited-for reference honored (section 8). The
     /// first value is the device's record as it is, for `LocalWrite.expected`.
     private func decide(_ key: SyncKey, server: SyncRecord?, waits: [SyncKey: [String: SyncValue]]) async throws
         -> (SyncRecord?, MergeOutcome, LedgerEntry?) {
         let local = await store.record(key)
         let entry = await ledger.entry(key)
-        let input = MergeInput(base: entry?.base, local: honoured(local, waits[key]), deletedHereAt: entry?.deletedHereAt,
+        let input = MergeInput(base: entry?.base, local: honored(local, waits[key]), deletedHereAt: entry?.deletedHereAt,
                                server: server)
         return (local, RecordMerge.merge(input), entry)
     }
@@ -1131,7 +1135,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
         write.upsert = [LedgerEntry(key: cloud.key, base: RecordMerge.normal(cloud.record)?.comparable, system: cloud.system,
                                     deletedHereAt: cloud.record.isDeleted ? entry?.deletedHereAt : nil)]
         try await ledger.write(write)
-        let local = honoured(await store.record(cloud.key), try await allWaits()[cloud.key])
+        let local = honored(await store.record(cloud.key), try await allWaits()[cloud.key])
         if let local, !RecordMerge.same(local, cloud.record) { await transport.add([.save(cloud.key)]) }
         if local == nil, !cloud.record.isDeleted { await transport.add([.save(cloud.key)]) }
     }
@@ -1140,7 +1144,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
 extension MemoryLocalStore {
     /// The test brains' way of writing (`NaiveBrain`, `MergingBrain`): a task's deletion takes the sub-tasks the device
     /// holds under it, named, as the store's cascade did before the store became strict (the supervisor's rule of
-    /// 2026-11-15: the store deletes exactly the rows the writes name). These simple brains keep the old behaviour on
+    /// 2026-11-15: the store deletes exactly the rows the writes name). These simple brains keep the old behavior on
     /// purpose; `SyncCore` decides each sub-task (review finding 1).
     func applyCascading(_ writes: [LocalWrite]) async throws -> Set<SyncKey> {
         guard writes.contains(where: { $0.record == nil && $0.key.type == "TaskItem" }) else { return try await apply(writes) }

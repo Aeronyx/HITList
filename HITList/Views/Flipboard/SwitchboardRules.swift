@@ -83,7 +83,8 @@ extension Flipboard {
         try? context.saveUnlessHeld()
     }
 
-    /// One place up (`-1`) or down (`+1`) in the Flipboard's order of boards; every board is renumbered 0, 1, 2…
+    /// One place up (`-1`) or down (`+1`) in the Flipboard's order of boards; every board is renumbered 0, 1, 2…, and the one that was
+    /// moved is dated (`TaskActions.place`).
     @MainActor
     static func moveSwitchboard(_ board: Switchboard, by offset: Int, in context: ModelContext) {
         guard var boards = try? switchboards(in: context), let index = boards.firstIndex(where: { $0.id == board.id }) else { return }
@@ -92,7 +93,7 @@ extension Flipboard {
         boards.insert(boards.remove(at: index), at: target)
         for (order, item) in boards.enumerated() where item.sortOrder != order {
             item.sortOrder = order
-            item.touch()
+            if item.id == board.id { item.touch() }
         }
         try? context.save()
     }

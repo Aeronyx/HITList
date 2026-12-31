@@ -26,7 +26,9 @@ enum ModelContainerFactory {
     /// Why the container runs without CloudKit, in a few words for the sync status line.
     static var localOnlyReason: String {
         if isRunningInMemory { return "couldn't open this device's data, changes aren't kept" }
-        if SyncEngineSwitch.current == .own { return "syncs on HITList's own engine, not SwiftData's mirror" }
+        // Never what a person should read: on HITList's own engine nothing is "local only", and the marks are the engine's from
+        // the moment the store is open (`CloudSyncMonitor.containerReady`).
+        if SyncEngineSwitch.current == .own { return "iCloud sync is starting" }
         if AppGroup.defaults.bool(forKey: "disableCloudKit") { return "iCloud sync turned off" }
         return startupError == nil ? "iCloud sync not started" : "iCloud unavailable at launch"
     }
@@ -56,7 +58,7 @@ enum ModelContainerFactory {
     static var isMainStoreOpen: Bool { isMainStore(storeName: storeName, inMemory: isRunningInMemory) }
 
     /// Whether this process hosts unit tests. On a Mac the test host is the real app's bundle in the real app's
-    /// container: its notification centre, its Dock badge, its backups folder and its Application Support are the
+    /// container: its notification center, its Dock badge, its backups folder and its Application Support are the
     /// real app's own. (The settings were given a suite of their own for the same reason, `AppGroup.settingsSuffix`.)
     static let hostsTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
@@ -65,7 +67,7 @@ enum ModelContainerFactory {
     /// that hosts tests (round 38: a new hosted test called the reminder planning and the backup with their defaults
     /// on a Mac; nothing was removed only because reminders were off there). Every default that used to read
     /// `isMainStoreOpen` to decide this reads this instead; a test that means to exercise such a path says so and
-    /// brings its own folder, centre or closure.
+    /// brings its own folder, center or closure.
     ///
     /// Brief 198: the rule is `ownsDeviceState(isMainStore:environment:)`, whose tests run it both ways (a real app
     /// owns, a test host and a side store do not); this hands it this process's own values. In the sync log a launch's
@@ -149,8 +151,18 @@ enum ModelContainerFactory {
         let schema = HITListSchema.schema
         // `.none`: the default `.automatic` would pick up the iCloud entitlement and mirror the in-memory store.
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-        return try! ModelContainer(for: schema, migrationPlan: HITListMigrationPlan.self, configurations: [config])
+        let container = try! ModelContainer(for: schema, migrationPlan: HITListMigrationPlan.self, configurations: [config])
+        #if DEBUG
+        if hostsTests { recent.withLock { $0 = $0.suffix(39) + [container] } }
+        #endif
+        return container
     }
+
+    #if DEBUG
+    /// A test lets go of its store while a card that it showed may still be on its way out, and what such a card hears of a store that is gone ends
+    /// the process (GitHub's macOS 26, 2026-12-31). So the tests' last stores stay a while longer.
+    private static let recent = OSAllocatedUnfairLock<[ModelContainer]>(initialState: [])
+    #endif
 
     private static func configuration(schema: Schema, url: URL?, cloudKitDatabase: ModelConfiguration.CloudKitDatabase) -> ModelConfiguration {
         if let url {

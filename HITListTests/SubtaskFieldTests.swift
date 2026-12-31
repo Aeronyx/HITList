@@ -16,6 +16,9 @@ import HITListCore
 /// under the keyboard.
 @MainActor
 final class SubtaskFieldTests: XCTestCase {
+    /// They outlive the windows' views (`PopoutCloseTests`).
+    private static var kept: [ModelContainer] = []
+
     private func spin(_ seconds: TimeInterval, until done: () -> Bool = { false }) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end, !done() { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
@@ -175,6 +178,7 @@ final class SubtaskFieldTests: XCTestCase {
     /// at once. Each sub-task has its own, all of them.
     func testTheEditorsFieldKeepsEveryKeyAcrossReturn() throws {
         let container = ModelContainerFactory.preview(), context = container.mainContext
+        Self.kept.append(container)
         let task = TaskItem(title: "Pack")
         context.insert(task)
         try context.save()
@@ -219,6 +223,7 @@ final class SubtaskFieldTests: XCTestCase {
     /// for the next is within the scrolling middle each time.
     func testTheFieldStaysInSightAsSubtasksAreAdded() throws {
         let container = ModelContainerFactory.preview(), context = container.mainContext
+        Self.kept.append(container)
         let task = TaskItem(title: "Pack")
         context.insert(task)
         try context.save()

@@ -5,8 +5,8 @@ import HITListCore
 
 /// Brief 198 (review 1): the rule that decides whether a process owns the device's pending reminders, badge and
 /// backups (`ModelContainerFactory.ownsDeviceState`), proved in both directions, and every duty a real app's launch did
-/// in 0.9.21 still done with the ownership the rule gives it. No test here reaches the device's notification centre,
-/// badge or documents folder: each duty runs on a folder, a centre or a closure of the test's own.
+/// in 0.9.21 still done with the ownership the rule gives it. No test here reaches the device's notification center,
+/// badge or documents folder: each duty runs on a folder, a center or a closure of the test's own.
 @MainActor
 final class DeviceStateTests: XCTestCase {
     private let fm = FileManager.default
@@ -103,7 +103,7 @@ final class DeviceStateTests: XCTestCase {
     /// the backup before a move, a repair or a day's anchoring, the copy kept before a Todoist import, the reminders,
     /// badge and ledger cleared and the backups set aside at an account change (the mirror's road and the engine's),
     /// the reminders and badge cleared at a sign-out. The reminder plan and the badge's count read the same rule as
-    /// `NotificationScheduler.bootstrap`'s and `reschedule`'s default, and their pass is the device's own centre, so it is
+    /// `NotificationScheduler.bootstrap`'s and `reschedule`'s default, and their pass is the device's own center, so it is
     /// not run here: a real launch whose reminders and badge are its own says so in its sync log (`ownershipNotice`).
     func testARealAppsLaunchStillDoesEveryDutyItDidIn0921() async throws {
         let owns = ModelContainerFactory.ownsDeviceState(isMainStore: true, environment: Self.aRealAppsEnvironment)
@@ -167,22 +167,22 @@ final class DeviceStateTests: XCTestCase {
         XCTAssertEqual(LocalBackup.writtenLine(tasks: 3), "Daily backup written (3 tasks)")
     }
 
-    /// The call site: clearing with a test's own centre writes the test's words, never the device's (round 1, review
-    /// finding 7: a clearing that always said "the device's centre" failed no test).
-    func testClearingWithATestsCentreWritesTheTestsWords() async {
+    /// The call site: clearing with a test's own center writes the test's words, never the device's (round 1, review
+    /// finding 7: a clearing that always said "the device's center" failed no test).
+    func testClearingWithATestsCenterWritesTheTestsWords() async {
         var lines: [String] = []
         await NotificationScheduler.clearForAccountChange(center: FakeCenter(), defaults: defaults, notice: { lines.append($0) })
-        XCTAssertEqual(lines, [NotificationScheduler.accountChangeNotice(isDeviceCentre: false)])
+        XCTAssertEqual(lines, [NotificationScheduler.accountChangeNotice(isDeviceCenter: false)])
     }
 
     // MARK: Review 5: the log says what happened, not what a test pretended
 
-    func testATestsCentreNeverWritesTheLineARealClearingWrites() {
-        let real = NotificationScheduler.accountChangeNotice(isDeviceCentre: true)
+    func testATestsCenterNeverWritesTheLineARealClearingWrites() {
+        let real = NotificationScheduler.accountChangeNotice(isDeviceCenter: true)
         XCTAssertEqual(real, "Account changed: pending and delivered reminders, the badge and the ledger cleared", "as in 0.9.21")
-        let test = NotificationScheduler.accountChangeNotice(isDeviceCentre: false)
+        let test = NotificationScheduler.accountChangeNotice(isDeviceCenter: false)
         XCTAssertNotEqual(test, real)
-        XCTAssertTrue(test.contains("(a test's centre)"))
-        XCTAssertFalse(NotificationScheduler.isDeviceCentre(FakeCenter()), "the tests' centres are never taken for the device's")
+        XCTAssertTrue(test.contains("(a test's center)"))
+        XCTAssertFalse(NotificationScheduler.isDeviceCenter(FakeCenter()), "the tests' centres are never taken for the device's")
     }
 }

@@ -86,6 +86,18 @@ enum TaskDrag {
     static func canDrag(_ task: TaskItem, byHand: Bool = false) -> Bool { !task.isCompleted && (byHand || TaskRescheduling.movesDate(of: task)) }
     static func canDrag(_ row: SharedRow) -> Bool { !row.task.isCompleted && row.canWrite }
 
+    /// Posted while a drag is over a list that is sorted by hand and over no row of it that takes it: its table makes all of them live
+    /// (`TaskTableController`), also for a drag that began in another window.
+    static let isOverAList = Notification.Name("TaskDrag.isOverAList")
+
+    /// The same for a table of AppKit's (`TaskTable`), which carries it on a pasteboard and offers it to no other app.
+    static func lift(_ dragged: Dragged) -> NSPasteboardItem {
+        _ = begin(dragged)
+        let item = NSPasteboardItem()
+        item.setData(Data(dragged.id.uuidString.utf8), forType: .init(type.identifier))
+        return item
+    }
+
     /// Asked as a drag begins, and only then.
     static func begin(_ dragged: Dragged) -> NSItemProvider {
         current = dragged
@@ -255,22 +267,20 @@ private struct TaskListDelegate: DropDelegate {
 
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [TaskDrag.type]) }
     func dropEntered(info: DropInfo) { if TaskDrag.pickedUp == nil { TaskDrag.pickedUp = info.location } }
-    func dropExited(info: DropInfo) { HandDropEnd.shared.set(nil) }
+    func dropExited(info: DropInfo) { HandDropEnd.shared.clear() }
 
+    /// Over none of the rows of a list sorted by hand (`HandDropZone`): beside one, above the first, or anywhere below the last.
     func dropUpdated(info: DropInfo) -> DropProposal? {
         guard let byHand else { return DropProposal(operation: .move) }
-        let end = end(info, of: byHand), lands = TaskDrag.current.map { byHand.moves($0.id, to: end) } ?? false
-        HandDropEnd.shared.set(lands && end > 0 ? byHand : nil)
-        return DropProposal(operation: lands ? .move : .forbidden)
+        NotificationCenter.default.post(name: TaskDrag.isOverAList, object: nil)
+        return DropProposal(operation: HandDropEnd.shared.landing(at: info.location.y, in: byHand) == nil ? .forbidden : .move)
     }
-
-    /// Over none of the rows of a list sorted by hand (`HandDropZone`): in the strip above the first, or anywhere below the last.
-    private func end(_ info: DropInfo, of hand: HandSort) -> Int { info.location.y < 30 ? 0 : hand.rows.count }
 
     func performDrop(info: DropInfo) -> Bool {
         if let byHand, let dragged = TaskDrag.current {
-            HandDropEnd.shared.set(nil)
-            byHand.move(dragged.id, to: end(info, of: byHand))
+            let offset = HandDropEnd.shared.landing(at: info.location.y, in: byHand)
+            HandDropEnd.shared.clear()
+            if let offset { byHand.move(dragged.id, to: offset) }
             return true
         }
         if let start = TaskDrag.pickedUp, abs(info.location.y - start.y) < Self.tremble { return false }

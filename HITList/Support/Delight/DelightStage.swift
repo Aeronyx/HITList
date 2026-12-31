@@ -63,7 +63,7 @@ struct DelightStageModel {
 /// `UIWindow` on iPhone, a mouse-transparent child panel on the Mac. The overlay exists only while
 /// something is playing, so it never sits over the app otherwise, and it never takes a tap or a click.
 /// Being above the window rather than in the row, a burst outlives the row's collapse and can spill
-/// over its neighbours and the board's card edges.
+/// over its neighbors and the board's card edges.
 @MainActor
 @Observable
 final class DelightStage {
@@ -75,7 +75,7 @@ final class DelightStage {
     @ObservationIgnored private let overlay = DelightOverlay()
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "delight")
 
-    /// `origin` is the checkbox's centre in its window's coordinates.
+    /// `origin` is the checkbox's center in its window's coordinates.
     func play(_ celebration: CompletionCelebration, at origin: CGPoint) {
         guard celebration != .none else { return }
         let now = Date.now

@@ -19,6 +19,9 @@ struct HITListApp: App {
         WidgetDebug.adoptBakedSideStore() // brief 81: a launch for a widget's tap opens the session's side store, sync off
         #endif
         HITFont.installPlatformAppearance()
+        #if os(macOS)
+        PointerKeeper.start() // round 45: an I-beam lasts as long as the mouse is on a text
+        #endif
         // Unit tests run hosted in the app; keep them off the real store and CloudKit.
         isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         if isTesting {
@@ -47,6 +50,7 @@ struct HITListApp: App {
         IntentStore.register(container) // Siri and Shortcuts write through this one container (brief 46).
         HITTips.configure() // first-run tips, once, on this store's own datastore (brief 52).
         Troubleshooting.hideOnce() // 0.9.22: the developer rows of Settings start hidden on every device, once.
+        SoundSet.adoptOnce() // 1.0.4: whoever had the sounds HITList came with gets the new ones, once.
         // Briefs 80, 83, 209: the companions' sky and local time when the app comes forward, and the location question
         // once, a moment after the first task (never on an empty first screen; never in a Debug build without
         // -askLocationAtLaunch YES or dryrun).
@@ -66,6 +70,8 @@ struct HITListApp: App {
         #if DEBUG
         TaskActions.seedSyncLoadIfRequested(in: context) // a store of a few thousand tasks, to time a first sync
         TaskActions.seedGrownStoreIfRequested(in: context) // brief 193: a store shaped like his after the import
+        FlipboardDebug.seedBoardResetIfRequested(in: context) // round 45: a Switchboard that resets in a minute
+        FlipboardDebug.seedSwitchesLeftIfRequested(in: context) // round 45: switches due three days ago
         TaskActions.seedFromNewestBackupIfRequested(in: context) // the move's rehearsal: a side store from the newest backup
         #endif
         // Imports arrive in bursts (one event per zone fetch); dedupe once the burst settles.
@@ -97,9 +103,7 @@ struct HITListApp: App {
         SyncEngineAutoMove.Runner.start(container: container)
         SyncEngineMoveFinish.install(container: container)
         if !isTesting { SyncEngineMoveCheck.startIfDue() } // a device the app moved checks itself once, at rest
-        #if os(macOS)
-        AppUpdate.start() // brief 186: the update dot (a newer build on disk, or a newer version out)
-        #endif
+        AppUpdate.start() // brief 186, and since round 45 on every platform: a newer version is out
     }
 
     var body: some Scene {

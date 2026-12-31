@@ -3,7 +3,7 @@ import SwiftUI
 @testable import HITList
 
 /// Round 24 (brief 121): the engine's light and fade. A character names the inks that give light (`glow`), each casting a
-/// soft halo of its own colour over the body and under its crisp pixels, never cut at the sprite's edge, never laid out;
+/// soft halo of its own color over the body and under its crisp pixels, never cut at the sprite's edge, never laid out;
 /// a frame says how much of the body is there (`fade`) and how bright the light is (`light`); a see-through body may
 /// thin down its rows (`thinning`); Reduce Transparency draws the body solid and fades it no lower than half. A
 /// character with none of it draws exactly as before.
@@ -97,9 +97,9 @@ final class CompanionLightTests: XCTestCase {
         let pad: CGFloat = 10
         let shown = try render(CompanionSprite(character: lit, pose: pose, inks: inks).padding(pad), scale: 3)
         let plain = try render(CompanionSprite(character: dark, pose: pose, inks: inks).padding(pad), scale: 3)
-        // Device pixel of sprite pixel (x, y) at its centre, with the padding.
+        // Device pixel of sprite pixel (x, y) at its center, with the padding.
         func at(_ x: Double, _ y: Double) -> (Int, Int) { (Int((pad + x * 2) * 3), Int((pad + y * 2) * 3)) }
-        // Past the right edge, beside the lantern: light, in the lantern's colour; nothing there without the glow.
+        // Past the right edge, beside the lantern: light, in the lantern's color; nothing there without the glow.
         let (ex, ey) = at(20.4, 9)
         let beyond = shown.at(ex, ey)
         XCTAssertGreaterThan(beyond.alpha, 8, "the halo is not cut at the sprite's edge")

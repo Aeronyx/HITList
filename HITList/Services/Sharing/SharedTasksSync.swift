@@ -68,7 +68,13 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
                 await report(error, doing: "fetch", scope: scope)
             }
         }
-        if reached { await MainActor.run { onProblem?(nil) } }
+        if reached {
+            await MainActor.run {
+                onProblem?(nil)
+                // iCloud answers: the tasks' own engine need not wait out its turn (round 45).
+                SyncEngine.shared?.networkLives(.answer)
+            }
+        }
     }
 
     /// One engine sends what is waiting now (before leaving a list). A failure that is only some records' is resolved
@@ -410,7 +416,7 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
         [.partialFailure, .serverRecordChanged, .batchRequestFailed, .unknownItem, .zoneNotFound, .userDeletedZone].contains(error.code)
     }
 
-    /// Errors CKSyncEngine retries by itself (its documentation's list, quoted at `SaveFailureStep`), and a cancelled
+    /// Errors CKSyncEngine retries by itself (its documentation's list, quoted at `SaveFailureStep`), and a canceled
     /// operation (the switch turned off): nothing to show beyond "Syncing…".
     static func isRetriedByEngine(_ error: CKError) -> Bool {
         [.networkFailure, .networkUnavailable, .zoneBusy, .serviceUnavailable, .requestRateLimited, .operationCancelled,
@@ -419,12 +425,17 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
 
     /// A short line for Sharing…. Brief 199: full storage is worded for whoever reads it (`scope` .owned: my own
     /// storage; .joined: the owner's).
+    ///
+    /// Round 45: never CloudKit's own sentence, which names a domain and a number (`CloudErrorWords`).
     static func describe(_ error: Error, scope: SharedListScope? = nil) -> String {
-        guard let ck = error as? CKError else { return error.localizedDescription }
-        switch ck.code {
+        guard let code = CloudErrorWords.code(of: error) else {
+            let reason = SyncState.shortReason(for: error)
+            return reason == SyncState.networkReason ? unreachable : reason
+        }
+        switch code {
         case .notAuthenticated: return "Sign in to iCloud to use Shared Tasks."
-        case .accountTemporarilyUnavailable: return SharedTasksAccount.notReadyYet.sentence ?? ck.localizedDescription
-        case .networkFailure, .networkUnavailable: return "No connection. Changes will sync when you're back online."
+        case .accountTemporarilyUnavailable: return SharedTasksAccount.notReadyYet.sentence ?? couldNot(code)
+        case .networkFailure, .networkUnavailable, .serverResponseLost: return unreachable
         case .quotaExceeded:
             switch scope {
             case .owned?: return "Your iCloud storage is full, so changes to Shared Tasks can't reach iCloud."
@@ -433,9 +444,12 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
             }
         case .participantMayNeedVerification: return "Open the invitation link again to confirm it's you."
         case .permissionFailure: return "You can't change this list any more."
-        default: return ck.localizedDescription
+        default: return couldNot(code)
         }
     }
+
+    static let unreachable = "Can't reach iCloud. Changes to Shared Tasks go as soon as it answers."
+    private static func couldNot(_ code: CKError.Code) -> String { "Shared Tasks can't sync just now: \(CloudErrorWords.plain(code))." }
 }
 
 /// What the iCloud account's status means for Shared Tasks (brief 199). Apple, `CKAccountStatus.temporarilyUnavailable`:

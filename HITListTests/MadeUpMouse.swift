@@ -2,6 +2,7 @@ import Foundation
 #if os(macOS)
 import AppKit
 import SwiftUI
+@testable import HITList
 #endif
 
 /// Made once, as the test bundle loads (its principal class, `project.yml`).
@@ -57,6 +58,9 @@ private enum PromptWaits {
             MainActor.assumeIsolated { asked === window ? place : farAway }
         }
         method_setImplementation(method, imp_implementationWithBlock(answer))
+        // The pointer is kept to what is under this mouse too, and nobody's buttons are pressed.
+        PointerKeeper.mouse = { window.map { ($0, place) } }
+        PointerKeeper.isPressed = { false }
     }
 
     static func leave() { window = nil }
@@ -100,6 +104,8 @@ private enum PromptWaits {
         let now = ProcessInfo.processInfo.systemUptime
         var left: [() -> Void] = [], entered: [() -> Void] = [], moved: [() -> Void] = []
         for view in all(root) where !view.isHiddenOrHasHiddenAncestor {
+            // A text view makes its area for a window that is displayed and in front, which these are not.
+            if view is NSTextView, view.trackingAreas.isEmpty { view.updateTrackingAreas() }
             for area in view.trackingAreas where area.owner === view {
                 let rect = area.options.contains(.inVisibleRect) ? view.visibleRect : area.rect.intersection(view.visibleRect)
                 let isIn = rect.contains(view.convert(point, from: nil)), wasIn = rect.contains(view.convert(before, from: nil))
@@ -108,6 +114,11 @@ private enum PromptWaits {
                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                                                       trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil) {
                     if isIn { entered.append { view.mouseEntered(with: event) } } else { left.append { view.mouseExited(with: event) } }
+                }
+                if isIn, !wasIn, area.options.contains(.cursorUpdate),
+                   let event = NSEvent.enterExitEvent(with: .cursorUpdate, location: point, modifierFlags: [], timestamp: now, windowNumber: window.windowNumber,
+                                                      context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) {
+                    entered.append { view.cursorUpdate(with: event) }
                 }
                 if isIn, area.options.contains(.mouseMoved),
                    let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: now,

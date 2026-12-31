@@ -116,7 +116,7 @@ struct CompanionPerch: View {
         let left: CGFloat = -spriteWidth + offset.width
         switch spot {
         case .island:
-            // The upright island, a continuous capsule 66 pt across, the sprite centred over it (`alignment`).
+            // The upright island, a continuous capsule 66 pt across, the sprite centered over it (`alignment`).
             let width: CGFloat = IslandMetrics.sideWidth
             let spriteLeft: CGFloat = (width - spriteWidth) / 2 + offset.width
             let rect = CGRect(x: -spriteLeft, y: -offset.height, width: width, height: IslandMetrics.sideHeight)
@@ -135,7 +135,7 @@ struct CompanionPerch: View {
 
     /// The sprite's offset from the host's top-trailing corner: its resting pose's rightmost pixel `spot.trailing`
     /// in from the edge (and the posture's own `inset` further), its seat row on the top edge. On the island (aligned
-    /// top centre) the middle of its resting pose's base is on the crown, and its seat row sinks `spot.sink` into it.
+    /// top center) the middle of its resting pose's base is on the crown, and its seat row sinks `spot.sink` into it.
     static func offset(_ character: CompanionCharacter, spot: Spot) -> CGSize {
         let p = CompanionCharacter.pointsPerPixel
         let posture = character.posture(spot.place)

@@ -1,8 +1,8 @@
 import Foundation
 
 /// Which tasks Claude may see (brief 43). Labels carry the rule, so it needs no schema change:
-/// either only the tasks labelled `sharedLabel` ("Only tasks with @claude", the default since brief 55),
-/// or every task except those labelled `hiddenLabel` ("All tasks but @private").
+/// either only the tasks labeled `sharedLabel` ("Only tasks with @claude", the default since brief 55),
+/// or every task except those labeled `hiddenLabel` ("All tasks but @private").
 ///
 /// `hiddenLabel` hides in both modes (brief 216, second round; until then @claude decided alone in its own): a task that
 /// is @private, or that sits anywhere under one that is, is never Claude's, whatever other label it has. A subtask
@@ -12,9 +12,9 @@ import Foundation
 /// of a Group that holds nothing but hidden tasks never reaches Claude either.
 public struct ClaudeAccessRule: Equatable, Sendable {
     public enum Mode: String, CaseIterable, Sendable {
-        /// Claude sees every task except those labelled `hiddenLabel`.
+        /// Claude sees every task except those labeled `hiddenLabel`.
         case allExceptHidden = "allExcept"
-        /// Claude sees only the tasks labelled `sharedLabel`, and of those none labelled `hiddenLabel`.
+        /// Claude sees only the tasks labeled `sharedLabel`, and of those none labeled `hiddenLabel`.
         case onlyShared = "onlyShared"
     }
 
@@ -25,7 +25,7 @@ public struct ClaudeAccessRule: Equatable, Sendable {
     public var hiddenLabel: String
     public var sharedLabel: String
 
-    /// The default shares nothing until a task is labelled @claude (George, 2026-11-05).
+    /// The default shares nothing until a task is labeled @claude (George, 2026-11-05).
     public init(mode: Mode = .onlyShared, hiddenLabel: String = defaultHiddenLabel,
                 sharedLabel: String = defaultSharedLabel) {
         self.mode = mode

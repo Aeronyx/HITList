@@ -41,7 +41,7 @@ final class EmptyStatesUITests: XCTestCase {
     func testAnEmptyFilterSaysNothingMatches() {
         app.launch()
         go("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         XCTAssertTrue(text("Dated tasks, and tasks with no Group").waitForExistence(timeout: 5),
                       "Browse says what the Inbox holds")
         XCTAssertFalse(text("Default Group").exists)
