@@ -285,35 +285,43 @@ extension IntentActions {
 
     // MARK: Finding the one that is meant
 
-    /// The tasks Siri may mean by `text`: one with that very title, else the open ones that have its words, else those completed in
-    /// the last week ("Mark buy milk as not done"). `CompleteTaskIntent`'s search, a little more forgiving of speech: "the dentist"
-    /// finds "Dentist".
+    /// The tasks Siri may mean by `text`: one with that very title, else the open ones that have its words in theirs, else those
+    /// completed in the last week ("Mark buy milk as not done"). Siri does what it was asked to the only one there is and asks which
+    /// where there are two, so none is given that was not named: not by letters in the middle of a word ("tea" is not "Call the
+    /// team"), nor by its description, as in search (`SaidName`).
     static func tasksMeant(by text: String, in context: ModelContext, now: Date = Date()) throws -> [TaskItem] {
         let text = withoutArticle(text)
         guard !text.isEmpty else { return try suggestedTasks(in: context, now: now) }
-        let open = try openTasks(matching: text, in: context)
-        if !open.isEmpty { return onlyTheNamed(text, open, name: \.title) }
+        let open = TaskOrdering.sorted(try openTopLevelTasks(in: context).filter {
+            FlipboardSwitch.listing(for: $0, now: now) != .hidden && SaidName.isSaid(text, of: $0.title)
+        }, now: now)
+        if open.contains(where: { isNamed($0.title, text) }) { return onlyTheNamed(text, open, name: \.title) }
         var recent = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isCompleted }, sortBy: [SortDescriptor(\.completedAt, order: .reverse)])
         recent.fetchLimit = 300
-        let words = TaskOrdering.searchWords(text), since = now.addingTimeInterval(-7 * 86_400)
+        let since = now.addingTimeInterval(-7 * 86_400)
         let done = try context.fetch(recent).filter {
-            !$0.isSubtask && ($0.completedAt ?? .distantPast) > since && TaskOrdering.matchesSearch($0, words: words)
+            !$0.isSubtask && ($0.completedAt ?? .distantPast) > since && SaidName.isSaid(text, of: $0.title)
         }
-        return onlyTheNamed(text, done, name: \.title)
+        // "Buy milk" is done, "Buy milk and eggs" is not: Siri asks which of the two.
+        return open.isEmpty ? onlyTheNamed(text, done, name: \.title) : open + done.filter { isNamed($0.title, text) }
     }
 
-    /// The Groups Siri may mean, and whether the Inbox is one: "Home", "my Home list", "the inbox".
+    /// The Groups Siri may mean, and whether the Inbox is one: "Home", "my Home list", "the inbox". By their words, as a task is.
     static func groupsMeant(by text: String, in context: ModelContext) throws -> (inbox: Bool, groups: [Project]) {
         var text = withoutArticle(text)
-        func found() throws -> (inbox: Bool, groups: [Project]) {
-            let groups = onlyTheNamed(text, try self.groups(matching: text, in: context), name: \.name)
+        let all = try self.groups(in: context)
+        guard !text.isEmpty else { return (false, all) }
+        func found() -> (inbox: Bool, groups: [Project]) {
+            let groups = onlyTheNamed(text, all.filter { SaidName.isSaid(text, of: $0.name) }, name: \.name)
             return (InboxGroup.isNamed(text, groups: groups.map(\.name)), groups)
         }
-        let first = try found()
+        // "My list" is not "Reading list": it names none, and what is in none is in the Inbox.
+        if ["list", "group"].contains(text.lowercased()), !all.contains(where: { isNamed($0.name, text) }) { return (true, []) }
+        let first = found()
         guard !first.inbox, first.groups.isEmpty,
               let word = ["list", "group"].first(where: { text.lowercased().hasSuffix(" " + $0) }) else { return first }
         text = String(text.dropLast(word.count + 1))
-        return try found()
+        return found()
     }
 
     private static func withoutArticle(_ text: String) -> String {
@@ -324,7 +332,11 @@ extension IntentActions {
 
     /// Those called just `text`, when there are any: Siri asks which one is meant only where it can't be told.
     private static func onlyTheNamed<Item>(_ text: String, _ items: [Item], name: (Item) -> String) -> [Item] {
-        let named = items.filter { name($0).compare(text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        let named = items.filter { isNamed(name($0), text) }
         return named.isEmpty ? items : named
+    }
+
+    private static func isNamed(_ name: String, _ text: String) -> Bool {
+        name.compare(text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
     }
 }
