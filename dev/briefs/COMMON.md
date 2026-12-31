@@ -24,7 +24,7 @@ settings; `ModelContainerFactory.groupStoreURL`). `HITList/Support/Debouncer.swi
 ## Environment (each of these cost hours to learn)
 
 - Every xcodebuild / swift / xcrun command needs `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`
-  (xcode-select points at CommandLineTools). Xcode 27.2, macOS 27.2.1.
+  (xcode-select points at CommandLineTools). Xcode 27.3, macOS 27.3.1; the simulators run iOS 27.2.
 - The Xcode project is generated: edit `project.yml`, run `xcodegen generate`; never hand-edit the
   xcodeproj. `HITList/HITList.entitlements` is generated from `project.yml`;
   `HITList/HITList-macOS.entitlements` is hand-maintained. Do not add entitlements unless your brief
@@ -46,7 +46,7 @@ settings; `ModelContainerFactory.groupStoreURL`). `HITList/Support/Debouncer.swi
 - `scripts/release.sh` uploads to App Store Connect: never run it, never edit it.
 - The home-server backup prototype (`server/`, `BackupService.swift`) was removed on 2026-11-05; do not rebuild it.
 - Work in the git worktree you were started in, on its branch. Commit per sub-item with clear
-  messages ending in `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Do not push, do not
+  messages ending in `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. Do not push, do not
   open a PR, do not merge, do not switch branches. Touch only the files your brief lists; another
   session is editing the rest of the app at the same time.
 - George reads instructions only in chat. Anything they must do goes in your final message with exact
@@ -69,6 +69,25 @@ session's build installed over the others'. Make your own at the start and delet
 Simulator tool using that UDID, and run iOS tests as `SIMULATOR=HITList-NN scripts/test.sh ios`. When done:
 `xcrun simctl shutdown <UDID>` then `xcrun simctl delete <UDID>`, and say so in the report. Never touch another
 session's simulator, never quit George's `/Applications/HITList.app`, and quit any Debug Mac app you started.
+
+## Round 45 (2026-12-30, night, for 1.0.4; briefs 240 to 247 in parallel; `ROUND-45.md` says why and who owns what)
+
+1.0.3 (build 41) is released and is what everyone runs. George sleeps while you work; what you build is used tomorrow.
+
+- **Base**: the branch `round-45`: first command `git merge --ff-only round-45`. Then read `CLAUDE.md`'s pointers no further than this file's two top sections, this block, the Round 44 record and your brief.
+- **Commits** end `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`, a commit per part, each of which builds. **Never commit `HITList.xcodeproj`** (run `xcodegen` for yourself; the supervisor generates it at the merge). No `@Model` change, no new record type,
+  no new entitlement or Info.plist key but one your brief names (in `project.yml` with the generated `Info.plist`). You do not push, merge, switch branches or run `scripts/release.sh`.
+- **Nine others work in the same app.** Keep to what your brief owns; elsewhere the smallest change in one place, nothing moved or reformatted, new code in new files.
+- **The machine is shared.** Build, test and use a simulator only through the tool your prompt names; it queues the heavy work (three builds or Mac runs, two simulators at a time). Run the classes your change touches, not the whole suites: the supervisor runs those once, on
+  everything together. The iPad, the Duo and "HITList 16" simulators are the supervisor's; the tool gives you others.
+- **American spelling** in everything you write from now on, code and comments too: color, gray, center, behavior (George, tonight).
+- **The real app**: `/Applications/HITList.app` runs and holds George's real tasks. Never quit, open or click it, never read its container, never read the system log for its titles. Every app you start names its own store (`HITLIST_STORE_SUFFIX`, `-disableCloudKit YES`, on the Mac
+  `-ApplePersistenceIgnoreState YES`). Mouse and key events only inside your own process.
+- **CloudKit, the relay, Todoist, the HITList connector's tools**: none of them is asked by you, in no environment.
+- **Words on the screen**: plain, short, sentence case, no jargon, no blame. Never a real task's title, a place, a name or an address in a test, a picture or a commit: the repository is public.
+- **Hover** goes through `hitHover`. **After a failed save** `takeBack()`. A test waits with `EventLoop`, never by the clock alone, and must pass with nine others running.
+- **Report** (your final message, 60 lines at most): the branch and its last commit; what changed, per commit; the choices George might reverse; how each point of the brief was proven (numbers, tests by name, pictures by path); what is not proven or left out; the lines you would put
+  into the changelog and What's New (you do not edit those two).
 
 ## Round 44 record (what the next builders need to know)
 
@@ -293,7 +312,7 @@ Wave 1 is on master: the contract, `RecordMerge` (138), `SyncCore` (139), `FakeC
 uploaded, and this round is **0.9.11**: a bolt that checks the records again, creatures that move every 4 to 12
 seconds and cheer a completed task, Flint's blink and rain, Phase's rain look, Quill's corner, the calendar made
 findable with a card and Add to Calendar, "Human-In-The-List" once, and an import from Todoist. Sessions are Opus
-5.5 (commits end `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`), the supervisor a Fable 5.2 chat.
+5.5 (commits end `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`), the supervisor a Fable 5.2 chat.
 George has 0.9.9 in hand and is not waiting on you: nobody waits for him, and the supervisor forwards your sheet
 to him the moment it arrives. **No schema change, by anyone.**
 - **Sync is the supervisor's own this round** (`Services/Sync/*`, `CloudSyncMonitor.swift`, `SyncState.swift`,
@@ -496,7 +515,7 @@ nobody waits for him, and the supervisor forwards your sheet to him the moment i
 
 ## Round 23 (2026-11-12, mid-morning; briefs 116–120 in parallel, all five drawing; `ROUND-23.md` says why)
 0.9.6 (26) is released; this round is **0.9.7**: the creatures, a third time. Sessions are Opus 5.5 (commits end
-`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`), the supervisor a Fable 5.2 chat. George is awake and
+`Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`), the supervisor a Fable 5.2 chat. George is awake and
 has said "Please work freely to iterate on these creatures": nobody waits for him, and the supervisor forwards
 your concept sheet to him the moment it arrives. **No schema change, no engine change.**
 - **The rule this round: change the least that answers his words.** George on 0.9.6: "Hush is actually the perfect
@@ -793,7 +812,7 @@ stops and reports.
 
 ## Round 17 (2026-11-10; briefs 74–78 in parallel; `ROUND-17.md` says why)
 0.9.0 (21) is released; this round is **0.9.1** (each release bumps the version by 0.0.1 again). Sessions are Opus
-5.5 (commits end `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`), the supervisor a Fable 5.2 chat. **No
+5.5 (commits end `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`), the supervisor a Fable 5.2 chat. **No
 schema change this round**: a fix that needs one stops and reports.
 - Ownership: 74 `widgets` (xhigh) new `HITListWidgets/`, `Services/Widgets/`, `Services/DeepLinks/`, core's widget
   snapshot, `project.yml` (the extension target, the version lines, the URL scheme), one line in `HITListApp`. 75
@@ -1222,7 +1241,7 @@ so does the Round 34 block's "There is time". What is new, and what holds from r
 - **Pictures** go in `round-38/<brief number>/` in the notes folder
   (`~/Library/Application Support/Claude/side-session-notes/local_8995b93d-4779-400a-855f-77db7b4e0b1d/`), an iPhone 16
   simulator for anything George will hold in his hand (393 × 852 pt), named in your report with a line each.
-- **Commits** end `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. The repository is public: no person's
+- **Commits** end `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. The repository is public: no person's
   address, surname, home folder, device id or real task in a file or a commit message.
 - **Read**: the two sections at the top of this file, the Round 33 block, this block, the Round 37 record, your
   brief, then what it names. Not the older blocks.
@@ -1312,7 +1331,7 @@ block's "There is time". What is new:
   before you report (`scripts/test.sh`), and the UI classes your brief names. `pmset -g batt` before a long run.
 - **Pictures** go in `round-37/<brief number>/` in the notes folder, an iPhone 16 simulator for anything George will
   hold in his hand (393 × 852 pt), named in your report with a line each.
-- **Commits** end `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. The repository is public: no person's
+- **Commits** end `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. The repository is public: no person's
   address, surname, home folder, device id or real task in a file or a commit message.
 - **Read**: the two sections at the top of this file, the Round 33 block, this block, the Round 36 record, your
   brief, then what it names. Not the older blocks.
@@ -1545,7 +1564,7 @@ they make sense; where they differ from this block, this block is right.
   committed text). Reading Apple's documentation on the web is welcome; nothing of the project's or of George's goes
   into a request.
 - **Code agents (briefs marked code)** work in the worktree they were started in, on its branch, touch only the files
-  their brief lists, commit per item (`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`), and never push,
+  their brief lists, commit per item (`Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`), and never push,
   merge, switch branches, run `scripts/release.sh`, `sudo` or `rm -rf`. One derived-data folder
   (`-derivedDataPath build.noindex/<brief number>` inside your worktree): the disk has about 40 GB free and nine
   agents share it. A simulator of your own if you need one (`HITList-<brief number>`), deleted at the end. Never
