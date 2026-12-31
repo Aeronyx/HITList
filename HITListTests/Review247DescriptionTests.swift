@@ -201,4 +201,63 @@ final class Review247DescriptionTests: XCTestCase {
             XCTAssertEqual(try context.fetch(FetchDescriptor<TaskItem>()).map(\.notes), hasCopy ? ["Bring two towels"] : [])
         }
     }
+
+    // MARK: A shared task
+
+    private func sharedRow(_ notes: String) throws -> (SharedRows, SharedTasksStore, SharedTaskRef) {
+        let store = SharedTasksStore(persistence: .memory)
+        store.setMe("_me000000000000000000000000000000")
+        let list = try store.createList(title: "Shared Tasks")
+        let task = try store.addTask(to: list.id, title: "Book the cabin", notes: notes)
+        return (SharedRows(store: { store }), store, SharedTaskRef(taskID: task.id, listID: list.id))
+    }
+
+    /// iOS may end the app while it is in the background, and typing in a shared task's card went with it; a task of one's own is saved then.
+    func testASharedDescriptionLandsWhenTheAppIsLeft() throws {
+        let context = try store()
+        let (rows, _, ref) = try sharedRow("Two nights")
+        let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "Review247")!, sharedRows: rows)
+        popouts.openShared(ref)
+        let window = show(popouts, context)
+        let field = try field(in: window)
+        type(" near the lake\n- ", into: field)
+        XCTAssertEqual(rows.row(ref.taskID)?.task.notes.value, "Two nights")
+        stage.phase = .background
+        spin(1) { rows.row(ref.taskID)?.task.notes.value != "Two nights" }
+        XCTAssertEqual(rows.row(ref.taskID)?.task.notes.value, "Two nights near the lake")
+        stage.phase = .active
+        spin(0.2)
+        XCTAssertEqual(field.editor.notes.text, "Two nights near the lake\n•\t", "and the card is as it was left")
+        XCTAssertTrue(popouts.state.isSharedTaskOpen)
+    }
+
+    func testASharedDescriptionLandsWhenTheCardIsTakenAway() throws {
+        let context = try store()
+        let (rows, _, ref) = try sharedRow("Two nights")
+        let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "Review247")!, sharedRows: rows)
+        popouts.openShared(ref)
+        let window = show(popouts, context)
+        type(" near the lake", into: try field(in: window))
+        popouts.closeAll()
+        spin(2) { rows.row(ref.taskID)?.task.notes.value != "Two nights" }
+        XCTAssertEqual(rows.row(ref.taskID)?.task.notes.value, "Two nights near the lake")
+    }
+
+    /// Another member gives the task a new name while its card is open here and only the description is typed in: the name went back.
+    func testAnotherMembersTitleStands() throws {
+        let (rows, store, ref) = try sharedRow("Two nights")
+        var draft = SharedTaskDraft(task: try XCTUnwrap(rows.row(ref.taskID)).task)
+        try store.setTitle("Book the big cabin", task: ref.taskID, in: ref.listID)
+        XCTAssertFalse(draft.hasPendingChanges(for: try XCTUnwrap(rows.row(ref.taskID)).task), "nothing typed, nothing to ask about")
+        draft.notes = "Three nights"
+        XCTAssertTrue(try draft.commit(to: XCTUnwrap(rows.row(ref.taskID)), in: rows))
+        XCTAssertEqual(rows.row(ref.taskID)?.task.title.value, "Book the big cabin")
+        XCTAssertEqual(rows.row(ref.taskID)?.task.notes.value, "Three nights")
+        // And one that is typed is saved, the space after it still in its field when the app was only left.
+        draft.title = "Book it by Friday "
+        try draft.commitOnLeaving(to: XCTUnwrap(rows.row(ref.taskID)), in: rows)
+        XCTAssertEqual(rows.row(ref.taskID)?.task.title.value, "Book it by Friday")
+        XCTAssertEqual(draft.title, "Book it by Friday ")
+        XCTAssertFalse(draft.hasPendingChanges(for: try XCTUnwrap(rows.row(ref.taskID)).task))
+    }
 }
