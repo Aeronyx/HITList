@@ -146,4 +146,38 @@ final class HandSortReviewTests: XCTestCase {
         try letGo(topmost + 3, beside: topmost)
     }
     #endif
+
+    // MARK: What a drag says of the tasks it passes
+
+    /// A task is deleted on the phone, which is away; on the Mac another is dragged past the place where it still stands. It was back on
+    /// both: the drag had dated every task above the row it moved, and a change after a deletion wins.
+    func testADragDoesNotBringBackWhatWasDeletedOnTheOtherDevice() async throws {
+        for macIsFirst in [true, false] {
+            let (mac, phone) = try await two(["One", "Two", "Three", "Four", "Five"])
+            TaskActions.delete(try task("Two", phone.context), in: phone.context)
+            await phone.engine.settle()
+            try await later()
+            try drag("Five", above: "Four", in: inbox(mac.context), mac.context)
+            if macIsFirst { try await meet(mac, phone) } else { try await meet(phone, mac) }
+            for device in [mac, phone] {
+                XCTAssertEqual(try titles(inbox(device.context)), ["One", "Three", "Five", "Four"], "\(device.name), the Mac first: \(macIsFirst)")
+            }
+        }
+    }
+
+    /// What Claude asked for while no device was there is not done to a task that the person has changed since, and Undo last import says
+    /// how many of its tasks they have changed. A drag changes the one that is dragged.
+    func testADragIsAChangeOfTheOneTaskThatIsDragged() throws {
+        let w = ClaudeToolsWorld()
+        let tasks = try ["One", "Two", "Three", "Four"].map { try w.insert($0, due: w.day(0)) }
+        w.cameAt = w.day(0, hour: 15)
+        try drag("Four", above: "Three", in: inbox(w.context), w.context)
+        XCTAssertEqual(try titles(inbox(w.context)), ["One", "Two", "Four", "Three"])
+        let answer = w.call(ClaudeTools.completeTasks, on: tasks[0], tasks[3])
+        XCTAssertEqual(tasks.map(\.isCompleted), [true, false, false, false], answer.text)
+        let context = store(), imported = try add(["One", "Two", "Three", "Four"], in: context)
+        let receipt = TodoistImporter.Receipt(date: Date(timeIntervalSinceReferenceDate: 60), taskIDs: imported.map(\.id), checklistIDs: [], groupIDs: [], labelIDs: [])
+        try drag("Four", above: "Three", in: inbox(context), context)
+        XCTAssertEqual(try TodoistImporter.changedSince(receipt, in: context).changed, 1)
+    }
 }

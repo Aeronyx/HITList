@@ -378,12 +378,14 @@ enum TaskActions {
     }
 
     /// Writes the places a row dragged in a list sorted by hand asks for (`ManualOrder.changes`), to those tasks alone, in one save.
-    static func place(_ tasks: [TaskItem], at places: [UUID: Int], in context: ModelContext) {
+    /// Only the one that was `moved` is dated: the others get a number on the way, and nobody has changed them. Dated too, each of them
+    /// came back if another device had deleted it before the drag, and was left alone by what Claude had asked for before it.
+    static func place(_ tasks: [TaskItem], at places: [UUID: Int], moved: UUID, in context: ModelContext) {
         guard !places.isEmpty else { return }
         for task in tasks {
             guard let place = places[task.id], task.sortOrder != place else { continue }
             task.sortOrder = place
-            task.touch()
+            if task.id == moved { task.touch() }
         }
         do { try context.saveUnlessHeld() } catch { context.takeBack() }
     }

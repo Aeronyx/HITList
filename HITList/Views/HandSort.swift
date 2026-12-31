@@ -18,7 +18,7 @@ struct HandSort {
         guard row.ownTask != nil else { return popouts.showSharedRefusal() }
         let places = ManualOrder.changes(moving: id, to: offset, in: rows.map { .init(id: $0.id, number: Self.place(of: $0)) })
         withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
-            TaskActions.place(rows.compactMap(\.ownTask), at: places, in: context)
+            TaskActions.place(rows.compactMap(\.ownTask), at: places, moved: id, in: context)
         }
     }
 
