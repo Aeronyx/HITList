@@ -8,10 +8,11 @@ import HITListCore
 ///
 /// - × (close) and "…" (duplicate, move, a day earlier / later, delete) at the top.
 /// - The title card: the check circle and the title, the description under it once it has one (or the
-///   Description pill is tapped), then the Group row and the date row (with the time and the repeat),
-///   which open the Group and date cards. The title reads quick-add phrases typed in it (brief 65): they
-///   light up as in the quick-add card, the rows and pills below show what they set (`EditorFields`), and
-///   Confirm saves them (`TitlePhrases`). Picking a value replaces a typed phrase of its kind.
+///   Description pill is tapped), in a box with its formatting while it is written in (`NotesBox`), then the
+///   Group row and the date row (with the time and the repeat), which open the Group and date cards. The title
+///   reads quick-add phrases typed in it (brief 65): they light up as in the quick-add card, the rows and pills
+///   below show what they set (`EditorFields`), and Confirm saves them (`TitlePhrases`). Picking a value replaces
+///   a typed phrase of its kind.
 /// - A sideways row of pills: Description, Priority, Reminder, Labels, Repeat, Deadline, Location,
 ///   outlined until set, filled with their value once set.
 /// - The Flipboard row for a repeating task, then the "Sub-tasks" checklist (`SubtaskChecklist`).
@@ -330,29 +331,29 @@ struct TaskPopout: View {
         let priority = shown.priority
         let look = HighlightTextStyle.editorTitle(isChecked: isChecked, isCompleted: task.isCompleted)
         return EditorCard {
-            HStack(alignment: .top, spacing: EditorMetrics.gap) {
-                Button(action: toggleCompletion) {
-                    Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: EditorMetrics.checkSize, weight: .light))
-                        .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.titleLine)
-                        .foregroundStyle(isChecked ? (priority == .p4 ? Theme.accent : priority.color)
-                                         : priority == .p4 ? Theme.secondaryText : priority.color)
-                        .contentTransition(isChecked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
-                        .hitCelebratePop(trigger: pops)
-                        .contentShape(Rectangle())
-                        #if os(macOS)
-                        // 24 × 24 (brief 99; the 22 pt icon column made it 22 × 24): a point of the empty space each side.
-                        .hitOutset(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
-                        #endif
-                }
-                .buttonStyle(.plain)
-                #if os(macOS)
-                .hitOutsetLayout(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
-                #endif
-                .accessibilityLabel(task.isCompleted ? "Mark incomplete" : "Complete task")
-                .accessibilityIdentifier("popoutCheckbox")
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: EditorMetrics.gap) {
+                    Button(action: toggleCompletion) {
+                        Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: EditorMetrics.checkSize, weight: .light))
+                            .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.titleLine)
+                            .foregroundStyle(isChecked ? (priority == .p4 ? Theme.accent : priority.color)
+                                             : priority == .p4 ? Theme.secondaryText : priority.color)
+                            .contentTransition(isChecked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
+                            .hitCelebratePop(trigger: pops)
+                            .contentShape(Rectangle())
+                            #if os(macOS)
+                            // 24 × 24 (brief 99; the 22 pt icon column made it 22 × 24): a point of the empty space each side.
+                            .hitOutset(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
+                            #endif
+                    }
+                    .buttonStyle(.plain)
+                    #if os(macOS)
+                    .hitOutsetLayout(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
+                    #endif
+                    .accessibilityLabel(task.isCompleted ? "Mark incomplete" : "Complete task")
+                    .accessibilityIdentifier("popoutCheckbox")
 
-                VStack(alignment: .leading, spacing: HITSpacing.xs) {
                     // The quick-add card's field (brief 65): phrases light up as typed; a click, a tap or Backspace
                     // right after one keeps it as text. Return never adds a line: the Mac confirms, the iPhone's
                     // plain "return" key does nothing (brief 36, `TitleReturn`).
@@ -371,17 +372,17 @@ struct TaskPopout: View {
                         .accessibilityIdentifier("editorTitle")
                         // The reminder list on "!", as in the quick-add card (brief 175).
                         .reminderList(reminderList(shown: shown))
-                    if showsNotes {
-                        NotesField(placeholder: "Description", text: $draft.notes, focus: $notesFocused, formatter: notesFormatter,
-                                   onSubmit: confirm)
-                            .transition(.opacity)
-                            .accessibilityIdentifier("editorDescription")
-                    }
+                }
+                .padding(.horizontal, EditorMetrics.inset)
+                if showsNotes {
+                    NotesBox(text: $draft.notes, focus: $notesFocused, formatter: notesFormatter, isGoing: isClosing,
+                             identifier: "editorDescription", onExit: requestClose, onSubmit: confirm)
+                        .padding(NotesBox.outsets)
+                        .transition(.opacity)
                 }
             }
-            .padding(.horizontal, EditorMetrics.inset)
             .padding(.top, EditorMetrics.inset)
-            .padding(.bottom, HITSpacing.m)
+            .padding(.bottom, showsNotes ? 0 : HITSpacing.m)
 
             // While a Group is typed ("#Work"), the row shows it as it will be saved; otherwise the task's own.
             if let typedGroup { typedGroupRow(typedGroup) } else { groupRow }
@@ -589,6 +590,7 @@ struct TaskPopout: View {
                        isSelected: hasNotes,
                        size: .compact) {
             withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) { showsNotes = true }
+            notesFormatter.expect()
             Task { @MainActor in notesFocused = true }
         }
         .accessibilityIdentifier("editorDescriptionPill")
@@ -745,11 +747,10 @@ struct TaskPopout: View {
     // MARK: Footer
 
     /// Just Confirm, on the editor's ground: no divider and no "Created" line (brief 36; the dates are in
-    /// the "…" menu); at its start the description's formatting while it is written in.
+    /// the "…" menu).
     private var footer: some View {
-        HStack(spacing: 0) {
-            NotesFormatBar(formatter: notesFormatter)
-            Spacer(minLength: HITSpacing.m)
+        HStack(spacing: HITSpacing.m) {
+            Spacer(minLength: HITSpacing.s)
             // The quick-add card's send pill (George: "ideally the same as the Confirm add task button").
             ConfirmPill(action: confirm)
             .keyboardShortcut(.return, modifiers: .command)

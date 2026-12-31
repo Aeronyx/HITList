@@ -21,23 +21,40 @@ protocol NotesTextView: AnyObject {
     func editorDidChange(text: Bool)
 }
 
-/// What the formatting buttons show, and where they reach the description (round 44, brief 232). Held by the card, read by the
-/// buttons alone, so a caret that moves draws them again and not the card.
+/// What the formatting buttons show, and where they reach the description (round 44, brief 232). Held by the card and read by the box
+/// (`NotesBox`: are they up?) and the buttons (what is on at the caret), so a caret that moves draws them again and not the card.
 @MainActor
 @Observable
 final class NotesFormatter {
-    /// The description has the keyboard and may be changed: the buttons are there.
+    /// The description has the keyboard and may be changed.
     private(set) var isWriting = false
+    /// It will have it in a moment (`expect`).
+    private(set) var isExpected = false
     private(set) var style: NotesStyle = []
     private(set) var list: NotesList?
     @ObservationIgnored weak var editor: NotesEditor?
+
+    /// The buttons are there.
+    var isUp: Bool { isWriting || isExpected }
 
     init() {}
 
     func show(isWriting: Bool, style: NotesStyle, list: NotesList?) {
         set(\.isWriting, isWriting)
+        if isWriting { set(\.isExpected, false) }
         set(\.style, style)
         set(\.list, list)
+    }
+
+    /// Somebody asked for the description, and the keyboard is on its way to it: the buttons come with the box, in one motion, and not a
+    /// third of a second later. Not for ever, if it never gets there.
+    func expect() {
+        guard !isWriting else { return }
+        set(\.isExpected, true)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.set(\.isExpected, false)
+        }
     }
 
     /// Told twice. A change is told before it is made, and where another transaction is still waiting (the keyboard's report, as a click

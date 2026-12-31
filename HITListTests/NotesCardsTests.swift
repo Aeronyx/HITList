@@ -85,6 +85,32 @@ final class NotesCardsTests: XCTestCase {
         XCTAssertEqual(task.notes, "Bring:\n- milk", "⌘Return saves, without the empty item")
     }
 
+    /// Esc as the keyboard sends it to the description, and nothing else that might hear it (the ×'s own shortcut is asked before the text, in a
+    /// window as in the tests that try it): the card asks before it drops what was typed, then closes; with nothing typed it closes at once.
+    func testEscapeFromTheDescriptionIsTheCards() throws {
+        let task = TaskItem(title: "Pack for the trip", notes: "Bring:")
+        container.mainContext.insert(task)
+        try container.mainContext.save()
+        for typing in [" milk", ""] {
+            controllers.forEach { $0.open(task) }
+            EventLoop.wait(0.5)
+            window.makeFirstResponder(try field())
+            type(typing)
+            EventLoop.wait(0.2)
+            press("\u{1B}", code: 53)
+            EventLoop.wait(0.5)
+            if !typing.isEmpty {
+                XCTAssertTrue(controllers.allSatisfy(\.state.isTaskOpen), "it asks first")
+                press("\u{1B}", code: 53)
+            }
+            wait(2) { controllers.contains { !$0.state.isTaskOpen } }
+            XCTAssertTrue(controllers.contains { !$0.state.isTaskOpen }, "\(typing.debugDescription): closed")
+            XCTAssertEqual(task.notes, "Bring:", "and what was typed is dropped")
+            controllers.forEach { $0.closeAll() }
+            EventLoop.wait(0.5)
+        }
+    }
+
     func testQuickAddsDescription() throws {
         for popouts in controllers {
             popouts.openQuickAdd(.inbox)
