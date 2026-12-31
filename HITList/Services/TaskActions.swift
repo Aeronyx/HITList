@@ -10,7 +10,8 @@ enum TaskActions {
     static func create(from parsed: QuickAddResult, defaultProject: Project?, defaultLabel: TaskLabel?, in context: ModelContext) throws -> TaskItem {
         let title = TaskLimits.clampedTitle(parsed.title)
         guard !title.isEmpty else { throw ActionError.emptyTitle }
-        let waiting = Set(context.insertedModelsArray.map(\.persistentModelID))
+        // Under a held save nothing is saved here, and nothing can fail: a thousand pasted lines never ask this a thousand times.
+        let waiting: Set<PersistentIdentifier> = holdsSaves ? [] : Set(context.insertedModelsArray.map(\.persistentModelID))
 
         var project = defaultProject
         if let name = parsed.projectName { project = try group(typed: name, in: context) }
