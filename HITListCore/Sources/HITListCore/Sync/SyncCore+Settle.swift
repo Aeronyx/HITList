@@ -419,13 +419,21 @@ extension SyncCore {
     }
 
     /// The supervisor's rule of 2026-11-15 (review finding 1): **a deletion arriving from iCloud never takes with it
-    /// an item that was made or changed here after that deletion.** Before a task's deletion is written, every
+    /// an item that was made or changed after that deletion.** Before a task's deletion is written, every
     /// sub-task the device holds under it (at any depth) is settled as if its own deletion had arrived at the same
-    /// moment D (the parent marker's time): unchanged here since its base, or last changed here at or before D, it goes
-    /// with the parent, named in the same apply and stamped with D (not "now": it would beat a later change made
-    /// elsewhere); made here (no base), changed here after D, or moved under the parent here (its base says another
-    /// parent or none), it stays: written out from under the parent, its whole record keeping the parent as a reference
-    /// it waits for (section 8), and then sent like any change.
+    /// moment D (the parent marker's time): last changed at or before D, it goes with the parent, named in the same
+    /// apply and stamped with D (not "now": it would beat a later change made elsewhere); made here and not in iCloud yet
+    /// (no base), changed after D, or moved under the parent here (its base says another parent or none), it stays:
+    /// written out from under the parent, its whole record keeping the parent as a reference it waits for (section 8), and
+    /// then sent like any change.
+    ///
+    /// By the two times alone (round 45, found by the review of brief 247). Until then a sub-task unchanged since its base
+    /// went too, whatever its time. In M9 that is right: a marker of the item's own is never earlier than the version it
+    /// deletes, so an item still at its base was changed before it. The parent's marker says nothing of the kind about what
+    /// is under the parent: a base later than D is a change made after the deletion that has reached iCloud already, by
+    /// this device or another, and it was deleted everywhere, a whole task of its own if it had been moved here. And had the
+    /// deleting device seen it all the same (its clock runs behind), the sub-task's own marker is on its way with the
+    /// parent's, never earlier than that version, and takes it.
     ///
     /// And section 8 for a Group, label or board deleted here: the records on the device that point at it keep that
     /// reference in their whole record, as one they wait for, whether iCloud has heard of it or not (brief 145, seed
@@ -481,9 +489,8 @@ extension SyncCore {
                 let entry = entries[child.key]
                 let base = entry?.base
                 let sameParent = base?.isDeleted == false && base?.fields["parent"] == .reference(parent)
-                let unchanged = base.map { RecordMerge.same(Self.whole(child, waiting: waitsFor(child.key)), $0) } ?? false
                 let before = (child.updatedAt ?? .distantPast) <= at
-                if sameParent, unchanged || before {
+                if sameParent, before {
                     out.writes.append(LocalWrite(key: child.key, expected: child, record: nil))
                     if var noticed = entry, noticed.deletedHereAt == nil {
                         noticed.deletedHereAt = at
@@ -497,7 +504,7 @@ extension SyncCore {
                     free.fields["parent"] = nil
                     out.writes.append(LocalWrite(key: child.key, expected: child, record: free))
                     wait(child.key, "parent", .reference(parent))
-                    log("\(child.key): made or changed here after the task above it was deleted in iCloud; it stays")
+                    log("\(child.key): made or changed after the task above it was deleted; it stays")
                 }
             }
         }

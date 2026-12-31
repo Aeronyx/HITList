@@ -658,6 +658,7 @@ public actor SyncSimulation {
         findings += SyncInvariants.sameEverywhere(devices: devices, cloud: cloud, except: intent.heldBack)
         findings += SyncInvariants.noLostEdit(devices: devices, cloud: cloud, intent: intent)
         findings += SyncInvariants.nothingComesBack(devices: devices, cloud: cloud, intent: intent)
+        findings += SyncInvariants.laterStays(cloud: cloud, intent: intent)
         findings += observed.findings
         findings += SyncInvariants.oneOfEach(devices: devices)
         findings += SyncInvariants.whole(devices: devices, cloud: cloud)

@@ -432,14 +432,25 @@ ledger file lost whole, or one that belonged to another store file, takes these 
     A name the person took off a set while its item was here likewise (`<field>.removed` in the wait).
   - What is waiting to go is sent with the items pointed at before those that point at them (`SyncSchema.types`
     order, a task after its parent), so iCloud rarely holds a record ahead of its target.
-- **A deletion that arrives never takes with it an item made or changed here after it** (found by the review,
+- **A deletion that arrives never takes with it an item made or changed after it** (found by the review,
   finding 1: a sub-task added or edited under a task after another device deleted that task vanished with it, and
   an older one's marker then deleted it everywhere). Before a task's deletion is written, every sub-task the device
-  holds under it is settled as if its own deletion had arrived at the same moment: unchanged here, or last changed
-  at or before that moment: it goes, named as a deletion of its own; made here, changed here after it, or moved
-  under the task here: it stays, written out from under the task first (its `parent` then waits, as above). And
+  holds under it is settled as if its own deletion had arrived at the same moment: last changed at or before that
+  moment: it goes, named as a deletion of its own; changed after it, made here and not in iCloud yet, or moved
+  under the task here since the two last agreed: it stays, written out from under the task first (its `parent` then
+  waits, as above: a task put back takes it in again). And
   the store is strict: it deletes exactly the rows the writes name, and a deletion whose cascade would take a row
   no write names comes back stale and deletes nothing.
+  - **The two times alone decide it, so every device decides the same, whichever of the two reached iCloud first**
+    (round 45, found by the review of brief 247). Until then a sub-task unchanged since its base went too, whatever
+    its time. For an item's own marker that is right (M9): a marker is never earlier than the version it deletes, so
+    an item still at its base was changed before it. The marker of the task above says nothing of the kind: a base
+    later than it is a change made after the deletion that has reached iCloud already, and it was deleted everywhere,
+    with a marker older than the change. That is the usual order: the phone, away, deletes a task; the Mac renames one
+    of its lines, or moves another task under it, and has that in iCloud a second later; then the phone is back.
+  - A deleting device that had seen the later version all the same (its clock runs behind) sends the sub-task's own
+    marker with the task's, no earlier than that version, and it goes: at the worst, when a page of the fetch ends
+    between the two, it is a task of its own for that moment.
 - A type this build does not know is ignored and nothing is kept for it.
 - `Meta/meta` with a `formatVersion` above `SyncSchema.formatVersion`: the engine holds (`needsUpdate`).
 - After a fetch that wrote anything the app runs what the mirror's import used to trigger (the name deduplication,
@@ -469,6 +480,10 @@ ledger file lost whole, or one that belonged to another store file, takes these 
    - **I9 References kept**: no device sends a record without a reference iCloud holds unless a person on that
      device made the item or changed that field (section 8).
    - **I10 Accounts apart**: each account's iCloud holds only that account's items.
+   - **I11 Kept at a sign-out**: what was on the device is still there, as it was.
+   - **I12 Later stays** (round 45): when the last thing anybody did to an item was to make or change it, iCloud does
+     not hold it as deleted by an older deletion, of the item or of a task it was under. I2 leaves out every item
+     under a deleted task, so no run had ever judged those.
    Round 45 put `PatientTransport` on every device's road (`HITLIST_SIM_PATIENT=1`), as the app has it, and had requests
    hang, a send also after iCloud had taken the batch, on devices that stand still meanwhile: 540 histories of 300 steps
    (60 of each set but `all`), 40,500 records made, 80,600 saves accepted, 1,900 conflicts settled, 2,800 crashes ridden

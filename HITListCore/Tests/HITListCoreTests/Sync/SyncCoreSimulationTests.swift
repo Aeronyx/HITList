@@ -342,6 +342,10 @@ final class SyncCoreSimulationTests: XCTestCase {
             KeptSeed(seed: 6, faults: "all", keys: [], found: "brain: the sign-out removed an item with an unsent edit"),
             KeptSeed(seed: 13, faults: "all", keys: ["A9DFB91B"], found: "brain: a deletion made signed out came back (I3)"),
             KeptSeed(seed: 26, faults: "all", keys: ["C2DC5F8B"], found: "brain: the same"),
+            // Round 45: a line changed after its task was deleted elsewhere went with it when the change was in iCloud first.
+            // Nothing had judged it until I12 (66 in 540 histories).
+            KeptSeed(seed: 22, keys: ["7CF210A4", "9D93645D"], found: "brain: a later change went with an older deletion (I12)"),
+            KeptSeed(seed: 9, faults: "conflict", keys: ["06E3796A", "455DB0E8"], found: "brain: the same"),
         ]
         return seeds
     }
@@ -1057,7 +1061,13 @@ final class SyncCoreSimulationTests: XCTestCase {
         var config = Self.config(faults)
         let counter = LineCounter(keys: keys.isEmpty ? [""] : keys)
         config.log = { counter.take($0) }
-        let sim = SyncSimulation(seed: seed, config: config, brain: SyncCoreSimBrain.make)
+        // The same history as the run it was found in (`run`): with patience on the road when that had it.
+        let patient = environment["HITLIST_SIM_PATIENT"]
+        if patient != nil, patient != "same" {
+            config.faults.insert(.hangs)
+            config.faultPercent = max(config.faultPercent, 15)
+        }
+        let sim = SyncSimulation(seed: seed, config: config, brain: patient == nil ? SyncCoreSimBrain.make : SyncCoreSimBrain.makePatient)
         for index in 0..<3 { await sim.addDevice(SyncSimulation.name(index)) }
         await sim.runRandom(steps: steps)
         let findings = await sim.check()
