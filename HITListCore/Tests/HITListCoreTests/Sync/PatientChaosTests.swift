@@ -90,6 +90,9 @@ final class PatientChaosTests: XCTestCase {
         let step = Count()
         let devices = ["A", "B", "C"].enumerated().map { Device($1, cloud: cloud, time: time, skew: skews[$0], step: step) }
         var owned: [String: [String: Owned]] = [:]
+        // Tasks everybody changes at once, each a field of its own: what each device last gave it.
+        let field = ["A": "title", "B": "notes", "C": "locationName"]
+        var shared: [String: [String: String]] = [:]
         for device in devices {
             device.launch(seed: seed)
             await device.core.start()
@@ -136,7 +139,23 @@ final class PatientChaosTests: XCTestCase {
                 let keys = gone
                 say("\(name) deletes \(key) (\(gone.count))")
                 device.inBackground { await core.localChanged(keys) }
-            case 37..<55:
+            case 37..<41: // one for everybody
+                counter += 1
+                let key = "S\(counter)"
+                var fields: [String: SyncValue] = ["title": .string(""), "createdAt": stamp, "updatedAt": stamp]
+                fields[field[name]!] = .string("v\(counter)")
+                await device.store.put(SyncRecord(type: "TaskItem", name: key, fields: fields))
+                shared[key] = [name: "v\(counter)"]
+                say("\(name) makes \(key) v\(counter)")
+                device.inBackground { await core.localChanged([taskKey(key)]) }
+            case 41..<48: // changes its own field of one of those
+                guard let key = random.pick(shared.keys.sorted()), await device.store.record(taskKey(key)) != nil else { continue }
+                counter += 1
+                await device.store.edit(taskKey(key), [field[name]!: .string("v\(counter)"), "updatedAt": stamp])
+                shared[key]?[name] = "v\(counter)"
+                say("\(name) changes \(key) to v\(counter)")
+                device.inBackground { await core.localChanged([taskKey(key)]) }
+            case 48..<55:
                 say("\(name) syncs")
                 device.inBackground { try? await core.syncNow() }
             case 55..<58:
@@ -175,6 +194,8 @@ final class PatientChaosTests: XCTestCase {
                 await road.setNetwork(up: up)
                 device.around.now.isReachable = up || random.chance(50)
             case 86..<87:
+                // (A road that has not read its state yet would lose all of it, and with it the brain's memory: T12.)
+                guard await core.transportStarted, await core.phase == .running else { continue }
                 say("\(name) loses its bookmark")
                 await road.loseBookmark()
             case 87..<95:
@@ -184,6 +205,8 @@ final class PatientChaosTests: XCTestCase {
             case 95..<97:
                 device.around.now.isInFront.toggle()
             default: // quit, whatever is under way, and started again
+                // (Not in the middle of its start: a process that ends there ends, and nothing here could end it so.)
+                guard await core.phase == .running else { continue }
                 say("\(name) quits and starts again")
                 let old = device.core!
                 await old.stop()
@@ -246,6 +269,12 @@ final class PatientChaosTests: XCTestCase {
                     }
                 }
             }
+            for (key, values) in shared.sorted(by: { $0.key < $1.key }) {
+                let record = here.first { $0.key.name == key }
+                for (owner, value) in values.sorted(by: { $0.key < $1.key }) where record?.fields[field[owner]!] != .string(value) {
+                    found.append("\(key) on \(device.name): \(owner) left it at \(value), it is \(String(describing: record?.fields[field[owner]!]))")
+                }
+            }
             if Set(here.map(\.key)) != Set(there.map(\.key)) { found.append("\(device.name) and iCloud hold different items") }
         }
         guard found.isEmpty else { return report(seed, found, script, devices) }
@@ -275,7 +304,10 @@ final class PatientChaosTests: XCTestCase {
         let count = environment["HITLIST_CHAOS_SEEDS"].flatMap(UInt64.init) ?? 12
         let steps = environment["HITLIST_CHAOS_STEPS"].flatMap(Int.init) ?? 200
         var failing: [UInt64] = []
-        for seed in first..<(first + count) where await !run(seed, steps: steps).isEmpty { failing.append(seed) }
+        for seed in first..<(first + count) {
+            // Every third with clocks that disagree by seconds.
+            if await !run(seed, steps: steps, skews: seed % 3 == 0 ? [0, 4000, -7000] : [0, 0, 0]).isEmpty { failing.append(seed) }
+        }
         print("CHAOS seeds \(first) to \(first + count - 1), \(steps) steps each: failing \(failing)")
         XCTAssertEqual(failing, [])
     }
