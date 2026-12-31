@@ -23,6 +23,7 @@ enum WhatsNew {
         // 1.0.4 (round 45): George's notes on 1.0.3, and the reviews it went out without.
         Entry(version: "1.0.4", items: [
             "iPhone: changes from your other devices arrive while HITList is closed. After a bad connection, sync finds its own way back, and Try Now asks at once.",
+            "Mac: lists scroll smoothly, however long and however fast, and stop where they end.",
             "Dates in one press: tap a date and choose Today, Tomorrow, This weekend or Next week. The calendar is one step further.",
             "iPhone: Browse is in the bar at the bottom, with your Groups, labels, filters and search.",
             "iPhone: the Flipboard is the round button at the bottom left, on every page.",

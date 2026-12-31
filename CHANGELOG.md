@@ -22,6 +22,14 @@ Sync:
 - A first sync over a very slow connection finishes. "1 change waiting" no longer stays when nothing is waiting.
 - When iCloud needs you (to sign in again, say), HITList says so after two minutes of use in all, however short each look.
 
+Lists on the Mac:
+
+- **Lists scroll without a hitch, however fast, and stop where they end.** The system's list builds every row that comes by and learns only then how tall it is:
+  at speed it fell behind, and the end of a long list was somewhere else each time one got there. HITList's lists are now a table of its own that knows every
+  row before it shows the first. A frame in the middle of a fast flick takes a quarter of the time it took.
+- What you are looking at stays where it is when tasks arrive, change or go above it, also when the window gets wider.
+- Today opens at the day's events when the calendar answers late.
+
 Dates:
 
 - **Picking a date starts with the days, not a calendar.** Today, Tomorrow, This weekend, Next week and No date are full-width rows with the day each one means;
