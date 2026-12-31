@@ -110,6 +110,39 @@ final class Review247cMacTests: XCTestCase {
 
     private func tasks() throws -> [TaskItem] { try context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)])) }
 
+    // MARK: Words on their way
+
+    /// Said, Return pressed, and on to another list before the last words are there: a typed task is in by then, and so is a spoken one.
+    func testReturnThenTheCardGoesWithTheList() throws {
+        let field = try openCard()
+        _ = try speak("Buy milk")
+        XCTAssertEqual(field.string, "Buy milk")
+        pressReturn()
+        EventLoop.wait(0.05)
+        popouts.closeAll() // what a click in the sidebar does (`ContentView`)
+        EventLoop.wait(2.5)
+        XCTAssertEqual(try tasks().map(\.title), ["Buy milk"])
+    }
+
+    /// The next task begun before the last words of this one are there: they are part of it all the same.
+    func testReturnThenTheNextTaskTypedLosesNoWords() throws {
+        let field = try openCard()
+        let speech = try speak("Buy milk")
+        pressReturn()
+        EventLoop.wait(0.05)
+        for letter in ["E", "g"] { field.insertText(letter, replacementRange: field.selectedRange()) }
+        EventLoop.wait(0.05)
+        speech.out.yield(.words("Buy milk tomorrow at 5 PM"))
+        speech.out.finish()
+        EventLoop.wait(0.3)
+        for letter in ["g", "s"] { field.insertText(letter, replacementRange: field.selectedRange()) }
+        EventLoop.wait(0.3)
+        let added = try tasks()
+        XCTAssertEqual(added.map(\.title), ["Buy milk"])
+        XCTAssertEqual(added.first?.hasDueTime, true, "“tomorrow at 5 PM” was said before Return was pressed")
+        XCTAssertEqual(field.string, "Eggs")
+    }
+
     // MARK: A save that fails
 
     /// The card says that the task can't be saved and keeps its words. Return again, with room: one task.
