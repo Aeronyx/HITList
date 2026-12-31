@@ -99,6 +99,8 @@ final class Rev219WholeAppTests: XCTestCase {
         for model in try context.fetch(FetchDescriptor<TaskItem>()) { context.delete(model) }
         for model in try context.fetch(FetchDescriptor<Project>()) { context.delete(model) }
         try context.save()
+        // Today opens at its top, not where another test has left it: at the foot there is nowhere for a scroll to go.
+        PagePlaces.shared = PagePlaces(defaults: UserDefaults(suiteName: "Rev219") ?? .standard, forgets: true)
     }
 
     override func tearDown() async throws {
