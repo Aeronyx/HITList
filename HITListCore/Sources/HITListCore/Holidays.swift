@@ -39,7 +39,7 @@ public enum Holiday: String, CaseIterable, Sendable {
         case .christmas: "Christmas"
         case .springEquinox: "Spring equinox"
         case .summerSolstice: "Summer solstice"
-        case .autumnEquinox: "Autumn equinox"
+        case .autumnEquinox: "Fall equinox"
         }
     }
 

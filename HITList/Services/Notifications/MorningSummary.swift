@@ -1,8 +1,8 @@
 import Foundation
 import HITListCore
 
-/// The morning summary and the app icon badge: both count the Today screen's tasks (overdue + due
-/// today, `TaskOrdering.todaySection`), timed or not, as Today shows them (brief 64): shared tasks among yours, and no
+/// The morning summary, and what it and the icon's number (`BadgePlan`) count: the Today screen's tasks
+/// (`TaskOrdering.todaySection`), timed or not, as Today shows them (brief 64): shared tasks among yours, and no
 /// Flipboard switch, unless it opted in and is due (brief 72): then as one of today's, never overdue.
 extension NotificationPlan {
     static let morningSummaryIdentifier = "HITList.morningSummary"
@@ -34,10 +34,14 @@ extension NotificationPlan {
         if !today.isEmpty { counts.append("\(today.count) \(today.count == 1 ? "task" : "tasks") today") }
         if overdue > 0 { counts.append("\(overdue) overdue") }
         var body = counts.joined(separator: ", ")
-        let first = today
-            .filter { $0.hasDueTime && ($0.dueDate ?? .distantPast) >= fire }
-            .min { a, b in a.dueDate! != b.dueDate! ? a.dueDate! < b.dueDate! : a.priority.rawValue < b.priority.rawValue }
-        if let first, let due = first.dueDate {
+        // Each at its time that day: a switch left undone is today's again every day.
+        let timed = today.compactMap { item -> (item: Item, due: Date)? in
+            guard item.hasDueTime, let due = item.dueDate else { return nil }
+            return (item, item.isSwitch ? FlipboardSwitch.today(at: due, now: fire, calendar: calendar) : due)
+        }
+        let first = timed.filter { $0.due >= fire }
+            .min { a, b in a.due != b.due ? a.due < b.due : a.item.priority.rawValue < b.item.priority.rawValue }
+        if let (first, due) = first {
             let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar,
                                         timeZone: calendar.timeZone)
             body += " · first: \(first.title) \(due.formatted(time))"
@@ -46,11 +50,6 @@ extension NotificationPlan {
         return Request(identifier: morningSummaryIdentifier, kind: .morningSummary, taskID: nil,
                        title: morningSummaryTitle, body: body, triggerDate: fire, dueDate: nil,
                        fingerprint: fingerprint([morningSummaryTitle, body, String(Int(fire.timeIntervalSince1970)), zone]))
-    }
-
-    /// The app icon badge: open tasks that are overdue or due today, an opted-in switch that is due once.
-    static func badgeCount(tasks: [Item], now: Date, calendar: Calendar = .current) -> Int {
-        tasks.filter { !$0.isCompleted && $0.todaySection(now: now, calendar: calendar) != nil }.count
     }
 
     /// What the badge and the summary count: your dated tasks and your switches (dated or not), and the open shared
@@ -72,7 +71,7 @@ extension NotificationPlan.Item {
     /// The Today section it is listed in at `now` (`FlipboardSwitch.listing`): an opted-in switch that is due is
     /// today's, any other switch in neither, anything else by its date.
     func todaySection(now: Date, calendar: Calendar = .current) -> TaskOrdering.TodaySection? {
-        switch FlipboardSwitch.listing(isSwitch: isSwitch, optedIn: switchOptedIn, due: dueDate, hasTime: hasDueTime,
+        switch FlipboardSwitch.listing(isSwitch: isSwitch, optedIn: switchOptedIn, due: leftUndone ?? dueDate, hasTime: hasDueTime,
                                        board: switchboard, now: now, calendar: calendar) {
         case .hidden: return nil
         case .today: return .today

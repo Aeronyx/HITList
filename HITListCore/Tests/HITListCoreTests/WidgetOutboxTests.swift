@@ -173,6 +173,21 @@ final class WidgetOutboxTests: XCTestCase {
                        .resolve(.duplicate))
     }
 
+    /// While iCloud does not answer, a task's tap of yesterday still waits for its word; today's is another.
+    func testTheNextDaysTapIsNoSecondTap() {
+        let yesterday = request(due: Fixed.date(2026, 10, 20)), today = request(due: Fixed.date(2026, 10, 21))
+        func verdict(_ tap: WidgetRequest, _ found: WidgetCompletion.Found) -> WidgetCompletion.Verdict {
+            WidgetCompletion.verdict(for: tap, found: found, canTellGone: true, taskHasLiveRequest: true, before: yesterday)
+        }
+        XCTAssertEqual(verdict(today, found()), .apply, "its next day has come")
+        XCTAssertEqual(verdict(today, found(isSwitch: true, red: true)), .apply, "a switch's too")
+        XCTAssertEqual(verdict(yesterday, found()), .resolve(.duplicate), "a second finger: it has moved on")
+        XCTAssertEqual(verdict(yesterday, found(due: Fixed.date(2026, 10, 20))), .apply, "opened again in the app")
+        XCTAssertEqual(verdict(yesterday, found(completed: true, due: Fixed.date(2026, 10, 20))), .resolve(.duplicate))
+        XCTAssertEqual(verdict(yesterday, found(due: Fixed.date(2026, 10, 20), isSwitch: true, red: true)), .resolve(.duplicate),
+                       "one of the several flips it takes")
+    }
+
     func testAFlipOnlyFlipsARedSwitch() {
         let flip = request(action: .flip)
         XCTAssertEqual(WidgetCompletion.verdict(for: flip, found: found(isSwitch: true, red: true), canTellGone: true,

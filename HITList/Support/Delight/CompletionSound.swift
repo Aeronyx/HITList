@@ -6,26 +6,31 @@ import OSLog
 /// as its raw value under `delight.soundName` in `AppGroup.defaults`.
 ///
 /// The built-ins live in `HITList/Resources/Sounds/`, 44.1 kHz mono .caf:
+/// `shot` 380 ms, the default since 1.0.4 (brief 245; George: "a gunshot/bullet whiz", nothing real): a soft "pew", a
+///   muffled thump and a falling tone with air round it. `whiz` 360 ms: the same flying past. Both are made by
+///   `dev/sounds/make.py`, which says how and why.
 /// `bubble` 320 ms: George's own sound (added 2026-10-31), trimmed from a 0.9 s stereo file to its
-///   audible 80-400 ms with a 30 ms fade and downmixed to mono. The default.
+///   audible 80-400 ms with a 30 ms fade and downmixed to mono. The default until 1.0.3.
 /// `swish` 220 ms: noise through a bandpass sweeping 1.5 → 6 kHz, generated with numpy, -14 LUFS.
 /// Earlier generated sounds (pop, wood, glass, marimba) were removed on 2026-10-31; a stored choice
-/// naming one of them falls back to `bubble`.
+/// naming one of them falls back to the default.
 enum CompletionSound: String, CaseIterable, Identifiable {
-    case bubble, swish
+    case shot, whiz, bubble, swish
     /// The file the user imported (`CustomSoundStore`).
     case custom
     case none
 
     nonisolated static let key = "delight.soundName"
-    static let fallback = CompletionSound.bubble
+    static let fallback = CompletionSound.shot
 
-    static let builtIns: [CompletionSound] = [.bubble, .swish]
+    static let builtIns: [CompletionSound] = [.shot, .whiz, .bubble, .swish]
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
+        case .shot: "Shot"
+        case .whiz: "Whiz"
         case .bubble: "Bubble"
         case .swish: "Swish"
         case .custom: "Your Sound"
@@ -39,7 +44,7 @@ enum CompletionSound: String, CaseIterable, Identifiable {
         return Bundle.main.url(forResource: rawValue, withExtension: "caf")
     }
 
-    /// The stored choice. Unset means `bubble`, unless the sound was switched off with the old
+    /// The stored choice. Unset means `shot`, unless the sound was switched off with the old
     /// on/off toggle (`CompletionFeedback.soundKey`), which reads as `none`.
     static func selected(in defaults: UserDefaults) -> CompletionSound {
         if let raw = defaults.string(forKey: key) { return CompletionSound(rawValue: raw) ?? fallback }
@@ -52,7 +57,7 @@ enum CompletionSound: String, CaseIterable, Identifiable {
         defaults.set(sound != .none, forKey: CompletionFeedback.soundKey)
     }
 
-    /// The file to play for the stored choice: nil for `none`; `pop` when the custom file is gone.
+    /// The file to play for the stored choice: nil for `none`; the default when the custom file is gone.
     static func resolvedURL(in defaults: UserDefaults, custom: CustomSoundStore) -> URL? {
         switch selected(in: defaults) {
         case .none: return nil

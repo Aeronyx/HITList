@@ -144,6 +144,8 @@ struct NotesTextField: UIViewRepresentable {
 
         func textViewDidEndEditing(_ textView: UITextView) {
             guard let view = textView as? NotesUITextView else { return }
+            // What was being composed stays as it stands (the next letter would take its place); a word that was only offered goes.
+            if view.isOffered { view.dropOffer() } else if view.isComposing { view.unmarkText() }
             view.wantsFocus = false
             lastFocus = false
             view.editor.isWriting = false
@@ -164,6 +166,14 @@ struct NotesTextField: UIViewRepresentable {
             guard let view = textView as? NotesUITextView else { return nil }
             return UIMenu(children: view.linkActions(at: range) + view.withStyles(suggestedActions, for: range))
         }
+    }
+}
+
+extension UITextView {
+    /// What is composed is only a word the keyboard offers, in gray after the caret: nobody has typed it, and `text` holds it all the same.
+    var isOffered: Bool {
+        guard let offered = markedTextRange, let caret = selectedTextRange else { return false }
+        return !offered.isEmpty && caret.isEmpty && compare(caret.start, to: offered.start) == .orderedSame
     }
 }
 
@@ -240,6 +250,20 @@ final class NotesUITextView: UITextView, NotesTextView {
     }
 
     var isComposing: Bool { markedTextRange != nil }
+
+    func dropOffer() { setMarkedText("", selectedRange: NSRange(location: 0, length: 0)) }
+
+    /// UIKit says nothing when the last composed letter is taken back: the owner went on holding it, and the editor was deaf to the caret
+    /// (review 247).
+    override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+        super.setMarkedText(markedText, selectedRange: selectedRange)
+        if !isComposing { editor.changed() }
+    }
+
+    override func setAttributedMarkedText(_ markedText: NSAttributedString?, selectedRange: NSRange) {
+        super.setAttributedMarkedText(markedText, selectedRange: selectedRange)
+        if !isComposing { editor.changed() }
+    }
 
     func editText(_ change: () -> Void) {
         inputDelegate?.textWillChange(self)

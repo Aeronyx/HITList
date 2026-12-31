@@ -359,9 +359,10 @@ final class HingeCreakTests: XCTestCase {
         let sources = try sources()
         XCTAssertEqual(files(sources, mentioning: Self.audioAPIs), [
             // The completion's sound and the added task's: Extras → Completing a task, Adding a task (None turns each
-            // off), via `CompletionSoundPlayer`.
+            // off; Sound set chooses both), via `CompletionSoundPlayer`. Which there are, and that each is small:
+            // `SoundSetTests`.
             "HITList/Support/Delight/CompletionFeedback.swift",
-            // The ▶ beside each sound in Extras: only when tapped.
+            // The ▶ beside each sound in Extras, and the sound set when one is picked: only when tapped.
             "HITList/Views/Delight/DelightSettingsSection.swift",
             // The creaky hinge: Extras → Creaky hinge, iPhone Duo only.
             "HITList/Support/Delight/HingeCreak.swift",
@@ -372,7 +373,8 @@ final class HingeCreakTests: XCTestCase {
         ], "a new sound: add it here, with its switch, only if George asked for it")
         XCTAssertEqual(files(sources, mentioning: ["CompletionSoundPlayer {", "CompletionSoundPlayer("]), [
             "HITList/Support/Delight/CompletionFeedback.swift",
-            // The Flipboard's flip click and the charged bubble: the board's … → Flip Sound.
+            // The Flipboard's flip click and the sound of a charger that fills up: the board's … → Flip Sound, and
+            // Extras → Flipping a switch.
             "HITList/Views/Flipboard/FlipSound.swift",
         ])
         // Round 44 (George: "Adding a task should have a small sound!"): what is added in quick add, and nothing else.

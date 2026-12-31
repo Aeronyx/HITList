@@ -30,7 +30,11 @@ final class PageBuildingTests: XCTestCase {
     /// SwiftUI can't tell that a `Binding` to something outside a page has not changed, so a page that holds one is drawn again with
     /// all its rows at every step of its coming up, and once more as it is left (`PopoutController.selectedTask`).
     func testNoPageHoldsABindingToSomethingOutsideIt() {
-        for page in [InboxView(), UpcomingView(), FlipboardView(), TaskListView(selection: .today)] as [any View] {
+        var pages: [any View] = [InboxView(), UpcomingView(), FlipboardView(), TaskListView(selection: .today)]
+        #if os(iOS)
+        pages.append(BrowseView())
+        #endif
+        for page in pages {
             let held = Mirror(reflecting: page).children.map { (name: $0.label ?? "?", type: String(describing: type(of: $0.value))) }
             XCTAssertFalse(held.isEmpty)
             for property in held where property.type.hasPrefix("Binding<") { XCTFail("\(type(of: page)) holds \(property.name), a \(property.type)") }

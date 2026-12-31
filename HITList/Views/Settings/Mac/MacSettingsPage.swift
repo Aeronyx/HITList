@@ -26,6 +26,7 @@ struct MacSettingsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: HITSpacing.xl) {
                 MacSettingsHeader(section: section)
+                AppUpdateLiveRow() // a newer version is out; nothing otherwise
                 MacSettingsSectionContent(section: section)
             }
             .padding(.horizontal, HITSpacing.xl)

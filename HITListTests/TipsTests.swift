@@ -46,7 +46,7 @@ final class TipsTests: XCTestCase {
         }
         XCTAssertTrue(HITTipKind.quickAddSyntax.message.contains("‘Call mom tomorrow 5pm’"))
         XCTAssertTrue(HITTipKind.keepAsText.message.contains("Backspace"))
-        XCTAssertTrue(HITTipKind.browse.message.contains("magnifying glass"))
+        XCTAssertTrue(HITTipKind.browse.message.contains("Tap Browse"), "it says the word on the bar's button")
         XCTAssertTrue(HITTipKind.boardAddTask.message.contains("under a day"))
     }
 

@@ -281,8 +281,10 @@ final class PopoutController {
 
     // MARK: Quick add
 
-    /// A fresh card: it starts empty, whatever is stored (only the card that was open gets that back).
+    /// A fresh card: it starts empty, whatever is stored (only the card that was open gets that back). Asked for over a card with a task
+    /// begun in it (⌘N once more), that one stays: until 1.0.3 it was emptied without a word (review 247).
     func openQuickAdd(_ context: QuickAddContext? = nil, placement: PopoutState.Placement = .floating) {
+        guard !nextTaskIsBegun || state.quickAdd?.isClosing != false else { return }
         setTask(nil)
         dismissAddedToast()
         update { $0.openQuickAdd(context ?? listContext, placement: placement) }
@@ -304,16 +306,23 @@ final class PopoutController {
     /// stored card is open in another window.
     @discardableResult
     func reopenStoredQuickAdd() -> Bool {
+        hasLookedForACard = true
         for key in Preferences.legacyQuickAddDraftKeys { draftDefaults.removeObject(forKey: key) }
         #if DEBUG
         if openDebugInlineCard() { return true }
         #endif
-        guard state.quickAdd == nil, let stored = QuickAddDraftStore.load(from: draftDefaults),
-              !Self.liveCards.contains(stored.cardID) else { return false }
+        guard state.quickAdd == nil, let stored = storedCard else { return false }
         setTask(nil)
         update { $0.openQuickAdd(stored.draft.context, placement: .floating, id: stored.cardID) }
         return true
     }
+
+    /// The card that was open when the app was ended, unless another window has it.
+    private var storedCard: QuickAddDraftStore.Stored? {
+        QuickAddDraftStore.load(from: draftDefaults).flatMap { Self.liveCards.contains($0.cardID) ? nil : $0 }
+    }
+    /// `reopenStoredQuickAdd` has run: with the window's popouts, a moment after the lists in it come up.
+    @ObservationIgnored private var hasLookedForACard = false
 
     #if DEBUG
     /// Developer aid for window captures without clicks (brief 49), Debug builds only: launched with
@@ -437,12 +446,8 @@ final class PopoutController {
     /// Completes a task from its popout: saves, closes the popout, and shows the undo toast. (The
     /// popout has already played the check and the completion feedback.)
     func complete(_ task: TaskItem, in context: ModelContext) {
-        var record = CompletedTask(id: task.id, title: task.title, revert: .uncomplete)
-        if task.recurrenceRule != nil, let due = task.dueDate {
-            record = CompletedTask(id: task.id, title: task.title, revert: .restoreDueDate(due),
-                                   rollOver: TaskActions.RollOver(task))
-        }
-        TaskActions.toggleCompletion(task, in: context)
+        let record = Flipboard.completion(for: task)
+        Flipboard.completeRow(task, in: context) // a switch flips, as on the lists (round 45)
         Task { await NotificationScheduler.reschedule(context: context) }
         if self.task?.id == task.id { closeTask() }
         showToast(record)
@@ -690,6 +695,13 @@ final class PopoutController {
     func nextTask(isBegun: Bool) {
         nextTaskIsBegun = isBegun
         if isBegun { dismissAddedToast() }
+    }
+
+    /// Something is typed in the quick-add card that is up, or in the one that is about to come back at a launch: whatever is opened from
+    /// outside, a reminder's task or a widget's page, would close the card over it, so it waits (`IntentRouting`).
+    var holdsTyping: Bool {
+        guard let card = state.quickAdd else { return !hasLookedForACard && storedCard != nil }
+        return !card.isClosing && (nextTaskIsBegun || QuickAddDraftStore.draft(for: card.id, from: draftDefaults) != nil)
     }
 
     /// Where the open inline card stands in its window (a list's, a board day's), so the toast keeps clear of it.

@@ -10,6 +10,8 @@ enum TaskActions {
     static func create(from parsed: QuickAddResult, defaultProject: Project?, defaultLabel: TaskLabel?, in context: ModelContext) throws -> TaskItem {
         let title = TaskLimits.clampedTitle(parsed.title)
         guard !title.isEmpty else { throw ActionError.emptyTitle }
+        // Under a held save nothing is saved here, and nothing can fail: a thousand pasted lines never ask this a thousand times.
+        let waiting: Set<PersistentIdentifier> = holdsSaves ? [] : Set(context.insertedModelsArray.map(\.persistentModelID))
 
         var project = defaultProject
         if let name = parsed.projectName { project = try group(typed: name, in: context) }
@@ -35,7 +37,11 @@ enum TaskActions {
             task.locationName = location
         }
         context.insert(task)
-        try context.saveUnlessHeld()
+        do { try context.saveUnlessHeld() } catch {
+            // Whoever asked is told that it was not added, and asks again: left here, the next save would add this one as well.
+            context.takeBackNew(since: waiting)
+            throw error
+        }
         return task
     }
 
@@ -98,7 +104,7 @@ enum TaskActions {
         if task.deadline != nil { lost.append("deadline") }
         if task.locationName != nil { lost.append("location") }
         let ticked = (task.subtasks ?? []).filter(\.isCompleted).count
-        if ticked > 0 { lost.append(ticked == 1 ? "ticked sub-task" : "\(ticked) ticked sub-tasks") }
+        if ticked > 0 { lost.append(ticked == 1 ? "completed sub-task" : "\(ticked) completed sub-tasks") }
         return lost
     }
 
@@ -365,25 +371,28 @@ enum TaskActions {
         try? context.saveUnlessHeld()
     }
 
-    /// Puts a subtask at `index` in its parent's checklist (clamped) and numbers the checklist 0, 1, 2…
+    /// Puts a subtask at `index` in its parent's checklist (clamped) and numbers the checklist 0, 1, 2… Only the one that was moved is
+    /// dated (`place`).
     static func moveSubtask(_ subtask: TaskItem, to index: Int, in context: ModelContext) {
         guard let parent = subtask.parent else { return }
         var order = parent.orderedSubtasks.filter { $0.persistentModelID != subtask.persistentModelID }
         order.insert(subtask, at: max(0, min(index, order.count)))
         for (i, item) in order.enumerated() where item.sortOrder != i {
             item.sortOrder = i
-            item.touch()
+            if item.persistentModelID == subtask.persistentModelID { item.touch() }
         }
         try? context.save()
     }
 
     /// Writes the places a row dragged in a list sorted by hand asks for (`ManualOrder.changes`), to those tasks alone, in one save.
-    static func place(_ tasks: [TaskItem], at places: [UUID: Int], in context: ModelContext) {
+    /// Only the one that was `moved` is dated: the others get a number on the way, and nobody has changed them. Dated too, each of them
+    /// came back if another device had deleted it before the drag, and was left alone by what Claude had asked for before it.
+    static func place(_ tasks: [TaskItem], at places: [UUID: Int], moved: UUID, in context: ModelContext) {
         guard !places.isEmpty else { return }
         for task in tasks {
             guard let place = places[task.id], task.sortOrder != place else { continue }
             task.sortOrder = place
-            task.touch()
+            if task.id == moved { task.touch() }
         }
         do { try context.saveUnlessHeld() } catch { context.takeBack() }
     }
@@ -877,7 +886,7 @@ enum TaskActions {
         "Gym today 7am #Health every weekday",
         "Renew passport p3 #Personal",
         "Read the article Alex sent",
-        "Birthday present ideas for Mum",
+        "Birthday present ideas for Mom",
         "Water the plants every 3 days @flipboard",
         "Take out the recycling every week @flipboard",
     ]

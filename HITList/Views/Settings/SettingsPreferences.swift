@@ -47,9 +47,13 @@ extension Preferences {
         }
     }
 
-    /// The app icon badge shows the count of overdue + today's open tasks (set by `NotificationScheduler`).
+    /// The app icon badge shows how many tasks are due today (`BadgePlan`, set by `NotificationScheduler`). On unless somebody
+    /// switched it off (round 45; until 1.0.3 it was off unless somebody switched it on, and counted the overdue ones too).
     static let showBadge = "pref.showBadge"
-    static let showBadgeDefault = false
+    static let showBadgeDefault = true
+    /// "Include overdue tasks", under it.
+    static let badgeIncludesOverdueKey = "pref.badge.includesOverdue"
+    static let badgeIncludesOverdueDefault = false
 
     // MARK: Lists (briefs 57, 61)
 
@@ -111,13 +115,14 @@ extension Preferences {
     }
 
     static var isBadgeOn: Bool { value(showBadge, default: showBadgeDefault) }
+    static var badgeIncludesOverdue: Bool { value(badgeIncludesOverdueKey, default: badgeIncludesOverdueDefault) }
 
-    /// The tab the iPhone opens on: the stored one if it names a tab, otherwise Today. Browse stopped being a
-    /// tab in brief 35, so a stored "browse" (someone who chose it as their start screen) opens on Today.
+    /// The page the iPhone opens on: the stored one if it names a page, otherwise Today. The Flipboard is one still, though the bar
+    /// has no button for it any more, and Browse is one again (a "browse" stored before 0.6.0 opened on Today meanwhile).
     static func startTabValue(_ stored: String? = AppGroup.defaults.string(forKey: startTab)) -> MobileTab {
         stored.flatMap(MobileTab.init(rawValue:)) ?? MobileTab(rawValue: startTabDefault) ?? .today
     }
 
-    /// Settings → General → Start screen's choices: every tab, in tab bar order (Flipboard included).
+    /// Settings → General → Start screen's choices: every page, the bar's first, in its order, then the Flipboard.
     static var startScreenChoices: [MobileTab] { MobileTab.allCases }
 }

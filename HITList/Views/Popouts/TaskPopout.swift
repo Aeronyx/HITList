@@ -41,6 +41,8 @@ struct TaskPopout: View {
     @State private var confirmShared = false
     /// Why a move into Shared Tasks didn't happen (signed out of iCloud, its lists not fetched yet): brief 199.
     @State private var sharedMoveRefusal: String?
+    /// Confirm could not save: said once, over the card that keeps what was typed (review 247).
+    @State private var couldNotSave = false
     @Environment(\.scenePhase) private var scenePhase
     /// The check fills for a moment before the popout closes with the toast.
     @State private var completing = false
@@ -202,11 +204,21 @@ struct TaskPopout: View {
         } message: {
             Text(sharedMoveRefusal ?? "")
         }
+        .alert("Couldn’t save", isPresented: $couldNotSave) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("What you typed is still in the card.")
+        }
         // iOS may end the app while it is in the background: what was typed lands first, the editor staying open as it
         // was, asking nothing (the data review's B9), the space typed last still in its field
         // (`TaskEditorDraft.commitOnLeaving`).
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, !isClosing { commitOnLeaving() }
+        }
+        // Taken away by none of its own ways out (⌘N, another list, a reminder that is tapped): what was typed lands too, and nothing
+        // asks. Until 1.0.3 it was dropped without a word (review 247).
+        .onDisappear {
+            if !isClosing, !isMoving { commitOnLeaving() }
         }
         #if os(macOS)
         // ⌘Q with the editor open: what was typed lands, as it does when the iPhone's app goes to the background. Until
@@ -471,7 +483,7 @@ struct TaskPopout: View {
         let isInbox = InboxGroup.isNamed(name, groups: projects.map(\.name))
         let shown = isInbox ? InboxGroup.name : project?.name ?? name
         return EditorRow(shown, systemImage: isInbox ? "tray" : GroupDot.symbol,
-                         tint: isInbox ? Theme.accent : project.map { Color(hex: $0.colorHex) } ?? PopoutTint.project,
+                         tint: isInbox ? Theme.accent : project.map { Color(itemHex: $0.colorHex) } ?? PopoutTint.project,
                          action: { openChip = .project })
             .pickerAnchor(.group, isPresented: chipBinding(.project)) {
                 ProjectChipPopover(projects: projects, selectedName: isInbox ? nil : shown) { project in
@@ -486,7 +498,7 @@ struct TaskPopout: View {
     private var groupRow: some View {
         // A Group's dot, never "#" (brief 64).
         EditorRow(task.project?.name ?? "Inbox", systemImage: task.project == nil ? "tray" : GroupDot.symbol,
-                  tint: task.project.map { Color(hex: $0.colorHex) } ?? Theme.accent,
+                  tint: task.project.map { Color(itemHex: $0.colorHex) } ?? Theme.accent,
                   action: { openChip = .project })
             .pickerAnchor(.group, isPresented: chipBinding(.project)) {
                 ProjectChipPopover(projects: projects, selectedName: task.project?.name, onPickShared: {
@@ -504,7 +516,7 @@ struct TaskPopout: View {
 
     /// Into Shared Tasks (brief 64): the task moves to the shared store and its editor opens there.
     private func moveToShared() {
-        commitDraft()
+        try? commitDraft()
         guard let taskID else { return }
         // The shared store says why it refuses (signed out; its lists not fetched yet): show it, the task stays yours.
         let row: SharedRow
@@ -526,10 +538,10 @@ struct TaskPopout: View {
     }
 
     private func dateRow(now: Date, shown: EditorFields) -> some View {
-        let due = shown.dueDate
+        let (due, colorsByTime) = SwitchToday.editorDue(shown, of: task, now: now) // its own date, or today for a switch that waits
         return EditorRow(due.map { DueFormatter.text(for: $0, hasTime: shown.hasDueTime, now: now) } ?? "No date",
                          systemImage: "calendar",
-                         tint: due == nil ? Theme.secondaryText : PopoutTint.date(due, hasTime: shown.hasDueTime, now: now),
+                         tint: due == nil ? Theme.secondaryText : PopoutTint.date(due, hasTime: colorsByTime, now: now),
                          isPlaceholder: due == nil, action: { openChip = .date }) {
             if let rule = shown.recurrence {
                 HStack(spacing: 4) {
@@ -544,12 +556,8 @@ struct TaskPopout: View {
                 openChip = nil
                 setDate(day)
             }, time: shown.timeParts.map { PickerTime(hour: $0.hour, minute: $0.minute) }, onTime: { time in
-                if let time {
-                    openChip = nil
-                    setTime(hour: time.hour, minute: time.minute)
-                } else {
-                    clearTime()
-                }
+                openChip = nil
+                if let time { setTime(hour: time.hour, minute: time.minute) } else { clearTime() }
             }, recurrence: shown.recurrence, onRepeat: { rule in
                 openChip = nil
                 setRecurrence(rule)
@@ -793,11 +801,19 @@ struct TaskPopout: View {
 
     // MARK: Confirm and close
 
-    /// Saves everything typed and closes, in one tap.
+    /// Saves everything typed and closes, in one tap. What can't be saved (a full disk) stays in the card.
     private func confirm() {
         guard !isClosing else { return }
         isClosing = true
-        commitDraft(confirming: true)
+        do {
+            try commitDraft(confirming: true)
+        } catch {
+            // As it is stored, or Confirm would find nothing to save the next time.
+            context.takeBack()
+            isClosing = false
+            couldNotSave = true
+            return
+        }
         popouts.closeTask()
     }
 
@@ -811,6 +827,15 @@ struct TaskPopout: View {
             if confirmingDiscard, Date.now.timeIntervalSince(discardOfferedAt) < 0.3 { return }
             discardTyping()
         }
+    }
+
+    /// The same task goes on in another editor (the iPhone Duo's fold, an iPad's window made narrow), and its typing with it.
+    private var isMoving: Bool {
+        #if os(macOS)
+        false
+        #else
+        carryOver != nil && popouts.state.taskID == taskID
+        #endif
     }
 
     /// Hands the typing to the next editor of this task, should a fold replace this one (brief 50). Not while
@@ -830,17 +855,15 @@ struct TaskPopout: View {
 
     /// `confirming`: Confirm (or Return on the Mac), which alone sets a woken stored reminder (brief 127); completing,
     /// duplicating and moving the task save only the typing.
-    private func commitDraft(confirming: Bool = false) {
+    private func commitDraft(confirming: Bool = false) throws {
         // Closed because the task was deleted elsewhere: leave it alone (a write would bring it back).
         guard let taskID, PopoutController.taskExists(taskID, in: context) else { return }
-        if (try? draft.commit(to: task, in: context, parser: parser(), confirming: confirming)) == true {
-            rescheduleNotifications()
-        }
+        if try draft.commit(to: task, in: context, parser: parser(), confirming: confirming) { rescheduleNotifications() }
     }
 
     private func commitOnLeaving() {
-        // Closed because the task was deleted elsewhere: leave it alone (a write would bring it back).
-        guard let taskID, PopoutController.taskExists(taskID, in: context) else { return }
+        // By id: the card may be going because its task is gone, or because one of two copies of it is (`Deduplicator`).
+        guard let taskID, let task = TaskActions.task(withID: taskID, in: context) else { return }
         if (try? draft.commitOnLeaving(to: task, in: context, parser: parser())) == true { rescheduleNotifications() }
     }
 
@@ -966,7 +989,7 @@ struct TaskPopout: View {
 
     /// A copy with what was typed so far, its checklist open again, opened in place of this one.
     private func duplicate() {
-        commitDraft()
+        try? commitDraft()
         let copy = TaskItem(title: task.title, notes: task.notes, priority: task.priority, dueDate: task.dueDate,
                             hasDueTime: task.hasDueTime, project: task.project, labels: task.labels ?? [],
                             recurrence: task.recurrenceRule)
@@ -988,6 +1011,7 @@ struct TaskPopout: View {
 
     private func delete() {
         guard let taskID else { return }
+        isClosing = true
         Self.deleteAnswered(taskID: taskID, popouts: popouts, in: context)
     }
 
@@ -1026,7 +1050,7 @@ struct TaskPopout: View {
         }
         guard !completing else { return }
         // Typing lands with it: completing is as deliberate as Confirm.
-        commitDraft()
+        try? commitDraft()
         isClosing = true
         if !reduceMotion { pops += 1 }
         withAnimation(.easeOut(duration: 0.15)) { completing = true }

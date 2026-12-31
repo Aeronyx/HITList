@@ -500,7 +500,7 @@ final class FilterLanguageTests: XCTestCase {
     func testDescribeDates() {
         XCTAssertEqual(describe("overdue | today"), "Overdue or due today")
         XCTAssertEqual(describe("today | tomorrow"), "Due today or tomorrow")
-        XCTAssertEqual(describe("7 days & @waiting"), "Due today or in the next 7 days, labelled @waiting")
+        XCTAssertEqual(describe("7 days & @waiting"), "Due today or in the next 7 days, labeled @waiting")
         XCTAssertEqual(describe("due before: +4 hours"), "Due before 4 hours from now")
         XCTAssertEqual(describe("created before: -30 days"), "Created before 30 days ago")
         XCTAssertEqual(describe("today..friday"), "Due from today through friday")

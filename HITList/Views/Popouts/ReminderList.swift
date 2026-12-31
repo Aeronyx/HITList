@@ -214,12 +214,14 @@ private struct ReminderListAnchor: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(macOS)
-        content.anchorPreference(key: PickerRequestKey.self, value: .bounds) { anchor in
-            guard let request else { return nil }
-            return PickerRequest(kind: .reminder, anchor: anchor, dismiss: request.onDismiss,
-                                 // Eight and a half: the part row says there is more below.
-                                 card: AnyView(ReminderSuggestionList(request: request, visibleRows: 8.5)),
-                                 list: PickerListMode(width: ReminderListMetrics.macWidth, onKey: request.onKey))
+        content.anchorPreference(key: PickerWishesKey.self, value: .bounds) { anchor in
+            // The title itself: the date menu keeps off it (brief 242).
+            PickerWishes(request: request.map { request in
+                PickerRequest(kind: .reminder, anchor: anchor, dismiss: request.onDismiss,
+                              // Eight and a half: the part row says there is more below.
+                              card: AnyView(ReminderSuggestionList(request: request, visibleRows: 8.5)),
+                              list: PickerListMode(width: ReminderListMetrics.macWidth, onKey: request.onKey))
+            }, title: anchor)
         }
         #else
         content.anchorPreference(key: ReminderListPreferenceKey.self, value: .bounds) { anchor in

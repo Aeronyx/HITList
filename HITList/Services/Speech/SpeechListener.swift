@@ -115,6 +115,9 @@ final class SpeechListener {
     @ObservationIgnored private var written = ""
     @ObservationIgnored private var hasHeard = false
     @ObservationIgnored private var afterwards: (() -> Void)?
+    /// The last words of a task that was asked for with Return, when the next one was begun before they came: its title is no longer theirs
+    /// to be written in, but they are its own.
+    @ObservationIgnored private var last: String?
     @ObservationIgnored private var stoppedByItself = false
 
     init(open: (@MainActor (_ names: [String]) -> SpeechSource)? = nil) {
@@ -140,6 +143,7 @@ final class SpeechListener {
         self.parser = parser
         before = text.wrappedValue
         written = before
+        last = nil
         hasHeard = false
         stoppedByItself = false
         state = .opening
@@ -170,11 +174,7 @@ final class SpeechListener {
             state = .finishing
             level = 0
             source?.finish()
-            wait(timing.lastWords) { listener in
-                let then = listener.afterwards
-                listener.cancel()
-                then?()
-            }
+            wait(timing.lastWords) { $0.settle() }
         }
     }
 
@@ -182,6 +182,8 @@ final class SpeechListener {
     /// not add half a sentence.
     func whenDone(_ act: @escaping () -> Void) {
         if state == .opening || state == .preparing { cancel() }
+        // Asked for a second time, with the next task typed: the one before it goes in with the words it has.
+        if afterwards != nil, let text, text.wrappedValue != written { settle() }
         guard isOn else { return act() }
         afterwards = act
         stop()
@@ -195,22 +197,38 @@ final class SpeechListener {
         close()
     }
 
+    /// Off at once, and what was asked for is done with the words there are: the last ones take too long, or the card goes (to another
+    /// list, with the window). Whoever pressed Return has added the task.
+    func settle() {
+        guard isOn else { return }
+        let act = asked()
+        cancel()
+        act?()
+    }
+
+    /// What was asked for while words were on their way: with the task's own words in the title, and then what was typed after them back
+    /// in it, for the next one.
+    private func asked() -> (() -> Void)? {
+        guard let then = afterwards, let text, isWaited(for: text.wrappedValue), text.wrappedValue != written || last != nil else { return afterwards }
+        let title = last ?? written, next = String(text.wrappedValue.dropFirst(written.count).drop { $0.isWhitespace })
+        // Nothing was said after all: what is typed is the first task.
+        guard !title.isEmpty else { return nil }
+        return {
+            text.wrappedValue = title
+            then()
+            if !next.isEmpty, text.wrappedValue.isEmpty { text.wrappedValue = next }
+        }
+    }
+
     /// The card's title changed. By anyone but the microphone, and it stops.
     func titleChanged(to text: String) {
-        if isOn, text != written { leave(to: text) }
+        if isOn, text != written, !isWaited(for: text) { cancel() }
         if trouble != nil, !text.isEmpty { trouble = nil }
     }
 
-    /// Somebody typed: the title is theirs. With Return already pressed, the task it was for goes in as its words stood, and what was
-    /// typed after them begins the next one.
-    private func leave(to now: String) {
-        guard let then = afterwards, let text, hasHeard, now.hasPrefix(written) else { return cancel() }
-        let next = now.dropFirst(written.count).drop { $0.isWhitespace }
-        cancel()
-        text.wrappedValue = written
-        then()
-        if text.wrappedValue.isEmpty { text.wrappedValue = String(next) }
-    }
+    /// Somebody typed: the title is theirs. But with Return already pressed, what is typed after the words begins the next task, and the
+    /// one before it still gets its last words.
+    private func isWaited(for now: String) -> Bool { afterwards != nil && now.hasPrefix(written) }
 
     func forgetTrouble() { trouble = nil }
 
@@ -233,11 +251,14 @@ final class SpeechListener {
 
     private func hear(_ heard: String) {
         guard let text, let title = Self.title(from: heard, parser: parser) else { return }
-        // Asked now, not at the next draw: a letter typed since then is never written over.
-        guard text.wrappedValue == written else { return leave(to: text.wrappedValue) }
         let words = before.trimmingCharacters(in: .whitespaces)
         let whole = words.isEmpty ? title : words + " " + title
         hasHeard = true
+        // Asked now, not at the next draw: a letter typed since then is never written over.
+        guard text.wrappedValue == written else {
+            if isWaited(for: text.wrappedValue) { last = whole } else { cancel() }
+            return
+        }
         guard whole != written else { return }
         written = whole
         text.wrappedValue = whole
@@ -252,9 +273,9 @@ final class SpeechListener {
     }
 
     private func ended(_ error: Error?) {
-        let isOver = state == .finishing, then = afterwards
+        let isOver = state == .finishing, act = asked()
         close()
-        defer { then?() }
+        defer { act?() }
         if let error, !(error is CancellationError) {
             // Words that came before a fault are the person's: nothing to excuse.
             if !hasHeard { trouble = error as? SpeechTrouble ?? .failed }
@@ -272,6 +293,7 @@ final class SpeechListener {
         source = nil
         text = nil
         afterwards = nil
+        last = nil
         level = 0
         state = .off
     }

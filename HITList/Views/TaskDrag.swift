@@ -255,22 +255,19 @@ private struct TaskListDelegate: DropDelegate {
 
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [TaskDrag.type]) }
     func dropEntered(info: DropInfo) { if TaskDrag.pickedUp == nil { TaskDrag.pickedUp = info.location } }
-    func dropExited(info: DropInfo) { HandDropEnd.shared.set(nil) }
+    func dropExited(info: DropInfo) { HandDropEnd.shared.clear() }
 
+    /// Over none of the rows of a list sorted by hand (`HandDropZone`): beside one, above the first, or anywhere below the last.
     func dropUpdated(info: DropInfo) -> DropProposal? {
         guard let byHand else { return DropProposal(operation: .move) }
-        let end = end(info, of: byHand), lands = TaskDrag.current.map { byHand.moves($0.id, to: end) } ?? false
-        HandDropEnd.shared.set(lands && end > 0 ? byHand : nil)
-        return DropProposal(operation: lands ? .move : .forbidden)
+        return DropProposal(operation: HandDropEnd.shared.landing(at: info.location.y, in: byHand) == nil ? .forbidden : .move)
     }
-
-    /// Over none of the rows of a list sorted by hand (`HandDropZone`): in the strip above the first, or anywhere below the last.
-    private func end(_ info: DropInfo, of hand: HandSort) -> Int { info.location.y < 30 ? 0 : hand.rows.count }
 
     func performDrop(info: DropInfo) -> Bool {
         if let byHand, let dragged = TaskDrag.current {
-            HandDropEnd.shared.set(nil)
-            byHand.move(dragged.id, to: end(info, of: byHand))
+            let offset = HandDropEnd.shared.landing(at: info.location.y, in: byHand)
+            HandDropEnd.shared.clear()
+            if let offset { byHand.move(dragged.id, to: offset) }
             return true
         }
         if let start = TaskDrag.pickedUp, abs(info.location.y - start.y) < Self.tremble { return false }

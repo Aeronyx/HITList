@@ -194,7 +194,7 @@ private struct InboxContent: View {
         // Mac sidebar.
         .navigationBarTitleDisplayMode(.large)
         #endif
-        // Show completed and Sort by behind the filter-lines icon, the only control beside the magnifying glass;
+        // Show completed and Sort by behind the filter-lines icon, the only control beside the gear;
         // reviewing the inbox one task at a time under their divider.
         .screenChrome {
             ViewOptionsMenu {

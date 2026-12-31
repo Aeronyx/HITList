@@ -72,7 +72,7 @@ final class HostedMacPage {
     /// The list scrolls under a mouse that rests.
     func scroll(by distance: CGFloat) {
         guard let scroll = table.enclosingScrollView else { return }
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY + distance))
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY + distance))
         scroll.reflectScrolledClipView(scroll.contentView)
         EventLoop.wait(0.3)
     }

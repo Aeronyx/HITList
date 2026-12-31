@@ -119,9 +119,9 @@ final class HoverCoverTests: XCTestCase {
 
     private func spin(_ seconds: TimeInterval = 0.2) { EventLoop.wait(seconds) }
 
-    /// Waits for what must come, a second and a half at the most (`turns` of a twentieth); the test says what it is.
-    private func wait(atMost turns: Int = 30, until isThere: () -> Bool) {
-        for _ in 0..<turns where !isThere() { spin(0.05) }
+    /// Waits for what must come, a second and a half at the most; the test says what it is.
+    private func wait(until isThere: () -> Bool) {
+        for _ in 0..<30 where !isThere() { spin(0.05) }
     }
 
     /// A window on the screen, since macOS 27 gives the views of any other no tracking areas, that nobody sees: all but clear and behind
@@ -664,9 +664,12 @@ extension HoverCoverTests {
 
     /// The tips that float in the window itself, Today's about the calendar and quick add's two: on one, the row under it is not hovered,
     /// and a click on it leaves nothing over the window. Quick add's second comes in the place of its first once a highlight has been seen, and
-    /// lies over the list in its turn. (Until round 45 this test closed the first alone. A highlight counts for the whole process: after any
-    /// other test's quick add the second was there, and taken for a cover that had been left behind. Its name puts it before `testATipClosed…`,
-    /// which hides every tip of this process as it ends, and that can't be taken back.)
+    /// lies over the list in its turn.
+    ///
+    /// What was done with the tips counts for the whole process, so all of them are new here, as after Settings' "Show tips again". (Until round 45
+    /// this test closed the first alone. After any other test's quick add with a highlight the second took its place, and after one that had added
+    /// a task with a phrase the first was used up and the second stood there from the start: either was taken for a cover left behind. The test's
+    /// name puts it before `testATipClosed…`, which hides every tip of this process as it ends, and that can't be taken back.)
     func testAFloatingTipCoversWhatItLiesOnUntilItIsClosed() throws {
         struct Tipped: View {
             let stage: Stage, kind: HITTipKind
@@ -689,6 +692,9 @@ extension HoverCoverTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Tips.configure([.displayFrequency(.immediate), .datastoreLocation(.url(folder))])
         XCTAssertFalse(CalendarEvents.shared.isOn, "the calendar's tip is for whom calendar events are off")
+        let generation = HITTips.generationKey(storeName: ModelContainerFactory.storeName), before = AppGroup.defaults.object(forKey: generation)
+        HITTips.showAgain()
+        defer { AppGroup.defaults.set(before, forKey: generation) }
         Task { await HITTip.settled.donate() }
         for (tips, onTip) in [([HITTipKind.calendarInToday], NSPoint(x: 240, y: 330)), ([.quickAddSyntax, .keepAsText], NSPoint(x: 240, y: 280))] {
             let stage = Stage()
@@ -704,8 +710,7 @@ extension HoverCoverTests {
                 XCTAssertEqual(stage.hovered, [], "and not on the row under it")
                 // What the click calls: the tip goes from under a mouse at rest.
                 HITTip(tip).invalidate(reason: .tipClosed)
-                // TipKit says so in its own time: on a Mac with much to do more than a second and a half after the click.
-                wait(atMost: 300) { stage.ground?.covers.isDisjoint(with: cover) == true }
+                wait { stage.ground?.covers.isDisjoint(with: cover) == true }
                 XCTAssertEqual(stage.ground?.covers.intersection(cover), [], "\(tip) is not left over the window; TipKit calls it \(HITTip(tip).status)")
             }
             XCTAssertEqual(stage.ground?.covers, [], "and nothing after the last")

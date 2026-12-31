@@ -6,18 +6,21 @@ import HITListCore
 struct SharedTaskDraft: Equatable {
     var title: String
     var notes: String
-    /// The description as it was when the editor opened: one nobody typed in is not written back over what another member wrote meanwhile.
+    /// The title and the description as they were when the editor opened: one nobody typed in is not written back over what another member
+    /// wrote meanwhile.
+    private var openedTitle: String
     private var openedNotes: String
 
     init(task: SharedTask) {
         title = task.title.value
         notes = task.notes.value
-        openedNotes = task.notes.value
+        openedTitle = title
+        openedNotes = notes
     }
 
     /// One line, capped, as a task of yours; nil keeps the stored title (left blank, or unchanged).
     private func titleToSave(for task: SharedTask) -> String? {
-        TaskEditorDraft.titleToSave(title, current: task.title.value)
+        title == openedTitle ? nil : TaskEditorDraft.titleToSave(title, current: task.title.value)
     }
 
     /// As a task of yours (`TaskEditorDraft.notesToSave`): only what was typed, without what is empty at its end, cut to the limit.
@@ -43,15 +46,25 @@ struct SharedTaskDraft: Equatable {
         var changed = false
         if let title = titleToSave(for: row.task) {
             try rows.setTitle(title, row)
+            openedTitle = title
             changed = true
         }
-        if let notes = notesToSave(for: row.task) {
-            try rows.setNotes(notes, row)
-            openedNotes = notes
+        if let saved = notesToSave(for: row.task) {
+            try rows.setNotes(saved, row)
+            // With another member's lines in it, the card goes on from what is stored.
+            if TaskNotes.savedParts(notes).kept != saved { notes = saved }
+            openedNotes = saved
             changed = true
         }
         if changed { title = TaskEditorDraft.titleToSave(title, current: "") ?? title }
         return changed
+    }
+
+    /// The app is left with the editor open, as with a task of yours (`TaskEditorDraft.commitOnLeaving`): the space typed last stays in the title.
+    @MainActor
+    mutating func commitOnLeaving(to row: SharedRow, in rows: SharedRows) throws {
+        let tail = TaskEditorDraft.trailingWhitespace(title)
+        if try commit(to: row, in: rows) { title += tail }
     }
 }
 
@@ -66,6 +79,7 @@ struct SharedTaskPopout: View {
 
     @Environment(PopoutController.self) private var popouts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -176,10 +190,15 @@ struct SharedTaskPopout: View {
         } message: {
             Text("“\(row.filterTitle)” will be deleted for everyone it is shared with.")
         }
+        // The app is left, which iOS may then end, or the card is taken away: what was typed lands, as in your own task's editor (review 247).
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background, !isClosing { commitOnLeaving(row) }
+        }
+        .onDisappear { if !isClosing { commitOnLeaving(row) } }
         #if os(macOS)
         // ⌘Q with the editor open: what was typed lands, as in your own task's editor (the review of brief 220).
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            if !isClosing { commit(row) }
+            if !isClosing { commitOnLeaving(row) }
         }
         .onExitCommand { requestClose(row) }
         #endif
@@ -308,6 +327,7 @@ struct SharedTaskPopout: View {
                             if outcome.submits { confirm(row) }
                         }
                         .accessibilityIdentifier("editorTitle")
+                        .pickerTitle()
                 }
                 .padding(.horizontal, EditorMetrics.inset)
                 if showsNotes {
@@ -373,11 +393,9 @@ struct SharedTaskPopout: View {
                     openChip = nil
                     perform { try rows.reschedule(row, to: day) }
                 }, time: timeParts(due).map { PickerTime(hour: $0.hour, minute: $0.minute) }, onTime: { time in
-                    if let time {
-                        openChip = nil
-                        perform { try rows.setTime(row, hour: time.hour, minute: time.minute) }
-                    } else {
-                        perform { try rows.clearTime(row) }
+                    openChip = nil
+                    perform {
+                        if let time { try rows.setTime(row, hour: time.hour, minute: time.minute) } else { try rows.clearTime(row) }
                     }
                 })
             }
@@ -466,6 +484,12 @@ struct SharedTaskPopout: View {
     private func commit(_ row: SharedRow) {
         guard row.canWrite, var draft else { return }
         perform { try draft.commit(to: row, in: rows) }
+        self.draft = draft
+    }
+
+    private func commitOnLeaving(_ row: SharedRow) {
+        guard row.canWrite, var draft else { return }
+        try? draft.commitOnLeaving(to: row, in: rows)
         self.draft = draft
     }
 

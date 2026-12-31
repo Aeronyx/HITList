@@ -83,6 +83,7 @@ final class NotesDraftTests: XCTestCase {
         draft.title = "Book the cabin by Friday"
         XCTAssertTrue(try draft.commit(to: XCTUnwrap(rows.row(task.id)), in: rows))
         XCTAssertEqual(store.list(list.id)?.task(task.id)?.notes.value, "three nights")
+        draft = SharedTaskDraft(task: try XCTUnwrap(rows.row(task.id)).task)
         draft.notes = "* four nights\n* "
         XCTAssertTrue(try draft.commit(to: XCTUnwrap(rows.row(task.id)), in: rows))
         XCTAssertEqual(store.list(list.id)?.task(task.id)?.notes.value, "* four nights")

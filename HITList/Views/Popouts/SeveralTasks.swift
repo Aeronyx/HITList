@@ -19,6 +19,7 @@ struct SeveralTasks: Equatable {
                     shared rows: SharedRows = .shared) throws -> (added: SeveralTasks, place: String?) {
         var added = SeveralTasks()
         var places: Set<String> = []
+        let waiting = Set(context.insertedModelsArray.map(\.persistentModelID))
         do {
             let knownGroups = Set(try context.fetch(FetchDescriptor<Project>()).map(\.id))
             let knownLabels = Set(try context.fetch(FetchDescriptor<TaskLabel>()).map(\.id))
@@ -43,7 +44,7 @@ struct SeveralTasks: Equatable {
             added.labels = try context.fetch(FetchDescriptor<TaskLabel>()).map(\.id).filter { !knownLabels.contains($0) }
             try context.save()
         } catch {
-            context.takeBack()
+            context.takeBackNew(since: waiting)
             for ref in added.shared { rows.row(ref.taskID).map { try? rows.delete($0) } }
             throw error
         }
@@ -109,7 +110,7 @@ struct PastedQuestion: Equatable {
     /// Under them: "and 4 more, 2 ticked left out". Nil when they are all there is.
     var rest: String? {
         let more = pasted.lines.count - first.count
-        let parts = [more > 0 ? "and \(more) more" : nil, pasted.ticked > 0 ? "\(pasted.ticked) ticked left out" : nil].compactMap { $0 }
+        let parts = [more > 0 ? "and \(more) more" : nil, pasted.ticked > 0 ? "\(pasted.ticked) completed left out" : nil].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 

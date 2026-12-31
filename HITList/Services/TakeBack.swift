@@ -20,6 +20,14 @@ extension ModelContext {
         readAfterAFailedSave { if gone.contains($0.persistentModelID) { delete($0) } }
     }
 
+    /// The same for the rows made since `before` (`insertedModelsArray`, then) and for nothing else: what the person changed earlier and no
+    /// save has taken yet stays for the next one that can.
+    func takeBackNew(since before: Set<PersistentIdentifier>) {
+        let new = insertedModelsArray.filter { !before.contains($0.persistentModelID) }, gone = Set(new.map(\.persistentModelID))
+        for model in new { delete(model) }
+        readAfterAFailedSave { if gone.contains($0.persistentModelID) { delete($0) } }
+    }
+
     /// Reads each kind of row once. Before iOS and macOS 27 the first fetch after a save that failed is not of what there is: a new row
     /// that still waits to be saved comes twice, and what was rolled back comes again; the fetch after it is right (macOS 26.7.3).
     /// `each` is given every row that came.

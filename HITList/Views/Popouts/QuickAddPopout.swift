@@ -69,6 +69,9 @@ struct QuickAddPopout: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     /// Says which card this is (`PopoutState.QuickAdd.id`), for the "don't lose it" store.
     @Environment(PopoutController.self) private var popouts: PopoutController?
     @Query(sort: \Project.sortOrder) private var projects: [Project]
@@ -254,9 +257,11 @@ struct QuickAddPopout: View {
         .onChange(of: titleFocused) { _, focused in if focused { focusedLine = nil } }
         .onChange(of: openChip) { _, chip in
             tellNextTask()
-            // iPhone: the keyboard steps aside while a chip's popover needs the room, then comes back.
+            // iPhone: the keyboard steps aside while a chip's popover needs the room, then comes back. For the date menu it goes as the menu
+            // comes, which takes its place (`PickerSheet`).
             #if os(iOS)
-            if chip != nil {
+            if let chip {
+                if chip == .date || chip == .deadline, PickerKind.date.isSheet(in: sizeClass) { return }
                 titleFocused = false; notesFocused = false; locationFocused = false; endLineEditing()
             } else {
                 titleFocused = true
@@ -500,11 +505,11 @@ struct QuickAddPopout: View {
                 }, time: chips.hasDueTime ? chips.dueDate.map { PickerTime($0) } : nil, onTime: { time in
                     if let time {
                         draft.setTime(hour: time.hour, minute: time.minute, parser)
-                        done()
                     } else {
                         draft.clearTime(parser)
                         draft.setReminderOffset(nil, parser)
                     }
+                    done()
                 }, recurrence: chips.recurrence, onRepeat: { rule in
                     draft.setRecurrence(rule, parser, keepingDay: chips.dueDate)
                     done()
@@ -635,7 +640,7 @@ struct QuickAddPopout: View {
 
     private func projectTint(_ name: String?) -> Color {
         guard let name else { return Theme.accent }
-        return projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map { Color(hex: $0.colorHex) } ?? PopoutTint.project
+        return projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map { Color(itemHex: $0.colorHex) } ?? PopoutTint.project
     }
 
     // MARK: The foot: the chips, the × and the pill
@@ -855,27 +860,13 @@ struct QuickAddPopout: View {
         let result = draft.result(parser)
         guard !result.title.isEmpty, !hasSavedForClose else { return }
         do {
-            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame).
-            let arrives = HITMotion.enter(reduceMotion: reduceMotion)
-            let notes = TaskLimits.clampedNotes(TaskNotes.savedParts(draft.notes).kept)
-            let added: PopoutController.AddedToast.Added, place: String
-            if group(result.projectName) == .sharedTasks {
-                // Into the shared store, for the people it is shared with (brief 64).
-                let row = try withAnimation(arrives) { try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles) }
-                added = .shared(SharedTaskRef(row))
-                place = SharedTasksGroup.name
-            } else {
-                let task = try withAnimation(arrives) { try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext) }
-                if !notes.isEmpty {
-                    task.notes = notes
-                    task.touch() // brief 143: the notes carry their own moment
-                    try? modelContext.save()
-                }
-                try TaskActions.addSubtasks(draft.subtaskTitles, to: task, in: modelContext)
-                added = .task(task.id)
-                // A switch is on the Flipboard and in no list ("Floss every day @Flipboard").
-                place = Flipboard.isMember(task) ? "Flipboard" : task.project?.name ?? "Inbox"
+            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame). With its
+            // description and sub-tasks in one save, or none of it: what is added is never half of what the card holds, nor added twice.
+            let (new, place) = try withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) {
+                try SeveralTasks.add([draft], parser: parser, groups: projects.map(\.name), in: modelContext)
             }
+            let added = new.shared.first.map(PopoutController.AddedToast.Added.shared) ?? new.tasks.first.map(PopoutController.AddedToast.Added.task)
+            guard let added else { return }
             CompletionFeedback.shared.taskAdded() // round 44: once, however many sub-tasks this saved
             errorMessage = nil
             // A task added from the card: the syntax tip has done its work (brief 162).

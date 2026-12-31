@@ -47,7 +47,7 @@ struct TaskEntity: AppEntity {
             : task.dueDate.map { $0.formatted(date: .abbreviated, time: task.hasDueTime ? .shortened : .omitted) }
         let line = [due, task.project?.name].compactMap { $0 }.joined(separator: " · ")
         let notes = TaskNotes.plain(task.notes).trimmingCharacters(in: .whitespacesAndNewlines)
-        self.init(id: task.id, title: task.title, dueDate: Self.shownDue(task), group: task.project?.name,
+        self.init(id: task.id, title: task.title, dueDate: Flipboard.isMember(task) ? nil : Self.shownDue(task), group: task.project?.name,
                   detail: line.isEmpty ? nil : line)
         // One line: Spotlight runs lines together ("Home Ask about Sunday").
         let description = [line, notes.replacingOccurrences(of: "\n", with: " ")].filter { !$0.isEmpty }
@@ -57,9 +57,9 @@ struct TaskEntity: AppEntity {
     }
 
     /// The "Due" Shortcuts shows: a timed task's moment; a day's start here (brief 82: a day is stored at 10:00 UTC,
-    /// which Shortcuts would show as a time of day).
-    static func shownDue(_ task: TaskItem, calendar: Calendar = .current) -> Date? {
-        guard let due = task.dueDate else { return nil }
+    /// which Shortcuts would show as a time of day). A switch that has become a task: today (round 45).
+    static func shownDue(_ task: TaskItem, now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        guard let due = FlipboardSwitch.shownDueDate(for: task, now: now, calendar: calendar) else { return nil }
         return task.hasDueTime ? due : calendar.startOfDay(for: due)
     }
 
@@ -73,7 +73,7 @@ struct TaskEntity: AppEntity {
         let due = Flipboard.side(of: task, now: now) == .red ? "Today"
             : task.dueDate.map { DueFormatter.text(for: $0, hasTime: task.hasDueTime, now: now) }
         let parts = [due, task.project?.name].compactMap { $0 }
-        self.init(id: task.id, title: task.title, dueDate: Self.shownDue(task), group: task.project?.name,
+        self.init(id: task.id, title: task.title, dueDate: Self.shownDue(task, now: now), group: task.project?.name,
                   detail: parts.isEmpty ? nil : parts.joined(separator: " · "))
     }
 }
@@ -169,11 +169,34 @@ extension IntentActions {
                 return "Flipped ‘\(task.title)’." + next
             }
         }
+        if let last = justDone, last.id == id, last.next == task.dueDate, abs(now.timeIntervalSince(last.at)) < saidAgain {
+            return "‘\(task.title)’ is already done. It’s next due \(spokenDue(last.next, hasTime: task.hasDueTime, now: now))."
+        }
+        let before = TaskActions.RollOver(task)
         TaskActions.toggleCompletion(task, in: context, now: now)
         if !task.isCompleted, let next = task.dueDate {
+            justDone = (id, next, now, before)
             return "Done. ‘\(task.title)’ is next due \(spokenDue(next, hasTime: task.hasDueTime, now: now))."
         }
         return "Completed ‘\(task.title)’."
+    }
+
+    /// The repeating task that was completed by voice last, its next date, and what it was before.
+    private static var justDone: (id: UUID, next: Date, at: Date, before: TaskActions.RollOver)?
+    /// Whoever says it again at once did not hear the answer: that would complete the next day as well, before it has come (as a
+    /// reminder's Complete never does, `NotificationResponder`).
+    static let saidAgain: TimeInterval = 120
+
+    /// "Mark it as not done": a repeating task is never done, it has moved on. The day that was completed by voice comes back, as with
+    /// the toast's Undo, for as long as nothing else has moved the task.
+    static func reopen(_ task: TaskItem, in context: ModelContext, now: Date) -> String {
+        guard task.recurrenceRule != nil, let due = task.dueDate else { return "‘\(task.title)’ is still open." }
+        guard let last = justDone, last.id == task.id, last.next == due else {
+            return "‘\(task.title)’ is open, and next due \(spokenDue(due, hasTime: task.hasDueTime, now: now))."
+        }
+        justDone = nil
+        TaskActions.undo(last.before, on: task, in: context)
+        return "‘\(task.title)’ is open again, due \(spokenDue(task.dueDate ?? due, hasTime: task.hasDueTime, now: now))."
     }
 
     static func tasks(ids: [UUID], in context: ModelContext) throws -> [TaskItem] {

@@ -58,6 +58,27 @@ final class WidgetMarksTests: XCTestCase {
         XCTAssertEqual(WidgetContent.marks(snapshot([], pending: [done]), requests: [], at: Fixed.now).shown(call.id), .checked)
     }
 
+    /// iCloud does not answer for a day: "Take meds", checked yesterday, is due again and not done.
+    func testARowCheckedYesterdayGivesWayToTodays() {
+        let yesterdays = task("Take meds", due: Fixed.date(2026, 10, 21), recurring: true)
+        var todays = yesterdays
+        todays.due = Fixed.date(2026, 10, 22)
+        let tap = request(yesterdays, at: written)
+        let held = snapshot([todays], pending: [.init(requestID: tap.id, askedAt: written, appliedAt: written, task: yesterdays)], sync: .waiting)
+        func shown(_ day: Int, _ hour: Int) -> (WidgetContent.Shown, [Date?]) {
+            let marks = WidgetContent.marks(held, requests: [tap], at: Fixed.date(2026, 10, day, hour), calendar: cal)
+            return (marks.shown(yesterdays.id), marks.snapshot.tasks.map(\.due))
+        }
+        XCTAssertEqual(shown(21, 23).0, .checked, "on its own day")
+        XCTAssertEqual(shown(21, 23).1, [yesterdays.due])
+        XCTAssertEqual(shown(22, 0).0, .open, "at midnight, with nobody to write the snapshot anew")
+        XCTAssertEqual(shown(22, 0).1, [todays.due])
+        // Done once and for all, it stays checked until iCloud has it.
+        let call = task("Call Sam", due: Fixed.date(2026, 10, 21)), other = request(call, at: written)
+        let done = snapshot([], pending: [.init(requestID: other.id, askedAt: written, appliedAt: written, task: call)], sync: .waiting)
+        XCTAssertEqual(WidgetContent.marks(done, requests: [other], at: Fixed.date(2026, 10, 22, 9), calendar: cal).shown(call.id), .checked)
+    }
+
     func testAFlippingPillKeepsItsPlaceOnTheBoard() {
         let red = task("Water the plants", due: Fixed.date(2026, 10, 20), recurring: true, labels: ["flipboard"])
         var green = red

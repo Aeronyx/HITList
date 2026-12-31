@@ -67,7 +67,7 @@ extension NotesEditor {
 
     /// Puts `new` in the place of the selection, as one step: lines pasted into an item become items, and the numbers go on.
     func insert(_ new: NotesText, typing next: NotesStyle? = nil) {
-        guard let view, !view.isComposing else { return }
+        guard isFree(), let view else { return }
         let selection = view.selection
         guard selection.length > 0 || !new.text.isEmpty else { return }
         let end = NSRange(location: selection.location + new.text.utf16.count, length: 0)
@@ -76,7 +76,7 @@ extension NotesEditor {
 
     /// The words of `range` dragged to `place`: one step, whichever comes first in the text.
     func move(_ range: NSRange, to place: Int, copies: Bool) {
-        guard let view, !view.isComposing, range.length > 0, copies || place <= range.location || place >= NSMaxRange(range) else { return }
+        guard isFree(), let view, range.length > 0, copies || place <= range.location || place >= NSMaxRange(range) else { return }
         let words = notes(in: range)
         func remove() {
             guard !copies else { return }

@@ -10,7 +10,7 @@ final class MacChromeTests: XCTestCase {
     /// Every glyph that sits in the trailing pill: the filter lines (task lists, Upcoming), the flip sound on and
     /// off (the Flipboard) and the Settings gear (the "…" until brief 99). The speaker is the widest, and before brief 66
     /// it pushed the pill out.
-    static let pillGlyphs = ["line.3.horizontal.decrease", "speaker.wave.2", "speaker.slash", MobileTopControl.settings.symbol]
+    static let pillGlyphs = ["line.3.horizontal.decrease", "speaker.wave.2", "speaker.slash", SettingsGearButton.symbol]
 
     func testEveryControlInTheTrailingPillTakesTheSameFrame() {
         let size = CGSize(width: ScreenControlMetrics.width, height: ScreenControlMetrics.height)
@@ -60,7 +60,7 @@ final class MacChromeTests: XCTestCase {
         XCTAssertEqual(ToolbarPillMetrics.height, 36)
         let pill = ToolbarPill {
             Image(systemName: "line.3.horizontal.decrease").screenControlFrame()
-            Image(systemName: MobileTopControl.settings.symbol).screenControlFrame()
+            Image(systemName: SettingsGearButton.symbol).screenControlFrame()
         }
         // `fittingSize` rounds up to whole points; the window draws it at 67.5 (135 px at 2x, measured).
         let size = NSHostingView(rootView: pill).fittingSize

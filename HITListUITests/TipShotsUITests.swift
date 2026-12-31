@@ -41,7 +41,7 @@ final class TipShotsUITests: XCTestCase {
         shot("1 Today, calendar tip")
         dismissTip()
 
-        // The Inbox: Browse's tip on the magnifying glass.
+        // The Inbox: Browse's tip over its button in the bar.
         tab("inbox")
         watchTip("browse tip")
         shot("2 Inbox, browse tip")

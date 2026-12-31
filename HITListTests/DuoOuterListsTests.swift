@@ -86,7 +86,7 @@ final class DuoOuterListsTests: XCTestCase {
         #if os(iOS)
         let font = try? XCTUnwrap(UIFont(name: HITFont.postScriptName(.semibold), size: 11))
         if let font {
-            let widest = MobileTab.allCases.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+            let widest = MobileTab.bar.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
             XCTAssertEqual(widest, IslandMetrics.sideLabelWidestAtDefault, accuracy: 0.6, "measured in Inter SemiBold 11")
             XCTAssertLessThanOrEqual(widest, IslandMetrics.sideLabelRoom)
             let xl = try? XCTUnwrap(UIFont(name: HITFont.postScriptName(.semibold), size: 13))

@@ -424,7 +424,7 @@ final class TodoistAccountUITests: XCTestCase {
 
     private func openBrowseRow(_ name: String) {
         tab("inbox")
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         let row = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
@@ -440,7 +440,7 @@ final class TodoistAccountUITests: XCTestCase {
     /// A saved filter is a chip under Browse's search field (brief 61), outside the list.
     private func openBrowseFilter(_ name: String) {
         tab("inbox")
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         let chip = app.buttons["\(name) filter"].firstMatch

@@ -7,7 +7,7 @@ import HITListCore
 
 /// Brief 197: the review a day after 0.9.21 shipped (`round-39/reviews-1.0/update-dot.md`, F3 to F7). Update and
 /// Restart never relaunches over the Todoist cards or a running import; a stored answer is believed only from the source
-/// that gave it; an answered check does not hold back the next day's first; the request carries exactly the headers
+/// that gave it; an answer leaves no hour to wait; the request carries exactly the headers
 /// meant; a sighting found by a check's end says so. Nothing here leaves this Mac (the stub `URLProtocol`).
 @MainActor
 final class AppUpdateTruthsTests: XCTestCase {
@@ -36,16 +36,10 @@ final class AppUpdateTruthsTests: XCTestCase {
         OpenInlineCards.reset() // a failure part-way never leaves "open" for later tests
     }
 
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
-        return calendar
-    }
-
     private func environment(source: AppUpdateSource? = .projectFile, clock: @escaping () -> Date,
                              fetch: @escaping (URL) async -> Data?) -> AppUpdate.Environment {
         AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: clock, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: clock,
             source: source, feedURL: nil, forced: nil, fetch: fetch, cardOpen: { false },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in }, open: { _ in true })
     }
@@ -112,7 +106,7 @@ final class AppUpdateTruthsTests: XCTestCase {
         OpenInlineCards.hold(model) { $0.wouldLoseOnRestart }
         var relaunched = 0
         let update = AppUpdate(environment: AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now },
             source: nil, feedURL: nil, forced: nil, fetch: { _ in nil }, cardOpen: { AppUpdateRules.anyCardOpen },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in relaunched += 1 }, open: { _ in true }))
         update.refresh(.launch)
@@ -181,18 +175,18 @@ final class AppUpdateTruthsTests: XCTestCase {
         appStore.refresh(.launch)
         XCTAssertEqual(appStore.state, .none, "TestFlight's file is not an App Store version")
         await appStore.checkOutsideIfDue()
-        XCTAssertEqual(asked, 1, "the day's check was the file's: the App Store is asked the same day")
+        XCTAssertEqual(asked, 1, "the last check was the file's: the App Store is asked at once")
         XCTAssertEqual(appStore.state, .none)
 
         // And back: the same source reads what it kept.
         let again = AppUpdate(environment: environment(source: .appleLookup, clock: { later }) { _ in asked += 1; return nil })
         await again.checkOutsideIfDue()
-        XCTAssertEqual(asked, 1, "the App Store's own answer spends its day")
+        XCTAssertEqual(asked, 1, "the App Store's own answer holds")
     }
 
-    /// What 0.9.21 kept has no source: it is not believed, and the day is asked again (one request, once).
+    /// What was kept with no source is not believed, and is asked again (one request, once).
     func testWhatWasKeptWithNoSourceIsAskedAgain() async throws {
-        defaults.set(AppUpdateRules.dayKey(now, calendar: calendar), forKey: AppUpdate.Keys.lastCheckDay)
+        defaults.set(now, forKey: AppUpdate.Keys.lastCheck)
         defaults.set(try JSONEncoder().encode(AppRelease(version: "0.9.30", build: 40, released: now.addingTimeInterval(-86_400))),
                      forKey: AppUpdate.Keys.lastRelease)
         var asked = 0
@@ -207,23 +201,22 @@ final class AppUpdateTruthsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: AppUpdate.Keys.lastSource), AppUpdateSource.appleLookup.rawValue)
     }
 
-    // MARK: - 3 (F5): an answered check does not hold back the next day's first
+    // MARK: - 3 (F5): the hour is for no answer alone
 
-    func testAnAnswerAt2340DoesNotDelayTheFirstCheckAt0020() async {
-        // 23:40 in New York.
-        let evening = ISO8601DateFormatter().date(from: "2026-12-03T04:40:00Z")!
-        var clock = evening
-        var asked = 0
-        let update = AppUpdate(environment: environment(clock: { clock }) { _ in asked += 1; return self.file })
+    func testAnAnswerLeavesNoHourToWait() async {
+        var clock = now
+        var answer: Data? = nil
+        let update = AppUpdate(environment: environment(clock: { clock }) { _ in answer })
         await update.checkOutsideIfDue()
-        XCTAssertEqual(asked, 1)
-        XCTAssertNil(defaults.object(forKey: AppUpdate.Keys.lastAttempt), "an answer leaves no hour to wait")
-        clock = evening.addingTimeInterval(40 * 60) // 00:20 the next day
+        XCTAssertEqual(defaults.object(forKey: AppUpdate.Keys.lastAttempt) as? Date, now)
+        clock = now.addingTimeInterval(3600)
+        answer = file
         await update.checkOutsideIfDue()
-        XCTAssertEqual(asked, 2, "the next day's first check is not held back by last night's answer")
+        XCTAssertNil(defaults.object(forKey: AppUpdate.Keys.lastAttempt))
+        XCTAssertEqual(defaults.object(forKey: AppUpdate.Keys.lastCheck) as? Date, clock)
     }
 
-    /// The hour still holds after no answer, across midnight too.
+    /// Across midnight too.
     func testNoAnswerAt2340StillWaitsTheHour() async {
         let evening = ISO8601DateFormatter().date(from: "2026-12-03T04:40:00Z")!
         var clock = evening

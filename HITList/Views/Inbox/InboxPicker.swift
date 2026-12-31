@@ -69,7 +69,7 @@ struct InboxPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(matches.enumerated()), id: \.element.id) { index, option in
-                        row(option.name, symbol: "circle.fill", color: Color(hex: option.colorHex),
+                        row(option.name, symbol: "circle.fill", color: Color(itemHex: option.colorHex),
                             highlighted: index == 0 && !trimmed.isEmpty) {
                             onPick(.existing(option.id))
                         }

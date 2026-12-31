@@ -284,13 +284,13 @@ enum ResponseAutopilot {
     private static func phoneTour() async {
         let driver = ProbeDriver.shared
         for pass in 1...3 {
-            for tab in [MobileTab.inbox, .upcoming, .flipboard, .today] {
+            for tab in [MobileTab.inbox, .upcoming, .browse, .flipboard, .today] {
                 await step("tab \(tab.rawValue) \(pass)") { driver.send(.tab(tab)) }
                 say("context \(tab.rawValue) \(driver.context)")
                 await pause(0.8)
             }
         }
-        memory("all four visited")
+        memory("all visited")
         // A save with every tab visited: what each list on the way does when the store changes (on Today).
         let run = Int(Date().timeIntervalSince1970) % 100_000
         for n in 1...3 {
@@ -301,7 +301,7 @@ enum ResponseAutopilot {
             await pause(0.8)
         }
         if UserDefaults.standard.bool(forKey: "autopilotTabsOnly") { return }
-        for tab in [MobileTab.today, .inbox, .upcoming, .flipboard] {
+        for tab in [MobileTab.today, .inbox, .upcoming, .browse, .flipboard] {
             driver.send(.tab(tab))
             await pause(3)
             await rest(tab.rawValue, 60)

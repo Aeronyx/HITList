@@ -240,7 +240,7 @@ struct ICloudZoneReader: ICloudZoneReading {
         case .changeTokenExpired:
             return ICloudReadFailure(.other, expiredTokenReason)
         case .operationCancelled:
-            return ICloudReadFailure(.timeout, "cancelled")
+            return ICloudReadFailure(.timeout, "canceled")
         default:
             return ICloudReadFailure(.other, reason, retryAfter: ckError.retryAfterSeconds)
         }

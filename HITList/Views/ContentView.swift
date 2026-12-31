@@ -22,7 +22,7 @@ extension SidebarItem {
 }
 
 /// Mac and iPad: sidebar + list, Todoist style, no detail column. iPhone (compact width): the four-tab
-/// shell (`MobileShell`: Inbox, Today, Upcoming, Flipboard; Browse behind the top-right magnifying glass) with the oval "+". Opening a task or adding one
+/// shell (`MobileShell`: Inbox, Today, Upcoming, Browse, and the Flipboard) with the oval "+". Opening a task or adding one
 /// pops a card out over everything, the tab bar included (`PopoutHost`). The iPhone Duo's inner display
 /// (brief 45): the sidebar layout with the editor in a column beside the list (`AppShell.duo`).
 ///
@@ -81,6 +81,7 @@ struct ContentView: View {
         #if (DEBUG || RESPONSE_PROBE) && os(iOS)
         .onAppear { ResponseProbe.startIfAsked() } // brief 164: `-responseProbe YES` times every tap's answer
         #endif
+        .noticeHost(shell) // round 45: what HITList has to say by itself, on one card under any that a person opens
         .popoutHost(popouts, style: PopoutHost.Style(shell))
         .hoverWindow()
         // The Duo's outer display: the island follows the system's vertical bar (brief 50).

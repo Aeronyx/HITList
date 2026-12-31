@@ -171,7 +171,7 @@ final class SyncInvariantsTests: XCTestCase {
         let findings = SyncInvariants.nothingComesBack(devices: [holder("A", []), holder("B", [task("t1", "x")])],
                                                        cloud: [cloud(task("t1", "x"))], intent: intent)
         XCTAssertEqual(findings.map(\.description), [
-            "I3 TaskItem/t1 was deleted on device A at step 2 and not changed afterwards; device B holds it (title 'x'); "
+            "I3 TaskItem/t1 was deleted on device A at step 2 and not changed afterward; device B holds it (title 'x'); "
                 + "iCloud holds it alive (title 'x')",
         ])
     }

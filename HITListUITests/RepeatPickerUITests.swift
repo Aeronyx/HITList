@@ -1,7 +1,7 @@
 import XCTest
 
-/// Brief 97 on the iPhone: the Repeat menu worded for the task's day, Custom… for each frequency, the date card's
-/// Repeat button, and our date card in Review Inbox and Upcoming's Pick Date. Every screen is kept as an attachment
+/// Brief 97 on the iPhone: the Repeat menu worded for the task's day, Custom… for each frequency, the date menu's
+/// Repeat step, and the date menu in Review Inbox and from Upcoming's swipe. Every screen is kept as an attachment
 /// (`xcrun xcresulttool export attachments`). Nothing here reads the clock to check words: the words that depend on
 /// the day are checked on a typed day ("dec 31"), the rest by the rows that are there.
 final class RepeatPickerUITests: XCTestCase {
@@ -14,7 +14,7 @@ final class RepeatPickerUITests: XCTestCase {
         app.launchArguments += ["-disableCloudKit", "YES", "-hideTips", "YES"]
     }
 
-    // MARK: Quick add: the date card's Repeat button, the menu, Custom…
+    // MARK: Quick add: the date menu's Repeat, the choices, Custom…
 
     func test1DateCardRepeatAndCustom() throws {
         app.launch()
@@ -24,8 +24,8 @@ final class RepeatPickerUITests: XCTestCase {
         XCTAssertTrue(dateChip.waitForExistence(timeout: 5))
         dateChip.tap()
         let repeatButton = element("datePickerRepeat")
-        XCTAssertTrue(repeatButton.waitForExistence(timeout: 5), "the date card's Repeat button")
-        snapshot("01 Date card with its Repeat button")
+        XCTAssertTrue(repeatButton.waitForExistence(timeout: 5), "the date menu's Repeat")
+        snapshot("01 Date menu with its Repeat")
 
         repeatButton.tap()
         XCTAssertTrue(element("repeatChoice-weekly").waitForExistence(timeout: 5), "the Repeat menu in the card's place")
@@ -34,7 +34,7 @@ final class RepeatPickerUITests: XCTestCase {
         }
         XCTAssertTrue(element("repeatCustom").exists)
         XCTAssertFalse(element("repeatNone").exists, "Don't repeat only once a repeat is set")
-        snapshot("02 Date card, Repeat menu")
+        snapshot("02 Date menu, Repeat")
 
         element("repeatCustom").tap()
         let card = element("repeatCustomCard")
@@ -179,9 +179,10 @@ final class RepeatPickerUITests: XCTestCase {
         pick.tap()
         XCTAssertTrue(element("pickDateCard").waitForExistence(timeout: 5), "our date card")
         XCTAssertFalse(app.datePickers.firstMatch.exists, "no system date picker")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch.exists, "its presets")
+        XCTAssertTrue(app.buttons["dateChoice-tomorrow"].firstMatch.exists, "its choices")
+        XCTAssertFalse(app.buttons["dateChoice-none"].firstMatch.exists, "no date to take away")
         snapshot("18 Review Inbox, Pick a date")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch.tap()
+        app.buttons["dateChoice-tomorrow"].firstMatch.tap()
         XCTAssertTrue(element("pickDateCard").waitForNonExistence(timeout: 5), "a day applies at once")
         let done = app.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 3) { done.tap() }
@@ -196,12 +197,12 @@ final class RepeatPickerUITests: XCTestCase {
         let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)),
                     withVelocity: XCUIGestureVelocity(400), thenHoldForDuration: 0.1)
-        let pickDate = app.buttons["Pick Date"].firstMatch
-        XCTAssertTrue(pickDate.waitForExistence(timeout: 5), "the swipe's Pick Date")
+        let pickDate = app.buttons["Reschedule"].firstMatch
+        XCTAssertTrue(pickDate.waitForExistence(timeout: 5), "the swipe's Reschedule")
         pickDate.tap()
         XCTAssertTrue(element("pickDateCard").waitForExistence(timeout: 5), "our date card")
         XCTAssertFalse(app.datePickers.firstMatch.exists, "no system date picker")
-        snapshot("19 Upcoming, Pick Date")
+        snapshot("19 Upcoming, Reschedule")
     }
 
     // MARK: Helpers

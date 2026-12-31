@@ -10,13 +10,19 @@ import UIKit
 @MainActor
 final class TabSwitchTests: XCTestCase {
     private struct Frame {
+        let at = CACurrentMediaTime()
+        /// The titles of the pages there, and how much of each is seen.
         let bars: [String: CGFloat]
         /// The uppermost page's list: its place on the screen, and how much of its top the bars cover.
         let list: CGRect?
         let inset: CGFloat?
         let uppermost: String?
+
+        /// The page is there in full, and no other.
+        func isOnly(_ title: String) -> Bool { bars == [title: 1] }
     }
 
+    /// Filmed until the page that goes is gone, not for so long: a slow machine takes a second and more to build a page (GitHub's, round 45).
     func testTheComingPageIsInPlaceAtOnceAndTheOneThatGoesStaysOpaque() throws {
         let container = ModelContainerFactory.preview(), context = container.mainContext
         let today = Calendar.current.startOfDay(for: Date())
@@ -37,20 +43,25 @@ final class TabSwitchTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
         }
-        wait(1)
+        XCTAssertTrue(wait { Self.frame(of: window).isOnly("Today") }, "Today is up")
+        wait(0.5)
 
-        for (screen, title, left) in [(MobileTab.inbox, "Inbox", "Today"), (.today, "Today", "Inbox")] {
+        for (screen, title, left) in [(MobileTab.inbox, "Inbox", "Today"), (.browse, "Browse", "Inbox"), (.today, "Today", "Browse")] {
             var frames: [Frame] = []
             let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { _, _ in
                 MainActor.assumeIsolated { frames.append(Self.frame(of: window)) }
             }
             CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
             ProbeDriver.shared.send(.tab(screen))
-            wait(0.6)
+            XCTAssertTrue(wait { frames.last?.isOnly(title) == true }, "\(left) is gone")
+            wait(0.1) // and stays so
             CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
 
             let both = frames.filter { $0.bars.count == 2 }
-            XCTAssertGreaterThan(both.count, 2, "\(title) comes in over several frames")
+            let began = try XCTUnwrap(both.first?.at, "\(title) comes in over \(left)"), ended = try XCTUnwrap(both.last?.at)
+            // However few frames a slow machine draws of it: from the first of both to the one after the last.
+            let after = frames.first { $0.at > ended }?.at ?? ended
+            XCTAssertGreaterThan(after - began, HITMotion.TabSwitch.reducedDuration * 0.75, "\(title) comes in little by little: \(both.map(\.bars))")
             for frame in both {
                 XCTAssertGreaterThan(frame.bars[left] ?? 0, 0.99, "\(left) stays under \(title): \(both.map(\.bars))")
                 XCTAssertEqual(frame.uppermost, title, "and \(title) is over it")
@@ -81,21 +92,23 @@ final class TabSwitchTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
         }
-        wait(1.5)
+        XCTAssertTrue(wait { Self.frame(of: window).isOnly("Today") }, "Today is up")
+        wait(1)
         let bar = try XCTUnwrap(Self.all(window).compactMap { $0 as? UINavigationBar }.last), frame = bar.convert(bar.bounds, to: window)
         let buttons = CGRect(x: frame.midX + 30, y: frame.minY, width: frame.width / 2 - 40, height: 50)
         for tab in [MobileTab.inbox, .today] {
             let before = Self.light(of: buttons, in: window)
             var during: [CGFloat] = []
             ProbeDriver.shared.send(.tab(tab))
-            for _ in 0..<120 {
-                wait(0.004)
-                if Self.frame(of: window).bars.count == 2 { during.append(Self.light(of: buttons, in: window)) }
-            }
+            XCTAssertTrue(wait {
+                let frame = Self.frame(of: window)
+                if frame.bars.count == 2 { during.append(Self.light(of: buttons, in: window)) }
+                return frame.isOnly(tab.title)
+            }, "\(tab.title) alone")
             wait(0.5)
             let after = Self.light(of: buttons, in: window)
             XCTAssertGreaterThan(before, 0.05, "there are buttons")
-            XCTAssertGreaterThan(during.count, 2, "several frames of the change")
+            XCTAssertFalse(during.isEmpty, "seen in the middle of the change")
             XCTAssertGreaterThan(during.min() ?? 0, min(before, after) * 0.97, "to \(tab): \(before), then \(during)") // 0.74 before
         }
     }
@@ -115,6 +128,16 @@ final class TabSwitchTests: XCTestCase {
     private func wait(_ seconds: TimeInterval) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+    }
+
+    /// Until it is so, ten seconds at most.
+    private func wait(until isSo: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(10)
+        while Date() < end {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.004))
+            if isSo() { return true }
+        }
+        return false
     }
 
     private static func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
