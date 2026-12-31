@@ -95,8 +95,9 @@ extension SyncCore {
         // Deletions kept across a forgotten memory that this whole fetch did not bring: iCloud does not hold the
         // item, so there is nothing to delete there. Not one whose record the transport still owes: iCloud holds that
         // one, and dropping the deletion would bring the item back once the record can be read (brief 160).
-        // (Nor one the sign-in's check kept: `rejoinKept`.)
-        let kept = entries.values.filter {
+        // (Nor one the sign-in's check kept: `rejoinKept`. And none while everything is still to be fetched again: this fetch
+        // was no whole one.)
+        let kept = refetch ? [] : entries.values.filter {
             $0.base == nil && $0.deletedHereAt != nil && !owedKeys.contains($0.key) && !rejoinKept.contains($0.key)
         }.map(\.key)
         if !kept.isEmpty {
@@ -188,10 +189,12 @@ extension SyncCore {
 
         // What was deleted here is noted first, so each decision below knows it: an item that is not here with no
         // deletion written down is missing, and iCloud's record comes back (M14).
-        guard await noteDeletions() else { return false }
         var local: [SyncKey: SyncRecord]
         do {
-            local = try await localRecords(keys)
+            repeat {
+                guard await noteDeletions() else { return false }
+                local = try await localRecords(keys)
+            } while try await wasDeletedMeanwhile(keys, notIn: local)
         } catch {
             await storeFailed(error)
             return false
@@ -265,10 +268,12 @@ extension SyncCore {
             guard !staleSettled.isEmpty else { break }
             round += 1
             // What the person did meanwhile may have been a deletion: noted before the item is read as not here.
-            guard await noteDeletions() else { return false }
-            let fresh: [SyncKey: SyncRecord]
+            var fresh: [SyncKey: SyncRecord]
             do {
-                fresh = try await localRecords(staleSettled)
+                repeat {
+                    guard await noteDeletions() else { return false }
+                    fresh = try await localRecords(staleSettled)
+                } while try await wasDeletedMeanwhile(staleSettled, notIn: fresh)
             } catch {
                 await storeFailed(error)
                 return false
@@ -304,7 +309,12 @@ extension SyncCore {
             // earlier than the deletion here): its time is kept, and the compare and `recordToSend` send it.
             let merged = decision.outcome.merged
             let markerToGo = merged?.isDeleted == true && decision.target == nil && !RecordMerge.same(merged, server.record)
-            let deletedHereAt = markerToGo ? merged?.deletedAt : nil
+            var deletedHereAt = markerToGo ? merged?.deletedAt : nil
+            // It was here when this was decided, and a deletion of it has been noted since (a round above): still to go. (One
+            // from before, of an item that is here again, the compare below clears.)
+            if decision.local != nil, !server.record.isDeleted, let at = entries[key]?.deletedHereAt {
+                deletedHereAt = max(at, server.record.updatedAt ?? at)
+            }
             let entry = LedgerEntry(key: key, base: Self.base(server.record), system: server.system,
                                     deletedHereAt: deletedHereAt)
             if entries[key] != entry { write.upsert.append(entry) }
@@ -537,6 +547,15 @@ extension SyncCore {
             out.ledgerWrite.deferUpsert.append(Self.waitRecord(key, fields))
         }
         return out
+    }
+
+    /// Whether one of `keys` was deleted after the deletions were noted and before the items were read (`local`). It is then gone
+    /// with nothing that says why: iCloud's copy would be written back, or everything fetched again for an item missing (M14).
+    /// Whoever hears so begins again with the note. (Never the note after the read: an item read as here, and deleted since,
+    /// would seem to be back.)
+    func wasDeletedMeanwhile(_ keys: Set<SyncKey>, notIn local: [SyncKey: SyncRecord]) async throws -> Bool {
+        let unexplained = keys.filter { local[$0] == nil && entries[$0]?.deletedHereAt == nil && entries[$0]?.base?.isDeleted != true }
+        return unexplained.isEmpty ? false : !(try await store.deletions()).isDisjoint(with: unexplained)
     }
 
     func localRecords(_ keys: Set<SyncKey>) async throws -> [SyncKey: SyncRecord] {

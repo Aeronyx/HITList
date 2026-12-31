@@ -126,5 +126,124 @@ final class SyncCoreUnderWayTests: XCTestCase {
         XCTAssertNil(here, "it came back")
         XCTAssertEqual(there?.record.isDeleted, true)
     }
+
+    // MARK: While what iCloud holds is being settled
+
+    /// A device whose person does something at one moment of the engine's reading, with a pretend iCloud that has taken `records`
+    /// from it and whose answer was lost.
+    private func busy(_ records: [SyncRecord], pageSize: Int = 200) async throws -> (core: SyncCore, store: BusyStore, cloud: FakeCloud) {
+        let store = BusyStore(), cloud = FakeCloud(), ledger = MemoryLedger()
+        let road = FakeTransport(cloud: cloud, device: "Phone", state: ledger, options: .init(fetchPageSize: pageSize))
+        let core = SyncCore(store: store, ledger: ledger, transport: PatientTransport(road: road, patience: .once), host: nil,
+                            clock: { epoch.addingTimeInterval(100) })
+        await core.start()
+        try await core.syncNow()
+        for record in records { await store.memory.put(record) }
+        await core.localChanged(Set(records.map(\.key)))
+        await road.loseNextResponse()
+        _ = await Task { try await core.syncNow() }.result
+        let there = await cloud.records().map(\.key)
+        for record in records { XCTAssertTrue(there.contains(record.key), "setup: it is in iCloud, and nobody heard") }
+        return (core, store, cloud)
+    }
+
+    /// The deletion falls between the engine's two questions, what was deleted and what is here.
+    func testATaskDeletedInTheMomentICloudsCopyIsSettledStaysDeleted() async throws {
+        let phone = try await busy([task("a", "By mistake", updated: 1)])
+        await phone.store.once(.deletionsRead) { await $0.delete(taskKey("a")) }
+        for _ in 0..<3 {
+            try await phone.core.syncNow()
+            await phone.core.localChanged([taskKey("a")])
+        }
+        let here = await phone.store.memory.record(taskKey("a"))
+        let there = await phone.cloud.record(taskKey("a"))
+        XCTAssertNil(here, "it came back")
+        XCTAssertEqual(there?.record.isDeleted, true)
+    }
+
+    /// Two tasks arrive together. The person changes the one and deletes the other while they are being settled: the one is
+    /// decided again, and the deletion noted with it.
+    func testATaskDeletedWhileAnotherIsSettledAgainStaysDeleted() async throws {
+        let phone = try await busy([task("a", "By mistake", updated: 1), task("b", "Buy milk", updated: 1)])
+        await phone.cloud.poke(taskKey("b"), ["notes": .string("Two bottles"), "updatedAt": at(5)])
+        await phone.store.once(.itemsRead) {
+            await $0.edit(taskKey("b"), ["title": .string("Buy oat milk"), "updatedAt": at(9)])
+            await $0.delete(taskKey("a"))
+        }
+        for _ in 0..<3 {
+            try await phone.core.syncNow()
+            await phone.core.localChanged([taskKey("a"), taskKey("b")])
+        }
+        let here = await phone.store.memory.record(taskKey("a"))
+        let there = await phone.cloud.record(taskKey("a"))
+        XCTAssertNil(here, "it came back")
+        XCTAssertEqual(there?.record.isDeleted, true)
+        let other = await phone.cloud.record(taskKey("b"))?.record
+        XCTAssertEqual(other?["title"], .string("Buy oat milk"))
+        XCTAssertEqual(other?["notes"], .string("Two bottles"))
+    }
+
+    /// The same between a compare's two questions. The item is not missing, and nothing is fetched again for it.
+    func testATaskDeletedInTheMomentOfACompareIsNotTakenForMissing() async throws {
+        let phone = try await busy([task("a", "By mistake", updated: 1)])
+        try await phone.core.syncNow()
+        await phone.store.once(.deletionsRead) { await $0.delete(taskKey("a")) }
+        await phone.core.localChanged(nil)
+        let waiting = await phone.core.status.waiting
+        XCTAssertEqual(waiting, 1, "its marker")
+        try await phone.core.syncNow()
+        let there = await phone.cloud.record(taskKey("a"))
+        XCTAssertEqual(there?.record.isDeleted, true)
+    }
+
+    /// Two changes arrive, a page each, and the person deletes the first task as the first page is compared.
+    func testATaskDeletedWhileItsPageIsComparedStaysDeleted() async throws {
+        let phone = try await busy([task("a", "By mistake", updated: 1), task("b", "Buy milk", updated: 1)], pageSize: 1)
+        try await phone.core.syncNow()
+        for name in ["a", "b"] { await phone.cloud.poke(taskKey(name), ["notes": .string("From the Mac"), "updatedAt": at(5)]) }
+        // Asked as the page is settled, and again as it is compared.
+        await phone.store.once(.deletionsRead, after: 1) { await $0.delete(taskKey("a")) }
+        for _ in 0..<3 {
+            try await phone.core.syncNow()
+            await phone.core.localChanged([taskKey("a")])
+        }
+        let here = await phone.store.memory.record(taskKey("a"))
+        let there = await phone.cloud.record(taskKey("a"))
+        XCTAssertNil(here, "it came back")
+        XCTAssertEqual(there?.record.isDeleted, true)
+    }
+}
+
+/// A store whose person acts at one moment of the engine's reading.
+actor BusyStore: SyncLocalStore {
+    enum Moment { case deletionsRead, itemsRead }
+    nonisolated let memory = MemoryLocalStore()
+    private var act: (moment: Moment, after: Int, what: @Sendable (MemoryLocalStore) async -> Void)?
+
+    /// `after`: how many of these moments pass first.
+    func once(_ moment: Moment, after: Int = 0, _ what: @escaping @Sendable (MemoryLocalStore) async -> Void) { act = (moment, after, what) }
+
+    private func reached(_ moment: Moment) async {
+        guard let act, act.moment == moment else { return }
+        guard act.after == 0 else { return self.act = (act.moment, act.after - 1, act.what) }
+        self.act = nil
+        await act.what(memory)
+    }
+
+    func deletions() async throws -> Set<SyncKey> {
+        let told = try await memory.deletions()
+        await reached(.deletionsRead)
+        return told
+    }
+
+    func records(_ keys: Set<SyncKey>) async throws -> [SyncRecord] {
+        let here = try await memory.records(keys)
+        await reached(.itemsRead)
+        return here
+    }
+
+    func records() async throws -> [SyncRecord] { try await memory.records() }
+    func apply(_ writes: [LocalWrite]) async throws -> Set<SyncKey> { try await memory.apply(writes) }
+    func forget(deletions: Set<SyncKey>) async throws { try await memory.forget(deletions: deletions) }
 }
 #endif

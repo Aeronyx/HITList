@@ -1,0 +1,283 @@
+import XCTest
+@testable import HITListCore
+
+#if DEBUG
+/// The review of brief 240: three devices with the road the app has (`PatientTransport`), everything at once. Syncs asked for by
+/// several at a time, signs in the middle of a try, answers that are lost, requests that hang and arrive late, the app quit while
+/// one is under way and started again, the phone away for hours. Each item belongs to one device, which alone makes, changes and
+/// deletes it: at the end every device and iCloud hold exactly what its owner did last.
+final class PatientChaosTests: XCTestCase {
+    final class Count: @unchecked Sendable {
+        private let lock = NSLock()
+        private var n = 0
+        func up() { lock.withLock { n += 1 } }
+        func down() { lock.withLock { n -= 1 } }
+        var value: Int { lock.withLock { n } }
+    }
+
+    final class Device: @unchecked Sendable {
+        let name: String
+        let cloud: FakeCloud
+        let store = MemoryLocalStore()
+        let ledger = MemoryLedger()
+        let clock = ManualSyncClock()
+        let time: SimClock
+        let skew: Int64
+        let around = PatientTransportTests.Around()
+        let log = TestLog()
+        var road: FakeTransport!
+        var patient: PatientTransport!
+        var core: SyncCore!
+        let host = TestHost()
+        let running = Count()
+        var launches: UInt64 = 0
+        let step: Count
+
+        init(_ name: String, cloud: FakeCloud, time: SimClock, skew: Int64, step: Count) {
+            self.name = name
+            self.step = step
+            self.cloud = cloud
+            self.time = time
+            self.skew = skew
+        }
+
+        var now: Date { Date(timeIntervalSince1970: Double(time.millis + skew) / 1000) }
+
+        func launch(seed: UInt64) {
+            launches += 1
+            var options = FakeTransport.Options(batchSize: 3, fetchPageSize: 3, shuffleFetches: true, seed: seed &+ launches)
+            options.tellsEmptySends = launches % 2 == 0
+            options.tellsWhenDown = launches % 3 != 0
+            road = FakeTransport(cloud: cloud, device: name, state: ledger, options: options)
+            let around = self.around, time = self.time, skew = self.skew, log = self.log, name = self.name, clock = self.clock, step = self.step
+            patient = PatientTransport(road: road, clock: clock, surroundings: { around.now }, report: { around.heard($0) })
+            core = SyncCore(store: store, ledger: ledger, transport: patient, host: host,
+                            clock: { Date(timeIntervalSince1970: Double(time.millis + skew) / 1000) },
+                            log: { log.write("\(step.value) \(name) \($0)") })
+        }
+
+        func inBackground(_ work: @escaping @Sendable () async -> Void) {
+            running.up()
+            let running = self.running
+            Task {
+                await work()
+                running.down()
+            }
+        }
+
+        /// Everything asked for has ended: time goes by for whoever waits, and what hangs is given up by its patience.
+        func calm(_ what: String) async -> Bool {
+            for round in 0..<20_000 {
+                if running.value == 0 { return true }
+                for _ in 0..<20 { await Task.yield() }
+                if round % 5 == 4, let next = clock.untilNext { clock.advance(by: next) }
+            }
+            return false
+        }
+    }
+
+    private struct Owned {
+        var title: String?
+        var parent: String?
+    }
+
+    private func pause(_ random: inout SimRandom) async { for _ in 0..<random.below(40) { await Task.yield() } }
+
+    @discardableResult
+    private func run(_ seed: UInt64, steps: Int, skews: [Int64] = [0, 0, 0]) async -> [String] {
+        var random = SimRandom(seed: seed)
+        let cloud = FakeCloud(), time = SimClock()
+        let step = Count()
+        let devices = ["A", "B", "C"].enumerated().map { Device($1, cloud: cloud, time: time, skew: skews[$0], step: step) }
+        var owned: [String: [String: Owned]] = [:]
+        for device in devices {
+            device.launch(seed: seed)
+            await device.core.start()
+            owned[device.name] = [:]
+        }
+        var counter = 0
+        var script: [String] = []
+        func say(_ words: String) { script.append("\(step.value) \(words)") }
+
+        for _ in 0..<steps {
+            step.up()
+            time.advance(milliseconds: Int64(1 + random.below(1500)))
+            guard let device = random.pick(devices) else { continue }
+            let name = device.name, core = device.core!, patient = device.patient!, road = device.road!
+            var mine = owned[name]!
+            let stamp = SyncValue.date(device.now)
+            switch random.below(100) {
+            case 0..<16: // makes one, now and then under another
+                counter += 1
+                let key = "\(name)\(counter)"
+                let parents = mine.filter { $0.value.title != nil && $0.value.parent == nil }.map(\.key).sorted()
+                let parent = random.chance(35) ? random.pick(parents) : nil
+                var fields: [String: SyncValue] = ["title": .string("t\(counter)"), "createdAt": stamp, "updatedAt": stamp]
+                if let parent { fields["parent"] = .reference(parent) }
+                await device.store.put(SyncRecord(type: "TaskItem", name: key, fields: fields))
+                mine[key] = Owned(title: "t\(counter)", parent: parent)
+                say("\(name) makes \(key) under \(parent ?? "-")")
+                device.inBackground { await core.localChanged([taskKey(key)]) }
+            case 16..<30: // changes one
+                guard let key = random.pick(mine.filter { $0.value.title != nil }.map(\.key).sorted()) else { continue }
+                // Only what is on the device can be changed there (a task under one that was deleted is not).
+                guard await device.store.record(taskKey(key)) != nil else { continue }
+                counter += 1
+                await device.store.edit(taskKey(key), ["title": .string("t\(counter)"), "updatedAt": stamp])
+                mine[key]?.title = "t\(counter)"
+                say("\(name) changes \(key) to t\(counter)")
+                device.inBackground { await core.localChanged([taskKey(key)]) }
+            case 30..<37: // deletes one, and what is under it goes too
+                guard let key = random.pick(mine.filter { $0.value.title != nil }.map(\.key).sorted()) else { continue }
+                await device.store.delete(taskKey(key))
+                var gone: Set<SyncKey> = [taskKey(key)]
+                mine[key]?.title = nil
+                for (child, one) in mine where one.parent == key { mine[child]?.title = nil; gone.insert(taskKey(child)) }
+                let keys = gone
+                say("\(name) deletes \(key) (\(gone.count))")
+                device.inBackground { await core.localChanged(keys) }
+            case 37..<55:
+                say("\(name) syncs")
+                device.inBackground { try? await core.syncNow() }
+            case 55..<58:
+                say("\(name) comes forward")
+                device.inBackground {
+                    await patient.sign(.front)
+                    await core.localChanged(nil)
+                    try? await core.syncNow()
+                }
+            case 58..<60:
+                say("\(name) only fetches")
+                device.inBackground { _ = try? await core.fetchNow() }
+            case 60..<67:
+                let sign = random.pick(SyncSign.allCases)!
+                say("\(name) hears \(sign)")
+                device.inBackground { await patient.sign(sign) }
+            case 67..<75:
+                let count = random.below(3), taken = random.chance(50)
+                say("\(name) will hang after \(count) \(taken)")
+                await road.hang(after: count, onceTaken: taken)
+            case 75..<78:
+                let fails = random.chance(50)
+                say("\(name) what hangs goes on, failing \(fails)")
+                await road.letGo(failing: fails)
+            case 78..<82:
+                let kind = random.pick(SyncTrouble.Kind.allCases)!
+                let after: TimeInterval? = random.chance(50) ? Double(1 + random.below(60)) : nil
+                say("\(name) trouble \(kind) \(after ?? -1)")
+                await road.trouble(SyncTrouble(kind, "x", retryAfter: after), times: 1 + random.below(4))
+            case 82..<84:
+                say("\(name) loses the next answer")
+                await road.loseNextResponse()
+            case 84..<86:
+                let up = random.chance(60)
+                say("\(name) network \(up)")
+                await road.setNetwork(up: up)
+                device.around.now.isReachable = up || random.chance(50)
+            case 86..<87:
+                say("\(name) loses its bookmark")
+                await road.loseBookmark()
+            case 87..<95:
+                let seconds = random.pick([0.5, 1, 3, 15, 75, 400])!
+                say("\(name) +\(seconds) s")
+                if random.chance(30) { device.clock.standStill(for: seconds) } else { device.clock.advance(by: seconds) }
+            case 95..<97:
+                device.around.now.isInFront.toggle()
+            default: // quit, whatever is under way, and started again
+                say("\(name) quits and starts again")
+                let old = device.core!
+                await old.stop()
+                // The process has ended: nothing of it goes on beside the next.
+                if await !device.calm("a quit") { return report(seed, ["\(name) went on after it was stopped"], script, devices) }
+                device.launch(seed: seed)
+                let fresh = device.core!
+                device.inBackground { await fresh.start() }
+                if random.chance(60) { device.inBackground { try? await fresh.syncNow() } }
+            }
+            owned[name] = mine
+            await pause(&random)
+        }
+
+        // Everything is well again.
+        var found: [String] = []
+        for device in devices {
+            await device.road.setNetwork(up: true)
+            await device.road.hangNoMore()
+            await device.road.loseNextResponse(false)
+            device.around.now = SyncSurroundings(isReachable: true, path: "wifi", isInFront: true)
+            let isCalm = await device.calm("the end")
+            if !isCalm { found.append("\(device.name) never came to rest: \(await device.core.status), syncing \(await device.core.isSyncing)") }
+        }
+        guard found.isEmpty else { return report(seed, found, script, devices) }
+        var quiet = 0
+        for round in 0..<80 {
+            step.up()
+            if round >= 14 {
+                // Until what a road still had to say (trouble a history had left on it) is said, and everyone is at rest.
+                var isDone = true
+                for device in devices {
+                    let status = await device.core.status
+                    if status.state != .idle || status.waiting > 0 || status.lastError != nil { isDone = false }
+                }
+                quiet = isDone ? quiet + 1 : 0
+                if quiet > 2 { break }
+            }
+            for device in devices {
+                let core = device.core!
+                device.inBackground {
+                    await core.localChanged(nil)
+                    try? await core.syncNow()
+                }
+                if await !device.calm("a sync") { found.append("\(device.name) never came to rest in the end") }
+                // What was left of iCloud's limits.
+                device.clock.advance(by: 100)
+            }
+        }
+        let there = await cloud.records().filter { $0.key.type == "TaskItem" && !$0.record.isDeleted }
+        for device in devices {
+            let status = await device.core.status
+            if status.state != .idle || status.waiting > 0 || status.lastError != nil { found.append("\(device.name) is not at rest: \(status)") }
+            let here = ((try? await device.store.records()) ?? []).filter { $0.key.type == "TaskItem" }
+            for (owner, items) in owned.sorted(by: { $0.key < $1.key }) {
+                for (key, one) in items.sorted(by: { $0.key < $1.key }) {
+                    let title = here.first { $0.key.name == key }?.fields["title"]
+                    if title != one.title.map({ .string($0) }) {
+                        found.append("\(key) of \(owner) on \(device.name): \(String(describing: title)), its owner left it at \(one.title ?? "deleted")")
+                    }
+                }
+            }
+            if Set(here.map(\.key)) != Set(there.map(\.key)) { found.append("\(device.name) and iCloud hold different items") }
+        }
+        guard found.isEmpty else { return report(seed, found, script, devices) }
+        return []
+    }
+
+    private func report(_ seed: UInt64, _ found: [String], _ script: [String], _ devices: [Device]) -> [String] {
+        print("CHAOS seed \(seed): \(found.prefix(12).joined(separator: "\n  "))")
+        if ProcessInfo.processInfo.environment["HITLIST_CHAOS_SCRIPT"] != nil {
+            for device in devices {
+                // What was done to it and what it said, in the order of the steps.
+                var lines = device.log.lines[...]
+                for line in script where line.contains(" \(device.name) ") {
+                    let at = Int(line.prefix { $0.isNumber }) ?? 0
+                    while let next = lines.first, (Int(next.prefix { $0.isNumber }) ?? 0) < at { print("      \(next)"); lines = lines.dropFirst() }
+                    print("  STEP \(line)")
+                }
+                for line in lines { print("      \(line)") }
+            }
+        }
+        return found
+    }
+
+    func testEverythingAtOnce() async {
+        let environment = ProcessInfo.processInfo.environment
+        let first = environment["HITLIST_CHAOS_FIRST"].flatMap(UInt64.init) ?? 1
+        let count = environment["HITLIST_CHAOS_SEEDS"].flatMap(UInt64.init) ?? 12
+        let steps = environment["HITLIST_CHAOS_STEPS"].flatMap(Int.init) ?? 200
+        var failing: [UInt64] = []
+        for seed in first..<(first + count) where await !run(seed, steps: steps).isEmpty { failing.append(seed) }
+        print("CHAOS seeds \(first) to \(first + count - 1), \(steps) steps each: failing \(failing)")
+        XCTAssertEqual(failing, [])
+    }
+}
+#endif
