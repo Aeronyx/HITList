@@ -340,6 +340,14 @@ struct SyncEngineMarks: Hashable {
     /// words show in red: never red in the first minute; today's two minutes (`SyncSteadiness.Windows.errorWords`).
     static let errorWordsAfter: TimeInterval = SyncSteadiness.Windows().errorWords
 
+    /// Since when the present error counts for a person who is back: the time they were away is none in which it lasted (nothing could
+    /// be tried), and what had run of its two minutes before stays. Begun afresh at every return, somebody who only ever looks for a
+    /// moment would never be told that iCloud wants them to sign in again.
+    static func errorSince(_ since: Date?, leftAt: Date?, backAt now: Date) -> Date? {
+        guard let since, let leftAt else { return since }
+        return since.addingTimeInterval(max(0, now.timeIntervalSince(max(since, leftAt))))
+    }
+
     /// The marks for the engine's status. `status` nil: the engine has not said anything yet this launch. `account` is
     /// iCloud's own answer (`CloudSyncMonitor.rawAccountStatus`), `isOnline` the network path, `errorSince` when the
     /// monitor first saw the current `syncError`. Pure, so every status can be tested.
