@@ -31,8 +31,9 @@ The memory folder loads into every session in this folder and holds the same rul
 - The next brief is 248, the next round 46, the next release 1.0.5 (each release adds 0.0.1).
 - **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
   large import gains by it; it wants the two reviewers of any change to how a store moves).
-- **CI**: the round's last tree is green here at full depth and on iOS 26; on macOS 26 one timing test and a crash of the test process itself were left, the latter since mended:
-  read the run that George's push starts. A push gets everyday depth and each night the whole; it waits for a machine, which GitHub often has not: a run that failed with no
+- **CI**: 1.0.4 on GitHub's macOS 26 (run 53002105195): core and the scripts green, no crash, no hang; of the Mac's 4,120 tests three failed at first, two of them passed on
+  their second try, and `InlineAddRoomTests/testTheClosingCardIsSeenToGoOnce` failed twice over one step of one color. Its limit is mended on master (not pushed yet: nights stay
+  red until George's next push). `testTheCardStaysWholeAsItGrows` sees the list go in one step there now and then instead of gliding: looks only, not looked into. A push gets everyday depth and each night the whole; it waits for a machine, which GitHub often has not: a run that failed with no
   step run is started again (`gh run rerun`), not investigated. What macOS 26 does is asked in a quarter of an hour with a temporary `probe/…` branch
   (George's word is needed for a push).
 - **One test wanted a second try in 1.0.4's release**: `SyncLedgerStoreTests/testTheFileCheckTellsDamageFromSoundFromMissing`, "unable to open database file (14)" for a file just

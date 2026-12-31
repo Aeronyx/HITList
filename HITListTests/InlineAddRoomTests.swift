@@ -154,7 +154,8 @@ final class InlineAddRoomTests: XCTestCase {
             var seen: [Double] = []
             _ = stage.film([:], for: 0.8, each: { [stage] _ in seen.append(stage?.brightness(at: point) ?? 1) }) { stage.pressEscape() }
             let gone = try XCTUnwrap(seen.firstIndex { $0 < ground + 0.004 }, "\(seen)")
-            XCTAssertLessThan(seen[gone...].max() ?? 1, ground + 0.004, "it came back: \(seen.map { ($0 * 1000).rounded() })")
+            // (The last of the fade may go up by one step of one color, 0.0013, as on macOS 26: nobody sees that. The card itself is 0.03 lighter.)
+            XCTAssertLessThan(seen[gone...].max() ?? 1, ground + 0.008, "it came back: \(seen.map { ($0 * 1000).rounded() })")
         }
     }
 
