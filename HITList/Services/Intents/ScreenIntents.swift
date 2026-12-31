@@ -121,12 +121,16 @@ private struct IntentRouting: ViewModifier {
     let router: IntentRouter
     let apply: (HITScreen) -> Void
     @Environment(PopoutController.self) private var popouts: PopoutController?
+    @Environment(\.editorCarryOver) private var editor
     @Environment(\.modelContext) private var context
 
     func body(content: Content) -> some View {
         content
             .onAppear(perform: route)
             .onChange(of: router.request) { _, _ in route() }
+            // What waited for a card to go.
+            .onChange(of: popouts?.state.isQuickAddOpen) { _, _ in route() }
+            .onChange(of: popouts?.state.taskID) { _, _ in route() }
             // A Spotlight result for an indexed task, when the system hands it over as an activity
             // rather than through `OpenTaskIntent` (brief 52).
             .onContinueUserActivity(SpotlightSync.activityType) { activity in
@@ -135,6 +139,13 @@ private struct IntentRouting: ViewModifier {
     }
 
     private func route() {
+        if let popouts, let up = popouts.state.taskID {
+            if router.request?.task == up { _ = router.takeTask() } // its card is up already
+            if editor?.kept?.taskID == up { return }
+        }
+        // Not over words somebody is typing, in quick add or in a task's card: they would go without a question. What was asked for (a
+        // reminder's task, the Lock Screen's, a widget's page) comes once that card has gone.
+        if popouts?.holdsTyping == true { return }
         if let screen = router.take() { apply(screen) }
         // Only a shell inside the popouts' environment opens tasks; the request waits for one otherwise.
         if let popouts, router.request?.task != nil, let id = router.takeTask(),

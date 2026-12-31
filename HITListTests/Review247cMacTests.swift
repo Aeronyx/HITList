@@ -143,6 +143,96 @@ final class Review247cMacTests: XCTestCase {
         XCTAssertEqual(field.string, "Eggs")
     }
 
+    // MARK: A way into the app while a task is half typed
+
+    /// The window with quick add's panel and `router`'s way in, as `ContentView` puts them round the lists.
+    private func openPanel(_ router: IntentRouter) throws {
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: 200, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Color.black.intentRouting(selection: .constant(nil), router: router)
+            .popoutHost(popouts, style: .panel).environment(popouts).modelContainer(container).frame(width: 900, height: 600))
+        window.makeKeyAndOrderFront(nil)
+        self.window = window
+        EventLoop.wait(0.8)
+    }
+
+    private func title() throws -> HighlightNSTextView {
+        try XCTUnwrap(views(HighlightNSTextView.self, in: XCTUnwrap(window?.contentView)).first, "quick add's title")
+    }
+
+    /// A tap on the Lock Screen's task, on a reminder or on a widget opens that task. With another half typed in quick add its words stay,
+    /// and the task opens once they are added or discarded.
+    func testATaskOpenedFromOutsideWaitsForTheWordsInQuickAdd() throws {
+        let other = TaskItem(title: "Haircut"), router = IntentRouter()
+        context.insert(other)
+        try context.save()
+        try openPanel(router)
+        popouts.openQuickAdd(.inbox)
+        EventLoop.wait(0.6)
+        let field = try title()
+        field.insertText("Buy mi", replacementRange: field.selectedRange())
+        EventLoop.wait(0.2)
+        router.open(task: other.id)
+        EventLoop.wait(0.4)
+        XCTAssertNil(popouts.task)
+        XCTAssertEqual(try title().string, "Buy mi")
+        popouts.closeQuickAdd()
+        EventLoop.wait(0.4)
+        XCTAssertEqual(popouts.task?.id, other.id, "asked for, and not forgotten")
+        popouts.closeTask()
+        EventLoop.wait(0.4)
+
+        // With nothing typed there is nothing to wait for.
+        popouts.openQuickAdd(.inbox)
+        EventLoop.wait(0.6)
+        router.open(task: other.id)
+        EventLoop.wait(0.4)
+        XCTAssertEqual(popouts.task?.id, other.id)
+    }
+
+    /// A reminder's banner tapped in the middle of a sentence in another task's card.
+    func testATaskOpenedFromOutsideWaitsForTheWordsInAnEditor() throws {
+        let trip = TaskItem(title: "Trip"), other = TaskItem(title: "Haircut"), router = IntentRouter()
+        for task in [trip, other] { context.insert(task) }
+        try context.save()
+        try openPanel(router)
+        popouts.open(trip)
+        EventLoop.wait(0.8)
+        let field = try title()
+        field.insertText("Pack for the ", replacementRange: NSRange(location: 0, length: 0))
+        EventLoop.wait(0.3)
+        router.open(task: trip.id)
+        EventLoop.wait(0.3)
+        XCTAssertNil(router.request, "its own card is up")
+        router.open(task: other.id)
+        EventLoop.wait(0.5)
+        XCTAssertEqual(popouts.task?.id, trip.id)
+        XCTAssertEqual(try title().string, "Pack for the Trip")
+        popouts.closeTask()
+        EventLoop.wait(0.5)
+        XCTAssertEqual(popouts.task?.id, other.id)
+        // Nothing typed in this one.
+        router.open(task: trip.id)
+        EventLoop.wait(0.5)
+        XCTAssertEqual(popouts.task?.id, trip.id)
+    }
+
+    /// The same when iOS has ended the app meanwhile: the card comes back first, with its words.
+    func testATaskOpenedAtALaunchWaitsForTheCardThatComesBack() throws {
+        let other = TaskItem(title: "Haircut"), router = IntentRouter()
+        context.insert(other)
+        try context.save()
+        QuickAddDraftStore.save(QuickAddDraft(context: .inbox, text: "Buy mi"), card: UUID(), to: defaults)
+        router.open(task: other.id)
+        try openPanel(router)
+        EventLoop.wait(0.4)
+        XCTAssertNil(popouts.task)
+        XCTAssertEqual(try title().string, "Buy mi")
+        popouts.closeQuickAdd()
+        EventLoop.wait(0.4)
+        XCTAssertEqual(popouts.task?.id, other.id)
+    }
+
     // MARK: A save that fails
 
     /// The card says that the task can't be saved and keeps its words. Return again, with room: one task.
