@@ -160,6 +160,29 @@ final class Review247DescriptionTests: XCTestCase {
         }
     }
 
+    /// ⌘N once more, or "Add task" somewhere else, over a new task that is begun: its card was emptied.
+    func testNewTaskKeepsTheCardThatIsBegun() {
+        let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "Review247")!)
+        popouts.openQuickAdd(.inbox)
+        let empty = popouts.state.quickAdd?.id
+        popouts.openQuickAdd(.today, placement: .inline("list"))
+        XCTAssertNotEqual(popouts.state.quickAdd?.id, empty, "nothing in it: the other one opens")
+        let begun = popouts.state.quickAdd
+        popouts.nextTask(isBegun: true)
+        popouts.openQuickAdd()
+        XCTAssertEqual(popouts.state.quickAdd, begun)
+        // Added, or put away with Discard: the next card opens.
+        popouts.nextTask(isBegun: false)
+        popouts.openQuickAdd()
+        XCTAssertNotEqual(popouts.state.quickAdd?.id, begun?.id)
+        popouts.nextTask(isBegun: true)
+        popouts.beginClosingQuickAdd()
+        let going = popouts.state.quickAdd?.id
+        popouts.openQuickAdd()
+        XCTAssertNotEqual(popouts.state.quickAdd?.id, going)
+        popouts.closeAll()
+    }
+
     /// Discard and Confirm mean what they did.
     #if os(macOS)
     func testDiscardStillDropsIt() throws {

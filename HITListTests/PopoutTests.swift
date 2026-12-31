@@ -1131,6 +1131,12 @@ final class PopoutTests: XCTestCase {
 
         popouts.openQuickAdd(.today)   // ⌘N
         spin()
+        XCTAssertEqual(try editor().string, "Call mom", "a card with a task begun in it stays (review 247)")
+        try editor().string = ""
+        try editor().didChangeText()
+        spin()
+        popouts.openQuickAdd(.today)
+        spin()
         let fresh = try editor()
         XCTAssertEqual(fresh.string, "", "a new card starts empty")
         fresh.insertText("Buy milk", replacementRange: fresh.selectedRange())
