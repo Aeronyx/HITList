@@ -16,10 +16,23 @@ struct HandSort {
         // A task dragged here from another window's list may not be in this one.
         guard let row = rows.first(where: { $0.id == id }) else { return }
         guard row.ownTask != nil else { return popouts.showSharedRefusal() }
-        let places = ManualOrder.changes(moving: id, to: offset, in: rows.map { .init(id: $0.id, number: Self.place(of: $0)) })
+        let offset = min(max(offset, 0), rows.count)
+        guard moves(id, to: offset) else { return }
+        // A task has one number, its place in the Inbox and in its Group alike. So it goes, among all that have a place, right under the
+        // row above it here, or right over the first; what was put in order in the other list stays in that order.
+        let all = ManualOrder.ordered(placedElsewhere + rows), above = rows[..<offset].last { $0.id != id }
+        guard let beside = above ?? rows[offset...].first(where: { $0.id != id }), let index = all.firstIndex(where: { $0.id == beside.id }) else { return }
+        let places = ManualOrder.changes(moving: id, to: above == nil ? index : index + 1, in: all.map { .init(id: $0.id, number: Self.place(of: $0)) })
         withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
-            TaskActions.place(rows.compactMap(\.ownTask), at: places, moved: id, in: context)
+            TaskActions.place(all.compactMap(\.ownTask), at: places, moved: id, in: context)
         }
+    }
+
+    /// The tasks that were given a place and are not in this list.
+    private var placedElsewhere: [TaskListRow] {
+        let here = Set(rows.map(\.id))
+        let placed = (try? context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.sortOrder > 0 && $0.parent == nil }))) ?? []
+        return placed.filter { $0.filterManualOrder > 0 && !here.contains($0.id) }.map { .own($0) }
     }
 
     func step(_ id: UUID, by step: Int) {

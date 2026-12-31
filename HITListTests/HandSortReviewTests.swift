@@ -180,4 +180,68 @@ final class HandSortReviewTests: XCTestCase {
         try drag("Four", above: "Three", in: inbox(context), context)
         XCTAssertEqual(try TodoistImporter.changedSince(receipt, in: context).changed, 1)
     }
+
+    // MARK: Two lists of one person
+
+    /// The Inbox and a Group can each be in an order of one's own, and a task has one number for both. The first drag in a Group put its
+    /// tasks in among those on top of the Inbox, and one to the Group's top went over the Inbox's first.
+    func testADragInAGroupLeavesTheInboxInItsOrder() throws {
+        let context = store(), work = Project(name: "Work")
+        context.insert(work)
+        try add(["W1", "W2", "W3", "W4"], group: work, in: context)
+        try add(["A", "B", "C"], in: context)
+        for title in ["A", "B", "C"] { try drag(title, above: try titles(inbox(context))[0], in: inbox(context), context) }
+        XCTAssertEqual(try titles(inbox(context)), ["C", "B", "A", "W1", "W2", "W3", "W4"])
+        try drag("W3", above: "W2", in: list(work, context), context)
+        XCTAssertEqual(try titles(list(work, context)), ["W1", "W3", "W2", "W4"])
+        XCTAssertEqual(try titles(inbox(context)), ["C", "B", "A", "W1", "W3", "W2", "W4"])
+        try drag("W4", above: "W1", in: list(work, context), context)
+        XCTAssertEqual(try titles(list(work, context)), ["W4", "W1", "W3", "W2"])
+        XCTAssertEqual(try titles(inbox(context)), ["C", "B", "A", "W4", "W1", "W3", "W2"])
+    }
+
+    /// And the other way: a Group's undated tasks are in no Inbox, and a drag there does not know them.
+    func testADragInTheInboxLeavesAGroupInItsOrder() throws {
+        let context = store(), work = Project(name: "Work")
+        context.insert(work)
+        try add(["W1", "W2", "W3"], group: work, in: context)
+        for note in try add(["Note", "Other note"], group: work, in: context) { note.dueDate = nil }
+        try context.save()
+        try drag("Note", above: "W1", in: list(work, context), context)
+        try drag("Other note", above: "W1", in: list(work, context), context)
+        XCTAssertEqual(try titles(list(work, context)), ["Note", "Other note", "W1", "W2", "W3"])
+        try drag("W3", above: "W2", in: inbox(context), context)
+        XCTAssertEqual(try titles(inbox(context)), ["W1", "W3", "W2"])
+        XCTAssertEqual(try titles(list(work, context)), ["Note", "Other note", "W1", "W3", "W2"])
+    }
+
+    /// Drags of all kinds in the Inbox and two Groups: each lands where it is let go, and in the other lists no row but it, and those
+    /// that got their first place with it, stands otherwise than before.
+    func testNoDragChangesTheOrderOfAnotherList() throws {
+        var random = SimRandom(seed: 247)
+        for _ in 0..<TestDepth.of(1, whole: 4) {
+            let context = store(), work = Project(name: "Work"), home = Project(name: "Home")
+            context.insert(work)
+            context.insert(home)
+            try add((0..<8).map { "I\($0)" }, in: context)
+            try add((0..<8).map { "W\($0)" }, group: work, in: context)
+            try add((0..<8).map { "H\($0)" }, group: home, in: context)
+            for note in try add(["Note", "Other note"], group: work, in: context) { note.dueDate = nil }
+            for done in try add(["Done", "Done too"], group: home, in: context) { TaskActions.toggleCompletion(done, in: context) }
+            func lists() throws -> [[TaskListRow]] { [try inbox(context), try list(work, context), try list(home, context)] }
+            func unplaced() throws -> Set<String> { Set(try context.fetch(FetchDescriptor<TaskItem>()).filter { $0.sortOrder == 0 }.map(\.title)) }
+            for turn in 0..<TestDepth.of(60, whole: 150) {
+                let before = try lists(), first = try unplaced(), here = random.below(3), rows = before[here]
+                let from = random.below(rows.count), to = turn % 3 == 0 ? 1 : random.below(rows.count + 1), moved = rows[from].filterTitle
+                hand(rows, context).move(rows[from].id, to: to)
+                let after = try lists(), others = first.subtracting(try unplaced()).union([moved])
+                var expected = titles(rows)
+                expected.insert(expected.remove(at: from), at: to > from ? to - 1 : to)
+                XCTAssertEqual(titles(after[here]), expected, "turn \(turn)")
+                for list in 0..<3 where list != here {
+                    XCTAssertEqual(titles(after[list]).filter { !others.contains($0) }, titles(before[list]).filter { !others.contains($0) }, "turn \(turn), list \(list)")
+                }
+            }
+        }
+    }
 }
