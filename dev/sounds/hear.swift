@@ -2,7 +2,16 @@ import Foundation
 import SoundAnalysis
 import AVFoundation
 
-// hear <wav>…: what Apple's own sound classifier (on this Mac, nothing sent anywhere) calls each file
+// What a trained ear calls a sound: Apple's own classifier, which is on every Mac and sends nothing anywhere (brief 245).
+//
+//     DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -O dev/sounds/hear.swift -o <folder>/hear
+//     <folder>/hear <wav>…          the nine names it is surest of
+//     <folder>/hear -json <wav>…    all of them, a line for each file, for a search
+//     <folder>/hear -list           the 303 names it knows
+//
+// It has no name for what these sounds are meant to be. It is good at saying what they must not be: "telephone" for a click
+// that rings, "frog" for air that flutters, "synthesizer" for a shot without air. It is surer of a loud file than of a quiet one,
+// so compare files at one level.
 final class Ear: NSObject, SNResultsObserving {
     var best: [String: Double] = [:]
     func request(_ request: SNRequest, didProduce result: SNResult) {

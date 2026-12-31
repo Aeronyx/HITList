@@ -131,7 +131,7 @@ every theme. Every text/surface pair passes WCAG AA (`ThemeTests`).
 | Text input | `HITField` (single or `axis: .vertical`); a `TextField` you can't replace: `.textFieldStyle(HITTextFieldStyle())` |
 | A task's description | `NotesField` with a `NotesFormatter`, and `NotesFormatBar` at the start of the card's last line (below) |
 | 2-4 exclusive options (P1-P4, date presets, a filter) | `HITSegmented` + `HITSegment`; `size: .small` (28 pt in all) beside small buttons |
-| Colour choice | `HITColorDots(selection: $hex)` |
+| A color choice | `HITColorDots(selection: $hex, preview: .group(name))`: eight dots, and a wheel after the last (below) |
 | A day (due date, deadline) | `HITCalendar` (never the system `DatePicker`) |
 | An editor sheet | `HITSheetChrome` with `HITSection`s inside |
 | A sheet whose pages open inside it (iPhone and iPad Settings) | `HITSheetPages`: the first screen under the bar, a page pushed in on `enter`/`exit` with "‹ back" in the bar, the edge swipe, Esc; never a second sheet |
@@ -177,7 +177,7 @@ HITSegmented(selection: $priority, segments: Priority.allCases.map {
 // No NavigationStack; present with .sheet { … .slateSheet() }.
 HITSheetChrome("New Project", isPrimaryEnabled: !name.isEmpty, onPrimary: save) {
     HITSection("Name") { HITField("Name", text: $name, autofocus: true).onSubmit(save) }
-    HITSection("Colour") { HITColorDots(selection: $colorHex) }
+    HITSection("Color") { HITColorDots(selection: $colorHex, preview: .group(name)) }
 }
 // cancelTitle: nil gives a Done-only sheet; background: Theme.background for a page of groups.
 
@@ -216,6 +216,21 @@ The grid maths is pure and tested: `HITCalendar.weeks(for:month:weekStart:calend
 HITCalendar(selection: due, today: now, weekStart: Preferences.weekStartWeekday(),
             focusTrigger: focusRequest) { day in onPick(day) }
 ```
+
+## Colors a person picks (`HITColorWheel.swift`, round 45)
+`HITColorDots` is the quick way; the ring after its last dot opens `HITColorWheel` under it, in place: a disc of hue and saturation, a
+slider for the brightness, the hex value to type or paste, and the Group, label or filter as a list will show it (`HITColorPreview`).
+- **Draw a stored color with `Color(itemHex:)`**, never `Color(hex:)`: it can be any color now, and one too dark for our backgrounds is
+  drawn lighter (`HexColor.readable`, core), while the store keeps what was picked. `ColorWheelTests` holds the sources to it.
+- A sheet makes room when told (`onWheel`): `ProjectEditorView` comes all the way up on an iPhone, so nothing of the wheel is to scroll to.
+- The arithmetic (hex, hue, luminance, the name VoiceOver says) is core's `HexColor` and `HueColor`, tested without a view.
+- For VoiceOver a control of our own gets `accessibilityAdjustableAction`. Not `accessibilityRepresentation { Slider(…) }`: on a Mac that
+  slider is there, unseen, and takes the clicks.
+
+## Sounds (`HITList/Support/Delight/`, `dev/sounds/`)
+`SoundSet` names the two pairs, `CompletionSound` and `AddSound` the sounds. A new one is drawn by `dev/sounds/make.py`, measured by
+`measure.py` against the ones there are, and asked of `hear.swift` what a trained ear calls it: at the same LUFS a wide sound is twice as
+loud to the ear as a narrow one, so go by the sone. A screen test that would make a sound passes `-muteSounds YES`.
 
 ## Popouts (`HITList/Views/Popouts/`)
 There is no detail column: tasks are added and opened in two popouts, presented by the one

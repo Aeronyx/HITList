@@ -155,7 +155,7 @@ struct ProjectChipPopover: View {
                         switch ref {
                         case .group(let id):
                             if let project = projects.first(where: { $0.id == id }) {
-                                HITMenuRow(project.name, systemImage: GroupDot.symbol, iconTint: Color(hex: project.colorHex),
+                                HITMenuRow(project.name, systemImage: GroupDot.symbol, iconTint: Color(itemHex: project.colorHex),
                                            value: isSelected(project.name) ? "✓" : nil, accessory: .none) { onPick(project) }
                             }
                         case .sharedTasks:
@@ -237,7 +237,7 @@ struct LabelsChipPopover: View {
                         row(name, color: PopoutTint.label)
                     }
                     ForEach(matches) { label in
-                        row(label.name, color: Color(hex: label.colorHex))
+                        row(label.name, color: Color(itemHex: label.colorHex))
                     }
                     if !query.isEmpty, !labels.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame }) {
                         HITMenuRow("Create “@\(query)”", systemImage: "plus", iconTint: Theme.accent, accessory: .none) {

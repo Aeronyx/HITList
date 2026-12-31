@@ -95,7 +95,7 @@ def blow(x, touch):
 # A small hard mechanism
 
 def hit(t, center, width, count, fade, touch, seed, spread):
-    """Metal on metal: many pitches close together (`width` octaves round `center`), gone within `fade`. The high ones
+    """Metal on metal: many pitches close together (`width` octaves around `center`), gone within `fade`. The high ones
     begin first and the low ones `spread` later, as a blow travels: all at once it was a spike, at random it was a purr."""
     rng = np.random.default_rng(seed)
     place = (np.arange(count) + rng.uniform(.15, .85, count)) / count * width - width / 2
@@ -190,7 +190,7 @@ def thump(t, high, low, pace, fade, puff, muffle, touch=.002):
 
 
 def shot(t, start=2510, end=480, pace=.050, begin=.014, tail=.077, pitch=.72, air=.94, width=.40, seed=86):
-    """"Pew": the thump, and from it a falling tone with air round it. The tone lets go before the air does; held to the
+    """"Pew": the thump, and from it a falling tone with air around it. The tone lets go before the air does; held to the
     end it was a telephone, without air a synthesizer."""
     s, on = np.maximum(t - begin, 0), t >= begin
     f = falling(s, start, end, pace)

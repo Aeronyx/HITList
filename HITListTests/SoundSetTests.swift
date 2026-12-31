@@ -166,7 +166,7 @@ final class SoundSetTests: XCTestCase {
     func testTenAddsInARowAndACompletionWhileTheLastStillRings() throws {
         let load = try Measured(AddSound.load.bundleURL, "load"), shot = try Measured(CompletionSound.shot.bundleURL, "shot")
         let apart = 0.12, players = 3
-        XCTAssertLessThan(load.milliseconds / 1000, apart * Double(players), "a player is free again before its turn comes round")
+        XCTAssertLessThan(load.milliseconds / 1000, apart * Double(players), "a player is free again before its turn comes again")
         var together = [Float](repeating: 0, count: Int(2 * load.rate))
         for add in 0..<10 {
             let start = Int(Double(add) * apart * load.rate)

@@ -198,7 +198,7 @@ struct LiveTaskGroupDot: View {
     var size: CGFloat = 8
 
     var body: some View {
-        Circle().fill(Color(hex: task.state.groupColorHex ?? "#9A9A9A")).frame(width: size, height: size)
+        Circle().fill(Color(itemHex: task.state.groupColorHex ?? "#9A9A9A")).frame(width: size, height: size)
     }
 }
 

@@ -133,7 +133,7 @@ struct SidebarView: View {
                             if n > 0 { Text("\(n)").foregroundStyle(.secondary).monospacedDigit() }
                         }
                     } icon: {
-                        Image(systemName: "circle.fill").foregroundStyle(Color(hex: project.colorHex)).imageScale(.small)
+                        Image(systemName: "circle.fill").foregroundStyle(Color(itemHex: project.colorHex)).imageScale(.small)
                     }
                     .tag(SidebarItem.project(project.id))
                     .iPadSidebarRow(isSelected: selection == .project(project.id))
@@ -157,7 +157,7 @@ struct SidebarView: View {
                     Label {
                         Text(filter.name)
                     } icon: {
-                        Image(systemName: "line.3.horizontal.decrease.circle.fill").foregroundStyle(Color(hex: filter.colorHex))
+                        Image(systemName: "line.3.horizontal.decrease.circle.fill").foregroundStyle(Color(itemHex: filter.colorHex))
                     .offset(y: MacSidebarMetrics.symbolDrop)
                     }
                     .tag(SidebarItem.filter(filter.id))
@@ -177,7 +177,7 @@ struct SidebarView: View {
                     Label {
                         Text(label.name)
                     } icon: {
-                        Image(systemName: "tag.fill").foregroundStyle(Color(hex: label.colorHex))
+                        Image(systemName: "tag.fill").foregroundStyle(Color(itemHex: label.colorHex))
                     }
                     .tag(SidebarItem.label(label.id))
                     .iPadSidebarRow(isSelected: selection == .label(label.id))
@@ -241,7 +241,7 @@ struct SidebarView: View {
                     ForEach(labels) { label in
                         selectable(.label(label.id)) {
                             MacSidebarRow(title: label.name, isSelected: selection == .label(label.id)) {
-                                Image(systemName: "tag.fill").foregroundStyle(Color(hex: label.colorHex))
+                                Image(systemName: "tag.fill").foregroundStyle(Color(itemHex: label.colorHex))
                                     .offset(y: MacSidebarMetrics.symbolDrop)
                             } trailing: { EmptyView() }
                         }
@@ -329,7 +329,7 @@ struct SidebarView: View {
         let count = counts.group(project.id)
         return selectable(item) {
             MacSidebarRow(title: project.name, isSelected: selection == item) {
-                Image(systemName: "circle.fill").foregroundStyle(Color(hex: project.colorHex)).imageScale(.small)
+                Image(systemName: "circle.fill").foregroundStyle(Color(itemHex: project.colorHex)).imageScale(.small)
             } trailing: {
                 MacSidebarCount(count)
             }
@@ -371,7 +371,7 @@ struct SidebarView: View {
         let item = SidebarItem.filter(filter.id)
         return selectable(item) {
             MacSidebarRow(title: filter.name, isSelected: selection == item) {
-                Image(systemName: "line.3.horizontal.decrease.circle.fill").foregroundStyle(Color(hex: filter.colorHex))
+                Image(systemName: "line.3.horizontal.decrease.circle.fill").foregroundStyle(Color(itemHex: filter.colorHex))
                     .offset(y: MacSidebarMetrics.symbolDrop)
             } trailing: { EmptyView() }
         }
