@@ -106,8 +106,8 @@ final class MotionUITests: XCTestCase {
             element(chip).tap()
             pause(1.4)
             mark("close \(chip)")
-            // A tap on the card's title closes the card and gives the keyboard back.
-            element("quickAddTitle").tap()
+            // A tap on the card's title closes the card and gives the keyboard back; over the date menu's sheet, a tap above it.
+            if element("dateMenu").exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap() } else { element("quickAddTitle").tap() }
             pause(1.4)
         }
         mark("plus menu")

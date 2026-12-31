@@ -139,9 +139,25 @@ final class CardInsetsUITests: XCTestCase {
         }
         chip.tap()
         pause(1.2)
-        guard app.popovers.firstMatch.waitForExistence(timeout: 3) else { return note("\(name): no card opened") }
+        // A popover, or the date menu's sheet.
+        guard openCard.waitForExistence(timeout: 3) else { return note("\(name): no card opened") }
         measure(name, card: openCard)
+        if id == "quickAddDateChip" || id == "popoutDateRow" { measureDateMenuSteps(name) }
         if !keepOpen { dismissPopover() }
+    }
+
+    /// The date menu's other steps (brief 242), each back to the choices.
+    private func measureDateMenuSteps(_ name: String) {
+        for (row, step) in [("datePickerCalendar", "calendar"), ("datePickerTime", "time"), ("datePickerRepeat", "repeat")] {
+            let row = app.buttons[row].firstMatch
+            guard row.waitForExistence(timeout: 2), row.isHittable else { note("\(name): no \(step)"); continue }
+            row.tap()
+            guard element("datePickerBack").waitForExistence(timeout: 3) else { note("\(name): \(step) did not open"); continue }
+            pause(1)
+            measure("\(name)-\(step)", card: openCard)
+            element("datePickerBack").tap()
+            pause(0.8)
+        }
     }
 
     /// The open picker card itself (inside its popover, whose frame takes in the arrow).
@@ -393,7 +409,7 @@ final class CardInsetsUITests: XCTestCase {
 
     /// A tap just outside the open card, which its dismissal layer takes.
     private func dismissPopover() {
-        let popover = app.popovers.firstMatch
+        let popover = app.popovers.firstMatch.exists ? app.popovers.firstMatch : element("pickerCard")
         if popover.exists {
             let card = popover.frame
             let y = card.minY > 90 ? card.minY - 30 : min(card.maxY + 30, app.frame.height - 40)
