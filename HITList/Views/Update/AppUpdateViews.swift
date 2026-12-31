@@ -123,12 +123,12 @@ struct AppUpdateRow: View {
         if !state.isNone {
             VStack(alignment: .leading, spacing: 0) {
                 HITMenuRow(AppUpdateWords.cardTitle(state, running: running), subtitle: AppUpdateWords.detail(state),
-                           systemImage: "arrow.down.circle.fill", iconTint: AppUpdateMark.color) {
+                           systemImage: "arrow.down.circle.fill", iconTint: AppUpdateMark.color, trailing: {
                     Button(AppUpdateWords.update, action: act)
                         .buttonStyle(HITButtonStyle(.primary, size: .small))
                         .fixedSize()
                         .accessibilityIdentifier("settings-update-button")
-                }
+                })
                 if let problem, let version = AppUpdateWords.versionText(state, running: running) {
                     Text(problem.sentence(version: version))
                         .font(HITType.caption)

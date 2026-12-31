@@ -4781,6 +4781,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_SWIFT_FLAGS = "$(inherited) -Werror NoUsage";
 				PRODUCT_BUNDLE_IDENTIFIER = com.trammells.hitlist;
 				PRODUCT_NAME = HITList;
 				SDKROOT = auto;
@@ -5050,6 +5051,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				OTHER_SWIFT_FLAGS = "$(inherited) -Werror NoUsage";
 				PRODUCT_BUNDLE_IDENTIFIER = com.trammells.hitlist;
 				PRODUCT_NAME = HITList;
 				SDKROOT = auto;

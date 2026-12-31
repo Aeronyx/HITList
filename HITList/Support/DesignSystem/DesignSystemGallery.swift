@@ -91,9 +91,9 @@ struct DesignSystemGalleryContent: View {
                     .toggleStyle(.hit)
                     .hitRowPadding()
                 HITMenuRow("Account", subtitle: "Read-only row with a value", systemImage: "person.crop.circle", value: "Available")
-                HITMenuRow("Play", systemImage: "play") {
+                HITMenuRow("Play", systemImage: "play", trailing: {
                     Button {} label: { Image(systemName: "play.fill") }.buttonStyle(.hitIcon)
-                }
+                })
                 HITMenuRow("Reset local cache…", systemImage: "arrow.counterclockwise", role: .destructive, accessory: .none) {}
             }
         }

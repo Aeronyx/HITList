@@ -21,6 +21,7 @@ Sync:
 - A change made right after adding a task is kept when the connection drops in between, and a task deleted while it is syncing stays deleted.
 - A first sync over a very slow connection finishes. "1 change waiting" no longer stays when nothing is waiting.
 - When iCloud needs you (to sign in again, say), HITList says so after two minutes of use in all, however short each look.
+- Mac: **"Sync is stuck" in Settings has its Relaunch button**. It was missing, and a press on the row did nothing.
 
 Lists on the Mac:
 

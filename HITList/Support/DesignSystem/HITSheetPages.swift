@@ -198,7 +198,7 @@ struct HITSheetPages<Page: Hashable, Root: View, Destination: View>: View {
 
     private func back() {
         guard !path.isEmpty else { return }
-        withAnimation(effects.animation(.exit)) { path.removeLast() }
+        withAnimation(effects.animation(.exit)) { _ = path.removeLast() }
     }
 
     // MARK: Bar

@@ -145,6 +145,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.trammells.hitlist
+        # A value made and not used is an error. As a warning nobody read it: a button given to a row without the word `trailing:` was made and
+        # thrown away, and "Sync is stuck" had no Relaunch from 2026-11-02 to 1.0.3.
+        OTHER_SWIFT_FLAGS: "$(inherited) -Werror NoUsage"
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": HITList/HITList-macOS.entitlements
         PRODUCT_NAME: HITList
         TARGETED_DEVICE_FAMILY: "1,2"

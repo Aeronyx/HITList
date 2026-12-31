@@ -82,11 +82,12 @@ struct SyncStuckRow: View {
     var body: some View {
         #if os(macOS)
         HITMenuRow("Sync is stuck", subtitle: Self.detail(for: stall), systemImage: "exclamationmark.arrow.circlepath",
-                   iconTint: HITColor.danger) {
+                   iconTint: HITColor.danger, trailing: {
             Button("Relaunch") { SyncRecovery.relaunch { relaunchFailed = true } }
                 .buttonStyle(HITButtonStyle(.primary, size: .small))
+                .fixedSize()
                 .accessibilityIdentifier("settings-sync-relaunch")
-        }
+        })
         .accessibilityIdentifier("settings-sync-stuck")
         .alert("Quit and reopen HITList", isPresented: $relaunchFailed) {
             Button("OK") {}
