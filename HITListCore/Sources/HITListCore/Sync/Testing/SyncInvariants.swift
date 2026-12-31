@@ -697,7 +697,7 @@ public enum SyncInvariants {
             }
             if let record = iCloud[key], !record.isDeleted { back.append("iCloud holds it alive (\(sketch(record)))") }
             if !back.isEmpty {
-                findings.append(SyncFinding(.nothingComesBack, "\(key) was deleted on device \(deletion.device) at step \(deletion.step) and not changed afterwards; \(back.joined(separator: "; "))"))
+                findings.append(SyncFinding(.nothingComesBack, "\(key) was deleted on device \(deletion.device) at step \(deletion.step) and not changed afterward; \(back.joined(separator: "; "))"))
             }
         }
         return findings

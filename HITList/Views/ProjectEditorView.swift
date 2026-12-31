@@ -63,6 +63,7 @@ struct ProjectEditorView: View {
     /// The Group's id as the editor opened it: Save writes into what the store holds under it (`EditorTarget`).
     @State private var openedID: UUID?
     @State private var goneLine: String?
+    @State private var room = EditorRoom()
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
     private var nameTaken: Bool {
@@ -72,9 +73,9 @@ struct ProjectEditorView: View {
 
     var body: some View {
         HITSheetChrome(project == nil ? "New Group" : "Edit Group", isPrimaryEnabled: !trimmedName.isEmpty && !nameTaken, onPrimary: save) {
-            NameAndColorFields(name: $name, colorHex: $colorHex,
+            NameAndColorFields(name: $name, colorHex: $colorHex, preview: .group(trimmedName),
                                guidance: nameTaken ? EditorNames.takenLine("Group", trimmedName) : GroupGuidance.group,
-                               autofocus: project == nil, onSubmit: save)
+                               autofocus: project == nil, room: $room, onSubmit: save)
         }
         .onAppear {
             if let p = project {
@@ -83,11 +84,7 @@ struct ProjectEditorView: View {
             else { colorHex = HITColorDots.defaultPalette[projects.count % HITColorDots.defaultPalette.count].hex }
         }
         .editorGoneAlert($goneLine, dismiss: dismiss)
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 240)
-        #else
-        .presentationDetents([.medium, .large])
-        #endif
+        .editorRoom($room)
     }
 
     private func save() {
@@ -126,6 +123,7 @@ struct LabelEditorView: View {
     /// The label's id as the editor opened it (`EditorTarget`).
     @State private var openedID: UUID?
     @State private var goneLine: String?
+    @State private var room = EditorRoom()
     @Query private var labels: [TaskLabel]
 
     /// Labels are single words: spaces become hyphens.
@@ -137,9 +135,9 @@ struct LabelEditorView: View {
 
     var body: some View {
         HITSheetChrome(label == nil ? "New Label" : "Edit Label", isPrimaryEnabled: !trimmedName.isEmpty && !nameTaken, onPrimary: save) {
-            NameAndColorFields(name: $name, colorHex: $colorHex,
+            NameAndColorFields(name: $name, colorHex: $colorHex, preview: .label(trimmedName),
                                guidance: nameTaken ? EditorNames.takenLine("label", trimmedName) : GroupGuidance.label,
-                               autofocus: label == nil, onSubmit: save)
+                               autofocus: label == nil, room: $room, onSubmit: save)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
@@ -148,11 +146,7 @@ struct LabelEditorView: View {
             if let l = label { name = l.name; colorHex = l.colorHex; openedName = l.name; openedColorHex = l.colorHex; openedID = l.id }
         }
         .editorGoneAlert($goneLine, dismiss: dismiss)
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 240)
-        #else
-        .presentationDetents([.medium, .large])
-        #endif
+        .editorRoom($room)
     }
 
     private func save() {
@@ -187,13 +181,37 @@ enum GroupGuidance {
     static let label = "A label is a tag any task can carry: @waiting, @errands."
 }
 
-/// The project and label editors' contents: a name field (↩ saves) with what this is under it, and a row
-/// of colour dots.
+/// How much of the screen a Group's or a label's editor takes: a half, and all of it for the color wheel, which would
+/// otherwise open below the edge.
+struct EditorRoom {
+    var showsWheel = false
+    #if os(iOS)
+    var detent: PresentationDetent = .medium
+    #else
+    /// The Mac's sheet, and with the wheel open in it: neither has anything to scroll to.
+    static let alone: CGFloat = 256, withWheel: CGFloat = 470
+    #endif
+}
+
+private extension View {
+    func editorRoom(_ room: Binding<EditorRoom>) -> some View {
+        #if os(macOS)
+        frame(minWidth: 420, minHeight: room.wrappedValue.showsWheel ? EditorRoom.withWheel : EditorRoom.alone)
+        #else
+        presentationDetents([.medium, .large], selection: room.detent)
+        #endif
+    }
+}
+
+/// The Group and label editors' contents: a name field (↩ saves) with what this is under it, and a row
+/// of color dots with the wheel after the last.
 private struct NameAndColorFields: View {
     @Binding var name: String
     @Binding var colorHex: String
+    let preview: HITColorPreview
     let guidance: String
     let autofocus: Bool
+    @Binding var room: EditorRoom
     let onSubmit: () -> Void
 
     var body: some View {
@@ -201,6 +219,15 @@ private struct NameAndColorFields: View {
             HITField("Name", text: $name, autofocus: autofocus)
                 .onSubmit(onSubmit)
         }
-        HITSection("Colour") { HITColorDots(selection: $colorHex) }
+        HITSection("Color") {
+            HITColorDots(selection: $colorHex, preview: preview) { opened in
+                room.showsWheel = opened
+                #if os(iOS)
+                // The keyboard goes, and the sheet comes all the way up: disc, slider and value at once, none of it to scroll to.
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                if opened { room.detent = .large }
+                #endif
+            }
+        }
     }
 }

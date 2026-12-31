@@ -36,7 +36,7 @@ struct GroupSectionHeading: Equatable {
             guard let project = projects.first(where: { $0.id == id }) else {
                 return make(for: .ungrouped, count: count, projects: projects)
             }
-            return GroupSectionHeading(title: project.name, dot: .filled(Color(hex: project.colorHex)),
+            return GroupSectionHeading(title: project.name, dot: .filled(Color(itemHex: project.colorHex)),
                                        titleColor: HITColor.text, count: count)
         case .ungrouped:
             return GroupSectionHeading(title: "Ungrouped", dot: .hollow, titleColor: Theme.secondaryText, count: count)

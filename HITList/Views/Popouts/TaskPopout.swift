@@ -470,7 +470,7 @@ struct TaskPopout: View {
         let isInbox = InboxGroup.isNamed(name, groups: projects.map(\.name))
         let shown = isInbox ? InboxGroup.name : project?.name ?? name
         return EditorRow(shown, systemImage: isInbox ? "tray" : GroupDot.symbol,
-                         tint: isInbox ? Theme.accent : project.map { Color(hex: $0.colorHex) } ?? PopoutTint.project,
+                         tint: isInbox ? Theme.accent : project.map { Color(itemHex: $0.colorHex) } ?? PopoutTint.project,
                          action: { openChip = .project })
             .pickerAnchor(.group, isPresented: chipBinding(.project)) {
                 ProjectChipPopover(projects: projects, selectedName: isInbox ? nil : shown) { project in
@@ -485,7 +485,7 @@ struct TaskPopout: View {
     private var groupRow: some View {
         // A Group's dot, never "#" (brief 64).
         EditorRow(task.project?.name ?? "Inbox", systemImage: task.project == nil ? "tray" : GroupDot.symbol,
-                  tint: task.project.map { Color(hex: $0.colorHex) } ?? Theme.accent,
+                  tint: task.project.map { Color(itemHex: $0.colorHex) } ?? Theme.accent,
                   action: { openChip = .project })
             .pickerAnchor(.group, isPresented: chipBinding(.project)) {
                 ProjectChipPopover(projects: projects, selectedName: task.project?.name, onPickShared: {

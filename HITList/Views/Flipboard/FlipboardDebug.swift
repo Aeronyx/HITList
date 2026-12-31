@@ -64,9 +64,9 @@ enum FlipboardDebug {
         let count = arguments.indices.contains(index + 1) ? Int(arguments[index + 1]) ?? 20 : 20
         let boards = (try? context.fetch(FetchDescriptor<Switchboard>())) ?? []
         guard !boards.contains(where: { $0.name == "Kitchen" }) else { return }
-        let chores = ["Wipe the counters", "Empty the dishwasher", "Take out the bins", "Clean the hob", "Descale the kettle",
+        let chores = ["Wipe the counters", "Empty the dishwasher", "Take out the trash", "Clean the stove", "Descale the kettle",
                       "Water the herbs", "Sweep the floor", "Wipe the fridge door", "Restock the soap", "Clean the sink",
-                      "Change the dish towel", "Check the pantry", "Wipe the microwave", "Mop", "Polish the taps",
+                      "Change the dish towel", "Check the pantry", "Wipe the microwave", "Mop", "Polish the faucets",
                       "Clear the table", "Run the disposal", "Sort the recycling", "Clean the toaster", "Dust the shelves"]
         guard let kitchen = try? Flipboard.createSwitchboard(name: "Kitchen", cadence: .weekly, in: context),
               let morning = try? Flipboard.createSwitchboard(name: "Morning", cadence: .daily, in: context) else { return }

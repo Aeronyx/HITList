@@ -265,7 +265,7 @@ struct ShareQuietLine: View {
         guard let hex = context?.groups.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })?.colorHex else {
             return Theme.secondaryText
         }
-        return Color(hex: hex)
+        return Color(itemHex: hex)
     }
 
     private func segment(_ symbol: String, _ text: String, _ color: Color) -> some View {

@@ -3,7 +3,7 @@ import SwiftUI
 /// A settings/list row: icon, title (and optional subtitle), optional grey value, then a chevron
 /// (when it has an action) or any trailing control. Rows go inside a `HITGroup`.
 ///
-///     HITMenuRow("Completion sound", systemImage: "speaker.wave.2", value: "Bubble") { showSounds = true }
+///     HITMenuRow("Completion sound", systemImage: "speaker.wave.2", value: "Shot") { showSounds = true }
 ///     HITMenuRow("Back up now", systemImage: "externaldrive", accessory: .none) { backUp() }
 ///     HITMenuRow("Details", accessory: .expand(isExpanded: showDetails)) { showDetails.toggle() }
 ///     HITMenuRow("Account", value: "Available")                          // read-only

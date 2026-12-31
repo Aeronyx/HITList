@@ -18,6 +18,17 @@ extension Color {
         self.init(red: r, green: g, blue: b)
     }
 
+    /// A Group's, a label's or a filter's color as it is drawn (brief 245). With the color wheel it can be any, so one too
+    /// dark to be told from HITList's backgrounds is drawn lighter (`HexColor.readable`); what is stored stays as it was
+    /// picked. `init(hex:)` draws exactly what it is given.
+    init(itemHex hex: String) {
+        guard let color = HexColor(hex)?.readable else {
+            self.init(hex: hex)
+            return
+        }
+        self.init(red: color.red, green: color.green, blue: color.blue)
+    }
+
     static let palette: [(name: String, hex: String)] = [
         ("Red", "#E5484D"), ("Orange", "#F76B15"), ("Yellow", "#F5D90A"), ("Green", "#30A46C"),
         ("Teal", "#12A594"), ("Blue", "#5E81F4"), ("Purple", "#B07CF5"), ("Pink", "#E93D82"),

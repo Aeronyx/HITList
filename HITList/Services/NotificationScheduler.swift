@@ -719,7 +719,7 @@ enum NotificationScheduler {
     static func accountChangeNotice(isDeviceCentre: Bool) -> String {
         isDeviceCentre
             ? "Account changed: pending and delivered reminders, the badge and the ledger cleared"
-            : "Account changed (a test's centre): its reminders, badge and ledger cleared; the device's were not touched"
+            : "Account changed (a test's center): its reminders, badge and ledger cleared; the device's were not touched"
     }
 
     /// The last badge number set, so an unchanged count isn't written again on every reschedule.

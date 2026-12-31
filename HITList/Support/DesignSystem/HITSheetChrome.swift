@@ -1,4 +1,5 @@
 import SwiftUI
+import HITListCore
 
 /// The frame every editor sheet uses: a header with Cancel (ghost, left), the title (semibold 17,
 /// centred) and the primary action (right), a hairline, then the content scrolling on `Theme.surface`
@@ -6,7 +7,7 @@ import SwiftUI
 ///
 ///     HITSheetChrome("New Project", primaryTitle: "Save", isPrimaryEnabled: !name.isEmpty, onPrimary: save) {
 ///         HITSection("Name") { HITField("Name", text: $name, autofocus: true) }
-///         HITSection("Colour") { HITColorDots(selection: $colorHex) }
+///         HITSection("Color") { HITColorDots(selection: $colorHex, preview: .group(name)) }
 ///     }
 ///
 /// Cancel calls `onCancel`, or dismisses the sheet when that is nil; `cancelTitle: nil` leaves Cancel
@@ -206,53 +207,116 @@ extension HITSection where Accessory == EmptyView {
     }
 }
 
-/// A row of colour dots for picking a project, label or filter colour (`Color.palette`).
-/// The selected dot gets a white ring and a check; each dot has its colour name for VoiceOver.
+/// A row of color dots for picking a Group's, a label's or a filter's color (`Color.palette`), and after the last one a wheel
+/// that opens under them for any other (`HITColorWheel`, brief 245). The selected dot gets a white ring and a check; each has
+/// its color's name for VoiceOver. A color that is none of the dots' is the wheel's, and shows in its middle.
 ///
-///     HITColorDots(selection: $colorHex)
+///     HITColorDots(selection: $colorHex, preview: .group(name))
 struct HITColorDots: View {
     @Binding var selection: String
     var palette: [(name: String, hex: String)] = HITColorDots.defaultPalette
+    /// What the wheel shows in the color being picked.
+    var preview: HITColorPreview = .group("")
+    /// Told when the wheel opens and closes: a sheet makes room for it.
+    var onWheel: (Bool) -> Void = { _ in }
+
+    @State private var showsWheel = false
 
     /// Eight of `Color.palette` so a row fits an iPhone: teal (close to green) and brown are left out.
     static let defaultPalette = Color.palette.filter { $0.name != "Teal" && $0.name != "Brown" }
 
-    /// The palette, plus the current colour at the end when it isn't one of them (an older project in
-    /// teal, say), so the selection is always visible.
-    static func dots(for selection: String, palette: [(name: String, hex: String)]) -> [(name: String, hex: String)] {
-        palette.contains { $0.hex.caseInsensitiveCompare(selection) == .orderedSame }
-            ? palette
-            : palette + [(name: Color.palette.first { $0.hex.caseInsensitiveCompare(selection) == .orderedSame }?.name ?? "Current colour", hex: selection)]
+    /// Whether a color is one of the dots; if not, it is the wheel's.
+    static func isDot(_ hex: String, palette: [(name: String, hex: String)]) -> Bool {
+        palette.contains { $0.hex.caseInsensitiveCompare(hex) == .orderedSame }
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let wheelName = "Color wheel"
+
     var body: some View {
-        HStack(spacing: HITSpacing.m) {
-            ForEach(Self.dots(for: selection, palette: palette), id: \.hex) { entry in
-                let selected = entry.hex.caseInsensitiveCompare(selection) == .orderedSame
-                Button { selection = entry.hex } label: {
-                    Circle()
-                        .fill(Color(hex: entry.hex))
-                        .frame(width: 24, height: 24)
-                        .overlay {
-                            if selected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .heavy))
-                                    .foregroundStyle(HITColor.onAccent)
-                            }
-                        }
-                        .padding(3)
-                        .overlay(Circle().strokeBorder(selected ? HITColor.text : .clear, lineWidth: 1.5))
-                        .contentShape(Circle())
+        VStack(alignment: .leading, spacing: HITSpacing.l) {
+            HStack(spacing: 0) {
+                ForEach(palette, id: \.hex) { entry in
+                    dot(entry)
+                    // 12 pt apart where there is room; on the narrowest iPhones the nine dots move together.
+                    Spacer(minLength: HITSpacing.xs).frame(maxWidth: HITSpacing.m)
                 }
-                .buttonStyle(HITChipDotPressStyle())
-                .help(entry.name)
-                .accessibilityLabel(entry.name)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                wheelDot
+            }
+            if showsWheel {
+                HITColorWheel(selection: $selection, preview: preview)
+                    .transition(.opacity)
             }
         }
-        .animation(HITMotion.standard(reduceMotion: reduceMotion), value: selection)
+        .animation(HITMotion.standard(reduceMotion: reduceMotion), value: Self.isDot(selection, palette: palette) ? selection : nil)
+    }
+
+    private func dot(_ entry: (name: String, hex: String)) -> some View {
+        let selected = entry.hex.caseInsensitiveCompare(selection) == .orderedSame
+        return Button { selection = entry.hex } label: {
+            Circle()
+                .fill(Color(hex: entry.hex))
+                .frame(width: Self.dotSize, height: Self.dotSize)
+                .overlay { if selected { check } }
+                .modifier(HITColorDotRing(color: selected ? HITColor.text : .clear))
+        }
+        .buttonStyle(HITChipDotPressStyle())
+        .help(entry.name)
+        .accessibilityLabel(entry.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var wheelDot: some View {
+        let isCustom = !Self.isDot(selection, palette: palette)
+        return Button(action: toggleWheel) {
+            Circle()
+                .fill(AngularGradient(colors: Self.hues, center: .center))
+                .frame(width: Self.dotSize, height: Self.dotSize)
+                .overlay {
+                    Circle()
+                        .fill(isCustom ? Color(hex: selection) : Theme.surface)
+                        .frame(width: 14, height: 14)
+                        .overlay { if isCustom { check.scaleEffect(0.8) } }
+                }
+                .modifier(HITColorDotRing(color: isCustom ? HITColor.text : showsWheel ? Theme.secondaryText : .clear))
+        }
+        .buttonStyle(HITChipDotPressStyle())
+        .help(Self.wheelName)
+        .accessibilityLabel(Self.wheelName)
+        .accessibilityValue(isCustom ? selection : "")
+        .accessibilityHint(showsWheel ? "Closes the wheel" : "Opens a wheel of every color below")
+        .accessibilityAddTraits(isCustom ? .isSelected : [])
+        .accessibilityIdentifier("colorWheelDot")
+    }
+
+    private var check: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 10, weight: .heavy))
+            .foregroundStyle((HexColor(selection)?.luminance ?? 1) < HexColor.leastLuminance ? HITColor.text : HITColor.onAccent)
+    }
+
+    private func toggleWheel() {
+        withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { showsWheel.toggle() }
+        onWheel(showsWheel)
+    }
+
+    private static let dotSize: CGFloat = 24
+    private static let hues = (0...6).map { step in
+        let color = HueColor(hue: Double(step) / 6, saturation: 0.85, brightness: 0.96).color
+        return Color(red: color.red, green: color.green, blue: color.blue)
+    }
+}
+
+/// The ring around a color's dot, and all of it to press.
+private struct HITColorDotRing: ViewModifier {
+    let color: Color
+
+    func body(content: Content) -> some View {
+        content
+            .padding(3)
+            .overlay(Circle().strokeBorder(color, lineWidth: 1.5))
+            .contentShape(Circle())
     }
 }
 

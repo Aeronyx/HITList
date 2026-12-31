@@ -205,7 +205,7 @@ struct BrowseView: View {
                 }
                 ForEach(projects) { project in
                     link(.project(project.id)) {
-                        BrowseRow(title: project.name, symbol: "circle.fill", tint: Color(hex: project.colorHex),
+                        BrowseRow(title: project.name, symbol: "circle.fill", tint: Color(itemHex: project.colorHex),
                                   count: counts.group(project.id), smallIcon: true)
                     }
                     .contextMenu {
@@ -235,7 +235,7 @@ struct BrowseView: View {
                 if labels.isEmpty { emptyRow("No labels yet") }
                 ForEach(labels) { label in
                     link(.label(label.id)) {
-                        BrowseRow(title: label.name, symbol: "tag.fill", tint: Color(hex: label.colorHex),
+                        BrowseRow(title: label.name, symbol: "tag.fill", tint: Color(itemHex: label.colorHex),
                                   count: counts.label(label.id))
                     }
                     .contextMenu {
@@ -298,7 +298,7 @@ struct BrowseView: View {
                 ForEach(filters) { filter in
                     NavigationLink(value: SidebarItem.filter(filter.id)) {
                         HITChipLabel(filter.name, systemImage: "line.3.horizontal.decrease.circle.fill",
-                                     tint: Color(hex: filter.colorHex))
+                                     tint: Color(itemHex: filter.colorHex))
                             .padding(.vertical, HITSpacing.s)
                             .contentShape(Rectangle())
                     }

@@ -58,7 +58,7 @@ final class RowSwipeUITests: XCTestCase {
     /// Rows of the demo week by title, mid-screen on an iPhone 16 and larger: no walk over every row.
     private enum Demo {
         static let undated = "Read the article Alex sent"
-        static let alsoUndated = "Birthday present ideas for Mum"
+        static let alsoUndated = "Birthday present ideas for Mom"
         static let deletable = ["Gym", "Buy groceries", "Book flights for the trip"]
         static let today = "Buy groceries"
         static let todayMenu = "Reply to Sam about the lease"

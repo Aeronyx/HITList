@@ -43,7 +43,9 @@ struct FilterEditorView: View {
                     .onSubmit(save)
             }
 
-            HITSection("Colour") { HITColorDots(selection: $colorHex) }
+            HITSection("Color") {
+                HITColorDots(selection: $colorHex, preview: .filter(name.trimmingCharacters(in: .whitespaces)))
+            }
 
             HITSection("Query") {
                 FilterQueryField(query: $query, error: status.error,
@@ -99,7 +101,7 @@ struct FilterEditorView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                        .foregroundStyle(Color(hex: colorHex))
+                        .foregroundStyle(Color(itemHex: colorHex))
                     Text("\(count) matching task\(count == 1 ? "" : "s")")
                         .font(HITType.headline)
                         .contentTransition(.numericText())

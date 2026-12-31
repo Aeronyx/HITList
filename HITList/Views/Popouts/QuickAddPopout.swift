@@ -622,7 +622,7 @@ struct QuickAddPopout: View {
 
     private func projectTint(_ name: String?) -> Color {
         guard let name else { return Theme.accent }
-        return projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map { Color(hex: $0.colorHex) } ?? PopoutTint.project
+        return projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }.map { Color(itemHex: $0.colorHex) } ?? PopoutTint.project
     }
 
     // MARK: The foot: the chips, the × and the pill

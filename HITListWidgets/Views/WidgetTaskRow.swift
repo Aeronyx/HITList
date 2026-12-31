@@ -177,7 +177,7 @@ struct WidgetMetaLine: View {
             WidgetWhen(task: task, now: now, hidesDay: hidesDay).layoutPriority(1)
             Spacer(minLength: HITSpacing.xs)
             if let name = task.groupName {
-                WidgetMetaItem(text: name, systemImage: "circle.fill", tint: Color(hex: task.groupColorHex ?? "#9A9A9A"),
+                WidgetMetaItem(text: name, systemImage: "circle.fill", tint: Color(itemHex: task.groupColorHex ?? "#9A9A9A"),
                                iconSize: 7, trailing: true)
             }
         }

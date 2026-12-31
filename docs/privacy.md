@@ -39,7 +39,7 @@ pixels at most) before it is saved.
 
 HITList can let Claude, Anthropic's assistant, work with your tasks. It is off and hidden until you switch on
 Settings → Claude → Claude integration and connect Claude yourself. While it is on, Claude can list, add, complete, reopen and edit the tasks
-your privacy setting allows (everything except tasks labelled `@private`, or only tasks labelled `@claude`; one labelled `@private` is
+your privacy setting allows (everything except tasks labeled `@private`, or only tasks labeled `@claude`; one labeled `@private` is
 hidden either way); hidden tasks are never shown to it. Deleting tasks and changing your Groups, labels, filters and Switchboards is a
 second switch, off until you turn it on; HITList keeps a task Claude deleted for 30 days, on the device that deleted it, so that it can be
 brought back (and the name of a Group, label or Switchboard it deleted that stayed for tasks hidden from Claude). An edit replaces what it changes, so HITList's reply to Claude carries a title or description that was replaced, and a
@@ -98,7 +98,7 @@ for your calendars.
 
 HITList writes to a calendar only when you choose Add to Calendar on a task: one event, in the calendar you picked
 in Settings → Calendar, with the task's title, time, notes and a link back to the task. If events are off, it asks
-only to add events, not to read them. It never changes or deletes an event afterwards, except when you tap Undo on
+only to add events, not to read them. It never changes or deletes an event afterward, except when you tap Undo on
 the "Added" message right away. Switching events off stops the reading; you can also withdraw access in your
 device's settings under Privacy & Security → Calendars.
 

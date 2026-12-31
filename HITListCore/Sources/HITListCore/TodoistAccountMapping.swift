@@ -1168,7 +1168,7 @@ private struct Planner {
     func choices() -> [String] {
         var lines: [String] = []
         let made = plan.groupsToMake.count
-        if made > 0 { lines.append("\(TodoistMapping.count(made, "project")) become\(made == 1 ? "s a new Group" : " new Groups"), in Todoist’s order and nearest colours.") }
+        if made > 0 { lines.append("\(TodoistMapping.count(made, "project")) become\(made == 1 ? "s a new Group" : " new Groups"), in Todoist’s order and nearest colors.") }
         if report.nestedProjects > 0 {
             lines.append("A project inside a project becomes a Group of its own name, or “Parent / Child” when that name is taken.")
         }

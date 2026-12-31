@@ -140,7 +140,7 @@ struct SubtaskChecklist: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(subtask.isCompleted ? "Mark \(subtask.title) not done" : "Tick \(subtask.title)")
+            .accessibilityLabel(subtask.isCompleted ? "Mark \(subtask.title) not done" : "Mark \(subtask.title) done")
 
             if let rename {
                 TextField("Sub-task", text: rename, axis: .vertical)

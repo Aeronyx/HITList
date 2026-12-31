@@ -1,11 +1,12 @@
 import Foundation
 import OSLog
 
-/// The light-switch click played on every flip, toggled by "Flip Sound" in the board's `…` menu
-/// (`flipboard.sound` in `AppGroup.defaults`, default on). Haptics follow the completion setting
-/// (`FlipHaptic`). Played through `CompletionSoundPlayer`, so it uses the ambient category: the silent
+/// The click played on every flip, toggled by "Flip Sound" in the board's `…` menu (`flipboard.sound` in
+/// `AppGroup.defaults`, default on) and chosen in Settings → Extras → Flipping a switch (`Choice`). Haptics follow the
+/// completion setting (`FlipHaptic`). Played through `CompletionSoundPlayer`, so it uses the ambient category: the silent
 /// switch mutes it and it never pauses music.
 ///
+/// `safety.caf`, 100 ms, a tick and a click 34 ms apart, comes from `dev/sounds/make.py` (brief 245).
 /// `HITList/Resources/Sounds/flip.caf`, 110 ms, 44.1 kHz mono 16-bit, generated with numpy (2026-10-31):
 /// - two clicks, at 4 ms and 39 ms (35 ms apart), the second at 0.45 gain: each a 3 ms uniform-noise
 ///   burst with a 0.8 ms exponential decay, mixed 0.55 dry with a two-pole bandpass resonator at
@@ -17,10 +18,38 @@ import OSLog
 enum FlipSound {
     nonisolated static let key = "flipboard.sound"
 
+    /// Which click (brief 245). The light switch's is what a switch sounds like, and stays the default; the safety catch
+    /// is of the same family as HITList's other sounds (`SoundSet`), which leave this choice alone.
+    enum Choice: String, CaseIterable, Identifiable {
+        case click, safety
+
+        nonisolated static let key = "flipboard.flipSound"
+        static let fallback = Choice.click
+
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .click: "Click"
+            case .safety: "Safety catch"
+            }
+        }
+
+        var bundleURL: URL? {
+            Bundle.main.url(forResource: self == .click ? "flip" : "safety", withExtension: "caf")
+        }
+
+        static func selected(in defaults: UserDefaults) -> Choice {
+            defaults.string(forKey: key).flatMap(Choice.init) ?? fallback
+        }
+    }
+
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "delight")
-    private static let player = CompletionSoundPlayer { Bundle.main.url(forResource: "flip", withExtension: "caf") }
-    /// George's `bubble.caf` (the default completion sound), played when a charger fills up.
-    private static let chargedPlayer = CompletionSoundPlayer { Bundle.main.url(forResource: "bubble", withExtension: "caf") }
+    private static let player = CompletionSoundPlayer { Choice.selected(in: AppGroup.defaults).bundleURL }
+    /// George's bubble, played when a charger fills up, whatever completes a task (George, 1.0.4: the Flipboard stays exactly as
+    /// it is).
+    static let charged = CompletionSound.bubble
+    private static let chargedPlayer = CompletionSoundPlayer { charged.bundleURL }
 
     static var isEnabled: Bool { AppGroup.defaults.object(forKey: key) as? Bool ?? true }
 

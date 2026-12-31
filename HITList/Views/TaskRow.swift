@@ -257,10 +257,10 @@ struct TaskRow: View {
             }
             if allLabels {
                 ForEach(task.labelList) { label in
-                    MetaItem("@" + label.name, systemImage: nil, tint: Color(hex: label.colorHex))
+                    MetaItem("@" + label.name, systemImage: nil, tint: Color(itemHex: label.colorHex))
                 }
             } else if let first = task.labelList.first {
-                MetaItem("@" + first.name, systemImage: nil, tint: Color(hex: first.colorHex))
+                MetaItem("@" + first.name, systemImage: nil, tint: Color(itemHex: first.colorHex))
                 MetaItem("+\(task.labelList.count - 1)", systemImage: nil, tint: Theme.secondaryText)
                     .accessibilityLabel("\(task.labelList.count - 1) more labels")
             }
@@ -394,7 +394,7 @@ struct TaskRowGroupItem: View {
     let colorHex: String
 
     var body: some View {
-        MetaItem(name, systemImage: "circle.fill", tint: Color(hex: colorHex), iconSize: 8, iconTrailing: true)
+        MetaItem(name, systemImage: "circle.fill", tint: Color(itemHex: colorHex), iconSize: 8, iconTrailing: true)
     }
 }
 

@@ -28,21 +28,21 @@ final class AddSoundTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    func testDropUnlessChosenOtherwise() {
+    func testLoadUnlessChosenOtherwise() {
         XCTAssertEqual(AddSound.key, "delight.addSound")
-        XCTAssertEqual(AddSound.allCases.map(\.displayName), ["Drop", "Tap", "None"])
-        XCTAssertEqual(AddSound.selected(in: defaults), .drop)
+        XCTAssertEqual(AddSound.allCases.map(\.displayName), ["Load", "Pump", "Drop", "Tap", "None"])
+        XCTAssertEqual(AddSound.selected(in: defaults), .load)
         defaults.set("tap", forKey: AddSound.key)
         XCTAssertEqual(AddSound.selected(in: defaults), .tap)
         defaults.set("a sound of another version", forKey: AddSound.key)
-        XCTAssertEqual(AddSound.selected(in: defaults), .drop)
+        XCTAssertEqual(AddSound.selected(in: defaults), .load)
         // The old switch of the completion's sound is not its switch.
         CompletionSound.select(.none, in: defaults)
-        XCTAssertEqual(AddSound.selected(in: defaults), .drop)
+        XCTAssertEqual(AddSound.selected(in: defaults), .load)
     }
 
-    /// In the bundle, short, and under the completion's: adding is the smaller moment of the two.
-    func testBothAreSmallerThanTheCompletions() throws {
+    /// In the bundle, short, and under the completion's: adding is the smaller moment of the two (`SoundSetTests` has the new ones).
+    func testBothClassicOnesAreSmallerThanTheCompletions() throws {
         /// Its length, and how loud it is: the energy of all of it, in dB (a click's peak says little).
         func measure(_ url: URL?) throws -> (seconds: Double, loudness: Double) {
             let file = try AVAudioFile(forReading: XCTUnwrap(url, "in the bundle"))
@@ -92,7 +92,7 @@ final class AddSoundTests: XCTestCase {
         player.play()
         defaults.set("none", forKey: AddSound.key)
         player.play()
-        XCTAssertEqual(asked, ["drop", "tap", nil])
+        XCTAssertEqual(asked, ["load", "tap", nil])
     }
 
     #if os(macOS)
