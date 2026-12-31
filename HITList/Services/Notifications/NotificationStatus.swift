@@ -1,5 +1,8 @@
 import Foundation
 import UserNotifications
+#if os(iOS)
+import UIKit
+#endif
 
 /// What Settings → Reminders shows about the system's side of notifications: the permission and the
 /// pending requests. Pure text functions, so they are testable without `UNUserNotificationCenter`.
@@ -38,6 +41,23 @@ enum NotificationStatus {
         }
         let day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
         return "\(date.formatted(day)), \(date.formatted(time))"
+    }
+
+    /// The system's own page for HITList's notifications, and what people call the place it is in.
+    @MainActor static var systemSettingsURL: URL? {
+        #if os(iOS)
+        URL(string: UIApplication.openNotificationSettingsURLString)
+        #else
+        URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")
+        #endif
+    }
+
+    @MainActor static var systemSettingsName: String {
+        #if os(iOS)
+        "\(DevicePermissions.device) Settings"
+        #else
+        "System Settings"
+        #endif
     }
 
     /// The pending requests' next fire dates, from their triggers.

@@ -53,6 +53,21 @@ enum FlipboardDebug {
         try? context.save()
     }
 
+    /// `-seedBoardReset 60` (round 45): on a side store, once, a Switchboard that resets at the first minute at least that many seconds
+    /// from now, with one switch, flipped, that becomes a task again then: midnight's kind of change, in a minute (`BadgeUITests`).
+    static let resetArgument = "-seedBoardReset"
+
+    static func seedBoardResetIfRequested(in context: ModelContext, arguments: [String] = CommandLine.arguments, now: Date = Date()) {
+        guard let index = arguments.firstIndex(of: resetArgument), arguments.indices.contains(index + 1),
+              let seconds = TimeInterval(arguments[index + 1]), ModelContainerFactory.storeName != ModelContainerFactory.mainStoreName,
+              let boards = try? context.fetch(FetchDescriptor<Switchboard>()), !boards.contains(where: { $0.name == "Soon" }) else { return }
+        let reset = Calendar.current.dateComponents([.hour, .minute], from: now.addingTimeInterval(seconds + 59))
+        guard let board = try? Flipboard.createSwitchboard(name: "Soon", resetMinutes: (reset.hour ?? 0) * 60 + (reset.minute ?? 0),
+                                                           overdueBecomesTask: true, in: context),
+              let task = try? Flipboard.createSwitch(title: "Floss", rule: .daily, board: board, in: context, now: now) else { return }
+        Flipboard.flip(task, in: context, now: now)
+    }
+
     /// `-seedFlipboardRows N` (brief 126): two more Switchboards on a side store, once: "Kitchen", N switches (12, 20, 40)
     /// with about two in three flipped, for the lights' backups; "Morning", three switches all on, for a board that is
     /// wholly green. Debug builds only, side stores only.

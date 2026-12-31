@@ -72,6 +72,8 @@ struct NotificationPlan: Equatable {
             /// The task's own reminder moment (`Item.reminderDate`, "!15m"), beside any due-time one. Fires at
             /// that moment, or now (once) if it synced in less than `lateGrace` after it.
             case reminder
+            /// The icon's number at a moment it changes by itself (`BadgePlan`): nothing to read, no sound.
+            case badge
         }
 
         let identifier: String
@@ -91,6 +93,10 @@ struct NotificationPlan: Equatable {
         /// The ledger keys of the task's own reminder moments this due-time request stands in for (one banner for one
         /// moment), recorded with its own (round 37, brief 181). Not in the fingerprint.
         var standsFor: [String] = []
+        /// `.badge`: the number the icon shows from then on.
+        var badge: Int? = nil
+        /// `.badge`: `triggerDate` is an hour on the wall (midnight), not a moment: it comes at that hour wherever the iPhone is.
+        var isWallClock = false
 
         /// Remembers that this task's reminder for this moment was scheduled, so it is never repeated.
         /// Without an offset that is the due time, as in build 1.

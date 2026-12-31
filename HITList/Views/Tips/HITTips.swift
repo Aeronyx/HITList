@@ -165,13 +165,16 @@ enum HITTips {
 
     // MARK: Settled in (brief 56)
 
+    /// This store had been opened before this launch (`recordLaunch`); false where the tips are off.
+    private(set) static var isLaterLaunch = false
     private static var settling = TipSettling()
     private static var observers: [NSObjectProtocol] = []
 
     /// Watches for the moments `TipSettling` counts: a save that adds a task (quick add, the board, Siri, a
     /// Shortcut: every one saves through a `ModelContext`) and the app coming back to the foreground.
     private static func settleWhenReady(storeName: String) {
-        handle(.launched(later: recordLaunch(storeName: storeName)))
+        isLaterLaunch = recordLaunch(storeName: storeName)
+        handle(.launched(later: isLaterLaunch))
         guard !settling.isSettled else { return }
         let center = NotificationCenter.default
         observers = [

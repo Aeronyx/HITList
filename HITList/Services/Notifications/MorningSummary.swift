@@ -1,8 +1,8 @@
 import Foundation
 import HITListCore
 
-/// The morning summary and the app icon badge: both count the Today screen's tasks (overdue + due
-/// today, `TaskOrdering.todaySection`), timed or not, as Today shows them (brief 64): shared tasks among yours, and no
+/// The morning summary, and what it and the icon's number (`BadgePlan`) count: the Today screen's tasks
+/// (`TaskOrdering.todaySection`), timed or not, as Today shows them (brief 64): shared tasks among yours, and no
 /// Flipboard switch, unless it opted in and is due (brief 72): then as one of today's, never overdue.
 extension NotificationPlan {
     static let morningSummaryIdentifier = "HITList.morningSummary"
@@ -46,11 +46,6 @@ extension NotificationPlan {
         return Request(identifier: morningSummaryIdentifier, kind: .morningSummary, taskID: nil,
                        title: morningSummaryTitle, body: body, triggerDate: fire, dueDate: nil,
                        fingerprint: fingerprint([morningSummaryTitle, body, String(Int(fire.timeIntervalSince1970)), zone]))
-    }
-
-    /// The app icon badge: open tasks that are overdue or due today, an opted-in switch that is due once.
-    static func badgeCount(tasks: [Item], now: Date, calendar: Calendar = .current) -> Int {
-        tasks.filter { !$0.isCompleted && $0.todaySection(now: now, calendar: calendar) != nil }.count
     }
 
     /// What the badge and the summary count: your dated tasks and your switches (dated or not), and the open shared

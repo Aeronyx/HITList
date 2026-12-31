@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # HITList Privacy Policy
 
-Effective 2026-12-29.
+Effective 2026-12-31.
 
 ## Who we are
 
@@ -127,8 +127,9 @@ under Privacy & Security → Location Services → HITList.
 ## Notifications
 
 Reminders, the morning summary and the app badge are scheduled by the app on your device with Apple's
-notification system. HITList asks for permission at your first reminder, or when you turn one of them on. Nothing about your
-reminders leaves the device apart from your tasks syncing through iCloud as described above.
+notification system. HITList asks for permission at your first reminder, when you turn one of them on, or, on an iPhone or
+iPad, after a card that says what it is for: showing how many tasks are due today on the app's icon. Nothing about your
+reminders or that number leaves the device apart from your tasks syncing through iCloud as described above.
 
 ## Backups and exports
 

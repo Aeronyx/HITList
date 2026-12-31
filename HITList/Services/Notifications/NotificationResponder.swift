@@ -52,7 +52,13 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        Self.onMain { completionHandler([.banner, .sound]) }
+        let options = Self.presentation(of: notification.request.identifier)
+        Self.onMain { completionHandler(options) }
+    }
+
+    /// With HITList in front: a banner and its sound, or, for the icon's number at midnight, that alone.
+    static func presentation(of identifier: String) -> UNNotificationPresentationOptions {
+        NotificationPlan.isBadgeOnly(identifier) ? [.badge] : [.banner, .sound]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
