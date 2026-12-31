@@ -228,10 +228,13 @@ final class TaskRowToolsTests: XCTestCase {
         page.hover(row: 0)
         page.click(row: 0, x: 656, y: y)
         EventLoop.wait(0.5)
-        XCTAssertNil(popouts.task, "the calendar opens no card")
-        let card = NSApp.windows.first { $0.isVisible && String(describing: Swift.type(of: $0)).contains("Popover") }
-        XCTAssertNotNil(card, "the row's calendar")
-        card?.close()
+        XCTAssertNil(popouts.task, "the calendar opens no task")
+        let layer = try XCTUnwrap(PickerLayerHost.host(in: page.window))
+        XCTAssertNotNil(layer.model.card, "the row's date menu, in the window")
+        XCTAssertEqual(layer.model.kind, .date)
+        layer.model.dismissCard()
+        EventLoop.wait(0.3)
+        XCTAssertNil(layer.model.card, "and it goes")
     }
 
     /// The row is still a row: a click anywhere in it, its margin and its handle too, opens the task as before.

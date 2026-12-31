@@ -543,12 +543,8 @@ struct TaskPopout: View {
                 openChip = nil
                 setDate(day)
             }, time: shown.timeParts.map { PickerTime(hour: $0.hour, minute: $0.minute) }, onTime: { time in
-                if let time {
-                    openChip = nil
-                    setTime(hour: time.hour, minute: time.minute)
-                } else {
-                    clearTime()
-                }
+                openChip = nil
+                if let time { setTime(hour: time.hour, minute: time.minute) } else { clearTime() }
             }, recurrence: shown.recurrence, onRepeat: { rule in
                 openChip = nil
                 setRecurrence(rule)

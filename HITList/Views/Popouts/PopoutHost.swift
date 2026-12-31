@@ -33,6 +33,7 @@ struct PopoutHost: ViewModifier {
     @State private var heldKeyboardHeight: CGFloat = 0
     /// iPhone: the oval card's top, down from the screen's safe area: the room its reminder list has above it (brief 175).
     @State private var ovalCardTop: CGFloat = 0
+    @State private var ovalCardHeight: CGFloat = 0
     /// The card's reminder list is up: the first-run tip, which hangs in its place, waits.
     @State private var reminderListShows = false
     /// iPad: the panel's room down to the keyboard, for its reminder list.
@@ -321,7 +322,7 @@ struct PopoutHost: ViewModifier {
                 .hoverWindow()
                 #if os(iOS)
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                    guard !isRaised else { return }
+                    guard !isRaised, PickerSheetMetrics.open == 0 else { return }
                     detent = .large
                     isRaised = true
                 }
@@ -359,7 +360,7 @@ struct PopoutHost: ViewModifier {
     private func retireQuickAdd() {
         guard !popouts.state.isQuickAddClosing else { return }
         #if os(iOS)
-        heldKeyboardHeight = keyboard.height
+        heldKeyboardHeight = keyboard.top
         #endif
         // `confirmingDiscard` is left as it is until the overlay has gone (the onChange above resets it):
         // clearing it here un-paused the card a pass before `isClosing` reached it, and the keyboard
@@ -475,7 +476,11 @@ struct PopoutHost: ViewModifier {
                 // The card is placed above the keyboard by hand (`KeyboardObserver`), not by the keyboard
                 // safe area, so that while closing it can hold its height and fade in place.
                 let keyboardHeight = closing ? heldKeyboardHeight : keyboard.height
-                let aboveKeyboard = max(0, keyboardHeight - geo.safeAreaInsets.bottom)
+                // The date menu, while it has the keyboard's place (brief 242), is the taller of the two: the card goes up with it as far as
+                // the screen has room for the whole card.
+                let roof = geo.size.height - ovalCardHeight - 2 * Self.ovalInset
+                let aboveKeyboard = max(0, keyboardHeight - geo.safeAreaInsets.bottom,
+                                        closing ? 0 : min(keyboard.sheetHeight - geo.safeAreaInsets.bottom, roof))
                 ZStack(alignment: .bottom) {
                     Color.black.opacity(closing ? 0 : 0.5)
                         .ignoresSafeArea()
@@ -498,7 +503,7 @@ struct PopoutHost: ViewModifier {
                             .environment(\.pickerSettleInset, geo.safeAreaInsets.bottom)
                             // A first-run tip floats above the card over the dimmed list, never inside it; it waits
                             // while the reminder list hangs there.
-                            .floatingQuickAddTip(isHidden: confirmingDiscard || reminderListShows)
+                            .floatingQuickAddTip(isHidden: confirmingDiscard || reminderListShows || keyboard.sheetIsUp)
                             // The title's reminder list on "!" stands on the card's top edge, never taller than the
                             // room up to the screen's safe area (brief 175).
                             .floatingReminderList(.above, room: ovalCardTop)
@@ -506,6 +511,7 @@ struct PopoutHost: ViewModifier {
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.ovalSpace)).minY } action: { top in
                                 ovalCardTop = top
                             }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ovalCardHeight = $0 }
                             // A tap on the card itself also means "keep editing".
                             .simultaneousGesture(TapGesture().onEnded { if confirmingDiscard { resumeDraft() } })
                     }

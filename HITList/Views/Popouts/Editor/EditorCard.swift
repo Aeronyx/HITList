@@ -86,14 +86,17 @@ struct EditorRow<Trailing: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: EditorMetrics.gap) {
-                Image(systemName: systemImage)
-                    .font(.system(size: EditorMetrics.iconSize, weight: .medium))
-                    .foregroundStyle(tint)
-                    .frame(width: EditorMetrics.iconColumn)
-                Text(title)
-                    .font(HITType.body)
-                    .foregroundStyle(isPlaceholder ? Theme.secondaryText : HITColor.text)
-                    .lineLimit(1)
+                HStack(spacing: EditorMetrics.gap) {
+                    Image(systemName: systemImage)
+                        .font(.system(size: EditorMetrics.iconSize, weight: .medium))
+                        .foregroundStyle(tint)
+                        .frame(width: EditorMetrics.iconColumn)
+                    Text(title)
+                        .font(HITType.body)
+                        .foregroundStyle(isPlaceholder ? Theme.secondaryText : HITColor.text)
+                        .lineLimit(1)
+                }
+                .pickerWords()
                 Spacer(minLength: HITSpacing.s)
                 trailing
             }

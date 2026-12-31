@@ -99,7 +99,7 @@ final class SortByHandUITests: XCTestCase {
         sort(by: "By hand")
         let before = titles(), row = rows()[1]
         row.press(forDuration: 1)
-        XCTAssertTrue(app.buttons["Reschedule"].waitForExistence(timeout: 5), "held still: the menu")
+        XCTAssertTrue(app.buttons["Reschedule…"].waitForExistence(timeout: 5), "held still: the menu")
         snapshot("by hand, the menu")
         dismissMenu()
         XCTAssertEqual(titles(), before)
@@ -110,7 +110,7 @@ final class SortByHandUITests: XCTestCase {
     }
 
     private func dismissMenu() {
-        guard app.buttons["Reschedule"].waitForExistence(timeout: 1) else { return }
+        guard app.buttons["Reschedule…"].waitForExistence(timeout: 1) else { return }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
         Thread.sleep(forTimeInterval: 1)
     }

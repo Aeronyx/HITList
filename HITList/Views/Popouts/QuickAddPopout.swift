@@ -69,6 +69,9 @@ struct QuickAddPopout: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     /// Says which card this is (`PopoutState.QuickAdd.id`), for the "don't lose it" store.
     @Environment(PopoutController.self) private var popouts: PopoutController?
     @Query(sort: \Project.sortOrder) private var projects: [Project]
@@ -250,9 +253,11 @@ struct QuickAddPopout: View {
         .onChange(of: titleFocused) { _, focused in if focused { focusedLine = nil } }
         .onChange(of: openChip) { _, chip in
             tellNextTask()
-            // iPhone: the keyboard steps aside while a chip's popover needs the room, then comes back.
+            // iPhone: the keyboard steps aside while a chip's popover needs the room, then comes back. For the date menu it goes as the menu
+            // comes, which takes its place (`PickerSheet`).
             #if os(iOS)
-            if chip != nil {
+            if let chip {
+                if chip == .date || chip == .deadline, PickerKind.date.isSheet(in: sizeClass) { return }
                 titleFocused = false; notesFocused = false; locationFocused = false; endLineEditing()
             } else {
                 titleFocused = true
@@ -485,11 +490,11 @@ struct QuickAddPopout: View {
                 }, time: chips.hasDueTime ? chips.dueDate.map { PickerTime($0) } : nil, onTime: { time in
                     if let time {
                         draft.setTime(hour: time.hour, minute: time.minute, parser)
-                        done()
                     } else {
                         draft.clearTime(parser)
                         draft.setReminderOffset(nil, parser)
                     }
+                    done()
                 }, recurrence: chips.recurrence, onRepeat: { rule in
                     draft.setRecurrence(rule, parser, keepingDay: chips.dueDate)
                     done()

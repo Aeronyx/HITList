@@ -132,7 +132,7 @@ every theme. Every text/surface pair passes WCAG AA (`ThemeTests`).
 | A task's description | `NotesField` with a `NotesFormatter`, and `NotesFormatBar` at the start of the card's last line (below) |
 | 2-4 exclusive options (P1-P4, date presets, a filter) | `HITSegmented` + `HITSegment`; `size: .small` (28 pt in all) beside small buttons |
 | A color choice | `HITColorDots(selection: $hex, preview: .group(name))`: eight dots, and a wheel after the last (below) |
-| A day (due date, deadline) | `HITCalendar` (never the system `DatePicker`) |
+| A day (due date, deadline), a time and a repeat with it | the date menu, `DatePickerCard` (below); a calendar alone: `HITCalendar`, never the system `DatePicker` |
 | An editor sheet | `HITSheetChrome` with `HITSection`s inside |
 | A sheet whose pages open inside it (iPhone and iPad Settings) | `HITSheetPages`: the first screen under the bar, a page pushed in on `enter`/`exit` with "‹ back" in the bar, the edge swipe, Esc; never a second sheet |
 | Settings-style lists | `HITGroup` of `HITMenuRow`s |
@@ -204,8 +204,9 @@ HITGroup("Reminders", footer: "Only tasks with a time get a notification.") {
 ## Calendar (`HITCalendar.swift`)
 A month grid in Inter, drawn by us instead of the system graphical `DatePicker`: "November 2026" in
 `HITType.headline`, ‹ and › with a dot between them that returns to this month (accent while another month
-shows), weekday initials in `Theme.secondaryText`, then always six weeks of 32 pt day circles so the height
-never changes. Today is ringed in the accent; the selected day is filled with it and its number is
+shows; with `circlesOnEdges` the three stand over the last three columns), weekday initials in
+`Theme.secondaryText`, then always six weeks of 32 pt day circles so the height never changes (`rowPitch` and
+`controlSize` make room for a thumb). Today is ringed in the accent; the selected day is filled with it and its number is
 `HITColor.onAccent`; the neighbouring months' days are dimmed and past days a little dimmer; hover fills
 `Theme.elevated` (`quick`). With keyboard focus, the arrow keys move the selection (crossing months) and
 Return picks it; a click picks at once. Weeks start on the user's choice (`Preferences.weekStartWeekday()`).
@@ -286,6 +287,19 @@ popouts.open(task)
   stay open so a time can follow; a time (typed or 9 AM / Noon / 5 PM / 8 PM) closes it. The card says
   when it fires ("Fires 10:45 AM"). Stored as `TaskItem.reminderOffsetMinutes` (nil = at the time);
   the notification goes out at due − offset reading "in 15 min · Haircut" (`NotificationPlan`).
+- **The date menu** (`Pickers/DatePickerCard.swift`, brief 242) is what opens wherever a date is picked: the editor's date and deadline,
+  quick add's chips, "Reschedule…" and the calendar button of a row, the board's overdue tasks, a shared task, Review Inbox. It opens on
+  its choices, a list of full-width rows (`DateMenuRow`: Today, Tomorrow, This weekend, Next week, No date where there is one to take
+  away; a hairline; Pick a date…, Time, Repeat), the day each means at its right in the secondary color and a check mark on the one in
+  force. One press picks and closes. The last three open a step in the same place with a way back; the menu goes to a step's height in the
+  motion the steps change in, and the calendar fills the card its choices were in. Symbols and words stand in the editor's two columns
+  (`DateMenuMetrics`). A new step is a page in `DatePickerCard`, its rows a `DateMenuList`; never a second card.
+  On an iPhone it is a sheet from the bottom (`PickerSheet`), as tall as its content, rows 52 pt on the glass; under quick add it takes the
+  keyboard's place and the card stands on whichever is there (`KeyboardObserver.top`). On an iPad it is a popover of the same rows. On the
+  Mac it is a 260 pt card in the window, solid slate whatever the effects (it is read from top to bottom, and glass showed the pills under
+  it between its lines). It never covers the task's title (`PickerPlacement.menu`: under its row, else beside its words, else above; from
+  a chip or a tile above before beside, where its neighbors are; `pickerTitle()` says which text the title is) and has the keys as soon as
+  it is open (`PickerKeys`): ↑ ↓ Return, T M W N for the four days, Esc a step back and then closed.
 - **Picker cards.** Each chip opens a card through `pickerAnchor(_ kind:isPresented:content:)`, and each
   popout's root has one `pickerOverlay()` (`Views/Popouts/Pickers/PickerPresenter.swift`). On the Mac the
   card is drawn inside the window, never as an `NSPopover`: below its chip, above it when there is no
@@ -296,10 +310,9 @@ popouts.open(task)
   keyboard into it and closing gives it back to the title. Because the popout panel clips what it draws,
   the card lives on one transparent layer over the window's content (`PickerLayerHost`) and a local event
   monitor handles Escape, Tab and clicks while a card is open. iPhone and iPad keep SwiftUI popovers.
-- The cards: `DatePickerCard` (presets Today, Tomorrow, Next week, Weekend, No date; `HITCalendar`; the time
-  row, a `HITField`-styled box that takes "9am", "17:30", "noon" via `PickerTime.parse`; the Repeat chip;
-  Deadline uses it with `title: "Deadline"`, no time or repeat), `ReminderPickerCard`, and in
-  `PopoutPickers.swift` priority, group, labels, repeat and location. They are shared by both popouts.
+- The cards: `DatePickerCard` (above; the Deadline's has `title: "Deadline"` and no time or repeat),
+  `ReminderPickerCard`, and in `PopoutPickers.swift` priority, group, labels, repeat and location. A typed time
+  ("9am", "17:30", "noon") is a `PickerTimeField`. They are shared by both popouts.
   `TaskPopout` shows Deadline and Location chips when set (tap to edit, × to remove) and offers Location /
   Deadline in its `…` menu.
 - Return saves and keeps the card open and empty; Esc, × or a tap on the backdrop closes. Completing in

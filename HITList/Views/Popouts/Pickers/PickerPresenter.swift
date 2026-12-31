@@ -11,25 +11,38 @@ import AppKit
 // (`PickerPlacement`), in `Theme.surface` or Liquid Glass with a hairline border, 14 pt corners and a soft
 // shadow. Click outside, Escape and picking close it; Tab moves into it. The popout panel clips what it
 // draws, so the card is not drawn by the popout itself: `pickerOverlay()` resolves the chip's anchor and
-// hands the card to one transparent layer over the window's content (`PickerLayerHost`).
+// hands the card to one transparent layer over the window's content (`PickerLayerHost`). A row of a list
+// has no popout around it and hands its card to the layer itself (`pickerPopover`).
 //
-// iPhone and iPad: the same cards as SwiftUI popovers, as before (a popover on iPhone too).
+// The date menu (brief 242) is a menu there: it has the keys at once (`PickerKeys`), stays where it opened
+// through its steps and never covers the task's title (`PickerPlacement.menu`).
+//
+// iPhone and iPad: the same cards as SwiftUI popovers (a popover on iPhone too), and the date menu on an
+// iPhone as a sheet from the bottom, under the thumb (`PickerSheet.swift`).
 
 /// Which picker a chip opens; it decides the card's width.
 enum PickerKind: Hashable, CaseIterable {
-    case date, deadline, priority, reminder, group, labels, repeating, location
+    /// `month`: a calendar alone, to jump to a day (Upcoming's board).
+    case date, deadline, month, priority, reminder, group, labels, repeating, location
+
+    /// The date menu: it has steps, and on the Mac the keys.
+    var isMenu: Bool { self == .date || self == .deadline }
+
+    /// The height kept for the date menu where it opens: as many rows as it may have there, and the calendar.
+    var menuHeight: CGFloat { DateMenuMetrics.reserve(rows: self == .date ? 8 : 6, hasTitle: self == .deadline) }
+
+    /// The date menu on a phone comes from the bottom of the screen, under the thumb (brief 242); every other card, and all of them on an
+    /// iPad, from its chip.
+    func isSheet(in width: UserInterfaceSizeClass?) -> Bool { isMenu && width != .regular }
 
     /// Every card fits well inside the 560 pt panel.
     var width: CGFloat {
         switch self {
-        // iPhone and iPad: Custom… opens in the date card's place, and its Daily · Weekly · Monthly · Yearly need
-        // 360 at the phone's control size (brief 97).
+        case .date, .deadline: DateMenuMetrics.width
         #if os(macOS)
-        // The five quick choices with 8 pt beside each label and 6 between them (brief 114): 320 left "Tomorrow" and
-        // "Next week" touching their tiles' sides.
-        case .date, .deadline: 344
+        case .month: 344
         #else
-        case .date, .deadline: 360
+        case .month: 360
         #endif
         // iPhone: the regular layout's two columns hold "In 15 minutes" and "Later today…" whole inside its 16 pt insets
         // (brief 114; at 300 they were cut to "In 15 minut…"). The Mac's smaller type fits 300.
@@ -54,8 +67,9 @@ enum PickerKind: Hashable, CaseIterable {
     /// simulator); with less room beside its chip a card takes its short layout (`isShort`).
     var phoneHeight: CGFloat {
         switch self {
-        case .date: 378
-        case .deadline: 340
+        // On an iPad: every row the menu may have (an iPhone's sheet has all the screen).
+        case .date, .deadline: menuHeight
+        case .month: 280
         case .reminder: 491
         case .priority: 90
         case .group, .labels: 352
@@ -73,24 +87,10 @@ enum PickerKind: Hashable, CaseIterable {
         return room < phoneHeight
     }
 
-    /// The card's width with `room` beside its chip: the Reminder card's short layout is as wide as the date card's,
-    /// for its three offsets to a row (brief 107).
+    /// The card's width with `room` beside its chip: the Reminder card's short layout is wider, for its three offsets to a
+    /// row (brief 107).
     func width(room: CGFloat?) -> CGFloat {
-        self == .reminder && isShort(room: room) ? PickerKind.date.width : width
-    }
-
-    /// The largest text size of a calendar (the date and deadline cards) with less room than its regular layout takes
-    /// (`isShort`): the largest of the standard sizes, where its 28 pt short-layout days still hold two figures (brief
-    /// 196: at the first accessibility size they showed "…" for every two-figure day, the row's calendar mid-list on an
-    /// iPhone 16).
-    static var shortSizeCap: DynamicTypeSize { .xxxLarge }
-
-    /// The card's largest text size with `room` beside its chip (iPhone and iPad): `HITType.controlSizeCap` (brief 173)
-    /// for every card in any room, except a calendar short of room (`shortSizeCap`). Only the calendars: applied to every
-    /// card, quick add's Group rows on an iPhone on its side fell from 31 pt to 26–28 at the third accessibility size
-    /// (the review of brief 196, finding 1).
-    func sizeCap(room: CGFloat?) -> DynamicTypeSize {
-        (self == .date || self == .deadline) && isShort(room: room) ? Self.shortSizeCap : HITType.controlSizeCap
+        self == .reminder && isShort(room: room) ? 360 : width
     }
 }
 
@@ -103,25 +103,17 @@ extension View {
     }
 
     /// Opens `content` as a picker card on something that is not a popout's chip, where nothing draws a picker layer
-    /// (a task row's calendar on every list, brief 196). iPhone and iPad: exactly a chip's popover (`pickerAnchor`: the
-    /// side of the row with the more room, the card no wider than the screen, its short layout and scrolling inside when
-    /// that side is short, the size cap), so the row's calendar fits wherever the editor's does. Mac: a system popover
-    /// at the card's width, as before (a list has no `pickerOverlay`, and the Mac has no Dynamic Type).
+    /// (a task row's Reschedule on every list, brief 196). iPhone and iPad: exactly a chip's (`pickerAnchor`). Mac: the
+    /// same card in the window, handed to the window's layer by the row itself; it hangs under the row, by the mouse
+    /// that asked for it, and never covers the row.
     ///
-    /// `probes` false leaves out the anchor probe (a UIKit view behind the anchor) until it is wanted: a row asks for it
-    /// only once it is to open its calendar (`RowCalendarOpener.armed`), and it must be in place a moment before the card
-    /// is asked for, or the card has no side or room to go by.
-    @ViewBuilder
+    /// `probes` false leaves out what stands behind the anchor to say where it is (a UIKit or AppKit view) until it is
+    /// wanted: a row asks for it only once it is to open its card (`RowCalendarOpener.armed`), and it must be in place a
+    /// moment before the card is asked for, or the card has no place to go by.
     func pickerPopover<Card: View>(_ kind: PickerKind, isPresented: Binding<Bool>, probes: Bool = true,
                                    @ViewBuilder content: @escaping () -> Card) -> some View {
         #if os(macOS)
-        popover(isPresented: isPresented) {
-            content()
-                .frame(width: kind.width)
-                .background(Theme.surface)
-                .preferredColorScheme(.dark)
-                .tint(Theme.accent)
-        }
+        modifier(PickerRowModifier(kind: kind, isPresented: isPresented, isReady: probes, card: content))
         #else
         modifier(PickerAnchorModifier(kind: kind, isPresented: isPresented, probes: probes, card: content))
         #endif
@@ -132,10 +124,30 @@ extension View {
         modifier(PickerOverlayModifier())
     }
 
-    /// A picker card's frame: `width` wide, slate (or glass) in a 14 pt rounded rectangle, hairline
-    /// border, soft shadow.
-    func pickerCardChrome(width: CGFloat) -> some View {
-        modifier(PickerCardChrome(width: width))
+    /// A picker card's frame: `width` wide (nil: the card's own width), slate (or glass) in a 14 pt rounded rectangle,
+    /// hairline border, soft shadow. `isSolid`: slate whatever the effects, for a card that is read from top to bottom.
+    func pickerCardChrome(width: CGFloat?, isSolid: Bool = false) -> some View {
+        modifier(PickerCardChrome(width: width, isSolid: isSolid))
+    }
+}
+
+extension View {
+    /// The task's title, which the date menu keeps off on the Mac (a title with the reminder list on "!" says so by itself).
+    func pickerTitle() -> some View {
+        #if os(macOS)
+        anchorPreference(key: PickerWishesKey.self, value: .bounds) { PickerWishes(title: $0) }
+        #else
+        self
+        #endif
+    }
+
+    /// The words of a chip that is wider than they are: on the Mac the date menu may stand beside them.
+    func pickerWords() -> some View {
+        #if os(macOS)
+        anchorPreference(key: PickerWishesKey.self, value: .bounds) { PickerWishes(words: $0) }
+        #else
+        self
+        #endif
     }
 }
 
@@ -149,41 +161,36 @@ extension EnvironmentValues {
         get { self[PickerFocusRequestKey.self] }
         set { self[PickerFocusRequestKey.self] = newValue }
     }
-
-    /// The open card's own Escape (the Mac's picker layer); nil on iPhone and iPad.
-    var pickerEscape: PickerEscape? {
-        get { self[PickerEscapeKey.self] }
-        set { self[PickerEscapeKey.self] = newValue }
-    }
-}
-
-/// What Escape does inside the open card (brief 97): while `action` is set (the date card's Repeat dropdown is open),
-/// Escape runs it instead of closing the card.
-@MainActor final class PickerEscape {
-    var action: (() -> Void)?
-}
-
-private struct PickerEscapeKey: EnvironmentKey {
-    static let defaultValue: PickerEscape? = nil
 }
 
 struct PickerCardChrome: ViewModifier {
-    var width: CGFloat
+    var width: CGFloat?
+    /// The date menu: over the editor's pills and rows the glass showed their smudges between its lines, and in a window that is not in
+    /// front it went gray and swallowed the hairlines.
+    var isSolid = false
 
     static let shadow = HITGlassShadow(opacity: 0.4, radius: 18, y: 8)
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: HITRadius.card, style: .continuous)
-        content
-            .frame(width: width)
-            .clipShape(shape)
-            .hitGlass(in: shape, tint: Theme.surface.opacity(0.9), fallback: Theme.surface, fallbackShadow: Self.shadow)
-            .overlay(shape.strokeBorder(Theme.separator, lineWidth: 1))
+        let card = content.frame(width: width).clipShape(shape)
+        Group {
+            if isSolid {
+                card.background {
+                    shape.fill(Theme.surface)
+                        .shadow(color: .black.opacity(Self.shadow.opacity), radius: Self.shadow.radius, y: Self.shadow.y)
+                }
+            } else {
+                card.hitGlass(in: shape, tint: Theme.surface.opacity(0.9), fallback: Theme.surface, fallbackShadow: Self.shadow)
+            }
+        }
+        .overlay(shape.strokeBorder(Theme.separator, lineWidth: 1))
     }
 }
 
 /// iPhone and iPad: the height the open picker card has on its side of the chip (`PhonePickerPlacement`), for a card
-/// with a short layout to take it; nil on the Mac, whose in-window cards are placed by `PickerPlacement`.
+/// with a short layout to take it. Nil on the Mac, whose in-window cards are placed by `PickerPlacement`, but for the
+/// date menu, which scrolls past it, and in an iPhone's sheet, which has the screen.
 private struct PickerRoomKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
@@ -218,16 +225,19 @@ private struct PickerAnchorModifier<Card: View>: ViewModifier {
     let card: () -> Card
 
     @Environment(\.pickerSettleInset) private var settleInset
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// The chip's own view in UIKit, which knows where it is in the window.
     @State private var probe = PickerAnchorProbe()
     /// The side and room the open card was given, kept while it is open so it never flips under the finger.
     @State private var opened: PhonePickerPlacement.Result?
 
+    private var isSheet: Bool { kind.isSheet(in: sizeClass) }
+
     func body(content: Content) -> some View {
         // By the room there is, on every width: the Duo's inner display held on its side is 669 pt tall, regular width
         // with no island, and its quick add cards fell off the bottom as the outer display's did (session 108). On an
         // iPad the roomier side is the one the system took, with the room to spare.
-        let placement = opened ?? probe.placement(for: kind, settleInset: settleInset)
+        let placement = isSheet ? nil : opened ?? probe.placement(for: kind, settleInset: settleInset)
         content
             // Hidden from accessibility: with the chip's identifier passed down to it, it stood beside the chip's
             // button as a second element of the same name that cannot be tapped (brief 114, quick add's wrapping row).
@@ -237,12 +247,21 @@ private struct PickerAnchorModifier<Card: View>: ViewModifier {
             // `arrowEdge` is the card's own edge that carries the arrow: its top for a card below the chip (measured on
             // the iPhone Duo simulator, iOS 27.1).
             .popover(isPresented: $isPresented, arrowEdge: placement.map { $0.edge == .below ? .top : .bottom }) {
-                PickerPopoverCard(kind: kind, room: placement?.room, widest: placement?.width, card: card)
-                    .presentationBackground(Theme.surface)
-                    .presentationCompactAdaptation(.popover)
+                if isSheet {
+                    // Quick add's card stands on the keyboard, whose place the sheet takes.
+                    PickerSheet(takesTheKeyboardsPlace: settleInset != nil, card: card)
+                } else {
+                    PickerPopoverCard(kind: kind, room: placement?.room, widest: placement?.width, card: card)
+                        .presentationBackground(Theme.surface)
+                        .presentationCompactAdaptation(.popover)
+                }
             }
             .onChange(of: isPresented) { _, open in
                 opened = open ? placement : nil
+                // As the sheet starts, not once it is there: the card goes with it.
+                if isSheet, settleInset != nil {
+                    if open { KeyboardObserver.shared.sheetComes() } else { KeyboardObserver.shared.sheetGoes() }
+                }
             }
     }
 }
@@ -274,8 +293,8 @@ private struct PickerPopoverCard<Card: View>: View {
         .environment(\.pickerRoom, room)
         // A card of a fixed width packed with controls (a month's 42 days, a time field and Repeat side by side): past
         // the first accessibility size the month's numbers ran into each other and the time read "1…" (round 34,
-        // brief 173). Every chip's card, here once (`PickerKind.sizeCap`).
-        .dynamicTypeSize(...kind.sizeCap(room: room))
+        // brief 173). Every chip's card, here once.
+        .dynamicTypeSize(...HITType.controlSizeCap)
         .background(Theme.surface)
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
@@ -353,8 +372,20 @@ struct PickerRequest {
     let anchor: Anchor<CGRect>
     let dismiss: () -> Void
     let card: AnyView
+    /// The part of the chip that says the date, where the chip is as wide as its card (the editor's row; `pickerWords`).
+    var words: Anchor<CGRect>? = nil
     /// The quick-add title's reminder list rather than a chip's card (brief 175).
     var list: PickerListMode? = nil
+}
+
+/// What `pickerOverlay()` hears from inside the popout.
+struct PickerWishes {
+    /// The open chip's card, if one is open.
+    var request: PickerRequest?
+    /// The task's title, which the date menu never covers (brief 242).
+    var title: Anchor<CGRect>?
+    /// On its way up to the chip around it: `PickerRequest.words`.
+    var words: Anchor<CGRect>?
 }
 
 /// How the reminder list on "!" uses the layer (brief 175): a width of its own and chrome of its own; the title keeps
@@ -365,14 +396,18 @@ struct PickerListMode {
     var onKey: (ReminderListKey) -> Bool
 }
 
-struct PickerRequestKey: PreferenceKey {
-    static var defaultValue: PickerRequest? { nil }
+struct PickerWishesKey: PreferenceKey {
+    static var defaultValue: PickerWishes { PickerWishes() }
 
     /// One card at a time: the first open chip wins.
-    static func reduce(value: inout PickerRequest?, nextValue: () -> PickerRequest?) {
-        if value == nil { value = nextValue() }
+    static func reduce(value: inout PickerWishes, nextValue: () -> PickerWishes) {
+        let next = nextValue()
+        if value.request == nil { value.request = next.request }
+        if value.title == nil { value.title = next.title }
+        if value.words == nil { value.words = next.words }
     }
 }
+
 
 private struct PickerAnchorModifier<Card: View>: ViewModifier {
     let kind: PickerKind
@@ -383,11 +418,39 @@ private struct PickerAnchorModifier<Card: View>: ViewModifier {
         let binding = $isPresented
         return content
             .background(PickerChipReveal(isPresented: isPresented))
-            .anchorPreference(key: PickerRequestKey.self, value: .bounds) { anchor in
-                guard binding.wrappedValue else { return nil }
-                return PickerRequest(kind: kind, anchor: anchor, dismiss: { binding.wrappedValue = false },
-                                     card: AnyView(card()))
+            .transformAnchorPreference(key: PickerWishesKey.self, value: .bounds) { wishes, anchor in
+                let words = wishes.words
+                wishes.words = nil
+                guard binding.wrappedValue else { return }
+                wishes.request = PickerRequest(kind: kind, anchor: anchor, dismiss: { binding.wrappedValue = false },
+                                               card: AnyView(card()), words: words)
             }
+    }
+}
+
+/// A card opened by a row of a list (`pickerPopover`): the row hands it to the window's layer itself, since nothing a row
+/// says goes past its list. Until the row is to open one, nothing of this is there.
+private struct PickerRowModifier<Card: View>: ViewModifier {
+    let kind: PickerKind
+    @Binding var isPresented: Bool
+    let isReady: Bool
+    let card: () -> Card
+    @Environment(\.hoverCovers) private var covers
+
+    func body(content: Content) -> some View {
+        content.background {
+            if isReady {
+                GeometryReader { proxy in
+                    let row = CGRect(origin: .zero, size: proxy.size)
+                    PickerPortal(request: isPresented ? PickerPortal.Resolved(
+                        kind: kind, anchor: row, dismiss: { isPresented = false }, card: AnyView(card()), title: row, hangsByTheMouse: true,
+                        // A row moves the day alone: no time, no repeat.
+                        menuHeight: DateMenuMetrics.reserve(rows: 6, hasTitle: false), ground: covers.grounds.first) : nil)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -424,18 +487,19 @@ private struct PickerOverlayModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlayPreferenceValue(PickerRequestKey.self) { request in
+            .overlayPreferenceValue(PickerWishesKey.self) { wishes in
                 GeometryReader { proxy in
-                    PickerPortal(request: request.map {
+                    PickerPortal(request: wishes.request.map {
                         PickerPortal.Resolved(kind: $0.kind, anchor: proxy[$0.anchor], dismiss: $0.dismiss, card: $0.card,
-                                              list: $0.list, ground: covers.grounds.first)
+                                              words: $0.words.map { proxy[$0] }, title: wishes.title.map { proxy[$0] }, list: $0.list,
+                                              ground: covers.grounds.first)
                     })
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
             // The request stops here; nothing above needs it.
-            .transformPreference(PickerRequestKey.self) { $0 = nil }
+            .transformPreference(PickerWishesKey.self) { $0 = PickerWishes() }
     }
 }
 
@@ -448,7 +512,14 @@ struct PickerPortal: NSViewRepresentable {
         let anchor: CGRect
         let dismiss: () -> Void
         let card: AnyView
+        /// `PickerRequest.words` and `PickerWishes.title`, in the same coordinates.
+        var words: CGRect? = nil
+        var title: CGRect? = nil
         var list: PickerListMode? = nil
+        /// A row as wide as its list: the card hangs where on it the mouse was as it opened, and ends where the row does.
+        var hangsByTheMouse = false
+        /// The height the date menu is given room for; nil: its kind's (`PickerKind.menuHeight`).
+        var menuHeight: CGFloat? = nil
         /// The window's (`hoverWindow`): the card covers all of it, wherever in it the chip is.
         var ground: HoverGround? = nil
     }
@@ -483,6 +554,8 @@ final class PickerPortalView: NSView {
 
     private weak var layerHost: PickerLayerHost?
     private var syncScheduled = false
+    /// Where the mouse was across the window as the card was asked for (`hangsByTheMouse`); nil while none is.
+    private var mouseX: CGFloat?
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -523,12 +596,20 @@ final class PickerPortalView: NSView {
 
     private func sync() {
         guard let request, let window, let host = PickerLayerHost.host(in: window) else {
+            mouseX = nil
             releaseLayer()
             return
         }
         layerHost = host
-        host.show(owner: self, kind: request.kind, anchor: host.convert(request.anchor, from: self),
-                  card: request.card, dismiss: request.dismiss, list: request.list, ground: request.ground)
+        var anchor = host.convert(request.anchor, from: self)
+        if request.hangsByTheMouse {
+            let x = mouseX ?? host.convert(window.mouseLocationOutsideOfEventStream, from: nil).x
+            mouseX = x
+            anchor = PickerPlacement.part(of: anchor, by: x, width: request.kind.width)
+        }
+        host.show(owner: self, kind: request.kind, anchor: anchor, card: request.card, dismiss: request.dismiss, list: request.list,
+                  ground: request.ground, words: request.words.map { host.convert($0, from: self) },
+                  title: request.title.map { host.convert($0, from: self) }, menuHeight: request.menuHeight)
     }
 
     func releaseLayer() {
@@ -543,6 +624,10 @@ final class PickerLayerModel {
     var kind: PickerKind = .date
     /// The chip's frame, in the layer's coordinates.
     var anchor: CGRect = .zero
+    /// The chip's words and the task's title, for the date menu (`menuPlace`).
+    var words: CGRect?
+    var title: CGRect?
+    var menuHeight: CGFloat?
     /// Where cards may go: the window's content area below the toolbar, in the layer's coordinates.
     var bounds: CGRect = .zero
     /// A new number for every card opened, so each starts fresh and animates in.
@@ -551,8 +636,8 @@ final class PickerLayerModel {
     @ObservationIgnored var dismiss: (() -> Void)?
     /// Where the card was last placed, in the layer's coordinates (for click-outside).
     @ObservationIgnored var cardFrame: CGRect = .zero
-    /// The card's own Escape, asked first.
-    @ObservationIgnored let escape = PickerEscape()
+    /// The card's keys; its own Escape is asked first.
+    @ObservationIgnored let keys = PickerKeys()
     /// The reminder list's width while the layer shows it (brief 175); nil for a chip's card.
     var listWidth: CGFloat?
     /// The reminder list's keys.
@@ -563,6 +648,13 @@ final class PickerLayerModel {
     }
 
     var isList: Bool { listWidth != nil }
+
+    /// Where the date menu stands, for as long as it is open; nil for every other card.
+    var menuPlace: PickerPlacement.Menu? {
+        guard kind.isMenu, !isList, !bounds.isEmpty else { return nil }
+        return PickerPlacement.menu(anchor: anchor, words: words, title: title, width: kind.width, height: menuHeight ?? kind.menuHeight,
+                                    bounds: bounds)
+    }
 
     func dismissCard() { dismiss?() }
 
@@ -575,14 +667,9 @@ final class PickerLayerModel {
         if isList, generation == self.generation { coverWindow(isHovered) }
     }
 
-    /// Escape: the card's own (a dropdown inside it) if it has one, else close the card.
+    /// Escape: the card's own (a step of it goes back) if it has one, else close the card.
     func escapeCard() {
-        if let action = escape.action {
-            escape.action = nil
-            action()
-        } else {
-            dismissCard()
-        }
+        if let escape = keys.escape { escape() } else { dismissCard() }
     }
 }
 
@@ -605,6 +692,7 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
         super.init(rootView: rootView)
         sizingOptions = []
         appearance = NSAppearance(named: .darkAqua)
+        rootView.model.keys.takeKeyboard = { [weak self] in self?.focusCard() }
     }
 
     @available(*, unavailable)
@@ -660,7 +748,8 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
     }
 
     func show(owner: PickerPortalView, kind: PickerKind, anchor: CGRect, card: AnyView, dismiss: @escaping () -> Void,
-              list: PickerListMode? = nil, ground: HoverGround? = nil) {
+              list: PickerListMode? = nil, ground: HoverGround? = nil, words: CGRect? = nil, title: CGRect? = nil,
+              menuHeight: CGFloat? = nil) {
         refreshBounds()
         let isNew = model.card == nil || ownerID != ObjectIdentifier(owner) || model.kind != kind || model.isList != (list != nil)
         if isNew, isFreshlyAttached {
@@ -682,6 +771,9 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
         if model.listWidth != list?.width { model.listWidth = list?.width }
         model.listKeys = list?.onKey
         if model.anchor != anchor { model.anchor = anchor }
+        if model.words != words { model.words = words }
+        if model.title != title { model.title = title }
+        if model.menuHeight != menuHeight { model.menuHeight = menuHeight }
         model.card = card
         model.ground = ground
         if list == nil { model.coverWindow(true) } else if isNew { model.coverWindow(false) }
@@ -694,7 +786,7 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
         self.ownerID = nil
         model.card = nil
         model.dismiss = nil
-        model.escape.action = nil
+        model.keys.forget()
         model.listWidth = nil
         model.listKeys = nil
         model.cardFrame = .zero
@@ -748,6 +840,7 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
                 model.escapeCard()
                 return nil
             }
+            if model.keys.isMenu, modifiers.isEmpty { return interceptForMenu(event, in: window) }
             if event.keyCode == Self.tabKey, modifiers.isEmpty, !keyboardIsInCard {
                 focusCard()
                 return nil
@@ -758,6 +851,15 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
             model.dismissCard()
             return nil
         }
+    }
+
+    /// The date menu (brief 242): the arrows, Return and its letters are its own as soon as it is open, and what it makes nothing of
+    /// goes nowhere, least of all into the title it lies over. A time being typed in it keeps the keys it is typed with.
+    private func interceptForMenu(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
+        let isWriting = keyboardIsInCard && window.firstResponder is NSText
+        if isWriting, PickerKey.isWriting(event) { return event }
+        if let key = PickerKey(event), model.keys.press(key) { return nil }
+        return isWriting ? event : nil
     }
 
     /// The reminder list (brief 175): its keys while the quick-add title has the keyboard; everything else, clicks
@@ -776,8 +878,8 @@ final class PickerLayerHost: NSHostingView<PickerLayerRoot> {
         return model.listKeys?(key) == true ? nil : event
     }
 
-    private static let escapeKey: UInt16 = 53
-    private static let tabKey: UInt16 = 48
+    private static let escapeKey = PickerKey.escape
+    private static let tabKey = PickerKey.tab
     private static let upKey: UInt16 = 126
     private static let downKey: UInt16 = 125
     private static let returnKey: UInt16 = 36
@@ -831,11 +933,13 @@ struct PickerLayerRoot: View {
                             card.frame(width: width)
                                 .hitHover { model.listIsHovered($0, generation: generation) }
                         } else {
-                            card.pickerCardChrome(width: model.kind.width)
+                            // The date menu's steps are not all as wide.
+                            card.pickerCardChrome(width: model.kind.isMenu ? nil : model.kind.width, isSolid: model.kind.isMenu)
                         }
                     }
                     .environment(\.pickerFocusRequest, model.focusRequest)
-                    .environment(\.pickerEscape, model.escape)
+                    .environment(\.pickerKeys, model.keys)
+                    .environment(\.pickerRoom, model.menuPlace?.room)
                     .id(model.generation)
                     .transition(cardTransition)
                 }
@@ -851,7 +955,8 @@ struct PickerLayerRoot: View {
 
     /// A short fade and settle from the chip's side (`enter`), out with `exit`; a fade when calm.
     private var cardTransition: AnyTransition {
-        let towardChip: UnitPoint = model.anchor.midY > model.bounds.midY ? .bottom : .top
+        let isOnChip = model.menuPlace?.growsUp ?? (model.anchor.midY > model.bounds.midY)
+        let towardChip: UnitPoint = isOnChip ? .bottom : .top
         let look: AnyTransition = effects.calmMotion
             ? .opacity
             : .opacity.combined(with: .scale(scale: 0.97, anchor: towardChip))
@@ -865,6 +970,8 @@ struct PickerLayerRoot: View {
 struct PickerCardLayout: Layout {
     var anchor: CGRect
     var bounds: CGRect
+    /// The date menu's place, one for all its steps.
+    var menu: PickerPlacement.Menu?
     /// Told where the card went (click-outside needs it).
     var model: PickerLayerModel
 
@@ -873,6 +980,7 @@ struct PickerCardLayout: Layout {
     init(model: PickerLayerModel) {
         anchor = model.anchor
         bounds = model.bounds
+        menu = model.menuPlace
         self.model = model
     }
 
@@ -884,7 +992,7 @@ struct PickerCardLayout: Layout {
         let area = bounds.isEmpty ? CGRect(origin: .zero, size: rect.size) : bounds
         for subview in subviews {
             let ideal = subview.sizeThatFits(.unspecified)
-            let frame = PickerPlacement.frame(anchor: anchor, cardSize: ideal, bounds: area)
+            let frame = menu?.frame(for: ideal) ?? PickerPlacement.frame(anchor: anchor, cardSize: ideal, bounds: area)
             let origin = CGPoint(x: rect.minX + frame.minX, y: rect.minY + frame.minY)
             let model = model
             MainActor.assumeIsolated { model.cardFrame = CGRect(origin: origin, size: frame.size) }

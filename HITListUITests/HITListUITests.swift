@@ -49,7 +49,7 @@ final class HITListUITests: XCTestCase {
     }
 
     /// Brief 65 (George, 0.8.1: clicking "No date" in the editor did nothing, and the title did not "respect
-    /// quickadd"). The date row is the editor's way to a date: an undated task's "No date" opens the date card at
+    /// quickadd"). The date row is the editor's way to a date: an undated task's "No date" opens the date menu at
     /// once, Tomorrow closes it and the row reads Tomorrow. The title reads quick-add phrases: "Call mom" with
     /// " tomorrow 5pm p1" typed at its end shows tomorrow 5 PM and P1 in the rows below, and Confirm saves them
     /// with "Call mom" as the title.
@@ -60,7 +60,7 @@ final class HITListUITests: XCTestCase {
         addFromTheCard("Pay rent")
         addFromTheCard("Call mom")
 
-        // The date row: "No date" → the date card → Tomorrow.
+        // The date row: "No date" → the date menu → Tomorrow.
         openEditor("Pay rent")
         let dateRow = app.buttons["popoutDateRow"].firstMatch
         XCTAssertTrue(dateRow.waitForExistence(timeout: 5), "the editor's date row")
@@ -68,8 +68,8 @@ final class HITListUITests: XCTestCase {
         snapshot("1 Editor with no date")
         dateRow.tap()
         let tomorrow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow, ")).firstMatch
-        XCTAssertTrue(tomorrow.waitForExistence(timeout: 3), "the date card, at once")
-        snapshot("2 The date card")
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 3), "the date menu, at once")
+        snapshot("2 The date menu")
         tomorrow.tap()
         XCTAssertTrue(tomorrow.waitForNonExistence(timeout: 5), "picking a day closes the card")
         XCTAssertTrue(dateRow.label.hasPrefix("Tomorrow"), "the row shows the day: \(dateRow.label)")
