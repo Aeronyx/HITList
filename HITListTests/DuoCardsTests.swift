@@ -18,38 +18,25 @@ final class DuoCardsTests: XCTestCase {
     /// What the system's popover takes on either side of the card.
     private var popoverChrome: CGFloat { PhonePickerPlacement.arrow + PhonePickerPlacement.margin }
 
-    func testQuickAddDateCardOpensAboveItsChipOnceTheCardHasDropped() {
-        // The chips' row as the card floats over the keyboard; tapping Date drops the keyboard and the card with it.
+    func testQuickAddsCardsOpenAboveTheirChipOnceTheCardHasDropped() {
+        // The chips' row as the card floats over the keyboard; tapping one drops the keyboard and the card with it.
         let chip = CGRect(x: 66, y: 250, width: 110, height: 30)
         let placed = PhonePickerPlacement.place(anchor: chip, area: duo, settle: duoKeyboard)
         XCTAssertEqual(placed.edge, .above)
         XCTAssertEqual(placed.room, 250 + duoKeyboard - popoverChrome)
-        XCTAssertGreaterThanOrEqual(placed.room, PickerKind.date.phoneHeight, "the whole date card, grid and all")
+        XCTAssertGreaterThanOrEqual(placed.room, PickerKind.group.phoneHeight, "the whole card")
     }
 
-    func testWithoutTheDropTheDateCardWouldHaveGoneUnderTheChip() {
+    func testWithoutTheDropACardWouldHaveGoneUnderItsChip() {
         // What the system chose in 0.9.4: below the chip as it was, which then fell to the display's foot.
         let chip = CGRect(x: 66, y: 250, width: 110, height: 30)
         let placed = PhonePickerPlacement.place(anchor: chip, area: duo)
         XCTAssertEqual(placed.edge, .below)
     }
 
-    func testEditorDateCardTakesTheRoomierSideAndItsShortLayout() {
-        // The editor's date row on the Duo with its sheet at 0.9.4's opening height (it now opens taller there).
-        let row = CGRect(x: 24, y: 286, width: 340, height: 48)
-        let placed = PhonePickerPlacement.place(anchor: row, area: duo)
-        XCTAssertEqual(placed.edge, .below)
-        XCTAssertEqual(placed.room, 678 - 334 - popoverChrome)
-        XCTAssertTrue(DatePickerCardLayout(room: placed.room, hasFoot: true).isShort)
-    }
-
-    func testTheFullHeightEditorsCardsOnTheDuo() {
-        // Measured on the Duo simulator: a 15 pt safe area top and bottom; the editor now opens at its full height,
-        // its date row at 191–239 and its pills at 256–286.
+    func testTheFullHeightEditorsReminderCardOnTheDuo() {
+        // Measured on the Duo simulator: a 15 pt safe area top and bottom; the editor opens at its full height, its pills at 256–286.
         let area = CGRect(x: 0, y: 15, width: 376, height: 678 - 30)
-        let date = PhonePickerPlacement.place(anchor: CGRect(x: 24, y: 191, width: 342, height: 48), area: area)
-        XCTAssertEqual(date.edge, .below)
-        XCTAssertFalse(DatePickerCardLayout(room: date.room, hasFoot: true).isShort, "the whole regular date card")
         let reminder = PhonePickerPlacement.place(anchor: CGRect(x: 220, y: 256, width: 107, height: 30), area: area)
         XCTAssertEqual(reminder.edge, .below)
         XCTAssertTrue(PickerKind.reminder.isShort(room: reminder.room))
@@ -117,7 +104,7 @@ final class DuoCardsTests: XCTestCase {
         let chip = CGRect(x: 300, y: 230, width: 110, height: 30)
         let placed = PhonePickerPlacement.place(anchor: chip, area: side, settle: 290 - 15)
         XCTAssertEqual(placed.edge, .above)
-        for kind in PickerKind.allCases where kind != .reminder {
+        for kind in PickerKind.allCases where kind != .reminder && !kind.isMenu {
             XCTAssertFalse(kind.isShort(room: placed.room), "\(kind) whole in its regular layout")
         }
         XCTAssertGreaterThan(placed.room, 0)
@@ -128,7 +115,8 @@ final class DuoCardsTests: XCTestCase {
     func testOnAnIPhone16TheCardsKeepTheirRegularLayouts() {
         // Quick add's chips at the foot of George's screen once the keyboard is down: every card whole above them.
         let chip = CGRect(x: 66, y: 852 - 34 - 12 - 76, width: 110, height: 30)
-        for kind in PickerKind.allCases {
+        // (The date menu comes from the bottom there and has all of it.)
+        for kind in PickerKind.allCases where !kind.isMenu {
             let placed = PhonePickerPlacement.place(anchor: chip, area: iPhone16)
             XCTAssertEqual(placed.edge, .above, "\(kind)")
             XCTAssertFalse(kind.isShort(room: placed.room), "\(kind)")
@@ -137,22 +125,10 @@ final class DuoCardsTests: XCTestCase {
 
     // MARK: The cards' short layouts
 
-    func testDateCardShortLayoutBelowItsRegularHeight() {
-        XCTAssertFalse(DatePickerCardLayout(room: nil, hasFoot: true).isShort, "Mac and iPad: always regular")
-        XCTAssertFalse(DatePickerCardLayout(room: 400, hasFoot: true).isShort)
-        XCTAssertFalse(DatePickerCardLayout(room: DatePickerCardLayout.regularHeight(hasFoot: true), hasFoot: true).isShort)
-        XCTAssertTrue(DatePickerCardLayout(room: 320, hasFoot: true).isShort)
-        XCTAssertFalse(DatePickerCardLayout(room: 320, hasFoot: false).isShort, "Review Inbox's has no time row")
-        XCTAssertTrue(DatePickerCardLayout(room: 320, hasFoot: false, hasTitle: true).isShort, "a deadline's has a title")
-        let short = DatePickerCardLayout(room: 300, hasFoot: true)
-        XCTAssertLessThan(short.daySize, HITCalendar.cellSize)
-        XCTAssertLessThan(short.presetHeight, DatePickerCardLayout(room: nil, hasFoot: true).presetHeight)
-    }
-
     func testReminderCardWidensOnlyInItsShortLayout() {
         XCTAssertEqual(PickerKind.reminder.width(room: nil), PickerKind.reminder.width)
         XCTAssertEqual(PickerKind.reminder.width(room: 600), PickerKind.reminder.width)
-        XCTAssertEqual(PickerKind.reminder.width(room: 330), PickerKind.date.width)
+        XCTAssertGreaterThan(PickerKind.reminder.width(room: 330), PickerKind.reminder.width)
         XCTAssertEqual(PickerKind.priority.width(room: 50), PickerKind.priority.width)
     }
 
@@ -192,12 +168,11 @@ final class DuoCardsTests: XCTestCase {
 
     // MARK: Review Inbox
 
-    func testReviewCalendarHangsUnderTheTitleOnTheDuo() {
-        // The Duo: the title's foot at 240, the actions at 500; the calendar (309) needs 333 with its arrow.
-        let calendar = DatePickerCardLayout.regularHeight(hasFoot: false)
-        XCTAssertEqual(ReviewPopoverPlace.place(cardHeight: calendar, titleBottom: 240, actionsTop: 500), .underTitle)
+    func testReviewsGroupCardHangsUnderTheTitleOnTheDuo() {
+        // The Duo: the title's foot at 240, the actions at 500; a card 309 tall needs 333 with its arrow.
+        XCTAssertEqual(ReviewPopoverPlace.place(cardHeight: 309, titleBottom: 240, actionsTop: 500), .underTitle)
         // George's iPhone 16: 290 and 674, room to rise from the actions without covering the title, as it always has.
-        XCTAssertEqual(ReviewPopoverPlace.place(cardHeight: calendar, titleBottom: 290, actionsTop: 674), .actions)
+        XCTAssertEqual(ReviewPopoverPlace.place(cardHeight: 309, titleBottom: 290, actionsTop: 674), .actions)
     }
 
     func testReviewGroupCardHeightFollowsItsGroups() {

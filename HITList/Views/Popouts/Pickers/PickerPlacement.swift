@@ -66,6 +66,95 @@ enum PickerPlacement {
     private static func clamp(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
         max(low, min(value, max(low, high)))
     }
+
+    // MARK: The date menu
+
+    /// Where a card stands that changes its height while it is open (the date menu, brief 242): one place for as long as it is open,
+    /// so that its steps come and go over the same edge.
+    struct Menu: Equatable {
+        var edge: Edge
+        /// The card's leading edge.
+        var x: CGFloat
+        /// The edge that stays: the card's top, or its foot where it stands on what opened it.
+        var y: CGFloat
+        /// It grows downwards from `y`, or upwards.
+        var growsUp = false
+        /// The most it can be tall there; what is taller scrolls.
+        var room: CGFloat
+        /// How far to the right it may reach: a step may be wider than the menu it came from.
+        var trailing: CGFloat
+
+        func frame(for size: CGSize) -> CGRect {
+            let height = min(size.height, room)
+            return CGRect(x: min(x, trailing - size.width), y: growsUp ? y - height : y, width: size.width, height: height)
+        }
+    }
+
+    /// The stretch of a list's row that a card `width` wide hangs from: from the mouse on, where the mouse is on the row, but so that the
+    /// card ends no later than the row does. The mouse is on the row's calendar button at its end, or at "Reschedule…" in its menu.
+    static func part(of row: CGRect, by mouseX: CGFloat, width: CGFloat) -> CGRect {
+        let isOnRow = mouseX >= row.minX && mouseX <= row.maxX
+        let x = clamp(isOnRow ? mouseX - reach : row.minX, row.minX, row.maxX - width)
+        return CGRect(x: x, y: row.minY, width: min(row.width, width), height: row.height)
+    }
+
+    /// How far inside the card's leading edge the mouse is that it hangs by: over its symbols.
+    static let reach: CGFloat = 24
+
+    /// The date menu's place (George, on the Mac: "it partially blocks the task title"): under what opened it, else beside it, else above
+    /// it, and never over the task's title, `height` tall at the least.
+    ///
+    /// - `words`: the part of `anchor` that says the date. The editor's date row is as wide as its card, so what is beside the row is
+    ///   beside the card, off a small window; beside its words there is room for the menu, and nothing it would cover. A chip or a tile
+    ///   has its neighbors there: for one of those (nil) the menu goes above it before it goes beside it.
+    /// - `title`: the title, which is never covered; for a row in a list the row itself, whose date is being changed.
+    ///
+    /// It hangs from the anchor's leading edge, or ends at its trailing one where that would take it out of the window. With no such
+    /// place left it stands under the title, over its own row, as tall as it can.
+    static func menu(anchor: CGRect, words: CGRect? = nil, title: CGRect? = nil, width: CGFloat, height: CGFloat, bounds: CGRect,
+                     gap: CGFloat = gap, margin: CGFloat = margin) -> Menu {
+        let inner = bounds.insetBy(dx: min(margin, bounds.width / 2), dy: min(margin, bounds.height / 2))
+        let x: CGFloat = anchor.minX + width <= inner.maxX || anchor.maxX - width < inner.minX
+            ? clamp(anchor.minX, inner.minX, inner.maxX - width) : min(anchor.maxX, inner.maxX) - width
+
+        func menu(_ edge: Edge, x: CGFloat, top: CGFloat) -> Menu {
+            Menu(edge: edge, x: x, y: top, room: inner.maxY - top, trailing: inner.maxX)
+        }
+        func isClear(x: CGFloat, top: CGFloat) -> Bool {
+            guard top >= inner.minY, top + height <= inner.maxY else { return false }
+            return title.map { !$0.insetBy(dx: 0, dy: -gap / 2).intersects(CGRect(x: x, y: top, width: width, height: height)) } ?? true
+        }
+
+        let under = anchor.maxY + gap
+        if isClear(x: x, top: under) { return menu(.below, x: x, top: under) }
+
+        /// Level with it, and higher only as far as it must.
+        func beside(_ words: CGRect) -> Menu? {
+            let level = min(anchor.minY, inner.maxY - height)
+            for (edge, x) in [(Edge.trailing, words.maxX + gap), (.leading, words.minX - gap - width)]
+            where x >= inner.minX && x + width <= inner.maxX && isClear(x: x, top: level) {
+                return menu(edge, x: x, top: level)
+            }
+            return nil
+        }
+        func above(_ top: CGFloat) -> Menu? {
+            let foot = top - gap
+            return isClear(x: x, top: foot - height)
+                ? Menu(edge: .above, x: x, y: foot, growsUp: true, room: foot - inner.minY, trailing: inner.maxX) : nil
+        }
+        // On it, or on the title where that is in between.
+        let onIt = above(anchor.minY), onTheTitle = above(min(anchor.minY, title?.minY ?? anchor.minY))
+        if let place = words.map({ beside($0) ?? onIt }) ?? (onIt ?? beside(anchor)) { return place }
+        if let onTheTitle { return onTheTitle }
+
+        let low = max(inner.minY, inner.maxY - height)
+        guard let title, title.minY < inner.maxY else { return menu(.overlapping, x: x, top: low) }
+        // The roomier side of the title.
+        if title.minY - inner.minY > inner.maxY - title.maxY {
+            return Menu(edge: .overlapping, x: x, y: title.minY - gap, growsUp: true, room: title.minY - gap - inner.minY, trailing: inner.maxX)
+        }
+        return menu(.overlapping, x: x, top: max(low, title.maxY + gap))
+    }
 }
 
 /// iPhone and iPad: which side of its chip a picker card opens on, and how tall it may be there (brief 107). Keyed on

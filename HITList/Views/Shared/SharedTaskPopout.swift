@@ -308,6 +308,7 @@ struct SharedTaskPopout: View {
                             if outcome.submits { confirm(row) }
                         }
                         .accessibilityIdentifier("editorTitle")
+                        .pickerTitle()
                     if showsNotes {
                         NotesField(placeholder: "Description", text: draft.notes, focus: $notesFocused, formatter: notesFormatter,
                                    isEditable: row.canWrite, onSubmit: { confirm(row) })
@@ -373,11 +374,9 @@ struct SharedTaskPopout: View {
                     openChip = nil
                     perform { try rows.reschedule(row, to: day) }
                 }, time: timeParts(due).map { PickerTime(hour: $0.hour, minute: $0.minute) }, onTime: { time in
-                    if let time {
-                        openChip = nil
-                        perform { try rows.setTime(row, hour: time.hour, minute: time.minute) }
-                    } else {
-                        perform { try rows.clearTime(row) }
+                    openChip = nil
+                    perform {
+                        if let time { try rows.setTime(row, hour: time.hour, minute: time.minute) } else { try rows.clearTime(row) }
                     }
                 })
             }

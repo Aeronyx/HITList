@@ -8,6 +8,11 @@ struct PickerTimeField: View {
     var placeholder = "Add time"
     /// Changing it gives the field the keyboard.
     var focusTrigger = 0
+    /// The × takes the time away. False where another control does (the date menu's No time): it only empties the field then, to type
+    /// another, and an empty field says nothing.
+    var removes = true
+    /// How far from the field's edge its words begin, to stand in line with a list under it; nil: right after its clock.
+    var wordsInset: CGFloat?
     /// Nil removes the time.
     var onCommit: (PickerTime?) -> Void
 
@@ -15,10 +20,13 @@ struct PickerTimeField: View {
     @State private var invalid = false
     @FocusState private var isFocused: Bool
 
-    init(time: PickerTime?, placeholder: String = "Add time", focusTrigger: Int = 0, onCommit: @escaping (PickerTime?) -> Void) {
+    init(time: PickerTime?, placeholder: String = "Add time", focusTrigger: Int = 0, removes: Bool = true,
+         wordsInset: CGFloat? = nil, onCommit: @escaping (PickerTime?) -> Void) {
         self.time = time
         self.placeholder = placeholder
         self.focusTrigger = focusTrigger
+        self.removes = removes
+        self.wordsInset = wordsInset
         self.onCommit = onCommit
         _text = State(initialValue: time?.text() ?? "")
     }
@@ -28,6 +36,8 @@ struct PickerTimeField: View {
             Image(systemName: "clock")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isFocused ? Theme.accent : Theme.secondaryText)
+                // The field's own padding before it (`HITFieldChrome`) and the stack's spacing after it.
+                .frame(width: wordsInset.map { $0 - HITSpacing.m - HITSpacing.s })
             TextField(text: $text) {
                 Text(placeholder).foregroundStyle(Theme.secondaryText)
             }
@@ -36,11 +46,11 @@ struct PickerTimeField: View {
             .focused($isFocused)
             .onSubmit(commit)
             .accessibilityIdentifier("pickerTimeField")
-            if time != nil || !text.isEmpty {
+            if removes && time != nil || !text.isEmpty {
                 Button(action: clear) { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(HITIconButtonStyle(font: .system(size: 14)))
-                    .accessibilityLabel("Remove the time")
-                    .help("No time")
+                    .accessibilityLabel(removes ? "Remove the time" : "Clear")
+                    .help(removes ? "No time" : "Clear")
             }
         }
         .modifier(HITFieldChrome(isFocused: isFocused, isInvalid: invalid))
@@ -55,7 +65,7 @@ struct PickerTimeField: View {
     private func commit() {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if typed.isEmpty {
-            if time != nil { onCommit(nil) }
+            if removes, time != nil { onCommit(nil) }
             return
         }
         guard let parsed = PickerTime.parse(typed) else {
@@ -69,6 +79,6 @@ struct PickerTimeField: View {
     private func clear() {
         text = ""
         invalid = false
-        if time != nil { onCommit(nil) }
+        if !removes { isFocused = true } else if time != nil { onCommit(nil) }
     }
 }

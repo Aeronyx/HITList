@@ -61,7 +61,7 @@ struct UpcomingView: View {
     @State private var jumpToTodayRequest = 0
     /// The day a dragged task is hovering over, in the strip or on a header.
     @State private var dropTarget: Date?
-    /// The task whose Pick Date popover is open.
+    /// The task whose date menu is open.
     @State private var pickingDateFor: UUID?
     @State private var headers = HeaderPositions()
     @State private var completions = CompletionAnimator<Date?>()
@@ -454,8 +454,8 @@ struct UpcomingView: View {
 
     private func row(_ task: TaskItem) -> some View {
         let phase = completions.phase(of: task.id)
-        // The row's own menu and calendar (brief 183: one menu for a task row everywhere), opened here by the swipe's
-        // Pick Date too, and moving through this list's way (animated).
+        // The row's own menus (brief 183: one for a task row everywhere), its date menu opened here by the swipe's
+        // Reschedule too, and moving through this list's way (animated).
         return TaskRow(task: task, now: now, completionPhase: phase,
                        pickingDate: pickingDate(task.id), onMove: { move(task, to: $0) },
                        onDelete: { if popouts.selectedTask?.id == task.id { popouts.selectedTask = nil } },
@@ -471,7 +471,7 @@ struct UpcomingView: View {
                     TaskActions.delete(task, in: context)
                 }
             })
-            // iPhone: a long press is the context menu, so rows don't drag there (swipe → Pick Date instead).
+            // iPhone: a long press is the context menu, so rows don't drag there (swipe → Reschedule instead).
             #if os(macOS)
             .draggable(TaskRescheduling.dragPayload(for: task.id)) { DragPreview(title: task.title) }
             #endif
@@ -492,13 +492,13 @@ struct UpcomingView: View {
             }, pickDate: { pickingDateFor = row.id }, delete: {
                 popouts.requestSwipeDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
             })
-            // iPhone: a long press is the context menu, so rows don't drag there (swipe → Pick Date instead).
+            // iPhone: a long press is the context menu, so rows don't drag there (swipe → Reschedule instead).
             #if os(macOS)
             .draggable(TaskRescheduling.dragPayload(for: row.id)) { DragPreview(title: row.filterTitle) }
             #endif
     }
 
-    /// Whether the row with this id has its calendar open (the swipe's Pick Date, or its menu's Pick Date…).
+    /// Whether the row with this id has its date menu open (the swipe's Reschedule, or its menu's Reschedule…).
     private func pickingDate(_ id: UUID) -> Binding<Bool> {
         Binding(get: { pickingDateFor == id },
                 set: { open in
