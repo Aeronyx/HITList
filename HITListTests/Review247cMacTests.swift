@@ -209,7 +209,7 @@ final class Review247cMacTests: XCTestCase {
         XCTAssertNil(popouts.task)
         XCTAssertEqual(try title().string, "Buy mi")
         popouts.closeQuickAdd()
-        EventLoop.wait(0.4)
+        EventLoop.wait(1.2)
         XCTAssertEqual(popouts.task?.id, other.id, "asked for, and not forgotten")
         popouts.closeTask()
         EventLoop.wait(0.4)
@@ -241,12 +241,52 @@ final class Review247cMacTests: XCTestCase {
         XCTAssertEqual(popouts.task?.id, trip.id)
         XCTAssertEqual(try title().string, "Pack for the Trip")
         popouts.closeTask()
-        EventLoop.wait(0.5)
+        EventLoop.wait(1.2)
         XCTAssertEqual(popouts.task?.id, other.id)
         // Nothing typed in this one.
         router.open(task: trip.id)
         EventLoop.wait(0.5)
         XCTAssertEqual(popouts.task?.id, trip.id)
+    }
+
+    /// The card somebody opens meanwhile is what they want now: what waited comes once no card is up, and never in that one's place.
+    func testWhatWaitedNeverTakesThePlaceOfTheNextCard() throws {
+        let trip = TaskItem(title: "Trip"), bread = TaskItem(title: "Bread"), other = TaskItem(title: "Haircut"), router = IntentRouter()
+        for task in [trip, bread, other] { context.insert(task) }
+        try context.save()
+        try openPanel(router)
+        popouts.open(trip)
+        EventLoop.wait(0.8)
+        try title().insertText("Pack for the ", replacementRange: NSRange(location: 0, length: 0))
+        EventLoop.wait(0.3)
+        router.open(task: other.id)
+        EventLoop.wait(0.3)
+        popouts.open(bread)
+        EventLoop.wait(1.2)
+        XCTAssertEqual(popouts.task?.id, bread.id)
+        router.open(task: other.id)
+        EventLoop.wait(0.3)
+        XCTAssertEqual(popouts.task?.id, other.id, "asked for now, with nothing typed")
+
+        popouts.open(trip)
+        EventLoop.wait(0.8)
+        try title().insertText("Pack for the ", replacementRange: NSRange(location: 0, length: 0))
+        EventLoop.wait(0.3)
+        router.open(task: other.id)
+        EventLoop.wait(0.3)
+        popouts.openQuickAdd(.inbox)
+        EventLoop.wait(1.2)
+        XCTAssertTrue(popouts.state.isQuickAddOpen)
+        XCTAssertNil(popouts.task)
+        // Another one right after it, while the first is still on its way out.
+        popouts.closeQuickAdd()
+        EventLoop.wait(0.1)
+        popouts.open(bread)
+        EventLoop.wait(1.2)
+        XCTAssertEqual(popouts.task?.id, bread.id)
+        popouts.closeTask()
+        EventLoop.wait(1.2)
+        XCTAssertEqual(popouts.task?.id, other.id)
     }
 
     /// The same when iOS has ended the app meanwhile: the card comes back first, with its words.
@@ -261,7 +301,7 @@ final class Review247cMacTests: XCTestCase {
         XCTAssertNil(popouts.task)
         XCTAssertEqual(try title().string, "Buy mi")
         popouts.closeQuickAdd()
-        EventLoop.wait(0.4)
+        EventLoop.wait(1.2)
         XCTAssertEqual(popouts.task?.id, other.id)
     }
 

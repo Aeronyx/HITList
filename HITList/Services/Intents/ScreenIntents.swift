@@ -128,14 +128,22 @@ private struct IntentRouting: ViewModifier {
         content
             .onAppear(perform: route)
             .onChange(of: router.request) { _, _ in route() }
-            // What waited for a card to go.
-            .onChange(of: popouts?.state.isQuickAddOpen) { _, _ in route() }
-            .onChange(of: popouts?.state.taskID) { _, _ in route() }
+            .onChange(of: popouts?.state.showsAddButton) { _, noneIsUp in if noneIsUp == true { routeWhatWaited() } }
             // A Spotlight result for an indexed task, when the system hands it over as an activity
             // rather than through `OpenTaskIntent` (brief 52).
             .onContinueUserActivity(SpotlightSync.activityType) { activity in
                 if let id = SpotlightSync.taskID(from: activity) { router.open(task: id) }
             }
+    }
+
+    /// What waited for a card comes once none is up, never in the place of one that was opened meanwhile. Not at once: iOS is never asked
+    /// for a sheet while another is still on its way down.
+    private func routeWhatWaited() {
+        guard router.request != nil else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(0.7))
+            if popouts?.state.showsAddButton == true { route() }
+        }
     }
 
     private func route() {
