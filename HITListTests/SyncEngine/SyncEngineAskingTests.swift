@@ -73,6 +73,13 @@ final class SyncEngineAskingTests: XCTestCase {
         XCTFail("never: \(what) \(state())", file: file, line: line)
     }
 
+    /// Until a request hangs whose patience, `seconds`, begins to be counted now. (That something hangs and somebody sleeps is also true for a
+    /// moment after a try was given up: a clock moved on then runs ahead of the next one, whose time never comes.)
+    private func untilItHangs(_ phone: Phone, for seconds: TimeInterval, line: UInt = #line) async {
+        await until("it hangs", at: { "\(phone.clock.asleep) asleep, the next for \(phone.clock.untilNext ?? -1) s" },
+                    { await phone.fake.isHanging && phone.clock.untilNext == seconds }, line: line)
+    }
+
     // MARK: - A push that launches the app
 
     /// George's iPhone, 14 times in three days: a push launches the app, the engine is still reading its memory, the push is
@@ -215,7 +222,7 @@ final class SyncEngineAskingTests: XCTestCase {
         try phone.context.save()
         await until("its second is counted") { phone.clock.untilNext == 1 }
         phone.clock.advance(by: 1)
-        await until("it hangs") { await phone.fake.isHanging && phone.clock.asleep > 0 }
+        await untilItHangs(phone, for: 15)
         phone.clock.advance(by: 15)
         await until("the task is in iCloud") { await self.cloud.records().contains { $0.record.key.type == "TaskItem" } }
         await until("nothing waits") { phone.board.status?.waiting == 0 && phone.board.status?.state == .idle }
@@ -322,9 +329,9 @@ final class SyncEngineAskingTests: XCTestCase {
             await phone.engine.start()
             await phone.fake.hangAlways()
             let sync = Task { await phone.engine.syncNow(reason: "a test") }
-            for seconds in [15.0, 15] {
-                await until("it hangs") { await phone.fake.isHanging && phone.clock.asleep > 0 }
-                phone.clock.advance(by: seconds)
+            for _ in 0..<2 {
+                await untilItHangs(phone, for: 15)
+                phone.clock.advance(by: 15)
             }
             _ = await sync.value
             await until("the next is under way") {
@@ -509,7 +516,7 @@ final class SyncEngineAskingTests: XCTestCase {
             await phone.fake.hang()
             let sync = Task { await phone.engine.syncNow(reason: "a test") }
             for (index, seconds) in each.enumerated() {
-                await until("it hangs") { await phone.fake.isHanging && phone.clock.asleep > 0 }
+                await untilItHangs(phone, for: seconds)
                 if index + 1 < each.count { await phone.fake.hang() }
                 phone.clock.advance(by: seconds)
             }
