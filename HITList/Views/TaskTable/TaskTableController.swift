@@ -38,6 +38,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
             self?.widthChanged()
             self?.remeasure()
         }
+        table.hasNewPixels = { [weak self] in self?.scaleChanged() }
         table.mouseHasMoved = { [weak self] in self?.lookLater() }
         table.menuOfRow = { [weak self] in self?.menu($0, for: $1) }
         table.dataSource = self
@@ -220,9 +221,21 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
 
     private func height(of line: TaskTableLine) -> CGFloat {
         if let known = heights[line.id] { return known }
-        let new = measure(line)
+        let new = TaskRowHeight.onPixels(measure(line), scale: scale)
         heights[line.id] = new
         return new
+    }
+
+    /// How fine the screen is that the list is on.
+    private var scale: CGFloat { table.window?.backingScaleFactor ?? 2 }
+
+    /// The window is on another screen now.
+    private func scaleChanged() {
+        guard isReady, !hasLeft else { return }
+        measureAgain(0..<lines.count)
+        table.enumerateAvailableRowViews { view, row in
+            if row < self.lines.count, view.numberOfColumns > 0, let cell = view.view(atColumn: 0) as? TaskTableCell, cell.isInk { self.fill(cell, with: self.lines[row]) }
+        }
     }
 
     private func measure(_ line: TaskTableLine) -> CGFloat {
@@ -233,13 +246,13 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
                 sharedWere[id] = shared
                 let measure = TaskRowHeight(shared, style)
                 measures[id] = (style, measure)
-                return measure.height(in: width) { TaskRowFacts(shared, style) }
+                return measure.height(in: width, scale: scale) { TaskRowFacts(shared, style) }
             }
             guard let task = row.ownTask else { return ask(line) }
-            if let known = measures[id], known.style.isAsTall(as: style) { return known.height.height(in: width) { TaskRowFacts(task, style) } }
+            if let known = measures[id], known.style.isAsTall(as: style) { return known.height.height(in: width, scale: scale) { TaskRowFacts(task, style) } }
             let measure = withObservationTracking { TaskRowHeight(task, style) } onChange: { [weak self] in self?.willChange(id) }
             measures[id] = (style, measure)
-            return measure.height(in: width) { TaskRowFacts(task, style) }
+            return measure.height(in: width, scale: scale) { TaskRowFacts(task, style) }
         case .add(let closed):
             return closed
         case .gap:
@@ -318,11 +331,14 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         return height
     }
 
+    /// When "Add task" last had another height.
+    private var steppedAt: TimeInterval = 0
     private var kinds: [String: CGFloat] = [:]
     private var sizer: NSHostingView<AnyView>?
 
     /// A live line says how tall it is by itself: "Add task" opens its card, and no reckoning is left alone with a mistake.
     private func hasMeasured(_ id: TaskTableLine.ID, _ height: CGFloat) {
+        let height = TaskRowHeight.onPixels(height, scale: scale)
         guard isReady, !hasLeft, let known = heights[id], abs(known - height) > 0.25 else { return }
         #if DEBUG
         if id != .add { TaskTableRecord.corrections.append("\(known) was \(height): \(lines.first { $0.id == id }?.task?.title ?? "\(id)")") }
@@ -333,8 +349,12 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         defer { isOver() }
         let before = standing()
         note([row])
-        // A card opens and closes on `enter`.
-        stand(as: before, by: id == .add && !environment.accessibilityReduceMotion ? (HITMotion.Role.enter.arrival, .easeOut) : nil)
+        // A height that comes step by step, as the card's does for the description's buttons, is a motion already, and the list goes along at each
+        // step: on a way of its own it came after, and the words went down and up again. What comes at once (a card that opens, a title's next
+        // line) is given one.
+        let isAStep = abs(known - height) < 12 || Self.clock - steppedAt < 0.05
+        if id == .add { steppedAt = Self.clock }
+        stand(as: before, by: id == .add && !isAStep && !environment.accessibilityReduceMotion ? (HITMotion.Role.enter.arrival, .easeOut) : nil)
     }
 
     // MARK: - What stands still
@@ -494,7 +514,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         case never
     }
 
-    private static var inkIsTheLiveRow: Bool {
+    private static var isThisInkTheLiveRow: Bool {
         #if DEBUG
         if TaskTableRecord.goesByKeyboard != nil { return true }
         #endif
@@ -505,9 +525,9 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         #if DEBUG
         if TaskTableRecord.isAlwaysLive { return .never }
         #endif
-        // macOS 26 sets SwiftUI's letters otherwise than Core Text does, and a row would twitch as the mouse comes to it. (Measured there on
-        // 2026-12-31: half a point, by the pictures.)
-        guard Self.inkIsTheLiveRow else { return .never }
+        // Known to be the live row to the pixel on macOS 27 and a screen of two pixels a point. On macOS 26 it was half a point off
+        // (2026-12-31), and a row would twitch as the mouse comes to it.
+        guard Self.isThisInkTheLiveRow, scale == 2 else { return .never }
         let looks = NSWorkspace.shared
         guard !looks.isVoiceOverEnabled, !TaskRowSpeech.forced, !looks.accessibilityDisplayShouldDifferentiateWithoutColor,
               !looks.accessibilityDisplayShouldIncreaseContrast else { return .never }

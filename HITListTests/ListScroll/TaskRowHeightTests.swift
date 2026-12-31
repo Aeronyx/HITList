@@ -33,16 +33,30 @@ final class TaskRowHeightTests: XCTestCase {
         return window
     }()
 
-    private func laidOut(_ view: some View, width: CGFloat) -> CGFloat {
+    /// On a screen of one pixel a point, as many external ones are.
+    private final class CoarseWindow: NSWindow { override var backingScaleFactor: CGFloat { 1 } }
+    private lazy var coarse: NSWindow = {
+        let window = CoarseWindow(contentRect: NSRect(x: -6000, y: 100, width: 1400, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        return window
+    }()
+
+    private func laidOut(_ view: some View, width: CGFloat, scale: CGFloat = 2) -> CGFloat {
+        let window = scale == 1 ? coarse : window
         let host = NSHostingView(rootView: view.frame(width: width).fixedSize())
         window.contentView = host
         defer { window.contentView = nil }
         return host.fittingSize.height
     }
 
-    /// Titles of every length and script at every width a window can have.
+    /// Titles of every length and script at every width a window can have. (What the typesetter cannot tell for certain SwiftUI was asked for:
+    /// scripts without spaces, those that run the other way, and a line that ends within half a point of its room.)
     func testATitlesLinesAreTheOnesTextMakes() {
-        var random = TaskActions.SeedRandom(seed: 241)
+        for seed in TestDepth.of([241], whole: [241, 1, 2, 3]) { titlesLines(seed: UInt64(seed)) }
+    }
+
+    private func titlesLines(seed: UInt64) {
+        var random = TaskActions.SeedRandom(seed: seed)
         let host = NSHostingView(rootView: AnyView(EmptyView()))
         for _ in 0..<TestDepth.of(400, whole: 6000) {
             let title = words(&random, 34), width = 250 + CGFloat(random.next(2400)) / 2
@@ -58,7 +72,11 @@ final class TaskRowHeightTests: XCTestCase {
 
     /// Whole rows: descriptions, dates, reminders, checklists, labels and Groups, on wide windows and on the narrowest, in both densities.
     func testARowIsAsTallAsItSays() throws {
-        var random = TaskActions.SeedRandom(seed: 45)
+        for seed in TestDepth.of([45], whole: [45, 46, 47]) { try rows(seed: UInt64(seed)) }
+    }
+
+    private func rows(seed: UInt64) throws {
+        var random = TaskActions.SeedRandom(seed: seed)
         let now = Date(), today = Calendar.current.startOfDay(for: now)
         let groups = ["Home", "Garden and balcony", "A Group with a name that is longer than anybody needs"].map { Project(name: $0) }
         let labels = ["errands", "phone", "ten minutes", "waiting for somebody", "日本語"].map { TaskLabel(name: $0) }
@@ -82,8 +100,11 @@ final class TaskRowHeightTests: XCTestCase {
             let width = [388, 420, 560, 828, 1300][random.next(5)] + CGFloat(random.next(60)) / 2
             let row = TaskRow(task: task, now: now, showProject: style.showsProject, hidesDay: style.hidesDay, onToggleCompletion: {})
                 .padding(ListMetrics.rowInsets(compact: style.compact)).environment(popouts).modelContainer(container).font(HITType.body)
-            let reckoned = TaskRowHeight(task, style).height(in: width) { TaskRowFacts(task, style) }
-            XCTAssertEqual(reckoned, laidOut(row, width: width), accuracy: 0.01, "\(index): “\(task.title)”, \(task.labelList.map(\.name)), \(task.project?.name ?? "no Group"), \(style) in \(width)")
+            for scale in [CGFloat(2), 1] {
+                let reckoned = TaskRowHeight(task, style).height(in: width.rounded(), scale: scale) { TaskRowFacts(task, style) }
+                XCTAssertEqual(TaskRowHeight.onPixels(reckoned, scale: scale), laidOut(row, width: width.rounded(), scale: scale), accuracy: 0.01,
+                               "\(index) at \(scale)x: “\(task.title)”, \(task.labelList.map(\.name)), \(task.project?.name ?? "no Group"), \(style) in \(width)")
+            }
         }
     }
 

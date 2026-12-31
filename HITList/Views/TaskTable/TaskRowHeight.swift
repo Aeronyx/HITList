@@ -41,14 +41,21 @@ struct TaskRowHeight {
     }
 
     /// `width`: the line's, with its insets. `facts`: what the row says, asked for only where the second line may not hold it all.
-    func height(in width: CGFloat, facts: () -> TaskRowFacts) -> CGFloat {
+    func height(in width: CGFloat, scale: CGFloat = 2, facts: () -> TaskRowFacts) -> CGFloat {
         let words = width - 2 * ListMetrics.horizontalInset - Self.titleInset
         var height = insets + ListMetrics.rowLineGap + Self.metaLine
         height += titleMost <= words ? TaskRowMetrics.lineHeight : max(TaskRowMetrics.lineHeight, CGFloat(TitleLines.count(title, width: words)) * TitleLines.line)
         if hasNotes { height += ListMetrics.rowLineGap + Self.notesLine }
-        if let metaMost, metaMost > words, facts().arrangement(in: words).isTwoLines { height += ListMetrics.rowLineGap + Self.metaLine }
+        if let metaMost, metaMost > words {
+            let facts = facts()
+            // The Group under the rest; with nothing else on the line that takes no room itself.
+            if facts.arrangement(in: words, scale: scale).isTwoLines { height += ListMetrics.rowLineGap + (facts.items.isEmpty ? 0 : Self.metaLine) }
+        }
         return height
     }
+
+    /// A row ends with a whole pixel, as SwiftUI lays it out: 58.5 points are 59 on a screen of one pixel a point.
+    nonisolated static func onPixels(_ height: CGFloat, scale: CGFloat) -> CGFloat { (height * scale - 0.01).rounded(.up) / scale }
 
     /// What stands beside the title: the check circle and its gap, and the gap before the room at the row's end.
     static let titleInset = TaskRowMetrics.checkSize + 2 + 2 * TaskRowMetrics.checkGap
@@ -81,33 +88,57 @@ struct TaskRowHeight {
 }
 
 /// The lines a title takes.
+///
+/// Most are told by the typesetter that `Text` asks too. Where that is not certain, SwiftUI is asked itself, once: a title whose line ends
+/// within half a point of its room, and scripts that break without spaces or run the other way (Thai, Korean, Hebrew …). A wrong guess would
+/// be a gap under a row, or a row cut off. Such a title, where it takes more than a line, is never ink either.
 @MainActor
 enum TitleLines {
     static let line = LetterWidths.line(of: HITType.rowTitleFont)
-    private static var kept: [String: (width: CGFloat, lines: Int)] = [:]
+    private struct Known { let width: CGFloat, lines: Int, isCertain: Bool }
+    private static var kept: [String: Known] = [:]
 
-    static func count(_ title: String, width: CGFloat) -> Int {
-        guard width > 0 else { return 1 }
-        if let known = kept[title], known.width == width { return known.lines }
-        let lines = breaks(title, width: width)
+    static func count(_ title: String, width: CGFloat) -> Int { known(title, width).lines }
+    static func isCertain(_ title: String, width: CGFloat) -> Bool { known(title, width).isCertain }
+
+    private static func known(_ title: String, _ width: CGFloat) -> Known {
+        guard width > 0 else { return Known(width: width, lines: 1, isCertain: false) }
+        if let known = kept[title], known.width == width { return known }
+        let told = told(title, width), new = Known(width: width, lines: told ?? asked(title, width), isCertain: told != nil)
         if kept.count > 8000 { kept.removeAll() }
-        kept[title] = (width, lines)
-        return lines
+        kept[title] = new
+        return new
     }
 
-    /// Counted by the typesetter, which `Text` asks too; a title with a tab or a line break in it by drawing it.
-    private static func breaks(_ title: String, width: CGFloat) -> Int {
-        let words = NSAttributedString(string: title, attributes: attributes)
-        guard !title.unicodeScalars.contains(where: { $0.value < 32 || (0x2028...0x2029).contains($0.value) || $0.value == 0x85 }) else {
-            return max(1, Int((words.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height / line).rounded()))
-        }
-        let typesetter = CTTypesetterCreateWithAttributedString(words)
+    /// By the typesetter; nil where a hair more or less room would break the title elsewhere, or a script is not to be told.
+    private static func told(_ title: String, _ width: CGFloat) -> Int? {
+        guard title.unicodeScalars.allSatisfy(isPlain) else { return nil }
+        let words = NSAttributedString(string: title, attributes: attributes), typesetter = CTTypesetterCreateWithAttributedString(words)
         var lines = 0, start = 0
         while start < words.length {
-            start += max(1, CTTypesetterSuggestLineBreak(typesetter, start, Double(width)))
+            let next = CTTypesetterSuggestLineBreak(typesetter, start, Double(width))
+            guard next > 0, next == CTTypesetterSuggestLineBreak(typesetter, start, Double(width) - 0.5),
+                  next == CTTypesetterSuggestLineBreak(typesetter, start, Double(width) + 0.5) else { return nil }
+            start += next
             lines += 1
         }
         return max(1, lines)
+    }
+
+    /// Latin, Greek and Cyrillic, their punctuation, signs and emoji.
+    private static func isPlain(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x20..<0x7F, 0xA0..<0x590, 0x1E00..<0x2000, 0x2010..<0x2028, 0x2030..<0x2060, 0x20A0..<0x20D0, 0x2100..<0x2C00, 0x200D, 0xFE0F, 0x1F000..<0x1FB00: true
+        default: false
+        }
+    }
+
+    private static let host = NSHostingView(rootView: AnyView(EmptyView()))
+
+    private static func asked(_ title: String, _ width: CGFloat) -> Int {
+        host.rootView = AnyView(TaskRowTitle(title: title, isChecked: false).frame(width: width, alignment: .leading))
+        defer { host.rootView = AnyView(EmptyView()) }
+        return max(1, Int((host.fittingSize.height / line).rounded(.down)))
     }
 
     /// As `Text` sets a title: it sends a second word down rather than leave one alone on the last line.
