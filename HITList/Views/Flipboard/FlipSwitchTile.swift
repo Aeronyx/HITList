@@ -11,7 +11,7 @@ import HITListCore
 ///
 /// A charger (`flipTarget` > 1) takes several flips: each one presses the rocker toward green and lets
 /// it spring back while the next lamp pops on; the last one lights the row, snaps the rocker to green and
-/// runs a bloom along the lamps, with the bubble after the click. Tapping a charged switch only bounces.
+/// runs a bloom along the lamps, with its completion's sound after the click. Tapping a charged switch only bounces.
 ///
 /// Long press anywhere on the tile, the rocker included (iPhone: the system's context menu, with its own
 /// haptic and a lifted preview of the tile), or right-click (Mac) opens the switch's menu; on the Mac a
@@ -265,7 +265,7 @@ struct FlipSwitchTile: View {
         commit(after: Self.countDuration) { Flipboard.flip(task, in: context) }
     }
 
-    /// The flip that turns the switch green. A charger snaps harder and blooms, with the bubble.
+    /// The flip that turns the switch green. A charger snaps harder and blooms, with its completion's sound.
     private func chargeUp(to next: Flipboard.Charge, markDone: Bool) {
         let wasGreen = reading.side == .green
         let isCharger = target > 1

@@ -16,7 +16,7 @@ protocol FeedbackOutput: AnyObject {
 }
 
 /// The sound and haptic that confirm a completed task, and the sound of an added one (round 44). Settings
-/// (`DelightSettingsSection`) picks the sounds (`CompletionSound`, default `bubble`; `AddSound`, default `drop`) and
+/// (`DelightSettingsSection`) picks the sounds (`CompletionSound`, default `shot`; `AddSound`, default `load`; `SoundSet` for both) and
 /// toggles the haptic (default on).
 @MainActor
 final class CompletionFeedback {
@@ -98,8 +98,14 @@ final class CompletionFeedback {
 final class CompletionSoundPlayer: FeedbackOutput {
     /// Several players so completions in quick succession overlap instead of cutting each other off.
     private static let poolSize = 3
-    /// The unit tests run in the app itself, on a Mac somebody may be working at: there it plays, and nobody hears it.
-    private static let volume: Float = LaunchLocationQuestion.isTestHost ? 0 : 1
+    /// The unit tests run in the app itself, on a Mac somebody may be working at: there it plays, and nobody hears it. A
+    /// screen test drives the app from outside, and asks for the same with `-muteSounds YES` (Debug builds only).
+    static let volume: Float = {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "muteSounds") { return 0 }
+        #endif
+        return LaunchLocationQuestion.isTestHost ? 0 : 1
+    }()
 
     private struct Loaded: Equatable {
         let url: URL
@@ -147,14 +153,22 @@ final class CompletionSoundPlayer: FeedbackOutput {
     }
 
     func play() {
+        start()
+    }
+
+    /// `play()`, and whether a sound started: not with nothing to play.
+    @discardableResult
+    func start() -> Bool {
         prepare()
-        guard !players.isEmpty else { return }
+        guard !players.isEmpty else { return false }
         let player = players[next]
         next = (next + 1) % players.count
         player.currentTime = 0
-        if !player.play() {
+        let started = player.play()
+        if !started {
             Logger(subsystem: "com.trammells.hitlist", category: "delight").error("The sound didn't start")
         }
+        return started
     }
 }
 
