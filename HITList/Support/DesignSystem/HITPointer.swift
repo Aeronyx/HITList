@@ -110,18 +110,22 @@ private struct TextPointer: ViewModifier {
         }
         // Before macOS 27 a hit test ends at SwiftUI's own view for a field that shares its place with a gesture (a Group's name, whose whole
         // box takes the click), though a click there writes: the field that stands there counts.
-        if #unavailable(macOS 27), let hit, hasField(hit, at: place) { return .iBeam }
+        if #unavailable(macOS 27), let hit, fields(in: hit).contains(where: { $0.isEditable && $0.isEnabled && stands($0, at: place) }) { return .iBeam }
         return nil
     }
 
-    /// A field at `place` that is drawn together with `view`. What stands in a hosting view of its own further in, the sidebar's search under
-    /// quick add's backdrop, is another layer: there the hit test's word is right.
-    private static func hasField(_ view: NSView, at place: NSPoint) -> Bool {
-        view.subviews.contains { sub in
-            guard !sub.isHidden, sub.alphaValue > 0.01, sub.bounds.contains(sub.convert(place, from: nil)) else { return false }
-            if let field = sub as? NSTextField { return field.isEditable && field.isEnabled }
-            return !NSStringFromClass(type(of: sub)).contains("HostingView") && hasField(sub, at: place)
+    /// The fields that are drawn together with `view`. One in a hosting view of its own further in, the sidebar's search under quick add's
+    /// backdrop, is in another layer: there the hit test's word is right.
+    private static func fields(in view: NSView) -> [NSTextField] {
+        view.subviews.flatMap { sub -> [NSTextField] in
+            if let field = sub as? NSTextField { return [field] }
+            return NSStringFromClass(type(of: sub)).contains("NSHostingView") ? [] : fields(in: sub)
         }
+    }
+
+    private static func stands(_ field: NSTextField, at place: NSPoint) -> Bool {
+        func has(_ view: NSView) -> Bool { view.bounds.contains(view.convert(place, from: nil)) }
+        return has(field) && !field.isHiddenOrHasHiddenAncestor && (field.enclosingScrollView.map(has) ?? true)
     }
 
     private static func settle() {

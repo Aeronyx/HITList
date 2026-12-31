@@ -457,6 +457,43 @@ final class PatientTransportTests: XCTestCase {
         XCTAssertEqual(phone.around.tries.count, 2)
     }
 
+    /// The first fetch of a large list on a slow line, cut off once in the middle of a page (the app put away, a tunnel). Which
+    /// zones changed is known by then, so nothing is heard in the next fetch before that page is there (`CloudKitTransport`,
+    /// `zoneWasOwed`): it has a page's time all the same, now and then, or a device on such a line never gets any further.
+    func testAFetchCutOffInTheMiddleOfAPageGetsThereOnASlowLine() async throws {
+        for seconds in [40.0, 70, 110] {
+            let clock = ManualSyncClock(), tries = Around()
+            let road = PagedRoad(pages: 6, each: seconds, clock: clock)
+            let patient = PatientTransport(road: road, clock: clock, report: { tries.heard($0) })
+            await patient.start(delegate: SlowBrain(isQuick: true))
+            func sync(standsStillAfter still: TimeInterval? = nil) async {
+                let over = Flag()
+                Task { _ = await Task { try await patient.fetch() }.result; over.set() }
+                var still = still
+                while true {
+                    await until { clock.asleep == 2 || over.isSet }
+                    guard !over.isSet, let next = clock.untilNext else { return }
+                    if let after = still { // away for ten minutes, in the middle of a page
+                        clock.advance(by: after)
+                        clock.standStill(for: 600)
+                        await road.cutOff()
+                        still = nil
+                    } else {
+                        clock.advance(by: max(0, next))
+                    }
+                }
+            }
+            await sync(standsStillAfter: seconds + 5)
+            var syncs = 1
+            while await !road.isDone, syncs < 12 {
+                await sync()
+                syncs += 1
+            }
+            let isDone = await road.isDone, arrived = await road.arrived
+            XCTAssertTrue(isDone, "a page takes \(seconds) s: \(arrived) of 6 pages after \(syncs) syncs, \(tries.endings.suffix(8))")
+        }
+    }
+
     /// The app's own relay answers every few seconds, and pushes come. That the network lives is no news to a fetch iCloud has
     /// answered in: a page that takes forty seconds is not cut off for it, or it would never arrive. Another path is news, and
     /// yet one that comes and goes all the time does not keep a page of twenty-five seconds away.
@@ -856,6 +893,65 @@ actor EndlessRoad: SyncTransport {
     func fetch() async throws { await delegate?.handle(.willFetch) }
     func send() async throws {}
     func reset() async {}
+}
+
+/// A zone of several pages, each long on its way. As `CloudKitTransport`: that the zone changed is iCloud's first answer, and it is
+/// not given again to a fetch that goes on where another was cut off.
+actor PagedRoad: SyncTransport {
+    private let pages: Int
+    private let each: TimeInterval
+    private let clock: ManualSyncClock
+    private var delegate: (any SyncTransportDelegate)?
+    private var isOwed = false
+    private var arrival: Task<Bool, Never>?
+    private(set) var arrived = 0
+    var isDone: Bool { arrived == pages && !isOwed }
+
+    init(pages: Int, each: TimeInterval, clock: ManualSyncClock) {
+        self.pages = pages
+        self.each = each
+        self.clock = clock
+    }
+
+    func start(delegate: any SyncTransportDelegate) async { self.delegate = delegate }
+    func stop() async {}
+    func pending() async -> [PendingChange] { [] }
+    func add(_ changes: [PendingChange]) async {}
+    func remove(_ changes: [PendingChange]) async {}
+    func send() async throws {}
+    func reset() async {}
+    private var isFetching = false
+    private var isCutOff = false
+    func cutOff() {
+        isCutOff = true
+        arrival?.cancel()
+    }
+    /// The call has returned when this does (T15).
+    func giveUp(_ work: SyncWork) async {
+        guard isFetching else { return }
+        cutOff()
+        while isFetching { await Task.yield() }
+    }
+
+    func fetch() async throws {
+        isFetching = true
+        isCutOff = false
+        defer { isFetching = false }
+        await delegate?.handle(.willFetch)
+        if !isOwed { await delegate?.heardFromICloud(.fetch) }
+        isOwed = true
+        while arrived < pages {
+            let clock = self.clock, each = self.each
+            let page = Task { (try? await clock.sleep(for: each)) != nil }
+            arrival = page
+            if isCutOff { page.cancel() }
+            guard await page.value else { throw SyncTrouble(.ended, "Sync stopped early") }
+            arrived += 1
+            await delegate?.handle(.fetched(changed: [], removed: []))
+        }
+        isOwed = false
+        await delegate?.handle(.didFetch(error: nil))
+    }
 }
 
 /// A send that takes as long as the test wants, with fetches beside it.

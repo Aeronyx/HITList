@@ -123,6 +123,8 @@ final class CardInsetsUITests: XCTestCase {
         var isControl: Bool { kind != "text" }
     }
 
+    private static let arrows: Set = ["Previous month", "This month", "Next month"]
+
     /// Opens `id`'s card, measures it and closes it.
     private func measureCard(opening id: String, _ name: String, keepOpen: Bool = false) {
         let chip = element(id)
@@ -188,7 +190,8 @@ final class CardInsetsUITests: XCTestCase {
             let f = item.visible
             // A square icon button without a border (the editor's ×, the calendar's arrows) is measured by its glyph, about 16 pt
             // across in the middle of its hit area.
-            let icon = item.kind == "button" && abs(f.width - f.height) < 1 && f.width <= 44.5
+            // (Those are as wide as a day's column under a thumb, so they are known by name.)
+            let icon = item.kind == "button" && (abs(f.width - f.height) < 1 && f.width <= 44.5 || Self.arrows.contains(item.name))
             // The calendar's mark is 41 pt at the most, however far its days stand apart for a thumb.
             let side = min(f.width, f.height, 41)
             // A list's row without a box of its own (the Group card's): its line of text, about 20 pt, in its middle.

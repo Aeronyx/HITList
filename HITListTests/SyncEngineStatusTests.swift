@@ -208,6 +208,29 @@ final class SyncEngineStatusTests: XCTestCase {
                        "with no network at all, the offline words")
     }
 
+    /// iCloud wants the person to sign in again, and they only ever look for half a minute. Two minutes in which the app ran are two
+    /// minutes in all, and never the hours between.
+    func testWhatNeedsThePersonIsSaidAfterTwoMinutesInAllHoweverShortTheLooks() {
+        let status = SyncStatus(state: .idle, firstFetchDone: true, lastFetchEnded: ago(9000),
+                                trouble: SyncTrouble(.account, "iCloud needs you to sign in again", detail: "accountTemporarilyUnavailable"))
+        func words(since: Date?, at moment: Date) -> String {
+            SyncEngineMarks.state(status: status, account: .available, isOnline: true, errorSince: since, now: moment).summary(now: moment)
+        }
+        var since: Date? = now, clock = now, seen: [String] = []
+        for _ in 0..<5 {
+            clock += 30
+            seen.append(words(since: since, at: clock))
+            let left = clock
+            clock += 3 * 3600
+            since = SyncEngineMarks.errorSince(since, leftAt: left, backAt: clock)
+        }
+        XCTAssertEqual(seen, Array(repeating: SyncState.retryingWords, count: 3) + Array(repeating: "Sync paused: iCloud needs you to sign in again", count: 2))
+        // Begun while nobody looked: from now on.
+        XCTAssertEqual(SyncEngineMarks.errorSince(ago(60), leftAt: ago(600), backAt: now), now)
+        XCTAssertNil(SyncEngineMarks.errorSince(nil, leftAt: ago(600), backAt: now))
+        XCTAssertEqual(SyncEngineMarks.errorSince(ago(60), leftAt: nil, backAt: now), ago(60))
+    }
+
     func testABusyICloudIsNoAlarmEither() {
         for kind in [SyncTrouble.Kind.busy, .limited] {
             let state = marks(unreachable(waiting: 2, kind, after: 40), nextIn: 40, errorSince: ago(3600))

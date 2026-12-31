@@ -133,6 +133,7 @@ extension SyncCore {
             let unknown = keys == nil ? Set<SyncKey>() : targets.subtracting(here.keys)
             let found = unknown.isEmpty ? Set<SyncKey>() : Set(try await localRecords(unknown).keys)
             present = keys == nil ? Set(here.keys) : Set(here.keys).union(found)
+            if try await wasDeletedMeanwhile(universe, notIn: here) { return await compare(keys, launch: launch) }
         } catch let SyncStoreError.duplicates(keys) {
             await enterHold(.duplicates(keys.sorted()))
             return

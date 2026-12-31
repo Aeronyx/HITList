@@ -147,6 +147,9 @@ notes them (`deletedHereAt`) before it compares or settles anything, held or not
 - a deletion written down, no `base` (never agreed with iCloud, or before the first fetch): kept until a fetch
   shows whether iCloud holds the item (M3 against the deletion), then dropped;
 - an item that is here again while `deletedHereAt` is set (an undo before the marker went): cleared;
+- a deletion noted while the item's own save is on its way, or while what iCloud holds of it is being settled, stays
+  noted whatever arrives (round 45); and one made between the two questions, what was deleted and what is here, has both
+  asked again. An item is missing only where neither explains it;
 - **an item iCloud holds that is not here and has no deletion written down: missing.** Its entry is forgotten and
   every record is asked for again, so iCloud's comes back (M14). Nothing is deleted in iCloud, nobody is asked.
 
@@ -173,7 +176,7 @@ The result is what both sides should end with: the item, a marker, or nothing.
 | M2 | Here, no B, not there | L (new: it goes to iCloud) |
 | M3 | Not here, no B, alive there | S (new: it arrives). Unless this device holds a deletion of its own still to send for it (`deletedHereAt` set, kept across a forgotten ledger, never "now"): then as M8 against that time |
 | M4 | Not here, no B, a marker there | S (nothing to delete). With a deletion of this device's own still to send: a marker at the later of the two times |
-| M5 | Here and alive there, no B | Same: S. Else the record changed last, whole (`updatedAt`; a tie goes to S); a field with a clock of its own goes by its clock. Unless this device remembers what it last sent for the record and never had an answer (the save was accepted and the reply lost): then what it sent is the base and the two are settled as M7, so an edit here after that send and an edit elsewhere both survive (found by session 145's rig) |
+| M5 | Here and alive there, no B | Same: S. Else the record changed last, whole (`updatedAt`; a tie goes to S); a field with a clock of its own goes by its clock. Unless this device remembers what it sent for the record and never had an answer (the save was accepted and the reply lost): then what it sent is the base and the two are settled as M7, so an edit here after that send and an edit elsewhere both survive (found by session 145's rig). **Every such send is remembered, not the last alone** (round 45): one is made again without a fetch between, so the first may have arrived and the second, with a later change in it, not; the base is the one most like what iCloud holds. A conflict (T6) answers the last send only: those before it still count |
 | M6 | Here, no B, a marker there | L if `L.updatedAt` is after the deletion (it comes back there), else the marker (it goes here) |
 | M7 | Here and alive there, B alive | (When this device sent the record and never had an answer, the save may have landed: for each field, the value it sent and iCloud holds is taken as agreed, so a field the person has since changed back still counts as changed here; round 29, seed 284.) Field by field: changed on one side only since B: that side's. Changed on both: `lastWriter` → the record changed last (tie: S); `clock(c)` → the later clock (tie: S); `union` → S plus what L added less what L removed. `updatedAt` and clocks: the later |
 | M8 | Deleted here (D written down), B alive, alive there | S same as B: a marker at D. S changed after D: S (it comes back here). S changed before D: a marker at D. The marker is never earlier than the version it deletes (the later of D and `S.updatedAt`): a device whose clock runs behind still deletes what it held |
@@ -313,7 +316,8 @@ app and in the simulation. It is a transport to the brain and the delegate of th
   that began and told no end is trouble (T2, the review's finding 3), and one that threw without a word is told. A send
   with nothing left to send is told as ended, or the trouble of an earlier send would stand for good.
 - **T17 A try always ends.** One in which iCloud has answered nothing for 15 s is given up; every fourth such in a row may
-  take a minute. One iCloud has answered in may be quiet for 75 s. **And a slow line still syncs**: iCloud is heard only
+  take a minute, or as long as a page may where a fetch was cut off in the middle of one (which zones changed is not said
+  twice, so nothing is heard before that page is there). One iCloud has answered in may be quiet for 75 s. **And a slow line still syncs**: iCloud is heard only
   when a whole page has arrived or a whole batch has gone, so silence alone does not tell a dead line from a slow one. A
   send has a tenth of a second more for each record and a second for each 4 KB it carries (a picture of 200 KB: 50 s), and
   what was given up while it may have been moving has twice the time when it is tried again, and twice that, until a fetch

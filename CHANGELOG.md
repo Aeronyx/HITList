@@ -18,6 +18,9 @@ Sync:
 - "Can't reach iCloud" is said in words and in gray, as being offline is, with **Try Now**. No error codes anywhere. After a minute without an answer it says
   so when a VPN is on.
 - What you change under a task after it was deleted on another device stays.
+- A change made right after adding a task is kept when the connection drops in between, and a task deleted while it is syncing stays deleted.
+- A first sync over a very slow connection finishes. "1 change waiting" no longer stays when nothing is waiting.
+- When iCloud needs you (to sign in again, say), HITList says so after two minutes of use in all, however short each look.
 
 Dates:
 

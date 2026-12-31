@@ -221,6 +221,34 @@ final class SyncEngineAskingTests: XCTestCase {
         await until("nothing waits") { phone.board.status?.waiting == 0 && phone.board.status?.state == .idle }
     }
 
+    /// The app's own delete, SwiftData's own note of it: a task made by mistake and deleted in the second it is on its way to iCloud.
+    /// iCloud's "saved" came after the deletion was taken down, wiped it, and the task was back on every device (the review of
+    /// brief 240; `SyncCoreUnderWayTests`).
+    func testATaskDeletedWhileItIsOnItsWayStaysDeleted() async throws {
+        let phone = phone()
+        await phone.engine.start()
+        let task = TaskItem(title: "By mistake")
+        let key = SyncSchema.key(SyncSchema.taskItem, id: task.id)
+        phone.context.insert(task)
+        try phone.context.save()
+        await phone.engine.settle()
+        await phone.fake.hang(after: 1, onceTaken: true) // the fetch goes through, and iCloud takes the save
+        let sync = Task { await phone.engine.syncNow(reason: "a change waiting") }
+        await until("it is on its way") { await phone.fake.isHanging }
+        TaskActions.delete(task, in: phone.context)
+        await phone.engine.settle()
+        await phone.fake.letGo()
+        _ = await sync.value
+        for _ in 0..<2 {
+            await phone.engine.syncNow(reason: "a test")
+            await phone.engine.settle()
+        }
+        XCTAssertEqual(try phone.titles(), [], "it came back")
+        let there = await cloud.record(key)
+        XCTAssertEqual(there?.record.isDeleted, true)
+        XCTAssertEqual(phone.board.status?.isSynced, true)
+    }
+
     // MARK: - The evening of 2026-12-30
 
     /// A VPN that is up and carries nothing, for twenty-nine minutes, with the app in front; then it carries again, and nothing
@@ -311,6 +339,60 @@ final class SyncEngineAskingTests: XCTestCase {
             phone.engine.networkLives(sign)
             await until("\(sign): it is here") { (try? phone.titles()) == ["From the Mac"] }
             XCTAssertEqual(phone.clock.now, then, "\(sign): no second went by")
+        }
+    }
+
+    /// Whatever has gone wrong, in whatever order, with whoever asking meanwhile: once the line lives, what waits goes and the trouble
+    /// ends by itself. Nobody comes forward, no push arrives, nothing says that the network is back.
+    func testTheEngineFindsItsWayBackFromAnythingWithNobodyAsking() async throws {
+        for seed in 1...UInt64(TestDepth.of(6, whole: 100)) {
+            var random = SimRandom(seed: seed)
+            cloud = FakeCloud()
+            let phone = phone(pumps: true, inFront: seed % 2 == 0)
+            phone.engine.begin()
+            var made = 0
+            for _ in 0..<60 {
+                switch random.below(16) {
+                case 0..<3:
+                    made += 1
+                    phone.context.insert(TaskItem(title: "Task \(made)"))
+                    try phone.context.save()
+                case 3: await phone.fake.hang(after: random.below(3), onceTaken: random.chance(50))
+                case 4: await phone.fake.letGo(failing: random.chance(50))
+                case 5: await phone.fake.setNetwork(up: random.chance(50))
+                case 6:
+                    let kind = SyncTrouble.Kind.allCases[random.below(SyncTrouble.Kind.allCases.count)]
+                    await phone.fake.trouble(SyncTrouble(kind, "x", retryAfter: random.chance(50) ? Double(1 + random.below(90)) : nil), times: 1 + random.below(3))
+                case 7: phone.engine.cameForward()
+                case 8: phone.engine.networkLives(SyncSign.allCases[random.below(SyncSign.allCases.count)])
+                case 9: Task { await phone.engine.syncWithin(25, reason: "a push") }
+                case 10: phone.place.inFront(random.chance(50)); phone.engine.seenChanged()
+                case 11: phone.clock.standStill(for: Double(random.below(700)))
+                default:
+                    try await Task.sleep(for: .milliseconds(random.below(3)))
+                    phone.clock.advance(by: [0.5, 1, 5, 15, 40, 120][random.below(6)])
+                }
+                for _ in 0..<random.below(30) { await Task.yield() }
+            }
+            // The line lives, and only time goes by.
+            await phone.fake.hangNoMore()
+            await phone.fake.troubleNoMore()
+            await phone.fake.setNetwork(up: true)
+            phone.place.path(isReachable: true, "wifi", hasTunnel: false)
+            await phone.fake.letGo(failing: true)
+            let healed = phone.clock.now
+            var isWell = false
+            for _ in 0..<4000 where !isWell {
+                await phone.engine.settle()
+                if let status = phone.board.status, phone.engine.syncsAsked == 0, status.isSynced { isWell = true; break }
+                try await Task.sleep(for: .milliseconds(1))
+                if let next = phone.clock.untilNext { phone.clock.advance(by: max(0, min(next, 30))) }
+            }
+            let there = await cloud.records().filter { $0.key.type == "TaskItem" }.count
+            XCTAssertTrue(isWell, "seed \(seed), \(phone.clock.now - healed) s on: \(String(describing: phone.board.status)), \(phone.lines.all.suffix(6))")
+            XCTAssertEqual(there, made, "seed \(seed)")
+            // Ten minutes is the pump's longest wait, behind other apps, and a try that hung or iCloud's own limit comes on top.
+            XCTAssertLessThan(phone.clock.now - healed, 1200, "seed \(seed)")
         }
     }
 

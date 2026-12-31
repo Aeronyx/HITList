@@ -32,6 +32,8 @@ final class FlipboardButtonUITests: XCTestCase {
     func testItStandsAcrossFromThePlusOnEveryScreen() throws {
         app.launch()
         XCTAssertTrue(flipboard.waitForExistence(timeout: 20))
+        // On a folded Duo it stands beside the "+", away from the bar's column (`DuoColumnUITests`).
+        try XCTSkipIf(app.frame.width > 450)
         for tab in ["inbox", "today", "upcoming", "browse", "flipboard"] {
             XCTAssertEqual(app.buttons.matching(identifier: "tab-\(tab)").count, 1, "one button for \(tab), for VoiceOver too")
         }
@@ -107,6 +109,7 @@ final class FlipboardButtonUITests: XCTestCase {
         let title = app.descendants(matching: .any)["quickAddTitle"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertFalse(flipboard.exists && flipboard.isHittable, "out of reach under the card")
+        pause(1.5) // the card rises with the keyboard, which takes its time the first time it is asked for
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         XCTAssertTrue(flipboard.wait(for: \.isHittable, toEqual: true, timeout: 5))

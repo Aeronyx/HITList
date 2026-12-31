@@ -330,6 +330,11 @@ private struct HexField: View {
     @State private var typed = ""
     @State private var marked: TextSelection?
     @FocusState private var isTyping: Bool
+    /// The color as it was when something was typed that no color was made of yet (three digits wait for Return). Another one since then was
+    /// picked on the wheel, and counts: the press that picks it is what ends the typing.
+    @State private var colorAsTyped: HueColor?
+    /// What of `typed` has been looked at: Return may come in the same moment as the last letter.
+    @State private var seen = ""
     #if os(iOS)
     /// Seven digits and the field's own padding, wider with the text.
     @ScaledMetric(relativeTo: .callout) private var width: CGFloat = 124
@@ -357,10 +362,10 @@ private struct HexField: View {
             #endif
             .accessibilityLabel("Hex value")
             .accessibilityIdentifier("colorWheelHex")
-            .onAppear { typed = color.color.hex }
+            .onAppear(perform: show)
             // Also with the caret in it: left with an old value it would put that back when the caret goes. Only what is being typed
             // stays as it is written.
-            .onChange(of: color) { _, now in if HexColor(typed)?.hex != now.color.hex { typed = now.color.hex } }
+            .onChange(of: color) { _, now in if HexColor(typed)?.hex != now.color.hex { show() } }
             .onChange(of: typed) { _, now in if isTyping { read(now) } }
             .onChange(of: isTyping) { _, now in
                 guard now else { return settle() }
@@ -372,19 +377,32 @@ private struct HexField: View {
             }
     }
 
+    private func show() {
+        typed = color.color.hex
+        seen = typed
+    }
+
     private func read(_ text: String) {
+        guard text != seen else { return }
+        seen = text
         if let last = text.lastIndex(of: "#"), last != text.startIndex {
             typed = String(text[last...]) // pasted behind what was there
-            return
+            return read(typed)
         }
         // Three digits are a color as well, but may be the first half of six: those wait for Return.
-        guard text.count >= 6, let picked = HexColor(text) else { return }
+        guard text.count >= 6, let picked = HexColor(text) else {
+            colorAsTyped = color
+            return
+        }
+        colorAsTyped = nil
         color = HueColor(picked, before: color)
     }
 
     private func settle() {
-        if let picked = HexColor(typed), picked.hex != color.color.hex { color = HueColor(picked, before: color) }
-        typed = color.color.hex
+        read(typed)
+        if color == colorAsTyped, let picked = HexColor(typed) { color = HueColor(picked, before: color) }
+        colorAsTyped = nil
+        show()
     }
 }
 

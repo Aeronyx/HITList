@@ -9,6 +9,9 @@ extension ModelContext {
     /// - Before 27 what was taken back is still read once more (`readAfterAFailedSave`): a task that could not be added or renamed was
     ///   there all the same, and reading a Group that had been made with it ended the app (round 43, GitHub's macOS 26: "This model
     ///   instance was invalidated").
+    /// - And a row somebody holds says what was refused until the read after that one: the editor's task had its new description already, so
+    ///   Confirm, pressed again with room on the disk, found nothing to save and closed the card (round 45, GitHub's macOS 26). So it is
+    ///   read twice.
     ///
     /// Ten kinds of change were tried both ways, each in a process of its own: on macOS 26 a `rollback()` with nothing read after it
     /// was right for none of them, this for all ten, and on macOS 27 both were (`TakeBackTests` has the same ten).
@@ -18,6 +21,7 @@ extension ModelContext {
         rollback()
         let gone = Set(new.map(\.persistentModelID))
         readAfterAFailedSave { if gone.contains($0.persistentModelID) { delete($0) } }
+        if #unavailable(iOS 27, macOS 27) { readAfterAFailedSave() }
     }
 
     /// The same for the rows made since `before` (`insertedModelsArray`, then) and for nothing else: what the person changed earlier and no
