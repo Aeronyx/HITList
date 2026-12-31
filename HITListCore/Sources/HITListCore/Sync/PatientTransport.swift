@@ -130,6 +130,9 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
     private var drops = 0
     /// Tries given up while they may have been moving, since the last that ended well: the line is slower than thought.
     private var slow: [SyncWork: Int] = [:]
+    /// A fetch was cut off after iCloud had answered in it: the next goes on in the middle of a page, and may hear nothing before
+    /// that page is there (which zones changed is not said twice). Until a fetch ends well.
+    private var isInPage = false
     /// How long iCloud has been asked in vain, since it last answered (`SyncTry.unanswered`), and the end of the last such try.
     private var unanswered: TimeInterval = 0
     private var unansweredUntil: TimeInterval?
@@ -218,6 +221,7 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
             let began = clock.now
             let trip = Trip(work, at: began, before)
             let outcome = await go(trip)
+            if work == .fetch, trip.isAnswered { isInPage = outcome.trouble != nil }
             guard let trouble = outcome.trouble else {
                 if let thrown = outcome.thrown {
                     // Not iCloud's trouble (never started, the process is going): said, never tried again.
@@ -379,7 +383,13 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
     private func patienceFor(_ trip: Trip) -> TimeInterval {
         if trip.isAnswered { return patience.nextAnswer * slower(trip.work) + onItsWay(trip) }
         let isLong = patience.longEvery > 0 && silent % patience.longEvery == patience.longEvery - 1
-        return (isLong ? max(patience.longFirstAnswer, patience.firstAnswer) : patience.firstAnswer) + onItsWay(trip)
+        guard isLong else { return patience.firstAnswer + onItsWay(trip) }
+        return max(patience.longFirstAnswer, patience.firstAnswer, pageOwed(trip) ?? 0) + onItsWay(trip)
+    }
+
+    /// What the page a fetch goes on with may take. Only the long tries have it: the others tell a line that is dead.
+    private func pageOwed(_ trip: Trip) -> TimeInterval? {
+        trip.work == .fetch && isInPage && !trip.isAnswered ? patience.nextAnswer * slower(.fetch) : nil
     }
 
     /// How long what a send carries may be on its way: nothing is heard of it before all of it is there.
@@ -408,7 +418,7 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
         // It may have ended well in that very moment: then there is nothing to try again.
         if trip.endedWell { return finish(trip, Outcome(ending: .done, endedWell: true)) }
         switch ending {
-        case .silent where trip.isAnswered || trip.bytes > 0: slow[trip.work, default: 0] += 1
+        case .silent where trip.isAnswered || trip.bytes > 0 || silence >= pageOwed(trip) ?? .infinity: slow[trip.work, default: 0] += 1
         case .dropped(let sign) where !sign.isPlain && (trip.isAnswered || trip.bytes > 0): slow[trip.work, default: 0] += 1
         default: break
         }
