@@ -173,6 +173,18 @@ final class NotesBoxTests: XCTestCase {
         return (words, under)
     }
 
+    /// Until what is under the box has stood still for a while: on a busy Mac a simulator takes its time over the way there.
+    private func settle() throws {
+        let marker = try XCTUnwrap(all(MarkerView.self).first)
+        var last = CGFloat.nan, same = 0
+        for _ in 0..<600 where same < 40 {
+            spin(0.01)
+            let now = frame(marker).minY
+            same = now == last ? same + 1 : 0
+            last = now
+        }
+    }
+
     // MARK: What moves
 
     /// The words stand still, and what is under the box goes down by the buttons' height, no more, and comes back.
@@ -228,7 +240,7 @@ final class NotesBoxTests: XCTestCase {
         try open(Host(model: model))
         write(try words())
         wait { model.tools == [true] }
-        spin(0.3)
+        try settle()
         model.isGoing = true
         spin(0.05)
         let seen = try watch { rest() }

@@ -44,10 +44,12 @@ final class FlipboardButtonTests: XCTestCase {
             XCTAssertEqual(pills.flipboard.pill.alpha, light, tab.title)
             XCTAssertEqual(pills.bar.pill.alpha, 1 - light, tab.title)
         }
-        // A link, a widget and Siri ask through the router.
+        // A link, a widget and Siri ask through the router, and one shell takes it: this one, or that of the app the test runs in.
         IntentRouter.shared.open(.flipboard)
-        XCTAssertTrue(wait { self.titles(in: window) == ["Flipboard"] })
-        XCTAssertTrue(pills.flipboard.isLit && !pills.bar.isLit, "lit whoever opened it")
+        let shells = [window] + (window.windowScene?.windows ?? []).filter { $0 !== window }
+        XCTAssertTrue(wait { shells.contains { self.titles(in: $0) == ["Flipboard"] } })
+        let taken = try XCTUnwrap(shells.first { titles(in: $0) == ["Flipboard"] })
+        XCTAssertTrue(wait { (try? self.pills(in: taken)).map { $0.flipboard.isLit && !$0.bar.isLit } ?? false }, "lit whoever opened it")
     }
 
     /// Settings → General → Start screen: Flipboard.
