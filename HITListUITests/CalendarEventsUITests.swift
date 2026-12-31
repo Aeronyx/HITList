@@ -112,7 +112,7 @@ final class CalendarEventsUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 3), "the task itself")
         for _ in 0..<4 where row.frame.maxY > app.frame.height - 170 {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
-            pause()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         }
         row.press(forDuration: 1.0)
         XCTAssertTrue(item.waitForExistence(timeout: 3))

@@ -70,6 +70,27 @@ Simulator tool using that UDID, and run iOS tests as `SIMULATOR=HITList-NN scrip
 `xcrun simctl shutdown <UDID>` then `xcrun simctl delete <UDID>`, and say so in the report. Never touch another
 session's simulator, never quit George's `/Applications/HITList.app`, and quit any Debug Mac app you started.
 
+## Round 45 record (what the next builders need to know)
+
+- **The Mac's lists are a table of our own** (`Views/TaskTable/`; the iPhone's and iPad's are the system's). It is told how tall every line is
+  (`TaskRowHeight`), never by building it, and draws a row as a picture (`TaskRowPicture`) until somebody needs the live one: the mouse, the selection, a
+  press, VoiceOver, a completion. Whatever changes in `TaskRow` changes in those two as well: `TaskRowHeightTests` and `TaskRowPictureTests` say so to the pixel.
+  Before macOS 27 all rows are live. A new kind of line is a case of `TaskTableLine`.
+- **The Mac's pointer is decided in one place** (`HITPointer`, `PointerKeeper`): nobody calls `NSCursor…set()`; a text field of SwiftUI's takes `textPointer()`.
+- **One menu picks a date everywhere** (`Views/Popouts/Pickers/DatePickerCard`, `DateMenuRows`): the editor, quick add, a row, the board, Shared Tasks, Review Inbox.
+- **iCloud is asked only through `PatientTransport`** (T17 in `SYNC-ENGINE.md`): a request ends after 15 silent seconds and is asked again. What the brain
+  sent and had no answer for is remembered, every one of them (`SyncCore+Sent`). `-rehearsalPatience <s>` (Debug, a side store) cuts requests off on the real service.
+- **After a failed save `takeBack()`**, and nothing else: before macOS and iOS 27 a row somebody holds goes on saying what was refused until the second read.
+- **A `ModelContext` does not keep its container**: `open(…).container.mainContext` read in one line ends the test process without a word. Hold the container.
+- **A made-up click**: post the button's release to the queue first, then send the press, then `EventLoop.turn`. macOS 26's fields and tables wait inside the
+  press, and a gesture without its end hangs there for good.
+- **"Critical process HITList crashed in (null)"** in a simulator's run is not that run's: a test host of the Mac, also named HITList, ended at that moment.
+- **No `lldb`, `sample`, `leaks`, `heap`, `vmmap`, `xctrace --attach`**: since macOS 27.3.1 they ask for a password, and while that dialog waits every simulator hangs.
+- Screen tests: `-collect-test-diagnostics never` (250 MB for each failure, and a bundle that is not whole); the dimmed page behind a card is a "Close" too (ask for
+  `xmark`); a sheet that is not whole floats 8 pt off the edges and a little smaller; an iPad takes a made-up key for a keyboard plugged in; the app's own shell
+  is on show beside the one a hosted test opens, and may take what the test asks `IntentRouter` for.
+- What macOS 26 does is asked with a temporary `probe/…` branch and a workflow of its own (a quarter of an hour), once George has allowed the push.
+
 ## Round 45 (2026-12-30, night, for 1.0.4; briefs 240 to 247 in parallel; `ROUND-45.md` says why and who owns what)
 
 1.0.3 (build 41) is released and is what everyone runs. George sleeps while you work; what you build is used tomorrow.

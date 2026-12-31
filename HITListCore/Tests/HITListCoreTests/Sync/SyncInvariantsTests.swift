@@ -441,6 +441,10 @@ final class SyncInvariantsTests: XCTestCase {
         print("  replay: SyncSimulation.randomRun(seed: \(report.seed), devices: \(report.devices), steps: \(report.steps), brain: NaiveBrain.make)")
     }
 
+    /// What `MergingBrain` is held to: all but I12. It takes every sub-task with its task, whenever that was changed, on purpose
+    /// (`applyCascading`); the app's own brain is held to that one too (`SyncCoreSimulationTests`).
+    private static func held(_ findings: [SyncFinding]) -> [SyncFinding] { findings.filter { $0.invariant != .laterStays } }
+
     /// The other side of the demonstration: a brain that keeps section 5's rules (`MergingBrain`, below) meets every
     /// everyday fault on several seeds and the invariants find nothing. What they report is the brain's, not theirs.
     func testABrainThatKeepsTheRulesGetsNoFindings() async {
@@ -449,13 +453,13 @@ final class SyncInvariantsTests: XCTestCase {
             reports.append(await SyncSimulation.randomRun(seed: seed, devices: 3, steps: 300, brain: MergingBrain.make))
         }
         for report in reports {
-            XCTAssertEqual(report.findings, [], report.description)
+            XCTAssertEqual(Self.held(report.findings), [], report.description)
         }
         // Not an empty victory: a longer run, and what it left in iCloud.
         let sim = SyncSimulation(seed: 99, brain: MergingBrain.make)
         for name in ["A", "B", "C"] { await sim.addDevice(name) }
         await sim.runRandom(steps: 600)
-        let findings = await sim.check()
+        let findings = Self.held(await sim.check())
         XCTAssertEqual(findings, [], findings.map(\.description).joined(separator: "\n"))
         let held = await sim.cloud.records()
         let alive = held.filter { !$0.record.isDeleted }.count
@@ -479,7 +483,7 @@ final class SyncInvariantsTests: XCTestCase {
                 config.faults = SimFaultKind.everyday.union(kinds)
                 config.faultPercent = 10
                 let report = await SyncSimulation.randomRun(seed: seed, devices: 3, steps: 300, config: config, brain: MergingBrain.make)
-                XCTAssertEqual(report.findings, [], "\(kinds.map(\.rawValue)): \(report.description)")
+                XCTAssertEqual(Self.held(report.findings), [], "\(kinds.map(\.rawValue)): \(report.description)")
             }
         }
     }
@@ -538,7 +542,7 @@ final class SyncInvariantsTests: XCTestCase {
         for kept in SyncInvariantsTests.keptSeeds {
             let report = await SyncSimulation.randomRun(seed: kept.seed, devices: 3, steps: kept.steps,
                                                         config: SyncInvariantsTests.config(kept.faults), brain: MergingBrain.make)
-            XCTAssertEqual(report.findings, [], "seed \(kept.seed) (\(kept.faults)), which found: \(kept.found)\n\(report.description)")
+            XCTAssertEqual(Self.held(report.findings), [], "seed \(kept.seed) (\(kept.faults)), which found: \(kept.found)\n\(report.description)")
             // Record names are hex; a word ("project", "hears") is a trace filter, not a name to look for.
             let names = kept.keys.filter { $0.allSatisfy(\.isHexDigit) }
             let plays = names.allSatisfy { name in report.script.contains { $0.contains(name) } }
@@ -562,7 +566,7 @@ final class SyncInvariantsTests: XCTestCase {
         var failing: [UInt64] = []
         for seed in UInt64(1)...count {
             let report = await SyncSimulation.randomRun(seed: seed, devices: 3, steps: steps, config: config, brain: MergingBrain.make)
-            if !report.findings.isEmpty {
+            if !Self.held(report.findings).isEmpty {
                 failing.append(seed)
                 print(report.description)
             }
