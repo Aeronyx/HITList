@@ -79,8 +79,16 @@ final class TakeBackTests: XCTestCase {
         context.delete(later)
         try context.save()
         XCTAssertEqual(try told(context), before, "\(what): after the next saves", line: line)
-        let anew = ModelContainerFactory.open(schema: HITListSchema.schema, url: file, useCloudKit: false).container
-        XCTAssertEqual(try told(anew.mainContext), before, "\(what): opened anew", line: line)
+        func opened() throws -> [String] {
+            try told(ModelContainerFactory.open(schema: HITListSchema.schema, url: file, useCloudKit: false).container.mainContext)
+        }
+        XCTAssertEqual(try opened(), before, "\(what): opened anew", line: line)
+        // The same once more, as Confirm does after "Couldn't save": now it is kept.
+        try change()
+        let wanted = try told(context)
+        XCTAssertNotEqual(wanted, before, "\(what): made again", line: line)
+        try context.save()
+        XCTAssertEqual(try opened(), wanted, "\(what): made again and saved", line: line)
     }
 
     // MARK: New rows

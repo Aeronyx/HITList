@@ -74,9 +74,17 @@ final class PointerTests: XCTestCase {
         for _ in 0..<60 {
             let place = middle(view), root = view.window?.contentView?.superview
             if let window = view.window { MadeUpMouse.move(in: window, to: place) }
-            if root?.hitTest(place)?.isDescendant(of: view) == true { return }
+            if let root, reaches(view, at: place, in: root) { return }
             spin()
         }
+    }
+
+    /// A click at `place` comes to `view`. Before macOS 27 a hit test may end above it, at SwiftUI's own view whose box takes the click.
+    private func reaches(_ view: NSView, at place: NSPoint, in root: NSView) -> Bool {
+        guard let hit = root.hitTest(place) else { return false }
+        if hit.isDescendant(of: view) { return true }
+        if #unavailable(macOS 27) { return view.isDescendant(of: hit) }
+        return false
     }
 
     private func openTheApp() throws {
@@ -441,7 +449,7 @@ final class PointerTests: XCTestCase {
             open(view.frame(width: 480).frame(maxHeight: .infinity, alignment: .top).background(Theme.surface).environment(popouts).modelContainer(container),
                  size: NSSize(width: 520, height: 700))
             let fields = views(NSTextField.self).filter { $0.isEditable && $0.isEnabled } as [NSView] + views(NSTextView.self).filter { $0.isEditable && !$0.isFieldEditor }
-            let seen = fields.filter { root.hitTest(middle($0))?.isDescendant(of: $0) ?? false }
+            let seen = fields.filter { reaches($0, at: middle($0), in: root) }
             XCTAssertGreaterThanOrEqual(seen.count, least, "\(what): its fields")
             for field in seen {
                 found.append(what)

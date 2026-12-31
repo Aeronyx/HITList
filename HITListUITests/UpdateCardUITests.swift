@@ -43,7 +43,7 @@ final class UpdateCardUITests: XCTestCase {
         keep("3 The dot")
 
         let gear = app.buttons["settingsButton"].firstMatch
-        XCTAssertEqual(gear.value as? String, "An update is out")
+        XCTAssertEqual(gear.label, "Settings. An update is out")
         gear.tap()
         let row = app.descendants(matching: .any)["settings-update"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -56,7 +56,7 @@ final class UpdateCardUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(gear.waitForExistence(timeout: 20))
         XCTAssertFalse(card.waitForExistence(timeout: 12), "once for a version")
-        XCTAssertEqual(gear.value as? String, "An update is out", "and the dot until it is in")
+        XCTAssertEqual(gear.label, "Settings. An update is out", "and the dot until it is in")
     }
 
     /// The file names this build or an older one: not a word.
@@ -68,7 +68,7 @@ final class UpdateCardUITests: XCTestCase {
         let gear = app.buttons["settingsButton"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 20))
         XCTAssertFalse(card.waitForExistence(timeout: 9))
-        XCTAssertNotEqual(gear.value as? String, "An update is out")
+        XCTAssertEqual(gear.label, "Settings")
     }
 
     // MARK: Helpers
