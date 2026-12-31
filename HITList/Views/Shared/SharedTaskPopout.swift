@@ -439,6 +439,7 @@ struct SharedTaskPopout: View {
         }
         .disabled(!row.canWrite)
         .frame(height: HITChip.Size.compact.height + 2)
+        .accessibilityElement(children: .contain) // each pill keeps its own name
         .accessibilityIdentifier("editorPills")
     }
 

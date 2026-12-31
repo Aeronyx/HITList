@@ -20,6 +20,20 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
+        // 1.0.4 (round 45): George's notes on 1.0.3, and the reviews it went out without.
+        Entry(version: "1.0.4", items: [
+            "iPhone: changes from your other devices arrive while HITList is closed. After a bad connection, sync finds its own way back, and Try Now asks at once.",
+            "Dates in one press: tap a date and choose Today, Tomorrow, This weekend or Next week. The calendar is one step further.",
+            "iPhone: Browse is in the bar at the bottom, with your Groups, labels, filters and search.",
+            "iPhone: the Flipboard is the round button at the bottom left, on every page.",
+            "The app icon shows how many tasks are due today. Settings → General turns it off.",
+            "HITList tells you when an update is out.",
+            "New sounds for adding and completing. The old ones: Settings → Extras → Sound set.",
+            "Any color for a Group, label or filter: the wheel after the last dot.",
+            "The formatting buttons stand right at the description you are writing.",
+            "What you type is safer: a card that something else takes the place of is saved, and what you, another device and Claude write in one description all stays.",
+            "Mac: the mouse pointer goes back to an arrow when it should.",
+        ]),
         // 1.0.3 (round 44): the first day with HITList as George's main app.
         Entry(version: "1.0.3", items: [
             "Descriptions are a little editor: bold, italic, underline, bullets, numbers and links. Return starts a new line on the Mac, and lists carry on by themselves.",

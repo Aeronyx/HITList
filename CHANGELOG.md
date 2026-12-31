@@ -5,6 +5,70 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 1.0.4
+
+George's notes on 1.0.3, and the reviews 1.0.3 went out without (round 45, `dev/briefs/ROUND-45.md`).
+
+Sync:
+
+- **iPhone: changes from your other devices arrive while HITList is closed.** A change that woke HITList was given up after a second, because sync was still
+  starting; the phone then stayed behind until it was opened.
+- **A dropped connection heals itself.** A request iCloud does not answer is given up after about fifteen seconds and asked again at once; while HITList is open
+  no more than half a minute passes between two tries, and any sign that the network is back starts one right away.
+- "Can't reach iCloud" is said in words and in gray, as being offline is, with **Try Now**. No error codes anywhere. After a minute without an answer it says
+  so when a VPN is on.
+- What you change under a task after it was deleted on another device stays.
+
+Dates:
+
+- **Picking a date starts with the days, not a calendar.** Today, Tomorrow, This weekend, Next week and No date are full-width rows with the day each one means;
+  one press sets it. Pick a date…, Time and Repeat open in the same place, with a way back. A time or a repeat stays when only the day changes. The same menu
+  opens from the editor, quick add, a row's Reschedule…, the board, Shared Tasks and Review Inbox.
+- iPhone: it comes from the bottom, under the thumb; in quick add it takes the keyboard's place and gives it back.
+- Mac: it never covers the task's title. The arrow keys and Return pick a row; T, M, W and N take the four days.
+
+On the iPhone:
+
+- **Browse is the fourth button of the bar**, so Groups, labels, filters, search and Completed are one press away. Pressed again it goes to its top, then into
+  its search.
+- **The Flipboard is the round button at the bottom left**, on every page, and a row in Browse. The board itself is as it was.
+- The top right holds the same two buttons everywhere, as on the Mac: the page's own and Settings.
+- Undo messages stand above the two round buttons.
+- Fixed: on iOS 26 one of Browse's buttons was hidden behind a "…" beside your name.
+
+The app icon, and updates:
+
+- **The app icon shows how many tasks are due today**, right even while HITList is closed. Settings → General turns it off or adds the overdue ones.
+- **HITList tells you when an update is out**, once for each version, on the iPhone and iPad too.
+
+Sounds and colors:
+
+- **New sounds**: adding a task loads (chk-chk), completing one fires a soft shot. Extras → Sound set → Classic brings Drop and Bubble back. A sound you had
+  chosen, your own or none stays.
+- **A color wheel** for Groups, labels and filters, after the last dot, with the hex value to type or paste. A color too dark to read is drawn lighter in lists.
+
+Descriptions:
+
+- **The formatting buttons stand right at the description you are writing**, in its own box.
+- What you type in a task's card is saved when a new task, a reminder or another list takes its place. A shared task's card is saved when you leave the app.
+- You, another device and Claude can write in the same description at once: everyone's lines stay.
+- iPhone: a gray word the keyboard only suggests is no longer saved, in a description or a title.
+- New Task no longer empties a task you have begun. Lists pasted from other apps keep all their words.
+
+More:
+
+- The label that hides a task from Claude (@private) shows a lock and a color of its own as soon as you type it.
+- A switch that becomes a task is due today, every day, until you flip it. It is in Upcoming too, and never overdue.
+- Mac: the mouse pointer no longer stays an I-beam after a card closes or when something covers a text field.
+- Sorting by hand: what you deleted on one device no longer comes back when something is dragged past it on another (sub-tasks, Groups, filters and Switchboards
+  too); a row lands at the height it is let go; a Group's order leaves the Inbox's alone; rows moved on two devices at once both stay where they were put.
+- Siri acts only on the task or Group you name, and always writes your note. A repeating task said to be done twice is done once, and "not done after all" brings
+  it back.
+- Spoken tasks keep their last words after Return, even if you go to another list.
+- What you are typing stays when you come in from a reminder, a widget or the Lock Screen: what you tapped opens once your card is closed.
+- Checks on widgets and the Lock Screen count the next day too while iCloud can't be reached. A task that couldn't be saved is no longer added twice.
+- American spelling throughout.
+
 ## 1.0.3 — build 41, 2026-12-29
 
 The first day with HITList as the main app (round 44, `dev/briefs/ROUND-44.md`).

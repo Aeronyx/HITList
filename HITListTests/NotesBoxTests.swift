@@ -490,14 +490,19 @@ final class NotesBoxTests: XCTestCase {
             }
         }
         try open(VStack { ForEach([0, 0.5, 1], id: \.self) { Foot(together: $0, name: "\($0)", places: places) } })
-        XCTAssertEqual(places.of["0.0"]?.height, 88)
-        XCTAssertEqual(places.of["0.5"]?.height, 68)
-        XCTAssertEqual(places.of["1.0"]?.height, 48, "40 pt less: as much as the description's buttons take on the iPhone")
-        XCTAssertEqual(places.of["0.0 chips"], CGRect(x: 0, y: 0, width: 337, height: 32))
-        XCTAssertEqual(places.of["1.0 chips"], CGRect(x: 0, y: 8, width: 337 - 112 - 8, height: 32), "in the middle of the line, 8 pt off the ×")
+        func same(_ a: CGRect?, _ b: CGRect, _ words: String = "", line: UInt = #line) {
+            guard let a else { return XCTFail("never laid out \(words)", line: line) }
+            // An iPhone's screen lays out in thirds of a point.
+            for (x, y) in [(a.minX, b.minX), (a.minY, b.minY), (a.width, b.width), (a.height, b.height)] { XCTAssertEqual(x, y, accuracy: 0.34, words, line: line) }
+        }
+        XCTAssertEqual(places.of["0.0"]?.height ?? 0, 88, accuracy: 0.34)
+        XCTAssertEqual(places.of["0.5"]?.height ?? 0, 68, accuracy: 0.34)
+        XCTAssertEqual(places.of["1.0"]?.height ?? 0, 48, accuracy: 0.34, "40 pt less: as much as the description's buttons take on the iPhone")
+        same(places.of["0.0 chips"], CGRect(x: 0, y: 0, width: 337, height: 32))
+        same(places.of["1.0 chips"], CGRect(x: 0, y: 8, width: 337 - 112 - 8, height: 32), "in the middle of the line, 8 pt off the ×")
         for name in ["0.0", "0.5", "1.0"] {
-            XCTAssertEqual(places.of["\(name) buttons"]?.maxX, 337)
-            XCTAssertEqual(places.of["\(name) buttons"]?.maxY, places.of[name]?.height, "\(name): the pill stays")
+            XCTAssertEqual(places.of["\(name) buttons"]?.maxX ?? 0, 337, accuracy: 0.34)
+            XCTAssertEqual(places.of["\(name) buttons"]?.maxY ?? 0, places.of[name]?.height ?? -1, accuracy: 0.34, "\(name): the pill stays")
         }
     }
 }

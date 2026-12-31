@@ -37,9 +37,8 @@ final class RepeatPickerUITests: XCTestCase {
         snapshot("02 Date menu, Repeat")
 
         element("repeatCustom").tap()
-        let card = element("repeatCustomCard")
-        XCTAssertTrue(card.waitForExistence(timeout: 5), "Custom in the card's place")
         let summary = element("repeatCustomSummary")
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), "Custom in the card's place")
         XCTAssertTrue(summary.label.hasPrefix("Every "), summary.label)
         snapshot("03 Custom, weekly")
 

@@ -102,11 +102,18 @@ final class FlipboardButtonTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         window.rootViewController = UIHostingController(rootView: MobileShell(place: .constant(ShellPlace(tab: tab)))
-            .environment(popouts ?? PopoutController()).modelContainer(ModelContainerFactory.preview()))
+            .environment(popouts ?? PopoutController(draftDefaults: Self.noDrafts())).modelContainer(ModelContainerFactory.preview()))
         window.isHidden = false
         window.layoutIfNeeded()
         XCTAssertTrue(wait { self.titles(in: window) == [tab.title] }, "\(tab.title) is up")
         return window
+    }
+
+    /// A half-typed task another test left behind would hold what is asked for from outside (`PopoutController.holdsTyping`).
+    private static func noDrafts() -> UserDefaults {
+        let defaults = UserDefaults(suiteName: "FlipboardButtonTests")!
+        defaults.removePersistentDomain(forName: "FlipboardButtonTests")
+        return defaults
     }
 
     private func close(_ window: UIWindow) {
