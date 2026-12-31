@@ -100,14 +100,28 @@ private struct TextPointer: ViewModifier {
     /// What the pointer has to be at `place` of `window` for the text that is there; nil where one can't write.
     static func pointer(in window: NSWindow, at place: NSPoint) -> NSCursor? {
         guard window.attachedSheet == nil, let root = window.contentView?.superview ?? window.contentView else { return nil }
-        var view = root.hitTest(place)
+        let hit = root.hitTest(place)
+        var view = hit
         while let now = view {
             if let text = now as? PointerText { return text.pointer(at: text.convert(place, from: nil)) }
             if let text = now as? NSTextView { return text.isEditable ? .iBeam : nil }
             if let field = now as? NSTextField { return field.isEditable && field.isEnabled ? .iBeam : nil }
             view = now.superview
         }
+        // Before macOS 27 a hit test ends at SwiftUI's own view for a field that shares its place with a gesture (a Group's name, whose whole
+        // box takes the click), though a click there writes: the field that stands there counts.
+        if #unavailable(macOS 27), let hit, hasField(hit, at: place) { return .iBeam }
         return nil
+    }
+
+    /// A field at `place` that is drawn together with `view`. What stands in a hosting view of its own further in, the sidebar's search under
+    /// quick add's backdrop, is another layer: there the hit test's word is right.
+    private static func hasField(_ view: NSView, at place: NSPoint) -> Bool {
+        view.subviews.contains { sub in
+            guard !sub.isHidden, sub.alphaValue > 0.01, sub.bounds.contains(sub.convert(place, from: nil)) else { return false }
+            if let field = sub as? NSTextField { return field.isEditable && field.isEnabled }
+            return !NSStringFromClass(type(of: sub)).contains("HostingView") && hasField(sub, at: place)
+        }
     }
 
     private static func settle() {
