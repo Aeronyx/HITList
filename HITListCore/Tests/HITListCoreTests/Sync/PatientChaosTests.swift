@@ -93,6 +93,9 @@ final class PatientChaosTests: XCTestCase {
         // Tasks everybody changes at once, each a field of its own: what each device last gave it.
         let field = ["A": "title", "B": "notes", "C": "locationName"]
         var shared: [String: [String: String]] = [:]
+        // Trees that everybody makes, changes, moves and deletes: when each task was last touched by a person, and last deleted,
+        // itself or a task it was ever put under.
+        var touched: [String: Int64] = [:], deleted: [String: Int64] = [:], parents: [String: Set<String>] = [:]
         for device in devices {
             device.launch(seed: seed)
             await device.core.start()
@@ -155,7 +158,43 @@ final class PatientChaosTests: XCTestCase {
                 shared[key]?[name] = "v\(counter)"
                 say("\(name) changes \(key) to v\(counter)")
                 device.inBackground { await core.localChanged([taskKey(key)]) }
-            case 48..<55:
+            case 48..<51: // in the trees
+                let here = ((try? await device.store.records()) ?? []).filter { $0.key.type == "TaskItem" && $0.key.name.hasPrefix("T") }
+                let tops = here.filter { $0.fields["parent"] == nil }
+                let withLines = Set(here.compactMap { record -> String? in if case .reference(let name)? = record.fields["parent"] { name } else { nil } })
+                counter += 1
+                var keys: Set<SyncKey> = []
+                switch random.below(10) {
+                case 0..<4:
+                    let key = "T\(counter)", parent = random.chance(70) ? random.pick(tops)?.key.name : nil
+                    var fields: [String: SyncValue] = ["title": .string("t\(counter)"), "createdAt": stamp, "updatedAt": stamp]
+                    if let parent { fields["parent"] = .reference(parent); parents[key, default: []].insert(parent) }
+                    await device.store.put(SyncRecord(type: "TaskItem", name: key, fields: fields))
+                    keys = [taskKey(key)]
+                    say("\(name) makes \(key) under \(parent ?? "-")")
+                case 4..<6:
+                    guard let one = random.pick(here) else { continue }
+                    await device.store.edit(one.key, ["title": .string("t\(counter)"), "updatedAt": stamp])
+                    keys = [one.key]
+                    say("\(name) changes \(one.key.name)")
+                case 6..<8: // moves a task of its own, with nothing under it, under another
+                    guard let one = random.pick(tops.filter { !withLines.contains($0.key.name) }),
+                          let to = random.pick(tops.filter { $0.key != one.key }) else { continue }
+                    await device.store.edit(one.key, ["parent": .reference(to.key.name), "updatedAt": stamp])
+                    parents[one.key.name, default: []].insert(to.key.name)
+                    keys = [one.key]
+                    say("\(name) moves \(one.key.name) under \(to.key.name)")
+                default:
+                    guard let one = random.pick(here) else { continue }
+                    await device.store.delete(one.key)
+                    keys = Set(here.filter { $0.key == one.key || $0.fields["parent"] == .reference(one.key.name) }.map(\.key))
+                    for key in keys { deleted[key.name] = time.millis }
+                    say("\(name) deletes \(one.key.name) (\(keys.count))")
+                }
+                for key in keys where deleted[key.name] != time.millis { touched[key.name] = time.millis }
+                let changed = keys
+                device.inBackground { await core.localChanged(changed) }
+            case 51..<55:
                 say("\(name) syncs")
                 device.inBackground { try? await core.syncNow() }
             case 55..<58:
@@ -273,6 +312,23 @@ final class PatientChaosTests: XCTestCase {
                 let record = here.first { $0.key.name == key }
                 for (owner, value) in values.sorted(by: { $0.key < $1.key }) where record?.fields[field[owner]!] != .string(value) {
                     found.append("\(key) on \(device.name): \(owner) left it at \(value), it is \(String(describing: record?.fields[field[owner]!]))")
+                }
+            }
+            // A deletion is dated when the engine takes note of it, a while after it here: nothing is said of what was so close.
+            let close: Int64 = 60_000
+            for (key, last) in touched.sorted(by: { $0.key < $1.key }) {
+                let ends = ([key] + (parents[key] ?? [])).compactMap { deleted[$0] }
+                let isHere = here.contains { $0.key.name == key }
+                if !isHere, !ends.contains(where: { $0 > last - close }) { found.append("\(key) is not on \(device.name), touched after every deletion") }
+                if isHere, let own = deleted[key], own > last + close { found.append("\(key) is on \(device.name), deleted long after it was last touched") }
+            }
+            for record in here {
+                guard let same = there.first(where: { $0.key == record.key })?.record else { continue }
+                for name in ["title", "notes", "locationName"] where record.fields[name] != same.fields[name] {
+                    found.append("\(record.key.name) on \(device.name): \(name) is not as iCloud has it")
+                }
+                if case .reference(let parent)? = record.fields["parent"], !here.contains(where: { $0.key.name == parent }) {
+                    found.append("\(record.key.name) on \(device.name) is under a task that is not there")
                 }
             }
             if Set(here.map(\.key)) != Set(there.map(\.key)) { found.append("\(device.name) and iCloud hold different items") }
