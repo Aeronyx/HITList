@@ -31,7 +31,8 @@ The memory folder loads into every session in this folder and holds the same rul
 - The next brief is 248, the next round 46, the next release 1.0.4, then 1.0.5 (each release adds 0.0.1).
 - **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
   large import gains by it; it wants the two reviewers of any change to how a store moves).
-- **CI**: @@CI@@ A push gets everyday depth and each night the whole; it waits for a machine, which GitHub often has not: a run that failed with no
+- **CI**: the round's last tree is green here at full depth and on iOS 26; on macOS 26 one timing test and a crash of the test process itself were left, the latter since mended:
+  read the run that George's push starts. A push gets everyday depth and each night the whole; it waits for a machine, which GitHub often has not: a run that failed with no
   step run is started again (`gh run rerun`), not investigated. What macOS 26 does is asked in a quarter of an hour with a temporary `probe/…` branch
   (George's word is needed for a push).
 - **Not known here**: what `ROUND-45.md` lists as not proven: the new sounds to an ear, a real trackpad on the Mac's lists, a push that launches the app on

@@ -122,7 +122,9 @@ The supervisor's own: the tests GitHub fails, the screen tests 1.0.3 never ran, 
 - **The iPhone's suite** (iOS 27.2 simulator): 3,797 tests, 0 failures, 12 skipped. Screen tests on an iPhone 16: 247 of 58 classes, everything the round touched among them; on
   an iPhone SE, a folded iPhone Duo and an iPad mini what differs there. What failed was looked at in its recording: two faults of the app (the color wheel, VoiceOver's word for the
   dot on the gear), the rest the tests' own.
-- **macOS 26.7.3 and iOS 26, on GitHub**: @@GITHUB@@
+- **macOS 26.7.3 and iOS 26, on GitHub**: iOS 26 is green (3,792 tests, one on its second try). macOS 26, five times whole: core and the scripts green each time; the
+  app's suite went from 14 failures and a crash to one timing test (`InlineAddRoomTests/testTheCardStaysWholeAsItGrows`: the slow machine drew a glide in one step) and a crash
+  of a test process whose card outlived its store, for which the tests' last stores now stay longer (`ModelContainerFactory.preview`; not asked of GitHub again).
 - **The real iCloud** (Development, side stores), twice, the second time with the review's mends in: two devices changing the same tasks and a third fetching 3,009 records, with
   some thirty requests cut off on purpose each time and apps killed on the way. The same on every device and in iCloud, record by record.
 - **The update for real**: 1.0.3 with 46 rows and its settings on a simulator, 1.0.4 over it, opened twice: every row the same. The engine launched cold twice: no crash,
