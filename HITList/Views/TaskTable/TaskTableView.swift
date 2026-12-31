@@ -73,7 +73,8 @@ final class TaskTableView: NSTableView {
             let number = window.windowNumber
             // A moment later: the next page may have a field that asks for them.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                guard let next = Self.all.allObjects.first(where: { $0.window?.windowNumber == number }), let window = next.window, window.firstResponder === window else { return }
+                guard !CompletedSearchHandoff.handsTheKeys, let next = Self.all.allObjects.first(where: { $0.window?.windowNumber == number }),
+                      let window = next.window, window.firstResponder === window else { return }
                 window.makeFirstResponder(next)
             }
         }
