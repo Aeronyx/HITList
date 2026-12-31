@@ -1,0 +1,145 @@
+#if os(macOS)
+import XCTest
+import AppKit
+import SwiftUI
+import SwiftData
+import SQLite3
+import HITListCore
+@testable import HITList
+
+/// Brief 247c in the Mac's own window: a spoken task on its way as its card goes, a save that fails under the card, and the row of a task
+/// whose card was closed.
+@MainActor
+final class Review247cMacTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext { container.mainContext }
+    private var defaults: UserDefaults!
+    private var suite = ""
+    private var popouts: PopoutController!
+    private var road: (@MainActor ([String]) -> SpeechSource)!
+    private var heard: [SpeechListenerTests.HandSpeech] = []
+    private var window: NSWindow?
+    private var folder: URL?
+    private static var kept: [ModelContainer] = []
+
+    override func setUp() async throws {
+        container = ModelContainerFactory.preview()
+        for model in try context.fetch(FetchDescriptor<TaskItem>()) { context.delete(model) }
+        try context.save()
+        suite = "review-247c-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+        popouts = PopoutController(draftDefaults: defaults, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))
+        popouts.soloLifetime = .seconds(60)
+        road = SpeechListener.road
+        SpeechListener.road = { [unowned self] _ in
+            let speech = SpeechListenerTests.HandSpeech()
+            self.heard.append(speech)
+            return speech
+        }
+    }
+
+    override func tearDown() async throws {
+        popouts.closeAll()
+        window?.contentView = nil
+        window?.close()
+        window = nil
+        SpeechListener.road = road
+        defaults.removePersistentDomain(forName: suite)
+        Self.kept.append(container)
+        container = nil
+        if let folder { try? FileManager.default.removeItem(at: folder) }
+    }
+
+    private func views<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
+        (view as? V).map { [$0] } ?? [] + view.subviews.flatMap { views(type, in: $0) }
+    }
+
+    private struct CardProbe: NSViewRepresentable {
+        final class ProbeView: NSView {}
+        func makeNSView(context: Context) -> ProbeView { ProbeView() }
+        func updateNSView(_ view: ProbeView, context: Context) {}
+    }
+
+    /// A list's "Add task", its card open.
+    private func openCard() throws -> HighlightNSTextView {
+        popouts.openQuickAdd(.inbox, placement: .inline("list"))
+        let size = CGSize(width: 700, height: 400)
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: 200), size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        let list = VStack {
+            InlineAddRow(context: .inbox, key: "list").fixedSize(horizontal: false, vertical: true).background(CardProbe()).frame(width: 560)
+            Spacer()
+        }
+        window.contentView = NSHostingView(rootView: list.popoutHost(popouts, style: .panel).environment(popouts).modelContainer(container)
+            .preferredColorScheme(.dark).frame(width: size.width, height: size.height))
+        window.makeKeyAndOrderFront(nil)
+        self.window = window
+        EventLoop.wait(0.8)
+        let field = try XCTUnwrap(views(HighlightNSTextView.self, in: XCTUnwrap(window.contentView)).first)
+        window.makeFirstResponder(field)
+        EventLoop.wait(0.1)
+        return field
+    }
+
+    private func pressReturn() {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            window?.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window?.windowNumber ?? 0, context: nil, characters: "\r",
+                                               charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+        }
+    }
+
+    private func speak(_ words: String) throws -> SpeechListenerTests.HandSpeech {
+        let window = try XCTUnwrap(window), probe = try XCTUnwrap(views(CardProbe.ProbeView.self, in: XCTUnwrap(window.contentView)).first)
+        let card = probe.convert(probe.bounds, to: nil).insetBy(dx: 0, dy: HITSpacing.xs), metrics = QuickAddPopout.Metrics.inline
+        let pill = NSPoint(x: card.maxX - metrics.sides - ConfirmPill.width / 2, y: card.minY + metrics.bottom + ConfirmPill.height / 2)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(NSEvent.mouseEvent(with: type, location: pill, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                                                pressure: type == .leftMouseUp ? 0 : 1)!)
+            EventLoop.wait(0.03)
+        }
+        EventLoop.wait(0.1)
+        let speech = try XCTUnwrap(heard.last, "the pill was not hit")
+        speech.out.yield(.listening)
+        speech.out.yield(.words(words))
+        EventLoop.wait(0.3)
+        return speech
+    }
+
+    private func tasks() throws -> [TaskItem] { try context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.createdAt)])) }
+
+    // MARK: A save that fails
+
+    /// The card says that the task can't be saved and keeps its words. Return again, with room: one task.
+    func testATaskThatCouldNotBeSavedIsAddedOnceAfterwards() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Review247cMac-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        self.folder = folder
+        let file = folder.appending(path: "HITList.store")
+        container = ModelContainerFactory.open(schema: HITListSchema.schema, url: file, useCloudKit: false).container
+        func sql(_ words: String) {
+            var db: OpaquePointer?
+            XCTAssertEqual(sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+            defer { sqlite3_close(db) }
+            XCTAssertEqual(sqlite3_exec(db, words, nil, nil, nil), SQLITE_OK, words)
+        }
+        context.insert(TaskItem(title: "Kept"))
+        try context.save()
+        let field = try openCard()
+        sql("create trigger no_insert before insert on ZTASKITEM begin select abs(-9223372036854775807 - 1); end;")
+        field.insertText("Buy milk", replacementRange: field.selectedRange())
+        EventLoop.wait(0.3)
+        pressReturn()
+        EventLoop.wait(0.4)
+        XCTAssertEqual(field.string, "Buy milk", "it stays in the card")
+        XCTAssertEqual(try tasks().map(\.title), ["Kept"], "a task that is not saved is not in the list")
+        sql("drop trigger no_insert;")
+        pressReturn()
+        EventLoop.wait(0.4)
+        XCTAssertEqual(field.string, "")
+        XCTAssertEqual(try tasks().map(\.title), ["Kept", "Buy milk"])
+    }
+}
+#endif

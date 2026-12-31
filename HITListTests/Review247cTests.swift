@@ -109,4 +109,42 @@ final class Review247cTests: XCTestCase {
         _ = try IntentActions.changeTask(gate.id, SiriRequest(note: "Flat 112, ring twice"), in: context, now: now)
         XCTAssertEqual(gate.notes, "12\nFlat 112, ring twice")
     }
+
+    // MARK: A save that fails
+
+    /// A store in a file that refuses every new task, as a full disk does.
+    private func openOnAFullDisk() throws -> () throws -> Void {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Review247c-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        self.folder = folder
+        let file = folder.appending(path: "HITList.store")
+        container = ModelContainerFactory.open(schema: HITListSchema.schema, url: file, useCloudKit: false).container
+        try insert("Kept")
+        func sql(_ words: String) throws {
+            var db: OpaquePointer?
+            XCTAssertEqual(sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+            defer { sqlite3_close(db) }
+            XCTAssertEqual(sqlite3_exec(db, words, nil, nil, nil), SQLITE_OK, words)
+        }
+        try sql("create trigger no_insert before insert on ZTASKITEM begin select abs(-9223372036854775807 - 1); end;")
+        return { try sql("drop trigger no_insert;") }
+    }
+
+    /// "HITList couldn't save that": said again once there is room, it is one task and not two. What the person changed before it, which no
+    /// save has taken either, is not lost over it.
+    func testATaskThatCouldNotBeSavedIsNotAddedTwice() throws {
+        let makeRoom = try openOnAFullDisk(), card = QuickAddDraft(context: .inbox, text: "Eggs #Groceries")
+        let kept = try XCTUnwrap(context.fetch(FetchDescriptor<TaskItem>()).first)
+        kept.title = "Kept, and renamed"
+        XCTAssertThrowsError(try IntentActions.addSpokenTask("Buy milk #Groceries", group: nil, in: context, now: now))
+        XCTAssertThrowsError(try SeveralTasks.add([card], parser: QuickAddParser(now: now), groups: [], in: context))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<TaskItem>()).map(\.title), ["Kept, and renamed"])
+        try makeRoom()
+        try IntentActions.addSpokenTask("Buy milk #Groceries", group: nil, in: context, now: now)
+        _ = try SeveralTasks.add([card], parser: QuickAddParser(now: now), groups: [], in: context)
+        XCTAssertFalse(context.hasChanges)
+        let anew = ModelContext(container)
+        XCTAssertEqual(try anew.fetch(FetchDescriptor<TaskItem>()).map(\.title).sorted(), ["Buy milk", "Eggs", "Kept, and renamed"])
+        XCTAssertEqual(try anew.fetch(FetchDescriptor<Project>()).map { "\($0.name) \($0.tasks?.count ?? 0)" }, ["Groceries 2"])
+    }
 }
