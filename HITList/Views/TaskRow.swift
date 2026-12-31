@@ -460,6 +460,11 @@ struct TaskRowTitle: View {
     /// and only cross-fades with Reduce Motion on.
     private var strikeLine: some View {
         Text(title)
+            #if os(macOS)
+            // In the title's own type: set in the page's 13 pt it broke into other lines than the title, and missed the end of some.
+            .font(HITType.taskTitle(for: islandPlacement))
+            .tracking(HITType.taskTitleTracking)
+            #endif
             .foregroundStyle(.clear)
             .strikethrough(color: Theme.secondaryText)
             .mask(alignment: .leading) {

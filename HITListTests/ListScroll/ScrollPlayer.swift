@@ -68,7 +68,7 @@ final class ScrollPlayer {
 
     private let scroll: NSScrollView
     private var reports: ArraySlice<Report> = []
-    private var frames: [Frame] = []
+    private(set) var frames: [Frame] = []
     private var current: Frame?
     private var mark = 0.0
     private var isDrawn = false
