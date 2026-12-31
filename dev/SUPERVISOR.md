@@ -59,6 +59,8 @@ How George works with you:
   under it, and George's lay in the corner where the tests open their windows. A test that needs a mouse uses `MadeUpMouse.move(over:to:)`.
 - **A failed app test gets a second try, alone** (`scripts/test.sh`, since 1.0.1): up to three, never after a crash or a failed build. The summary and
   `build.noindex/logs/second-tries.log` name them. Look at each one: 1.0.1's was the app's own fault.
+- **A race that only GitHub shows** (round 45): start the test here with `-test-iterations 300 -run-tests-until-failure` and slow its host down, `taskpolicy -b -p <pid>`. What
+  never failed here in a thousand runs did so within twenty.
 - **macOS 26 answers a question in a minute** (round 43): this Mac has none, so push a branch `probe/<name>` that carries a workflow of its own
   (`on: push: branches: ['probe/**']`, `runs-on: macos-26`) and runs one program or a few test classes. Begin its script with `set +e`: GitHub's shell
   ends at the first error, before what you wanted printed. Delete the branch when it has answered.

@@ -90,6 +90,15 @@ The supervisor's own: the tests GitHub fails, the screen tests 1.0.3 never ran, 
   that save's answer was lost (new with 240); a task deleted while its save was on its way came back (1.0.3 too); a slow line never finished its first fetch (new
   with 240); "1 change waiting" for good after a reset (1.0.3 too); "sign in again" never said to somebody who looks for less than two minutes at a time. Then
   about 18,000 histories of three devices with everything at once, none lost.
+- **The last morning**, what macOS 26, slow machines and a look at the compiler's warnings still found:
+  - "Sync is stuck" in the Mac's Settings had no Relaunch since 2026-11-02: a button given to `HITMenuRow` without the word `trailing:` was the row's action, made and
+    thrown away. The compiler had said so all along; an unused value is now an error (`-Werror NoUsage`, the app's target).
+  - A sync that a waking Mac asks for was called off by the last word of the sync before it, when that was heard a moment later.
+  - The Mac's lists: a live row's height came a moment after it was measured, and was taken for the width the window had by then. Rows kept a line too many and the end of the list
+    was off. Every row is live before macOS 27 and on a screen that is not Retina.
+  - Completed's field got no keyboard on macOS 26 when a list had it.
+  - The tests: two that stood still for good on a slow machine (a pretend clock moved on before the next request hung; a press whose release was sent after it), and the chaos
+    test called a task lost that had rightly gone with its grandparent.
 
 ## Decided by the supervisor and the builders (George's to reverse)
 
@@ -109,7 +118,7 @@ The supervisor's own: the tests GitHub fails, the screen tests 1.0.3 never ran, 
 
 ## Proof on the merged tree
 
-- **This Mac** (macOS 27.3.1, Xcode 27.3), full depth, with 1.0.4 (42) set as the release sets it: core 1,927 tests and the Mac 4,124, 0 failures, 42 skipped.
+- **This Mac** (macOS 27.3.1, Xcode 27.3), full depth: core 1,927 tests and the Mac 4,125, 0 failures, 43 skipped; before the last mends also with 1.0.4 (42) set as the release sets it.
 - **The iPhone's suite** (iOS 27.2 simulator): 3,797 tests, 0 failures, 12 skipped. Screen tests on an iPhone 16: 247 of 58 classes, everything the round touched among them; on
   an iPhone SE, a folded iPhone Duo and an iPad mini what differs there. What failed was looked at in its recording: two faults of the app (the color wheel, VoiceOver's word for the
   dot on the gear), the rest the tests' own.

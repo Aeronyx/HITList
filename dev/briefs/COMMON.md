@@ -82,8 +82,13 @@ session's simulator, never quit George's `/Applications/HITList.app`, and quit a
   sent and had no answer for is remembered, every one of them (`SyncCore+Sent`). `-rehearsalPatience <s>` (Debug, a side store) cuts requests off on the real service.
 - **After a failed save `takeBack()`**, and nothing else: before macOS and iOS 27 a row somebody holds goes on saying what was refused until the second read.
 - **A `ModelContext` does not keep its container**: `open(…).container.mainContext` read in one line ends the test process without a word. Hold the container.
-- **A made-up click**: post the button's release to the queue first, then send the press, then `EventLoop.turn`. macOS 26's fields and tables wait inside the
-  press, and a gesture without its end hangs there for good.
+- **A made-up click** is `EventLoop.click(_:in:)`: the button's release is in the queue before the press. Fields and tables wait inside the press, on macOS 26 more than on
+  27, and a gesture without its end hangs there for good, the whole run with it.
+- **A control at a row's end is `HITMenuRow(…, trailing: { … })`**, with the word: without it the closure may be the row's action, and the button is made and thrown away.
+- **A pretend clock**: move it on only when the next request hangs, and ask the clock first, then whether something hangs (`Phone.hangs`). No test waits for good.
+- **What fails on GitHub alone** shows here on a slowed-down copy: `xcodebuild test-without-building … -test-iterations 300 -run-tests-until-failure`, and meanwhile
+  `taskpolicy -b -p <pid of the test's HITList>`. GitHub's Mac besides: scroll bars that always show (a list is 17 pt narrower: aim by the card's edge, never by the window's),
+  no window in front (no `isKeyWindow`), one pixel a point.
 - **"Critical process HITList crashed in (null)"** in a simulator's run is not that run's: a test host of the Mac, also named HITList, ended at that moment.
 - **No `lldb`, `sample`, `leaks`, `heap`, `vmmap`, `xctrace --attach`**: since macOS 27.3.1 they ask for a password, and while that dialog waits every simulator hangs.
 - Screen tests: `-collect-test-diagnostics never` (250 MB for each failure, and a bundle that is not whole); the dimmed page behind a card is a "Close" too (ask for
