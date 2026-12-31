@@ -107,7 +107,11 @@ final class CalendarEventsUITests: XCTestCase {
         XCTAssertTrue(event(containing: "Reply to Sam about the lease").waitForExistence(timeout: 5), "the copy shows among today's events")
         XCTAssertTrue(toast.waitForNonExistence(timeout: 8), "the toast goes by itself")
 
-        task.press(forDuration: 1.0)
+        // The event has the task's name and stands above it, and has pushed the task under the bar.
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'taskRow' AND label BEGINSWITH 'Reply to Sam'")).firstMatch
+        app.swipeUp(velocity: .slow)
+        XCTAssertTrue(row.waitForExistence(timeout: 3) && row.isHittable, "the task itself")
+        row.press(forDuration: 1.0)
         XCTAssertTrue(item.waitForExistence(timeout: 3))
         item.tap()
         XCTAssertTrue(toast.waitForExistence(timeout: 5))

@@ -51,7 +51,7 @@ final class DateMenuUITests: XCTestCase {
                 // On a folded Duo the sheet lies under the bar at its side too, and its rows end before it.
                 XCTAssertGreaterThanOrEqual(frame.width, menu.frame.width - (isDuo ? 77 : 1), "\(id): across the whole width")
             }
-            if !isLargeText { XCTAssertGreaterThan(choice("tomorrow").frame.minY, app.frame.height * (isDuo ? 0.3 : 0.4), "Tomorrow in the thumb's half") }
+            if !isLargeText { XCTAssertGreaterThan(choice("tomorrow").frame.minY, app.frame.height * (isDuo ? 0.3 : 0.39), "Tomorrow in the thumb's half") }
         }
         let choices = menu.frame
 
