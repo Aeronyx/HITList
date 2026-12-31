@@ -86,9 +86,11 @@ final class LiveTaskCenter {
     func remove(_ taskID: UUID) async {
         await inTurn {
             for entry in self.screen.entries where entry.taskID == taskID { await self.screen.end(entry.id, last: nil, until: nil) }
-            // The toast's Undo: what was to appear by itself before it was shown by hand still does.
+            // The toast's Undo: what was to appear by itself before it was shown by hand still does. Asked for now: the iPhone may be put
+            // away next, and nothing looks again before the task's time.
             if let was = self.replaced.removeValue(forKey: taskID), let due = was.due, self.clock().timeIntervalSince(was.at) < Self.undoLasts {
                 self.forget(taskID, due: due)
+                await self.plan()
             }
             self.readShown()
         }

@@ -441,6 +441,17 @@ final class LiveTaskTests: XCTestCase {
         XCTAssertEqual(screen.entries.map(\.phase), [.planned], "it was to appear at 13:00, and no longer does")
     }
 
+    /// And the iPhone put away right after it: nothing looks again before the task's time.
+    func testUndoOfShowPlansWhatComesByItselfAtOnce() async throws {
+        byThemselves = true
+        let task = try add("Haircut", due: at(14), hasTime: true, reminds: 15)
+        await center.look()
+        try await center.show(task.id)
+        await center.remove(task.id)
+        XCTAssertEqual(screen.entries.map(\.phase), [.planned])
+        XCTAssertEqual(screen.appearances["Haircut"], at(13))
+    }
+
     /// Three that were there and have been swiped away take nobody's place.
     func testReviewSwipedOnesDoNotKeepTheNextOneOut() async throws {
         byThemselves = true

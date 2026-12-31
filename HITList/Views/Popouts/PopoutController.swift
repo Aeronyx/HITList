@@ -304,16 +304,23 @@ final class PopoutController {
     /// stored card is open in another window.
     @discardableResult
     func reopenStoredQuickAdd() -> Bool {
+        hasLookedForACard = true
         for key in Preferences.legacyQuickAddDraftKeys { draftDefaults.removeObject(forKey: key) }
         #if DEBUG
         if openDebugInlineCard() { return true }
         #endif
-        guard state.quickAdd == nil, let stored = QuickAddDraftStore.load(from: draftDefaults),
-              !Self.liveCards.contains(stored.cardID) else { return false }
+        guard state.quickAdd == nil, let stored = storedCard else { return false }
         setTask(nil)
         update { $0.openQuickAdd(stored.draft.context, placement: .floating, id: stored.cardID) }
         return true
     }
+
+    /// The card that was open when the app was ended, unless another window has it.
+    private var storedCard: QuickAddDraftStore.Stored? {
+        QuickAddDraftStore.load(from: draftDefaults).flatMap { Self.liveCards.contains($0.cardID) ? nil : $0 }
+    }
+    /// `reopenStoredQuickAdd` has run: with the window's popouts, a moment after the lists in it come up.
+    @ObservationIgnored private var hasLookedForACard = false
 
     #if DEBUG
     /// Developer aid for window captures without clicks (brief 49), Debug builds only: launched with
@@ -686,6 +693,13 @@ final class PopoutController {
     func nextTask(isBegun: Bool) {
         nextTaskIsBegun = isBegun
         if isBegun { dismissAddedToast() }
+    }
+
+    /// Something is typed in the quick-add card that is up, or in the one that is about to come back at a launch: whatever is opened from
+    /// outside, a reminder's task or a widget's page, would close the card over it, so it waits (`IntentRouting`).
+    var holdsTyping: Bool {
+        guard let card = state.quickAdd else { return !hasLookedForACard && storedCard != nil }
+        return !card.isClosing && (nextTaskIsBegun || QuickAddDraftStore.draft(for: card.id, from: draftDefaults) != nil)
     }
 
     /// Where the open inline card stands in its window (a list's, a board day's), so the toast keeps clear of it.

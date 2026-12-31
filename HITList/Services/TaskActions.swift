@@ -10,6 +10,8 @@ enum TaskActions {
     static func create(from parsed: QuickAddResult, defaultProject: Project?, defaultLabel: TaskLabel?, in context: ModelContext) throws -> TaskItem {
         let title = TaskLimits.clampedTitle(parsed.title)
         guard !title.isEmpty else { throw ActionError.emptyTitle }
+        // Under a held save nothing is saved here, and nothing can fail: a thousand pasted lines never ask this a thousand times.
+        let waiting: Set<PersistentIdentifier> = holdsSaves ? [] : Set(context.insertedModelsArray.map(\.persistentModelID))
 
         var project = defaultProject
         if let name = parsed.projectName { project = try group(typed: name, in: context) }
@@ -35,7 +37,11 @@ enum TaskActions {
             task.locationName = location
         }
         context.insert(task)
-        try context.saveUnlessHeld()
+        do { try context.saveUnlessHeld() } catch {
+            // Whoever asked is told that it was not added, and asks again: left here, the next save would add this one as well.
+            context.takeBackNew(since: waiting)
+            throw error
+        }
         return task
     }
 

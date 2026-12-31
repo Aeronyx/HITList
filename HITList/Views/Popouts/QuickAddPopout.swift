@@ -868,27 +868,13 @@ struct QuickAddPopout: View {
         let result = draft.result(parser)
         guard !result.title.isEmpty, !hasSavedForClose else { return }
         do {
-            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame).
-            let arrives = HITMotion.enter(reduceMotion: reduceMotion)
-            let notes = TaskLimits.clampedNotes(TaskNotes.savedParts(draft.notes).kept)
-            let added: PopoutController.AddedToast.Added, place: String
-            if group(result.projectName) == .sharedTasks {
-                // Into the shared store, for the people it is shared with (brief 64).
-                let row = try withAnimation(arrives) { try TaskActions.createShared(from: result, notes: notes, subtasks: draft.subtaskTitles) }
-                added = .shared(SharedTaskRef(row))
-                place = SharedTasksGroup.name
-            } else {
-                let task = try withAnimation(arrives) { try TaskActions.create(from: result, defaultProject: nil, defaultLabel: nil, in: modelContext) }
-                if !notes.isEmpty {
-                    task.notes = notes
-                    task.touch() // brief 143: the notes carry their own moment
-                    try? modelContext.save()
-                }
-                try TaskActions.addSubtasks(draft.subtaskTitles, to: task, in: modelContext)
-                added = .task(task.id)
-                // A switch is on the Flipboard and in no list ("Floss every day @Flipboard").
-                place = Flipboard.isMember(task) ? "Flipboard" : task.project?.name ?? "Inbox"
+            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame). With its
+            // description and sub-tasks in one save, or none of it: what is added is never half of what the card holds, nor added twice.
+            let (new, place) = try withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) {
+                try SeveralTasks.add([draft], parser: parser, groups: projects.map(\.name), in: modelContext)
             }
+            let added = new.shared.first.map(PopoutController.AddedToast.Added.shared) ?? new.tasks.first.map(PopoutController.AddedToast.Added.task)
+            guard let added else { return }
             CompletionFeedback.shared.taskAdded() // round 44: once, however many sub-tasks this saved
             errorMessage = nil
             // A task added from the card: the syntax tip has done its work (brief 162).
