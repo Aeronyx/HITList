@@ -166,7 +166,7 @@ Menu { projectButtons } label: { HITChipLabel("Inbox", systemImage: "tray") }
 HITField("Task name", text: $title, autofocus: true).onSubmit(save)
 HITField("Description", text: $notes, axis: .vertical, lineLimit: 1...6)
 HITField("Search projects", text: $search, systemImage: "magnifyingglass", clearable: true)
-HITField("Search", text: $search, focusRequests: searches)   // `searches += 1` puts the caret in it (Browse's magnifying glass)
+HITField("Search", text: $search, focusRequests: searches)   // `searches += 1` puts the caret in it (Browse pressed again in the bar)
 
 // Segmented
 HITSegmented(selection: $priority, segments: Priority.allCases.map {
@@ -316,6 +316,16 @@ since SwiftUI's own scroll positions do nothing to a `List`. Name every section 
 missing the keeper does nothing and the page opens at its top (`ListPlaceKeeperTests.testEveryPageNamesTheRowsItDraws`).
 Today opens at the day (`PageOpening.section`), "↑ 12 overdue" (`OverdueAbove`) in its header. What is kept, and for
 how long: `PagePlaces`. Screen tests that open one store more than once pass `-forgetPlaces`.
+
+## The iPhone's shell (`HITList/Views/Tabs/`)
+`MobileTab` names the pages, `MobileTab.bar` the four the island has a button for: Inbox, Today, Upcoming, Browse. The Flipboard is a page
+as they are, opened by the round button across from the "+" (`FlipboardButton`); while it is on show that button is lit and none of the
+bar's. Both kinds of button are `TabButton`. **To move the round one**: its size and its distance from the edge are
+`IslandMetrics.flipboardButton…`, its corner one line of `MobileShell.chrome`, and the toasts keep clear of it in
+`PopoutHost.phoneToastInsets`.
+- The top right holds two controls on every page of every device: the page's own, then Settings (`screenChrome`).
+- A page asks something of the shell through `mobileChrome?.pages` (`ShellPages`), never through a closure or a `Binding` it is handed.
+- What answers a press is drawn first and by itself (`IslandPill`), the page a frame later (`MobileShell.turn(to:)`).
 
 ## Notes for builders
 - `HITMenuRow("Title") { … }` with a statement closure is a tappable row; a closure that returns a

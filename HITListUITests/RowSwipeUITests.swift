@@ -692,7 +692,7 @@ final class RowSwipeUITests: XCTestCase {
             tab.tap()
             _ = tab.wait(for: \.isSelected, toEqual: true, timeout: 5)
         case .group:
-            let browse = app.buttons["browseButton"].firstMatch
+            let browse = app.buttons["tab-browse"].firstMatch
             XCTAssertTrue(browse.waitForExistence(timeout: 10))
             browse.tap()
             let work = app.collectionViews.firstMatch.buttons

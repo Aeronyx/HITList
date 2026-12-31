@@ -17,7 +17,7 @@ struct GeneralSettingsSection: View {
             // `trailing:` spelled out: a bare trailing closure picks HITMenuRow's action initializer.
             HITMenuRow("Start screen", subtitle: Self.startScreenNote, systemImage: "house", trailing: {
                 Menu {
-                    // Read through startTabValue so a stored "browse" (no longer a tab) ticks Today.
+                    // Read through startTabValue, so that a value that names no page ticks Today.
                     Picker("Start screen", selection: Binding(get: { Preferences.startTabValue(startTab).rawValue },
                                                               set: { startTab = $0 })) {
                         ForEach(Preferences.startScreenChoices) { tab in Text(tab.title).tag(tab.rawValue) }

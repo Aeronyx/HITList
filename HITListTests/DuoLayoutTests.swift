@@ -44,18 +44,19 @@ final class DuoLayoutTests: XCTestCase {
         XCTAssertEqual(AppShell.shell(idiom: .mac, horizontalSizeClass: nil, size: CGSize(width: 900, height: 700)), .split)
     }
 
-    // MARK: Tab ↔ sidebar item
+    // MARK: Page ↔ sidebar item
 
-    func testEveryTabIsItsSidebarRowAndBack() {
-        for tab in MobileTab.allCases {
-            let item = ShellPlace.item(for: tab)
+    func testEveryPageIsItsSidebarRowAndBack() throws {
+        for tab in MobileTab.allCases where tab != .browse {
+            let item = try XCTUnwrap(ShellPlace.item(for: tab))
             XCTAssertEqual(ShellPlace.tab(for: item), tab)
             XCTAssertEqual(ShellPlace(tab: tab).list, item)
         }
         XCTAssertEqual(ShellPlace.item(for: .flipboard), SidebarItem.flipboard)
+        XCTAssertNil(ShellPlace.item(for: .browse), "the sidebar stands where Browse would")
     }
 
-    func testListsThatAreNotTabsHaveNoTab() {
+    func testListsThatAreNoPageHaveNone() {
         XCTAssertNil(ShellPlace.tab(for: .completed))
         XCTAssertNil(ShellPlace.tab(for: .project(UUID())))
         XCTAssertNil(ShellPlace.tab(for: .label(UUID())))
@@ -63,69 +64,50 @@ final class DuoLayoutTests: XCTestCase {
     }
 
     func testAListOpenedFromBrowseIsTheListOnShow() {
-        let project = SidebarItem.project(UUID())
-        XCTAssertEqual(ShellPlace(tab: .today, routes: [.browse]).list, .today, "Browse alone: still the tab's list")
-        XCTAssertEqual(ShellPlace(tab: .today, routes: [.browse, .list(project)]).list, project)
-        let label = SidebarItem.label(UUID())
-        XCTAssertEqual(ShellPlace(tab: .inbox, routes: [.browse, .list(project), .list(label)]).list, label)
+        let project = SidebarItem.project(UUID()), label = SidebarItem.label(UUID())
+        XCTAssertEqual(ShellPlace(tab: .browse, routes: [project]).list, project)
+        XCTAssertEqual(ShellPlace(tab: .browse, routes: [project, label]).list, label)
     }
 
-    func testPickingATabsRowInTheSidebarIsThatTabAtItsRoot() {
-        var place = ShellPlace(tab: .today, routes: [.browse, .list(.completed)])
+    /// Unfolded on Browse's own first screen, the sidebar stands where Browse was, and beside it is the page one came from.
+    func testBesideTheSidebarStandsThePageBrowseWasOpenedFrom() {
+        XCTAssertEqual(ShellPlace(tab: .browse).list, .today, "the start screen: nothing before it")
+        for (tab, item) in [(MobileTab.inbox, SidebarItem.inbox), (.upcoming, .upcoming), (.flipboard, .flipboard)] {
+            var place = ShellPlace(tab: tab)
+            place.tab = .browse
+            XCTAssertEqual(place.list, item)
+            place.tab = .browse
+            XCTAssertEqual(place.list, item, "Browse said twice")
+            place.select(item)
+            XCTAssertEqual(place.tab, .browse, "the sidebar keeps that list: folded again, the phone is on Browse still")
+        }
+    }
+
+    func testPickingAPagesRowInTheSidebarIsThatPageAtItsFirstScreen() {
+        var place = ShellPlace(tab: .browse, routes: [.completed])
         place.select(.upcoming)
-        XCTAssertEqual(place, ShellPlace(tab: .upcoming, routes: []))
+        XCTAssertEqual(place.tab, .upcoming)
+        XCTAssertEqual(place.routes, [])
+        place.select(.flipboard)
+        XCTAssertEqual(place.tab, .flipboard)
     }
 
-    func testPickingAnotherListInTheSidebarOpensItThroughBrowseOnTheCurrentTab() {
+    func testPickingAnotherListInTheSidebarOpensItOnBrowse() {
         let project = SidebarItem.project(UUID())
         var place = ShellPlace(tab: .inbox)
         place.select(project)
-        XCTAssertEqual(place, ShellPlace(tab: .inbox, routes: [.browse, .list(project)]))
+        XCTAssertEqual(place.tab, .browse)
+        XCTAssertEqual(place.routes, [project])
         XCTAssertEqual(place.list, project)
     }
 
-    func testPickingTheListAlreadyOnShowChangesNothing() {
-        var place = ShellPlace(tab: .today, routes: [.browse])
-        place.select(.today)
-        XCTAssertEqual(place.routes, [.browse], "Browse stays pushed when the sidebar keeps Today")
-    }
-
     func testFoldUnfoldRoundTripKeepsAPushedList() {
-        // Phone: Today → Browse → a project. Unfolded, the sidebar shows the project; folded again, the
+        // Phone: Browse → a project. Unfolded, the sidebar shows the project; folded again, the
         // phone is back on that project, with Browse under it.
-        let project = SidebarItem.project(UUID())
-        let phone = ShellPlace(tab: .today, routes: [.browse, .list(project)])
+        let phone = ShellPlace(tab: .browse, routes: [.project(UUID())])
         var unfolded = phone
         unfolded.select(phone.list)
         XCTAssertEqual(unfolded, phone)
-    }
-
-    // MARK: The phone's stack record
-
-    func testPushesAndPopsAreRecorded() {
-        var stack = PhoneStack()
-        stack.appeared(.browse, depth: 1)
-        let project = SidebarItem.project(UUID())
-        stack.appeared(.list(project), depth: 2)
-        XCTAssertEqual(stack.routes, [.browse, .list(project)])
-        stack.sync(count: 1)
-        XCTAssertEqual(stack.routes, [.browse], "popped back to Browse")
-        stack.appeared(.browse, depth: 1)
-        XCTAssertEqual(stack.routes, [.browse], "Browse coming back after the pop rewrites its own slot")
-        stack.sync(count: 0)
-        XCTAssertEqual(stack.routes, [])
-    }
-
-    func testAScreenSeenWithAGapBelowItIsIgnored() {
-        var stack = PhoneStack()
-        stack.appeared(.list(.completed), depth: 3)
-        XCTAssertEqual(stack.routes, [])
-    }
-
-    func testAPathRebuiltFromRoutesHasTheirDepth() {
-        let stack = PhoneStack([.browse, .list(.completed)])
-        XCTAssertEqual(stack.path.count, 2)
-        XCTAssertTrue(PhoneStack().path.isEmpty)
     }
 
     // MARK: Columns
@@ -269,8 +251,9 @@ final class DuoLayoutTests: XCTestCase {
 
     func testOnTheSideTheListsGetTheirRoomBack() {
         XCTAssertEqual(IslandPlacement.bottom.listBottomMargin, IslandMetrics.chromeHeight + HITSpacing.s, "as before")
-        XCTAssertEqual(IslandPlacement.side(.trailing).listBottomMargin, HITSpacing.s,
-                       "nothing at the bottom any more, only the gap above the home indicator")
+        XCTAssertEqual(IslandPlacement.side(.trailing).listBottomMargin,
+                       IslandMetrics.bottomGap + IslandMetrics.flipboardButtonSize + HITSpacing.s,
+                       "only the Flipboard's button stands there (round 45)")
     }
 
     func testTheSideIslandLivesInTheSystemsBarColumn() {
@@ -296,7 +279,7 @@ final class DuoLayoutTests: XCTestCase {
 
     func testTheSideIslandIsTallEnoughForEveryTab() {
         XCTAssertEqual(IslandMetrics.sideHeight,
-                       CGFloat(MobileTab.allCases.count) * IslandMetrics.sideItemHeight + 2 * IslandMetrics.pillInset)
+                       CGFloat(MobileTab.bar.count) * IslandMetrics.sideItemHeight + 2 * IslandMetrics.pillInset)
         XCTAssertGreaterThanOrEqual(IslandMetrics.sideItemHeight, 44, "thumb-sized targets")
         // On the outer display (678 pt tall) the island, the "+" and their gaps leave the top half to the system's
         // own vertical bar (status, toolbar items).
@@ -310,10 +293,12 @@ final class DuoLayoutTests: XCTestCase {
         XCTAssertEqual(trailing.bottom,
                        IslandMetrics.bottomGap + (IslandMetrics.sideAddButtonSize.height - CompletionToast.height) / 2,
                        "centred on the + at the island's foot")
-        XCTAssertEqual(trailing.trailing, HITSpacing.m, "the safe area already keeps it off the bar's column")
+        let besideTheButton = IslandMetrics.flipboardButtonSideGap + IslandMetrics.flipboardButtonSize + HITSpacing.m
+        XCTAssertEqual(trailing.trailing, besideTheButton, "it ends before the Flipboard's button, which stands beside the +")
         XCTAssertEqual(trailing.leading, IslandMetrics.sideInset)
+        XCTAssertGreaterThanOrEqual(382 - 20 - trailing.trailing, 273, "its words have the room they have on an iPhone 16")
         let leading = PopoutHost.phoneToastInsets(for: .side(.leading))
-        XCTAssertEqual(leading.leading, HITSpacing.m)
+        XCTAssertEqual(leading.leading, besideTheButton)
         XCTAssertEqual(leading.trailing, IslandMetrics.sideInset)
     }
 

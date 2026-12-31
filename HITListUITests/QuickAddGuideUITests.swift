@@ -63,7 +63,7 @@ final class QuickAddGuideUITests: XCTestCase {
 
     private func openBrowse() {
         openInbox()
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "Browse opened")
         pause()
     }

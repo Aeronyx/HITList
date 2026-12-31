@@ -202,7 +202,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(Preferences.startTabValue(nil), .today)
         XCTAssertEqual(Preferences.startTabValue("nonsense"), .today, "an unknown value falls back")
         XCTAssertEqual(Preferences.startTabValue("inbox"), .inbox)
-        XCTAssertEqual(Preferences.startTabValue("browse"), .today, "Browse is no longer a tab (brief 35)")
+        XCTAssertEqual(Preferences.startTabValue("browse"), .browse, "a page of the bar again (round 45)")
+        XCTAssertEqual(Preferences.startTabValue("flipboard"), .flipboard, "a page still, though the bar has no button for it")
         XCTAssertEqual(MobileTab(rawValue: Preferences.startTabDefault), .today)
     }
 

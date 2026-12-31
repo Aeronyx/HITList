@@ -2,8 +2,8 @@ import XCTest
 
 /// Brief 184 (George, 2026-12-01: "the top right button box on iOS should be a consistent width … standardize that
 /// widget's width on all pages"): the pill at the top right is the same on every screen. It walks every screen that has
-/// one (the four tabs, Upcoming in both layouts, Browse and every kind of list pushed from it) and measures the pill's
-/// controls: exactly three on each (brief 234), the screen's own, Browse and Settings, each in the same frame, the pill
+/// one (the bar's four pages, Upcoming in both layouts, the Flipboard and every kind of list pushed from Browse) and measures the pill's
+/// controls: exactly two on each (round 45), the screen's own and Settings, each in the same frame, the pill
 /// (their union) and the bolt where they are on every other screen, to half a point.
 ///
 /// With `HITLIST_SHOTS_DIR` set (a folder on the Mac, through `TEST_RUNNER_HITLIST_SHOTS_DIR`), it saves the top of each
@@ -12,7 +12,7 @@ final class ScreenPillUITests: XCTestCase {
     private var app: XCUIApplication!
 
     /// Every control that may stand in the pill: the screen's own (the filter lines, the flip sound, Browse's New…,
-    /// Upcoming's former Layout button), the magnifying glass and the gear.
+    /// Upcoming's former Layout button, the magnifying glass that led to Browse until 1.0.3) and the gear.
     private static let pillControls = ["upcomingLayout", "viewOptions", "flipSound", "browseNew", "browseButton",
                                        "settingsButton"]
 
@@ -50,7 +50,7 @@ final class ScreenPillUITests: XCTestCase {
         app.launch()
         var measures: [Measure] = []
 
-        for tab in ["inbox", "today", "upcoming", "flipboard"] {
+        for tab in ["inbox", "today", "upcoming", "browse", "flipboard"] {
             go(tab)
             measures.append(measure(tab))
         }
@@ -60,10 +60,8 @@ final class ScreenPillUITests: XCTestCase {
         measures.append(measure("upcoming-week"))
         chooseLayout("List")
 
-        // Browse and the lists inside it.
-        go("inbox")
+        // The lists inside Browse.
         openBrowse()
-        measures.append(measure("browse"))
         let pushed: [(String, XCUIElement)] = [
             ("browse-inbox", browseRow("Inbox")),
             ("group", browseRow("Work")),
@@ -93,10 +91,10 @@ final class ScreenPillUITests: XCTestCase {
                 XCTAssertTrue(look.peakMatches(reference), "\(id) on \(m.screen) in 0.9.20's colour: \(look) against \(reference)")
             }
         }
-        // Three controls on every screen, Settings always the last and Browse always before it.
+        // Two controls on every screen, Settings always the last.
         for m in measures {
-            XCTAssertEqual(m.controls.count, 3, "\(m.screen) has \(m.controls.count) controls in its pill: \(m)")
-            XCTAssertEqual(m.controls.suffix(2).map(\.id), ["browseButton", "settingsButton"], m.screen)
+            XCTAssertEqual(m.controls.count, 2, "\(m.screen) has \(m.controls.count) controls in its pill: \(m)")
+            XCTAssertEqual(m.controls.last?.id, "settingsButton", m.screen)
             // Each 36 pt, the narrowest the system's group makes one, and 52 pt from glyph to glyph.
             for control in m.controls {
                 XCTAssertEqual(control.frame.width, 36, accuracy: 0.5, "\(control.id) on \(m.screen)")
@@ -105,7 +103,7 @@ final class ScreenPillUITests: XCTestCase {
                 XCTAssertEqual(b.frame.midX - a.frame.midX, 52, accuracy: 0.5, "\(a.id) to \(b.id) on \(m.screen)")
             }
         }
-        // The same pill, the same three frames and the same bolt on every screen.
+        // The same pill, the same two frames and the same bolt on every screen.
         guard let first = measures.first else { return XCTFail("nothing measured") }
         for m in measures.dropFirst() {
             assertSame(m.pill, first.pill, "the pill on \(m.screen) against \(first.screen)")
@@ -169,21 +167,17 @@ final class ScreenPillUITests: XCTestCase {
     func testATapAroundTheControlsReachesOne() throws {
         app.launch()
         go("inbox")
-        let options = app.buttons["viewOptions"].firstMatch, browse = app.buttons["browseButton"].firstMatch
-        let settings = app.buttons["settingsButton"].firstMatch
-        XCTAssertTrue(options.waitForExistence(timeout: 10) && browse.exists && settings.exists)
-        let first = options.frame, second = browse.frame, third = settings.frame
+        let options = app.buttons["viewOptions"].firstMatch, settings = app.buttons["settingsButton"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 10) && settings.exists)
+        let first = options.frame, second = settings.frame
         let y = first.midY
-        enum Opens { case menu, browse, settings }
+        enum Opens { case menu, settings }
         let taps: [(String, CGFloat, [Opens])] = [
             ("2 pt left of the filter lines", first.minX - 2, [.menu]),
             ("4 pt right of the filter lines", first.maxX + 4, [.menu]),
-            ("the first gap's middle", (first.maxX + second.minX) / 2, [.menu, .browse]),
-            ("4 pt left of the magnifying glass", second.minX - 4, [.browse]),
-            ("4 pt right of the magnifying glass", second.maxX + 4, [.browse]),
-            ("the second gap's middle", (second.maxX + third.minX) / 2, [.browse, .settings]),
-            ("4 pt left of the gear", third.minX - 4, [.settings]),
-            ("2 pt right of the gear", third.maxX + 2, [.settings]),
+            ("the gap's middle", (first.maxX + second.minX) / 2, [.menu, .settings]),
+            ("4 pt left of the gear", second.minX - 4, [.settings]),
+            ("2 pt right of the gear", second.maxX + 2, [.settings]),
         ]
         for (name, x, allowed) in taps {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
@@ -195,9 +189,6 @@ final class ScreenPillUITests: XCTestCase {
             } else if element("settings-profile").exists {
                 opened = .settings
                 app.buttons["Done"].firstMatch.tap()
-            } else if element("browseSearch").exists {
-                opened = .browse
-                app.navigationBars.buttons["BackButton"].firstMatch.tap()
             } else {
                 opened = nil
             }
@@ -206,39 +197,39 @@ final class ScreenPillUITests: XCTestCase {
         }
     }
 
-    /// The magnifying glass on every screen of a tab (brief 234): from a Group it goes back to the one Browse there is, and on
-    /// Browse it puts the caret in the search field, each time it is tapped.
-    func testTheMagnifyingGlassLeadsBackToBrowseAndToItsSearch() throws {
+    /// Browse in the bar, pressed while it is on show (round 45): from a Group back to it, from there into its search field, from what
+    /// was found back to it.
+    func testBrowsePressedAgainLeadsBackToItAndIntoItsSearch() throws {
         app.launch()
-        go("today")
         openBrowse()
         let work = browseRow("Work")
         XCTAssertTrue(work.waitForExistence(timeout: 5))
         work.tap()
         XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5), "a Group")
         XCTAssertFalse(element("browseSearch").exists)
-        open("browseButton")
+        go("browse")
         let search = app.textFields["browseSearch"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5), "back on Browse")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "and no more than that")
-        XCTAssertEqual(app.buttons["browseButton"].firstMatch.label, "Search")
 
-        open("browseButton")
+        go("browse")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard, for the search field")
         app.typeText("lease")
         XCTAssertEqual(search.value as? String, "lease", "typing goes into the search field")
-        shot("browse-search-from-the-glass")
-        app.buttons["Clear"].firstMatch.tap()
+        shot("browse-search-from-the-bar")
         app.typeText("\n")
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-        open("browseButton")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a second time too")
-        app.typeText("\n")
-        pause()
+        go("browse")
+        XCTAssertTrue(work.waitForExistence(timeout: 5), "what was found gives way to Browse")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
 
-        app.navigationBars.buttons["BackButton"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5), "one Back from there is the tab: no second Browse")
-        XCTAssertFalse(element("browseSearch").exists)
+        // From farther down first to its top.
+        app.collectionViews.firstMatch.swipeUp(velocity: .fast)
+        pause()
+        XCTAssertFalse(work.exists && work.isHittable && work.frame.minY > 200, "farther down")
+        go("browse")
+        XCTAssertTrue(work.wait(for: \.isHittable, toEqual: true, timeout: 5), "at its top")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
     }
 
     /// Each control is one accessibility element, as the system's bar items were in 0.9.20: a button with the control's
@@ -246,8 +237,8 @@ final class ScreenPillUITests: XCTestCase {
     func testEachControlIsOneButtonWithItsName() throws {
         app.launch()
         let expected: [(screen: String?, id: String, label: String)] = [
-            ("inbox", "viewOptions", "View options"), ("inbox", "browseButton", "Browse"),
-            ("inbox", "settingsButton", "Settings"), ("flipboard", "flipSound", "Flip sound"),
+            ("inbox", "viewOptions", "View options"), ("inbox", "settingsButton", "Settings"),
+            ("flipboard", "flipSound", "Flip sound"),
         ]
         for (screen, id, label) in expected {
             if let screen { go(screen) }
@@ -257,9 +248,8 @@ final class ScreenPillUITests: XCTestCase {
             XCTAssertTrue(control.label.hasPrefix(label), "\(id): \(control.label)")
             XCTAssertEqual(control.descendants(matching: .button).count, 0, "\(id) holds no second button")
         }
-        go("inbox")
         openBrowse()
-        for (id, label) in [("browseNew", "New"), ("browseButton", "Search"), ("settingsButton", "Settings")] {
+        for (id, label) in [("browseNew", "New"), ("settingsButton", "Settings")] {
             let control = app.buttons.matching(identifier: id).allElementsBoundByIndex.first { $0.frame.minY < 140 }
             XCTAssertNotNil(control, id)
             XCTAssertEqual(control?.label, label, id)
@@ -267,21 +257,18 @@ final class ScreenPillUITests: XCTestCase {
         }
     }
 
-    // MARK: - Browse's last section (item 3)
+    // MARK: - Browse's last section
 
-    /// Completed, Quick add guide, Settings: Settings is the last row.
-    func testBrowseEndsWithTheGuideThenSettings() throws {
+    /// Completed, then the quick add guide. Settings is at the top right alone (round 45).
+    func testBrowseEndsWithTheGuide() throws {
         app.launch()
-        go("inbox")
         openBrowse()
-        let settings = app.buttons["browse-settings-row"].firstMatch
         // To the end of Browse.
         for _ in 0..<4 { app.collectionViews.firstMatch.swipeUp(velocity: .fast); pause(0.8) }
-        XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings in Browse")
         let guide = app.buttons["browse-quick-add-guide"].firstMatch, completed = browseRow("Completed")
-        XCTAssertTrue(guide.exists && completed.exists, "the last section's rows")
+        XCTAssertTrue(guide.waitForExistence(timeout: 5) && completed.exists, "the last section's rows")
         XCTAssertLessThan(completed.frame.minY, guide.frame.minY, "Completed first")
-        XCTAssertLessThan(guide.frame.minY, settings.frame.minY, "the guide above Settings")
+        XCTAssertFalse(app.buttons["browse-settings-row"].exists, "no Settings row")
         shot("browse-last-section")
     }
 
@@ -348,7 +335,7 @@ final class ScreenPillUITests: XCTestCase {
     }
 
     private func openBrowse() {
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         XCTAssertTrue(element("browseSearch").waitForExistence(timeout: 5), "Browse is open")
@@ -416,7 +403,7 @@ struct GlyphLook: CustomStringConvertible {
     let peak: (r: Int, g: Int, b: Int)
 
     /// 0.9.20's, measured on an iPhone 16 (3x) in the Slate theme: the menus' glyphs at medium weight in the system's
-    /// paler tint, the magnifying glass and gear at regular weight in the accent.
+    /// paler tint, the gear at regular weight in the accent.
     /// The references for this run: 0.9.20's under Bold Text when the simulator has it on (the walk is told with
     /// `HITLIST_BOLD_TEXT=1`, through `TEST_RUNNER_HITLIST_BOLD_TEXT`; a UI test cannot switch Bold Text itself).
     static var references: [String: GlyphLook] {
@@ -424,11 +411,10 @@ struct GlyphLook: CustomStringConvertible {
     }
 
     /// 0.9.20's under Bold Text, measured the same way on the review's pictures (iPhone 16): the menus' glyphs heavier
-    /// (the filter lines' stroke 3.10 pt), the magnifying glass and gear a semibold. The flip speaker was not pictured.
+    /// (the filter lines' stroke 3.10 pt), the gear a semibold. The flip speaker was not pictured.
     static let reference0920Bold: [String: GlyphLook] = [
         "viewOptions": GlyphLook(ink: 1082, peak: (141, 192, 255)),
         "browseNew": GlyphLook(ink: 1966, peak: (141, 192, 255)),
-        "browseButton": GlyphLook(ink: 833, peak: (108, 158, 255)),
         "settingsButton": GlyphLook(ink: 1225, peak: (108, 158, 255)),
     ]
 
@@ -436,7 +422,6 @@ struct GlyphLook: CustomStringConvertible {
         "viewOptions": GlyphLook(ink: 570, peak: (141, 192, 255)),
         "flipSound": GlyphLook(ink: 830, peak: (141, 192, 255)),
         "browseNew": GlyphLook(ink: 1370, peak: (141, 192, 255)),
-        "browseButton": GlyphLook(ink: 585, peak: (108, 158, 255)),
         "settingsButton": GlyphLook(ink: 935, peak: (108, 158, 255)),
     ]
 

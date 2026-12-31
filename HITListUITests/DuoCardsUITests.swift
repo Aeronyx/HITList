@@ -320,7 +320,7 @@ final class DuoCardsUITests: XCTestCase {
         try XCTSkipUnless(walks, "brief 107's walk runs only on demand (TEST_RUNNER_HITLIST_DUO_WALK=1)")
         launch()
         go("inbox")
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         guard browse.waitForExistence(timeout: 5) else { return note("no Browse") }
         browse.tap()
         pause()

@@ -48,9 +48,7 @@ final class AccessibilityAuditUITests: XCTestCase {
             tab(name)
             audit("Tab \(name)")
         }
-        tab("inbox")
-        tapElement("browseButton")
-        pause()
+        tab("browse")
         audit("Browse")
         let work = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Work")).firstMatch
         if work.waitForExistence(timeout: 3) {
@@ -238,7 +236,7 @@ final class AccessibilityAuditUITests: XCTestCase {
         pause(9)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         pause(2)
-        tapElement("browseButton")
+        tapElement("tab-browse")
         pause(9)
         tapElement("settingsButton")
         pause(9)

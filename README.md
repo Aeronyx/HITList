@@ -13,7 +13,7 @@ HITList is in beta on TestFlight.
 
 <p align="center">
   <img src="docs/images/mac-today.png" width="720" alt="Today on the Mac: a sidebar with Inbox, Today, Upcoming, Flipboard, Groups and labels beside the day's tasks">
-  <img src="docs/images/iphone-today.png" width="200" alt="Today on the iPhone, with the floating tab island and the add button">
+  <img src="docs/images/iphone-today.png" width="200" alt="Today on the iPhone, with the tab bar, the Flipboard's button and the add button">
 </p>
 
 ## What it does
