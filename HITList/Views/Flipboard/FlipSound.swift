@@ -46,14 +46,10 @@ enum FlipSound {
 
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "delight")
     private static let player = CompletionSoundPlayer { Choice.selected(in: AppGroup.defaults).bundleURL }
-    private static let chargedPlayer = CompletionSoundPlayer { charged(in: AppGroup.defaults).bundleURL }
-
-    /// What a charger that fills up plays: that is its completion, so a completion's sound where that is one of HITList's
-    /// own (`SoundSet.hitlist`), and George's bubble, as ever, wherever it is another, none or the person's own.
-    static func charged(in defaults: UserDefaults) -> CompletionSound {
-        let completing = CompletionSound.selected(in: defaults)
-        return SoundSet.of(completing: completing, adding: .none) == .hitlist ? completing : .bubble
-    }
+    /// George's bubble, played when a charger fills up, whatever completes a task (George, 1.0.4: the Flipboard stays exactly as
+    /// it is).
+    static let charged = CompletionSound.bubble
+    private static let chargedPlayer = CompletionSoundPlayer { charged.bundleURL }
 
     static var isEnabled: Bool { AppGroup.defaults.object(forKey: key) as? Bool ?? true }
 
@@ -81,7 +77,7 @@ enum FlipSound {
         log.info("Flip sound played")
     }
 
-    /// The last flip of a charger: its completion, just after the click.
+    /// The last flip of a charger: the bubble, just after the click.
     static func playCharged() {
         guard isEnabled else { return }
         chargedPlayer.play()

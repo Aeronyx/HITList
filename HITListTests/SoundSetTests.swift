@@ -74,15 +74,17 @@ final class SoundSetTests: XCTestCase {
         }
     }
 
-    // MARK: The charger
+    // MARK: The Flipboard
 
-    func testAChargerThatFillsUpPlaysTheCompletionsSoundOfHITListsOwnAndTheBubbleOtherwise() {
-        XCTAssertEqual(FlipSound.charged(in: defaults), .shot)
-        for (chosen, plays) in [(CompletionSound.whiz, CompletionSound.whiz), (.bubble, .bubble), (.swish, .bubble), (.custom, .bubble), (.none, .bubble)] {
-            CompletionSound.select(chosen, in: defaults)
-            XCTAssertEqual(FlipSound.charged(in: defaults), plays, "\(chosen)")
+    /// George: the Flipboard stays exactly as it is. Neither set changes how it sounds; another click is there for who picks it.
+    func testTheFlipboardSoundsAsItDid() {
+        for set in SoundSet.allCases {
+            CompletionSound.select(set.completing, in: defaults)
+            defaults.set(set.adding.rawValue, forKey: AddSound.key)
+            XCTAssertEqual(FlipSound.Choice.selected(in: defaults), .click, "\(set)")
         }
-        XCTAssertEqual(FlipSound.Choice.selected(in: defaults), .click, "a switch keeps its click")
+        XCTAssertEqual(FlipSound.Choice.click.bundleURL?.lastPathComponent, "flip.caf")
+        XCTAssertEqual(FlipSound.charged.bundleURL?.lastPathComponent, "bubble.caf", "a charger that fills up")
         defaults.set("safety", forKey: FlipSound.Choice.key)
         XCTAssertEqual(FlipSound.Choice.selected(in: defaults), .safety)
         XCTAssertEqual(FlipSound.Choice.allCases.map(\.displayName), ["Click", "Safety catch"])
