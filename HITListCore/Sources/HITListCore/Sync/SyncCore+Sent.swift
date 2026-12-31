@@ -98,11 +98,11 @@ extension SyncCore {
         }
     }
 
-    /// The sends of `key` this device has had no answer for: those of this run (the newest last), or after a relaunch
-    /// the ones written down.
+    /// The sends of `key` this device has had no answer for, the newest last: those written down, an earlier run's among them (the
+    /// app ended between two sends, and the second went without a fetch), and those of this run.
     func sendsWithoutAnswer(_ key: SyncKey) -> [SyncRecord] {
-        if let sends = unanswered[key], !sends.isEmpty { return sends }
-        return remembered[key] ?? []
+        let kept = remembered[key] ?? []
+        return kept + (unanswered[key] ?? []).filter { !kept.contains($0) }
     }
 
     /// Adds to `write` the forgetting of what was remembered for `keys` (answered, or a base landed for them).

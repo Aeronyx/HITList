@@ -89,6 +89,29 @@ final class SyncCoreUnderWayTests: XCTestCase {
         }
     }
 
+    /// The same with a task iCloud has long held, and iOS ends the app between the two sends: the first change arrived and nobody
+    /// heard, the second is sent by the next launch, which can fetch nothing. The Mac's later note is no reason to take the first back.
+    func testTheSameWithATaskICloudHasLongHeldWhenTheAppWasEndedMeanwhile() async throws {
+        let first = try await Phone([task("a", "Call the plumber")], patience: .once).ready()
+        await first.store.edit(taskKey("a"), later("Call the plumber today", by: 1))
+        await first.core.localChanged([taskKey("a")])
+        await first.road.loseNextResponse()
+        _ = await Task { try await first.core.syncNow() }.result
+        await first.core.stop()
+
+        let phone = Phone(cloud: first.cloud, store: first.store, ledger: first.ledger, patience: .once)
+        await phone.store.edit(taskKey("a"), later("Call the plumber tomorrow", by: 5))
+        await phone.cloud.poke(taskKey("a"), ["notes": .string("He is called Sam"), "updatedAt": at(9)])
+        await phone.core.start()
+        await phone.road.trouble(SyncTrouble(.network, "x")) // nothing can be fetched
+        _ = await Task { try await phone.core.syncNow() }.result
+        for _ in 0..<2 { try await phone.core.syncNow() }
+        for record in [await phone.store.record(taskKey("a")), await phone.cloud.record(taskKey("a"))?.record] {
+            XCTAssertEqual(record?["title"], .string("Call the plumber tomorrow"))
+            XCTAssertEqual(record?["notes"], .string("He is called Sam"))
+        }
+    }
+
     /// Made, and deleted in the second its save is on its way: iCloud's "saved" comes after the deletion was taken down.
     func testATaskDeletedWhileItsFirstSaveIsOnItsWayStaysDeleted() async throws {
         let phone = try await Phone().ready()
