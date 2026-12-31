@@ -65,5 +65,28 @@ final class SyncCoreUnderWayTests: XCTestCase {
         XCTAssertEqual(here?["title"], .string("Call the plumber about the tap"))
         XCTAssertEqual(there?.record["title"], .string("Call the plumber about the tap"))
     }
+
+    /// The first save arrived and its answer did not; the Mac then gave the task a note. The phone's next sync can fetch nothing and
+    /// sends all the same (section 6a), so the two meet as a conflict (T6): what each of them changed stays, as when a fetch comes first.
+    func testAChangeHereAndOneElsewhereBothStayWhenTheSendGoesWithoutAFetch() async throws {
+        let phone = try await Phone(patience: .once).ready()
+        await phone.store.put(task("a", "Call the plumber", updated: 1))
+        await phone.core.localChanged([taskKey("a")])
+        await phone.road.loseNextResponse()
+        _ = await Task { try await phone.core.syncNow() }.result
+        let arrived = await phone.cloud.record(taskKey("a"))
+        XCTAssertEqual(arrived?.record["title"], .string("Call the plumber"), "setup: it is in iCloud, and nobody heard")
+
+        await phone.cloud.poke(taskKey("a"), ["notes": .string("He is called Sam"), "updatedAt": at(5)])
+        await phone.store.edit(taskKey("a"), later("Call the plumber about the tap", by: 9))
+        await phone.core.localChanged([taskKey("a")])
+        await phone.road.trouble(SyncTrouble(.network, "x")) // nothing can be fetched
+        _ = await Task { try await phone.core.syncNow() }.result
+        for _ in 0..<2 { try await phone.core.syncNow() }
+        for record in [await phone.store.record(taskKey("a")), await phone.cloud.record(taskKey("a"))?.record] {
+            XCTAssertEqual(record?["title"], .string("Call the plumber about the tap"))
+            XCTAssertEqual(record?["notes"], .string("He is called Sam"))
+        }
+    }
 }
 #endif

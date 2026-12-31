@@ -41,6 +41,8 @@ extension SyncCore {
     func rememberSend(_ record: SyncRecord, for key: SyncKey) async -> Bool {
         let kept = Self.base(record)
         var sends = remembered[key] ?? []
+        let isAgain = sends.contains(kept)
+        if isAgain { sentAgain.insert(key) } else { sentAgain.remove(key) }
         if sends.last == kept { return true }
         sends.removeAll { $0 == kept }
         // Once iCloud holds one it refuses those after it (T6): the first is the likeliest to be the one it took.
@@ -60,6 +62,14 @@ extension SyncCore {
     func rememberedFact(_ sends: [SyncRecord]) -> Data? {
         guard let last = sends.last else { return nil }
         return try? JSONEncoder().encode(RememberedSend(epoch: sentEpoch, record: last, earlier: sends.count > 1 ? Array(sends.dropLast()) : nil))
+    }
+
+    /// The sends of `key` nobody answered before the last, which iCloud has just refused; nil: there were none, and the record
+    /// it holds is no work of this device's (two devices made the item, or send it again after a lost zone: M5).
+    func sendsBefore(_ key: SyncKey) -> [SyncRecord]? {
+        guard let sends = remembered[key] else { return nil }
+        let before = sentAgain.contains(key) ? sends : Array(sends.dropLast())
+        return before.isEmpty ? nil : before
     }
 
     /// Which of the `sends` nobody answered iCloud took, by what it holds now (another device may have changed it since): the

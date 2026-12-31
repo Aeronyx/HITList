@@ -47,6 +47,8 @@ public actor SyncCore: SyncTransportDelegate {
     /// fact per key (`sentFact`), read whole at a start, and only valid for the memory it was written in (`sentEpoch`,
     /// moved on by every forget).
     var remembered: [SyncKey: [SyncRecord]] = [:]
+    /// Those whose last remembered send was handed to the transport more than once: it may have arrived the first time.
+    var sentAgain: Set<SyncKey> = []
     var sentEpoch = 0
     /// Records iCloud sent that could not be written because the person had the item changed and not saved, three
     /// tries running (`staleRounds`): kept to be settled again when a save names the item, when everything is

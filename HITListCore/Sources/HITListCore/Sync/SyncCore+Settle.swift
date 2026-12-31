@@ -573,15 +573,19 @@ extension SyncCore {
             write.upsert.append(LedgerEntry(key: record.key, base: Self.base(record.record), system: record.system))
         }
         write.remove = removed.filter { entries[$0] != nil }
-        // The answer came: what was remembered of these sends is replaced by the answer itself.
-        forgetSends((saved.map(\.key) + removed + Array(failed.keys)).sorted(), in: &write)
+        // The answer came: what was remembered of these sends is replaced by the answer itself. A conflict answers the last send
+        // alone: one before it may have arrived with its answer lost, and what iCloud holds is then settled against that one.
+        var arrived: [SyncKey: [SyncRecord]] = [:]
+        for (key, failure) in failed { if case .conflict = failure { arrived[key] = sendsBefore(key) } }
+        forgetSends((saved.map(\.key) + removed + failed.keys.filter { arrived[$0] == nil }).sorted(), in: &write)
+        for (key, sends) in arrived { write.facts[Self.sentFact(key)] = rememberedFact(sends) }
         do {
             try await commit(write)
         } catch {
             await fail(SyncFailureWords.recordsNotSaved, error)
             return
         }
-        for key in saved.map(\.key) + removed + Array(failed.keys) { remembered[key] = nil }
+        for key in saved.map(\.key) + removed + Array(failed.keys) { remembered[key] = arrived[key] }
         let accepted = Set(saved.map(\.key)).union(removed)
         for key in accepted { refused[key] = nil }
         if !accepted.isEmpty {
