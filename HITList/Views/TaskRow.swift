@@ -41,8 +41,8 @@ struct TaskRow: View {
     private let showsTools = false
     #endif
     @HITEffectsSetting private var effects
-    /// Settings → Accessibility → Display → Differentiate Without Colour: the priority, otherwise only the check
-    /// circle's colour, is written on the second line too (brief 94).
+    /// Settings → Accessibility → Display → Differentiate Without Color: the priority, otherwise only the check
+    /// circle's color, is written on the second line too (brief 94).
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     /// A recurring task never becomes completed (its date advances), so the row also counts as checked
@@ -125,7 +125,7 @@ struct TaskRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             #endif
             #if os(macOS)
-            // Priority shows as the checkbox's colour alone; no "P1" badge.
+            // Priority shows as the checkbox's color alone; no "P1" badge.
             Spacer(minLength: 0)
             #endif
         }
@@ -308,7 +308,7 @@ struct TaskRow: View {
 
 // MARK: - The parts every row shares
 
-/// A task row's measurements. The height of one title line: the checkbox centres on it, so a one-line title reads
+/// A task row's measurements. The height of one title line: the checkbox centers on it, so a one-line title reads
 /// as one aligned row and a two-line title keeps the checkbox on its first line. It is the checkbox's size, so the
 /// title has no spare air above or below it (the row's insets are `ListMetrics`'). Round 15's titles still fit one
 /// line: Inter 14's line is 16.9 pt (Mac, 20) and Inter 17's 20.6 (iPhone, 21), and George's target row has the Mac's
@@ -318,7 +318,7 @@ enum TaskRowMetrics {
     static let lineHeight: CGFloat = 20
     static let checkSize: CGFloat = 18
     /// The circle and the date icon as George's reference draws them (brief 67's measurements): a light 2 px circle,
-    /// 8 pt from the title, 1 pt lower than centring put it, and a 1 pt icon stroke.
+    /// 8 pt from the title, 1 pt lower than centering put it, and a 1 pt icon stroke.
     static let checkWeight: Font.Weight = .light
     static let checkGap: CGFloat = 8
     static let checkDrop: CGFloat = 1
@@ -401,7 +401,7 @@ struct TaskRowGroupItem: View {
     }
 }
 
-/// The check circle a task row starts with, yours and a shared task's alike (brief 62): the priority's colour, the
+/// The check circle a task row starts with, yours and a shared task's alike (brief 62): the priority's color, the
 /// celebrate pop and the delight on completing.
 struct TaskRowCheckbox: View {
     let isChecked: Bool
@@ -653,7 +653,7 @@ struct MetaItem: View {
                 .font(.system(size: iconSize, weight: TaskRowMetrics.metaIconWeight))
                 .frame(width: iconWidth)
                 // Its text says it ("Today", the Group's name); VoiceOver read the dot as "Circle". An item with no
-                // text (the repeat and switch glyphs) is labelled where it is made, and keeps its image.
+                // text (the repeat and switch glyphs) is labeled where it is made, and keeps its image.
                 .accessibilityHidden(true, isEnabled: text != nil)
         }
     }

@@ -155,7 +155,7 @@ final class Rev219ReviewTests: XCTestCase {
     }
 
     /// The toast's middle, from the top left: its trackpad reader has the pill's frame.
-    private func toastCentre(in host: NSView) throws -> CGPoint {
+    private func toastCenter(in host: NSView) throws -> CGPoint {
         let reader = try XCTUnwrap(views(TrackpadSwipeView.self, in: host).last, "a toast is up")
         let frame = reader.convert(reader.bounds, to: host)
         return CGPoint(x: frame.midX, y: host.isFlipped ? frame.midY : host.bounds.height - frame.midY)
@@ -250,7 +250,7 @@ final class Rev219ReviewTests: XCTestCase {
         let (window, host) = panel(popouts)
         defer { popouts.closeAll(); close(window) }
         try type("Buy milk", window, host, return: true)
-        click(window, host, try toastCentre(in: host))
+        click(window, host, try toastCenter(in: host))
         spin(0.4)
         XCTAssertEqual(popouts.task?.title, "Buy milk")
         XCTAssertFalse(popouts.state.isQuickAddOpen)
@@ -292,10 +292,10 @@ final class Rev219ReviewTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === title, "\(String(describing: window.firstResponder))")
         popouts.showAdded(.task(milk.id), to: "Inbox")
         spin(0.5)
-        let centre = try toastCentre(in: host)
-        mouse(.leftMouseDown, window, host, centre)
-        for step in 1...8 { mouse(.leftMouseDragged, window, host, CGPoint(x: centre.x - CGFloat(step) * 14, y: centre.y)) }
-        mouse(.leftMouseUp, window, host, CGPoint(x: centre.x - 112, y: centre.y))
+        let center = try toastCenter(in: host)
+        mouse(.leftMouseDown, window, host, center)
+        for step in 1...8 { mouse(.leftMouseDragged, window, host, CGPoint(x: center.x - CGFloat(step) * 14, y: center.y)) }
+        mouse(.leftMouseUp, window, host, CGPoint(x: center.x - 112, y: center.y))
         spin(0.4)
         XCTAssertNil(popouts.addedToast, "sent away")
         XCTAssertNil(popouts.task, "and nothing opened")

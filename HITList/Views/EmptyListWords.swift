@@ -45,7 +45,7 @@ enum EmptyListWords {
         list == .today || list == .inbox || list == .upcoming
     }
 
-    /// The iPhone's grey line(s) under the large title.
+    /// The iPhone's gray line(s) under the large title.
     static func phone(_ list: List, storeIsEmpty: Bool, bringing: Bool) -> Words {
         if bringing, waitsForImport(list) { return Words(title: Self.bringing) }
         switch list {

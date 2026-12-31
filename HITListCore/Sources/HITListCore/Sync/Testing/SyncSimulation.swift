@@ -539,7 +539,7 @@ public actor SyncSimulation {
         // Signed out of it first (brief 165), likewise: the ledger keeps the account it was signed out of.
         let known = (try? await device.ledger.fact(LedgerFact.account)).flatMap { $0 }.map { String(decoding: $0, as: UTF8.self) }
         intent.recordAccount(step: step, device: name, to: account,
-                             travelling: records.map(\.key).filter { !living.contains($0) },
+                             traveling: records.map(\.key).filter { !living.contains($0) },
                              leaving: account != nil && known != nil && known != account)
     }
 

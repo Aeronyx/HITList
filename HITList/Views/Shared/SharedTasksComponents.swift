@@ -26,7 +26,7 @@ struct SharedAvatarStack: View {
     let people: [SharedPerson]
     var size: CGFloat = 22
     var limit = 3
-    /// The ring that separates overlapping faces: the colour of what they sit on.
+    /// The ring that separates overlapping faces: the color of what they sit on.
     var ring: Color = Theme.background
 
     /// How far each face overlaps the one before it.
@@ -92,7 +92,7 @@ struct SharedRowPeople: View {
 }
 
 /// A shared task as a row of your lists (briefs 62, 64): a task of yours to look at, drawn from `TaskRow`'s own parts
-/// (the check circle in its priority's colour, the title, the description's first line, the date), with the people it
+/// (the check circle in its priority's color, the title, the description's first line, the date), with the people it
 /// is shared with where your labels go and "Shared Tasks" with its dot where your Group sits. No people glyph and no
 /// list name. Completing, Undo and opening it are the list's (`onToggleCompletion`, the list's selection); its menu
 /// changes it in the shared store.
@@ -127,7 +127,7 @@ struct SharedTaskListRow: View {
     private let showsTools = false
     #endif
     @HITEffectsSetting private var effects
-    /// The priority written out under Differentiate Without Colour, as `TaskRow` (brief 94).
+    /// The priority written out under Differentiate Without Color, as `TaskRow` (brief 94).
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     private var task: SharedTask { row.task }
@@ -326,7 +326,7 @@ struct SharedSetHeading: Equatable {
 
     var names: String { SharedSets.names(people) }
 
-    /// The names and the count after a middle dot as one run of text, the count in grey, as `GroupSectionHeading`.
+    /// The names and the count after a middle dot as one run of text, the count in gray, as `GroupSectionHeading`.
     var label: AttributedString {
         var label = AttributedString(names)
         guard count > 0 else { return label }

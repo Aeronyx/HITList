@@ -136,7 +136,7 @@ enum DueFormatter {
         date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).hour().minute())
     }
 
-    /// A day section header's colour: "Overdue" red, today green (`HITColor.due`'s rule), others grey.
+    /// A day section header's color: "Overdue" red, today green (`HITColor.due`'s rule), others gray.
     static func sectionColor(for date: Date?, now: Date = Date(), calendar: Calendar = .current) -> Color {
         guard let date else { return Theme.secondaryText }
         let today = calendar.startOfDay(for: now)

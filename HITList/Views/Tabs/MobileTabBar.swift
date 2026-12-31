@@ -61,7 +61,7 @@ enum IslandMetrics {
     /// Between the top of the island and the bottom of the "+".
     static let addButtonGap: CGFloat = HITSpacing.m
     /// From the home indicator to the bottom of the "+"; the undo toast (`PopoutHost`) sits to its left,
-    /// centred on it.
+    /// centered on it.
     static var addButtonBottom: CGFloat { bottomGap + height + addButtonGap }
     /// Everything the shell adds at the bottom, from the home indicator to the top of the "+".
     static var chromeHeight: CGFloat { addButtonBottom + FloatingAddButton.size.height }
@@ -167,14 +167,14 @@ enum IslandPlacement: Equatable {
         isSide ? max(0, IslandMetrics.sideColumnWidth - columnWidth) : 0
     }
 
-    /// How far to move the upright island from the middle of the bar column so it shares the system's centre
+    /// How far to move the upright island from the middle of the bar column so it shares the system's center
     /// line. The system lines its vertical bar up with the outer camera ("vertically aligned with controls on the
-    /// side"), which the system reports as an `occlusion` reserved region; `cameraCentre` is its middle, measured
+    /// side"), which the system reports as an `occlusion` reserved region; `cameraCenter` is its middle, measured
     /// from the column's inner edge. A camera outside the column, or one the island can't follow without leaving
     /// the column, leaves the island in the middle.
-    static func sideOffset(columnWidth: CGFloat, cameraCentre: CGFloat?) -> CGFloat {
-        guard let cameraCentre, cameraCentre > 0, cameraCentre < columnWidth else { return 0 }
-        let offset = cameraCentre - columnWidth / 2
+    static func sideOffset(columnWidth: CGFloat, cameraCenter: CGFloat?) -> CGFloat {
+        guard let cameraCenter, cameraCenter > 0, cameraCenter < columnWidth else { return 0 }
+        let offset = cameraCenter - columnWidth / 2
         let room = (columnWidth - IslandMetrics.sideWidth) / 2
         return abs(offset) <= room ? offset : 0
     }
@@ -339,7 +339,7 @@ struct MobileTabBar: View {
         .foregroundStyle(selected ? Theme.accent : Theme.secondaryText)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        // The tapped tab is lit and the last one grey in the first frame after the tap, with no animation of ours: the frames
+        // The tapped tab is lit and the last one gray in the first frame after the tap, with no animation of ours: the frames
         // after it are the new page's to build (`MobileShell.turn(to:)`), and one begun here stood still until that was done.
     }
 }

@@ -2,8 +2,8 @@ import SwiftUI
 import HITListCore
 
 /// The quick-add title: `HITField`'s box (`HITFieldChrome`) around a wrapping text field, with each
-/// recognised token (dates, times, repeats, `#project`, `@label`, `p1`-`p4`, `!15mb`) tinted behind the
-/// text as you type, in a lightly rounded box that reads as a button. Highlights of the same colour with
+/// recognized token (dates, times, repeats, `#project`, `@label`, `p1`-`p4`, `!15mb`) tinted behind the
+/// text as you type, in a lightly rounded box that reads as a button. Highlights of the same color with
 /// only spaces between them are one box ("[tom 4]", brief 37). A box is switched off two ways (George,
 /// 2026-11-05): a tap or click on it, or Backspace with the caret right after it, which deletes nothing the
 /// first time (the next Backspace deletes a letter). Either way `onDisable` runs once per token in the box
@@ -88,7 +88,7 @@ struct TokenHighlightField: View {
         withTransaction(transaction) { focus.wrappedValue = focused }
     }
 
-    /// The boxes as the text view keeps them: place, colour, words, and switching off and back on.
+    /// The boxes as the text view keeps them: place, color, words, and switching off and back on.
     private var runs: [HighlightRun] {
         let tokens = Self.drawable(tokens, in: text)
         return Self.spans(tokens, in: text, priority: priority).map { span in
@@ -124,9 +124,9 @@ struct TokenHighlightField: View {
 
     // MARK: Boxes (internal for the tests)
 
-    /// Which box each of `tokens` (drawable, in order) belongs to: neighbours of the same colour with only
+    /// Which box each of `tokens` (drawable, in order) belongs to: neighbors of the same color with only
     /// spaces between them share one (George, 2026-11-04: "[tom] [4]" should be "[tom 4]"). Numbered from 0
-    /// in order; a word, an overridden phrase or another colour between two tokens starts a new box.
+    /// in order; a word, an overridden phrase or another color between two tokens starts a new box.
     static func groups(_ tokens: [QuickAddToken], in text: String, priority: Priority) -> [Int] {
         var groups: [Int] = []
         for (index, token) in tokens.enumerated() {

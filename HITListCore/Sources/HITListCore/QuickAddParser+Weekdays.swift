@@ -45,7 +45,7 @@ extension QuickAddParser {
     }
 }
 
-/// Reads weekday lists for `QuickAddParser.matchWeekdayRepeat`; every word is normalised (lowercased,
+/// Reads weekday lists for `QuickAddParser.matchWeekdayRepeat`; every word is normalized (lowercased,
 /// trailing ",.;" dropped) and out-of-range reads are nil.
 private struct WeekdayListReader {
     let words: [String]

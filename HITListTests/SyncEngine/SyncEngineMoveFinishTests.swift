@@ -491,7 +491,7 @@ final class SyncEngineMoveFinishTests: XCTestCase {
         XCTAssertFalse(check("acct1:bbbb", .available))
         XCTAssertFalse(check(nil, .noAccount))
         XCTAssertEqual(next, .own)
-        // Cancelled by the person: the account is forgotten with the move (and their stay key written, as before).
+        // Canceled by the person: the account is forgotten with the move (and their stay key written, as before).
         try await move(account: "acct1:aaaa")
         try await SyncEngine.move(to: .mirror, container: container, storeName: store, defaults: defaults, current: .mirror,
                                   backUp: { _ in nil }, relaunch: false)

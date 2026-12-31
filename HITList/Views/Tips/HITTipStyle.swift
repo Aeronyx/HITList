@@ -122,7 +122,7 @@ private struct CoversUntilClosed: ViewModifier {
     }
 }
 
-/// A tip in the design system's terms: the symbol in the accent colour, an Inter title and message, and a small ×;
+/// A tip in the design system's terms: the symbol in the accent color, an Inter title and message, and a small ×;
 /// a tap anywhere on it dismisses it for good. TipKit draws the popover (and its arrow) around it, filled with
 /// `Theme.elevated` (`hitTip`).
 ///

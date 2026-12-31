@@ -233,7 +233,7 @@ final class HighlightNSTextView: NSTextView, PointerText {
     var highlightLayout: HighlightLayoutManager { stack.layoutManager }
     weak var coordinator: HighlightTextField.Coordinator?
     var onSubmit: () -> Void = {}
-    /// The owner wants the keyboard here; honoured once the view is in a window.
+    /// The owner wants the keyboard here; honored once the view is in a window.
     var wantsFocus = false
     private(set) var style = HighlightTextStyle.current()
     private var placeholder = NSAttributedString()
@@ -437,19 +437,19 @@ final class HighlightNSTextView: NSTextView, PointerText {
     func insertFromOwner(_ insertion: HighlightInsertion) {
         guard !isComposingLetters else { return }
         if isOffered { dropOffer() }
-        let range = selectedRange(), (before, after) = neighbours(of: range)
+        let range = selectedRange(), (before, after) = neighbors(of: range)
         if insertion.asksAboutLines, coordinator?.parent.onLines?(insertion.text, range) == true { return }
         insertText(insertion.words(before: before, after: after), replacementRange: range)
     }
 
     /// Pasted `lines` over `range`, their line breaks made spaces.
     private func insertOnOneLine(_ lines: String, over range: NSRange) {
-        let (before, after) = neighbours(of: range)
+        let (before, after) = neighbors(of: range)
         insertText(TitleReturn.singleLine(lines, before: before, after: after), replacementRange: range)
     }
 
     /// The characters on either side of `range`, nil at an end of the text.
-    private func neighbours(of range: NSRange) -> (before: Character?, after: Character?) {
+    private func neighbors(of range: NSRange) -> (before: Character?, after: Character?) {
         let text = string as NSString
         return (range.location > 0 ? Character(text.substring(with: NSRange(location: range.location - 1, length: 1))) : nil,
                 NSMaxRange(range) < text.length ? Character(text.substring(with: NSRange(location: NSMaxRange(range), length: 1))) : nil)

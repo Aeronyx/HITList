@@ -97,7 +97,7 @@ final class SyncStateTests: XCTestCase {
         XCTAssertEqual(derive(syncing: false, synced: -900, stalled: -700), .error(SyncState.stalledReason, now.addingTimeInterval(-700)))
     }
 
-    func testABoltForSomeoneWhoNeverUsedICloudIsGreyNotRed() {
+    func testABoltForSomeoneWhoNeverUsedICloudIsGrayNotRed() {
         // A friend on TestFlight without iCloud keeps tasks on the device: nothing is wrong, so no red bolt.
         XCTAssertEqual(SyncBolt.look(for: .notSignedIn, everSignedIn: false).color, Theme.secondaryText)
         XCTAssertEqual(SyncBolt.look(for: .notSignedIn, everSignedIn: true).color, HITColor.dueOverdue,

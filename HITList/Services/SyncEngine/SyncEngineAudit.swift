@@ -212,8 +212,8 @@ enum SyncEngineAudit {
                 }
             }
             database.add(operation)
-            // A CloudKit call that hangs does not stop when cancelled (`ICloudCheck` learned it first): the answer is
-            // raced against the clock, once, and the operation cancelled if the clock wins.
+            // A CloudKit call that hangs does not stop when canceled (`ICloudCheck` learned it first): the answer is
+            // raced against the clock, once, and the operation canceled if the clock wins.
             Task {
                 try? await Task.sleep(for: .seconds(timeout + 5))
                 if once.fail(ReadFailed(words: "no answer within \(Int(timeout)) s")) { operation.cancel() }

@@ -153,8 +153,8 @@ struct AccountChangeBanner: View {
 /// mirror's first import of the session, filled after it for as long as nothing fails. Its shape is the message: a
 /// filled bolt while all is well, a hollow bolt while it checks or works (the first import after a launch, a long
 /// sync, a sync that keeps trying), a struck-through bolt once trouble has stayed (offline, signed out, restricted, an
-/// error, local only) or when it has not synced in a while (`staleAfter`). Its colour is the theme's `bolt`, a pastel
-/// that sits apart from the accent; struck-through states go grey, errors and sign-out red. Every change crossfades
+/// error, local only) or when it has not synced in a while (`staleAfter`). Its color is the theme's `bolt`, a pastel
+/// that sits apart from the accent; struck-through states go gray, errors and sign-out red. Every change crossfades
 /// (`BoltSteadyMotion`), plain fades under Reduce Motion. Its label says the same as Settings (`SyncWords`). Tapping it
 /// opens Settings.
 ///
@@ -286,7 +286,7 @@ struct SyncBolt: View {
     }
 
     /// Whether this device has ever seen an iCloud account (`AccountWatch`). A tester who never signed in
-    /// to iCloud is not in trouble: their tasks stay on the device, so the bolt and the dot stay grey
+    /// to iCloud is not in trouble: their tasks stay on the device, so the bolt and the dot stay gray
     /// instead of the red and orange that mean "sync needs attention".
     static func everSignedIn(_ defaults: UserDefaults = AppGroup.defaults) -> Bool {
         defaults.bool(forKey: AccountWatch.everSignedInKey)
@@ -307,11 +307,11 @@ struct SyncBolt: View {
         case .notSignedIn, .restricted, .error:
             return Look(symbol: "bolt.slash.fill", color: HITColor.dueOverdue, opacity: 0.85)
         case .differs(_, stuck: true):
-            // Not struck through: sync itself works. A hollow bolt in the colour of trouble: something here needs settling.
+            // Not struck through: sync itself works. A hollow bolt in the color of trouble: something here needs settling.
             return Look(symbol: "bolt", color: HITColor.dueOverdue, opacity: 0.85)
         case .engine(let marks):
-            // HITList's own engine (round 28): hollow while something is still to happen, in the colour of trouble only
-            // when the person must act; offline struck through in grey as today, whatever waits.
+            // HITList's own engine (round 28): hollow while something is still to happen, in the color of trouble only
+            // when the person must act; offline struck through in gray as today, whatever waits.
             switch marks.look {
             case .hollow: return Look(symbol: "bolt", color: Theme.bolt, opacity: 0.85)
             case .needsYou: return Look(symbol: "bolt", color: HITColor.dueOverdue, opacity: 0.85)
@@ -355,8 +355,8 @@ struct BoltGlyph: View {
 }
 
 /// The smallest possible sync confirmation: a 6 pt dot for the corner of a toolbar button. Green while all is well,
-/// grey while work is the news or offline, orange once sync needs attention. It is a view of `CloudSyncMonitor.state`,
-/// steadied like the bolt (`SyncSteadiness`); place it with `.overlay(alignment: .topTrailing)`. Its colour crossfades.
+/// gray while work is the news or offline, orange once sync needs attention. It is a view of `CloudSyncMonitor.state`,
+/// steadied like the bolt (`SyncSteadiness`); place it with `.overlay(alignment: .topTrailing)`. Its color crossfades.
 /// It pulses once, scale 1 → 1.6 → 1 with `HITMotion.spring`, only when the bolt plays its "you're good to go"
 /// (`BoltStrikeGate`: after launch, after a minute away, after a minute of trouble), never on an ordinary import or
 /// export, and never under Reduce Motion (brief 78). The scale is a render effect, so the dot's layout stays 6 pt.
@@ -432,7 +432,7 @@ enum BoltStrikeMotion {
     static let peakScale: CGFloat = 1.1
     static let twirl: Double = 7
     static let blinkDuration: TimeInterval = 0.14
-    /// How far the flash lifts the bolt's colour toward white (`brightness`).
+    /// How far the flash lifts the bolt's color toward white (`brightness`).
     static let flashBrightness: Double = 0.45
 
     /// Every track is always there (a keyframes builder can't choose between tracks); a track the

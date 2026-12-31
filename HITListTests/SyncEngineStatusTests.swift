@@ -36,7 +36,7 @@ final class SyncEngineStatusTests: XCTestCase {
     private let filled = SyncBolt.Look(symbol: "bolt.fill", color: Theme.bolt, opacity: 0.85)
     private let hollow = SyncBolt.Look(symbol: "bolt", color: Theme.bolt, opacity: 0.85)
     private let hollowRed = SyncBolt.Look(symbol: "bolt", color: HITColor.dueOverdue, opacity: 0.85)
-    private let struckGrey = SyncBolt.Look(symbol: "bolt.slash.fill", color: Theme.secondaryText, opacity: 0.9)
+    private let struckGray = SyncBolt.Look(symbol: "bolt.slash.fill", color: Theme.secondaryText, opacity: 0.9)
     private let struckRed = SyncBolt.Look(symbol: "bolt.slash.fill", color: HITColor.dueOverdue, opacity: 0.85)
 
     // MARK: The bolt is filled exactly when the status says synced
@@ -86,10 +86,10 @@ final class SyncEngineStatusTests: XCTestCase {
         // Struck through whatever waits, as today's offline bolt; the words carry the exact count.
         let offline = marks(idle(waiting: 3), online: false)
         XCTAssertEqual(words(offline), "Offline: 3 changes go to iCloud when you are back online")
-        XCTAssertEqual(look(offline), struckGrey)
+        XCTAssertEqual(look(offline), struckGray)
         XCTAssertEqual(words(marks(idle(waiting: 1), online: false)), "Offline: 1 change goes to iCloud when you are back online")
         XCTAssertEqual(words(marks(idle(), online: false)), "Offline: nothing is waiting to go to iCloud")
-        XCTAssertEqual(look(marks(idle(), online: false)), struckGrey)
+        XCTAssertEqual(look(marks(idle(), online: false)), struckGray)
         XCTAssertEqual(words(marks(idle(firstFetchDone: false), online: false)),
                        "Offline: HITList checks with iCloud when you are back online")
         XCTAssertFalse(marks(idle(waiting: 3), online: false).isHealthyForStrike)
@@ -194,7 +194,7 @@ final class SyncEngineStatusTests: XCTestCase {
         for since in [nil, ago(1), ago(3600)] {
             let state = marks(unreachable(), nextIn: 20, errorSince: since)
             XCTAssertEqual(words(state), "Can't reach iCloud. Trying again in 20 s")
-            XCTAssertEqual(look(state), struckGrey, "never red, however long it lasts")
+            XCTAssertEqual(look(state), struckGray, "never red, however long it lasts")
             XCTAssertTrue(state.showsTrouble)
             XCTAssertFalse(state.isHealthyForStrike, "the bolt's good to go plays when it is over")
         }

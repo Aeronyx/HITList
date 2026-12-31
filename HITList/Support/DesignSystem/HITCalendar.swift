@@ -2,7 +2,7 @@ import SwiftUI
 
 /// HITList's month calendar: the month and year in Inter with ‹ › and a "today" dot between them,
 /// weekday initials, then six weeks of 32 pt day circles. Today is ringed in the accent, the selected
-/// day is filled with it (`HITColor.onAccent` text), days of the neighbouring months are dimmed and past
+/// day is filled with it (`HITColor.onAccent` text), days of the neighboring months are dimmed and past
 /// days a little dimmer. With keyboard focus the arrow keys move the selection (across months) and
 /// Return picks it; a click picks at once. Weeks start on `weekStart` (1 = Sunday … 7 = Saturday,
 /// `Preferences.weekStartWeekday()`).
@@ -13,7 +13,7 @@ struct HITCalendar: View {
     struct Day: Hashable {
         /// Start of the day.
         let date: Date
-        /// False for the neighbouring months' days that fill the first and last weeks.
+        /// False for the neighboring months' days that fill the first and last weeks.
         let isInMonth: Bool
     }
 

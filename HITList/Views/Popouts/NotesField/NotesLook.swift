@@ -7,7 +7,7 @@ import AppKit
 #endif
 
 /// How a description looks in its text view (round 44, brief 232): Inter in the size the field always had, bold in Inter's own bold,
-/// italic slanted (the app ships no italic cut), code monospaced on a faint ground, links in the accent, a list's markers in grey with
+/// italic slanted (the app ships no italic cut), code monospaced on a faint ground, links in the accent, a list's markers in gray with
 /// their words hanging beside them. Built in SwiftUI each time the field updates, so a theme or a text size reaches it.
 struct NotesLook: Equatable {
     /// The editor's card, where the description is a quieter text under the title, and quick add's box, a field like its others.

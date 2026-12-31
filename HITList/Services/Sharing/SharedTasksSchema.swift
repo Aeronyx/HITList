@@ -20,7 +20,7 @@ import Foundation
 // the private database (one engine), lists I joined in the shared database (a second engine).
 //
 // Record types (this container only; additive forever once deployed to Production, like the task store's):
-// - `SharedList` (record name `list`): title, colour, each with its own change time; createdAt.
+// - `SharedList` (record name `list`): title, color, each with its own change time; createdAt.
 // - `SharedTask` (record name `task-<UUID>`): title, notes, priority, due (hasDueDate, dueDate, hasDueTime), each
 //   with a change time; the completion as one unit (isCompleted, completedAt, completedBy, completedByName,
 //   completionChangedAt); who created it. Every field is written on every save (placeholders for an empty one).

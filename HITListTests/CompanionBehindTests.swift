@@ -64,10 +64,10 @@ final class CompanionBehindTests: XCTestCase {
         XCTAssertEqual(creature.opacity(.veil), CompanionInks.veilOpacity)
     }
 
-    /// Round 22: fallen snow's three inks are every creature's, so they are not among a creature's own colours
-    /// (the "4…6 colours" rule and the tests that pin a creature's inks never see them), and snow is never
+    /// Round 22: fallen snow's three inks are every creature's, so they are not among a creature's own colors
+    /// (the "4…6 colors" rule and the tests that pin a creature's inks never see them), and snow is never
     /// see-through.
-    func testSnowInksAreNotACreaturesOwnColours() {
+    func testSnowInksAreNotACreaturesOwnColors() {
         XCTAssertEqual(CompanionInk.snowInks, [.snow, .snowBlue, .snowShade])
         XCTAssertEqual(CompanionCharacter.runs(of: ["sbc"]).map(\.ink), [.snow, .snowBlue, .snowShade])
         for character in CompanionCharacter.all {
@@ -84,8 +84,8 @@ final class CompanionBehindTests: XCTestCase {
     }
 
     /// Round 24: water's three inks (beads, a running drop, a puddle) are every creature's too: the same blues in
-    /// every theme, never see-through, never among a creature's own colours.
-    func testWaterInksAreNotACreaturesOwnColours() {
+    /// every theme, never see-through, never among a creature's own colors.
+    func testWaterInksAreNotACreaturesOwnColors() {
         XCTAssertEqual(CompanionInk.waterInks, [.water, .waterLight, .waterDeep])
         XCTAssertEqual(CompanionInk.weatherInks, CompanionInk.snowInks.union(CompanionInk.waterInks))
         XCTAssertEqual(CompanionCharacter.runs(of: ["phu"]).map(\.ink), [.water, .waterLight, .waterDeep])
@@ -160,7 +160,7 @@ final class CompanionBehindTests: XCTestCase {
             let pixels = CompanionSeatTests.Pixels(try XCTUnwrap(CompanionSeatTests.render(scene, scale: scale)))
             let alone = CompanionSeatTests.Scene(character: creature, pose: nil, host: host, palette: palette)
             let bare = CompanionSeatTests.Pixels(try XCTUnwrap(CompanionSeatTests.render(alone, scale: scale)))
-            let colours = CompanionSeatTests.Palette(palette, host: host)
+            let colors = CompanionSeatTests.Palette(palette, host: host)
             let background = CompanionInks.rgb(palette.hex.background)
             let reach = host.circular ? 2 : 1
             let origin = CompanionSeatTests.spriteOrigin(creature, host: host)
@@ -178,7 +178,7 @@ final class CompanionBehindTests: XCTestCase {
                     for dy in -reach...reach {
                         for dx in -reach...reach {
                             let rgb = bare.rgb(x + dx, y + dy)
-                            if colours.shows(rgb) == .host {
+                            if colors.shows(rgb) == .host {
                                 host0 += 1
                             }
                             if CompanionSeatTests.Palette.distance(rgb, background) < 48 { clear += 1 }

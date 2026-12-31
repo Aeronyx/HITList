@@ -24,7 +24,7 @@ final class ClaudeAccessTests: XCTestCase {
     private lazy var sharedChild = Node("shared child", ["private"], parent: shared)
     private lazy var all = [plain, secret, shared, both, secretChild, sharedChild]
 
-    /// "All tasks but @private": every task except those labelled @private.
+    /// "All tasks but @private": every task except those labeled @private.
     private let allBut = ClaudeAccessRule(mode: .allExceptHidden)
 
     func testTheDefaultIsOnlyTasksWithClaude() {
@@ -43,7 +43,7 @@ final class ClaudeAccessTests: XCTestCase {
     }
 
     /// Round 32 (brief 157, the privacy review's finding 2): "All tasks but @private" never shows a task the person
-    /// marked private, wherever it sits: a sub-task labelled @private under a visible task stays hidden. The other way
+    /// marked private, wherever it sits: a sub-task labeled @private under a visible task stays hidden. The other way
     /// round is unchanged: a sub-task's own labels never make it visible when its parent is hidden. Since brief 216 the
     /// same holds in "Only tasks with @claude".
     func testAPrivateSubtaskStaysHiddenUnderAVisibleParent() {
@@ -106,7 +106,7 @@ final class ClaudeAccessTests: XCTestCase {
         XCTAssertEqual(visibleNames(ClaudeAccessRule(mode: .allExceptHidden, hiddenLabel: "Mine", sharedLabel: "mine"), [plain, node]), ["plain"])
     }
 
-    func testLabelNamesAreEditableAndNormalised() {
+    func testLabelNamesAreEditableAndNormalized() {
         let rule = ClaudeAccessRule(mode: .allExceptHidden, hiddenLabel: "  @Home ", sharedLabel: "@@ai helper")
         XCTAssertEqual(rule.hiddenLabel, "Home")
         XCTAssertEqual(rule.sharedLabel, "aihelper")

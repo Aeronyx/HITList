@@ -8,7 +8,7 @@ import AppKit
 
 /// One highlight box in the quick-add title as the native text view keeps it (brief 47): the stretch of the
 /// title from a box's first token to its last ("tom 4" in "[tom 4]", spaces between included), as UTF-16
-/// offsets of the text view's string, with the box's colour and what switching it off and back on does.
+/// offsets of the text view's string, with the box's color and what switching it off and back on does.
 /// `TokenHighlightField` builds them from the parse; the text views draw, hit-test and Backspace by them.
 struct HighlightRun {
     /// From the first token's first character to the last token's last (`NSString` offsets).

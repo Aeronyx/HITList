@@ -81,7 +81,7 @@ final class ScreenPillUITests: XCTestCase {
         save(measures.map(\.description).joined(separator: "\n") + "\n", as: "pill-frames.txt")
         print(measures.map(\.description).joined(separator: "\n"))
 
-        // Every glyph as 0.9.20 drew it: its weight (ink) and its colour. Not on Upcoming's list, whose week strip is a
+        // Every glyph as 0.9.20 drew it: its weight (ink) and its color. Not on Upcoming's list, whose week strip is a
         // lighter band behind the glass (the capsule's fill there takes about 5% off the ink; its glyphs are the Inbox's).
         for m in measures where m.screen != "upcoming" {
             for (id, look) in m.looks {
@@ -397,7 +397,7 @@ final class ScreenPillUITests: XCTestCase {
 }
 
 /// A pill glyph as drawn: its ink (each bluish pixel's blue above the capsule's fill, summed, in 3x pixels; it follows
-/// the stroke's weight) and its brightest pixel's colour.
+/// the stroke's weight) and its brightest pixel's color.
 struct GlyphLook: CustomStringConvertible {
     let ink: Double
     let peak: (r: Int, g: Int, b: Int)

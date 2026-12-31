@@ -37,7 +37,7 @@ import Foundation
 //         the, end, glance, sitting, percent, remove, step, am, seasons, guys, flags); the narrowed "and" and "at" of 4c; a unit the parser
 //         reads ("at six months"); old, each, per, dollar, pound, mile, people, side, level; a street's word as the word
 //         after next ("tomorrow at five Main Street"); and, only where the time itself opens the text or a sentence, a
-//         plural noun ("At three locations"), a capitalised one only when the word after it has a capital too ("at four
+//         plural noun ("At three locations"), a capitalized one only when the word after it has a capital too ("at four
 //         Corners Pizza"; "At one James lunch" is read).
 //      b. With am or pm, where they open the text or a sentence or come right after a day: anything.
 //      c. Anywhere else, one of: the end of the text; a mark ending their last word, or a dash; a word with no letter
@@ -303,7 +303,7 @@ extension QuickAddParser {
         if DateExpressionParser.unitDays(next) != nil || DateExpressionParser.unitMinutes(next) != nil
             || Self.countFollowers.contains(next) { return false }
         // A plural noun, only where the time opens the text or a sentence ("At three locations, check the stock"); after a
-        // leading day it is the task ("tomorrow at four drinks with Sam"). A capitalised word is a name ("At one James
+        // leading day it is the task ("tomorrow at four drinks with Sam"). A capitalized word is a name ("At one James
         // lunch") unless the word after it has a capital too ("at four Corners Pizza").
         if opens, Self.isPlural(next) {
             func capital(_ j: Int) -> Bool { j < said.count && said[j].contains(where: \.isUppercase) }

@@ -3,7 +3,7 @@ import SwiftUI
 extension View {
     /// On a row's checkbox: when `completing` turns true (the list has started this row's completion
     /// animation), plays whatever `CompletionCelebration` the moment calls for: the holiday's burst from the
-    /// checkbox's centre, and once in 10,000 the rare visitor across the top of the window; and the companion on
+    /// checkbox's center, and once in 10,000 the rare visitor across the top of the window; and the companion on
     /// screen cheers (brief 132).
     /// One line in `TaskRow`, so every list and the Mac board's cards get it.
     func completionDelight(completing: Bool) -> some View {

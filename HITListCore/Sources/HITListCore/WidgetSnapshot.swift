@@ -90,7 +90,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         public var priority: Int
         public var due: Date?
         public var hasTime: Bool
-        /// Its Group's name and dot colour; "Shared Tasks" for a shared task; nil in no Group.
+        /// Its Group's name and dot color; "Shared Tasks" for a shared task; nil in no Group.
         public var groupName: String?
         public var groupColorHex: String?
         public var labelNames: [String]

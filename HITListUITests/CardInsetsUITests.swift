@@ -1,7 +1,7 @@
 import XCTest
 
 /// Brief 114: the room inside every card that opens over a list (quick add, the editor, every picker). For an open card
-/// it lists each text and control with its distance to the card's border and to its nearest neighbours, and fails
+/// it lists each text and control with its distance to the card's border and to its nearest neighbors, and fails
 /// under the floors: text or a control 12 pt from the card's border, 6 pt between two controls, nothing cut by the
 /// border. A chip row that scrolls is measured by its own frame (its fade is looked at by eye).
 ///
@@ -17,8 +17,8 @@ final class CardInsetsUITests: XCTestCase {
 
     /// Text or a control to the card's border.
     static let borderFloor: CGFloat = 12
-    /// Two neighbouring controls.
-    static let neighbourFloor: CGFloat = 6
+    /// Two neighboring controls.
+    static let neighborFloor: CGFloat = 6
     /// Frames come back in fractions of a point: a quarter point under a floor is the floor.
     static let slack: CGFloat = 0.25
 
@@ -168,7 +168,7 @@ final class CardInsetsUITests: XCTestCase {
         return card.exists ? card : app.popovers.firstMatch
     }
 
-    /// Lists every text and control in `card` with its distance to the card's four borders and its nearest neighbour,
+    /// Lists every text and control in `card` with its distance to the card's four borders and its nearest neighbor,
     /// writes the table (and a picture of the card), and fails each one under the floors.
     private func measure(_ name: String, card: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         guard card.waitForExistence(timeout: 3), let root = try? card.snapshot() else {
@@ -179,7 +179,7 @@ final class CardInsetsUITests: XCTestCase {
         collect(root, clip: bounds, inRow: false, into: &items)
         var lines = [String(format: "%@ — card %.0f × %.0f at (%.0f, %.0f); floors %.0f to the border, %.0f between controls",
                             name, bounds.width, bounds.height, bounds.minX, bounds.minY,
-                            Self.borderFloor, Self.neighbourFloor)]
+                            Self.borderFloor, Self.neighborFloor)]
         var failures: [String] = []
         // A layer over the whole card (the Discard question's "Keep editing") is not a control in it.
         // (On the Duo's outer display the editor's sheet takes in the bar column: its layer is 83% of the sheet's width.)
@@ -223,7 +223,7 @@ final class CardInsetsUITests: XCTestCase {
             var near = ""
             if item.isControl, !fullWidth, !icon, whole(item), let gap = nearestGap(item, among: items) {
                 near = String(format: "  next %.1f (%@)", gap.0, gap.1)
-                if gap.0 < Self.neighbourFloor - Self.slack { problems.append(String(format: "next %.1f to %@", gap.0, gap.1)) }
+                if gap.0 < Self.neighborFloor - Self.slack { problems.append(String(format: "next %.1f to %@", gap.0, gap.1)) }
             }
             let row = String(format: "%@ %-6@ %-34@ L %5.1f  R %5.1f  T %5.1f  B %5.1f%@%@",
                              problems.isEmpty ? "  " : "✘ ", item.kind, "\"\(item.name.prefix(32))\"",

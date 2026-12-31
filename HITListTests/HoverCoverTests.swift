@@ -182,7 +182,7 @@ final class HoverCoverTests: XCTestCase {
 
     // MARK: George's case
 
-    /// The whole app: the mouse lies on Flipboard and quick add opens; the row's grey goes, does not come back as the mouse moves, and is
+    /// The whole app: the mouse lies on Flipboard and quick add opens; the row's gray goes, does not come back as the mouse moves, and is
     /// there again when the card closes, without a move. On the card the Date chip lights, and goes quiet under its own calendar.
     func testInTheAppARowAndAChipGoQuietUnderWhatLiesOverThem() throws {
         let container = ModelContainerFactory.preview()
@@ -219,7 +219,7 @@ final class HoverCoverTests: XCTestCase {
         XCTAssertEqual(try fills("quick add open, on Completed")[4], 0, "come upon under the card")
 
         let words = title!.convert(title!.bounds, to: nil), date = NSPoint(x: words.minX + 68, y: words.minY - 28)
-        /// The brightest there is on the Date chip: its word, which goes from grey to white under the mouse.
+        /// The brightest there is on the Date chip: its word, which goes from gray to white under the mouse.
         func chip(_ name: String? = nil) throws -> CGFloat {
             let content = window.contentView!, rep = try bitmap(of: content), scale = CGFloat(rep.pixelsHigh) / content.bounds.height
             if let name { try keep(rep, as: "229 card, " + name) }

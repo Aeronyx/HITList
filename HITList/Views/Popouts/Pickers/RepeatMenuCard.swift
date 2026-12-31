@@ -136,7 +136,7 @@ struct RepeatMenuList: View {
     }
 }
 
-/// A row's words: the tick's column, the repeat at full strength and where it falls in the secondary colour.
+/// A row's words: the tick's column, the repeat at full strength and where it falls in the secondary color.
 struct RepeatMenuRowLabel: View {
     let lead: String
     let detail: String

@@ -277,7 +277,7 @@ final class ClaudeOrganizingTests: XCTestCase {
         }
     }
 
-    func testColours() throws {
+    func testColors() throws {
         XCTAssertEqual(ClaudeTools.colors, Color.palette.map { $0.name.lowercased() }, "the app's palette, as the tool tells it")
         for (given, name) in [("Red", "red"), ("grey", "gray"), ("#5e81f4", "blue"), ("F00", "red"), ("#00FF00", "green"), ("#808080", "gray"), ("  #FFFF00", "yellow")] {
             XCTAssertEqual(ClaudeToolHandler.colorName(try ClaudeToolHandler.colorHex(given)), name, given)

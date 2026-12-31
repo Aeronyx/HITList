@@ -550,7 +550,7 @@ public enum ClaudeAskMask {
         return scalars.count == 1 && scalars.first!.properties.numericType == .decimal
     }
 
-    /// What stands between two neighbours, when it is short enough to hold them together.
+    /// What stands between two neighbors, when it is short enough to hold them together.
     private static func gap(_ a: Atom, _ b: Atom, _ characters: [Character]) -> String? {
         let between = a.range.upperBound..<b.range.lowerBound
         return between.count <= 3 ? String(characters[between]) : nil

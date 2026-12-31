@@ -83,18 +83,18 @@ final class SpokenHourRound2Tests: XCTestCase {
         XCTAssertTrue(parser().parse("Call mom four pm").hasDueTime)
     }
 
-    // MARK: 3 (B1) A switched-off neighbour still follows
+    // MARK: 3 (B1) A switched-off neighbor still follows
 
-    func testASwitchedOffNeighbourStillCountsAsWhatFollows() throws {
-        for (text, neighbour) in [("Call mom at four #Work", "#Work"), ("Call mom at four p1", "p1"),
+    func testASwitchedOffNeighborStillCountsAsWhatFollows() throws {
+        for (text, neighbor) in [("Call mom at four #Work", "#Work"), ("Call mom at four p1", "p1"),
                                   ("Call mom at four @errand", "@errand"), ("Call mom at four priority one", "priority one")] {
             let p = parser()
-            let token = try XCTUnwrap(p.parse(text).tokens.first { $0.text == neighbour }, text)
+            let token = try XCTUnwrap(p.parse(text).tokens.first { $0.text == neighbor }, text)
             let off = try XCTUnwrap(QuickAddDisabledPhrase(token, in: text))
             let r = p.parse(text, switchedOff: [off])
             XCTAssertTrue(r.hasDueTime, text)
             assertDate(r.dueDate, 2026, 10, 21, 16, 0)
-            XCTAssertEqual(r.title, "Call mom " + neighbour, text)
+            XCTAssertEqual(r.title, "Call mom " + neighbor, text)
         }
     }
 

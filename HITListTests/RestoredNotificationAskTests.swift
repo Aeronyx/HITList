@@ -5,7 +5,7 @@ import UserNotifications
 
 /// Brief 209 (review item 6): a phone restored from another device's backup has reminders on in its settings while
 /// the system was never asked here, so nothing ever went off. It asks once, when a save made here leaves a task to
-/// remind and the app is in front; never at launch or as the app comes forward. A fake centre: never the real one.
+/// remind and the app is in front; never at launch or as the app comes forward. A fake center: never the real one.
 @MainActor
 final class RestoredNotificationAskTests: XCTestCase {
     private final class FakeCenter: NotificationScheduler.PermissionAsking, @unchecked Sendable {
@@ -57,7 +57,7 @@ final class RestoredNotificationAskTests: XCTestCase {
                                                                 refused: { [unowned self] in switchedOff += 1 })
     }
 
-    /// Review 6 of brief 209: the latch alone holds the question to once a run, with a centre whose status does not.
+    /// Review 6 of brief 209: the latch alone holds the question to once a run, with a center whose status does not.
     func testTheLatchAloneKeepsItToOnceARun() async throws {
         try addTimedTask()
         center.keepsUndecided = true
@@ -69,7 +69,7 @@ final class RestoredNotificationAskTests: XCTestCase {
     }
 
     /// Review 6 of brief 209: the questions a reschedule puts first include the restored device's, with the setting as
-    /// it is (the wiring; `reschedule` itself passes the system's centre, so no test calls it).
+    /// it is (the wiring; `reschedule` itself passes the system's center, so no test calls it).
     func testTheReschedulesFirstStepAsksTheRestoredDevice() async throws {
         let before = AppGroup.defaults.object(forKey: NotificationScheduler.enabledKey)
         defer { AppGroup.defaults.set(before, forKey: NotificationScheduler.enabledKey) }

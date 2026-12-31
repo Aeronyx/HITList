@@ -83,7 +83,7 @@ enum SyncState: Equatable {
         }
     }
 
-    /// Whether the marks draw it as trouble (struck through, grey or red): offline, an error, signed out, restricted.
+    /// Whether the marks draw it as trouble (struck through, gray or red): offline, an error, signed out, restricted.
     /// Syncing, "will keep trying" and local only are not trouble.
     var showsTrouble: Bool {
         switch self {
@@ -314,9 +314,9 @@ struct SyncEngineMarks: Hashable {
         /// Hollow in the theme's tint: something is still to happen and nothing is wrong (changes waiting, the first
         /// fetch, tidying up, items iCloud refused).
         case hollow
-        /// Hollow in the colour of trouble: the engine holds until the person acts (`SyncWords.engineNeedsYou`).
+        /// Hollow in the color of trouble: the engine holds until the person acts (`SyncWords.engineNeedsYou`).
         case needsYou
-        /// Struck through in grey, as today's offline bolt: this device cannot reach iCloud now (the words say what
+        /// Struck through in gray, as today's offline bolt: this device cannot reach iCloud now (the words say what
         /// waits).
         case offline
     }

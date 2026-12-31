@@ -93,7 +93,7 @@ final class CompanionGlimTests: XCTestCase {
         return SHA256.hash(data: Data(rows.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Six inks: the night's for its eyes, three greys for the mouse, and the warm light and its glow for the
+    /// Six inks: the night's for its eyes, three grays for the mouse, and the warm light and its glow for the
     /// lantern, which is its one warm detail (no accent at all).
     func testItsLightIsItsOneWarmDetail() throws {
         XCTAssertEqual(glim.inks, [.ink, .dark, .mid, .light, .warm, .glow])
@@ -569,7 +569,7 @@ final class CompanionGlimTests: XCTestCase {
         return Pixels(width: width, bytes: bytes)
     }
 
-    /// The same colour, give or take the colour space's rounding.
+    /// The same color, give or take the color space's rounding.
     private func close(_ a: [Int], _ b: [Int]) -> Bool {
         zip(a, b).allSatisfy { abs($0 - $1) <= 2 }
     }

@@ -294,7 +294,7 @@ final class ClaudeAccountConnector {
 
     // MARK: The socket
 
-    /// Nothing is cancelled: the socket says its farewell and closes, `talk` ends with it, and `keepOpen` finds that no relay is wanted
+    /// Nothing is canceled: the socket says its farewell and closes, `talk` ends with it, and `keepOpen` finds that no relay is wanted
     /// (or, switched on again meanwhile, opens the next). What was taken is still done first. It has `leavesWithin` for all of it: over a
     /// line that is dead or full nothing goes out, and nothing says so.
     private func close() {

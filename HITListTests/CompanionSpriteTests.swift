@@ -4,7 +4,7 @@ import HITListCore
 @testable import HITList
 
 /// Briefs 76 and 79: every companion is good data (sizes, inks, small short gestures, flourishes that start and end
-/// on the rest frame), is drawn crisp (only its own colours, no smoothing), reads on all eight themes, and the contact
+/// on the rest frame), is drawn crisp (only its own colors, no smoothing), reads on all eight themes, and the contact
 /// sheets of every frame (8x, each theme, each look in both places) are rendered from the shipped data.
 @MainActor
 final class CompanionSpriteTests: XCTestCase {
@@ -334,7 +334,7 @@ final class CompanionSpriteTests: XCTestCase {
             XCTAssertTrue(rows[..<(quill.seatRow - 1)].joined().contains("p"), "\(still): beads on it")
             XCTAssertTrue(rows[quill.seatRow - 1].contains("p") || rows[quill.seatRow - 1].contains("u"), "\(still): a puddle")
         }
-        // Its 0.9.6 face, a touch friendlier: accent irises beside the pupils, the M's centre stroke gone, a small mouth.
+        // Its 0.9.6 face, a touch friendlier: accent irises beside the pupils, the M's center stroke gone, a small mouth.
         let sit = quill.rows("sit")!
         XCTAssertEqual(sit[8], ".mmkammkamm...ldlm..")
         XCTAssertEqual(sit[7], ".mmmmmmmmmm....llm..")
@@ -377,7 +377,7 @@ final class CompanionSpriteTests: XCTestCase {
         }
     }
 
-    func testFewColoursFromTheTheme() {
+    func testFewColorsFromTheTheme() {
         XCTAssertEqual(CompanionCharacter.nod.inks, [.ink, .dark, .mid, .light, .warm, .glow])
         XCTAssertEqual(CompanionCharacter.quill.inks, [.ink, .dark, .mid, .light, .accent])
         // Hush's inks are pinned with its drawing, in `CompanionKeptTests` (round 39, brief 192), so the drawing and its
@@ -414,7 +414,7 @@ final class CompanionSpriteTests: XCTestCase {
         }
     }
 
-    func testDrawnCrispWithOnlyItsOwnColours() throws {
+    func testDrawnCrispWithOnlyItsOwnColors() throws {
         // At 3x, every device pixel is exactly a sprite ink or clear: nothing blurred or half-shifted. (A see-through
         // character's pixels are checked at their opacity in `CompanionPhaseTests`; round 24: a light's halo is checked
         // in `CompanionLightTests`, so here the light is put out.)
@@ -431,7 +431,7 @@ final class CompanionSpriteTests: XCTestCase {
                     if alpha != 255 || !allowed.contains(where: { close($0, rgb) }) { stray += 1 }
                 }
                 XCTAssertEqual(stray, 0, "\(character.id): pixels that are no ink of its own (blurred or half-covered)")
-                // And each 6×6 block is one colour: the pixels are squares on the device grid.
+                // And each 6×6 block is one color: the pixels are squares on the device grid.
                 let rows = character.frames[frame].rows.map(Array.init)
                 for y in 0..<character.height {
                     for x in 0..<character.width {
@@ -625,7 +625,7 @@ final class CompanionSpriteTests: XCTestCase {
         return Pixels(width: width, height: height, bytes: bytes)
     }
 
-    /// The same colour, give or take the colour space's rounding.
+    /// The same color, give or take the color space's rounding.
     private func close(_ a: [Int], _ b: [Int]) -> Bool {
         for (x, y) in zip(a, b) where abs(x - y) > 2 { return false }
         return true

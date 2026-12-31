@@ -157,7 +157,7 @@ private struct ScreenChrome<Options: View, Items: View>: ViewModifier {
             #else
             .toolbar {
                 // Our own capsule around the two controls, with the toolbar's shared glass hidden for it (brief 70): the
-                // glass was an outline on 26.7.1 and filled grey on 27.2. macOS 15 has no shared glass. The bolt shares
+                // glass was an outline on 26.7.1 and filled gray on 27.2. macOS 15 has no shared glass. The bolt shares
                 // its item (`boltAndPill`).
                 if #available(macOS 26, *) {
                     ToolbarItem(placement: trailing) { boltAndPill }
@@ -312,10 +312,10 @@ enum PillGlyph {
     static let itemPadding: CGFloat = 14
     /// Every control's width. (Its half of the gaps beside it takes taps too: 52 pt in all.)
     static var itemWidth: CGFloat { spacing - systemGap }
-    /// The alignment rectangle's width every glyph is centred in.
+    /// The alignment rectangle's width every glyph is centered in.
     static var alignmentWidth: CGFloat { itemWidth - itemPadding }
 
-    /// How a glyph is drawn: its role, Bold Text, the screen's scale and the theme's accent (a button's colour). The
+    /// How a glyph is drawn: its role, Bold Text, the screen's scale and the theme's accent (a button's color). The
     /// cache is keyed by all of them, so a change of any (Bold Text switched while the app is open, a 2x iPad, a theme)
     /// makes the image afresh.
     struct Look: Hashable {
@@ -532,7 +532,7 @@ enum TitleRowControlMetrics {
     static let pillPadding: CGFloat = 4
     static var pillWidth: CGFloat { CGFloat(controls) * control.width + 2 * pillPadding }
     static var pillHeight: CGFloat { control.height }
-    /// From the bolt's frame to the pill: the bolt reads as the pill's neighbour, not a control in it.
+    /// From the bolt's frame to the pill: the bolt reads as the pill's neighbor, not a control in it.
     static let boltGap: CGFloat = 6
     /// After the pill, inside the item: the system sets the title row's last item against the bar column's edge, 3 pt
     /// from the island; this keeps the pill on the rows' trailing side instead.

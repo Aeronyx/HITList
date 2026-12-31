@@ -4,7 +4,7 @@ import Foundation
 /// make, for the same preview, backup, import, receipt and undo. Pure: the app writes what `plan` returns. Each rule
 /// is the brief's number:
 /// 5. a due date is Todoist's date, exactly (`TodoistDue`);
-/// 6. projects become Groups in Todoist's order with the nearest palette colour (`TodoistColors`); the Inbox is the
+/// 6. projects become Groups in Todoist's order with the nearest palette color (`TodoistColors`); the Inbox is the
 ///    Inbox; a project inside a project is a Group of its own name, or "Parent / Child" when its name alone would
 ///    collide with another project's; archived projects stay in Todoist and are counted; an existing Group is used;
 /// 7. tasks: content, description, priority (the API's 4 is p1), labels from the item's own list, Todoist's order,
@@ -12,7 +12,7 @@ import Foundation
 ///    (a reminder counts as its own) a checklist line, otherwise a task with "Under:"; completed ones stay in Todoist;
 /// 8. reminders: the first relative one the offset, the first absolute one still to come the moment, a past one
 ///    dropped and counted, a place the task's location, every other one a line in the notes;
-/// 9. every personal label, worn or not, with its nearest palette colour; a label here keeps its own;
+/// 9. every personal label, worn or not, with its nearest palette color; a label here keeps its own;
 /// 10. filters where HITList's language says the same thing (`TodoistFilterTranslation`);
 /// 11. comments in the notes, in order, each with its day, an attachment as its name and link;
 /// 12. nothing twice: what an earlier connection brought (by Todoist's ids) and an open task of the same title in the
@@ -713,7 +713,7 @@ private struct Planner {
             report.alreadyThereThenTitles.append(task.title)
             return nil
         }
-        // Labels the task wears that are not here yet (a shared label, a section): made, without a colour of Todoist's.
+        // Labels the task wears that are not here yet (a shared label, a section): made, without a color of Todoist's.
         var wornOnce = Set<String>()
         for original in labels where wornOnce.insert(Self.key(labelName(original))).inserted { addLabel(original, colorHex: nil) }
         plan.checklistLineCount += task.checklist.count
@@ -1153,7 +1153,7 @@ private struct Planner {
         report.descriptionsLeft = projects.filter { said($0.description) }.count
             + account.sections.filter { !$0.isDeleted && !$0.isArchived && said($0.description) }.count
             + labels.filter { said($0.description) }.count + filters.filter { said($0.description) }.count
-        report.favouritesLeft = projects.filter(\.isFavorite).count + labels.filter(\.isFavorite).count
+        report.favoritesLeft = projects.filter(\.isFavorite).count + labels.filter(\.isFavorite).count
             + filters.filter(\.isFavorite).count
         // No import on this device, and tasks already here by title: another device may have imported.
         report.secondDevice = existing.brought.isEmpty && !existing.hasImport && !plan.skipped.isEmpty

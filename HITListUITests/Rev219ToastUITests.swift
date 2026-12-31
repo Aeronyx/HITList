@@ -115,7 +115,7 @@ final class Rev219ToastUITests: XCTestCase {
     private var undo: XCUIElement { app.buttons["reviewUndo"].firstMatch }
 
     /// The pill grew from the released toast's 40 pt to 48 in the 60 pt under the tiles, 12 from the foot: nothing is left
-    /// between it and them. The app's floor between two neighbouring controls is 6 pt (round 22), and both are buttons.
+    /// between it and them. The app's floor between two neighboring controls is 6 pt (round 22), and both are buttons.
     func testTheReviewsToastStandsClearOfTheTiles() throws {
         openReview(["Alpha idea", "Beta idea"])
         element("reviewCard").swipeLeft()

@@ -42,7 +42,7 @@ struct TaskListView: View {
                         showMoreCompleted: { completedLimit = CompletedPaging.next(after: completedLimit) })
             #if os(iOS)
             // Completed's list puts the keyboard away on a scroll, as Browse's results do; every other list keeps the
-            // system's own behaviour (`.automatic`, what it always had).
+            // system's own behavior (`.automatic`, what it always had).
             .scrollDismissesKeyboard(selection == .completed ? .immediately : .automatic)
             #endif
             .onReceive(CalendarChange.moments) { day = $0 }
@@ -197,7 +197,7 @@ struct TaskListView: View {
 }
 
 extension TaskListView {
-    /// A Group's, a label's or a filter's section: its title, the date of its first row (which colours and shortens the
+    /// A Group's, a label's or a filter's section: its title, the date of its first row (which colors and shortens the
     /// header) and its rows in the order given.
     struct DaySection {
         let title: String
@@ -350,7 +350,7 @@ private struct TaskListContent: View {
         var rows: [TaskListRow]
         /// A day's header with the weekday in three letters, drawn when `title` does not fit (`DayHeadingLine`).
         var shortTitle: String?
-        /// The header's colour: "Overdue" red, today green, other days grey.
+        /// The header's color: "Overdue" red, today green, other days gray.
         var color: Color = Theme.secondaryText
         /// Rows under a header that names their day show only their time.
         var hidesDay = false
@@ -704,7 +704,7 @@ private struct TaskListContent: View {
                             showSharing = true
                         }
                     } else if groups.isEmpty, events.isEmpty, isCompact {
-                        // iPhone: one quiet grey line (two while the store is empty); the "+" is right there. It
+                        // iPhone: one quiet gray line (two while the store is empty); the "+" is right there. It
                         // starts where the rows and headers do, under the title. Brief 209: `EmptyListWords`.
                         StoreEmptiness { storeIsEmpty in
                             let bringing = FirstImportWait.isBringing(storeIsEmpty: storeIsEmpty)

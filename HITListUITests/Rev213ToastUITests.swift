@@ -52,7 +52,7 @@ final class Rev213ToastUITests: XCTestCase {
         }
     }
 
-    /// The accepted behaviour (the supervisor's ruling after the second review of brief 213): the move's toast is the
+    /// The accepted behavior (the supervisor's ruling after the second review of brief 213): the move's toast is the
     /// completion toast in the hand, its whole pill the Undo and a swipe on it puts it away (George's rule since build 13:
     /// "entirely clickable"). It lies over a row of the Inbox, above the "+", so a swipe at once that starts on that
     /// row starts on the toast: it puts the toast away and does not undo the first move, and it does not move the row.

@@ -169,10 +169,10 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         let repeating = task("Repeating", due: Date())
         repeating.recurrenceRule = .weekly
         XCTAssertTrue(TaskRescheduling.movesDate(of: repeating), "a repeating task that is not a switch")
-        let labelled = task("Labelled, no repeat", due: Date())
-        labelled.labels = [try Flipboard.label(in: context)]
-        XCTAssertFalse(Flipboard.isMember(labelled))
-        XCTAssertTrue(TaskRescheduling.movesDate(of: labelled), "the label without a repeat is no switch")
+        let labeled = task("Labelled, no repeat", due: Date())
+        labeled.labels = [try Flipboard.label(in: context)]
+        XCTAssertFalse(Flipboard.isMember(labeled))
+        XCTAssertTrue(TaskRescheduling.movesDate(of: labeled), "the label without a repeat is no switch")
     }
 
     /// Upcoming's other ways to move a day's tasks (a card dropped on a day on the Mac, Reschedule all to today) leave a

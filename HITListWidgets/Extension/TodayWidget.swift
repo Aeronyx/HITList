@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 import HITListCore
 
-/// Today on the Home Screen, the Mac's desktop and Notification Centre (brief 74).
+/// Today on the Home Screen, the Mac's desktop and Notification Center (brief 74).
 struct TodayWidget: Widget {
     static let kind = "today"
 

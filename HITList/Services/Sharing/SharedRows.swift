@@ -6,7 +6,7 @@ import HITListCore
 /// ones you joined), as rows, read from `SharedTasksCenter`'s store. Nothing while Shared Tasks is off (no store).
 ///
 /// The rows are worked out from the store on every read, so a view that reads them is redrawn whenever the store
-/// changes (a sync, a completion here or on another member's device): the store and the centre are observable, and
+/// changes (a sync, a completion here or on another member's device): the store and the center are observable, and
 /// this reads through them. Completed tasks are rows too, for Show completed and for a completion still animating;
 /// the lists' own rules leave them out otherwise.
 ///

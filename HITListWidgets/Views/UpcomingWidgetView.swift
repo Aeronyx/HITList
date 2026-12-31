@@ -262,7 +262,7 @@ struct UpcomingMonthGrid: View {
 }
 
 /// A day's number: today ringed in the accent with its number bold in the accent (`HITCalendar`'s mark), past days and
-/// the neighbouring months' days dimmed as the calendar dims them.
+/// the neighboring months' days dimmed as the calendar dims them.
 struct UpcomingDayNumber: View {
     let day: Date
     let today: Date
@@ -297,7 +297,7 @@ struct UpcomingDayNumber: View {
     }
 }
 
-/// The dot under a day with tasks: the accent under today, grey under the rest; an empty space keeps the line.
+/// The dot under a day with tasks: the accent under today, gray under the rest; an empty space keeps the line.
 struct UpcomingDot: View {
     let count: Int
     let isToday: Bool

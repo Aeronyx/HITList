@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import HITListCore
 
-/// A task, popped out: a bottom sheet on iPhone, the top-centred panel on the Mac (and iPad). Laid out
+/// A task, popped out: a bottom sheet on iPhone, the top-centered panel on the Mac (and iPad). Laid out
 /// like Todoist's task view in HITList's slate (brief 32, George: "please make a better task editing
 /// system"), on the darker ground with `Theme.surface` cards:
 ///
@@ -280,7 +280,7 @@ struct TaskPopout: View {
             Button(Self.menuTitle("A day earlier", key: "⌘←"), systemImage: "arrow.left.circle") {
                 popouts.shiftDay(task, by: -1, in: context)
             }
-            // A switch moves only when it is flipped (brief 196): greyed, as for a completed task.
+            // A switch moves only when it is flipped (brief 196): grayed, as for a completed task.
             .disabled(task.isCompleted || Flipboard.isMember(task))
             Button(Self.menuTitle("A day later", key: "⌘→"), systemImage: "arrow.right.circle") {
                 popouts.shiftDay(task, by: 1, in: context)
@@ -379,7 +379,7 @@ struct TaskPopout: View {
                                         },
                                         look: look, onCaretChange: { caret = $0 }, caretRequest: caretRequest,
                                         onSubmit: confirm)
-                        // The first line centred on the check circle, as the old field's was.
+                        // The first line centered on the check circle, as the old field's was.
                         .padding(.top, max(0, (EditorMetrics.titleLine - look.lineHeight) / 2))
                         .accessibilityIdentifier("editorTitle")
                         // The reminder list on "!", as in the quick-add card (brief 175).
@@ -476,8 +476,8 @@ struct TaskPopout: View {
         AccessibilityNotification.Announcement("Reminder: \(row.label)").post()
     }
 
-    /// The Group row while a Group is typed in the title (brief 65): its name and colour (a new Group's in the
-    /// default colour), opening the same Group card; a pick there replaces the typed Group.
+    /// The Group row while a Group is typed in the title (brief 65): its name and color (a new Group's in the
+    /// default color), opening the same Group card; a pick there replaces the typed Group.
     private func typedGroupRow(_ name: String) -> some View {
         let project = projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
         let isInbox = InboxGroup.isNamed(name, groups: projects.map(\.name))

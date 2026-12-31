@@ -77,7 +77,7 @@ struct HITGlassModifier<S: Shape>: ViewModifier {
     let shape: S
     var tint: Color?
     var interactive = false
-    /// The slate fill when glass is off. Nil: the tint (a tinted control stays that colour), else `Theme.surface`.
+    /// The slate fill when glass is off. Nil: the tint (a tinted control stays that color), else `Theme.surface`.
     var fallback: Color?
     /// A shadow under the slate fill only (floating chrome keeps its lift without glass).
     var fallbackShadow: HITGlassShadow?
@@ -130,7 +130,7 @@ extension View {
     }
 }
 
-/// Neighbouring glass shapes (the iPhone's island and "+") rendered together: a `GlassEffectContainer`
+/// Neighboring glass shapes (the iPhone's island and "+") rendered together: a `GlassEffectContainer`
 /// on iOS 26 / macOS 26, a plain wrapper before. `spacing` below the gap between them keeps them separate.
 struct HITGlassContainer<Content: View>: View {
     var spacing: CGFloat = HITSpacing.s

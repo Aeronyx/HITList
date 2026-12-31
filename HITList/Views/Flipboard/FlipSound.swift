@@ -12,7 +12,7 @@ import OSLog
 ///   burst with a 0.8 ms exponential decay, mixed 0.55 dry with a two-pole bandpass resonator at
 ///   2.5 kHz (Q 6, ×6 gain);
 /// - under them a 180 Hz sine "body thump" at 0.18 gain, 2 ms attack and 22 ms exponential decay;
-/// - peak-normalised, then soft-limited with `0.708 · tanh(1.6x) / tanh(1.6)` (ceiling -3 dBFS),
+/// - peak-normalized, then soft-limited with `0.708 · tanh(1.6x) / tanh(1.6)` (ceiling -3 dBFS),
 ///   10 ms linear fade-out. Noise seed 7.
 @MainActor
 enum FlipSound {

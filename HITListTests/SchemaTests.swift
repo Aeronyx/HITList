@@ -374,7 +374,7 @@ final class SchemaTests: XCTestCase {
         XCTAssertEqual(parent.deleteRule, .nullifyDeleteRule)
     }
 
-    func testNewTaskItemKeepsV1Behaviour() {
+    func testNewTaskItemKeepsV1Behavior() {
         let task = TaskItem(title: "Gym")
         XCTAssertNil(task.reminderOffsetMinutes)
         XCTAssertNil(task.deadline)

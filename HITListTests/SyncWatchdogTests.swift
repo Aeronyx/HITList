@@ -763,7 +763,7 @@ final class ImportWaiterTests: XCTestCase {
         let outcome = await wait.value
         XCTAssertEqual(outcome, .succeeded, "released when the import ends, not after 25 s")
         XCTAssertEqual(waiter.waitingCount, 0)
-        clock.fire()   // the cancelled timer waking later changes nothing
+        clock.fire()   // the canceled timer waking later changes nothing
         await settle { false }
         XCTAssertEqual(waiter.waitingCount, 0)
     }

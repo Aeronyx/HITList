@@ -27,7 +27,7 @@ enum Troubleshooting {
         revealed || isDebugSideStore
     }
 
-    /// The live answer. A move asked for by hand that waits for a reopen keeps the group, so it can be cancelled.
+    /// The live answer. A move asked for by hand that waits for a reopen keeps the group, so it can be canceled.
     @MainActor
     static func isShown(revealed: Bool) -> Bool {
         isShown(revealed: revealed, isDebugSideStore: isDebugSideStore) || SyncEngineSwitchRows.handMoveWaits

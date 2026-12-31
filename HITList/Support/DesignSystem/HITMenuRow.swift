@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A settings/list row: icon, title (and optional subtitle), optional grey value, then a chevron
+/// A settings/list row: icon, title (and optional subtitle), optional gray value, then a chevron
 /// (when it has an action) or any trailing control. Rows go inside a `HITGroup`.
 ///
 ///     HITMenuRow("Completion sound", systemImage: "speaker.wave.2", value: "Shot") { showSounds = true }

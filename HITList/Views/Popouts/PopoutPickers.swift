@@ -92,7 +92,7 @@ enum ReminderChipText {
     }
 
     /// "In 15 min · 3:47 PM" / "in 15 min" for a typed span, "Remind 4:30 PM" / "remind Tomorrow 9:00 AM" for
-    /// a moment; capitalised when it leads the chip.
+    /// a moment; capitalized when it leads the chip.
     static func moment(_ date: Date, fromNow: ReminderSpan?, now: Date = Date(), calendar: Calendar = .current,
                        leading: Bool = true) -> String {
         let when = when(date, now: now, calendar: calendar)

@@ -7,7 +7,7 @@ import HITListCore
 final class DesignSystemTests: XCTestCase {
     private var originalPalette: ThemePalette?
 
-    // The colour checks below are written against Slate; pin it whatever theme this Mac has chosen
+    // The color checks below are written against Slate; pin it whatever theme this Mac has chosen
     // (without saving, so the real preference is untouched).
     override func setUp() {
         super.setUp()

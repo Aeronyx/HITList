@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 
 /// The Mac toolbar's controls, drawn by us (brief 70, item 4). On macOS 26 the toolbar wrapped the view-options control
-/// and the "…" in its own shared glass, an outline on 26.7.1 and a filled grey capsule on 27.2; the sidebar toggle sat
+/// and the "…" in its own shared glass, an outline on 26.7.1 and a filled gray capsule on 27.2; the sidebar toggle sat
 /// in a glass circle on 27; the "+" sat 8 pt from the window's edge on 26 and about 5 on 27. The pill is now our capsule
 /// (the `HITButtonStyle` secondary look: a 1 pt slate outline, a fill under the pointer) with the shared glass hidden, at
 /// the size the glass had on 26.7.1; the toggle is our button; the trailing item keeps 26's inset.

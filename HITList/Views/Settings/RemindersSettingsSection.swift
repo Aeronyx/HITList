@@ -275,8 +275,8 @@ struct RemindersSettingsSection: View {
     }
 }
 
-/// The label of a Menu in a settings row: the current value in grey with an up-down chevron, like a
-/// pop-up button drawn in the design system's colours.
+/// The label of a Menu in a settings row: the current value in gray with an up-down chevron, like a
+/// pop-up button drawn in the design system's colors.
 struct MenuValueLabel: View {
     let text: String
 

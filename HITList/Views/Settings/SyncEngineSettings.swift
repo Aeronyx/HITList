@@ -238,7 +238,7 @@ struct SyncEngineSwitchRows: View {
     @State private var next = SyncEngineSwitch.nextEngine()
 
     /// Whether the rows that act (the move, its cancel, George's word) show: where the rows were revealed by hand, or
-    /// a Debug build on a side store. A waiting move keeps its row whatever else, so it can be cancelled where it was
+    /// a Debug build on a side store. A waiting move keeps its row whatever else, so it can be canceled where it was
     /// asked for.
     nonisolated static func showsTheSwitch(revealed: Bool, isDebugSideStore: Bool, waiting: Bool = false) -> Bool {
         revealed || isDebugSideStore || waiting
@@ -261,7 +261,7 @@ struct SyncEngineSwitchRows: View {
     }
 
     /// Whether a move asked for by hand waits for the app to be reopened (one made by the app itself says so in the
-    /// Sync group): the troubleshooting group then stays, so it can be cancelled.
+    /// Sync group): the troubleshooting group then stays, so it can be canceled.
     @MainActor
     static var handMoveWaits: Bool {
         let pending = SyncEngineSwitch.pendingMove(current: SyncEngineSwitch.current, preferred: SyncEngineSwitch.nextEngine(),

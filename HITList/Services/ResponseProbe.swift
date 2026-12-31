@@ -21,7 +21,7 @@ import AppKit
 /// `responseProbe <line>` (a Mac build opened with `open --stdout <file>` keeps them without reading its container).
 /// For every finger lifted (iPhone) it writes one line:
 /// - `start`: milliseconds from the finger's lift to the first main-thread run of 4 ms or more. A long `start` with
-///   the main thread idle is a tap recognised late (a gesture waiting on another, a control under something that
+///   the main thread idle is a tap recognized late (a gesture waiting on another, a control under something that
 ///   takes the touch first); a short one means the app went to work at once.
 /// - `busy`: milliseconds the main thread worked in the 1.5 s after the lift, `longest` its longest single run,
 ///   `settled` the end of the last run of 4 ms or more: a slow answer is a large `busy` and `longest`.
@@ -94,7 +94,7 @@ enum ResponseProbe {
     fileprivate static func writeLine(_ line: String) { write(line) }
 
     #if os(iOS)
-    /// Watches every touch of every window without taking one (`cancelsTouchesInView` off, never recognised).
+    /// Watches every touch of every window without taking one (`cancelsTouchesInView` off, never recognized).
     private static func attach() {
         for scene in UIApplication.shared.connectedScenes {
             guard let scene = scene as? UIWindowScene else { continue }

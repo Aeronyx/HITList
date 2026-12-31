@@ -24,7 +24,7 @@ enum HolidayBurstKind: String, CaseIterable, Equatable {
     /// Summer solstice: a ring of golden rays.
     case sunburst
 
-    /// The colours its particles pick from (`HolidayParticle.color` indexes this).
+    /// The colors its particles pick from (`HolidayParticle.color` indexes this).
     var palette: [Color] {
         switch self {
         case .snow: Self.snowColors
@@ -82,7 +82,7 @@ struct HolidayParticle: Equatable {
     /// Seconds after the burst starts that it appears, and how long it lives.
     var delay: Double
     var life: Double
-    /// Where it is born, relative to the checkbox's centre (points, y down).
+    /// Where it is born, relative to the checkbox's center (points, y down).
     var start: CGPoint
     /// Points per second at birth; drag slows it (`velocity · e^(−drag·t)`) and gravity pulls it down.
     var velocity: CGVector
@@ -181,14 +181,14 @@ struct ParticleField: Equatable {
             // Three shells, the later two a little above and to either side.
             let shells: [(CGPoint, Double)] = [(.zero, 0), (CGPoint(x: -26, y: -20), 0.18), (CGPoint(x: 24, y: -28), 0.34)]
             var sparks: [HolidayParticle] = []
-            for (n, (centre, delay)) in shells.enumerated() {
-                let count = 16, colour = n % 3, speed = r.in(80...100)
+            for (n, (center, delay)) in shells.enumerated() {
+                let count = 16, color = n % 3, speed = r.in(80...100)
                 for i in 0..<count {
                     let a = Double(i) / Double(count) * 2 * .pi + r.in(-0.12...0.12)
                     let v = speed * r.in(0.85...1.1)
                     sparks.append(HolidayParticle(
-                        shape: .spark, color: r.int(4) == 0 ? 1 : colour, delay: delay, life: r.in(0.7...0.82),
-                        start: centre, velocity: CGVector(dx: cos(a) * v, dy: sin(a) * v), drag: 3.2, gravity: 45,
+                        shape: .spark, color: r.int(4) == 0 ? 1 : color, delay: delay, life: r.in(0.7...0.82),
+                        start: center, velocity: CGVector(dx: cos(a) * v, dy: sin(a) * v), drag: 3.2, gravity: 45,
                         size: r.in(1.6...2.2)))
                 }
             }
@@ -245,7 +245,7 @@ struct ParticleField: Equatable {
 
     // MARK: - Drawing
 
-    /// Draws the burst `time` seconds in, centred on `origin`. Called every frame: static paths, value-type
+    /// Draws the burst `time` seconds in, centered on `origin`. Called every frame: static paths, value-type
     /// contexts, no arrays built.
     func draw(at time: TimeInterval, origin: CGPoint, in context: GraphicsContext) {
         let palette = kind.palette
@@ -257,19 +257,19 @@ struct ParticleField: Equatable {
             c.translateBy(x: origin.x + s.offset.x, y: origin.y + s.offset.y)
             c.rotate(by: .radians(s.angle))
             c.scaleBy(x: s.scale.width, y: s.scale.height)
-            let colour = palette[p.color % palette.count]
+            let color = palette[p.color % palette.count]
             switch p.shape {
             case .pumpkin:
-                c.fill(ParticlePaths.pumpkin, with: .color(colour))
+                c.fill(ParticlePaths.pumpkin, with: .color(color))
                 c.fill(ParticlePaths.pumpkinStem, with: .color(palette[2]))
             default:
-                c.fill(ParticlePaths.path(for: p.shape), with: .color(colour))
+                c.fill(ParticlePaths.path(for: p.shape), with: .color(color))
             }
         }
     }
 }
 
-/// The particle shapes as unit paths centred on the origin, built once.
+/// The particle shapes as unit paths centered on the origin, built once.
 enum ParticlePaths {
     static func path(for shape: ParticleShape) -> Path {
         switch shape {

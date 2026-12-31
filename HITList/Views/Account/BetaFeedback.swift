@@ -156,7 +156,7 @@ struct BetaFeedbackCard: View {
                     .font(HITType.title3)
                     .foregroundStyle(HITColor.text)
                 Spacer(minLength: HITSpacing.s)
-                // The accent pill, as every sheet's Done (brief 99: it was grey text here).
+                // The accent pill, as every sheet's Done (brief 99: it was gray text here).
                 Button("Done", action: onDone)
                     .buttonStyle(.hitPrimary)
                     .keyboardShortcut(.cancelAction)

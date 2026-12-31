@@ -6,7 +6,7 @@ import UIKit
 import AppKit
 #endif
 
-/// Colours of the board's hardware, dimmed to sit on the slate palette.
+/// Colors of the board's hardware, dimmed to sit on the slate palette.
 enum FlipboardPalette {
     static let greenTop = Color(hex: "#3DDC84")
     static let greenBottom = Color(hex: "#1E8A52")
@@ -24,7 +24,7 @@ enum FlipboardPalette {
     }
 }
 
-/// A large rocker switch: a recessed bezel holding a coloured rocker that tilts on its X axis, with a
+/// A large rocker switch: a recessed bezel holding a colored rocker that tilts on its X axis, with a
 /// bevelled thumb on the raised end. `tilt` runs from 1 (green: top end raised, thumb at the top) to
 /// -1 (red: bottom end raised); animate it with a spring for the overshoot.
 struct RockerSwitch: View {
@@ -34,7 +34,7 @@ struct RockerSwitch: View {
 
     private let maxAngle = 20.0
 
-    /// The face changes colour only in the middle third of the travel, so it never sits on a muddy mix.
+    /// The face changes color only in the middle third of the travel, so it never sits on a muddy mix.
     private var greenness: Double { min(1, max(0, (3 * tilt + 1) / 2)) }
 
     /// The rocker sits this far inside its housing.

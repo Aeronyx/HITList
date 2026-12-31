@@ -604,8 +604,8 @@ struct SidebarSectionHeader: View {
 
 #if os(iOS)
 extension View {
-    /// The iPad sidebar's row on our own fill when selected (brief 99): the Mac's selection colour in an 8 pt rounded fill
-    /// inside the row, its title and count in the Mac's selected colours. The system's selection drew only its
+    /// The iPad sidebar's row on our own fill when selected (brief 99): the Mac's selection color in an 8 pt rounded fill
+    /// inside the row, its title and count in the Mac's selected colors. The system's selection drew only its
     /// keyboard-focus outline in the accent, and differently with and without a keyboard.
     func iPadSidebarRow(isSelected: Bool) -> some View {
         listRowBackground(

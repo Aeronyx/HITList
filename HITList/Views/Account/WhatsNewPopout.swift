@@ -59,7 +59,7 @@ struct WhatsNewPopout: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: HITSpacing.s)
-            // The accent pill, as every sheet's Done (brief 99: it was grey text here).
+            // The accent pill, as every sheet's Done (brief 99: it was gray text here).
             Button(WhatsNewPopoutModel.doneTitle, action: onDone)
                 .buttonStyle(.hitPrimary)
                 .keyboardShortcut(.cancelAction)

@@ -416,7 +416,7 @@ final class SharedTasksSync: CKSyncEngineDelegate, @unchecked Sendable {
         [.partialFailure, .serverRecordChanged, .batchRequestFailed, .unknownItem, .zoneNotFound, .userDeletedZone].contains(error.code)
     }
 
-    /// Errors CKSyncEngine retries by itself (its documentation's list, quoted at `SaveFailureStep`), and a cancelled
+    /// Errors CKSyncEngine retries by itself (its documentation's list, quoted at `SaveFailureStep`), and a canceled
     /// operation (the switch turned off): nothing to show beyond "Syncing…".
     static func isRetriedByEngine(_ error: CKError) -> Bool {
         [.networkFailure, .networkUnavailable, .zoneBusy, .serviceUnavailable, .requestRateLimited, .operationCancelled,

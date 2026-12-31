@@ -3,7 +3,7 @@ import WidgetKit
 import HITListCore
 
 /// Today on the iPhone's Lock Screen (brief 74): circular, today's count; rectangular, the next two tasks; inline,
-/// "3 tasks today". The Lock Screen draws them in one tint (vibrant), so they lean on weight and size, not colour.
+/// "3 tasks today". The Lock Screen draws them in one tint (vibrant), so they lean on weight and size, not color.
 /// Titles are `privacySensitive`: hidden while the phone is locked if Settings asks for it.
 struct TodayLockScreenView: View {
     let snapshot: WidgetSnapshot?

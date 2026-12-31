@@ -80,7 +80,7 @@ extension ReminderSuggestion.Kind {
 }
 
 /// The list itself: a dark surface of the app's own, rounded, with the cards' hairline and shadow; a row per suggestion
-/// with its icon, its label and, under it in grey, the code (or Later's time). At most `visibleRows` show at once and the
+/// with its icon, its label and, under it in gray, the code (or Later's time). At most `visibleRows` show at once and the
 /// rest scroll; `maxHeight` caps it further where the screen has less room.
 struct ReminderSuggestionList: View {
     let request: ReminderListRequest
@@ -277,7 +277,7 @@ extension View {
                     let width = min(ReminderListMetrics.phoneMaxWidth, max(proxy.size.width - 2 * title.minX, 200))
                     switch placement {
                     case .above:
-                        // Centred over the card, as wide as it less a margin either side (340 pt at the most).
+                        // Centered over the card, as wide as it less a margin either side (340 pt at the most).
                         Color.clear
                             .frame(width: proxy.size.width, height: 0)
                             .overlay(alignment: .bottom) {

@@ -385,7 +385,7 @@ final class NotesNSTextView: NSTextView, NotesTextView, PointerText {
             wantsFocus = false
             // What was being composed stays as it stands; a word that was only offered goes.
             if isOffered { dropOffer() } else if hasMarkedText() { unmarkText() }
-            // A selection nobody can type over any more would stand there grey.
+            // A selection nobody can type over any more would stand there gray.
             selection = NSRange(location: NSMaxRange(selectedRange()), length: 0)
             editor.isWriting = false
             coordinator?.focusChanged(false, in: self)

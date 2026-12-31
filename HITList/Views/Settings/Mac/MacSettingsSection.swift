@@ -63,8 +63,8 @@ enum MacSettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The colour of the small square behind the symbol. Fixed colours (like the due and priority ones),
-    /// the same in every theme, so a section is recognisable by colour alone.
+    /// The color of the small square behind the symbol. Fixed colors (like the due and priority ones),
+    /// the same in every theme, so a section is recognisable by color alone.
     var tint: Color {
         switch self {
         case .account: Color(hex: "#14B8A6")

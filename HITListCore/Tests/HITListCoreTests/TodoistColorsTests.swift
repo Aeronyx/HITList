@@ -1,7 +1,7 @@
 import XCTest
 @testable import HITListCore
 
-/// Brief 187, rules 6 and 9: each of Todoist's twenty colour names (colors.md) to its HITList palette colour, a row each.
+/// Brief 187, rules 6 and 9: each of Todoist's twenty color names (colors.md) to its HITList palette color, a row each.
 final class TodoistColorsTests: XCTestCase {
     typealias P = TodoistColors.Palette
 

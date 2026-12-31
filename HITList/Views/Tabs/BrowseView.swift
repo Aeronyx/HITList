@@ -530,7 +530,7 @@ struct BrowseProfileButton: View {
     }
 }
 
-/// A Browse row: coloured icon, name, and the open count on the right.
+/// A Browse row: colored icon, name, and the open count on the right.
 private struct BrowseRow: View {
     let title: String
     let symbol: String

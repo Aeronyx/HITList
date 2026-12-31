@@ -86,7 +86,7 @@ final class ManualOrderTests: XCTestCase {
         XCTAssertLessThan(most, 12, "the run that was spread at the worst")
     }
 
-    /// Neighbours with the same number, or with none between them, as two devices or an older record can leave them.
+    /// Neighbors with the same number, or with none between them, as two devices or an older record can leave them.
     func testNumbersThatOthersLeft() {
         var list = Model(base: ["a", "b", "c", "d"], numbers: ["a": 7, "b": 7, "c": 8, "d": 9])
         XCTAssertEqual(list.shown, ["a", "b", "c", "d"], "the list's own order parts equals")

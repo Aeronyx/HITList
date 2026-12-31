@@ -378,7 +378,7 @@ private struct InboxContent: View {
         }
     }
 
-    // MARK: - Completion (the same behaviour as TaskListView)
+    // MARK: - Completion (the same behavior as TaskListView)
 
     /// A shared row: completed in the shared store (who and when, so the others see it), with the same check, toast
     /// and Undo as yours.

@@ -26,7 +26,7 @@ public enum ManualOrder {
         }
     }
 
-    /// Between two neighbours, so that fifteen moves in a row fit in one gap; and where the first number is, so that as many as anybody
+    /// Between two neighbors, so that fifteen moves in a row fit in one gap; and where the first number is, so that as many as anybody
     /// will ever drag to the top still fit above 0.
     static let step = 1 << 16
     static let first = 1 << 40
@@ -36,7 +36,7 @@ public enum ManualOrder {
 
     /// The numbers to write so that `id` comes to stand at `offset` of `rows` (which are in the list's order; the offset counts them as
     /// they are before the move, as a list's `onInsert` and `onMove` do). As few as can be: one between two rows that have places; with
-    /// rows above it that have none, theirs too; and where two neighbours have no number left between them, the shortest run beside
+    /// rows above it that have none, theirs too; and where two neighbors have no number left between them, the shortest run beside
     /// them is spread out. Empty when the row is where it was, or can't have a place.
     public static func changes<ID: Hashable>(moving id: ID, to offset: Int, in rows: [Row<ID>]) -> [ID: Int] {
         guard let from = rows.firstIndex(where: { $0.id == id }), rows[from].number != nil else { return [:] }

@@ -3,7 +3,7 @@ import WidgetKit
 import HITListCore
 
 /// The widgets' look (brief 74): the app's slate palette as Settings chose it (from the snapshot), Inter through the
-/// design system's `HITType` roles, the priority and due colours. Each platform takes its own roles, as the app does:
+/// design system's `HITType` roles, the priority and due colors. Each platform takes its own roles, as the app does:
 /// the Mac's rows are its list rows' 14 over 12 (`HITType.taskTitle`, `.taskMeta`), the iPhone's a step under its list's
 /// 17 over 13 so a small widget holds three titles.
 enum WidgetLook {

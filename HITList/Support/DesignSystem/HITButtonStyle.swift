@@ -9,7 +9,7 @@ import SwiftUI
 ///         .buttonStyle(HITButtonStyle(.primary, shape: .circle))
 ///
 /// - `primary`: accent fill, near-black label. One per screen: the action the screen exists for.
-/// - `secondary`: 1 pt slate outline, grey label. Every other action that needs a visible button.
+/// - `secondary`: 1 pt slate outline, gray label. Every other action that needs a visible button.
 /// - `ghost`: label only. Cancel, Done, and quiet inline actions.
 /// - `destructive`: red outline that fills on hover/press. Delete, Remove, Reset.
 ///
@@ -47,7 +47,7 @@ struct HITButtonStyle: ButtonStyle {
         HITButtonBody(configuration: configuration, style: self)
     }
 
-    /// Colours for one state. Pure, so tests can check every combination.
+    /// Colors for one state. Pure, so tests can check every combination.
     struct Appearance {
         var fill: Color
         var foreground: Color
@@ -115,7 +115,7 @@ private struct HITButtonBody: View {
     }
 }
 
-/// A bare icon: grey, accent on hover/press, no background. Toolbar items, the sidebar "+", row
+/// A bare icon: gray, accent on hover/press, no background. Toolbar items, the sidebar "+", row
 /// accessories. The tap target stays at least 24 pt square however small the glyph.
 ///
 ///     Button(action: add) { Image(systemName: "plus") }.buttonStyle(.hitIcon)

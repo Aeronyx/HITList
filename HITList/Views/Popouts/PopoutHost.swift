@@ -15,9 +15,9 @@ extension View {
 
 /// Where the popouts appear. iPhone: the quick-add card as a detached oval floating 12 pt above the
 /// keyboard (12 pt from the screen edges) over a black 0.5 backdrop that closes it on tap; the task in a
-/// bottom sheet. Mac (and iPad): both as a 560 pt panel centred about 18% from the top of
+/// bottom sheet. Mac (and iPad): both as a 560 pt panel centered about 18% from the top of
 /// the window over a dimmed backdrop. iPhone Duo, inner display (brief 45): the iPhone's oval card
-/// (centred, no wider than the panel), the task in the column beside the list (`DuoDetail`), and the
+/// (centered, no wider than the panel), the task in the column beside the list (`DuoDetail`), and the
 /// undo toasts where the iPad has them.
 struct PopoutHost: ViewModifier {
     @Bindable var popouts: PopoutController
@@ -65,7 +65,7 @@ struct PopoutHost: ViewModifier {
         /// The iPhone's four tabs: the oval card above the keyboard, the editor in a sheet, undo toasts
         /// above the "+".
         case phone
-        /// The Mac and the iPad (and an iPhone Max on its side): both in the centred panel.
+        /// The Mac and the iPad (and an iPhone Max on its side): both in the centered panel.
         case panel
         /// The iPhone Duo's inner display: the oval card, the editor in a column of the layout.
         case duo
@@ -665,7 +665,7 @@ struct ConfirmPill: View {
     }
 }
 
-/// `HITButtonStyle`'s colours and states at the Confirm pill's size. `tint`: the glyph in a colour of its own (quick add's microphone,
+/// `HITButtonStyle`'s colors and states at the Confirm pill's size. `tint`: the glyph in a color of its own (quick add's microphone,
 /// the accent on the hollow pill).
 struct ConfirmPillStyle: ButtonStyle {
     let kind: HITButtonStyle.Kind
@@ -702,7 +702,7 @@ private struct ConfirmPillBody: View {
 }
 
 /// "Discard" in a speech bubble pointing down at the quick-add card: a slate bubble, a lighter pill with
-/// the word in the danger colour, and a small pointer. Tapping it throws the draft away; tapping anywhere
+/// the word in the danger color, and a small pointer. Tapping it throws the draft away; tapping anywhere
 /// else keeps it.
 struct DiscardBubble: View {
     var action: () -> Void
@@ -808,7 +808,7 @@ extension View {
 }
 
 /// The Mac panel's surroundings: a dimmed backdrop that closes on click, and the content 560 pt wide,
-/// centred, its top about 18% down the window.
+/// centered, its top about 18% down the window.
 struct PanelBackdrop<Content: View>: View {
     var onDismiss: () -> Void
     @ViewBuilder var content: Content

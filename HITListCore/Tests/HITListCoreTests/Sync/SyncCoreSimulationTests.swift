@@ -772,7 +772,7 @@ final class SyncCoreSimulationTests: XCTestCase {
         XCTAssertEqual(findings, [])
     }
 
-    // MARK: Written limits (round 32, brief 150): each fails if the behaviour changes either way
+    // MARK: Written limits (round 32, brief 150): each fails if the behavior changes either way
 
     /// Rows seeds 174, 805, quota 59, refusal 148, 314, 496. A deleted T; B and C, apart, each changed it after the
     /// deletion reached them (C gave it a Group, B a new title later). Both copies come back over the marker, and when

@@ -22,7 +22,7 @@ final class CompanionFlintTests: XCTestCase {
 
     private func water(_ name: String) -> Int { flint.rows(name)!.joined().filter { "phu".contains($0) }.count }
 
-    /// The pixels of `ink` in a frame with no neighbour of that ink above, below or beside them (or, with `corners`, on a
+    /// The pixels of `ink` in a frame with no neighbor of that ink above, below or beside them (or, with `corners`, on a
     /// diagonal either: a lash drawn as an arc steps on its corners).
     private func lonely(_ ink: Character, _ name: String, corners: Bool = false) -> [String] {
         let r = rows(name)
@@ -99,7 +99,7 @@ final class CompanionFlintTests: XCTestCase {
         "offShakeL", "offShakeR",
     ]
 
-    /// A gryphon cub, as the others are drawn: the theme's greys, its light and its warm peach (no accent); his head facing
+    /// A gryphon cub, as the others are drawn: the theme's grays, its light and its warm peach (no accent); his head facing
     /// you with two feathered ear tufts and two eyes, each a dark 2 x 2 pupil in a ring of light (not Button's big round
     /// black eye: no three by three of ink anywhere); a small beak in the warm, hooked over its shade; a pale ruff; an
     /// eagle's talons in front in the warm, a lion's pale hind paw; one wing folded on his flank, dark, its leading edge
@@ -173,7 +173,7 @@ final class CompanionFlintTests: XCTestCase {
 
     /// Brief 133 (George, on 0.9.9: "Both Flint's rain animation and blinking animation are a bit weird"): a blink is a
     /// lid closing over his eye and opening again, in three ticks. The eye keeps its pale four-by-four shape and its place
-    /// all through (no flash of the face's grey where it was, no jump in size): `half` covers the pupil's top row in the
+    /// all through (no flash of the face's gray where it was, no jump in size): `half` covers the pupil's top row in the
     /// eye's own light; shut, the pupil is gone under the lid and a dark lash arcs low across it, its ends a pixel lower.
     func testHisBlinkIsALidOverTheSameEye() {
         let blink = flint.plus.awake.gesture(named: "blink")!

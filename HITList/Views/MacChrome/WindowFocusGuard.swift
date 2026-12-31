@@ -5,7 +5,7 @@ import SwiftUI
 /// Nothing takes the keyboard at launch (brief 70, item 1).
 ///
 /// On macOS 27.2 the window handed the sidebar's search field the keyboard as it opened (the friend's screenshot: an
-/// accent ring around Search, and the sidebar's selection drawn grey because the list no longer held the keyboard).
+/// accent ring around Search, and the sidebar's selection drawn gray because the list no longer held the keyboard).
 /// macOS 26.7.1 gave it to the sidebar's list instead. Which view the system picks is its choice and changes with the
 /// OS, so the window's guard takes the choice back: for `settleTime` after the window opens, comes back or becomes
 /// key again, a text view that takes the keyboard without the person asking is let go of, and the sidebar takes it

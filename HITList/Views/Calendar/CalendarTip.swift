@@ -12,7 +12,7 @@ extension View {
 
 /// Waits while a popout is up, as the popover tips do (`hitTip`): never over the quick-add card or its own tip
 /// (brief 162), and on the iPhone until Browse's tip is gone. The tips' one width
-/// (`HITTipStyle.width`), centred over the list.
+/// (`HITTipStyle.width`), centered over the list.
 private struct CalendarInTodayTip: ViewModifier {
     let isToday: Bool
     @Environment(PopoutController.self) private var popouts: PopoutController?

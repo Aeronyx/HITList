@@ -15,13 +15,13 @@ public protocol ListRowItem: FilterableTask {
 /// The one forced Group every shared task is in (brief 64, George: "I want Shared Tasks to be their own forced custom
 /// Group called Shared Tasks instead of having a dedicated sidebar section"). It is always there, last in every list of
 /// Groups (the Mac sidebar, Browse, the Group card, Sort by Group), with a dot like any Group, and it can't be renamed,
-/// recoloured, reordered or deleted. The separate shared lists stay underneath it (each its own set of people, with
+/// recolored, reordered or deleted. The separate shared lists stay underneath it (each its own set of people, with
 /// its members and CKShare); the person sees one Group.
 public enum SharedTasksGroup {
     public static let name = "Shared Tasks"
     /// Its id wherever a Group's is wanted (a sidebar item, a quick-add context): stable, and never a Group of yours.
     public static let id = SeedIdentity.uuid(for: "Group/Shared Tasks")
-    /// Its dot's colour (the shared lists' own default).
+    /// Its dot's color (the shared lists' own default).
     public static let colorHex = "#5E81F4"
 
     /// Whether a Group name typed in quick add (`#Shared`, `#"Shared Tasks"`) or picked means it: "Shared Tasks" or

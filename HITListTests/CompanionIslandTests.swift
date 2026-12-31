@@ -5,7 +5,7 @@ import HITListCore
 
 /// Brief 104, item 7: on the iPhone Duo's outer display the tab island stands upright in the system's bar column and the
 /// "+" under it has no room for a companion, so the companion sits on the crown of the island, in its "+" posture
-/// (`CompanionPerch.Spot.island`). Centred on the crown by the middle of its base; its seat sinks a point into the dome
+/// (`CompanionPerch.Spot.island`). Centered on the crown by the middle of its base; its seat sinks a point into the dome
 /// and carries its base down to the curve (`CompanionSeatTests` measures every still of all eight on it); what hangs in
 /// front clears the Inbox symbol; it shows only where the column leaves it room; a tap inside the island is the
 /// island's.
@@ -88,8 +88,8 @@ final class CompanionIslandTests: XCTestCase {
                 for (y, row) in rows.enumerated() {
                     for (x, c) in row.enumerated() where c != CompanionInk.clear && !CompanionInk.isBehind(c) {
                         let left: CGFloat = CGFloat(x) * p
-                        let centre: CGFloat = left + p / 2
-                        guard centre > rect.minX, centre < rect.maxX else { continue }
+                        let center: CGFloat = left + p / 2
+                        guard center > rect.minX, center < rect.maxX else { continue }
                         let bottom: CGFloat = CGFloat(y + 1) * p - rect.minY
                         XCTAssertLessThanOrEqual(bottom, iconTop, "\(character.id) \(name) \(x),\(y): over the Inbox symbol")
                     }

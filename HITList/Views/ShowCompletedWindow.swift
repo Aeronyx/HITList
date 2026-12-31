@@ -158,7 +158,7 @@ extension EnvironmentValues {
 }
 
 /// The foot of a list whose completed tasks were cut (`ShowCompletedWindow`): not a task row (no checkbox, swipe,
-/// menu, selection or drag), the list's own type in the quiet colour, on the rows' margins. It opens Completed: in the
+/// menu, selection or drag), the list's own type in the quiet color, on the rows' margins. It opens Completed: in the
 /// sidebar where there is one, pushed on the tab's stack on the iPhone.
 struct ShowCompletedFoot: View {
     @Environment(\.openList) private var openList

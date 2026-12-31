@@ -29,7 +29,7 @@ final class SpacingTests: XCTestCase {
 
     // MARK: "+ Add task" under the task rows
 
-    /// The list's "+ Add task" row takes the task rows' check column and gap: the "+" centres under the checkboxes and
+    /// The list's "+ Add task" row takes the task rows' check column and gap: the "+" centers under the checkboxes and
     /// "Add task" starts on the titles' left edge (it sat 2 pt right of them on the Mac and 6 pt left on iPhone/iPad).
     func testAddTaskSharesTheTaskRowsColumns() throws {
         let container = ModelContainerFactory.preview()
@@ -53,7 +53,7 @@ final class SpacingTests: XCTestCase {
     #if os(macOS)
     // MARK: The Mac sidebar's foot
 
-    /// The Settings row at the sidebar's foot keeps the rows' columns: its gear centred on their icons, "Settings" on
+    /// The Settings row at the sidebar's foot keeps the rows' columns: its gear centered on their icons, "Settings" on
     /// their titles' edge (both sat 2 pt left).
     func testTheSidebarSettingsRowSharesTheRowsColumns() throws {
         let container = ModelContainerFactory.preview()
@@ -256,7 +256,7 @@ final class SpacingTests: XCTestCase {
                                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         // Only the first line's band: the title (or "Add task") and its column, not the second line under it. Ink is
-        // whatever differs clearly from the picture's commonest colour, its background (a hairline does not).
+        // whatever differs clearly from the picture's commonest color, its background (a hairline does not).
         let band = min(h, Int(28 * scale))
         var counts: [UInt32: Int] = [:]
         for i in stride(from: 0, to: w * band * 4, by: 4) {

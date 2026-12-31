@@ -14,7 +14,7 @@ public struct CalendarEvent: Hashable, Sendable, Identifiable {
     public let isAllDay: Bool
     /// The calendar it belongs to (`EKCalendar.calendarIdentifier`), for the person's choice of calendars.
     public let calendarID: String
-    /// The calendar's colour, "#RRGGBB".
+    /// The calendar's color, "#RRGGBB".
     public let colorHex: String
     // Brief 136: what an event's card shows. Read with the event, kept in memory only, like everything here.
     /// The calendar's name ("Work").

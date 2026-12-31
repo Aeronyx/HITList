@@ -144,7 +144,7 @@ struct TitlePhrases: Equatable {
 }
 
 /// What the task editor's rows show (brief 65): the task's values, with whatever the title's phrases set laid
-/// over them, exactly as Confirm will save them. The date row, the Group row, the check's colour and every pill
+/// over them, exactly as Confirm will save them. The date row, the Group row, the check's color and every pill
 /// read from here, so "today" highlighted in the title reads "Today" on the date row before anything is saved.
 struct EditorFields: Equatable {
     var dueDate: Date?

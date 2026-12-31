@@ -57,7 +57,7 @@ struct ProjectEditorView: View {
     @Query private var projects: [Project]
     @State private var name = ""
     @State private var colorHex = "#5E81F4"
-    /// The Group's name and colour as the editor opened with them (`OpenedField`).
+    /// The Group's name and color as the editor opened with them (`OpenedField`).
     @State private var openedName = ""
     @State private var openedColorHex = ""
     /// The Group's id as the editor opened it: Save writes into what the store holds under it (`EditorTarget`).
@@ -117,7 +117,7 @@ struct LabelEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var colorHex = "#9A9A9A"
-    /// The label's name and colour as the editor opened with them (`OpenedField`).
+    /// The label's name and color as the editor opened with them (`OpenedField`).
     @State private var openedName = ""
     @State private var openedColorHex = ""
     /// The label's id as the editor opened it (`EditorTarget`).

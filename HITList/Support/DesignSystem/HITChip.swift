@@ -6,7 +6,7 @@ import SwiftUI
 ///     HITChip("Today", systemImage: "calendar", tint: .green, isSelected: true) { showDatePicker = true }
 ///     HITChip("@calls", systemImage: "tag", onDismiss: { remove(label) })
 ///
-/// Unselected chips are an outline with a grey label and a tinted icon; selected chips fill with the
+/// Unselected chips are an outline with a gray label and a tinted icon; selected chips fill with the
 /// tint at low opacity and the label turns tinted. Put several in a `HITChipRow` so they wrap.
 /// For a chip that opens a `Menu`, use `HITChipLabel` as the menu's label with `.buttonStyle(.plain)`.
 ///
@@ -89,7 +89,7 @@ struct HITChip: View {
     }
 }
 
-/// A chip's look without any behaviour: the label for a `Menu`, or a static tag.
+/// A chip's look without any behavior: the label for a `Menu`, or a static tag.
 ///
 ///     Menu { … } label: { HITChipLabel("P2", systemImage: "flag.fill", tint: Priority.p2.color) }
 ///         .menuStyle(.button).buttonStyle(.plain).fixedSize()
@@ -119,7 +119,7 @@ struct HITChipLabel: View {
     }
 }
 
-/// Colours of a chip in one state. Pure, so tests can check them.
+/// Colors of a chip in one state. Pure, so tests can check them.
 struct HITChipAppearance {
     var fill: Color
     var border: Color

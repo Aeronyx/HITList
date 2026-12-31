@@ -121,7 +121,7 @@ enum NotificationScheduler {
         }
     }
 
-    /// Switches Reminders on when `turnsOnByPermission` says so; true if it did. Asks the centre nothing (and reads it
+    /// Switches Reminders on when `turnsOnByPermission` says so; true if it did. Asks the center nothing (and reads it
     /// only once) when the person ever chose, so most passes stop at the first line.
     @MainActor
     @discardableResult
@@ -225,14 +225,14 @@ enum NotificationScheduler {
 
     // MARK: - A device whose settings came from another (brief 209)
 
-    /// What the restored device's ask needs of the notification centre, so its tests pass a fake: never the real
-    /// centre from a test.
+    /// What the restored device's ask needs of the notification center, so its tests pass a fake: never the real
+    /// center from a test.
     protocol PermissionAsking {
         func authorizationStatus() async -> UNAuthorizationStatus
         func requestAuthorization() async -> Bool
     }
 
-    /// The system's own centre.
+    /// The system's own center.
     struct SystemPermissionAsking: PermissionAsking {
         func authorizationStatus() async -> UNAuthorizationStatus { await NotificationScheduler.authorizationStatus() }
         func requestAuthorization() async -> Bool { await NotificationScheduler.requestPermission() }
@@ -240,7 +240,7 @@ enum NotificationScheduler {
 
     /// What a reschedule settles before it plans: Reminders on by a permission already granted (brief 214), then the
     /// questions, the first reminder's (round 32) and the restored device's (brief 209), in that order. `reschedule`
-    /// passes the system's centre; the tests a fake.
+    /// passes the system's center; the tests a fake.
     @MainActor
     static func askBeforeReschedule(context: ModelContext, reason: String, center: some PermissionAsking,
                                     latch: OnceLatch) async {
@@ -312,7 +312,7 @@ enum NotificationScheduler {
                                             latch: OnceLatch, remindersOn: Bool, everyTimedTask: Bool = true,
                                             inFront: @MainActor () -> Bool,
                                             refused: @MainActor () -> Void) async -> Bool {
-        // The cheap checks first: most reschedules stop here without a fetch or a call to the centre.
+        // The cheap checks first: most reschedules stop here without a fetch or a call to the center.
         guard remindersOn, !latch.done, inFront(), isAPersonsSave(reason) else { return false }
         let something = hasOwnReminder(in: context) || (everyTimedTask && hasTimedTask(in: context))
         guard something else { return false }
@@ -735,20 +735,20 @@ enum NotificationScheduler {
             log.error("Clearing the badge failed: \(error.localizedDescription, privacy: .public)")
         }
         #if os(macOS)
-        if isDeviceCentre(center) { await IconBadge.show(0) }
+        if isDeviceCenter(center) { await IconBadge.show(0) }
         #endif
         defaults.removeObject(forKey: ledgerKey)
-        let line = accountChangeNotice(isDeviceCentre: isDeviceCentre(center))
+        let line = accountChangeNotice(isDeviceCenter: isDeviceCenter(center))
         if let notice { notice(line) } else { log.notice("\(line, privacy: .public)") }
     }
 
-    /// Whether `center` is the device's own notification centre rather than a test's.
-    static func isDeviceCentre(_ center: Clearing) -> Bool { center is UNUserNotificationCenter }
+    /// Whether `center` is the device's own notification center rather than a test's.
+    static func isDeviceCenter(_ center: Clearing) -> Bool { center is UNUserNotificationCenter }
 
-    /// The log's line after clearing for an account change (brief 198, review 5): the device's centre keeps 0.9.21's
-    /// words; a test's own centre says so, so a test run never writes the line that says the device's reminders went.
-    static func accountChangeNotice(isDeviceCentre: Bool) -> String {
-        isDeviceCentre
+    /// The log's line after clearing for an account change (brief 198, review 5): the device's center keeps 0.9.21's
+    /// words; a test's own center says so, so a test run never writes the line that says the device's reminders went.
+    static func accountChangeNotice(isDeviceCenter: Bool) -> String {
+        isDeviceCenter
             ? "Account changed: pending and delivered reminders, the badge and the ledger cleared"
             : "Account changed (a test's center): its reminders, badge and ledger cleared; the device's were not touched"
     }

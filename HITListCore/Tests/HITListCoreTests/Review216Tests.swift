@@ -3,7 +3,7 @@ import XCTest
 
 /// The review of brief 216, the half that needs no app. Every test here failed on the builder's branch (af042b4f).
 final class Review216Tests: XCTestCase {
-    /// A licence key or a recovery code in groups. `reworded` sets a digit apart from the letters after it ("500ml" →
+    /// A license key or a recovery code in groups. `reworded` sets a digit apart from the letters after it ("500ml" →
     /// "500 ml") and `groups` makes words of capitals before `numbers` asks whether the whole is a code: then no piece of
     /// it looks like one. Every character is shown, in a shape Duet's own filter no longer knows. Of two thousand made-up
     /// keys of three or four groups of four, about half came through whole.

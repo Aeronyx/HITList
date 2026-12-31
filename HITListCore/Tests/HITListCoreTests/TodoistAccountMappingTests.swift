@@ -73,7 +73,7 @@ final class TodoistAccountMappingTests: XCTestCase {
 
     // MARK: Rule 6
 
-    func testRule6_ProjectsBecomeGroupsInTodoistsOrderWithTheNearestColour() throws {
+    func testRule6_ProjectsBecomeGroupsInTodoistsOrderWithTheNearestColor() throws {
         let projects = [
             A.Project(id: "inbox", name: "Inbox", isInbox: true),
             A.Project(id: "home", name: "Home", color: "lime_green", childOrder: 2),
@@ -149,9 +149,9 @@ final class TodoistAccountMappingTests: XCTestCase {
     func testRule7_SectionsAreLabelsOrNotesByTheSwitch() throws {
         let sections = [A.Section(id: "s2", name: "Later", projectID: "work", order: 2), A.Section(id: "s1", name: "Now", projectID: "work", order: 1)]
         let items = [item("1", "Later thing", section: "s2"), item("2", "Now thing", section: "s1"), item("3", "Loose")]
-        let labelled = plan(account(items, sections: sections))
-        XCTAssertEqual(labelled.tasks.map(\.title), ["Loose", "Now thing", "Later thing"], "unsectioned first, then sections in order")
-        XCTAssertEqual(try task(labelled, "Now thing").labels, ["Now"])
+        let labeled = plan(account(items, sections: sections))
+        XCTAssertEqual(labeled.tasks.map(\.title), ["Loose", "Now thing", "Later thing"], "unsectioned first, then sections in order")
+        XCTAssertEqual(try task(labeled, "Now thing").labels, ["Now"])
         let noted = plan(account(items, sections: sections), sectionsAsLabels: false)
         XCTAssertEqual(try task(noted, "Now thing").labels, [])
         XCTAssertTrue(try task(noted, "Now thing").notes.contains("Section in Todoist: Now"))
@@ -242,7 +242,7 @@ final class TodoistAccountMappingTests: XCTestCase {
 
     // MARK: Rule 9
 
-    func testRule9_EveryPersonalLabelWornOrNotWithItsColourAndOneHereKeepsItsOwn() throws {
+    func testRule9_EveryPersonalLabelWornOrNotWithItsColorAndOneHereKeepsItsOwn() throws {
         let labels = [A.Label(id: "l2", name: "someday", color: "grey", order: 2), A.Label(id: "l1", name: "Focus", color: "teal", order: 1),
                       A.Label(id: "l3", name: "Phone", color: "red", order: 3), A.Label(id: "l4", name: "gone", isDeleted: true)]
         let p = plan(account([item("1", "Call", labels: ["phone", "shared-one"])], labels: labels),

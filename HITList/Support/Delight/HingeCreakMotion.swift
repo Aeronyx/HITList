@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The system reports the hinge's angle at a rate it chooses ("system policy", `UIHinge.angle`), so the speed
 /// comes from the updates themselves: the travel since the last drive over the time it took. A drive goes to the
-/// synth once the hinge has travelled `stepDegrees` one way (sensor wobble at rest changes direction and never
+/// synth once the hinge has traveled `stepDegrees` one way (sensor wobble at rest changes direction and never
 /// adds up); its intensity (pitch and loudness) follows the angular speed, its grain rate is one grain per
 /// `grainDegrees` of travel at that speed, and it sustains until the next update is due, so the sound runs on
 /// between sparse updates and stops soon after the hinge does; a fast movement sustains for the travel it has left

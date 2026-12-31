@@ -3,7 +3,7 @@ import CryptoKit
 
 /// Stable identifiers for records the app creates on its own (default filters, ...), so every device
 /// seeds the same `id` and duplicates from devices that seeded before their first CloudKit import
-/// can be recognised by `id` rather than only by name.
+/// can be recognized by `id` rather than only by name.
 public enum SeedIdentity {
     /// Fixed namespace for HITList seeds. Never change it: the ids derived from it live in CloudKit.
     public static let namespace = UUID(uuidString: "6B1F3E2A-9C4D-4E5F-8A7B-1D2C3E4F5A6B")!

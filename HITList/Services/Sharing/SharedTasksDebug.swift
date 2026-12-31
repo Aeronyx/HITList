@@ -117,7 +117,7 @@ enum SharedTasksDebug {
         return store
     }
 
-    /// A small round-coloured JPEG standing in for a profile picture.
+    /// A small round-colored JPEG standing in for a profile picture.
     static func swatch(_ hex: String) -> Data? {
         let size = 64
         guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,

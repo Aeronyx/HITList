@@ -10,7 +10,7 @@ import AppKit
 ///
 /// Copied: the Markdown for HITList itself, styled text (RTF) for other apps, and the plain words. Pasted: the first of ours, styled text
 /// with a style in it, and plain text read as Markdown, which is how Claude and most apps with styles hand theirs over. Of styled text
-/// only what a description has is taken: bold, italic, underline, strikethrough, links and lists; never a font, a size or a colour.
+/// only what a description has is taken: bold, italic, underline, strikethrough, links and lists; never a font, a size or a color.
 /// Never HTML: reading it starts WebKit on the main thread and may fetch what a stranger's page names.
 @MainActor
 enum NotesPasteboard {

@@ -6,7 +6,7 @@ import HITListCore
 /// A task on the Lock Screen, in the Dynamic Island and in StandBy (brief 236), each form of it a view of its own so that
 /// the hosted tests draw them too. `LiveTaskWidget`, in the extension, puts them where iOS wants them.
 ///
-/// It is the app's row in a larger hand: the ring in the priority's colour, the title, its time in its due colour, its Group.
+/// It is the app's row in a larger hand: the ring in the priority's color, the title, its time in its due color, its Group.
 /// The ring is the widgets' button (`WidgetCompletionIntent`; a `Button`, never a `Toggle`), the rest opens the task.
 struct LiveTask: Equatable {
     let id: UUID
@@ -18,7 +18,7 @@ struct LiveTask: Equatable {
 
     var palette: ThemePalette { ThemePalette.named(state.themeID) }
     var priority: Priority { Priority(clamping: state.priority) }
-    /// P4's own colour all but disappears on a dark ground, as in the widgets.
+    /// P4's own color all but disappears on a dark ground, as in the widgets.
     var ringColor: Color { priority == .p4 ? palette.secondaryText : priority.color }
     var when: LiveTaskWhen? { LiveTaskWhen(state, now: now) }
 }
@@ -141,7 +141,7 @@ struct LiveTaskTitle: View {
     }
 }
 
-/// The time in its due colour, and the Group at the trailing end, as a row's second line has them. Where the line is too
+/// The time in its due color, and the Group at the trailing end, as a row's second line has them. Where the line is too
 /// narrow the Group is shortened, and left out before it is only a letter: the time is what the card is for.
 struct LiveTaskMeta: View {
     let task: LiveTask

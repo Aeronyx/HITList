@@ -120,7 +120,7 @@ final class EventKitSource: CalendarEventSource, @unchecked Sendable {
         }
     }
 
-    /// "#RRGGBB" for a calendar's colour (grey when it has none).
+    /// "#RRGGBB" for a calendar's color (gray when it has none).
     static func hex(_ color: CGColor?) -> String {
         guard let color, let srgb = color.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil),
               let parts = srgb.components, parts.count >= 3 else { return "#8E8E93" }

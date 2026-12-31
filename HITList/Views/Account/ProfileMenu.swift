@@ -6,7 +6,7 @@ import AppKit
 import UIKit
 #endif
 
-// The account button at the top of the Mac and iPad sidebar (brief 40), modelled on Todoist's: the profile's
+// The account button at the top of the Mac and iPad sidebar (brief 40), modeled on Todoist's: the profile's
 // avatar (24 pt), the name in the sidebar's type and a small chevron. It opens a small dropdown card drawn
 // in the design system's own style: Account settings…, Settings…, a hairline, What's New and Send Beta
 // Feedback… (brief 53), a hairline, the iCloud state line (read-only, the words Settings → Account uses) and
@@ -200,7 +200,7 @@ struct ProfileMenu: View {
     }
 }
 
-/// The button's face: avatar, name (or "Add your name" in grey), and a small chevron that turns up while
+/// The button's face: avatar, name (or "Add your name" in gray), and a small chevron that turns up while
 /// the card is open.
 struct ProfileButtonLabel: View {
     let imageData: Data?
@@ -260,7 +260,7 @@ private struct ProfileButtonBody: View {
 enum ProfileButtonMetrics {
     #if os(macOS)
     static let height: CGFloat = 32
-    /// Puts the 24 pt avatar's centre on the foot's 18 pt gear's (`SidebarSettingsButton`).
+    /// Puts the 24 pt avatar's center on the foot's 18 pt gear's (`SidebarSettingsButton`).
     static let leading: CGFloat = 5
     #else
     static let height: CGFloat = 40

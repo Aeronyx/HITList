@@ -60,7 +60,7 @@ struct CompletionAnimator<Anchor> {
 
     func isPending(_ id: UUID, token: Int) -> Bool { entries[id]?.token == token && entries[id]?.phase == .pending }
 
-    /// pending → animating. False if the row was cancelled or restarted since `token` was issued.
+    /// pending → animating. False if the row was canceled or restarted since `token` was issued.
     @discardableResult
     mutating func collapse(_ id: UUID, token: Int) -> Bool {
         guard let entry = entries[id], entry.token == token, entry.phase == .pending else { return false }

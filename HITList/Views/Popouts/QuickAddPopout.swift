@@ -944,7 +944,7 @@ struct QuickAddChipRow<Chips: View, ID: Hashable>: View {
                 let all = new.keys.filter { old[$0] != new[$0] }
                 guard let changed = all.first(where: { $0 == rather }) ?? all.first else { return }
                 withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
-                    // Centred, as near as the row allows: at either end the row stops at its own content, so the
+                    // Centered, as near as the row allows: at either end the row stops at its own content, so the
                     // first and last chips land whole against the padding.
                     proxy.scrollTo(changed, anchor: .center)
                 }

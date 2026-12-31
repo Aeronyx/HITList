@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 import HITListCore
 
-/// A task in a widget, as the app's `TaskRow` draws it: the priority ring in the task's colour, the title, and under it
+/// A task in a widget, as the app's `TaskRow` draws it: the priority ring in the task's color, the title, and under it
 /// the second line, here its time (or its date, for an overdue task) and its Group at the trailing end.
 ///
 /// Brief 81: the ring is a button (`WidgetCompletionIntent`) that checks the task off; the title still opens it. The
@@ -16,7 +16,7 @@ struct WidgetTaskRow: View {
     enum Style {
         /// The title over its second line (large widgets).
         case full
-        /// One line: the title, and at the trailing end its time (or date) in its due colour (medium widgets).
+        /// One line: the title, and at the trailing end its time (or date) in its due color (medium widgets).
         case titleAndTime
         /// The title alone (small widgets).
         case titleOnly
@@ -119,7 +119,7 @@ struct WidgetTaskRow: View {
     func gap(spacing: CGFloat) -> CGFloat { WidgetLook.gap(after: contentHeight, spacing: spacing) }
 }
 
-/// The ring a row starts with: an open circle in the priority's colour, as the app's rows (`TaskRowCheckbox`); checked,
+/// The ring a row starts with: an open circle in the priority's color, as the app's rows (`TaskRowCheckbox`); checked,
 /// the app's filled check. P4's `Color.secondary` all but disappears on a widget's background, so it takes the palette's
 /// secondary text instead.
 struct WidgetCheckRing: View {
@@ -165,7 +165,7 @@ struct WidgetQuietLine: View {
     }
 }
 
-/// The row's second line: the time (or date) in its due colour with the app's icons, then the Group, name and dot, at
+/// The row's second line: the time (or date) in its due color with the app's icons, then the Group, name and dot, at
 /// the trailing end. Labels, reminders and checklists stay in the app.
 struct WidgetMetaLine: View {
     let task: WidgetSnapshot.Task
@@ -187,7 +187,7 @@ struct WidgetMetaLine: View {
 
 /// When a row's task is due, as its second line starts: the switch glyph for a switch listed as today's; the date and
 /// time with the calendar icon where the header doesn't name the day; the time with the clock (or repeat) icon where it
-/// does; the repeat icon alone for a repeating all-day task. In its due colour (`HITColor.due`).
+/// does; the repeat icon alone for a repeating all-day task. In its due color (`HITColor.due`).
 struct WidgetWhen: View {
     let task: WidgetSnapshot.Task
     let now: Date

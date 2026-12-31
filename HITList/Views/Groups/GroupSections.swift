@@ -7,14 +7,14 @@ enum GroupDot {
     static let symbol = "circlebadge.fill"
 }
 
-/// What a sorted list's section header shows (briefs 57, 61): a Group's colour dot, name and open count;
-/// "Ungrouped" last with a hollow grey dot; a due day ("Overdue", "Nov 11 · Today · Wednesday", "Nov 13 · Friday",
-/// "Later", "No date") in the due colours. Pure, so `GroupsTests` checks it without drawing anything.
+/// What a sorted list's section header shows (briefs 57, 61): a Group's color dot, name and open count;
+/// "Ungrouped" last with a hollow gray dot; a due day ("Overdue", "Nov 11 · Today · Wednesday", "Nov 13 · Friday",
+/// "Later", "No date") in the due colors. Pure, so `GroupsTests` checks it without drawing anything.
 struct GroupSectionHeading: Equatable {
     var title: String
     /// The dot before the title; nil draws none (date sections).
     var dot: Dot?
-    /// The title's colour: the due colours for a day, the text colour for a Group.
+    /// The title's color: the due colors for a day, the text color for a Group.
     var titleColor: Color
     var count: Int
     /// A day's title with the weekday in three letters, drawn when the full one does not fit (`DayHeadingLine`).
@@ -22,7 +22,7 @@ struct GroupSectionHeading: Equatable {
 
     enum Dot: Equatable {
         case filled(Color)
-        /// "Ungrouped": an outline, since there is no Group colour to show.
+        /// "Ungrouped": an outline, since there is no Group color to show.
         case hollow
     }
 
@@ -49,7 +49,7 @@ struct GroupSectionHeading: Equatable {
     }
 
     /// The heading for a section of a list that holds shared tasks among yours (briefs 62, 64): a Group's, "Ungrouped"
-    /// and a day's as above, and Shared Tasks' like any Group's, its dot in its colour.
+    /// and a day's as above, and Shared Tasks' like any Group's, its dot in its color.
     static func make(row key: ListSectionKey<ListRowGroup>, count: Int, projects: [Project], now: Date = Date()) -> GroupSectionHeading {
         switch key {
         case .all: make(for: ListSectionKey<UUID>.all, count: count, projects: projects, now: now)
@@ -86,7 +86,7 @@ struct GroupSectionHeading: Equatable {
         }
     }
 
-    /// "Overdue" red, today green, the rest grey (`DueFormatter.sectionColor`).
+    /// "Overdue" red, today green, the rest gray (`DueFormatter.sectionColor`).
     private static func color(of section: DueSection) -> Color {
         switch section {
         case .overdue: HITColor.dueOverdue
@@ -96,7 +96,7 @@ struct GroupSectionHeading: Equatable {
     }
 
     /// "Work · 3": the title and the count after a middle dot as one run of text, so both are set in the
-    /// header's one font (George, 0.8.0: "Priority 4 1 in different fonts"); the count in grey. Just the
+    /// header's one font (George, 0.8.0: "Priority 4 1 in different fonts"); the count in gray. Just the
     /// title when nothing is open.
     var label: AttributedString { Self.label(title, count: count) }
 

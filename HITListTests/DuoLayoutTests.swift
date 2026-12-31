@@ -269,11 +269,11 @@ final class DuoLayoutTests: XCTestCase {
 
     func testTheSideIslandLinesUpWithTheCameraAsTheSystemsBarDoes() {
         // Outer display: the bar column is 84 pt (382–466); the camera, and the system's own controls under it,
-        // are centred 36 pt into it, not 42.
-        XCTAssertEqual(IslandPlacement.sideOffset(columnWidth: 84, cameraCentre: 36), -6)
-        XCTAssertEqual(IslandPlacement.sideOffset(columnWidth: 84, cameraCentre: nil), 0, "no camera reported: the column's middle")
-        XCTAssertEqual(IslandPlacement.sideOffset(columnWidth: 84, cameraCentre: -200), 0, "a camera elsewhere doesn't count")
-        XCTAssertEqual(IslandPlacement.sideOffset(columnWidth: 84, cameraCentre: 80), 0,
+        // are centered 36 pt into it, not 42.
+        XCTAssertEqual(IslandPlacement.sideOffset(columnWidth: 84, cameraCenter: 36), -6)
+        XCTAssertEqual(IslandPlacement.sideOffset(columnWidth: 84, cameraCenter: nil), 0, "no camera reported: the column's middle")
+        XCTAssertEqual(IslandPlacement.sideOffset(columnWidth: 84, cameraCenter: -200), 0, "a camera elsewhere doesn't count")
+        XCTAssertEqual(IslandPlacement.sideOffset(columnWidth: 84, cameraCenter: 80), 0,
                        "never so far that the island leaves the column")
     }
 

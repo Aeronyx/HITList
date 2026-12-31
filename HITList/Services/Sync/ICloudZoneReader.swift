@@ -28,7 +28,7 @@ protocol ICloudZoneReading: Sendable {
 
 /// The live reader: CloudKit operations on the tasks container's private database, at the user's priority, each with
 /// a timeout of its own and a race against it (a CloudKit call that hangs, offline or with `cloudd` stuck, doesn't stop
-/// when cancelled; `ICloudCheck` learned it first).
+/// when canceled; `ICloudCheck` learned it first).
 struct ICloudZoneReader: ICloudZoneReading {
     var containerID: String = HITListSchema.cloudKitContainerID
 
@@ -259,7 +259,7 @@ struct ICloudZoneReader: ICloudZoneReading {
     }
 
     /// Adds `operation` to `database` and returns its outcome, or a timeout once `timeout` plus a little has passed
-    /// without one (the operation is then cancelled). `install` sets the operation's final block, which calls `finish`.
+    /// without one (the operation is then canceled). `install` sets the operation's final block, which calls `finish`.
     private static func race<T: Sendable>(_ operation: CKDatabaseOperation, in database: CKDatabase, timeout: TimeInterval,
                                           install: (@escaping @Sendable (Result<T, ICloudReadFailure>) -> Void) -> Void) async -> Result<T, ICloudReadFailure> {
         await withCheckedContinuation { continuation in

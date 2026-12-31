@@ -196,7 +196,7 @@ final class NotesUITextView: UITextView, NotesTextView {
         keyboardAppearance = .dark
         autocapitalizationType = .sentences
         adjustsFontForContentSizeCategory = false
-        // Its own styles, not the system's: those bring fonts and colours the app does not have.
+        // Its own styles, not the system's: those bring fonts and colors the app does not have.
         allowsEditingTextAttributes = false
         // UIKit moves dragged words by counting letters, which is wrong where a list's markers and numbers change with them.
         textDragInteraction?.isEnabled = false

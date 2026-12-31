@@ -440,7 +440,7 @@ struct FlipSwitchFace<Rocker: View>: View {
             // Room for two lines of title and the interval whatever the title, so every tile is one height: a hidden
             // stand-in sets the height alone. The title is drawn over it from the top and the interval at its foot, so
             // across a row every name starts on one line and every interval sits on one line, whether a name takes one
-            // line or two (brief 96, the sweep: a wrapped name had put its interval a line lower than its neighbours').
+            // line or two (brief 96, the sweep: a wrapped name had put its interval a line lower than its neighbors').
             VStack(alignment: .leading, spacing: Self.ruleGap) {
                 Text(verbatim: "A").font(Self.titleFont).lineLimit(2, reservesSpace: true)
                 Text(verbatim: "a").font(HITType.caption2)

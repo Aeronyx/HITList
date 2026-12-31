@@ -74,7 +74,7 @@ final class SharedTasksStore {
     private(set) var state: SharedTasksState
     /// Why the file couldn't be read at launch (it was moved aside and the lists come back from iCloud).
     private(set) var loadProblem: String?
-    /// No iCloud account on this device, as `SharedTasksCenter` last learnt it (brief 199): adding says "sign in", not
+    /// No iCloud account on this device, as `SharedTasksCenter` last learned it (brief 199): adding says "sign in", not
     /// "still connecting". Not kept on disk: every launch asks again.
     var accountMissing = false
     /// The version of each unsent change last handed to the engine (`valueToSend`), so a save confirmed for an older

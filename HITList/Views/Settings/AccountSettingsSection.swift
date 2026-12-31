@@ -130,7 +130,7 @@ enum AccountState: Equatable {
         }
     }
 
-    /// Whether the row should draw attention (the warning colour). Never for someone who never used iCloud.
+    /// Whether the row should draw attention (the warning color). Never for someone who never used iCloud.
     var isWarning: Bool {
         switch self {
         case .signedIn, .checking, .neverSignedIn, .switched: false

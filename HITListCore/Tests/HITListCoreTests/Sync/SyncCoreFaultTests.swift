@@ -90,7 +90,7 @@ final class SyncCoreFaultTests: XCTestCase {
         XCTAssertEqual(pending, [.save(taskKey("A"))])
     }
 
-    /// The zone's own record honours a refusal like any other: refused for good, it is not put back on the list at
+    /// The zone's own record honors a refusal like any other: refused for good, it is not put back on the list at
     /// every compare (148 finding 1: `metaFinding` ignored `refused`).
     func testTheZonesMetaRefusedForGoodIsNotSentAgainAtEveryCompare() async throws {
         let device = Device([task("A", "Milk")])

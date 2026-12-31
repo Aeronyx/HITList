@@ -205,7 +205,7 @@ struct FlipboardView: View {
             .coordinateSpace(.named(Self.boardSpace))
             .keepsScrollPlace(.flipboard, now: now)
             // iPhone: the new switch may sort out of view; bring it (or its board) into view as it lands, by the
-            // least scroll that shows it whole (a centred scroll near the top pulled the board under the large
+            // least scroll that shows it whole (a centered scroll near the top pulled the board under the large
             // title and let it spring back).
             .onChange(of: landing) { _, mark in
                 guard cardFloats, let mark, !mark.waiting else { return }
@@ -777,7 +777,7 @@ struct FlipboardView: View {
 /// line at the trailing end (`BoardLightsStrip`, one a switch in the row's order, in place of the "3 of 5" it had), and
 /// its cadence line under the name ("Daily · resets 04:00"). The name opens the board's card; a long press (iPhone) or
 /// right-click (Mac) offers Edit…, Add Switch…, Move Up, Move Down and Delete… (the "+" by the name went: the row ends
-/// in the Add switch outline). No overdue colours, no counts of what is late: the Flipboard is a calm status check.
+/// in the Add switch outline). No overdue colors, no counts of what is late: the Flipboard is a calm status check.
 ///
 /// Brief 182 (George: "the only Switchboard you can minimize is the Ungrouped one"): Ungrouped's chevron 6 pt after
 /// the name folds the board away to this header and back. The name is one control, hugging its words, and still opens
@@ -816,7 +816,7 @@ struct SwitchboardHeader: View {
                 .accessibilityHint("Opens the Switchboard")
                 .accessibilityIdentifier("switchboardHeader")
                 Button(action: onToggleFold) {
-                    // The chevron centred on the name's first line (an unseen line of the name's type, no wider than
+                    // The chevron centered on the name's first line (an unseen line of the name's type, no wider than
                     // nothing, sets its height), 6 pt after the name; the button the rest of the line, as tall as the
                     // name.
                     ZStack(alignment: .leading) {
@@ -872,7 +872,7 @@ struct SwitchboardHeader: View {
 }
 
 /// The header over the loose switches once there is a Switchboard (brief 126, George: "Ungrouped"): the section-header
-/// style (`HITSectionHeader`'s type in grey, on the tiles' edge) with a chevron that turns down while they show, and
+/// style (`HITSectionHeader`'s type in gray, on the tiles' edge) with a chevron that turns down while they show, and
 /// their lights at the trailing end. Tapping it folds the grid away to this one line, and back.
 struct UngroupedHeader: View {
     let lights: [BoardLight]
@@ -954,7 +954,7 @@ struct BoardHeaderLayout: Layout {
         let room = max(0, width - min(titleIdeal.width, width) - gap)
         let fitted = lights(room)
         if fitted.width <= room + 0.5 {
-            // One line: the lights beside the title, centred on its first line.
+            // One line: the lights beside the title, centered on its first line.
             let titleWidth = width - fitted.width - gap
             let titleSize = title(titleWidth)
             let firstLine = min(titleSize.height, titleIdeal.height)
@@ -1061,7 +1061,7 @@ struct SwitchRowRequest: Equatable {
 /// horizontally, not vertically, and the "Add switch" button outline should appear at the right end of each Switchboard
 /// scroll"). Tiles sized so whole ones show and about a fifth of the next (`FlipboardLayout.rowTileWidth`); the row
 /// runs to the panel's edges, its first tile `inset` in, and comes to rest on tile edges. Behind the tiles, at the
-/// rockers' height, one thin trace joins them from the first to the last switch: the separator's grey, green when every switch on the board is on. On the Mac, while the pointer is over a
+/// rockers' height, one thin trace joins them from the first to the last switch: the separator's gray, green when every switch on the board is on. On the Mac, while the pointer is over a
 /// row with more to one side, a small chevron at that end pages it; a trackpad and shift-wheel scroll it.
 struct SwitchRow<Content: View>: View {
     let tileWidth: CGFloat

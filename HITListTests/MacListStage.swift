@@ -183,8 +183,8 @@ final class MacListStage {
     /// How bright the window is seen at `point`, 0 to 1.
     func brightness(at point: CGPoint) -> Double? {
         guard let dot = drawn(CGRect(x: point.x, y: point.y, width: 1, height: 1), scale: 1),
-              let colour = NSBitmapImageRep(cgImage: dot).colorAt(x: 0, y: 0) else { return nil }
-        return Double(colour.redComponent + colour.greenComponent + colour.blueComponent) / 3
+              let color = NSBitmapImageRep(cgImage: dot).colorAt(x: 0, y: 0) else { return nil }
+        return Double(color.redComponent + color.greenComponent + color.blueComponent) / 3
     }
 
     // MARK: Typing and clicking, through the app's own events

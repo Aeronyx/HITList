@@ -655,7 +655,7 @@ final class TodoistLastImportTests: XCTestCase {
 
     /// After an import, after Undo and after the import that follows, the card plans the reminders again. Run here as the
     /// app's pass runs them (`NotificationScheduler.reminderPlan` and its diff over what is pending), on a pretend pending
-    /// list: the device's own notification centre is never asked. No reminder of a task Undo took is left.
+    /// list: the device's own notification center is never asked. No reminder of a task Undo took is left.
     func testRemindersFollowUndoAndTheImportAfterIt() async throws {
         var early = first
         early["timed"]["due"] = MadeUpTodoist.due(MadeUpTodoist.day(3, from: now) + "T10:00:00")

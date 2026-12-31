@@ -109,27 +109,27 @@ final class SyncInvariantsTests: XCTestCase {
     func testI2_aSetOfReferencesIsJudgedNameByName_aNameTheStoreTookOffIsNotAPersonsRemoval() {
         let l1 = SyncRecord(type: "TaskLabel", name: "l1", fields: ["name": .string("one"), "updatedAt": .millis(1)])
         let l2 = SyncRecord(type: "TaskLabel", name: "l2", fields: ["name": .string("two"), "updatedAt": .millis(1)])
-        func labelled(_ names: [String]) -> SyncRecord {
+        func labeled(_ names: [String]) -> SyncRecord {
             var record = task("t1", "x")
             if !names.isEmpty { record["labels"] = .references(names) }
             return record
         }
         var intent = SimIntent()
         intent.record(step: 1, device: "B", before: [:], after: [l1.key: l1, l2.key: l2])
-        intent.record(step: 2, device: "A", before: [:], after: [key("t1"): labelled(["l1"])])
+        intent.record(step: 2, device: "A", before: [:], after: [key("t1"): labeled(["l1"])])
         // On A the store took l1 off when l1's deletion arrived (no person's action), then A's person added l2.
-        intent.record(step: 3, device: "A", before: [key("t1"): labelled([])], after: [key("t1"): labelled(["l2"])])
-        let both = labelled(["l1", "l2"])
+        intent.record(step: 3, device: "A", before: [key("t1"): labeled([])], after: [key("t1"): labeled(["l2"])])
+        let both = labeled(["l1", "l2"])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [both, l1, l2]), holder("B", [both, l1, l2])],
                                                  cloud: [cloud(both), cloud(l1), cloud(l2)], intent: intent), [],
                        "l1 was made with the task and nobody removed it; l2 was added by A")
         // The same history with l2 lost, or with l1 dropped, is a lost edit, named by the name.
-        let onlyOne = labelled(["l1"])
+        let onlyOne = labeled(["l1"])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [onlyOne, l1, l2]), holder("B", [both, l1, l2])],
                                                  cloud: [cloud(both), cloud(l1), cloud(l2)], intent: intent).map(\.description), [
             "I2 TaskItem/t1 labels should hold →l2: device A added it at step 3 and no other device changed it; device A does not",
         ])
-        let dropped = labelled(["l2"])
+        let dropped = labeled(["l2"])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [dropped, l1, l2]), holder("B", [dropped, l1, l2])],
                                                  cloud: [cloud(dropped), cloud(l1), cloud(l2)], intent: intent).map(\.description), [
             "I2 TaskItem/t1 labels should hold →l1: device A made it so at step 2 and nobody changed it; device A does not; device B does not; iCloud does not",
@@ -138,21 +138,21 @@ final class SyncInvariantsTests: XCTestCase {
 
     func testI2_aNameAPersonRemovedIsGoneEverywhere_andTwoDevicesTouchingOneNameAreNotJudged() {
         let l1 = SyncRecord(type: "TaskLabel", name: "l1", fields: ["name": .string("one"), "updatedAt": .millis(1)])
-        func labelled(_ names: [String]) -> SyncRecord {
+        func labeled(_ names: [String]) -> SyncRecord {
             var record = task("t1", "x")
             if !names.isEmpty { record["labels"] = .references(names) }
             return record
         }
         var intent = SimIntent()
-        intent.record(step: 1, device: "A", before: [:], after: [l1.key: l1, key("t1"): labelled(["l1"])])
-        intent.record(step: 2, device: "B", before: [key("t1"): labelled(["l1"])], after: [key("t1"): labelled([])])
-        let kept = labelled(["l1"])
+        intent.record(step: 1, device: "A", before: [:], after: [l1.key: l1, key("t1"): labeled(["l1"])])
+        intent.record(step: 2, device: "B", before: [key("t1"): labeled(["l1"])], after: [key("t1"): labeled([])])
+        let kept = labeled(["l1"])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [kept, l1])], cloud: [cloud(kept), cloud(l1)],
                                                  intent: intent).map(\.description), [
             "I2 TaskItem/t1 labels should not hold →l1: device B removed it at step 2 and no other device changed it; device A holds it; iCloud holds it",
         ])
-        intent.record(step: 3, device: "A", before: [key("t1"): labelled(["l1"])], after: [key("t1"): labelled([])])
-        intent.record(step: 4, device: "A", before: [key("t1"): labelled([])], after: [key("t1"): labelled(["l1"])])
+        intent.record(step: 3, device: "A", before: [key("t1"): labeled(["l1"])], after: [key("t1"): labeled([])])
+        intent.record(step: 4, device: "A", before: [key("t1"): labeled([])], after: [key("t1"): labeled(["l1"])])
         XCTAssertEqual(SyncInvariants.noLostEdit(devices: [holder("A", [kept, l1])], cloud: [cloud(kept), cloud(l1)],
                                                  intent: intent), [], "A and B both touched l1: either outcome")
     }
@@ -816,13 +816,13 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
     }
 
     /// Section 4: an item that differs from its base, an item deleted here, an item made again: waiting to go. Each
-    /// record is compared as it would be with every reference honoured (section 8).
+    /// record is compared as it would be with every reference honored (section 8).
     private func reconcile(_ keys: Set<SyncKey>?) async throws {
         guard try await ledger.fact(LedgerFact.firstFetchDone) != nil else {
             log("\(device) reconcile skipped: no whole fetch yet")
             return
         }
-        try await honourWaits()
+        try await honorWaits()
         let entries = Dictionary(try await ledger.entries().map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         let records = Dictionary(try await store.records().map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         var waits = try await allWaits()
@@ -858,7 +858,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
                         if wait.isEmpty { write.deferRemove.append(waitKey(key)) } else { write.deferUpsert.append(waitRecord(key, wait)) }
                     }
                 }
-                let whole = honoured(local, waits[key])
+                let whole = honored(local, waits[key])
                 if entry?.base == nil || !RecordMerge.same(whole, entry?.base) { changes.append(.save(key)) }
                 if var back = entry, back.deletedHereAt != nil {
                     // Here again (an undo): the deletion noticed before is over. Kept, a later deletion would carry
@@ -920,7 +920,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
     }
 
     /// The device's record with the references it waits for: what is compared, merged and sent.
-    private func honoured(_ local: SyncRecord?, _ wait: [String: SyncValue]?) -> SyncRecord? {
+    private func honored(_ local: SyncRecord?, _ wait: [String: SyncValue]?) -> SyncRecord? {
         guard var out = local, let wait else { return local }
         for (field, value) in wait {
             switch value {
@@ -957,11 +957,11 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
     }
 
     /// An item waited for is here now: its references are written on the device and stop waiting.
-    private func honourWaits() async throws {
+    private func honorWaits() async throws {
         let waits = try await allWaits()
         guard !waits.isEmpty else { return }
         for key in waits.keys.sorted() {
-            guard let local = await store.record(key), let whole = honoured(local, waits[key]) else { continue }
+            guard let local = await store.record(key), let whole = honored(local, waits[key]) else { continue }
             if whole != local { _ = try await store.applyCascading([LocalWrite(key: key, expected: local, record: whole)]) }
             try await wait(for: whole, key)
         }
@@ -1042,7 +1042,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
     func recordToSend(_ key: SyncKey) async -> OutgoingRecord? {
         let entry = await ledger.entry(key)
         let waits = (try? await allWaits()) ?? [:]
-        if let local = honoured(await store.record(key), waits[key]) {
+        if let local = honored(await store.record(key), waits[key]) {
             log("\(device) sends \(key): \(local.fields.keys.sorted().map { "\($0)=\(SyncInvariants.say(local.fields[$0]))" }.joined(separator: " "))")
             return OutgoingRecord(record: local, system: entry?.system)
         }
@@ -1090,7 +1090,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
         _ = try await store.applyCascading(writes)
         try await ledger.write(write)
         for key in merged.keys.sorted() { try await wait(for: merged[key] ?? nil, key) }
-        try await honourWaits()
+        try await honorWaits()
         await transport.add(try await inSendingOrder(again))
     }
 
@@ -1113,13 +1113,13 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
         if outcome.merged != nil, !RecordMerge.same(outcome.merged, server) { await transport.add([.save(key)]) }
     }
 
-    /// The merge, with the device's record as it would be with every waited-for reference honoured (section 8). The
+    /// The merge, with the device's record as it would be with every waited-for reference honored (section 8). The
     /// first value is the device's record as it is, for `LocalWrite.expected`.
     private func decide(_ key: SyncKey, server: SyncRecord?, waits: [SyncKey: [String: SyncValue]]) async throws
         -> (SyncRecord?, MergeOutcome, LedgerEntry?) {
         let local = await store.record(key)
         let entry = await ledger.entry(key)
-        let input = MergeInput(base: entry?.base, local: honoured(local, waits[key]), deletedHereAt: entry?.deletedHereAt,
+        let input = MergeInput(base: entry?.base, local: honored(local, waits[key]), deletedHereAt: entry?.deletedHereAt,
                                server: server)
         return (local, RecordMerge.merge(input), entry)
     }
@@ -1131,7 +1131,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
         write.upsert = [LedgerEntry(key: cloud.key, base: RecordMerge.normal(cloud.record)?.comparable, system: cloud.system,
                                     deletedHereAt: cloud.record.isDeleted ? entry?.deletedHereAt : nil)]
         try await ledger.write(write)
-        let local = honoured(await store.record(cloud.key), try await allWaits()[cloud.key])
+        let local = honored(await store.record(cloud.key), try await allWaits()[cloud.key])
         if let local, !RecordMerge.same(local, cloud.record) { await transport.add([.save(cloud.key)]) }
         if local == nil, !cloud.record.isDeleted { await transport.add([.save(cloud.key)]) }
     }
@@ -1140,7 +1140,7 @@ actor MergingBrain: SimBrain, SyncTransportDelegate {
 extension MemoryLocalStore {
     /// The test brains' way of writing (`NaiveBrain`, `MergingBrain`): a task's deletion takes the sub-tasks the device
     /// holds under it, named, as the store's cascade did before the store became strict (the supervisor's rule of
-    /// 2026-11-15: the store deletes exactly the rows the writes name). These simple brains keep the old behaviour on
+    /// 2026-11-15: the store deletes exactly the rows the writes name). These simple brains keep the old behavior on
     /// purpose; `SyncCore` decides each sub-task (review finding 1).
     func applyCascading(_ writes: [LocalWrite]) async throws -> Set<SyncKey> {
         guard writes.contains(where: { $0.record == nil && $0.key.type == "TaskItem" }) else { return try await apply(writes) }

@@ -185,7 +185,7 @@ final class Rev219WholeAppTests: XCTestCase {
         spin(0.5)
     }
 
-    private func toastCentre() throws -> NSPoint {
+    private func toastCenter() throws -> NSPoint {
         let reader = try XCTUnwrap(views(TrackpadSwipeView.self, in: content).last, "a toast is up")
         return reader.convert(NSPoint(x: reader.bounds.midX, y: reader.bounds.midY), to: nil)
     }
@@ -427,7 +427,7 @@ final class Rev219WholeAppTests: XCTestCase {
         for _ in 0..<5 { wheel(NSPoint(x: 300, y: 60), dy: -20); spin(0.03) }
         spin(0.2)
         let dim = scrolling.contentView.bounds.origin.y - start
-        for _ in 0..<5 { wheel(try toastCentre(), dy: -20); spin(0.03) }
+        for _ in 0..<5 { wheel(try toastCenter(), dy: -20); spin(0.03) }
         spin(0.2)
         let toast = scrolling.contentView.bounds.origin.y - start - dim
         XCTAssertEqual(toast, dim, accuracy: 1, "the list behind the dimmed window moved for a wheel over the toast")
@@ -526,7 +526,7 @@ final class Rev219WholeAppTests: XCTestCase {
         EventLoop.turn(0.4)
         for (first, way) in zip(firsts, travel) {
             try showToast()
-            XCTAssertEqual(moved(at: try toastCentre(), first), way, accuracy: 1, "first report \(first): as with no toast there")
+            XCTAssertEqual(moved(at: try toastCenter(), first), way, accuracy: 1, "first report \(first): as with no toast there")
             XCTAssertNotNil(popouts.addedToast, "first report \(first): and the toast stays")
         }
     }

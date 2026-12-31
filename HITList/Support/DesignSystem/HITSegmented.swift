@@ -6,7 +6,7 @@ struct HITSegment<Value: Hashable>: Identifiable {
     let value: Value
     let title: String
     var systemImage: String?
-    /// Colour of the selected segment's label and icon (and the icon when unselected). Nil = accent.
+    /// Color of the selected segment's label and icon (and the icon when unselected). Nil = accent.
     var tint: Color?
 
     var id: Value { value }

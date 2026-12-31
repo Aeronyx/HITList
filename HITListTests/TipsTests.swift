@@ -2,7 +2,7 @@ import XCTest
 import TipKit
 @testable import HITList
 
-/// First-run tips (brief 52, item 1): the catalogue's wording and places, "Show tips again" (a new
+/// First-run tips (brief 52, item 1): the catalog's wording and places, "Show tips again" (a new
 /// generation of tip ids, so every tip is new to TipKit without a relaunch), and where TipKit keeps its
 /// datastore (a Debug side-store run keeps its own, so it never uses up the TestFlight app's tips).
 @MainActor
@@ -20,7 +20,7 @@ final class TipsTests: XCTestCase {
         defaults = nil
     }
 
-    // MARK: Catalogue
+    // MARK: Catalog
 
     func testFiveTipsEachWithItsOwnStableID() {
         XCTAssertEqual(HITTipKind.allCases.map(\.rawValue),
@@ -50,7 +50,7 @@ final class TipsTests: XCTestCase {
         XCTAssertTrue(HITTipKind.boardAddTask.message.contains("under a day"))
     }
 
-    /// The message's colour (`Theme.secondaryText`) on the tip's fill (`Theme.elevated`), and the title's
+    /// The message's color (`Theme.secondaryText`) on the tip's fill (`Theme.elevated`), and the title's
     /// (`HITColor.text`), read at a glance in every theme: a contrast of at least 4.5 to 1 (WCAG AA), computed.
     func testTipTextContrastInEveryTheme() {
         func luminance(_ hex: String) -> Double {

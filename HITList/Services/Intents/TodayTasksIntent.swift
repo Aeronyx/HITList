@@ -80,7 +80,7 @@ extension IntentActions {
 }
 
 /// The list Siri shows under its answer: titles and times, overdue in red. Siri draws it on its own
-/// material, so it uses the system's text colours rather than the app's slate.
+/// material, so it uses the system's text colors rather than the app's slate.
 struct TodaySnippet: View {
     let summary: TodaySummary
     static let maxLines = 8

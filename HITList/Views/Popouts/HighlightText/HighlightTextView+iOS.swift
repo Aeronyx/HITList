@@ -273,7 +273,7 @@ final class HighlightUITextView: UITextView {
     private let stack: HighlightTextStack
     var highlightLayout: HighlightLayoutManager { stack.layoutManager }
     weak var coordinator: HighlightTextField.Coordinator?
-    /// The owner wants the keyboard here; honoured once the view is in a window.
+    /// The owner wants the keyboard here; honored once the view is in a window.
     var wantsFocus = false
     /// The keyboard is moving because the owner asked (not because of a tap or another field).
     private(set) var isMovingKeyboardForOwner = false
@@ -386,14 +386,14 @@ final class HighlightUITextView: UITextView {
     func insertFromOwner(_ insertion: HighlightInsertion) {
         guard !isComposingLetters else { return }
         if isOffered { dropOffer() }
-        let range = selectedRange, (before, after) = neighbours(of: range)
+        let range = selectedRange, (before, after) = neighbors(of: range)
         if insertion.asksAboutLines, coordinator?.parent.onLines?(insertion.text, range) == true { return }
         put(insertion.words(before: before, after: after), over: range)
     }
 
     /// Pasted `lines` over `range`, their line breaks made spaces.
     func insertOnOneLine(_ lines: String, over range: NSRange) {
-        let (before, after) = neighbours(of: range)
+        let (before, after) = neighbors(of: range)
         put(TitleReturn.singleLine(lines, before: before, after: after), over: range)
     }
 
@@ -405,7 +405,7 @@ final class HighlightUITextView: UITextView {
     }
 
     /// The characters on either side of `range`, nil at an end of the text.
-    private func neighbours(of range: NSRange) -> (before: Character?, after: Character?) {
+    private func neighbors(of range: NSRange) -> (before: Character?, after: Character?) {
         let string = text as NSString
         return (range.location > 0 ? Character(string.substring(with: NSRange(location: range.location - 1, length: 1))) : nil,
                 NSMaxRange(range) < string.length ? Character(string.substring(with: NSRange(location: NSMaxRange(range), length: 1))) : nil)
@@ -460,7 +460,7 @@ final class HighlightUITextView: UITextView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         // The keyboard can only arrive once the view is in a window: an owner's request made before that is
-        // honoured now, after the update that inserted the view.
+        // honored now, after the update that inserted the view.
         DispatchQueue.main.async { [weak self] in self?.takeKeyboardForOwner() }
     }
 

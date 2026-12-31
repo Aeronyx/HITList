@@ -1,6 +1,6 @@
 import Foundation
 
-/// A recognised token's kind and words (case and spacing ignored), not where it sits: what a switched-off
+/// A recognized token's kind and words (case and spacing ignored), not where it sits: what a switched-off
 /// token is known by (brief 28). The quick-add card adds the place (`QuickAddDisabledPhrase`, brief 41).
 public struct QuickAddTokenKey: Hashable, Codable, Sendable {
     public var kind: QuickAddToken.Kind
@@ -202,7 +202,7 @@ private struct MaskedText {
     /// The masked text's pieces in order: either a run copied from the original or a placeholder.
     private var pieces: [(masked: Range<Int>, original: Range<Int>, isPlaceholder: Bool)] = []
 
-    /// Supplementary Private Use Area-A: nothing the parser recognises, and nothing anyone types.
+    /// Supplementary Private Use Area-A: nothing the parser recognizes, and nothing anyone types.
     private static let placeholderBase: UInt32 = 0xF0000
 
     init(_ original: String) {

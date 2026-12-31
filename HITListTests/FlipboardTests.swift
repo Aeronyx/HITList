@@ -1171,7 +1171,7 @@ final class FlipboardWordsTests: XCTestCase {
 }
 
 /// Brief 96, item 5 (the sweep: on a narrow Mac window "Take out the recycling" wraps and put its subtitle a line lower
-/// than its neighbours'): a tile's name starts at the same height whether it takes one line or two, and its interval
+/// than its neighbors'): a tile's name starts at the same height whether it takes one line or two, and its interval
 /// line sits at one height across a row.
 @MainActor
 final class FlipSwitchFaceLayoutTests: XCTestCase {
@@ -1206,7 +1206,7 @@ final class FlipSwitchFaceLayoutTests: XCTestCase {
             for x in 0..<w {
                 let i = (y * w + x) * 4
                 let (r, g, b) = (Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]))
-                // Light and grey (the name's white, the interval's grey): never the lights' red or the plate's slate.
+                // Light and gray (the name's white, the interval's gray): never the lights' red or the plate's slate.
                 if min(r, g, b) > 100, max(r, g, b) - min(r, g, b) < 40 {
                     rows.append(y)
                     break

@@ -4,7 +4,7 @@ import HITListCore
 /// An event's card (brief 136): a tap or click on an event row in Today or Upcoming opens it, read-only, inside the
 /// window in the pickers' card look (`Theme.surface`, a hairline, 14 pt corners, a soft shadow), never a sheet. It
 /// closes on a tap outside it and on Escape. Title; the day and the time ("All day"; the event's own zone when its
-/// clock differs from the device's); the calendar's name and colour; the place; the first lines of the notes; the
+/// clock differs from the device's); the calendar's name and color; the place; the first lines of the notes; the
 /// link as text that can be selected and copied. No edit, no hand-off to another app. VoiceOver reads it as one
 /// element with the same facts.
 struct CalendarEventDetailCard: View {

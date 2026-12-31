@@ -6,7 +6,7 @@ import SwiftUI
 /// as a "you're good to go", and Reduce Motion gets the strike's blink instead.
 ///
 /// In 0.8 s the 12.65 pt glyph crouches on its foot, hops 3.5 pt while spinning once like a coin on a table (about the
-/// vertical axis through its centre: edge-on, a hairline, a quarter and three quarters round, its other face half-way;
+/// vertical axis through its center: edge-on, a hairline, a quarter and three quarters round, its other face half-way;
 /// brief 73), lands face-on and unmirrored at the top of the hop, hangs a moment, slams 1.2 pt past its rest, squashing and leaning on its foot as a few sparks and a crackle fly from the foot
 /// (gone 0.26 s later), rebounds a hair and settles softly. Keyframes, so it plays on the render timeline at the
 /// display's own rate (120 Hz on ProMotion iPhones, the Mac's refresh rate); the sparks are one `Canvas`, drawn only
@@ -14,7 +14,7 @@ import SwiftUI
 enum BoltSlamMotion {
     /// One frame of the slam; `Frame()` is the bolt at rest.
     struct Frame: Equatable {
-        /// Degrees of the spin about the vertical axis through the glyph's centre, as a coin spins on a table (George,
+        /// Degrees of the spin about the vertical axis through the glyph's center, as a coin spins on a table (George,
         /// 2026-11-10: "halfway through the twirl the bolt would technically be invisible or incredibly thin"): 90 and
         /// 270 edge-on, 180 its other face. A whole turn is the glyph at rest.
         var twirl: Double = 0
@@ -60,7 +60,7 @@ enum BoltSlamMotion {
     /// How far past its rest the slam drives it.
     static let depth: CGFloat = 1.2
     static let impactSquash: CGFloat = 0.78
-    /// How far the impact's flash lifts the bolt's colour toward white (`brightness`); the strike's is 0.45.
+    /// How far the impact's flash lifts the bolt's color toward white (`brightness`); the strike's is 0.45.
     static let flashBrightness: Double = 0.3
     /// Where `bolt.fill`'s lower tip sits in the glyph's layout box (measured at 12.65 pt bold: a 13.25 × 17.25 pt box,
     /// the tip at 4.4, 15.75). The squash and the lean pivot there; the sparks leave from it.
@@ -173,7 +173,7 @@ enum BoltSlamMotion {
         return crackles[life > 0.8 ? 0 : 1]
     }
 
-    /// Draws the sparks and the crackle at `life` around `foot`, a point in the canvas: the bolt's colour with a white-hot
+    /// Draws the sparks and the crackle at `life` around `foot`, a point in the canvas: the bolt's color with a white-hot
     /// core while they are young. Plain strokes in the normal blend mode, nothing that needs a renderer of its own (a
     /// `.plusLighter` canvas froze the first impact after launch for half a second on the simulator).
     static func drawSparks(in context: inout GraphicsContext, foot: CGPoint, life: Double, color: Color) {
@@ -224,7 +224,7 @@ enum BoltSlamMotion {
         }
     }
 
-    /// The coin spin: a turn of `degrees` about the vertical axis through the glyph's centre, with a little perspective.
+    /// The coin spin: a turn of `degrees` about the vertical axis through the glyph's center, with a little perspective.
     struct Spin: ViewModifier {
         var degrees: Double
 

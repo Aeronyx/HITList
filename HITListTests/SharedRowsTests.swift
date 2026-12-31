@@ -127,7 +127,7 @@ final class SharedRowsTests: XCTestCase {
     }
 
     func testTheOffSwitchMeansNoStoreAndSoNoRows() {
-        // The real source: a centre that is off (as every test's is) has no store.
+        // The real source: a center that is off (as every test's is) has no store.
         let center = SharedTasksCenter(defaults: UserDefaults(suiteName: "SharedRowsTests-\(UUID())")!, storeName: "HITList-test.store",
                                        isTesting: true)
         XCTAssertNil(center.store)

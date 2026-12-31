@@ -135,7 +135,7 @@ final class SpokenTaskTests: XCTestCase {
     }
 
     /// The capital goes on after the parser has taken its words out: "Tars, tomorrow call mom" is "Call mom".
-    func testATitleIsCapitalisedAfterTheParser() {
+    func testATitleIsCapitalizedAfterTheParser() {
         XCTAssertEqual(SpokenTask.capitalized("call mom"), "Call mom")
         XCTAssertEqual(SpokenTask.capitalized("iPhone case"), "iPhone case", "a word with capitals of its own")
         XCTAssertEqual(SpokenTask.capitalized("eBay listing"), "eBay listing")

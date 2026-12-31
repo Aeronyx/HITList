@@ -195,7 +195,7 @@ struct MobileShell: View {
     }
 
     /// The outer camera's middle, measured from the bar column's left edge, when the system reports it.
-    private func cameraCentre(_ placement: IslandPlacement) -> CGFloat? {
+    private func cameraCenter(_ placement: IslandPlacement) -> CGFloat? {
         guard let camera = bar.camera else { return nil }
         return placement == .side(.leading) ? camera.midX + bar.insets.leading : camera.midX - bar.width
     }
@@ -253,8 +253,8 @@ struct MobileShell: View {
                     .transition(.opacity)
                 }
             }
-            // On the system's centre line: under the camera, as its own controls are.
-            .offset(x: IslandPlacement.sideOffset(columnWidth: column, cameraCentre: cameraCentre(placement)))
+            // On the system's center line: under the camera, as its own controls are.
+            .offset(x: IslandPlacement.sideOffset(columnWidth: column, cameraCenter: cameraCenter(placement)))
             .padding(.bottom, IslandMetrics.bottomGap + BarColumnDebug.statusPad)
             .frame(width: column)
             .ignoresSafeArea(.container, edges: edge == .leading ? .leading : .trailing)

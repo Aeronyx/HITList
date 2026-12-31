@@ -1201,7 +1201,7 @@ final class CloudSyncMonitor {
     private(set) var engineTick = 0
     /// When the engine's current sync error (`SyncEngineMarks.syncError`) was first seen; nil while there is none.
     @ObservationIgnored private var engineErrorSince: Date?
-    /// Its one timer, armed for the sooner of two moments and cancelled when neither is pending: "will keep trying"
+    /// Its one timer, armed for the sooner of two moments and canceled when neither is pending: "will keep trying"
     /// giving way to the error's own words, and the steadiness's next deadline.
     @ObservationIgnored private var engineErrorTimer: Task<Void, Never>?
     /// What a session's ordinary work shows on the engine: nothing (`SyncEngineSteadiness`, round 35).

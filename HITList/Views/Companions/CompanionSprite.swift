@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The colours a companion is drawn in, from the palette in use: the background, the secondary text, the text,
+/// The colors a companion is drawn in, from the palette in use: the background, the secondary text, the text,
 /// the accent and the bolt's warm pastel, plus two mixes of them (a shadow tone and a dim glow), so every theme
-/// gets creatures in its own greys.
+/// gets creatures in its own grays.
 struct CompanionInks: Equatable {
     let colors: [CompanionInk: Color]
     let hex: [CompanionInk: String]
@@ -17,7 +17,7 @@ struct CompanionInks: Equatable {
     /// window, so its hem reads on the button with the button showing through; over the window it is fainter.
     static let veilDusk = 0.42
     static let veilOpacity = 0.6
-    /// How far the accent's light (round 24, brief 121: the lit edge of Phase's crown) leans toward the text colour.
+    /// How far the accent's light (round 24, brief 121: the lit edge of Phase's crown) leans toward the text color.
     static let accentLightMix = 0.6
     /// How far frost (round 39, brief 192: the lining of Hush's ears) leans the accent into the background: a quarter.
     /// Tuned for Nord (#6F9AA8, between `dark` and `mid`) and checked only there; in Graphite and Rosé it is lighter
@@ -152,7 +152,7 @@ struct CompanionSprite: View {
                 let color: Color = alpha < 1 ? inks[run.ink].opacity(alpha) : inks[run.ink]
                 context.fill(Path(rect(run)), with: .color(color))
             }
-            // The halo: the glowing runs blurred, in their own colours, `strength` strong (a pass per whole unit).
+            // The halo: the glowing runs blurred, in their own colors, `strength` strong (a pass per whole unit).
             func halo(_ lit: [CompanionCharacter.Run], in context: GraphicsContext) {
                 guard !lit.isEmpty, strength > 0 else { return }
                 var left: Double = strength

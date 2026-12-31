@@ -38,7 +38,7 @@ final class SettingsTests: XCTestCase {
                                                     now: now.addingTimeInterval(60), reduceMotion: true))
     }
 
-    func testDotStaysSixPointsWithItsThreeColours() {
+    func testDotStaysSixPointsWithItsThreeColors() {
         XCTAssertEqual(SyncIndicatorDot.size, 6)
         XCTAssertEqual(SyncIndicatorDot.pulseScale, 1.6)
         XCTAssertEqual(SyncIndicatorDot.color(for: .synced(now)), HITColor.dueToday)
@@ -374,7 +374,7 @@ final class SettingsTidyTests: XCTestCase {
             XCTAssertFalse(page.summary.isEmpty)
             // One line under the row's name on an iPhone (about 40 characters of the caption type).
             XCTAssertLessThanOrEqual(page.summary.count, 40, "\(page)'s line fits one line")
-            // The back control leaves the bar's centred title its room.
+            // The back control leaves the bar's centered title its room.
             XCTAssertLessThanOrEqual(page.backTitle.count, 10, "\(page)'s back words")
         }
         XCTAssertEqual(SettingsPage.iCloud.backTitle, "iCloud")
@@ -663,7 +663,7 @@ final class SettingsTidyTests: XCTestCase {
         for character in CompanionCharacter.all {
             XCTAssertNotNil(ThemeCompanion.seats[character.id], "\(character.name) has its own seat")
         }
-        // Neighbours sit differently, side by side in a row of four and one above the other: a different placement,
+        // Neighbors sit differently, side by side in a row of four and one above the other: a different placement,
         // or the same one at least `apart` points along the iPhone's swatch (Tuck in the middle over Button at the left).
         let order = ThemePalette.all.map { CompanionCast.byTheme[$0.id] }
         for (i, id) in order.enumerated() {
@@ -1012,13 +1012,13 @@ final class SettingsTidyTests: XCTestCase {
         }
     }
 
-    /// Where they reach out of their boxes: nothing over the accent dot's centre, the selection ring in sight (a seat
+    /// Where they reach out of their boxes: nothing over the accent dot's center, the selection ring in sight (a seat
     /// covers at most a sixth of it: Quill along the top covered 12% in 0.9.8), and what reaches past the ring sideways
-    /// fits half the gap between two cells (the grid's spacing), so neighbours never meet however narrow the cells.
+    /// fits half the gap between two cells (the grid's spacing), so neighbors never meet however narrow the cells.
     func testTheDotTheRingAndTheGapsStayClear() {
         for side in [ThemeSwatch.size] {
             let metrics = ThemeSwatch.Metrics(side: side)
-            let centre = CGPoint(x: metrics.dot.midX, y: metrics.dot.midY)
+            let center = CGPoint(x: metrics.dot.midX, y: metrics.dot.midY)
             let r: CGFloat = metrics.radius
             let inset = ThemeSwatch.ringInset
             let outer = RoundedRectangle(cornerRadius: r + inset, style: .continuous)
@@ -1036,7 +1036,7 @@ final class SettingsTidyTests: XCTestCase {
                 let layout = ThemeCompanion.layout(for: character, seat: ThemeCompanion.seat(for: character), side: side)
                 let pixels = ThemeCompanion.drawnPixels(for: character, layout: layout)
                 let label = "\(character.name) at \(side)"
-                XCTAssertFalse(pixels.contains { $0.contains(centre) }, "\(label): over the accent dot's centre")
+                XCTAssertFalse(pixels.contains { $0.contains(center) }, "\(label): over the accent dot's centre")
                 let covered = ring.filter { point in pixels.contains { $0.contains(point) } }.count
                 print("RING-HIDDEN \(label): \(Double(covered) / Double(ring.count))")
                 XCTAssertLessThanOrEqual(Double(covered) / Double(ring.count), 1.0 / 6, "\(label): the ring hidden")

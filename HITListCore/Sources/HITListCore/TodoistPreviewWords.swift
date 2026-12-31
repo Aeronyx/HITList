@@ -72,8 +72,8 @@ extension TodoistPlan {
             let n = report.descriptionsLeft
             lines.append("\(n) \(n == 1 ? "description" : "descriptions") of projects, sections, labels or filters \(n == 1 ? "stays" : "stay") in Todoist.")
         }
-        if report.favouritesLeft > 0 {
-            let n = report.favouritesLeft
+        if report.favoritesLeft > 0 {
+            let n = report.favoritesLeft
             lines.append("\(n) \(n == 1 ? "favorite stays" : "favorites stay") in Todoist: HITList has none.")
         }
         if report.subtaskDurations > 0 {
@@ -244,7 +244,7 @@ extension TodoistPlan {
             }
             if report.dayOrdered > 0 { counts.append("Todoist’s order for Today, not carried: \(report.dayOrdered) tasks") }
             if report.descriptionsLeft > 0 { counts.append("Descriptions of projects, sections, labels and filters, left in Todoist: \(report.descriptionsLeft)") }
-            if report.favouritesLeft > 0 { counts.append("Favorites, left in Todoist: \(report.favouritesLeft)") }
+            if report.favoritesLeft > 0 { counts.append("Favorites, left in Todoist: \(report.favoritesLeft)") }
             if report.subtaskDurations > 0 { counts.append("Sub-tasks’ durations, kept in their parent’s notes: \(report.subtaskDurations)") }
             counts += report.unreadLines
             if !counts.isEmpty {

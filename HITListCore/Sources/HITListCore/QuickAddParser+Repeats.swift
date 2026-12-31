@@ -26,7 +26,7 @@ extension QuickAddParser {
                                     "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12]
 
     /// The count an ordinal stands for before a unit ("third", "3rd" → 3), from 2 to `RecurrenceRule.maxInterval`; nil for
-    /// anything else, "first", "1st" and "last" among them. `word` is normalised (lowercased, trailing ",.;" dropped).
+    /// anything else, "first", "1st" and "last" among them. `word` is normalized (lowercased, trailing ",.;" dropped).
     static func ordinalCount(_ word: String) -> Int? {
         if let n = ordinalCountWords[word] { return n }
         guard ["st", "nd", "rd", "th"].contains(where: { word.hasSuffix($0) }), let n = Int(word.dropLast(2)),
@@ -38,7 +38,7 @@ extension QuickAddParser {
     /// "mo", which no one says after an ordinal.
     static let ordinalCountUnits: Set<String> = ["day", "week", "month", "year"]
 
-    /// A repeat's count before its unit (both normalised): digits before any unit ("every 3 days", "every 2 wks"), or an
+    /// A repeat's count before its unit (both normalized): digits before any unit ("every 3 days", "every 2 wks"), or an
     /// ordinal before one of `ordinalCountUnits` ("every third day", "every 2nd week"); before "day" an ordinal in words
     /// only ("every 3rd day" is Todoist's 3rd of the month, `ordinalDayCount`).
     ///
@@ -150,7 +150,7 @@ extension QuickAddParser {
     }
 }
 
-/// Reads the words of a placed repeat (`QuickAddParser.matchPlacedRepeat`); every word is normalised
+/// Reads the words of a placed repeat (`QuickAddParser.matchPlacedRepeat`); every word is normalized
 /// (lowercased, trailing ",.;" dropped) and out-of-range reads are nil.
 private struct PhraseReader {
     let words: [String]

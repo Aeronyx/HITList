@@ -175,7 +175,7 @@ public struct SimIntent: Sendable {
     // a sign-in to that account carries on; a sign-in to another is a switch, and every item leaves with the backup;
     // nothing of one account reaches another. The model: every item has the account it belongs to: the one its device was signed in
     // to when a person made it (none: signed out, it goes where the device signs in next), moved to the next account
-    // when its device leaves an account holding it while iCloud never held it ("travelling", read from the device's
+    // when its device leaves an account holding it while iCloud never held it ("traveling", read from the device's
     // ledger at the moment: no living base). I2 and I3 judge only the run's account's own items (`foreign` skips the
     // rest); `accountsApart` (I10) checks that each account's iCloud holds only items that belong to it.
 
@@ -190,7 +190,7 @@ public struct SimIntent: Sendable {
     /// into the backup, no account's iCloud.
     public static let leftWithTheBackup = "(left with the backup)"
 
-    /// Device `device` signs in to `to` (nil: signs out) at `step`; `travelling` are the items on it that its ledger
+    /// Device `device` signs in to `to` (nil: signs out) at `step`; `traveling` are the items on it that its ledger
     /// holds no living base for: they stay on the device, and go to `to`. At a switch from an account the device is
     /// signed in to (`leaving`), they leave the device with the rest instead, after a backup, and belong to no
     /// account (`leftWithTheBackup`).
@@ -198,11 +198,11 @@ public struct SimIntent: Sendable {
     /// Brief 165: a sign-out moves nothing. The items stay on the device with the account it was signed out of, what
     /// a person does there meanwhile is that account's, and a sign-in back to it is no move at all; a sign-in to
     /// another account is a switch (`leaving`).
-    public mutating func recordAccount(step: Int, device: String, to: String?, travelling: [SyncKey], leaving: Bool = false) {
+    public mutating func recordAccount(step: Int, device: String, to: String?, traveling: [SyncKey], leaving: Bool = false) {
         let from = accountOf(device, at: step)
         accountChanges.append((step, device, to))
         guard let to, leaving || from != to else { return }
-        for key in travelling { travels[key, default: []].append((step, from, leaving ? Self.leftWithTheBackup : to)) }
+        for key in traveling { travels[key, default: []].append((step, from, leaving ? Self.leftWithTheBackup : to)) }
     }
 
     /// The account whose items `device` held at `step`: the one it was signed in to, or, signed out, the one it was
@@ -225,14 +225,14 @@ public struct SimIntent: Sendable {
     }
 
     /// Whether `key` was ever anything but the run's account's own: a person touched it on a device signed in to
-    /// another account or signed out, or it travelled with its device. I2 and I3 judge only the run's own items.
+    /// another account or signed out, or it traveled with its device. I2 and I3 judge only the run's own items.
     func foreign(_ key: SyncKey) -> Bool {
         if travels[key] != nil { return true }
         return events(of: key).contains { accountOf($0.device, at: $0.step) != account }
     }
 
     /// Whether `key` may be in `owner`'s iCloud: a person made it on a device signed in to `owner` or signed out, or
-    /// it travelled to `owner` (or to no account, then on to wherever its device signed in).
+    /// it traveled to `owner` (or to no account, then on to wherever its device signed in).
     func belongs(_ key: SyncKey, to owner: String) -> Bool {
         let made = events(of: key).contains { event in
             guard case .made = event.change else { return false }
@@ -795,7 +795,7 @@ public enum SyncInvariants {
     // MARK: I6
 
     /// I6: every reference on a device points at an item the device holds. (iCloud may keep a reference to an item
-    /// that is not there, section 8: it may only be late, or come back by an undo, and devices honour it then.
+    /// that is not there, section 8: it may only be late, or come back by an undo, and devices honor it then.
     /// `cloud` is kept in the signature for the callers; it is not judged.)
     public static func whole(devices: [DeviceHoldings], cloud: [CloudRecord]) -> [SyncFinding] {
         var findings: [SyncFinding] = []

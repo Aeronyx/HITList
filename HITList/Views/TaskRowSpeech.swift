@@ -62,8 +62,8 @@ enum TaskRowSpeech {
     #endif
 }
 
-/// The priority written out ("P1") where colour alone told it, for Differentiate Without Colour (brief 94): an open
-/// task's P1 to P3; nothing for P4 (no priority) or a checked task, whose circle is grey anyway.
+/// The priority written out ("P1") where color alone told it, for Differentiate Without Color (brief 94): an open
+/// task's P1 to P3; nothing for P4 (no priority) or a checked task, whose circle is gray anyway.
 enum PriorityWords {
     static func shown(_ priority: Priority, isChecked: Bool) -> String? {
         guard !isChecked, priority != .p4 else { return nil }

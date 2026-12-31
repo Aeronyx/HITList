@@ -370,7 +370,7 @@ final class TaskPopoutTitleTests: XCTestCase {
         XCTAssertEqual(task.reminderOffsetMinutes, 30)
         XCTAssertEqual(task.title, "PNHP Working Group tonight")
 
-        // "!!1" at the very end too: the check's colour shows it before the space.
+        // "!!1" at the very end too: the check's color shows it before the space.
         var other = TaskEditorDraft(task: task)
         other.title += " !!1"
         XCTAssertEqual(shown(other, task).priority, .p1)
@@ -608,7 +608,7 @@ final class TaskPopoutTitleTests: XCTestCase {
         XCTAssertFalse(HighlightTextStyle.current().strikethrough)
     }
 
-    /// A completed task's title is grey and struck through, as the old field was; a ticked one grey.
+    /// A completed task's title is gray and struck through, as the old field was; a ticked one gray.
     func testACompletedTitleIsStruckThrough() {
         let done = HighlightTextStyle.editorTitle(isChecked: true, isCompleted: true)
         XCTAssertEqual(done.attributes[.strikethroughStyle] as? Int, NSUnderlineStyle.single.rawValue)

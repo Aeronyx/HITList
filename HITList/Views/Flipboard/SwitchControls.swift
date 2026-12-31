@@ -196,7 +196,7 @@ struct FlipDial: View {
     static let stepLength: CGFloat = 16
     private static let tickSpacing: CGFloat = 6
 
-    /// Detents for a drag that has travelled `translation`: along its stronger axis, right or up being more.
+    /// Detents for a drag that has traveled `translation`: along its stronger axis, right or up being more.
     static func steps(for translation: CGSize) -> Int {
         let along = abs(translation.width) >= abs(translation.height) ? translation.width : -translation.height
         return Int(along / stepLength)

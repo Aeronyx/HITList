@@ -100,7 +100,7 @@ final class FontTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(HITType.listSectionHeaderSize, HITType.taskTitleSize - 1)
     }
 
-    /// The checkbox centres on the title's first line (`TaskRowMetrics.lineHeight`): one line of the title fits it
+    /// The checkbox centers on the title's first line (`TaskRowMetrics.lineHeight`): one line of the title fits it
     /// with at most 2 pt above and below, so a two-line title keeps its checkbox by its first line.
     func testOneTitleLineFitsTheRowsLineHeight() throws {
         let line = lineHeight(try inter(HITType.taskTitleSize))
@@ -116,7 +116,7 @@ final class FontTests: XCTestCase {
     }
 
     /// From the title's baseline to the second line's: 22 pt on the Mac as in George's target (it was 19.5); the
-    /// iPhone's is the Duo's (20.9). One title line sits centred in `TaskRowMetrics.lineHeight`, the second line
+    /// iPhone's is the Duo's (20.9). One title line sits centered in `TaskRowMetrics.lineHeight`, the second line
     /// `ListMetrics.rowLineGap` under it. The Debug Mac app measured 21.9–22.0 from its own window.
     func testTheSecondLineSitsUnderTheTitleAsTheTargetsDoes() throws {
         let title = try inter(HITType.taskTitleSize), meta = try inter(HITType.taskMetaSize)

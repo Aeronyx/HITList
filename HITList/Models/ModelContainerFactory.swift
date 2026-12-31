@@ -58,7 +58,7 @@ enum ModelContainerFactory {
     static var isMainStoreOpen: Bool { isMainStore(storeName: storeName, inMemory: isRunningInMemory) }
 
     /// Whether this process hosts unit tests. On a Mac the test host is the real app's bundle in the real app's
-    /// container: its notification centre, its Dock badge, its backups folder and its Application Support are the
+    /// container: its notification center, its Dock badge, its backups folder and its Application Support are the
     /// real app's own. (The settings were given a suite of their own for the same reason, `AppGroup.settingsSuffix`.)
     static let hostsTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
@@ -67,7 +67,7 @@ enum ModelContainerFactory {
     /// that hosts tests (round 38: a new hosted test called the reminder planning and the backup with their defaults
     /// on a Mac; nothing was removed only because reminders were off there). Every default that used to read
     /// `isMainStoreOpen` to decide this reads this instead; a test that means to exercise such a path says so and
-    /// brings its own folder, centre or closure.
+    /// brings its own folder, center or closure.
     ///
     /// Brief 198: the rule is `ownsDeviceState(isMainStore:environment:)`, whose tests run it both ways (a real app
     /// owns, a test host and a side store do not); this hands it this process's own values. In the sync log a launch's

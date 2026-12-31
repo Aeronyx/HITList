@@ -2,7 +2,7 @@ import SwiftUI
 import HITListCore
 
 /// The frame every editor sheet uses: a header with Cancel (ghost, left), the title (semibold 17,
-/// centred) and the primary action (right), a hairline, then the content scrolling on `Theme.surface`
+/// centered) and the primary action (right), a hairline, then the content scrolling on `Theme.surface`
 /// with 16 pt insets. ⎋ cancels, ⌘↩ runs the primary action (when enabled).
 ///
 ///     HITSheetChrome("New Project", primaryTitle: "Save", isPrimaryEnabled: !name.isEmpty, onPrimary: save) {
@@ -110,7 +110,7 @@ struct HITSheetChrome<Content: View>: View {
 /// One header for a section of rows (brief 99; SUPERVISOR §7, "one section-header style"): Browse's "Groups +" and
 /// every `HITGroup`'s ("Appearance", "Library") were two styles (regular 17 pt 16 in from the card; small semibold on
 /// its edge). Now both are the task lists' header type (`HITType.listSectionHeader`, Inter 16 semibold on iPhone, 14
-/// bold on the Mac) in grey, on the rows' leading edge (`inset`: a row's padding in from the card; 0 where the list
+/// bold on the Mac) in gray, on the rows' leading edge (`inset`: a row's padding in from the card; 0 where the list
 /// puts the header there itself, as Browse's does), with an optional "+" after the title.
 struct HITSectionHeader: View {
     let title: String
@@ -152,7 +152,7 @@ struct HITSectionHeader: View {
 }
 
 
-/// A titled block inside a sheet or settings page: small grey header (with an optional trailing
+/// A titled block inside a sheet or settings page: small gray header (with an optional trailing
 /// accessory such as a help button), the content, and an optional footer note.
 ///
 ///     HITSection("Query", footer: "Completed tasks are hidden unless the query says so.") {

@@ -81,7 +81,7 @@ enum WidgetRenders {
         var bare = false
     }
 
-    /// A contact sheet: rows of cells, each with its caption, on a mid-grey like a wallpaper.
+    /// A contact sheet: rows of cells, each with its caption, on a mid-gray like a wallpaper.
     struct Sheet: View {
         let title: String
         let rows: [[Cell]]

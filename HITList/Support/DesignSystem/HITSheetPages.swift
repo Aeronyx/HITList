@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A sheet whose pages open inside it (brief 86: iPhone and iPad Settings). The first screen sits under the
-/// sheet's bar (its title centred, the primary action on the right, as `HITSheetChrome`); a page pushes in from the
+/// sheet's bar (its title centered, the primary action on the right, as `HITSheetChrome`); a page pushes in from the
 /// trailing edge over it and the bar says where you are: "‹ Settings" on the left (back), the page's title in the
 /// middle, the primary action still on the right. Never a second sheet.
 ///

@@ -276,7 +276,7 @@ struct UpcomingView: View {
     }
 
     /// How far the list reaches. On the iPhone, under its own heading as the layouts are (the three lengths sat
-    /// unlabelled under them); the Mac's menu keeps it a submenu, named.
+    /// unlabeled under them); the Mac's menu keeps it a submenu, named.
     private var daysShownPicker: some View {
         #if os(iOS)
         Section {
@@ -739,7 +739,7 @@ struct UpcomingView: View {
         Task { await NotificationScheduler.reschedule(context: context) }
     }
 
-    // MARK: - Completion (the same behaviour as TaskListView)
+    // MARK: - Completion (the same behavior as TaskListView)
 
     private func toggleCompletion(_ entry: Entry) {
         switch entry.kind {

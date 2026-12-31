@@ -104,7 +104,7 @@ struct MacSettingsHeader: View {
     }
 }
 
-/// A section's SF Symbol, white in a small rounded square of the section's colour: the iPhone's page rows draw the
+/// A section's SF Symbol, white in a small rounded square of the section's color: the iPhone's page rows draw the
 /// same square (`SettingsSymbolSquare`).
 struct MacSettingsIcon: View {
     let section: MacSettingsSection
@@ -149,14 +149,14 @@ struct MacSettingsSectionList: View {
 
 /// The rows of `MacSettingsSectionList`, without its scroll view: the sidebar's own rows (`MacSidebarRow`, brief 70),
 /// so the Settings sections sit in the column exactly as the lists do, with the same fill, height and hover, drawn the
-/// same on any macOS. Each keeps its coloured square; its caption is the row's tooltip and VoiceOver hint (the page's
+/// same on any macOS. Each keeps its colored square; its caption is the row's tooltip and VoiceOver hint (the page's
 /// header shows it under the title).
 struct MacSettingsSectionRows: View {
     let selection: MacSettingsSection
     let onSelect: (MacSettingsSection) -> Void
     @AppStorage(SyncEngineSwitch.revealedKey, store: AppGroup.defaults) private var revealed = false
 
-    /// The coloured square, in the rows' 22 pt icon column.
+    /// The colored square, in the rows' 22 pt icon column.
     static let iconSize: CGFloat = 20
 
     var body: some View {

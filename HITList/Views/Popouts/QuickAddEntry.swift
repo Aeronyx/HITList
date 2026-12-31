@@ -51,7 +51,7 @@ private struct QuickAddEntry: ViewModifier {
     /// The Mac's "+": the accent capsule with the dark glyph every accent control has (the Confirm pill's arrow,
     /// the iPhone's "+"), drawn by us, the same in a key and a background window (George, 2026-11-08: "the
     /// 'Confirm add task' button inside a task card shouldn't have a differently-colored arrow ... these buttons
-    /// are supposed to be visually consistent"). The system's prominent glass drew the "+" white, greyed the oval
+    /// are supposed to be visually consistent"). The system's prominent glass drew the "+" white, grayed the oval
     /// in a background window, and showed a second oval whenever the toolbar's shared glass came back.
     private var addButton: some View {
         Button { popouts.openQuickAdd(context) } label: {
@@ -127,7 +127,7 @@ struct FloatingAddButton: View {
 }
 
 #if os(macOS)
-/// The toolbar "+"'s look: `HITButtonStyle`'s primary colours (accent fill, `HITColor.onAccent` glyph, a little
+/// The toolbar "+"'s look: `HITButtonStyle`'s primary colors (accent fill, `HITColor.onAccent` glyph, a little
 /// darker on hover and press) on a 50 × 30 pt capsule, as `ConfirmPill` draws them at its own size.
 struct ToolbarAddButton: ButtonStyle {
     static let size = CGSize(width: 50, height: 30)
@@ -178,7 +178,7 @@ struct InlineAddRow: View {
     let context: QuickAddContext
     /// Tells this row's card from other rows' (one per Upcoming day).
     let key: String
-    /// Grey text on the right of the collapsed row, e.g. "Nothing due".
+    /// Gray text on the right of the collapsed row, e.g. "Nothing due".
     var note: String?
     /// Under the row where it ends the list (`ListMetrics.addRowRoom`).
     var room: CGFloat = 0
@@ -234,7 +234,7 @@ struct InlineAddRow: View {
                 .transition(.asymmetric(insertion: .opacity, removal: .identity))
             } else {
                 Button(action: open) {
-                    // The task rows' check column and gap (`TaskRow`), so the "+" centres under the checkboxes and
+                    // The task rows' check column and gap (`TaskRow`), so the "+" centers under the checkboxes and
                     // "Add task" starts on the titles' edge.
                     HStack(spacing: TaskRowMetrics.checkGap) {
                         Image(systemName: "plus")
@@ -265,7 +265,7 @@ struct InlineAddRow: View {
         // The task rows' insets, so "+ Add task" lines up under the checkboxes.
         .listRowInsets(ListMetrics.rowInsets(compact: false))
         // The list's own background, as the task rows above it have (`completionRowBackground`). Left to itself the
-        // row took the system grey; given the theme's raised colour (as it was until round 34) it drew a band from
+        // row took the system gray; given the theme's raised color (as it was until round 34) it drew a band from
         // the list's edge to the screen's on an iPad, under rows that have none (brief 169's pictures).
         #if os(iOS)
         .listRowBackground(Theme.background)

@@ -99,7 +99,7 @@ public actor FakeTransport: SyncTransport {
         /// Deliver the records of each fetched page in an order drawn from `seed` instead of the log's (T2: "in no
         /// particular order"; a task before its Group).
         public var shuffleFetches: Bool
-        /// A device's next fetch brings back what it saved itself (T2). On by default: the real engine's behaviour is
+        /// A device's next fetch brings back what it saved itself (T2). On by default: the real engine's behavior is
         /// not documented, so the brain must not care either way.
         public var echo: Bool
         public var seed: UInt64

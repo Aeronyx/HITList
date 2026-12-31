@@ -181,7 +181,7 @@ final class MobileChromeTests: XCTestCase {
 
         // Still inside the outer display's 84 pt bar column and on the camera's line, which sits 36 pt into it.
         let column: CGFloat = 84
-        let offset = IslandPlacement.sideOffset(columnWidth: column, cameraCentre: 36)
+        let offset = IslandPlacement.sideOffset(columnWidth: column, cameraCenter: 36)
         XCTAssertEqual(offset, -6, "follows the camera")
         XCTAssertGreaterThanOrEqual(column / 2 + offset - IslandMetrics.sideWidth / 2, 0, "inside the column's inner edge")
         XCTAssertLessThanOrEqual(column / 2 + offset + IslandMetrics.sideWidth / 2, column, "inside the screen's edge")
@@ -385,9 +385,9 @@ final class MobileChromeTests: XCTestCase {
     }
 
     /// Each glyph is the symbol itself (so the system draws it at the screen's scale and shows it large in the Large
-    /// Content Viewer), its alignment rectangle set on the screen's pixel grid and centred on the symbol's, so the
+    /// Content Viewer), its alignment rectangle set on the screen's pixel grid and centered on the symbol's, so the
     /// glyph stands in the middle of its control.
-    func testPillGlyphsAreTheSymbolsCentredOnThePixelGrid() throws {
+    func testPillGlyphsAreTheSymbolsCenteredOnThePixelGrid() throws {
         for (name, role) in PillGlyph.glyphs {
             for bold in [false, true] {
                 for scale in [CGFloat(2), 3] {

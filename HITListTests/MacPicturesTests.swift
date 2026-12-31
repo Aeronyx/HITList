@@ -12,7 +12,7 @@ import AppKit
 ///
 ///     TEST_RUNNER_HITLIST_MAC_PICTURES=1 xcodebuild test … -only-testing:HITListTests/MacPicturesTests
 ///
-/// Glass and blur are drawn flat; everything else (places, sizes, words, colours) is the app's own.
+/// Glass and blur are drawn flat; everything else (places, sizes, words, colors) is the app's own.
 @MainActor
 final class MacPicturesTests: XCTestCase {
     private var container: ModelContainer!

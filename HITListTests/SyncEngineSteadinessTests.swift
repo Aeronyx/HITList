@@ -355,7 +355,7 @@ final class SyncEngineSteadinessTests: XCTestCase {
         XCTAssertEqual(feed(&steady, idle(lastSync: 259.6), 259.6), .synced(at(259.6)))
     }
 
-    /// Leaving twice counts from the first: control centre pulled down on the way out does not start the minute again.
+    /// Leaving twice counts from the first: control center pulled down on the way out does not start the minute again.
     func testAwayCountsFromTheFirstMomentTheAppLeftTheFront() {
         var steady = inSession()
         steady.left(at: at(200))

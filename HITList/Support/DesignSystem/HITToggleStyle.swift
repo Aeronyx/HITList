@@ -10,7 +10,7 @@ struct HITToggleStyle: ToggleStyle {
     static let trackSize = CGSize(width: 42, height: 24)
     static let thumbDiameter: CGFloat = 20
 
-    /// The thumb's horizontal offset from the track's centre.
+    /// The thumb's horizontal offset from the track's center.
     static func thumbOffset(isOn: Bool) -> CGFloat {
         let travel = (trackSize.width - trackSize.height) / 2
         return isOn ? travel : -travel
