@@ -604,7 +604,11 @@ extension SyncCore {
         // alone: one before it may have arrived with its answer lost, and what iCloud holds is then settled against that one.
         var arrived: [SyncKey: [SyncRecord]] = [:]
         for (key, failure) in failed { if case .conflict = failure { arrived[key] = sendsBefore(key) } }
-        forgetSends((saved.map(\.key) + removed + failed.keys.filter { arrived[$0] == nil }).sorted(), in: &write)
+        let over: [SyncKey] = failed.keys.filter { arrived[$0] == nil }
+        var answered: [SyncKey] = saved.map(\.key)
+        answered += removed
+        answered += over
+        forgetSends(answered.sorted(), in: &write)
         for (key, sends) in arrived { write.facts[Self.sentFact(key)] = rememberedFact(sends) }
         do {
             try await commit(write)
@@ -612,7 +616,8 @@ extension SyncCore {
             await fail(SyncFailureWords.recordsNotSaved, error)
             return
         }
-        for key in saved.map(\.key) + removed + Array(failed.keys) { remembered[key] = arrived[key] }
+        for key in answered { remembered[key] = nil }
+        for (key, sends) in arrived { remembered[key] = sends }
         let accepted = Set(saved.map(\.key)).union(removed)
         for key in accepted { refused[key] = nil }
         if !accepted.isEmpty {

@@ -417,8 +417,9 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
         await road.giveUp(trip.work)
         // It may have ended well in that very moment: then there is nothing to try again.
         if trip.endedWell { return finish(trip, Outcome(ending: .done, endedWell: true)) }
+        let hadAPagesTime = pageOwed(trip).map { silence >= $0 } ?? false
         switch ending {
-        case .silent where trip.isAnswered || trip.bytes > 0 || silence >= pageOwed(trip) ?? .infinity: slow[trip.work, default: 0] += 1
+        case .silent where trip.isAnswered || trip.bytes > 0 || hadAPagesTime: slow[trip.work, default: 0] += 1
         case .dropped(let sign) where !sign.isPlain && (trip.isAnswered || trip.bytes > 0): slow[trip.work, default: 0] += 1
         default: break
         }

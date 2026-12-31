@@ -101,6 +101,8 @@ final class PatientChaosTests: XCTestCase {
             await device.core.start()
             owned[device.name] = [:]
         }
+        // Groups, each deleted and put back by the device that made it; and which one a task's owner last chose for it.
+        var groups: [String: Bool] = [:], chosen: [String: String] = [:]
         var counter = 0
         var script: [String] = []
         func say(_ words: String) { script.append("\(step.value) \(words)") }
@@ -197,7 +199,34 @@ final class PatientChaosTests: XCTestCase {
             case 51..<55:
                 say("\(name) syncs")
                 device.inBackground { try? await core.syncNow() }
-            case 55..<58:
+            case 55..<56:
+                counter += 1
+                let own = groups.keys.filter { $0.hasPrefix("G\(name)") }.sorted()
+                var key = "G\(name)\(counter)"
+                if let one = random.pick(own), random.chance(70) { key = one }
+                let groupKey = projectKey(key)
+                if groups[key] == true {
+                    guard await device.store.record(groupKey) != nil else { continue }
+                    let pointing = ((try? await device.store.records()) ?? []).filter { $0.fields["project"] == .reference(key) }.map(\.key)
+                    await device.store.delete(groupKey)
+                    groups[key] = false
+                    say("\(name) deletes \(key)")
+                    device.inBackground { await core.localChanged(Set(pointing + [groupKey])) }
+                } else {
+                    await device.store.put(SyncRecord(type: "Project", name: key, fields: ["name": .string(key), "createdAt": stamp, "updatedAt": stamp]))
+                    groups[key] = true
+                    say("\(name) makes \(key), or puts it back")
+                    device.inBackground { await core.localChanged([groupKey]) }
+                }
+            case 56..<57: // a Group for one of its own tasks
+                let here = ((try? await device.store.records()) ?? []).filter { $0.key.type == "Project" }.map(\.key.name)
+                guard let key = random.pick(mine.filter { $0.value.title != nil }.map(\.key).sorted()), let group = random.pick(here),
+                      await device.store.record(taskKey(key)) != nil, await device.store.record(projectKey(group)) != nil else { continue }
+                await device.store.edit(taskKey(key), ["project": .reference(group), "updatedAt": stamp])
+                chosen[key] = group
+                say("\(name) puts \(key) in \(group)")
+                device.inBackground { await core.localChanged([taskKey(key)]) }
+            case 57..<58:
                 say("\(name) comes forward")
                 device.inBackground {
                     await patient.sign(.front)
@@ -314,10 +343,19 @@ final class PatientChaosTests: XCTestCase {
                     found.append("\(key) on \(device.name): \(owner) left it at \(value), it is \(String(describing: record?.fields[field[owner]!]))")
                 }
             }
+            for (key, group) in chosen.sorted(by: { $0.key < $1.key }) {
+                // (One chosen and deleted on the same device, before the choice had gone, is the app's own Undo's to put back.)
+                guard let record = here.first(where: { $0.key.name == key }), !group.hasPrefix("G\(key.prefix(1))") else { continue }
+                let expected: SyncValue? = groups[group] == true ? .reference(group) : nil
+                if record.fields["project"] != expected {
+                    found.append("\(key) on \(device.name) is in \(String(describing: record.fields["project"])), its owner put it in \(group), there: \(groups[group] == true)")
+                }
+            }
             // A deletion is dated when the engine takes note of it, a while after it here: nothing is said of what was so close.
             let close: Int64 = 60_000
             for (key, last) in touched.sorted(by: { $0.key < $1.key }) {
-                let ends = ([key] + (parents[key] ?? [])).compactMap { deleted[$0] }
+                var ends: [Int64] = (parents[key] ?? []).compactMap { deleted[$0] }
+                if let own = deleted[key] { ends.append(own) }
                 let isHere = here.contains { $0.key.name == key }
                 if !isHere, !ends.contains(where: { $0 > last - close }) { found.append("\(key) is not on \(device.name), touched after every deletion") }
                 if isHere, let own = deleted[key], own > last + close { found.append("\(key) is on \(device.name), deleted long after it was last touched") }

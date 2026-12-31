@@ -102,7 +102,8 @@ extension SyncCore {
     /// app ended between two sends, and the second went without a fetch), and those of this run.
     func sendsWithoutAnswer(_ key: SyncKey) -> [SyncRecord] {
         let kept = remembered[key] ?? []
-        return kept + (unanswered[key] ?? []).filter { !kept.contains($0) }
+        let now: [SyncRecord] = unanswered[key] ?? []
+        return kept + now.filter { !kept.contains($0) }
     }
 
     /// Adds to `write` the forgetting of what was remembered for `keys` (answered, or a base landed for them).
