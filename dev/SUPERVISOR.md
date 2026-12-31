@@ -963,9 +963,11 @@ files" is obeyed; one that does not produces merge conflicts.
   toasts, sheets), `PopoutController.swift`.
 - Task editor: `Views/Popouts/TaskPopout.swift` + `Views/Popouts/Editor/*` (cards, checklist, line field).
 - Lists: `TaskListView.swift`, `Inbox/`, `Upcoming/`, `Tabs/` (iPhone shell: `MobileShell`, `MobileTabBar`,
-  `BrowseView`, `ScreenMenu` = the top-right controls (iPhone: the page's own, Browse, Settings, always in this order; `PillGlyph.spacing` is the one number, and 52 pt is as close as the system's toolbar group goes), `PillGlyph` = each control's symbol with its alignment widened so
-  the system's own group is one size everywhere), `TaskRow.swift` (the row, `taskRowSwipes`, `RescheduleMenu`, its
-  calendar), `ListChrome.swift` (`ListMetrics`),
+  `BrowseView`, `FlipboardButton` = the round button at the bottom left, `ScreenMenu` = the top-right controls (the page's own and Settings, on every
+  device; `PillGlyph.spacing` is the one number, and 52 pt is as close as the system's toolbar group goes), `PillGlyph` = each control's symbol with its alignment widened so
+  the system's own group is one size everywhere), `TaskRow.swift` (the row, `taskRowSwipes`), `ListChrome.swift` (`ListMetrics`),
+  `TaskTable/` (the Mac's lists: a table of our own since round 45; the iPhone's and iPad's are the system's),
+  `Popouts/Pickers/` (the date menu, everywhere a date is picked: `DatePickerCard`, `DateMenuRows`, and `PickerSheet` for the iPhone),
   `Flipboard/`, `SidebarView.swift` + `ContentView.swift` (Mac).
 - Sync: `Services/Sync/*` (`SyncSessionGate` = the mirror has fetched this session, `SyncRecordCheck` = the records
   were found the same, `SyncSteadiness`, `SyncWatchdog`, `SyncLog`, `SyncEnvironment`, `SyncAppDelegate`,
@@ -1582,7 +1584,24 @@ through his own relay, and Claude can do there what he can**. The supervisor's c
 switch, off until switched on, on each device; Shared Tasks stay out of Claude's reach; the relay keeps a copy of the open tasks only if he asks for
 one; a change that finds no device waits three days.
 
-## 8. Where things stand (2026-12-29, night: 1.0.2 released; 1.0.3 on master, not released)
+## 8. Where things stand (2026-12-31, morning: 1.0.3 released; 1.0.4 on master, not released)
+
+**1.0.3 (build 41) is released** (2026-12-29) and on George's Mac and iPhone; it is their main app, and Claude Duet works with it.
+
+**1.0.4 is on master** (round 45, `dev/briefs/ROUND-45.md`; briefs 240 to 247, built side by side in one night): their notes on 1.0.3, and the reviews 1.0.3
+went out without. Sync that heals itself, a table of our own for the Mac's lists, the date menu, Browse in the home bar with the Flipboard's round button, new
+sounds, a color wheel, the badge, "an update is out". **No model and no record changed since 0.9.21**: nothing to migrate, no schema to deploy.
+
+**Proven**: `ROUND-45.md`, "Proof on the merged tree", which also says what is not.
+
+**What George does**: `scripts/release.sh --version 1.0.4 --quick`; when the macOS build shows Ready to Test, `git push origin master --tags`; the update on both
+devices at about the same time.
+
+**Open with them**: whether the Mac's lists feel right under their own trackpad; the sounds, which nobody has heard; what the round chose for them
+(`ROUND-45.md`); "Move it to 5 PM" said to Siri about an overdue task; the App Store, theirs to decide; the word for their friends (the rehearsal first). The
+next brief number is 248, the next round 46, the next release 1.0.5.
+
+## 8-44. Round 44's state (2026-12-29, night: 1.0.2 released; 1.0.3 on master, not released; kept for the record)
 
 **1.0.2 (build 40) is released** and on George's Mac and iPhone; it is their main app, the last import is done and Claude Duet works with it.
 
