@@ -240,7 +240,7 @@ public actor FakeTransport: SyncTransport {
 
     // One operation at a time (T1): a second fetch or send waits for the first.
     private var busy = false
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var waiting: [(work: SyncWork?, turn: CheckedContinuation<Bool, Never>)] = []
 
     /// How many events were delivered, all kinds (a repeat counts), for tests.
     public private(set) var deliveredCount = 0
@@ -329,23 +329,32 @@ public actor FakeTransport: SyncTransport {
 
     public func fetch() async throws {
         try check("fetch()")
-        await acquire()
+        guard await acquire(for: .fetch) else { throw FakeTransportError.givenUp }
         defer { release() }
+        try check("fetch()") // stopped while it waited
         try await announceAccount()
-        try await running(.fetch) { try await runFetch() }
+        if isGivenUp { throw FakeTransportError.givenUp }
+        try await runFetch()
     }
 
     public func send() async throws {
         try check("send()")
-        await acquire()
+        guard await acquire(for: .send) else { throw FakeTransportError.givenUp }
         defer { release() }
+        try check("send()")
         try await announceAccount()
-        try await running(.send) { try await runSend() }
+        if isGivenUp { throw FakeTransportError.givenUp }
+        try await runSend()
     }
 
     /// T15: what is under way throws at the next page or batch (at once when it hangs), tells no end, and gives its turn
     /// back. One that had no further page or batch to go ends well after all.
     public func giveUp(_ work: SyncWork) async {
+        // One that waits its turn here behind another has not begun: it returns at once, and never begins.
+        if let index = waiting.firstIndex(where: { $0.work == work }) {
+            givenUp += 1
+            return waiting.remove(at: index).turn.resume(returning: false)
+        }
         guard running == work else { return }
         givenUp += 1
         if let waiting = hanging {
@@ -784,6 +793,9 @@ public actor FakeTransport: SyncTransport {
         switch (previous, current) {
         case (nil, let current?): return .signedIn(current: current)
         case (let previous?, nil): return .signedOut(previous: previous)
+        // Out and in again before the brain heard of it: no other account came. (As `CloudKitTransport`: a sign-in to the ledger's
+        // own account, with the bookmark forgotten.)
+        case (let previous?, let current?) where previous == current: return .signedIn(current: current)
         case (let previous?, let current?): return .switched(previous: previous, current: current)
         case (nil, nil): return nil
         }
@@ -819,13 +831,6 @@ public actor FakeTransport: SyncTransport {
             }
         }
         return networkUp
-    }
-
-    private func running(_ work: SyncWork, _ body: () async throws -> Void) async throws {
-        running = work
-        isGivenUp = false
-        defer { running = nil }
-        try await body()
     }
 
     /// Between two batches or pages, where a request to iCloud would be on its way.
@@ -881,23 +886,33 @@ public actor FakeTransport: SyncTransport {
         await store.saveTransportState(state.data)
     }
 
-    private func acquire() async {
-        if busy {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                waiting.append(continuation)
-            }
-        } else {
+    /// The turn, for `work` (nil: what the transport does by itself, which nobody gives up). False: given up while it waited.
+    @discardableResult
+    private func acquire(for work: SyncWork? = nil) async -> Bool {
+        guard busy else {
             busy = true
+            hasTurn(work)
+            return true
+        }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            waiting.append((work, continuation))
         }
     }
 
     private func release() {
-        if waiting.isEmpty {
+        guard !waiting.isEmpty else {
             busy = false
-        } else {
-            // Handed straight to the next in line: `busy` stays true.
-            waiting.removeFirst().resume()
+            return hasTurn(nil)
         }
+        // Handed straight to the next in line: `busy` stays true, and from this moment on it can be given up.
+        let next = waiting.removeFirst()
+        hasTurn(next.work)
+        next.turn.resume(returning: true)
+    }
+
+    private func hasTurn(_ work: SyncWork?) {
+        running = work
+        isGivenUp = false
     }
 }
 #endif
