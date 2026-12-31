@@ -102,13 +102,15 @@ final class InlineAddRoomTests: XCTestCase {
         stage.scrollToTheFoot()
         openCard()
         stage.wait(0.5)
+        // From the card's own edge: with scroll bars that always show, as on a Mac with a mouse, the list is narrower.
+        let right = try XCTUnwrap(stage.popouts.inlineCard).maxX - 16
         for index in 1...2 {
             try stage.type("New \(index)")
-            stage.click(CGPoint(x: 1000 - 28.5 - 16 - 28, y: try card().bottom - 12 - 17))
+            stage.click(CGPoint(x: right - 28, y: try card().bottom - 12 - 17))
             stage.wait(0.6)
             XCTAssertEqual(try stage.context.fetchCount(FetchDescriptor<TaskItem>()), 40 + index)
         }
-        let close = CGPoint(x: 1000 - 28.5 - 16 - 56 - 8 - 14, y: try card().bottom - 12 - 17), height = stage.content.bounds.height
+        let close = CGPoint(x: right - 56 - 8 - 14, y: try card().bottom - 12 - 17), height = stage.content.bounds.height
         let under = stage.window.contentView?.superview?.hitTest(NSPoint(x: close.x, y: height - close.y))
         let there = sequence(first: under, next: { $0?.superview }).prefix(5).map { $0.map { "\(type(of: $0))".prefix(60) + " \($0.convert($0.bounds, to: nil))" } ?? "nobody" }
         let before = stage.popouts.inlineCard, stood = try card()
