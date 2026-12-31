@@ -21,20 +21,22 @@ The memory folder loads into every session in this folder and holds the same rul
 
 ## Where things stand
 
-- **1.0.3 (build 41) is released** (2026-12-29) and on George's Mac and iPhone. **HITList is their main app**, and Claude Duet works with it through the
-  connector. Friends get it from TestFlight.
-- **1.0.4 is on master, not released** (round 45, `dev/briefs/ROUND-45.md`): their notes on 1.0.3, and the reviews 1.0.3 went out without. Sync that heals
+- **1.0.4 (build 42) is released** (2026-12-31), pushed, and working on George's Mac and iPhone by their own word. **HITList is their main app**, and Claude Duet
+  works with it through the connector. Friends get it from TestFlight. Their next list of notes is round 46.
+- What 1.0.4 is (round 45, `dev/briefs/ROUND-45.md`): their notes on 1.0.3, and the reviews 1.0.3 went out without. Sync that heals
   itself, a table of our own for the Mac's lists, the date menu, Browse in the home bar with the Flipboard's round button, new sounds, a color wheel, the
-  badge, "an update is out". `scripts/release.sh --version 1.0.4 --quick`, then the push. No model or record changed.
+  badge, "an update is out". No model or record changed.
 - George's Mac runs macOS 27.3.1 with Xcode 27.3; the phone is an iPhone 16 on iOS 27.2.1. Both run TestFlight builds, and so do a
   few friends (internal testers, on iOS and macOS 26 or 27).
-- The next brief is 248, the next round 46, the next release 1.0.4, then 1.0.5 (each release adds 0.0.1).
+- The next brief is 248, the next round 46, the next release 1.0.5 (each release adds 0.0.1).
 - **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
   large import gains by it; it wants the two reviewers of any change to how a store moves).
 - **CI**: the round's last tree is green here at full depth and on iOS 26; on macOS 26 one timing test and a crash of the test process itself were left, the latter since mended:
   read the run that George's push starts. A push gets everyday depth and each night the whole; it waits for a machine, which GitHub often has not: a run that failed with no
   step run is started again (`gh run rerun`), not investigated. What macOS 26 does is asked in a quarter of an hour with a temporary `probe/…` branch
   (George's word is needed for a push).
+- **One test wanted a second try in 1.0.4's release**: `SyncLedgerStoreTests/testTheFileCheckTellsDamageFromSoundFromMissing`, "unable to open database file (14)" for a file just
+  written. The app's answer to that is the careful one ("not now", nothing moved). Seen once, cause not known; if it comes back, count the test process's open files first (256 is the limit).
 - **Not known here**: what `ROUND-45.md` lists as not proven: the new sounds to an ear, a real trackpad on the Mac's lists, a push that launches the app on
   a real phone, the badge with the app closed for days.
 

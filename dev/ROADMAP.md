@@ -5,11 +5,15 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: 1.0.4, their notes on 1.0.3 (round 45, the night of 2026-12-30 to 31)
+## Now: George's notes on 1.0.4 (round 46, for 1.0.5)
+
+Not here yet.
+
+## Before: 1.0.4, their notes on 1.0.3 (round 45, the night of 2026-12-30 to 31)
 
 George's second list as somebody who lives in it (`dev/briefs/ROUND-45.md`, briefs 240 to 247): sync that heals itself, lists on the Mac that keep up with a
 finger, a date in one press, Browse in the home bar with the Flipboard's round button, sounds that fit the name, a color wheel, the number on the icon, "an
-update is out", the description's tools at the description; and the reviews 1.0.3 went out without. On master, waiting for their release.
+update is out", the description's tools at the description; and the reviews 1.0.3 went out without. Released 2026-12-31.
 
 After it, theirs to say: "Use with Siri Requests" (finished, needs the App ID's Siri capability); what "Move it to 5 PM" does to an overdue task; sections in a
 Group, if they are missed; the friends' move to the new sync engine, as below.

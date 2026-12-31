@@ -1586,18 +1586,15 @@ through his own relay, and Claude can do there what he can**. The supervisor's c
 switch, off until switched on, on each device; Shared Tasks stay out of Claude's reach; the relay keeps a copy of the open tasks only if he asks for
 one; a change that finds no device waits three days.
 
-## 8. Where things stand (2026-12-31, morning: 1.0.3 released; 1.0.4 on master, not released)
+## 8. Where things stand (2026-12-31, noon: 1.0.4 released)
 
-**1.0.3 (build 41) is released** (2026-12-29) and on George's Mac and iPhone; it is their main app, and Claude Duet works with it.
+**1.0.4 (build 42) is released** (2026-12-31), pushed, and working on George's Mac and iPhone by their own word; it is their main app, and Claude Duet works with it.
 
-**1.0.4 is on master** (round 45, `dev/briefs/ROUND-45.md`; briefs 240 to 247, built side by side in one night): their notes on 1.0.3, and the reviews 1.0.3
+**What it is** (round 45, `dev/briefs/ROUND-45.md`; briefs 240 to 247, built side by side in one night): their notes on 1.0.3, and the reviews 1.0.3
 went out without. Sync that heals itself, a table of our own for the Mac's lists, the date menu, Browse in the home bar with the Flipboard's round button, new
 sounds, a color wheel, the badge, "an update is out". **No model and no record changed since 0.9.21**: nothing to migrate, no schema to deploy.
 
 **Proven**: `ROUND-45.md`, "Proof on the merged tree", which also says what is not.
-
-**What George does**: `scripts/release.sh --version 1.0.4 --quick`; when the macOS build shows Ready to Test, `git push origin master --tags`; the update on both
-devices at about the same time.
 
 **Open with them**: whether the Mac's lists feel right under their own trackpad; the sounds, which nobody has heard; what the round chose for them
 (`ROUND-45.md`); "Move it to 5 PM" said to Siri about an overdue task; the App Store, theirs to decide; the word for their friends (the rehearsal first). The
