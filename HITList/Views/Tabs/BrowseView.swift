@@ -279,10 +279,11 @@ struct BrowseView: View {
 
     /// The list's sections and rows as `sections` draws them, for `keepsPlace`.
     static func places(groups: [UUID], labels: [UUID]) -> [PlaceSection] {
-        [PlaceSection(id: "filters", rows: []), PlaceSection(id: "flipboard", hasHeader: false, rows: ["flipboard"]),
-         PlaceSection(id: "groups", rows: ["inbox"] + groups.map(\.uuidString) + ["shared"]),
-         PlaceSection(id: "labels", rows: labels.isEmpty ? ["none"] : labels.map(\.uuidString)),
-         PlaceSection(id: "last", hasHeader: false, rows: lastRows.map(\.title))]
+        let groupRows: [String] = ["inbox"] + groups.map(\.uuidString) + ["shared"]
+        let labelRows: [String] = labels.isEmpty ? ["none"] : labels.map(\.uuidString)
+        return [PlaceSection(id: "filters", rows: []), PlaceSection(id: "flipboard", hasHeader: false, rows: ["flipboard"]),
+                PlaceSection(id: "groups", rows: groupRows), PlaceSection(id: "labels", rows: labelRows),
+                PlaceSection(id: "last", hasHeader: false, rows: lastRows.map(\.title))]
     }
 
     // MARK: - Filters in the search field (brief 61)

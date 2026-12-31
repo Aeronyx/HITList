@@ -31,7 +31,7 @@ final class FlipboardButtonTests: XCTestCase {
     func testTheFlipboardLightsItsButtonAndNoneOfTheBars() throws {
         let window = try shell(startingAt: .today)
         defer { close(window) }
-        let pills = try pills(in: window)
+        let pills = try self.pills(in: window)
         XCTAssertTrue(pills.bar.isLit)
         XCTAssertFalse(pills.flipboard.isLit)
         for tab in [MobileTab.flipboard, .browse, .flipboard, .inbox] {
@@ -40,7 +40,9 @@ final class FlipboardButtonTests: XCTestCase {
             XCTAssertEqual(pills.flipboard.isLit, tab == .flipboard, tab.title)
             XCTAssertEqual(pills.bar.isLit, tab != .flipboard, tab.title)
             if let cell = MobileTab.bar.firstIndex(of: tab) { XCTAssertEqual(pills.bar.place.index, cell) }
-            XCTAssertTrue(wait { pills.bar.pill.alpha == (tab == .flipboard ? 0 : 1) && pills.flipboard.pill.alpha == (tab == .flipboard ? 1 : 0) })
+            let light: CGFloat = tab == .flipboard ? 1 : 0
+            XCTAssertEqual(pills.flipboard.pill.alpha, light, tab.title)
+            XCTAssertEqual(pills.bar.pill.alpha, 1 - light, tab.title)
         }
         // A link, a widget and Siri ask through the router.
         IntentRouter.shared.open(.flipboard)
@@ -53,7 +55,7 @@ final class FlipboardButtonTests: XCTestCase {
         let window = try shell(startingAt: .flipboard)
         defer { close(window) }
         XCTAssertEqual(titles(in: window), ["Flipboard"])
-        let pills = try pills(in: window)
+        let pills = try self.pills(in: window)
         XCTAssertTrue(pills.flipboard.isLit && !pills.bar.isLit)
         XCTAssertEqual(pills.flipboard.pill.alpha, 1)
         XCTAssertEqual(pills.flipboard.pill.frame.size, CGSize(width: 38, height: 38), "round, 6 pt inside the button")

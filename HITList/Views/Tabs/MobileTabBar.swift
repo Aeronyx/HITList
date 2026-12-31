@@ -157,7 +157,8 @@ enum IslandPlacement: Equatable {
 
     /// The lists' bottom content margin: the island, the "+" and the Flipboard's button below them, or (on the side) that button alone.
     var listBottomMargin: CGFloat {
-        (isSide ? IslandMetrics.bottomGap + IslandMetrics.flipboardButtonSize : IslandMetrics.chromeHeight) + HITSpacing.s
+        let chrome: CGFloat = isSide ? IslandMetrics.bottomGap + IslandMetrics.flipboardButtonSize : IslandMetrics.chromeHeight
+        return chrome + HITSpacing.s
     }
 
     /// On the side: how much more room than the system's bar column (`columnWidth`, the safe area on that edge)
