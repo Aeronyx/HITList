@@ -151,8 +151,18 @@ enum ModelContainerFactory {
         let schema = HITListSchema.schema
         // `.none`: the default `.automatic` would pick up the iCloud entitlement and mirror the in-memory store.
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-        return try! ModelContainer(for: schema, migrationPlan: HITListMigrationPlan.self, configurations: [config])
+        let container = try! ModelContainer(for: schema, migrationPlan: HITListMigrationPlan.self, configurations: [config])
+        #if DEBUG
+        if hostsTests { recent.withLock { $0 = $0.suffix(39) + [container] } }
+        #endif
+        return container
     }
+
+    #if DEBUG
+    /// A test lets go of its store while a card that it showed may still be on its way out, and what such a card hears of a store that is gone ends
+    /// the process (GitHub's macOS 26, 2026-12-31). So the tests' last stores stay a while longer.
+    private static let recent = OSAllocatedUnfairLock<[ModelContainer]>(initialState: [])
+    #endif
 
     private static func configuration(schema: Schema, url: URL?, cloudKitDatabase: ModelConfiguration.CloudKitDatabase) -> ModelConfiguration {
         if let url {
