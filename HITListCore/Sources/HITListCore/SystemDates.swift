@@ -38,7 +38,19 @@ public enum SystemDates {
             return found(at(source.startOfDay(for: day)))
         }
         func next(after date: Date) -> Date? {
-            source.nextDate(after: date, matching: named, matchingPolicy: .strict).map(source.startOfDay)
+            restOfTheMonth(after: date) ?? source.nextDate(after: date, matching: named, matchingPolicy: .strict).map(source.startOfDay)
+        }
+        // "A Tuesday in November", said in November: the calendar looks for a month from its first day on, and would find next year's.
+        func restOfTheMonth(after date: Date) -> Date? {
+            guard named.month != nil, named.day == nil, named.weekday != nil, var day = source.date(byAdding: .day, value: 1, to: date).map(source.startOfDay) else { return nil }
+            while source.component(.month, from: day) == named.month {
+                let has = source.dateComponents([.year, .weekday, .weekdayOrdinal], from: day)
+                if named.year ?? has.year == has.year, named.weekday ?? has.weekday == has.weekday,
+                   named.weekdayOrdinal ?? has.weekdayOrdinal == has.weekdayOrdinal { return day }
+                guard let next = source.date(byAdding: .day, value: 1, to: day) else { return nil }
+                day = source.startOfDay(for: next)
+            }
+            return nil
         }
         // From the second before today began, so that today itself counts.
         guard let first = next(after: today.addingTimeInterval(-1)), let moment = at(first) else { return nil }
