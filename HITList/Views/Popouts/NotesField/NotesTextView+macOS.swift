@@ -206,15 +206,6 @@ final class NotesNSTextView: NSTextView, NotesTextView, PointerText {
 
     var isComposing: Bool { hasMarkedText() }
 
-    var isOffered: Bool {
-        let offered = markedRange()
-        return offered.length > 0 && selectedRange() == NSRange(location: offered.location, length: 0)
-    }
-
-    func dropOffer() {
-        setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-    }
-
     func editText(_ change: () -> Void) {
         isChangingItself = true
         change()

@@ -169,14 +169,6 @@ struct NotesTextField: UIViewRepresentable {
     }
 }
 
-extension UITextView {
-    /// What is composed is only a word the keyboard offers, in gray after the caret: nobody has typed it, and `text` holds it all the same.
-    var isOffered: Bool {
-        guard let offered = markedTextRange, let caret = selectedTextRange else { return false }
-        return !offered.isEmpty && caret.isEmpty && compare(caret.start, to: offered.start) == .orderedSame
-    }
-}
-
 /// The text view under `NotesTextField`.
 final class NotesUITextView: UITextView, NotesTextView {
     let editor: NotesEditor
@@ -250,8 +242,6 @@ final class NotesUITextView: UITextView, NotesTextView {
     }
 
     var isComposing: Bool { markedTextRange != nil }
-
-    func dropOffer() { setMarkedText("", selectedRange: NSRange(location: 0, length: 0)) }
 
     /// UIKit says nothing when the last composed letter is taken back: the owner went on holding it, and the editor was deaf to the caret
     /// (review 247).
