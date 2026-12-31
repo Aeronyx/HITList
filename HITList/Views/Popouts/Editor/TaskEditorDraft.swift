@@ -235,10 +235,12 @@ struct TaskEditorDraft: Equatable {
     @MainActor
     @discardableResult
     mutating func commitOnLeaving(to task: TaskItem, in context: ModelContext, parser: QuickAddParser? = nil) throws -> Bool {
-        let titleTail = Self.trailingWhitespace(title), notesTail = TaskNotes.savedParts(notes).tail
+        let titleTail = Self.trailingWhitespace(title), typed = notes
         let changed = try commit(to: task, in: context, parser: parser, confirming: false)
         if !title.isEmpty { title += titleTail }
-        if !notes.isEmpty { notes += notesTail }
+        // The description stands in its field as it was typed, unless another one is stored now. (Its end added to what is stored put one
+        // more blank line under a description that ends with one, each time the app was left: review 247.)
+        if TaskNotes.savedParts(typed).kept == TaskNotes.savedParts(notes).kept { notes = typed }
         return changed
     }
 

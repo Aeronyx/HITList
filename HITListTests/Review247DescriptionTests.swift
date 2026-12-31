@@ -260,4 +260,32 @@ final class Review247DescriptionTests: XCTestCase {
         XCTAssertEqual(draft.title, "Book it by Friday ")
         XCTAssertFalse(draft.hasPendingChanges(for: try XCTUnwrap(rows.row(ref.taskID)).task))
     }
+
+    // MARK: The app is left and come back to
+
+    /// Claude and Todoist end a description with a line break. Each time the app was left with the card open the field got it once more,
+    /// and the next words typed stood under blank lines nobody made.
+    func testLeavingTheAppAddsNoLines() throws {
+        let context = try store()
+        for stored in ["Call the desk\n", "  - set in\n  - twice\n\n", "\nafter a blank line", "- one\n- "] {
+            let task = try task("Pack for the trip", stored, in: context)
+            var draft = TaskEditorDraft(task: task)
+            for _ in 0..<3 { XCTAssertFalse(try draft.commitOnLeaving(to: task, in: context)) }
+            XCTAssertEqual(draft.notes, stored)
+            XCTAssertEqual(task.notes, stored)
+        }
+        // What was typed stands in the field as it was typed, and is stored without what is empty at its end.
+        let task = try task("Pack for the trip", "Bring\n", in: context)
+        var draft = TaskEditorDraft(task: task)
+        draft.notes = "\n  Bring towels\n- "
+        for _ in 0..<3 { try draft.commitOnLeaving(to: task, in: context) }
+        XCTAssertEqual(task.notes, "Bring towels")
+        XCTAssertEqual(draft.notes, "\n  Bring towels\n- ")
+        // A description another device changed meanwhile is that one's, whole.
+        draft = TaskEditorDraft(task: task)
+        draft.title += " today"
+        task.notes = "from the other device\n"
+        try draft.commitOnLeaving(to: task, in: context)
+        XCTAssertEqual(draft.notes, "from the other device\n")
+    }
 }
