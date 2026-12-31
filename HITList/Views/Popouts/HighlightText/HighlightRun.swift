@@ -21,10 +21,17 @@ struct HighlightRun {
     var switchOff: () -> Void
     /// Undo of `switchOff`: the box lights up again. Nil leaves nothing to undo.
     var switchOn: (() -> Void)?
+    /// The "@"s in the box that are drawn as a lock, from its start: of a label that hides the task from Claude.
+    var locks: [Int] = []
 
-    /// Same place and colour: nothing to redraw.
+    /// Same place and color: nothing to redraw.
     func looksLike(_ other: HighlightRun) -> Bool {
-        NSEqualRanges(range, other.range) && color == other.color
+        NSEqualRanges(range, other.range) && color == other.color && locks == other.locks
+    }
+
+    /// What a click on the box does, for the Mac's tooltip.
+    var help: String {
+        (locks.isEmpty ? "" : HiddenFromClaude.words + ". ") + "Click to keep “\(words)” as text"
     }
 }
 

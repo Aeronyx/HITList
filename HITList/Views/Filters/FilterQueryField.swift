@@ -71,7 +71,11 @@ struct FilterQueryField: View {
 private struct FilterChip: View {
     let suggestion: FilterSuggestion
 
+    /// The label that hides a task from Claude, as it looks everywhere (`HiddenFromClaude`).
+    private var hides: Bool { suggestion.kind == .label && HiddenFromClaude.shared.hides(suggestion.title) }
+
     private var tint: Color {
+        if hides { return HiddenFromClaude.tint }
         switch suggestion.kind {
         case .project: return Color(hex: "#5E81F4")
         case .label: return Color(hex: "#F76B15")
@@ -82,8 +86,10 @@ private struct FilterChip: View {
     }
 
     var body: some View {
-        Text(suggestion.title)
-            .font(HITType.mono)
+        HStack(spacing: 4) {
+            if hides { Image(systemName: HiddenFromClaude.symbol).font(.system(size: 10, weight: .semibold)).accessibilityLabel(HiddenFromClaude.words) }
+            Text(suggestion.title).font(HITType.mono)
+        }
             .foregroundStyle(tint)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)

@@ -175,6 +175,7 @@ struct TaskRow: View {
         parts.reminder = Self.reminderText(for: task, now: now)
         parts.checklist = task.subtaskProgress
         parts.labels = task.labelList.map(\.name)
+        parts.isHiddenFromClaude = parts.labels.contains(where: HiddenFromClaude.shared.hides)
         if showProject { parts.group = task.project?.name }
         parts.notes = TaskNotes.firstLine(of: task.notes)
         return parts
@@ -251,11 +252,9 @@ struct TaskRow: View {
                     .accessibilityLabel("\(checklist.replacingOccurrences(of: "/", with: " of ")) sub-tasks done")
             }
             if allLabels {
-                ForEach(task.labelList) { label in
-                    MetaItem("@" + label.name, systemImage: nil, tint: Color(itemHex: label.colorHex))
-                }
-            } else if let first = task.labelList.first {
-                MetaItem("@" + first.name, systemImage: nil, tint: Color(itemHex: first.colorHex))
+                ForEach(task.labelList) { label in labelItem(label) }
+            } else if let first = task.labelList.first(where: { HiddenFromClaude.shared.hides($0.name) }) ?? task.labelList.first {
+                labelItem(first)
                 MetaItem("+\(task.labelList.count - 1)", systemImage: nil, tint: Theme.secondaryText)
                     .accessibilityLabel("\(task.labelList.count - 1) more labels")
             }
@@ -263,6 +262,13 @@ struct TaskRow: View {
         if differentiateWithoutColor, let priority = PriorityWords.shown(task.priorityValue, isChecked: isChecked) {
             MetaItem(priority, systemImage: "flag.fill", tint: task.priorityValue.color)
         }
+    }
+
+    /// In the label's own color; the one that hides the task from Claude with its lock (`HiddenFromClaude`).
+    private func labelItem(_ label: TaskLabel) -> some View {
+        let hides = HiddenFromClaude.shared.hides(label.name)
+        return MetaItem("@" + label.name, systemImage: hides ? HiddenFromClaude.symbol : nil, tint: hides ? HiddenFromClaude.tint : Color(itemHex: label.colorHex),
+                        iconSize: hides ? 10 : 11, iconWidth: hides ? 9 : 12)
     }
 
     /// The Group with its dot at the line's trailing end; a hidden space keeps the line's height without one.
@@ -606,16 +612,19 @@ struct MetaItem: View {
     let systemImage: String?
     let tint: Color
     var iconSize: CGFloat = 11
+    /// The icon's room; a narrow one (the lock) needs less to stand as close to its words as the calendar does.
+    var iconWidth: CGFloat = 12
     /// The icon after the text (the Group at the trailing end of the line).
     var iconTrailing = false
     /// A step larger beside the upright island (`HITType.taskMeta(for:)`).
     @Environment(\.listIslandPlacement) private var islandPlacement
 
-    init(_ text: String?, systemImage: String?, tint: Color, iconSize: CGFloat = 11, iconTrailing: Bool = false) {
+    init(_ text: String?, systemImage: String?, tint: Color, iconSize: CGFloat = 11, iconWidth: CGFloat = 12, iconTrailing: Bool = false) {
         self.text = text
         self.systemImage = systemImage
         self.tint = tint
         self.iconSize = iconSize
+        self.iconWidth = iconWidth
         self.iconTrailing = iconTrailing
     }
 
@@ -635,7 +644,7 @@ struct MetaItem: View {
         if let systemImage {
             Image(systemName: systemImage)
                 .font(.system(size: iconSize, weight: TaskRowMetrics.metaIconWeight))
-                .frame(width: 12)
+                .frame(width: iconWidth)
                 // Its text says it ("Today", the Group's name); VoiceOver read the dot as "Circle". An item with no
                 // text (the repeat and switch glyphs) is labelled where it is made, and keeps its image.
                 .accessibilityHidden(true, isEnabled: text != nil)

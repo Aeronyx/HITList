@@ -27,6 +27,11 @@ enum PopoutTint {
         case .label: return label
         }
     }
+
+    /// A phrase's own: the label that hides the task from Claude has a color of its own (`HiddenFromClaude`).
+    @MainActor static func token(_ token: QuickAddToken, priority: Priority) -> Color {
+        token.hidesFromClaude ? HiddenFromClaude.tint : self.token(token.kind, priority: priority)
+    }
 }
 
 // The Date and Deadline card is `DatePickerCard`, the Reminder card `ReminderPickerCard` (Pickers/).
@@ -240,8 +245,8 @@ struct LabelsChipPopover: View {
                         row(label.name, color: Color(itemHex: label.colorHex))
                     }
                     if !query.isEmpty, !labels.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame }) {
-                        HITMenuRow("Create “@\(query)”", systemImage: "plus", iconTint: Theme.accent, accessory: .none) {
-                            createTyped()
+                        HITMenuRow(title: "Create “@\(query)”", systemImage: "plus", iconTint: Theme.accent, accessory: .none, action: createTyped) {
+                            if HiddenFromClaude.shared.hides(query) { HiddenFromClaudeMark(says: true) }
                         }
                     }
                 }
@@ -254,9 +259,11 @@ struct LabelsChipPopover: View {
     }
 
     private func row(_ name: String, color: Color) -> some View {
-        HITMenuRow("@" + name, systemImage: isSelected(name) ? "checkmark.square.fill" : "square",
-                   iconTint: isSelected(name) ? color : Theme.secondaryText, accessory: .none) {
-            onToggle(name)
+        let hides = HiddenFromClaude.shared.hides(name)
+        return HITMenuRow(title: "@" + name, systemImage: isSelected(name) ? "checkmark.square.fill" : "square",
+                          iconTint: !isSelected(name) ? Theme.secondaryText : hides ? HiddenFromClaude.tint : color, accessory: .none,
+                          action: { onToggle(name) }) {
+            if hides { HiddenFromClaudeMark(says: true) }
         }
     }
 
