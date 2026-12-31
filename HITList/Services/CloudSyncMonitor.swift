@@ -36,6 +36,8 @@ final class CloudSyncMonitor {
     @ObservationIgnored private var accountSteadyTimer: Task<Void, Never>?
     /// Nil until NWPathMonitor reports the first path.
     private(set) var isOnline: Bool?
+    /// The network runs through a VPN, or another tunnel (`SyncPlace.isTunnel`).
+    private(set) var hasTunnel = false
     private(set) var lastImportAt: Date?
     private(set) var lastExportAt: Date?
     /// When the latest export that finished well had started, in this session (brief 81). An export sends every change
@@ -200,11 +202,27 @@ final class CloudSyncMonitor {
 
     /// `state`'s words, for the bolt's label and Settings (`SyncWords`): "Synced 3 min ago", "Last synced 3 min ago,
     /// checking…".
-    func statusWords(now: Date = Date()) -> String {
+    /// `isCounting` false: without a number that counts down, for what is not drawn again every second (the bolt).
+    func statusWords(now: Date = Date(), isCounting: Bool = true) -> String {
         // The move made by the app itself (brief 167, off in 0.9.15: `shared` is nil): its one line while a device
         // waits to join the new sync or to be reopened.
         if !isOnEngine, let line = SyncEngineAutoMove.Runner.shared?.line { return line }
+        if isOnEngine, !isCounting { return state.calmSummary(now: now) }
         return SyncWords.status(state: state, waiting: isChecking, lastSynced: lastSyncedAt, now: now)
+    }
+
+    /// Under the status line while iCloud has answered nothing for a while over a VPN (`SyncWords.tunnelNote`).
+    var tunnelNote: String? {
+        guard isOnEngine else { return nil }
+        let board = SyncEngineBoard.shared
+        return SyncWords.tunnelNote(trouble: board.status?.trouble, unanswered: board.unanswered, hasTunnel: hasTunnel,
+                                    isOnline: isOnline ?? true)
+    }
+
+    /// Whether iCloud can't be reached or is busy, as the marks say it: Try Now stands beside the words then.
+    var canTryNow: Bool {
+        guard isOnEngine, case .engine(let marks) = state, marks.retry != nil else { return false }
+        return SyncEngineBoard.shared.status?.trouble?.isBinding != true
     }
 
     /// What the marks draw: the steadied state held to the session gate, once there is one.
@@ -300,13 +318,18 @@ final class CloudSyncMonitor {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             let description = Self.describe(path)
-            Task { @MainActor in self?.networkChanged(online: online, description: description) }
+            let tunnel = SyncPlace.isTunnel(path)
+            // The engine's road reads it on a thread of its own, there and then.
+            SyncPlace.shared.path(isReachable: online, SyncPlace.kind(of: path), hasTunnel: tunnel)
+            Task { @MainActor in self?.networkChanged(online: online, description: description, hasTunnel: tunnel) }
         }
         pathMonitor.start(queue: DispatchQueue(label: "com.trammells.hitlist.network"))
         AccountSwitch.simulateIfRequested()
         // HITList's own engine (round 28): its lines go to the sync log through the one door, and a change of which
         // engine runs, or of its status, reaches the marks (`boardChanged`).
-        SyncEngineBoard.shared.onLog = { [weak self] line in self?.write(.note, "Engine: \(line)") }
+        SyncEngineBoard.shared.onLog = { [weak self] line, level, fields in
+            self?.write(.note, "Engine: \(line)", level: level, fields: fields)
+        }
         observeBoard()
         // The engine was chosen before the monitor started: no change will say so. (Never on the mirror, where
         // nothing here may run earlier than it did.)
@@ -330,6 +353,9 @@ final class CloudSyncMonitor {
     func containerReady(_ container: ModelContainer) {
         LaunchTiming.mark("store")
         self.container = container
+        // On HITList's own engine the store has no CloudKit of its own, and the engine is made a moment later: without this
+        // the marks said "Local only: syncs on HITList's own engine, not SwiftData's mirror" at every launch (round 45).
+        if ModelContainerFactory.isOwnEngineEnabled { SyncEngineBoard.shared.opened(for: .own) }
         let url = container.configurations.first?.url
         var fields = ["store": url.map(SyncLogText.shownPath) ?? "unknown"]
         if ModelContainerFactory.didResetStore { fields["reset"] = "store moved to Trash; CloudKit re-imports" }
@@ -424,6 +450,8 @@ final class CloudSyncMonitor {
                 // On the engine: a Mac that slept in front of its person is back as from any time away (a session
                 // and its sync after a minute); one asleep behind other apps only stops counting the sleep.
                 if NSApplication.shared.isActive { self?.macCameForward() } else { self?.engineSteady.resumed(at: Date()) }
+                // A request from before the sleep is worth nothing, and what changed elsewhere meanwhile told no push.
+                if self?.isOnEngine == true { SyncEngine.shared?.networkLives(.front) }
                 self?.publishShown(Date())
                 self?.refreshAccountStatus(force: true)
             }
@@ -432,13 +460,26 @@ final class CloudSyncMonitor {
         // hears of it. On the engine, back after a minute away is a new session, as on the iPhone: hollow until a
         // sync asked for now has ended (round 35).
         observers.append(center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.engineSteady.left(at: Date()) }
+            MainActor.assumeIsolated {
+                self?.engineSteady.left(at: Date())
+                self?.seenChanged()
+            }
         })
         observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.macCameForward() }
+            MainActor.assumeIsolated {
+                self?.seenChanged()
+                self?.macCameForward()
+            }
+        })
+        observers.append(center.addObserver(forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.seenChanged() }
         })
         let terminate = NSApplication.willTerminateNotification
         #else
+        // The device was unlocked: its Wi-Fi may have slept meanwhile, and a request with it.
+        observers.append(center.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { SyncEngine.shared?.networkLives(.unlocked) }
+        })
         let terminate = UIApplication.willTerminateNotification
         #endif
         observers.append(center.addObserver(forName: terminate, object: nil, queue: .main) { [weak self] _ in
@@ -447,12 +488,21 @@ final class CloudSyncMonitor {
     }
 
     #if os(macOS)
+    /// The window can be seen, or no longer: the engine's waits are the short ones where its words are read.
+    private func seenChanged() {
+        let isSeen = SyncPlace.isSeen
+        guard isSeen != SyncPlace.shared.now.isInFront else { return }
+        SyncPlace.shared.inFront(isSeen)
+        if isOnEngine { SyncEngine.shared?.seenChanged() }
+    }
+
     /// HITList is the active app again. After `SyncEngineSteadiness.Windows.away` that is a new session on the
     /// engine, and its own sync is asked for here (the iPhone's comes from the scene's phase, `HITListApp`).
     private func macCameForward() {
         let now = Date()
         let session = engineSteady.sessionFrom
         engineSteady.cameForward(at: now)
+        if engineSteady.sessionFrom != session { engineErrorSince = nil }
         guard isOnEngine else { return }
         if engineSteady.sessionFrom != session { SyncEngine.shared?.cameForward() }
         engineChanged()
@@ -483,11 +533,17 @@ final class CloudSyncMonitor {
             // On the engine, back after a minute away is a new session: hollow until its own sync has ended. A Mac's
             // scene is "active" whenever its window shows, in front or not: there the app's own activation says it
             // (`macCameForward`), and a launch behind other apps is not yet in front.
+            let session = engineSteady.sessionFrom
             #if os(macOS)
+            seenChanged()
             if NSApplication.shared.isActive { engineSteady.cameForward(at: now) }
             #else
+            SyncPlace.shared.inFront(true)
             engineSteady.cameForward(at: now)
             #endif
+            // Trouble from before the app was put away has not lasted: nothing could be tried meanwhile. (George's iPhone,
+            // 2026-12-30: red the moment it was taken out, on the word of a request from two minutes before.)
+            if engineSteady.sessionFrom != session { engineErrorSince = nil }
             if isOnEngine { engineChanged() }
             publishShown(now)
             watch(.activated(at: now, idle: idle))
@@ -501,6 +557,7 @@ final class CloudSyncMonitor {
             engineSteady.left(at: now)
             write(.scene, "App in background", fields: inFlightFields())
             #if os(iOS)
+            SyncPlace.shared.inFront(false)
             watch(.suspended(at: now))
             isInFront = false
             sessionGate.suspend(true, at: now)
@@ -823,19 +880,41 @@ final class CloudSyncMonitor {
 
     // MARK: - Network
 
-    /// The network was known to be gone and is there again. The first path of a launch (`was` nil) is not a return:
-    /// the engine's start syncs by itself.
+    /// The network was known to be gone and is there again. The first path of a launch (`was` nil) is not a return.
     nonisolated static func networkCameBack(was: Bool?, is online: Bool) -> Bool {
         was == false && online
     }
 
-    private func networkChanged(online: Bool, description: String) {
+    /// What a report of the network path is to the engine.
+    enum PathNews: Equatable, Sendable {
+        case none
+        /// It was gone (`networkCameBack`).
+        case returned
+        /// There all along, and over something else now: Wi-Fi to cellular, a VPN on or off, a Wi-Fi the system calls
+        /// expensive. A request on its way over the old one may never be answered (round 45).
+        case another
+    }
+
+    /// The first path of a launch (`was` nil) is no news: the engine's start syncs by itself.
+    nonisolated static func pathNews(was: Bool?, over old: String?, is online: Bool, over new: String) -> PathNews {
+        if networkCameBack(was: was, is: online) { return .returned }
+        return online && was == true && old != nil && old != new ? .another : .none
+    }
+
+    private func networkChanged(online: Bool, description: String, hasTunnel: Bool) {
+        let news = Self.pathNews(was: isOnline, over: loggedNetwork, is: online, over: description)
+        if self.hasTunnel != hasTunnel { self.hasTunnel = hasTunnel }
         if isOnline != online {
-            let cameBack = Self.networkCameBack(was: isOnline, is: online)
             isOnline = online
             stateChanged()
-            // On the engine nothing else hears the network return: the engine sends what waited, now.
-            if cameBack, isOnEngine { SyncEngine.shared?.networkReturned() }
+        }
+        // On the engine nothing else hears of it: what waited goes now, and a request that hangs is given up.
+        if isOnEngine {
+            switch news {
+            case .none: break
+            case .returned: SyncEngine.shared?.networkReturned()
+            case .another: SyncEngine.shared?.networkLives(.path)
+            }
         }
         guard description != loggedNetwork else { return }
         let first = loggedNetwork == nil
@@ -856,6 +935,7 @@ final class CloudSyncMonitor {
         var flags: [String] = []
         if path.isExpensive { flags.append("expensive") }
         if path.isConstrained { flags.append("constrained") }
+        if SyncPlace.isTunnel(path) { flags.append("tunnel") }
         if !flags.isEmpty { text += " (\(flags.joined(separator: ", ")))" }
         return text
     }
@@ -1133,7 +1213,7 @@ final class CloudSyncMonitor {
         if SyncEngineDemo.requested != nil { account = nil }
         #endif
         return SyncEngineMarks.state(status: SyncEngineBoard.shared.status, account: account, isOnline: isOnline ?? true,
-                                     errorSince: engineErrorSince, now: now)
+                                     errorSince: engineErrorSince, nextTry: SyncEngineBoard.shared.nextTry, now: now)
     }
 
     /// What the board's status is about (pure: `SyncEngineMarks.activity`).
@@ -1151,6 +1231,7 @@ final class CloudSyncMonitor {
             let board = SyncEngineBoard.shared
             _ = board.engine
             _ = board.status
+            _ = board.nextTry
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.boardChanged()

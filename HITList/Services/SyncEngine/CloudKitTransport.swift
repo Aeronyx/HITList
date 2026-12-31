@@ -35,6 +35,36 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
         var description: String { "the transport has not started" }
     }
 
+    /// One call of `fetch()` or `send()`. Touched on this actor only.
+    private final class Call: @unchecked Sendable {
+        /// Given up (`giveUp`): its end is not told, unless it was a good one.
+        var isGivenUp = false
+        /// The engine it waits for was replaced under it: whatever it still says belongs to nobody.
+        var isLetGo = false
+        private var isOver = false
+        private var waiter: CheckedContinuation<Bool, Never>?
+
+        func end() {
+            isOver = true
+            answer(true)
+        }
+
+        func wait(_ waiter: CheckedContinuation<Bool, Never>) {
+            if isOver { waiter.resume(returning: true) } else { self.waiter = waiter }
+        }
+
+        func answer(_ over: Bool) {
+            let waiting = waiter
+            waiter = nil
+            waiting?.resume(returning: over)
+        }
+    }
+
+    /// The calls under way (the last one of each kind: the app makes one at a time, `PatientTransport`).
+    private var calls: [SyncWork: Call] = [:]
+    /// How long the engine has to let go of a request that was given up, before it counts as hanging itself.
+    static let letGoWait: Double = 3
+
     nonisolated let containerID: String
     nonisolated let zoneID: CKRecordZone.ID
     private let stateStore: any SyncTransportState
@@ -57,14 +87,17 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
     private var sendOpen = false
     private var heldDidFetch = false
     private var heldDidSend = false
-    private var fetchTrouble: String?
+    private var fetchTrouble: SyncTrouble?
     /// Whether this fetch ended a fetch of the zone without error (or found the zone not made yet): the one sign a
     /// scheduled fetch gives that it reached iCloud at all (`didFetchChanges` carries no error).
     private var zoneFetchEnded = false
+    /// The zone was still to be fetched when this fetch began (an earlier one was cut off after iCloud had named it): that
+    /// its fetch begins says nothing of iCloud having answered this time.
+    private var zoneWasOwed = false
     /// How many fetches the engine has ended (`didFetchChanges`), so `fetch()` can tell that the engine really ran
     /// one for it rather than returning at once (no account, or joined to nothing).
     private var fetchesEnded = 0
-    private var sendTrouble: String?
+    private var sendTrouble: SyncTrouble?
     /// Saves refused before they reached iCloud (the record could not be made): told with the next `sent`.
     private var unsentFailures: [SyncKey: SendFailure] = [:]
     /// Changes to add again when the send ends (the zone is made first; adding them during the send would have the
@@ -135,8 +168,29 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
         guard let engine else { return }
         self.engine = nil
         delegate = nil
-        await engine.cancelOperations()
+        // Its events are ignored from here on; a hanging engine is not waited for.
+        await letGo(of: engine)
         assets.removeAll()
+    }
+
+    /// Asks an engine to cancel what it has under way, and waits for its word a few seconds at the most.
+    private func letGo(of engine: CKSyncEngine) async {
+        let call = Call()
+        Task {
+            await engine.cancelOperations()
+            call.end()
+        }
+        _ = await isOver(call, within: Self.letGoWait)
+    }
+
+    private func isOver(_ call: Call, within seconds: Double) async -> Bool {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Bool, Never>) in
+            call.wait(waiter)
+            Task {
+                try? await Task.sleep(for: .seconds(seconds))
+                call.answer(false)
+            }
+        }
     }
 
     func pending() async -> [PendingChange] {
@@ -168,15 +222,18 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
     }
 
     func fetch() async throws {
-        guard let engine else { throw TransportError.notStarted }
+        guard engine != nil else { throw TransportError.notStarted }
         await tellOwedAccount()
+        let call = Call()
+        calls[.fetch] = call
+        defer { ended(call, .fetch) }
         manualFetches += 1
         let endedBefore = fetchesEnded
         var thrown: Error?
         // An expired change token (16e): the bookmark is forgotten and the fetch run once more, from nothing. Never
         // more than twice: a second expiry is told as trouble, and the next fetch tries again.
         for round in 0..<2 {
-            guard let engine = self.engine else { break }
+            guard let engine = self.engine, !call.isGivenUp else { break }
             tokenExpired = false
             thrown = nil
             do {
@@ -185,12 +242,19 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
                 thrown = error
                 if CloudKitTransportRules.isTokenExpired(error) { tokenExpired = true }
             }
+            guard !call.isLetGo else { throw Self.givenUp }
             guard CloudKitTransportRules.refetchesAfterExpiredToken(expired: tokenExpired, round: round) else { break }
             await forgetExpiredToken()
         }
         tokenExpired = false
         manualFetches -= 1
-        let failure = thrown.map { CloudKitTransportRules.words(for: $0) }
+        let failure = thrown.map { CloudKitTransportRules.trouble(for: $0) }
+        // T15: given up, and it did not end well in that very moment: no end is told, and the next call begins afresh.
+        if call.isGivenUp, failure != nil || fetchTrouble != nil || !heldDidFetch {
+            heldDidFetch = false
+            fetchOpen = false
+            throw Self.givenUp
+        }
         // A fetch asked for here that the engine ran to its end without throwing, for an account, did reach iCloud:
         // the proof of a whole fetch. One that returned without the engine ending a fetch at all (no account; a call
         // that joined nothing) proves nothing (the review's finding 17).
@@ -206,11 +270,70 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
             await deliver(.didFetch(error: CloudKitTransportRules.fetchEnding(failure ?? fetchTrouble, owed: stored.owedRecords,
                                                                               wholeFetchSeenBefore: wholeFetchSeenBeforeThisFetch)))
         }
-        if let thrown, !CloudKitTransportRules.isAnsweredByEvents(thrown, sending: false) {
-            log.write("fetch failed: \(failure ?? "")")
-            throw thrown
+        if let thrown, let failure, !CloudKitTransportRules.isAnsweredByEvents(thrown, sending: false) { throw failure }
+        // Not waited for: it is a request of its own, and one that hangs would keep the sync from its send.
+        if thrown == nil { Task { await ensureSubscription() } }
+    }
+
+    private static let givenUp = SyncTrouble(.ended, "Sync stopped early", detail: "given up")
+
+    private func ended(_ call: Call, _ work: SyncWork) {
+        if calls[work] === call { calls[work] = nil }
+        call.end()
+    }
+
+    /// T15. The engine is asked to cancel, which ends the request below and lets the call return within moments. Both are waited
+    /// for: a cancel is carried out some time after it was asked for, and one still on its way would hit the next request.
+    /// An engine that does not even answer that hangs itself (an interrupted connection to `cloudd`): another takes its
+    /// place. (Apple's note: two engines on one database are not for Production. So it is never the first answer, and the old
+    /// one is canceled and ignored from that moment on.)
+    func giveUp(_ work: SyncWork) async {
+        guard let engine, let call = calls[work] else { return }
+        call.isGivenUp = true
+        let cancel = Call()
+        Task {
+            await engine.cancelOperations()
+            cancel.end()
         }
-        if thrown == nil { await ensureSubscription() }
+        let began = ContinuousClock.now
+        let hasReturned = await isOver(call, within: Self.letGoWait)
+        let left = Self.letGoWait - began.duration(to: .now) / .seconds(1)
+        if hasReturned, await isOver(cancel, within: max(0.1, left)) { return }
+        await replaceHangingEngine(engine)
+    }
+
+    /// The engine answers nothing any more. Another is made from the state this one last handed over, as after a relaunch: the
+    /// bookmark never runs ahead of what the brain has handled (T1), so at the most something comes twice (T2). The list is
+    /// the one of this moment, with what was to be added at the send's end; a save that lands all the same comes back as a
+    /// conflict with our own version (T6). Nothing is awaited until the new one stands in the old one's place.
+    func replaceHangingEngine(_ hanging: CKSyncEngine? = nil) async {
+        guard let old = engine, hanging == nil || hanging === old else { return }
+        let records = old.state.pendingRecordZoneChanges + resaveAtEnd
+        let zones = old.state.pendingDatabaseChanges
+        let fresh = makeEngine(stored.engine)
+        engine = fresh
+        let restored = fresh.state.pendingRecordZoneChanges
+        fresh.state.remove(pendingRecordZoneChanges: restored.filter { !records.contains($0) })
+        fresh.state.add(pendingDatabaseChanges: zones)
+        fresh.state.add(pendingRecordZoneChanges: records)
+        for call in calls.values {
+            call.isLetGo = true
+            call.end()
+        }
+        calls = [:]
+        manualFetches = 0
+        manualSends = 0
+        fetchOpen = false
+        sendOpen = false
+        heldDidFetch = false
+        heldDidSend = false
+        fetchTrouble = nil
+        sendTrouble = nil
+        resaveAtEnd = []
+        zoneRemade = false
+        stateBehind = true
+        Task { await old.cancelOperations() }
+        log.write("the engine answered nothing, its own cancel among it: another one from the state it last gave, \(records.count) pending change(s) kept")
     }
 
     /// The subscription that makes iCloud push this device when the database changes: **the engine's own**, saved
@@ -224,6 +347,16 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
     /// `await`) does not save it again (brief 160). Its answer is the first's.
     private var subscribing = false
 
+    /// How long the subscription's save, and the owed records asked for by name, may take: requests of our own beside the
+    /// engine's, whose usual limits are a minute without a byte and seven days in all. A minute in all is enough for a picture
+    /// (200 KB) on a slow line, and less than the patience for the fetch that waits for them (`PatientTransport`).
+    private static let ownRequest: CKOperation.Configuration = {
+        let configuration = CKOperation.Configuration()
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 60
+        return configuration
+    }()
+
     func ensureSubscription() async {
         guard stored.subscribed != true, stored.account != nil, !stopped, !subscribing else { return }
         subscribing = true
@@ -233,24 +366,34 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
         info.shouldSendContentAvailable = true
         subscription.notificationInfo = info
         do {
-            if let saveSubscription { try await saveSubscription(subscription) } else { _ = try await database.save(subscription) }
+            if let saveSubscription {
+                try await saveSubscription(subscription)
+            } else {
+                try await database.configuredWith(configuration: Self.ownRequest) { _ = try await $0.save(subscription) }
+            }
+            guard !stopped else { return } // saved again at the next start: nothing is written after `stop()`
             stored.subscribed = true
             await save()
             log.write("the push subscription is saved")
         } catch {
-            log.write("the push subscription could not be saved (\(CloudKitTransportRules.words(for: error))); tried again at the next fetch")
+            log.write("the push subscription could not be saved (\(CloudErrorWords.causes(of: error))); tried again at the next fetch")
         }
     }
 
     func send() async throws {
         guard engine != nil else { throw TransportError.notStarted }
         await tellOwedAccount()
+        let call = Call()
+        calls[.send] = call
+        defer { ended(call, .send) }
+        // What a send that was given up had kept for its end, where the engine told none.
+        if !sendOpen, let engine { addKept(to: engine) }
         manualSends += 1
         var thrown: Error?
         // A send that found the zone missing makes it and adds the refused saves again at its end: once more, so
         // that they go before `send()` returns (T14). Never more than twice.
         for round in 0..<2 {
-            guard let engine = self.engine else { break }
+            guard let engine = self.engine, !call.isGivenUp else { break }
             zoneRemade = false
             do {
                 // All scopes: the engine's own pending changes are only ever this zone's (and its saveZone), and a
@@ -260,20 +403,23 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
             } catch {
                 thrown = error
             }
+            guard !call.isLetGo else { throw Self.givenUp }
             guard zoneRemade, round == 0 else { break }
             log.write("the zone was made again during the send: sending once more")
         }
         manualSends -= 1
-        let failure = thrown.map { CloudKitTransportRules.words(for: $0) }
+        let failure = thrown.map { CloudKitTransportRules.trouble(for: $0) }
+        if call.isGivenUp, failure != nil || sendTrouble != nil || !heldDidSend {
+            heldDidSend = false
+            sendOpen = false
+            throw Self.givenUp
+        }
         if heldDidSend || (failure != nil && sendOpen) {
             heldDidSend = false
             sendOpen = false
             await deliver(.didSend(error: failure ?? sendTrouble))
         }
-        if let thrown, !CloudKitTransportRules.isAnsweredByEvents(thrown, sending: true) {
-            log.write("send failed: \(failure ?? "")")
-            throw thrown
-        }
+        if let thrown, let failure, !CloudKitTransportRules.isAnsweredByEvents(thrown, sending: true) { throw failure }
     }
 
     func reset() async {
@@ -414,15 +560,18 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
             }
 
         case .fetchedDatabaseChanges(let changes):
+            await delegate?.heardFromICloud(.fetch)
             if changes.modifications.contains(where: { $0.zoneID == zoneID }) { await zoneExists() }
             if let deletion = changes.deletions.first(where: { $0.zoneID == zoneID }) {
                 await zoneLost(CloudKitTransportRules.zoneLoss(deletion.reason), syncEngine: syncEngine, why: "fetched deletion")
             }
 
         case .fetchedRecordZoneChanges(let changes):
+            await delegate?.heardFromICloud(.fetch)
             await fetched(changes)
 
         case .sentDatabaseChanges(let sent):
+            if !sent.savedZones.isEmpty { await delegate?.heardFromICloud(.send) }
             await sentZones(sent)
 
         case .sentRecordZoneChanges(let sent):
@@ -432,12 +581,14 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
             fetchOpen = true
             fetchTrouble = nil
             zoneFetchEnded = false
+            zoneWasOwed = syncEngine.state.zoneIDsWithUnfetchedServerChanges.contains(zoneID)
             fetchBrought = (0, 0)
             wholeFetchSeenBeforeThisFetch = stored.fetchedWhole == true
             await deliver(.willFetch)
 
         case .willFetchRecordZoneChanges:
-            break
+            // Which zones changed is known: iCloud has answered.
+            if !zoneWasOwed { await delegate?.heardFromICloud(.fetch) }
 
         case .didFetchRecordZoneChanges(let done):
             guard done.zoneID == zoneID else { break }
@@ -445,6 +596,7 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
             switch CloudKitTransportRules.fetchOutcome(failure, zoneKnown: stored.zoneReady) {
             case .fine:
                 zoneFetchEnded = true
+                await delegate?.heardFromICloud(.fetch)
                 await zoneExists()
             case .absent:
                 zoneFetchEnded = true
@@ -452,12 +604,12 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
             case .lost(let loss):
                 await zoneLost(loss, syncEngine: syncEngine, why: "fetch: \(failure.map(CloudKitTransportRules.words) ?? "")")
             case .trouble(let words):
-                fetchTrouble = words
-                log.write("fetching the zone: \(words)")
+                fetchTrouble = done.error.map { CloudKitTransportRules.trouble(for: $0) } ?? SyncTrouble(.other, CloudErrorWords.fallback, detail: words)
+                log.write("fetching the zone: \(fetchTrouble?.detail ?? words)")
             case .tokenExpired:
                 // Trouble for this fetch (it did not bring what changed); answered when it ends.
                 tokenExpired = true
-                fetchTrouble = failure.map(CloudKitTransportRules.words) ?? "changeTokenExpired"
+                fetchTrouble = SyncTrouble(.ended, CloudErrorWords.plain(CKError.Code.changeTokenExpired), detail: "changeTokenExpired")
                 log.write("fetching the zone: the change token has expired")
             }
 
@@ -467,7 +619,7 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
             // brings nothing while another device's changes wait in iCloud is then visible as such (round 32).
             log.write("fetch ended (\(done.context.reason == .manual ? "asked" : "by itself")): \(fetchBrought.changed) changed, "
                       + "\(fetchBrought.removed) removed, zone \(zoneFetchEnded ? "reached" : "not reached")"
-                      + (fetchTrouble.map { ", trouble: \($0)" } ?? ""))
+                      + (fetchTrouble.map { ", trouble: \($0.detail)" } ?? ""))
             fetchBrought = (0, 0)
             // Records this build could not read are asked for again, by name, at the end of every fetch that
             // reached iCloud (16c), before the brain hears the fetch ended. Never on a timer.
@@ -618,8 +770,8 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
             let outcome = CloudKitTransportRules.saveOutcome(cloud, batchSize: batchSize, zoneRefusal: zoneRefusal,
                                                              zoneKnown: zoneWasKnown)
             switch outcome {
-            case .keep(let words, let byEngine):
-                sendTrouble = words
+            case .keep(_, let byEngine):
+                sendTrouble = CloudKitTransportRules.trouble(for: failure.error)
                 if !byEngine { resaveAtEnd.append(.saveRecord(id)) }
             case .conflict:
                 leaveList.append(.saveRecord(id))
@@ -661,8 +813,8 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
             case .done:
                 leaveList.append(.deleteRecord(id))
                 removed.append(key)
-            case .keep(let words, let byEngine):
-                sendTrouble = words
+            case .keep(_, let byEngine):
+                sendTrouble = CloudKitTransportRules.trouble(for: error)
                 if !byEngine { resaveAtEnd.append(.deleteRecord(id)) }
             case .refused(let reason):
                 leaveList.append(.deleteRecord(id))
@@ -691,14 +843,17 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
         if let lost { await zoneLost(lost, syncEngine: syncEngine, why: "send") }
     }
 
+    private func addKept(to syncEngine: CKSyncEngine) {
+        guard !resaveAtEnd.isEmpty else { return }
+        if !stored.zoneReady { syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))]) }
+        syncEngine.state.add(pendingRecordZoneChanges: resaveAtEnd)
+        resaveAtEnd = []
+    }
+
     private func sendEnded(syncEngine: CKSyncEngine, manual: Bool) async {
-        if !resaveAtEnd.isEmpty {
-            // Added again only now, after the zone's save is queued: the engine schedules another send for them
-            // (and `send()` runs one more round itself).
-            if !stored.zoneReady { syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))]) }
-            syncEngine.state.add(pendingRecordZoneChanges: resaveAtEnd)
-            resaveAtEnd = []
-        }
+        // Added again only now, after the zone's save is queued: the engine schedules another send for them
+        // (and `send()` runs one more round itself).
+        addKept(to: syncEngine)
         if !unsentFailures.isEmpty {
             let failed = unsentFailures
             unsentFailures = [:]
@@ -803,9 +958,11 @@ actor CloudKitTransport: SyncTransport, CKSyncEngineDelegate {
         let names = stored.owedRecords.reasons.keys.sorted()
         guard !names.isEmpty, stored.account != nil else { return }
         let ids = names.map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
+        // iCloud has answered this fetch: what is asked beside it now is not the engine's silence.
+        await delegate?.heardFromICloud(.fetch)
         let results: [CKRecord.ID: Result<CKRecord, any Error>]
         do {
-            results = try await database.records(for: ids)
+            results = try await database.configuredWith(configuration: Self.ownRequest) { try await $0.records(for: ids) }
         } catch {
             log.write("owed records could not be asked for: \(CloudKitTransportRules.words(for: error))")
             return
@@ -1061,6 +1218,12 @@ struct OwedRecords: Codable, Equatable, Sendable {
                               : "\(count) records in iCloud could not be read here, the first"
         return "\(head): \(name) (\(why)); asked for again at each fetch"
     }
+
+    /// The same as the trouble a fetch ends with: how many for the person, which and why for the log.
+    var trouble: SyncTrouble? {
+        words.map { SyncTrouble(.other, reasons.count == 1 ? "1 item in iCloud can't be read here yet" : "\(reasons.count) items in iCloud can't be read here yet",
+                                detail: $0) }
+    }
 }
 
 // MARK: - Decisions
@@ -1209,13 +1372,13 @@ enum CloudKitTransportRules {
     /// zone (its fetch ended, or it is not made yet), or if a fetch has reached iCloud before under this state (then
     /// one that did not get through changes nothing: the bookmark has not moved). With neither, nothing says this
     /// fetch reached iCloud, and the brain must not take it for the whole of what iCloud holds.
-    static func scheduledFetchEnding(trouble: String?, reachedZone: Bool, wholeFetchSeen: Bool) -> String? {
+    static func scheduledFetchEnding(trouble: SyncTrouble?, reachedZone: Bool, wholeFetchSeen: Bool) -> SyncTrouble? {
         if let trouble { return trouble }
         if reachedZone || wholeFetchSeen { return nil }
         return notReached
     }
 
-    static let notReached = "the fetch ended before it reached iCloud"
+    static let notReached = SyncTrouble(.network, SyncTrouble.unreachableWords, detail: "the fetch ended before it reached iCloud")
 
     /// The words a fetch ends with: its own trouble if any; else, while records are owed (16c), what is owed, so the
     /// bolt is not filled and Settings → iCloud says so. Not on the first fetch under a state (`wholeFetchSeenBefore`
@@ -1223,9 +1386,38 @@ enum CloudKitTransportRules {
     /// fetch it sends nothing at all, so one record that can never be read (an asset over the limit) would stop every
     /// other from going. Owed words from the second fetch on keep only what the brain does after a fetch that ended
     /// well, and are cleared by the first fetch that ends with nothing owed.
-    static func fetchEnding(_ words: String?, owed: OwedRecords, wholeFetchSeenBefore: Bool) -> String? {
-        if let words { return words }
-        return wholeFetchSeenBefore ? owed.words : nil
+    static func fetchEnding(_ trouble: SyncTrouble?, owed: OwedRecords, wholeFetchSeenBefore: Bool) -> SyncTrouble? {
+        if let trouble { return trouble }
+        return wholeFetchSeenBefore ? owed.trouble : nil
+    }
+
+    /// What an error of CloudKit's is for the road above and for the person: its kind, plain words (`CloudErrorWords`), and
+    /// for the log its name and what lies under it.
+    static func trouble(for error: any Error) -> SyncTrouble {
+        if let trouble = (error as? any SyncTroubled)?.trouble { return trouble }
+        let code = CloudErrorWords.code(of: error)
+        let isCancelled = error is CancellationError || code == .operationCancelled
+        let kind: SyncTrouble.Kind = isCancelled ? .ended : code.map { Self.kind($0) }
+            ?? ((error as NSError).domain == NSURLErrorDomain ? .network : .other)
+        let words = switch kind {
+        case .network: SyncTrouble.unreachableWords
+        case .ended: "sync was interrupted"
+        case .busy, .limited, .account, .other: code.map(CloudErrorWords.plain) ?? CloudErrorWords.fallback
+        }
+        return SyncTrouble(kind, words, detail: CloudErrorWords.causes(of: error), retryAfter: CloudErrorWords.retryAfter(error))
+    }
+
+    /// `networkUnavailable` with a path that stands is the same as `networkFailure`: whether there is one is the road's to know
+    /// (`PatientTransport`).
+    static func kind(_ code: CKError.Code) -> SyncTrouble.Kind {
+        switch code {
+        case .networkFailure, .networkUnavailable, .serverResponseLost: .network
+        case .serviceUnavailable, .zoneBusy: .busy
+        case .requestRateLimited: .limited
+        case .notAuthenticated, .accountTemporarilyUnavailable, .managedAccountRestricted: .account
+        case .operationCancelled: .ended
+        default: .other
+        }
     }
 
     /// Why a record of ours could not be read, so it is owed (16c); nil when it is not ours at all (a record the
@@ -1242,7 +1434,7 @@ enum CloudKitTransportRules {
 
     /// Whether a fetch the app asked for (`fetch()`) proves that iCloud was reached: it did not throw, the zone's
     /// fetch had no trouble, the engine really ended a fetch during the call, and someone is signed in.
-    static func provesWholeFetch(threw: Bool, trouble: String?, engineEndedAFetch: Bool, account: String?) -> Bool {
+    static func provesWholeFetch(threw: Bool, trouble: SyncTrouble?, engineEndedAFetch: Bool, account: String?) -> Bool {
         !threw && trouble == nil && engineEndedAFetch && account != nil
     }
 

@@ -20,6 +20,8 @@ final class SyncEngineHost: SyncHost, @unchecked Sendable {
         case accepted(Set<SyncKey>, at: Date)
         /// One plain line from the brain, for the board's log.
         case log(String)
+        /// One try of a fetch or a send that failed, or that went through after one that had (`PatientTransport`).
+        case tried(SyncTry)
         /// Everything before it has been handled (`SyncEngine.settle`).
         case barrier(@Sendable () -> Void)
     }
@@ -54,6 +56,9 @@ final class SyncEngineHost: SyncHost, @unchecked Sendable {
 
     /// The brain's log closure (`SyncCore.init(log:)`): onto the same stream, in order with everything else.
     var logLine: @Sendable (String) -> Void { { [feed] line in feed.yield(.log(line)) } }
+
+    /// The road's word on each try (`PatientTransport`), onto the same stream.
+    var tried: @Sendable (SyncTry) -> Void { { [feed] one in feed.yield(.tried(one)) } }
 
     func finish() { feed.finish() }
 

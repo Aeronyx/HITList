@@ -148,6 +148,8 @@ final class SyncAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         guard !SyncAppDelegateSupport.isTesting else { completionHandler(.noData); return }
+        // Whosever push it is, the network lives: a request of the engine's that hangs is given up for a fresh one (round 45).
+        SyncEngine.shared?.networkLives(.push)
         // Brief 176: the Stream ring's relay says a capture just arrived (`{"hitlist":{"inbox":1}}`, never CloudKit's).
         // The inbox's own check runs after any already under way, and the handler answers when it ends or at 23 s,
         // whichever is first: the wait for the check under way counts inside the 23 s.
@@ -168,12 +170,13 @@ final class SyncAppDelegate: NSObject, UIApplicationDelegate {
             return
         }
         // HITList's own engine (brief 143): the mirror is off on this store, so the push is the engine's. A fetch (and a
-        // send) within the time the system gives, then the widgets, then the handler.
-        if let engine = SyncEngine.shared, engine.isStarted {
+        // send) within the time the system gives, then the widgets, then the handler: the system suspends the app as soon as
+        // it is called. The engine may still be starting (the push launched the app): the answer waits for that (round 45).
+        if let engine = SyncEngine.shared {
             Task { @MainActor in
-                let done = await engine.syncWithin(SyncAppDelegateSupport.backgroundImportWait, reason: "a push")
+                let answer = await engine.syncWithin(SyncAppDelegateSupport.backgroundImportWait.seconds, reason: "a push")
                 await WidgetRefresh.settle(waitForMerge: false)
-                completionHandler(done ? .newData : .noData)
+                completionHandler(answer.isDone ? .newData : .noData)
             }
             return
         }
@@ -218,6 +221,7 @@ final class SyncAppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
         guard !SyncAppDelegateSupport.isTesting else { return }
+        SyncEngine.shared?.networkLives(.push)
         // Brief 176: the Stream ring's relay says a capture just arrived: the inbox checks now.
         if StreamInbox.isWakePush(userInfo) {
             StreamInbox.shared?.checkSoon(.wakePush)
@@ -231,8 +235,8 @@ final class SyncAppDelegate: NSObject, NSApplicationDelegate {
         }
         // HITList's own engine (brief 143): CKSyncEngine fetches on a push by itself; one fetch more is harmless and
         // does not rest on that being proven.
-        if let engine = SyncEngine.shared, engine.isStarted {
-            Task { @MainActor in _ = await engine.syncWithin(SyncAppDelegateSupport.backgroundImportWait, reason: "a push") }
+        if let engine = SyncEngine.shared {
+            Task { @MainActor in await engine.syncWithin(SyncAppDelegateSupport.backgroundImportWait.seconds, reason: "a push") }
             return
         }
         CloudSyncMonitor.shared.pushReceived(userInfo, appState: application.isActive ? "active" : "inactive")

@@ -272,8 +272,8 @@ final class FakeCloudTests: XCTestCase {
         let pending = await a.transport.pending()
         XCTAssertEqual(pending, [.save(key("t1"))])
         let log = await a.recorder.log
-        XCTAssertEqual(log, ["willSend", "didSend error: The network is unavailable.",
-                             "willFetch", "didFetch error: The network is unavailable."])
+        XCTAssertEqual(log, ["willSend", "didSend error: Can't reach iCloud (the network is down)",
+                             "willFetch", "didFetch error: Can't reach iCloud (the network is down)"])
         let held = await cloud.records()
         XCTAssertEqual(held, [])
         await a.transport.setNetwork(up: true)
@@ -293,7 +293,7 @@ final class FakeCloudTests: XCTestCase {
         XCTAssertEqual(pending, [.save(key("c")), .save(key("d")), .save(key("e"))])
         let log = await a.recorder.log
         XCTAssertEqual(log, ["willSend", "sent saved [a, b] removed [] failed []",
-                             "didSend error: The network connection was lost."])
+                             "didSend error: Can't reach iCloud (the network is down)"])
     }
 
     func testT5_anAnswerLostOnTheWayBackLeavesTheChangePendingAndTheNextSendMeetsItsOwnVersion() async throws {

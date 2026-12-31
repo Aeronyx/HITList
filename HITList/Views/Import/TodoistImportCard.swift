@@ -151,7 +151,7 @@ final class TodoistImportModel {
     static func hearing(on board: SyncEngineBoard) -> (() async -> Bool)? {
         if TodoistAccountFixture.unheard { return { try? await Task.sleep(for: .seconds(4)); return false } }
         guard board.engine == .own else { return nil }
-        return { await SyncEngine.shared?.hearsWithin(.seconds(15), reason: "Undo last import") ?? false }
+        return { await SyncEngine.shared?.hearsWithin(15, reason: "Undo last import") ?? false }
     }
 
     /// Reading, or importing: the ways in and Undo take no press (round 2, C4). Reading the completed listing too

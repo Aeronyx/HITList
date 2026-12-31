@@ -43,8 +43,13 @@ final class SyncEngineBoard {
     /// The engine's own status, exact; nil on the mirror and until the engine has started.
     private(set) var status: SyncStatus?
     private(set) var actions: Actions?
-    /// One plain line per thing the engine did, for the sync log; set by whoever shows the log.
-    @ObservationIgnored var onLog: (@MainActor (String) -> Void)?
+    /// While the engine is in trouble: when it asks iCloud again by itself (`SyncEngine.pumpAfter`); past while it asks.
+    private(set) var nextTry: Date?
+    /// How long HITList has waited for iCloud in tries it answered nothing in, since it last answered; 0 when it has.
+    private(set) var unanswered: TimeInterval = 0
+    /// One plain line per thing the engine did, for the sync log, with what the log keeps of it as fields; set by whoever
+    /// shows the log.
+    @ObservationIgnored var onLog: (@MainActor (_ line: String, _ level: SyncLogEntry.Level, _ fields: [String: String]) -> Void)?
 
     /// Posted on the main actor after `status` changed, for listeners that are not views.
     static let statusChanged = Notification.Name("HITList.syncEngineStatusChanged")
@@ -56,18 +61,34 @@ final class SyncEngineBoard {
         if engine == .mirror { status = nil }
     }
 
+    /// The store was opened for this engine, which is yet to be made: from here on the marks are its own ("Checking with
+    /// iCloud…"), not those of a store without CloudKit.
+    func opened(for engine: Engine) {
+        if self.engine != engine { self.engine = engine }
+    }
+
+    func nextTry(_ date: Date?) {
+        if nextTry != date { nextTry = date }
+    }
+
+    func unanswered(for seconds: TimeInterval) {
+        if unanswered != seconds { unanswered = seconds }
+    }
+
     func publish(_ status: SyncStatus) {
         guard self.status != status else { return }
         self.status = status
         NotificationCenter.default.post(name: Self.statusChanged, object: self)
     }
 
-    func log(_ line: String) { onLog?(line) }
+    func log(_ line: String, level: SyncLogEntry.Level = .info, fields: [String: String] = [:]) { onLog?(line, level, fields) }
 
     /// For tests and the Debug demo of the bolt's states: as if the engine ran and said `status`.
-    func show(_ status: SyncStatus?, engine: Engine = .own, actions: Actions? = nil) {
+    func show(_ status: SyncStatus?, engine: Engine = .own, actions: Actions? = nil, nextTry: Date? = nil, unanswered: TimeInterval = 0) {
         self.engine = engine
         self.actions = actions
+        self.nextTry = nextTry
+        self.unanswered = unanswered
         if let status { publish(status) } else { self.status = nil }
     }
 }

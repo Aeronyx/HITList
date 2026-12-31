@@ -963,8 +963,8 @@ final class StreamInbox {
     private func letItReachICloud() async {
         #if os(iOS)
         guard isLive, UIApplication.shared.applicationState != .active else { return }
-        if let engine = SyncEngine.shared, engine.isStarted {
-            _ = await engine.syncWithin(.seconds(10), reason: "the Stream ring's captures")
+        if let engine = SyncEngine.shared {
+            await engine.syncWithin(10, reason: "the Stream ring's captures")
         } else {
             try? await Task.sleep(for: .seconds(5))
         }

@@ -65,10 +65,17 @@ final class SyncStateTests: XCTestCase {
     }
 
     func testErrorCountsOnlyUntilTheNextSuccess() {
-        XCTAssertEqual(derive(synced: -120, error: ("network unavailable", -60)), .error("network unavailable", now.addingTimeInterval(-60)))
-        XCTAssertEqual(derive(synced: -30, error: ("network unavailable", -60)), .synced(now.addingTimeInterval(-30)))
-        XCTAssertEqual(derive(error: ("network unavailable", -60)), .error("network unavailable", now.addingTimeInterval(-60)))
-        XCTAssertEqual(derive(syncing: true, error: ("network unavailable", -60)), .syncing, "a retry is running")
+        XCTAssertEqual(derive(synced: -120, error: ("iCloud is busy, will retry", -60)), .error("iCloud is busy, will retry", now.addingTimeInterval(-60)))
+        XCTAssertEqual(derive(synced: -30, error: ("iCloud is busy, will retry", -60)), .synced(now.addingTimeInterval(-30)))
+        XCTAssertEqual(derive(error: ("iCloud is busy, will retry", -60)), .error("iCloud is busy, will retry", now.addingTimeInterval(-60)))
+        XCTAssertEqual(derive(syncing: true, error: ("iCloud is busy, will retry", -60)), .syncing, "a retry is running")
+    }
+
+    /// Round 45: iCloud that can't be reached is no fault, on either sync: it reads as offline does, never red.
+    func testANetworkFailureReadsAsOfflineDoes() {
+        XCTAssertEqual(derive(synced: -120, error: (SyncState.networkReason, -60)), .offline)
+        XCTAssertEqual(derive(synced: -30, error: (SyncState.networkReason, -60)), .synced(now.addingTimeInterval(-30)), "over by now")
+        XCTAssertEqual(SyncState.shortReason(for: URLError(.timedOut)), SyncState.networkReason)
     }
 
     // MARK: Stalled (brief 25)
@@ -134,7 +141,8 @@ final class SyncStateTests: XCTestCase {
         let short = NSError(domain: "X", code: 1, userInfo: [NSLocalizedDescriptionKey: "Something broke"])
         XCTAssertEqual(SyncState.shortReason(for: short), "Something broke")
         let long = NSError(domain: "X", code: 2, userInfo: [NSLocalizedDescriptionKey: String(repeating: "word ", count: 20)])
-        XCTAssertEqual(SyncState.shortReason(for: long), "error X 2")
+        XCTAssertEqual(SyncState.shortReason(for: long), SyncState.unknownReason, "no domain and no number (round 45): those are the log's")
+        XCTAssertEqual(SyncState.shortReason(for: NSError(domain: NSCocoaErrorDomain, code: 134_060)), SyncState.unknownReason)
     }
 
     // MARK: Launch timing (brief 42, item 5)

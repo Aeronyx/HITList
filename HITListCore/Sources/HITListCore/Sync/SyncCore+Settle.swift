@@ -65,7 +65,7 @@ extension SyncCore {
         }
     }
 
-    func didFetch(error: String?) async {
+    func didFetch(error: SyncTrouble?) async {
         if let error {
             fetchError = error
             log("A fetch stopped early: \(error). It will be tried again")
