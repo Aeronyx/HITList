@@ -185,11 +185,11 @@ final class SoundSetTests: XCTestCase {
         XCTAssertFalse(CompletionSoundPlayer { nil }.start(), "none is silence")
     }
 
-    /// Every sound file in the app belongs to a choice, and every choice has its file.
+    /// Every sound file in the app belongs to a choice, and every choice has its file. The one besides them is the badge's silence.
     func testNoFileWithoutAChoice() throws {
         let chosen = CompletionSound.allCases.compactMap(\.bundleURL) + AddSound.allCases.compactMap(\.bundleURL) + FlipSound.Choice.allCases.compactMap(\.bundleURL)
         XCTAssertEqual(chosen.count, CompletionSound.builtIns.count + AddSound.allCases.count - 1 + FlipSound.Choice.allCases.count)
         let bundled = try XCTUnwrap(Bundle.main.urls(forResourcesWithExtension: "caf", subdirectory: nil))
-        XCTAssertEqual(Set(bundled.map(\.lastPathComponent)), Set(chosen.map(\.lastPathComponent)))
+        XCTAssertEqual(Set(bundled.map(\.lastPathComponent)), Set(chosen.map(\.lastPathComponent)).union([NotificationScheduler.silence]))
     }
 }
