@@ -45,6 +45,10 @@ final class PopoutCloseTests: XCTestCase {
     }
 
     #if os(macOS)
+    /// They outlive the windows' views: a card that is still on its way out asks its store once more, and a store that is gone ends the test
+    /// process two tests later (GitHub's macOS 26, 2026-12-31).
+    private static var kept: [ModelContainer] = []
+
     /// The real editor in a window, as the host shows it: with nothing typed the guard is off, and it stays off
     /// when the task is renamed under the open editor (another device's edit arriving: nothing was typed, there
     /// is nothing to lose, and Confirm no longer writes the old title back: round 28, the sync review's finding 5).
@@ -52,6 +56,7 @@ final class PopoutCloseTests: XCTestCase {
     /// backdrop click asks instead of closing.
     func testTheEditorPanelArmsTheGuardFromItsDirtyCheck() throws {
         let container = ModelContainerFactory.preview()
+        Self.kept.append(container)
         let context = container.mainContext
         let task = TaskItem(title: "Buy milk", notes: "")
         context.insert(task)

@@ -171,10 +171,14 @@ final class SubtaskFieldTests: XCTestCase {
     #if os(macOS)
     // MARK: The Mac's editor
 
+    /// They outlive the windows' views (`PopoutCloseTests`).
+    private static var kept: [ModelContainer] = []
+
     /// "Add Sub-task" in the Mac's editor, the keys coming as an event queue hands them over: Return, then the next one's letters
     /// at once. Each sub-task has its own, all of them.
     func testTheEditorsFieldKeepsEveryKeyAcrossReturn() throws {
         let container = ModelContainerFactory.preview(), context = container.mainContext
+        Self.kept.append(container)
         let task = TaskItem(title: "Pack")
         context.insert(task)
         try context.save()
@@ -219,6 +223,7 @@ final class SubtaskFieldTests: XCTestCase {
     /// for the next is within the scrolling middle each time.
     func testTheFieldStaysInSightAsSubtasksAreAdded() throws {
         let container = ModelContainerFactory.preview(), context = container.mainContext
+        Self.kept.append(container)
         let task = TaskItem(title: "Pack")
         context.insert(task)
         try context.save()

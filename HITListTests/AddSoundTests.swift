@@ -158,9 +158,12 @@ final class AddSoundTests: XCTestCase {
         let container = ModelContainerFactory.preview()
         let title: HighlightNSTextView
         private let window: NSWindow
+        /// They outlive the windows' views (`PopoutCloseTests`).
+        private static var kept: [ModelContainer] = []
 
         /// `holding`: what the card had in it when the app was last alive (`QuickAddDraftStore`).
         init(_ context: QuickAddContext, holding draft: QuickAddDraft? = nil, defaults: UserDefaults) throws {
+            Self.kept.append(container)
             let popouts = PopoutController(draftDefaults: defaults)
             popouts.openQuickAdd(context)
             if let draft { QuickAddDraftStore.save(draft, card: try XCTUnwrap(popouts.state.quickAdd?.id), to: defaults) }
