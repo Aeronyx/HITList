@@ -251,8 +251,9 @@ final class DuoLayoutTests: XCTestCase {
 
     func testOnTheSideTheListsGetTheirRoomBack() {
         XCTAssertEqual(IslandPlacement.bottom.listBottomMargin, IslandMetrics.chromeHeight + HITSpacing.s, "as before")
-        XCTAssertEqual(IslandPlacement.side(.trailing).listBottomMargin, HITSpacing.s,
-                       "nothing at the bottom any more, only the gap above the home indicator")
+        XCTAssertEqual(IslandPlacement.side(.trailing).listBottomMargin,
+                       IslandMetrics.bottomGap + IslandMetrics.flipboardButtonSize + HITSpacing.s,
+                       "only the Flipboard's button stands there (round 45)")
     }
 
     func testTheSideIslandLivesInTheSystemsBarColumn() {
@@ -292,10 +293,12 @@ final class DuoLayoutTests: XCTestCase {
         XCTAssertEqual(trailing.bottom,
                        IslandMetrics.bottomGap + (IslandMetrics.sideAddButtonSize.height - CompletionToast.height) / 2,
                        "centred on the + at the island's foot")
-        XCTAssertEqual(trailing.trailing, HITSpacing.m, "the safe area already keeps it off the bar's column")
+        let besideTheButton = IslandMetrics.flipboardButtonSideGap + IslandMetrics.flipboardButtonSize + HITSpacing.m
+        XCTAssertEqual(trailing.trailing, besideTheButton, "it ends before the Flipboard's button, which stands beside the +")
         XCTAssertEqual(trailing.leading, IslandMetrics.sideInset)
+        XCTAssertGreaterThanOrEqual(382 - 20 - trailing.trailing, 273, "its words have the room they have on an iPhone 16")
         let leading = PopoutHost.phoneToastInsets(for: .side(.leading))
-        XCTAssertEqual(leading.leading, HITSpacing.m)
+        XCTAssertEqual(leading.leading, besideTheButton)
         XCTAssertEqual(leading.trailing, IslandMetrics.sideInset)
     }
 

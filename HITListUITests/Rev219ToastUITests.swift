@@ -316,8 +316,8 @@ final class Rev219ToastUITests: XCTestCase {
 
     // MARK: Add to Calendar's
 
-    /// Where it stands beside the others: level with the "+", as every toast on the iPhone is.
-    func testTheCalendarsToastIsLevelWithThePlus() throws {
+    /// It stands where every toast on the iPhone does: above the line of the "+" and the Flipboard's button.
+    func testTheCalendarsToastStandsAboveThePlus() throws {
         launch(["-seedDemoData", "YES", "-seedDemoEvents", "YES"])
         app.buttons["tab-today"].tap()
         let task = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'taskRow' AND label == 'Reply to Sam about the lease'")).firstMatch
@@ -329,7 +329,7 @@ final class Rev219ToastUITests: XCTestCase {
         let frame = toast.frame
         shot("219 calendar toast")
         let plus = app.buttons["quickAddButton"].firstMatch.frame
-        XCTAssertEqual(frame.midY, plus.midY, accuracy: 1, "level with the +")
+        XCTAssertEqual(plus.minY - frame.maxY, 12, accuracy: 1, "the island's gap over the +")
     }
 
     func testTheCalendarsToastGoesWithASwipeAndDoesNothing() throws {

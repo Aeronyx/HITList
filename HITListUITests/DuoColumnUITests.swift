@@ -180,7 +180,13 @@ final class DuoColumnUITests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(text.frame.width, 28, "\(screen): \(name) cut to \(text.frame.width) pt")
             }
         }
-        let parts = column + row
+        // The Flipboard's round button (round 45) stands beside the "+", on its line, at the foot of the lists: out of the column too.
+        let flipboard = app.buttons["tab-flipboard"].firstMatch
+        XCTAssertTrue(flipboard.exists && flipboard.isHittable, "\(screen): the Flipboard's button")
+        XCTAssertLessThanOrEqual(flipboard.frame.maxX + Self.minimumGap, plus.frame.minX, "\(screen): \(flipboard.frame) beside the + \(plus.frame)")
+        XCTAssertLessThanOrEqual(flipboard.frame.maxX, island.minX, "\(screen): \(flipboard.frame) in the column")
+        XCTAssertEqual(flipboard.frame.midY, plus.frame.midY, accuracy: 0.5, "\(screen): on the +'s line")
+        let parts = column + row + [("the Flipboard's button", flipboard.frame)]
         for (i, a) in parts.enumerated() {
             for b in parts[(i + 1)...] where a.1.intersects(b.1) {
                 XCTFail("\(screen): \(a.0) \(a.1) touches \(b.0) \(b.1)")

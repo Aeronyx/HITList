@@ -158,9 +158,9 @@ final class FirstRunUITests: XCTestCase {
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
             return Int(rgba[0]) + Int(rgba[1]) + Int(rgba[2])
         }
-        // The capsule ends 4 pt under its controls and the popover begins some 9 pt lower.
-        let x = control.frame.midX, y = control.frame.maxY + 10
-        return brightness(x, y) > brightness(x - control.frame.width, y) + 20
+        // The arrow is the last 13 pt over the bar, which begins where its buttons do.
+        let x = control.frame.midX, y = control.frame.minY - 7
+        return brightness(x, y) > brightness(x - control.frame.width / 2, y) + 20
     }
 
     /// Any first-run tip on screen: its × ("Dismiss tip") or its title. (A popover tip's own identifier does

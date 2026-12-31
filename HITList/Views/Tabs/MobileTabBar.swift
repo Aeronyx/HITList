@@ -2,8 +2,10 @@ import SwiftUI
 
 /// The iPhone's pages. The bar at the bottom holds four of them (`bar`; George, 2026-12-30: "'Browse' simply has to be fourth home bar
 /// button on iOS; we can't hide things like Groups and Labels in a top right submenu"). The Flipboard is a page as they are, opened by
-/// Browse's row, a link, a widget or Siri. The raw values are stored (the start screen), so the order may change but they may not: a
-/// start screen of "flipboard" still opens the Flipboard, and "browse", which builds before 0.6.0 stored, Browse again.
+/// the round button across from the "+" (`FlipboardButton`), Browse's row, a link, a widget or Siri.
+///
+/// The raw values are stored (the start screen), so the order may change but they may not: a start screen of "flipboard" still opens the
+/// Flipboard, and "browse", which builds before 0.6.0 stored, Browse again.
 enum MobileTab: String, CaseIterable, Identifiable, Hashable {
     case inbox, today, upcoming, browse, flipboard
 
@@ -63,6 +65,17 @@ enum IslandMetrics {
     static var addButtonBottom: CGFloat { bottomGap + height + addButtonGap }
     /// Everything the shell adds at the bottom, from the home indicator to the top of the "+".
     static var chromeHeight: CGFloat { addButtonBottom + FloatingAddButton.size.height }
+
+    // The Flipboard's round button (`FlipboardButton`, round 45). Its place is said here and in `MobileShell.chrome`, nowhere else.
+
+    /// As tall as the "+" it stands across from, on whose line its middle is; and round.
+    static var flipboardButtonSize: CGFloat { FloatingAddButton.size.height }
+    /// From the side of the screen: its left edge is the island's.
+    static var flipboardButtonInset: CGFloat { sideInset }
+    /// The bar's glyph a little larger, as no word stands under it.
+    static let flipboardGlyphSize: CGFloat = 21
+    /// Beside the upright island: from the bar column to the button, which stands left of the "+" at the foot of the lists.
+    static let flipboardButtonSideGap: CGFloat = HITSpacing.m
 
     // The island on its side (the iPhone Duo's outer display, brief 50), in the column the system leaves for
     // its vertical bar.
@@ -142,10 +155,9 @@ enum IslandPlacement: Equatable {
 
     var isSide: Bool { self != .bottom }
 
-    /// The lists' bottom content margin: the island and the "+" below them, or (on the side) only a gap above
-    /// the home indicator.
+    /// The lists' bottom content margin: the island, the "+" and the Flipboard's button below them, or (on the side) that button alone.
     var listBottomMargin: CGFloat {
-        isSide ? HITSpacing.s : IslandMetrics.chromeHeight + HITSpacing.s
+        (isSide ? IslandMetrics.bottomGap + IslandMetrics.flipboardButtonSize : IslandMetrics.chromeHeight) + HITSpacing.s
     }
 
     /// On the side: how much more room than the system's bar column (`columnWidth`, the safe area on that edge)
@@ -283,28 +295,14 @@ struct MobileTabBar: View {
     /// The four tabs, in `MobileTab.bar`'s order whichever way the island runs.
     private var buttons: some View {
         ForEach(MobileTab.bar) { tab in
-            Button {
-                switch TabTap(tapped: tab, selected: selection) {
-                case .reselect:
-                    onReselect(tab)
-                case .change:
-                    TapHaptic.selectionChanged()
-                    selection = tab
-                }
-            } label: {
-                item(tab, selected: selection == tab)
-            }
-            .buttonStyle(TabItemPressStyle(preparesSelectionHaptic: true))
-            .frame(height: axis == .vertical ? IslandMetrics.sideItemHeight : nil)
-            // What Browse is for, once, to somebody new. On Browse itself nobody needs telling.
-            .hitTip(tab == .browse && selection != .browse ? HITTip(.browse) : nil, arrowEdge: axis == .vertical ? .trailing : .bottom)
-            .accessibilityLabel(tab.title)
-            .accessibilityAddTraits(selection == tab ? [.isButton, .isSelected] : .isButton)
-            .accessibilityIdentifier("tab-\(tab.rawValue)")
-            // The labels stop growing (`labelSizeCap`); at an accessibility text size a long press shows the tab large,
-            // as the system's tab bars do.
-            .accessibilityShowsLargeContentViewer {
-                Label(tab.title, systemImage: tab.symbol)
+            let button = TabButton(tab: tab, selection: $selection, onReselect: onReselect) { item(tab, selected: $0) }
+                .frame(height: axis == .vertical ? IslandMetrics.sideItemHeight : nil)
+            if tab == .browse {
+                // What Browse is for, once, to somebody new. On Browse itself nobody needs telling. (Outside what names the button: a tip's
+                // modifier is an element of its own, and inside it each button was there twice for VoiceOver.)
+                button.hitTip(selection == .browse ? nil : HITTip(.browse), arrowEdge: axis == .vertical ? .trailing : .bottom)
+            } else {
+                button
             }
         }
     }
@@ -345,6 +343,40 @@ struct MobileTabBar: View {
     }
 }
 
+/// A page of the shell as a button, in the bar and outside it (`FlipboardButton`): a press shows the page, with the selection tick; on
+/// the page on show the shell says what a press does (`onReselect`).
+struct TabButton<Face: View>: View {
+    let tab: MobileTab
+    @Binding var selection: MobileTab
+    var onReselect: (MobileTab) -> Void
+    /// How it looks, lit (its page is on show) or not.
+    @ViewBuilder var face: (Bool) -> Face
+
+    var body: some View {
+        let isLit = selection == tab
+        Button {
+            switch TabTap(tapped: tab, selected: selection) {
+            case .reselect:
+                onReselect(tab)
+            case .change:
+                TapHaptic.selectionChanged()
+                selection = tab
+            }
+        } label: {
+            face(isLit)
+        }
+        .buttonStyle(TabItemPressStyle(preparesSelectionHaptic: true))
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isLit ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("tab-\(tab.rawValue)")
+        // The bar's labels stop growing (`IslandMetrics.labelSizeCap`) and the Flipboard's button has none: at an accessibility text size a
+        // long press shows the tab large, as the system's tab bars do.
+        .accessibilityShowsLargeContentViewer {
+            Label(tab.title, systemImage: tab.symbol)
+        }
+    }
+}
+
 /// Where the island's pill is: under cell `index` of `count` equal ones along `axis`.
 struct IslandPillPlace: Equatable {
     var index = 0
@@ -366,7 +398,7 @@ struct IslandPillPlace: Equatable {
 #if os(iOS)
 /// The pill, slid from cell to cell by Core Animation (round 43): the system moves it, so it keeps moving while the app builds the
 /// page that was asked for. Drawn by SwiftUI it began with the page, a fifth of a second or more after the tap.
-private struct IslandPill: UIViewRepresentable {
+struct IslandPill: UIViewRepresentable {
     /// Nil: no pill.
     let place: IslandPillPlace?
     let color: Color
@@ -473,7 +505,7 @@ final class IslandPillView: UIView {
 }
 #else
 /// The Mac has no island; only this file's measurements are tested there.
-private struct IslandPill: View {
+struct IslandPill: View {
     let place: IslandPillPlace?
     let color: Color
     let still: Bool

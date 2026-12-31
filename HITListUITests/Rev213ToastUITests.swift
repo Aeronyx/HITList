@@ -1,7 +1,7 @@
 import XCTest
 
 /// Review of brief 213 (round 40): a person swipes one row to Tomorrow and, at once, the next one. Does the move's toast
-/// beside the "+" block or mis-aim the second swipe? A failing test here is a finding in the reviewer's report.
+/// block or mis-aim the second swipe? A failing test here is a finding in the reviewer's report.
 final class Rev213ToastUITests: XCTestCase {
     private let app = XCUIApplication()
 
@@ -54,7 +54,7 @@ final class Rev213ToastUITests: XCTestCase {
 
     /// The accepted behaviour (the supervisor's ruling after the second review of brief 213): the move's toast is the
     /// completion toast in the hand, its whole pill the Undo and a swipe on it puts it away (George's rule since build 13:
-    /// "entirely clickable"). It lies over the Inbox's last row beside the "+", so a swipe at once that starts on that
+    /// "entirely clickable"). It lies over a row of the Inbox, above the "+", so a swipe at once that starts on that
     /// row starts on the toast: it puts the toast away and does not undo the first move, and it does not move the row.
     /// The swipe after it, the toast gone, moves the row.
     func testASwipeOnTheCoveredRowPutsTheToastAwayAndTheNextMovesIt() throws {
@@ -66,16 +66,18 @@ final class Rev213ToastUITests: XCTestCase {
         inbox.tap()
         Thread.sleep(forTimeInterval: 1.2)
 
-        let first = "Read the article Alex sent", next = "Birthday present ideas for Mum"
+        let first = "Read the article Alex sent"
         XCTAssertTrue(row(first).waitForExistence(timeout: 10))
         swipeToTomorrow(row(first))
         XCTAssertTrue(waitUntil { self.value(first).hasPrefix("Tomorrow") }, "the first moved")
         let toast = app.buttons["Moved to Tomorrow, Undo"]
         XCTAssertTrue(toast.waitForExistence(timeout: 3), "the toast")
-        let target = row(next)
-        XCTAssertTrue(target.exists)
-        print("REV213 toast \(toast.frame) next row \(target.frame) overlap \(toast.frame.intersection(target.frame))")
-        XCTAssertFalse(toast.frame.intersection(target.frame).isEmpty, "the toast lies over the next row")
+        // The row whose middle the toast covers, whichever it is.
+        let lies = toast.frame
+        let covered = app.descendants(matching: .any).matching(identifier: "taskRow").allElementsBoundByIndex
+            .first { lies.minY < $0.frame.midY && $0.frame.midY < lies.maxY && $0.label != first }
+        let next = try XCTUnwrap(covered?.label, "the toast \(lies) lies over a row"), target = row(next)
+        print("REV213 toast \(lies) next row \(next) \(target.frame)")
         shot("rev213-toast-over-the-next-row")
 
         // At once: the covered row, a full swipe across its middle, starting on the toast.

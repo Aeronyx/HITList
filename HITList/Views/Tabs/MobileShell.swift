@@ -6,9 +6,9 @@ import HITListCore
 
 #if os(iOS)
 /// The iPhone shell (compact width): one page per `MobileTab` (Inbox, Today, Upcoming, Browse, and the Flipboard, which the bar does
-/// not hold), each in its own `NavigationStack`, the floating island `MobileTabBar` near the bottom and the oval "+" above its right
-/// end. The island and the "+" are on every page and every pushed screen (a Group, a label, a filter); the
-/// "+" hides while a popout is up. `ContentView` applies `popoutHost` outside this view, so popouts draw
+/// not hold), each in its own `NavigationStack`, the floating island `MobileTabBar` near the bottom, the oval "+" above its right
+/// end and the Flipboard's round button above its left. They are on every page and every pushed screen (a Group, a label, a filter); the
+/// two buttons hide while a popout is up. `ContentView` applies `popoutHost` outside this view, so popouts draw
 /// over the island. On iOS 26 the island and the "+" are Liquid Glass (`hitGlass`) in one `HITGlassContainer`.
 ///
 /// `place` (kept by `ContentView`) is where the shell starts and what it reports back: the tab and what
@@ -16,8 +16,8 @@ import HITListCore
 /// and unfolding hands the sidebar the list on show here (brief 45).
 ///
 /// Where the system puts its bars in a column on one edge (the Duo's outer display, `\.islandPlacement`), the
-/// island stands upright in that column with the "+" at its foot, and the lists keep the whole height
-/// (`IslandPlacement`, brief 50). The tab, the pushed screens and any open popout stay as they are when it
+/// island stands upright in that column with the "+" at its foot, the Flipboard's button beside the "+", and the lists keep the whole
+/// height (`IslandPlacement`, brief 50). The tab, the pushed screens and any open popout stay as they are when it
 /// changes sides: only the chrome moves.
 struct MobileShell: View {
     @Environment(PopoutController.self) private var popouts
@@ -229,6 +229,10 @@ struct MobileShell: View {
                     .padding(.trailing, IslandMetrics.sideInset)
                 tabBar(axis: .horizontal)
             }
+            // Across from the "+", on its line: both are as tall.
+            .overlay(alignment: .topLeading) {
+                flipboardButton.padding(.leading, IslandMetrics.flipboardButtonInset)
+            }
         case .side(let edge):
             // Upright in the bar column, the "+" at its foot, standing on the home indicator's gap. The column
             // is the safe area on that edge, so the stack steps out of it; where the column is narrower than the
@@ -255,8 +259,17 @@ struct MobileShell: View {
             .frame(width: column)
             .ignoresSafeArea(.container, edges: edge == .leading ? .leading : .trailing)
             .transition(.opacity)
+            // Beside the "+", on its line, at the foot of the lists: under the same thumb, and the system's column keeps its room.
+            ZStack {
+                if placement.showsChrome(keyboardUp: keyboardUp) { flipboardButton.transition(.opacity) }
+            }
+            .padding(edge == .leading ? .leading : .trailing, IslandMetrics.flipboardButtonSideGap)
+            .padding(.bottom, IslandMetrics.bottomGap + BarColumnDebug.statusPad)
+            .transition(.opacity)
         }
     }
+
+    private var flipboardButton: some View { FlipboardButton(selection: $chosen, onReselect: pressedAgain) }
 
     private func tabBar(axis: Axis) -> some View {
         MobileTabBar(selection: $chosen, day: Calendar.current.component(.day, from: now), axis: axis, onReselect: pressedAgain)

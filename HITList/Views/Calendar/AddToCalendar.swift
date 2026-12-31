@@ -92,7 +92,7 @@ struct CalendarNoticeToast: View {
 
 /// Draws Add to Calendar's toast in a small window of its own over the app's, so it shows wherever the menu was
 /// used (any list, the editor's sheet on iPhone, the editor's panel on the Mac) without a list having to host it.
-/// iPhone: beside the "+", where the undo toasts sit (`PopoutHost.phoneToastInsets`); iPad: the bottom-trailing
+/// iPhone: above the "+", where the undo toasts sit (`PopoutHost.phoneToastInsets`); iPad: the bottom-trailing
 /// corner above its floating "+"; Mac: the window's bottom-trailing corner, where a list's toast sits (clear of the
 /// editor panel and its Confirm). Gone with the notice.
 @MainActor
