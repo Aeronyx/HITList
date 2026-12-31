@@ -246,9 +246,14 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
             if !isFree, !trip.isAnswered, trouble.kind == .network { askedInVain(trip) }
             if trouble.isBinding, let wait = trouble.retryAfter { limit = (clock.now + wait, trouble) }
 
-            let next = isStopped ? nil
-                : isFree ? (surroundings().isReachable ? 0 : nil)
-                : counted < allowed && (counted < 2 || clock.now - since < patience.inAll) ? wait(after: trouble, outcome.ending) : nil
+            var next: TimeInterval?
+            if isStopped {
+                next = nil
+            } else if isFree {
+                next = surroundings().isReachable ? 0 : nil
+            } else if counted < allowed, counted < 2 || clock.now - since < patience.inAll {
+                next = wait(after: trouble, outcome.ending)
+            }
             say(trip, outcome.ending, trouble, number: number, of: allowed, next: next)
             if let next {
                 if !trouble.isBinding { await rest(work, next, isBinding: false) }

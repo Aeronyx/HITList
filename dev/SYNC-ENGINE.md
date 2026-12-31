@@ -683,7 +683,8 @@ owners, and items iCloud never held travelling into another account.
   at all), after the engine's Development side had been reset; the Mac to the phone was, within seconds, and in
   round 31 both were. On a Mac with a TestFlight build and a Debug build of one bundle the two register different
   push tokens, which may be the whole of it. George's first week on real builds says: the sync log's "Sync for a
-  push" lines. **A push that has to launch the app** is still unproven (the phone locked before the test).
+  push" lines. **A push that has to launch the app** does launch it (his iPhone's log of 1.0.3); until round 45 the
+  engine answered it too early and nothing was fetched (section 6a).
 - **The engine in Production**: nothing has run there. Stage 5 is that proof.
 - **One contract suite run against both the pretend iCloud and CloudKit** (stage 2, item 6): not built. The probe
   proves the transport's rules on the service in the mode the app now runs; the pump is proven on the pretend
@@ -704,8 +705,13 @@ owners, and items iCloud never held travelling into another account.
   sentence shows in Settings.
 - **Records owed** (brief 149's "brain gap"): a fetch that left records owed is still not counted as whole from
   its first telling, and the owed words show from the second fetch.
-- **The status line shows iCloud's own words** for passing trouble that has lasted a while
-  (`SyncStatus.lastError`), raw. Holds have plain words; this does not yet.
+- **Closed in round 45** (brief 240): the status line no longer shows iCloud's own words, raw, for trouble that lasts
+  (section 10).
+- **What only real iCloud can show of round 45** (nothing in that brief asked it): that Apple's engine lets go of a hanging
+  request within the three seconds T15 gives it, and how one made anew in its place behaves (the log says "the engine
+  answered nothing, its own cancel among it" if that ever happens); how much of the 15 s of T17 a healthy phone needs on a
+  bad line (the log's "given up, no answer in 15 s" followed by "went through on try 2" says that it was too short);
+  and whether iCloud Private Relay is ever taken for a VPN (section 10's second line).
 - **A device reinstalled or new comes up on the mirror** with stale data until it is moved (section 11): fine while
   only George's devices move. Stage 6 answers it without a rule of its own: the device downloads the mirror's
   frozen copy, finds the zone (R2), follows, and the merge settles it (nothing deleted on the engine since comes
