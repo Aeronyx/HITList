@@ -16,6 +16,9 @@ import HITListCore
 /// under the keyboard.
 @MainActor
 final class SubtaskFieldTests: XCTestCase {
+    /// They outlive the windows' views (`PopoutCloseTests`).
+    private static var kept: [ModelContainer] = []
+
     private func spin(_ seconds: TimeInterval, until done: () -> Bool = { false }) {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end, !done() { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
@@ -170,9 +173,6 @@ final class SubtaskFieldTests: XCTestCase {
 
     #if os(macOS)
     // MARK: The Mac's editor
-
-    /// They outlive the windows' views (`PopoutCloseTests`).
-    private static var kept: [ModelContainer] = []
 
     /// "Add Sub-task" in the Mac's editor, the keys coming as an event queue hands them over: Return, then the next one's letters
     /// at once. Each sub-task has its own, all of them.
