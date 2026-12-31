@@ -356,6 +356,13 @@ bar's. Both kinds of button are `TabButton`. **To move the round one**: its size
 - A page asks something of the shell through `mobileChrome?.pages` (`ShellPages`), never through a closure or a `Binding` it is handed.
 - What answers a press is drawn first and by itself (`IslandPill`), the page a frame later (`MobileShell.turn(to:)`).
 
+## Notices (`HITList/Views/Notices/`, round 45)
+What HITList has to say by itself (an update is out; what iOS's question about the icon's number is for) is a `Notice` offered to
+`NoticeDesk.shared`, never a card, sheet or alert of its own. The desk shows one at a time, once HITList has been in front for
+four seconds with nothing over the lists, and the next only after the person has left and come back. `holds` is asked at that
+moment, so nothing settled is said; `shown` is where "once" is written down. A symbol, a title, two sentences at most, "Not now"
+and one button: above the "+" on the iPhone, at the window's top right on the Mac, the iPad and the Duo's inner display.
+
 ## Notes for builders
 - `HITMenuRow("Title") { … }` with a statement closure is a tappable row; a closure that returns a
   view is the trailing control. Keep action closures non-empty.

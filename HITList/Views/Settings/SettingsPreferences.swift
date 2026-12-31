@@ -47,9 +47,13 @@ extension Preferences {
         }
     }
 
-    /// The app icon badge shows the count of overdue + today's open tasks (set by `NotificationScheduler`).
+    /// The app icon badge shows how many tasks are due today (`BadgePlan`, set by `NotificationScheduler`). On unless somebody
+    /// switched it off (round 45; until 1.0.3 it was off unless somebody switched it on, and counted the overdue ones too).
     static let showBadge = "pref.showBadge"
-    static let showBadgeDefault = false
+    static let showBadgeDefault = true
+    /// "Include overdue tasks", under it.
+    static let badgeIncludesOverdueKey = "pref.badge.includesOverdue"
+    static let badgeIncludesOverdueDefault = false
 
     // MARK: Lists (briefs 57, 61)
 
@@ -111,6 +115,7 @@ extension Preferences {
     }
 
     static var isBadgeOn: Bool { value(showBadge, default: showBadgeDefault) }
+    static var badgeIncludesOverdue: Bool { value(badgeIncludesOverdueKey, default: badgeIncludesOverdueDefault) }
 
     /// The page the iPhone opens on: the stored one if it names a page, otherwise Today. The Flipboard is one still, though the bar
     /// has no button for it any more, and Browse is one again (a "browse" stored before 0.6.0 opened on Today meanwhile).

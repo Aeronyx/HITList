@@ -24,7 +24,7 @@ enum LaunchScreenProbe {
     /// or field being typed in (the Mac's quick-add card and add rows: brief 209).
     static func isScreenClear() -> Bool {
         clear(surface: isSurfaceClear(), askingForNotifications: NotificationScheduler.isAskingForPermission,
-              cardOpen: PopoutController.isAnyCardOpen)
+              cardOpen: PopoutController.isAnyCardOpen || NoticeDesk.shared.card != nil)
     }
 
     /// Brief 209, review 4 and 8: the screen is clear only when nothing covers it, the system's notification question

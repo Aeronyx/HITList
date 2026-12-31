@@ -67,6 +67,8 @@ struct HITListApp: App {
         #if DEBUG
         TaskActions.seedSyncLoadIfRequested(in: context) // a store of a few thousand tasks, to time a first sync
         TaskActions.seedGrownStoreIfRequested(in: context) // brief 193: a store shaped like his after the import
+        FlipboardDebug.seedBoardResetIfRequested(in: context) // round 45: a Switchboard that resets in a minute
+        FlipboardDebug.seedSwitchesLeftIfRequested(in: context) // round 45: switches due three days ago
         TaskActions.seedFromNewestBackupIfRequested(in: context) // the move's rehearsal: a side store from the newest backup
         #endif
         // Imports arrive in bursts (one event per zone fetch); dedupe once the burst settles.
@@ -98,9 +100,7 @@ struct HITListApp: App {
         SyncEngineAutoMove.Runner.start(container: container)
         SyncEngineMoveFinish.install(container: container)
         if !isTesting { SyncEngineMoveCheck.startIfDue() } // a device the app moved checks itself once, at rest
-        #if os(macOS)
-        AppUpdate.start() // brief 186: the update dot (a newer build on disk, or a newer version out)
-        #endif
+        AppUpdate.start() // brief 186, and since round 45 on every platform: a newer version is out
     }
 
     var body: some Scene {

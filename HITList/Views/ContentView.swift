@@ -81,6 +81,7 @@ struct ContentView: View {
         #if (DEBUG || RESPONSE_PROBE) && os(iOS)
         .onAppear { ResponseProbe.startIfAsked() } // brief 164: `-responseProbe YES` times every tap's answer
         #endif
+        .noticeHost(shell) // round 45: what HITList has to say by itself, on one card under any that a person opens
         .popoutHost(popouts, style: PopoutHost.Style(shell))
         .hoverWindow()
         // The Duo's outer display: the island follows the system's vertical bar (brief 50).

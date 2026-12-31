@@ -22,7 +22,8 @@ struct DataStats: Equatable {
         stats.completedTasks = try context.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isCompleted }))
         let dated = FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isCompleted && $0.dueDate != nil })
         stats.overdueTasks = try context.fetch(dated).filter { task in
-            guard let due = task.dueDate else { return false }
+            // A Flipboard switch is never overdue: on the Flipboard only, or one of today's (round 45).
+            guard let due = task.dueDate, !Flipboard.isMember(task) else { return false }
             return DueFormatter.isOverdue(due, hasTime: task.hasDueTime, isCompleted: false, now: now, calendar: calendar)
         }.count
         stats.groups = try context.fetchCount(FetchDescriptor<Project>())

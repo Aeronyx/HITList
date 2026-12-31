@@ -558,7 +558,7 @@ struct ClaudeToolHandler {
 
     /// "2026-11-05" for an all-day date, "2026-11-05T15:00:00-05:00" with a time.
     func dueJSON(_ task: TaskItem) -> JSONValue? {
-        guard let due = task.dueDate else { return nil }
+        guard let due = FlipboardSwitch.shownDueDate(for: task, now: now, calendar: calendar) else { return nil }
         return .string(task.hasDueTime ? timeString(due) : dayString(due))
     }
 

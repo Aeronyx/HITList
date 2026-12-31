@@ -525,10 +525,10 @@ struct TaskPopout: View {
     }
 
     private func dateRow(now: Date, shown: EditorFields) -> some View {
-        let due = shown.dueDate
+        let (due, colorsByTime) = SwitchToday.editorDue(shown, of: task, now: now) // its own date, or today for a switch that waits
         return EditorRow(due.map { DueFormatter.text(for: $0, hasTime: shown.hasDueTime, now: now) } ?? "No date",
                          systemImage: "calendar",
-                         tint: due == nil ? Theme.secondaryText : PopoutTint.date(due, hasTime: shown.hasDueTime, now: now),
+                         tint: due == nil ? Theme.secondaryText : PopoutTint.date(due, hasTime: colorsByTime, now: now),
                          isPlaceholder: due == nil, action: { openChip = .date }) {
             if let rule = shown.recurrence {
                 HStack(spacing: 4) {

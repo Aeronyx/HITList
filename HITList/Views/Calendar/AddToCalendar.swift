@@ -24,7 +24,7 @@ struct AddToCalendarButton: View {
     /// Reads the task now (an editor's unsaved typing included) and adds it.
     @MainActor
     static func add(_ task: TaskItem) {
-        guard let due = task.dueDate else { return }
+        guard let due = FlipboardSwitch.shownDueDate(for: task, now: Date()) else { return } // today, for a switch that waits
         CalendarNoticeWindow.shared.install()
         PopoutController.dismissSoloToasts() // its notice shows where a move's toast does: one at a time (brief 213)
         let id = task.id, title = task.title, notes = task.notes, hasTime = task.hasDueTime
