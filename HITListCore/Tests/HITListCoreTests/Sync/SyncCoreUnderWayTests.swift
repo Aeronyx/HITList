@@ -19,7 +19,7 @@ final class SyncCoreUnderWayTests: XCTestCase {
         await phone.core.localChanged([taskKey("a")])
         await phone.road.hang(after: 1, onceTaken: true) // the fetch goes through, and iCloud takes the save
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         let arrived = await phone.cloud.record(taskKey("a"))
         XCTAssertEqual(arrived?.record["title"], .string("Call the plumber"), "setup: it is in iCloud, and nobody heard")
 
@@ -28,7 +28,7 @@ final class SyncCoreUnderWayTests: XCTestCase {
         await phone.road.hang() // the second try carries the change, and hangs before iCloud has it
         phone.clock.advance(by: 16)
         await until { phone.around.tries.count == 1 }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         phone.clock.advance(by: 16)
         _ = await sync.result
 
@@ -47,13 +47,13 @@ final class SyncCoreUnderWayTests: XCTestCase {
         await phone.core.localChanged([taskKey("a")])
         await phone.road.hang(after: 1, onceTaken: true)
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         await phone.store.edit(taskKey("a"), later("Call the plumber about the tap", by: 5))
         await phone.core.localChanged([taskKey("a")])
         await phone.road.hang()
         phone.clock.advance(by: 16)
         await until { phone.around.tries.count == 1 }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         await phone.core.stop()
         _ = await sync.result
 

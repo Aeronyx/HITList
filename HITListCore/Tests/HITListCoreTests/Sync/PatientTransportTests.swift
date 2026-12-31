@@ -29,6 +29,15 @@ final class PatientTransportTests: XCTestCase {
         let clock: ManualSyncClock
         let around: Around
 
+        /// Whether a request hangs whose patience is being counted (`seconds` to go). The clock is asked first: whoever an
+        /// `advance` wakes is off it in the same breath, while "it hangs" stays true of the last request until that one has been
+        /// given up. The other way round the two answers may be of two requests, and a clock moved on then runs ahead of the
+        /// one whose patience has just begun: its time never comes (2026-12-31, on GitHub's slow iPhone).
+        func hangs(for seconds: TimeInterval? = nil) async -> Bool {
+            guard clock.asleep > 0, seconds == nil || clock.untilNext == seconds else { return false }
+            return await road.isHanging
+        }
+
         init(_ records: [SyncRecord] = [], cloud: FakeCloud = FakeCloud(), store: MemoryLocalStore? = nil, ledger: MemoryLedger? = nil,
              options: FakeTransport.Options = .init(), patience: PatientTransport.Patience = .standard, clock: ManualSyncClock = ManualSyncClock(),
              around: Around = Around()) {
@@ -242,7 +251,7 @@ final class PatientTransportTests: XCTestCase {
         await fromElsewhere(phone.cloud, "a")
         await phone.road.hang()
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.untilNext == 15 }
+        await until { await phone.hangs(for: 15) }
         phone.clock.advance(by: 14)
         for _ in 0..<50 { await Task.yield() }
         let still = await phone.road.isHanging
@@ -260,11 +269,11 @@ final class PatientTransportTests: XCTestCase {
         let phone = try await Phone().ready()
         await phone.road.hang()
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         await phone.road.hang()
         phone.clock.advance(by: 15)
         await until { phone.around.tries.count == 1 }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         phone.clock.advance(by: 15)
         let answer = await sync.result
         XCTAssertThrowsError(try answer.get())
@@ -348,7 +357,7 @@ final class PatientTransportTests: XCTestCase {
         await phone.core.start()
         await phone.road.hang(after: 1)
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         let first = try await phone.store.records().count
         XCTAssertGreaterThan(first, 0, "setup: a page has arrived")
         phone.clock.advance(by: 50)
@@ -368,7 +377,7 @@ final class PatientTransportTests: XCTestCase {
         await phone.core.start()
         await phone.road.hang(after: 2)
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         phone.clock.advance(by: 75)
         try await sync.value
         let all = try await phone.store.records().count
@@ -408,7 +417,7 @@ final class PatientTransportTests: XCTestCase {
         await phone.core.localChanged([profileKey])
         await phone.road.hang(after: 1) // the fetch goes through
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         phone.clock.advance(by: 50)
         for _ in 0..<200 { await Task.yield() }
         XCTAssertEqual(phone.around.tries.count, 0, "on its way")
@@ -436,7 +445,7 @@ final class PatientTransportTests: XCTestCase {
         await phone.core.localChanged([taskKey("mine")])
         await phone.road.hang(after: 1)
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         XCTAssertLessThanOrEqual(try XCTUnwrap(phone.clock.untilNext), 15.5)
         phone.clock.advance(by: 16)
         try await sync.value
@@ -514,7 +523,7 @@ final class PatientTransportTests: XCTestCase {
         await phone.core.start()
         await phone.road.hang(after: 1)
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         phone.clock.advance(by: 12)
         await phone.patient.sign(.path)
         try await sync.value
@@ -556,7 +565,7 @@ final class PatientTransportTests: XCTestCase {
         await fromElsewhere(phone.cloud, "a")
         await phone.road.hang()
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         phone.clock.standStill(for: 640)
         await phone.road.letGo(failing: true)
         try await sync.value
@@ -572,7 +581,7 @@ final class PatientTransportTests: XCTestCase {
         let phone = try await Phone().ready()
         await phone.road.hang()
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         phone.clock.advance(by: 640)
         try await sync.value
         XCTAssertEqual(phone.around.tries.first?.ending, .stoodStill)
@@ -598,7 +607,7 @@ final class PatientTransportTests: XCTestCase {
             let phone = try await Phone().ready()
             await phone.road.hang()
             let sync = Task { try await phone.core.syncNow() }
-            await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+            await until { await phone.hangs() }
             phone.clock.advance(by: 1)
             await phone.patient.sign(sign)
             let still = await phone.road.isHanging
@@ -618,12 +627,12 @@ final class PatientTransportTests: XCTestCase {
             let phone = try await Phone().ready()
             await phone.road.hang()
             let sync = Task { try await phone.core.syncNow() }
-            await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+            await until { await phone.hangs() }
             await phone.road.hang() // the next hangs too
             phone.clock.advance(by: 3)
             await phone.patient.sign(sign)
             await until { phone.around.tries.count == 1 }
-            await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+            await until { await phone.hangs() }
             phone.clock.advance(by: 3)
             await phone.patient.sign(sign)
             let still = await phone.road.isHanging
@@ -649,7 +658,7 @@ final class PatientTransportTests: XCTestCase {
         await phone.road.hang()
         while !over.isSet, rounds < 400 {
             rounds += 1
-            await until { await phone.road.isHanging && phone.clock.asleep > 0 || over.isSet }
+            await until { await phone.hangs() || over.isSet }
             if over.isSet { break }
             let tries = phone.around.tries.count
             if age >= 20 {
@@ -694,7 +703,7 @@ final class PatientTransportTests: XCTestCase {
         var rounds = 0
         while !over.isSet, rounds < 200 {
             rounds += 1
-            await until { await phone.road.isHanging && phone.clock.asleep > 0 || over.isSet }
+            await until { await phone.hangs() || over.isSet }
             await phone.road.hang()
             phone.clock.advance(by: 4)
             await phone.patient.sign(.front)
@@ -766,7 +775,7 @@ final class PatientTransportTests: XCTestCase {
         await phone.core.localChanged([taskKey("a")])
         await phone.road.hang(after: 0)
         let sync = Task { try await phone.core.syncNow() }
-        await until { await phone.road.isHanging && phone.clock.asleep > 0 }
+        await until { await phone.hangs() }
         await phone.core.stop()
         let answer = await sync.result
         XCTAssertThrowsError(try answer.get())

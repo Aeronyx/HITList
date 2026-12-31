@@ -8,16 +8,28 @@ import HITListCore
 @MainActor
 final class SyncEngineAskingTests: XCTestCase {
     private var cloud: FakeCloud!
-    private var engines: [SyncEngine] = []
+    private var phones: [Phone] = []
+    private var watch: Task<Void, Never>?
 
     override func setUp() async throws {
         cloud = FakeCloud()
-        engines = []
+        phones = []
+        // Nothing here waits for good. What still stands after three minutes has failed, and all that hangs goes on, so that the
+        // tests after this one have their turn (one that stood still took the whole suite with it).
+        watch = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(180))) != nil else { return }
+            XCTFail("it stood still for three minutes")
+            while !Task.isCancelled {
+                for phone in self?.phones ?? [] { await phone.letEverythingGo() }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
     }
 
     override func tearDown() async throws {
-        for engine in engines { await engine.stop() }
-        engines = []
+        watch?.cancel()
+        for phone in phones { await phone.engine.stop() }
+        phones = []
         cloud = nil
     }
 
@@ -34,6 +46,22 @@ final class SyncEngineAskingTests: XCTestCase {
         let lines: Lines
         var context: ModelContext { engine.container.mainContext }
         func titles() throws -> [String] { try context.fetch(FetchDescriptor<TaskItem>()).map(\.title).sorted() }
+
+        /// Whether a request hangs whose patience is being counted (`seconds` to go). The clock is asked first: whoever an
+        /// `advance` wakes is off it in the same breath, while "it hangs" stays true of the last request until that one has been
+        /// given up. The other way round the two answers may be of two requests, and a clock moved on then runs ahead of the one
+        /// whose patience has just begun: its time never comes.
+        func hangs(for seconds: TimeInterval? = nil) async -> Bool {
+            guard clock.asleep > 0, seconds == nil || clock.untilNext == seconds else { return false }
+            return await fake.isHanging
+        }
+
+        func letEverythingGo() async {
+            await road.open()
+            await fake.hangNoMore()
+            await fake.letGo()
+            clock.advance(by: 60)
+        }
     }
 
     final class Lines { var all: [String] = [] }
@@ -50,10 +78,11 @@ final class SyncEngineAskingTests: XCTestCase {
             road = SlowStart(FakeTransport(cloud: cloud, device: "Phone", state: ledger), isOpen: isOpen)
             return road
         }
-        engines.append(engine)
         let lines = Lines()
         engine.echo = { lines.all.append($0) }
-        return Phone(engine: engine, road: road, clock: clock, place: place, board: board, lines: lines)
+        let phone = Phone(engine: engine, road: road, clock: clock, place: place, board: board, lines: lines)
+        phones.append(phone)
+        return phone
     }
 
     /// Another device's task, waiting in iCloud.
@@ -63,21 +92,21 @@ final class SyncEngineAskingTests: XCTestCase {
         await cloud.poke(record.key, record.fields.mapValues { Optional($0) })
     }
 
-    /// Lets everybody have their turn until `condition` holds: 20 s at the most, on a Mac with others at work.
+    /// Lets everybody have their turn until `condition` holds: a minute at the most, on a Mac with others at work.
     private func until(_ what: String, at state: () -> String = { "" }, _ condition: () async -> Bool, file: StaticString = #filePath,
                        line: UInt = #line) async {
-        for _ in 0..<10_000 {
+        let end = ContinuousClock.now + .seconds(60)
+        while ContinuousClock.now < end {
             if await condition() { return }
             try? await Task.sleep(for: .milliseconds(2))
         }
         XCTFail("never: \(what) \(state())", file: file, line: line)
     }
 
-    /// Until a request hangs whose patience, `seconds`, begins to be counted now. (That something hangs and somebody sleeps is also true for a
-    /// moment after a try was given up: a clock moved on then runs ahead of the next one, whose time never comes.)
+    /// Until a request hangs whose patience, `seconds`, begins to be counted now (`Phone.hangs`).
     private func untilItHangs(_ phone: Phone, for seconds: TimeInterval, line: UInt = #line) async {
         await until("it hangs", at: { "\(phone.clock.asleep) asleep, the next for \(phone.clock.untilNext ?? -1) s" },
-                    { await phone.fake.isHanging && phone.clock.untilNext == seconds }, line: line)
+                    { await phone.hangs(for: seconds) }, line: line)
     }
 
     // MARK: - A push that launches the app
@@ -182,7 +211,7 @@ final class SyncEngineAskingTests: XCTestCase {
         await phone.engine.start()
         await phone.fake.hang()
         let stuck = Task { await phone.engine.syncNow(reason: "a change waiting") }
-        await until("it hangs") { await phone.fake.isHanging && phone.clock.asleep > 0 }
+        await until("it hangs") { await phone.hangs() }
         phone.clock.advance(by: 5)
         await fromTheMac("From the Mac")
         phone.engine.networkLives(.push)
@@ -200,7 +229,7 @@ final class SyncEngineAskingTests: XCTestCase {
         await phone.engine.start()
         await phone.fake.hang()
         let stuck = Task { await phone.engine.syncNow(reason: "a change waiting") }
-        await until("it hangs") { await phone.fake.isHanging && phone.clock.asleep > 0 }
+        await until("it hangs") { await phone.hangs() }
         phone.clock.standStill(for: 640) // suspended
         await fromTheMac("From the Mac")
         await phone.fake.letGo(failing: true) // what the system had kept for us
