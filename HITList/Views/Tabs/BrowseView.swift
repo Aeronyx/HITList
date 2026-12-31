@@ -157,14 +157,16 @@ struct BrowseView: View {
         return BrowseProfileButton.room(barWidth: barWidth)
     }
 
-    /// Top left. Plain on iOS 26 (outside the toolbar's shared glass), like the sync bolt.
+    /// Top left, the picture on the edge the title and the search field share: the button gives back its own room for the finger there.
+    /// Plain on iOS 26 (outside the toolbar's shared glass), like the sync bolt.
     @ToolbarContentBuilder
     private var profileItem: some ToolbarContent {
+        let button = profileButton.padding(.leading, -HITSpacing.xs)
         if #available(iOS 26, *) {
-            ToolbarItem(placement: .topBarLeading) { profileButton }
+            ToolbarItem(placement: .topBarLeading) { button }
                 .sharedBackgroundVisibility(.hidden)
         } else {
-            ToolbarItem(placement: .topBarLeading) { profileButton }
+            ToolbarItem(placement: .topBarLeading) { button }
         }
     }
 
