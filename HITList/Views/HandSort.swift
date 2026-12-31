@@ -99,11 +99,25 @@ private struct HandDropTarget: NSViewRepresentable {
         /// The mouse is the row's.
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        private func landing(_ drag: any NSDraggingInfo) -> (task: UUID, edge: VerticalEdge, offset: Int)? {
-            target?.landing(at: convert(drag.draggingLocation, from: nil).y, of: bounds.height)
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { HandDropEnd.shared.rows.add(self) }
         }
 
-        private func show(_ edge: VerticalEdge?) { if target?.line != edge { target?.line = edge } }
+        /// `y` down from the top of what `hand`'s list shows, down from this row's; nil where that is another row's, or none's.
+        func place(of y: CGFloat, in hand: HandSort) -> CGFloat? {
+            guard target?.hand.popouts === hand.popouts, !isHiddenOrHasHiddenAncestor, let list = enclosingScrollView else { return nil }
+            let place = convert(NSPoint(x: 0, y: y + list.contentInsets.top), from: list).y
+            return bounds.minY <= place && place < bounds.maxY ? place : nil
+        }
+
+        func landing(at y: CGFloat) -> (task: UUID, edge: VerticalEdge, offset: Int)? { target?.landing(at: y, of: bounds.height) }
+
+        private func landing(_ drag: any NSDraggingInfo) -> (task: UUID, edge: VerticalEdge, offset: Int)? {
+            landing(at: convert(drag.draggingLocation, from: nil).y)
+        }
+
+        func show(_ edge: VerticalEdge?) { if target?.line != edge { target?.line = edge } }
 
         override func draggingEntered(_ drag: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(drag) }
 
@@ -124,15 +138,39 @@ private struct HandDropTarget: NSViewRepresentable {
     }
 }
 
-/// The window whose list, sorted by hand, a drag is over but over none of its rows. Only the last row asks.
+/// A drag over a list sorted by hand but over none of its rows, which only the list hears of. Beside a row it is as over it: the list
+/// draws its rows 16 pt short of its own edges, and the six dots stand at the very edge of a row, so that a drag begun there is soon
+/// beside them. Else it is above the first or below the last.
 @MainActor @Observable
 final class HandDropEnd {
     static let shared = HandDropEnd()
+    /// The window of the list whose last row shows the line under it. Only the last row asks.
     private var window: ObjectIdentifier?
+    @ObservationIgnored fileprivate let rows = NSHashTable<HandDropTarget.TargetView>.weakObjects()
+    @ObservationIgnored private weak var beside: HandDropTarget.TargetView?
 
     func isOver(_ hand: HandSort) -> Bool { window == ObjectIdentifier(hand.popouts) }
 
-    func set(_ hand: HandSort?) {
+    /// Where the dragged row lands, let go `y` down from the top of what the list shows, and the line that says so; nil where it would
+    /// not move.
+    func landing(at y: CGFloat, in hand: HandSort) -> Int? {
+        for row in rows.allObjects {
+            guard let place = row.place(of: y, in: hand) else { continue }
+            let landing = row.landing(at: place)
+            show(landing?.edge, beside: row)
+            return landing?.offset
+        }
+        let end = y < 30 ? 0 : hand.rows.count, lands = TaskDrag.current.map { hand.moves($0.id, to: end) } ?? false
+        show(under: lands && end > 0 ? hand : nil)
+        return lands ? end : nil
+    }
+
+    func clear() { show() }
+
+    private func show(_ edge: VerticalEdge? = nil, beside row: HandDropTarget.TargetView? = nil, under hand: HandSort? = nil) {
+        if beside !== row { beside?.show(nil) }
+        beside = row
+        row?.show(edge)
         let new = hand.map { ObjectIdentifier($0.popouts) }
         if window != new { window = new }
     }
