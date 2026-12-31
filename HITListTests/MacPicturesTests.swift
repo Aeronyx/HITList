@@ -93,6 +93,15 @@ final class MacPicturesTests: XCTestCase {
         try picture("mac moved toast")
     }
 
+    /// An update is out (round 45): at the window's top right, over the lists and under the gear, clear of the toasts' corner.
+    func testPicturesOfTheUpdateCard() async throws {
+        await open(ContentView(), size: NSSize(width: 1120, height: 740))
+        defer { NoticeDesk.shared.withdraw(.update) }
+        NoticeDesk.shared.say(Notice(topic: .update, symbol: "arrow.down.circle", title: "HITList 1.0.5 is out", action: AppUpdateWords.update, act: {}))
+        await spin(1)
+        try picture("mac update card")
+    }
+
     /// Each screen as the detail column shows it.
     func testPicturesOfTheScreens() async throws {
         let groups = try container.mainContext.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.name)]))

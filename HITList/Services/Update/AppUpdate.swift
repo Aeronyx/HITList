@@ -1,21 +1,26 @@
 #if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import OSLog
 
-/// Brief 186: whether a newer HITList is ready on this Mac (a newer build on disk: restart to use it) or released (a
-/// newer version is out, not on this Mac yet). One observable thing; the sidebar's dot and Settings → About read it.
+/// Whether a newer HITList is out (brief 186 on the Mac; round 45 on the iPhone and iPad too). One observable thing: the card that
+/// slides in once for each version (`NoticeDesk`), the dot on Settings and the row at its top all read it.
 ///
-/// - **Ready** is read from the disk when the app becomes active, when the Mac wakes, and when the bundle changes
-///   (`BundleWatch`). The first sighting of each newer build is one line in the app's log (category storage).
-/// - **Released** is asked from outside at most once a day, on becoming active, and only by a TestFlight or App Store
-///   build on the real store (`AppUpdateRules.source`). Any failure is silence. Kept: the day of the last check, what
-///   it said and whom it asked (believed only by a build that asks the same), and after no answer when it was tried.
+/// - **Ready**, on the Mac alone: a newer build is on disk, and a restart uses it. Read when the app becomes active, when the Mac
+///   wakes, and when the bundle changes (`BundleWatch`). The first sighting of each newer build is one line in the app's log
+///   (category storage).
+/// - **Released**: a newer version is out and not here yet. Asked from outside at launch and on coming forward, no sooner than four
+///   hours after the last answer, and only by a TestFlight or App Store build on the real store (`AppUpdateRules.source`). Any
+///   failure is silence. Kept: when the last check was, what it said and whom it asked (believed only by a build that asks the same),
+///   after no answer when it was tried, and which version the card has told of.
 /// - Nothing is armed at rest: no timer, no poll; events only.
 @MainActor
 @Observable
 final class AppUpdate {
-    /// What the app reads; created by `start()` on the Mac's launch.
+    /// What the app reads; created by `start()` at launch.
     private(set) static var shared: AppUpdate?
 
     private(set) var state: AppUpdateState = .none
@@ -25,13 +30,16 @@ final class AppUpdate {
     @ObservationIgnored private(set) var sightings: [String] = []
 
     enum Keys {
-        static let lastCheckDay = "appUpdate.lastCheckDay"
+        /// When the last answer came (round 45: a moment; until 1.0.3 "appUpdate.lastCheckDay" held the day).
+        static let lastCheck = "appUpdate.lastCheck"
         static let lastRelease = "appUpdate.lastRelease"
         /// When the last check with no answer was made: the next waits an hour. An answer removes it (brief 197, F5).
         static let lastAttempt = "appUpdate.lastAttempt"
         /// Whom the last answered check asked (`AppUpdateSource.rawValue`), written with its day and its release
         /// (brief 197, F4): the two are believed only by a build that asks the same source.
         static let lastSource = "appUpdate.lastSource"
+        /// The version the card has told of (`AppUpdateWords.versionText`): once each.
+        static let told = "appUpdate.told"
     }
 
     /// What the sync log says when Update and Restart relaunches (`SyncRecovery.relaunch`'s reason).
@@ -46,10 +54,11 @@ final class AppUpdate {
 
     struct Environment {
         var running: AppBuild
+        #if os(macOS)
         var bundleURL: URL
+        #endif
         var defaults: UserDefaults
         var now: () -> Date
-        var calendar: Calendar
         /// Whom the outside check asks; nil: nobody (a Debug build, a side store, a build from Xcode).
         var source: AppUpdateSource?
         /// Debug: the outside check asks this file instead, at each launch (`-appUpdateFeed`).
@@ -57,6 +66,7 @@ final class AppUpdate {
         /// Debug: the state is this, whatever is read (`-appUpdateState`).
         var forced: AppUpdateState?
         var fetch: (URL) async -> Data?
+        #if os(macOS)
         var cardOpen: () -> Bool
         var somethingPresented: () -> Bool
         var relaunchReopensStore: Bool
@@ -66,6 +76,12 @@ final class AppUpdate {
         var open: (String) -> Bool
         /// Opens a URL (the App Store's Updates page); false when the system would not.
         var openURL: (URL) -> Bool = { _ in false }
+        #else
+        /// Leaves for TestFlight or the App Store; false when iOS would not.
+        var leave: @MainActor (URL) async -> Bool
+        #endif
+        /// Where the card slides in; nil: the app's.
+        var desk: NoticeDesk? = nil
         /// The whole answer, as the live request tells it (round 3): an answer, a 404 from the host asked, or none.
         /// Nil: `fetch`'s data is an answer and its nil is none (the tests' short form).
         var outcome: ((URL) async -> AppUpdateFetchOutcome)? = nil
@@ -73,12 +89,16 @@ final class AppUpdate {
 
     @ObservationIgnored private let environment: Environment
     @ObservationIgnored private var release: AppRelease?
-    @ObservationIgnored private var lastCheckDay: String?
+    @ObservationIgnored private var lastCheck: Date?
     @ObservationIgnored private var lastAttempt: Date?
     @ObservationIgnored private var seenBuild: Int?
     @ObservationIgnored private var checking = false
     @ObservationIgnored private var askedThisLaunch = false
+    /// Update was pressed on the card: what keeps it from working is said there again.
+    @ObservationIgnored private var pressedOnTheCard = false
+    #if os(macOS)
     @ObservationIgnored private var watch: BundleWatch?
+    #endif
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     private static let log = Logger(subsystem: "com.trammells.hitlist", category: "storage")
@@ -91,16 +111,16 @@ final class AppUpdate {
         // Store version, and asks the App Store that day; what 0.9.21 kept names no source and is asked again once.
         let kept = environment.defaults.string(forKey: Keys.lastSource).flatMap(AppUpdateSource.init(rawValue:))
         guard let kept, kept == Self.asking(environment) else { return }
-        lastCheckDay = environment.defaults.string(forKey: Keys.lastCheckDay)
+        lastCheck = environment.defaults.object(forKey: Keys.lastCheck) as? Date
         if let data = environment.defaults.data(forKey: Keys.lastRelease) {
             release = try? JSONDecoder().decode(AppRelease.self, from: data)
         }
     }
 
-    // MARK: - Starting on the Mac
+    // MARK: - Starting
 
-    /// Called once from `HITListApp.init` on the Mac: reads the disk, watches the bundle, listens for the app's
-    /// activation and the Mac's wake. Never in a process hosting unit tests (review 1, item 9).
+    /// Called once from `HITListApp.init`: listens for the app's activation, which the launch is one of; on the Mac it also reads the
+    /// disk, watches the bundle and hears the Mac wake. Never in a process hosting unit tests (review 1, item 9).
     static func start(environment processEnvironment: [String: String] = ProcessInfo.processInfo.environment) {
         guard shared == nil, processEnvironment["XCTestConfigurationFilePath"] == nil else { return }
         let update = AppUpdate(environment: .live)
@@ -110,33 +130,44 @@ final class AppUpdate {
 
     private func begin() {
         refresh(.launch)
+        #if os(macOS)
         let watch = BundleWatch(bundleURL: environment.bundleURL) { [weak self] in self?.refresh(.bundleChanged) }
         watch.arm()
         self.watch = watch
         Self.log.notice("Update: watching \(watch.armedCount, privacy: .public) paths of the bundle; its folder \(watch.watchesFolder ? "too" : "not (the sandbox)", privacy: .public)")
-        let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh(.wake) }
+        })
+        let becameActive = NSApplication.didBecomeActiveNotification
+        #else
+        let becameActive = UIApplication.didBecomeActiveNotification
+        #endif
+        observers.append(NotificationCenter.default.addObserver(forName: becameActive, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.refresh(.becameActive)
                 Task { await self.checkOutsideIfDue() }
             }
         })
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh(.wake) }
-        })
     }
 
     // MARK: - Reading
 
-    /// Reads the bundle on disk and settles the state from it and from what the last outside check said.
+    /// Reads the bundle on disk (the Mac's) and settles the state from it and from what the last outside check said.
     func refresh(_ moment: Moment) {
         if let forced = environment.forced {
-            if state != forced { state = forced }
+            if state != forced {
+                state = forced
+                tell()
+            }
             return
         }
         let now = environment.now()
+        #if os(macOS)
         let onDisk = AppUpdateRules.buildOnDisk(bundleURL: environment.bundleURL)
+        #else
+        let onDisk: AppBuild? = nil // iOS closes the app to put a new one in its place
+        #endif
         if let onDisk, AppUpdateRules.isNewer(onDisk, than: environment.running), seenBuild != onDisk.build {
             seenBuild = onDisk.build
             let line = "Update: a newer build is on disk, \(AppInfo.label(version: onDisk.version, build: String(onDisk.build))), "
@@ -150,14 +181,43 @@ final class AppUpdate {
         if next != state {
             state = next
             problem = nil
+            tell()
         }
+    }
+
+    // MARK: - Telling
+
+    /// The card, once for each version (the same one released and then ready on the Mac's disk is one version). Whatever comes of it,
+    /// the dot and the row in Settings stay until the update is in.
+    private func tell() {
+        let desk = environment.desk ?? .shared
+        guard let version = AppUpdateWords.versionText(state, running: environment.running),
+              environment.defaults.string(forKey: Keys.told) != version else { return desk.withdraw(.update) }
+        desk.offer(notice(detail: AppUpdateWords.cardDetail(state)) { [weak self] in
+            self?.environment.defaults.set(version, forKey: Keys.told)
+        })
+    }
+
+    private func notice(detail: String?, shown: @escaping @MainActor () -> Void = {}) -> Notice {
+        Notice(topic: .update, symbol: "arrow.down.circle", title: AppUpdateWords.cardTitle(state, running: environment.running),
+               detail: detail, action: AppUpdateWords.update, holds: { [weak self] in self?.state.isNone == false }, shown: shown,
+               act: { [weak self] in self?.act(onTheCard: true) })
+    }
+
+    /// What kept Update from working: said where it was pressed.
+    private func fail(_ reason: AppUpdateProblem) {
+        problem = reason
+        guard pressedOnTheCard, let version = AppUpdateWords.versionText(state, running: environment.running) else { return }
+        (environment.desk ?? .shared).say(notice(detail: reason.sentence(version: version)))
     }
 
     /// The problem as it stands now: "close the open card" no longer, once no card or sheet is open.
     var shownProblem: AppUpdateProblem? {
+        #if os(macOS)
         if problem == .typing, AppUpdateRules.mayRestart(cardOpen: environment.cardOpen(), presented: environment.somethingPresented()) {
             return nil
         }
+        #endif
         return problem
     }
 
@@ -175,7 +235,7 @@ final class AppUpdate {
 
     // MARK: - Asking outside
 
-    /// One answered check a day (a Debug feed: one check a launch), and only with somebody to ask. A check that gets no
+    /// One answered check every four hours (a Debug feed: one check a launch), and only with somebody to ask. A check that gets no
     /// answer is silence: nothing is shown about it, what the last good check said still stands, and it asks again at a
     /// later activation, no sooner than an hour on (review 1, item 1).
     func checkOutsideIfDue() async {
@@ -185,8 +245,7 @@ final class AppUpdate {
             guard !askedThisLaunch else { return }
             url = feed
         } else {
-            guard AppUpdateRules.isDue(lastCheckDay: lastCheckDay, lastAttempt: lastAttempt, now: environment.now(),
-                                       calendar: environment.calendar) else { return }
+            guard AppUpdateRules.isDue(lastCheck: lastCheck, lastAttempt: lastAttempt, now: environment.now()) else { return }
             url = source == .projectFile ? AppUpdateRules.projectFileURL
                 : AppUpdateRules.lookupURL(bundleID: Bundle.main.bundleIdentifier ?? "com.trammells.hitlist")
         }
@@ -203,19 +262,17 @@ final class AppUpdate {
         let bundleID = Bundle.main.bundleIdentifier ?? "com.trammells.hitlist"
         switch AppUpdateRules.interpret(fetched, source: source, bundleID: bundleID) {
         case .answered(let said):
-            // An answer is the day's check, whatever it says (round 3): a release, nothing newer, nothing published.
-            let day = AppUpdateRules.dayKey(environment.now(), calendar: environment.calendar)
-            lastCheckDay = day
+            // An answer holds, whatever it says (round 3): a release, nothing newer, nothing published.
+            lastCheck = attempt
             release = said
-            environment.defaults.set(day, forKey: Keys.lastCheckDay)
+            environment.defaults.set(attempt, forKey: Keys.lastCheck)
             environment.defaults.set(source.rawValue, forKey: Keys.lastSource)
             if let said, let encoded = try? JSONEncoder().encode(said) {
                 environment.defaults.set(encoded, forKey: Keys.lastRelease)
             } else {
                 environment.defaults.removeObject(forKey: Keys.lastRelease)
             }
-            // The hour's wait is for attempts with no answer (brief 197, F5): an answer at 23:40 does not hold back
-            // the next day's first check at 00:20.
+            // The hour's wait is for attempts with no answer (brief 197, F5).
             lastAttempt = nil
             environment.defaults.removeObject(forKey: Keys.lastAttempt)
             Self.log.notice("Update check: \(said.map { "\($0.version) (\($0.build.map(String.init) ?? "-"))" } ?? "nothing published", privacy: .public)")
@@ -230,36 +287,46 @@ final class AppUpdate {
 
     // MARK: - Acting
 
+    /// Update, wherever it is pressed: the Mac restarts into a build that is on its disk; otherwise TestFlight or the App Store opens.
+    func act(onTheCard: Bool = false) {
+        pressedOnTheCard = onTheCard
+        #if os(macOS)
+        if case .ready = state { return restart() }
+        #endif
+        openStore()
+    }
+
+    #if os(macOS)
     /// Update and Restart: relaunches into the build on disk. Never over a card or a sheet a person may be typing in,
     /// and never when the relaunch would not reopen this store.
     func restart() {
         guard case .ready(let build) = state else { return }
         guard AppUpdateRules.mayRestart(cardOpen: environment.cardOpen(), presented: environment.somethingPresented()) else {
-            problem = .typing
-            return
+            return fail(.typing)
         }
-        guard environment.relaunchReopensStore else {
-            problem = .sideStore
-            return
-        }
+        guard environment.relaunchReopensStore else { return fail(.sideStore) }
         problem = nil
         Self.log.notice("Update and Restart: relaunching into \(AppInfo.label(version: build.version, build: String(build.build)), privacy: .public)")
-        environment.relaunch { [weak self] in self?.problem = .failed }
+        environment.relaunch { [weak self] in self?.fail(.failed) }
     }
 
     /// The App Store's own Updates page; when the system will not open it, the App Store itself.
     static let appStoreUpdatesURL = URL(string: "macappstore://showUpdatesPage")!
+    #endif
 
-    /// Open TestFlight (the app, by its id) or Open App Store (its Updates page, else the app); when the system then puts
-    /// the build on disk, ready takes over.
+    /// TestFlight or the App Store. Mac: TestFlight by its id, the store's Updates page (else the store); when the system then puts the
+    /// build on disk, ready takes over. iPhone and iPad: at HITList, where the answer said how (`AppUpdateRules.storeURL`).
     func openStore() {
-        guard case .released(_, let source) = state else { return }
-        if source == .appleLookup, environment.openURL(Self.appStoreUpdatesURL) {
-            problem = nil
-            return
-        }
-        let id = source == .projectFile ? AppUpdateWords.testFlightID : AppUpdateWords.appStoreID
-        problem = environment.open(id) ? nil : .storeMissing(source)
+        guard case .released(let release, let source) = state else { return }
+        #if os(macOS)
+        let opens = (source == .appleLookup && environment.openURL(Self.appStoreUpdatesURL))
+            || environment.open(source == .projectFile ? AppUpdateWords.testFlightID : AppUpdateWords.appStoreID)
+        if opens { problem = nil } else { fail(.storeMissing(source)) }
+        #else
+        problem = nil
+        let url = AppUpdateRules.storeURL(source, appID: release.appID)
+        Task { if !(await environment.leave(url)) { fail(.storeMissing(source)) } }
+        #endif
     }
 }
 
@@ -270,23 +337,41 @@ enum AppUpdateProblem: Equatable {
     case sideStore
     case storeMissing(AppUpdateSource)
 
-    func sentence(version: String) -> String {
+    @MainActor func sentence(version: String) -> String {
         switch self {
         case .typing: return AppUpdateWords.typing
         case .failed: return "HITList couldn't restart itself. Quit it and open it again to use \(version)."
         case .sideStore: return "This run's side store isn't reopened by a restart. Quit it and start it again from its launcher."
-        case .storeMissing(let source): return source == .projectFile ? "TestFlight isn't on this Mac." : "The App Store isn't on this Mac."
+        case .storeMissing(let source): return "\(source == .projectFile ? "TestFlight" : "The App Store") isn't on this \(AppUpdateWords.device)."
         }
     }
 }
 
-/// The words of the dot, its card and the About row (brief 186), in one place.
+/// The words of the card, the dot, the dot's own card (the Mac's sidebar) and the row in Settings, in one place.
 enum AppUpdateWords {
     static let testFlightID = "com.apple.TestFlight"
     static let appStoreID = "com.apple.AppStore"
     /// True for both things that hold a restart (brief 197, review 1): a card a person types in, and an import or a
     /// read of Todoist that runs on with no card on screen.
     static let typing = "Close the open card, or let the import finish, first: HITList doesn't restart over unsaved work."
+
+    #if os(macOS)
+    static let device = "Mac"
+    #else
+    @MainActor static var device: String { DevicePermissions.device }
+    #endif
+
+    /// The card (round 45; George: "just the fact that an update is out"): the same words whichever way it is out.
+    static let update = "Update"
+
+    static func cardTitle(_ state: AppUpdateState, running: AppBuild) -> String {
+        versionText(state, running: running).map { "HITList \($0) is out" } ?? ""
+    }
+
+    /// Only where the button does something to HITList itself.
+    static func cardDetail(_ state: AppUpdateState) -> String? {
+        if case .ready = state { "HITList restarts to use it" } else { nil }
+    }
 
     /// The version as a person tells it apart: "0.9.22", or "0.9.21 (37)" when only the build moved.
     static func versionText(_ state: AppUpdateState, running: AppBuild) -> String? {
@@ -336,40 +421,45 @@ enum AppUpdateWords {
 }
 
 extension AppUpdate.Environment {
-    /// This process: its own build, its own bundle, this store's settings, the channel's source.
+    /// Who may be asked, and what a Debug build says of it instead (`-appUpdateState`, `-appUpdateFeed`).
+    private struct Asks {
+        var source: AppUpdateSource?
+        var feedURL: URL?
+        var forced: AppUpdateState?
+
+        init(running: AppBuild) {
+            let suffix = SyncStoreGuard.validSuffix(ProcessInfo.processInfo.environment[SyncStoreGuard.suffixVariable])
+            #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            forced = AppUpdateRules.forcedState(arguments: arguments, running: running)
+            feedURL = AppUpdateRules.feedOverride(arguments: arguments)
+            if feedURL != nil { source = AppUpdateRules.forcedSource(arguments: arguments) }
+            #else
+            source = AppUpdateRules.source(channel: SyncEnvironment.current.channel, isDebugBuild: false, storeSuffix: suffix)
+            #endif
+        }
+    }
+
+    /// This process: its own build, this store's settings, the channel's source; on the Mac its own bundle too.
     @MainActor
     static var live: AppUpdate.Environment { make() }
 
+    #if os(macOS)
     /// The live environment; `relauncher` is the relaunch it uses (`SyncRecovery.relaunch`; tests pass their own).
     @MainActor
     static func make(relauncher: @escaping (String, @escaping @MainActor () -> Void) -> Void = { reason, failed in
         MainActor.assumeIsolated { SyncRecovery.relaunch(reason: reason, failed: failed) }
     }) -> AppUpdate.Environment {
-        let running = AppBuild(version: AppInfo.version, build: Int(AppInfo.build) ?? 0)
-        let suffix = SyncStoreGuard.validSuffix(ProcessInfo.processInfo.environment[SyncStoreGuard.suffixVariable])
-        #if DEBUG
-        let isDebug = true
-        let arguments = ProcessInfo.processInfo.arguments
-        let forced = AppUpdateRules.forcedState(arguments: arguments, running: running)
-        let feed = AppUpdateRules.feedOverride(arguments: arguments)
-        let feedSource: AppUpdateSource? = feed == nil ? nil : AppUpdateRules.forcedSource(arguments: arguments)
-        #else
-        let isDebug = false
-        let forced: AppUpdateState? = nil
-        let feed: URL? = nil
-        let feedSource: AppUpdateSource? = nil
-        #endif
-        let source = feedSource ?? AppUpdateRules.source(channel: SyncEnvironment.current.channel, isDebugBuild: isDebug, storeSuffix: suffix)
+        let asks = Asks(running: AppUpdate.runningBuild)
         let baked = Bundle.main.object(forInfoDictionaryKey: "HITListWidgetSuffix") as? String
         return AppUpdate.Environment(
-            running: running,
+            running: AppUpdate.runningBuild,
             bundleURL: Bundle.main.bundleURL,
             defaults: AppGroup.defaults,
             now: { Date() },
-            calendar: .autoupdatingCurrent,
-            source: source,
-            feedURL: feed,
-            forced: forced,
+            source: asks.source,
+            feedURL: asks.feedURL,
+            forced: asks.forced,
             fetch: { _ in nil },
             cardOpen: { AppUpdateRules.anyCardOpen },
             somethingPresented: { SyncEngineMoveFinish.isSomethingPresented },
@@ -383,6 +473,16 @@ extension AppUpdate.Environment {
             openURL: { url in NSWorkspace.shared.open(url) },
             outcome: { url in await AppUpdateFetch.get(url) })
     }
+    #else
+    @MainActor
+    static func make() -> AppUpdate.Environment {
+        let asks = Asks(running: AppUpdate.runningBuild)
+        return AppUpdate.Environment(running: AppUpdate.runningBuild, defaults: AppGroup.defaults, now: { Date() }, source: asks.source,
+                                     feedURL: asks.feedURL, forced: asks.forced, fetch: { _ in nil },
+                                     leave: { url in await UIApplication.shared.open(url) },
+                                     outcome: { url in await AppUpdateFetch.get(url) })
+    }
+    #endif
 }
 
 /// The outside check's one request: a plain GET (`AppUpdateRules.request`), a redirect only to the same host, an
@@ -426,4 +526,3 @@ enum AppUpdateFetch {
         return .answer(data)
     }
 }
-#endif

@@ -218,14 +218,17 @@ struct SettingsGearButton: View {
             #if os(macOS)
             Image(systemName: control.symbol)
                 .foregroundStyle(ToolbarPillMetrics.menuGlyph)
+                .updateMark(AppUpdateMark.isShown)
             #else
-            PillIcon(title: control.title, systemImage: control.symbol, role: .button).labelStyle(.iconOnly)
+            PillIcon(title: control.title, systemImage: control.symbol, role: .button, isMarked: AppUpdateMark.isShown)
+                .labelStyle(.iconOnly)
             #endif
         }
         #if os(iOS)
         .largeContent(control.symbol, control.title)
         #endif
         .accessibilityLabel(control.title)
+        .accessibilityValue(AppUpdateMark.isShown ? AppUpdateMark.words : "")
         .accessibilityIdentifier(control.identifier)
         .help(control.title)
     }
@@ -239,6 +242,8 @@ struct PillIcon: View {
     let title: String
     let systemImage: String
     var role: PillGlyphRole = .menu
+    /// The update's dot at its shoulder (`AppUpdateMark`).
+    var isMarked = false
     @Environment(\.pillGlyphs) private var pillGlyphs
     #if os(iOS)
     @Environment(\.legibilityWeight) private var legibilityWeight
@@ -249,7 +254,7 @@ struct PillIcon: View {
         #if os(iOS)
         if pillGlyphs {
             let look = PillGlyph.Look(role: role, bold: legibilityWeight == .bold, scale: displayScale,
-                                      accent: UIColor(Theme.accent))
+                                      accent: UIColor(Theme.accent), isMarked: isMarked)
             Label {
                 Text(title)
             } icon: {
@@ -258,7 +263,7 @@ struct PillIcon: View {
             // Held at the accessibility text sizes the system's Large Content Viewer shows the symbol large, with the
             // label's name under it.
         } else {
-            Label(title, systemImage: systemImage)
+            Label(title, systemImage: systemImage).updateMark(isMarked)
         }
         #else
         Label(title, systemImage: systemImage)
@@ -317,6 +322,7 @@ enum PillGlyph {
         var bold = false
         var scale: CGFloat = 3
         var accent: UIColor = .systemBlue
+        var isMarked = false
 
         var weight: UIImage.SymbolWeight { PillGlyph.weight(role, bold: bold) }
 
@@ -324,11 +330,12 @@ enum PillGlyph {
             hasher.combine(role)
             hasher.combine(bold)
             hasher.combine(scale)
+            hasher.combine(isMarked)
             if role == .button { hasher.combine(accent.description) }
         }
 
         static func == (a: Look, b: Look) -> Bool {
-            a.role == b.role && a.bold == b.bold && a.scale == b.scale
+            a.role == b.role && a.bold == b.bold && a.scale == b.scale && a.isMarked == b.isMarked
                 && (a.role == .menu || a.accent.description == b.accent.description)
         }
     }
@@ -390,8 +397,9 @@ enum PillGlyph {
         let widening = widening(of: symbol, scale: look.scale)
         let tinted = look.role == .button ? symbol.withTintColor(look.accent, renderingMode: .alwaysOriginal)
             : symbol.withRenderingMode(.alwaysTemplate)
-        let image = tinted.withAlignmentRectInsets(UIEdgeInsets(top: insets.top, left: insets.left - widening.left,
-                                                                bottom: insets.bottom, right: insets.right - widening.right))
+        let aligned = tinted.withAlignmentRectInsets(UIEdgeInsets(top: insets.top, left: insets.left - widening.left,
+                                                                  bottom: insets.bottom, right: insets.right - widening.right))
+        let image = look.isMarked ? AppUpdateMark.marked(aligned, scale: look.scale) : aligned
         cache[key] = image
         return image
     }

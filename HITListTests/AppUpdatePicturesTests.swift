@@ -4,7 +4,7 @@ import SwiftUI
 @testable import HITList
 
 /// Brief 186, on demand (`HITLIST_SHOTS_DIR`): the sidebar's Settings row with no dot and with it, each card, and
-/// About's row in each state, drawn by `ImageRenderer` at 2x (the popover itself is the system's; its content is
+/// Settings' row in each state, drawn by `ImageRenderer` at 2x (the popover itself is the system's; its content is
 /// drawn here). Without the folder, it still lays each out and checks the floors: 12 pt from text to the card's edge,
 /// the dot inside the row and clear of its words.
 @MainActor
@@ -74,12 +74,11 @@ final class AppUpdatePicturesTests: XCTestCase {
             }
         }
         for (name, state) in [("none", AppUpdateState.none), ("ready", ready), ("released", testFlight), ("App Store", appStore)] {
-            try draw("about, \(name)", width: MacSettingsPage.contentMaxWidth + 2 * HITSpacing.xl) {
+            try draw("settings, \(name)", width: MacSettingsPage.contentMaxWidth + 2 * HITSpacing.xl) {
                 VStack(alignment: .leading, spacing: HITSpacing.xl) {
                     MacSettingsHeader(section: .about)
-                    AppLongName()
+                    if !state.isNone { HITGroup { AppUpdateRow(state: state, running: running, act: {}) } }
                     HITGroup {
-                        AppUpdateRow(state: state, running: running, act: {})
                         HITMenuRow("Version", systemImage: "info.circle", value: AppInfo.label(version: running.version, build: "36"))
                         HITMenuRow("Built", systemImage: "hammer", value: "Dec 2, 2026 at 3:10 AM")
                     }

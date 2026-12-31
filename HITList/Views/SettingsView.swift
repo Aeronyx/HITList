@@ -173,6 +173,7 @@ struct SettingsHome: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Self.spacing) {
+            AppUpdateLiveRow() // a newer version is out (round 45); nothing otherwise
             HITGroup {
                 SettingsProfileRow { pages(SettingsPage.account) }
             }

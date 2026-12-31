@@ -73,6 +73,13 @@ final class NoticeDesk {
         startLooking()
     }
 
+    /// Says it at once: the answer to a button just pressed.
+    func say(_ notice: Notice) {
+        waiting.removeAll { $0.topic == notice.topic }
+        card = notice
+        notice.shown()
+    }
+
     /// It has settled by itself.
     func withdraw(_ topic: Notice.Topic) {
         waiting.removeAll { $0.topic == topic }

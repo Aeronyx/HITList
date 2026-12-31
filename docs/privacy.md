@@ -148,14 +148,16 @@ nowhere: not in settings, the Keychain, a file or a log. HITList never changes a
 passes through us. What you import becomes ordinary HITList tasks, stored and synced like any others. What Todoist
 does with the request is covered by Todoist's own privacy policy.
 
-## Looking for a newer version (Mac only)
+## Looking for a newer version
 
-On a Mac, at most once a day when you come back to it, HITList looks up whether a newer version has been released,
-so it can show a dot on Settings when there is one. A build from TestFlight reads one small public file from
-HITList's own website (`aeronyx.github.io/HITList/version.json`, hosted by GitHub Pages); a build from the App Store
-asks Apple's public App Store lookup instead. The request carries nothing about you, your device or your tasks: no
-account, no identifier, no cookies. As with any web request, the host sees the network address it came from, which
-GitHub and Apple handle under their own privacy policies. HITList on iPhone and iPad makes no such request.
+When you open HITList or come back to it, on iPhone, iPad and Mac, and at most once every four hours, HITList looks up
+whether a newer version has been released, so that it can tell you once and show a dot on Settings until you have it.
+A build from TestFlight reads one small public file from HITList's own website (`aeronyx.github.io/HITList/version.json`,
+hosted by GitHub Pages); a build from the App Store asks Apple's public App Store lookup instead. Nothing is sent but the
+request itself: nothing about you, your device or your tasks, no account, no identifier, no cookies. As with any web
+request, the host sees the network address it came from, which GitHub and Apple handle under their own privacy policies.
+What the answer said is kept on the device, with when it was asked and which version you have been told of, and nowhere
+else.
 
 ## Diagnostics and the sync log
 

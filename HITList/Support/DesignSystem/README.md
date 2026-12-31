@@ -317,6 +317,13 @@ missing the keeper does nothing and the page opens at its top (`ListPlaceKeeperT
 Today opens at the day (`PageOpening.section`), "↑ 12 overdue" (`OverdueAbove`) in its header. What is kept, and for
 how long: `PagePlaces`. Screen tests that open one store more than once pass `-forgetPlaces`.
 
+## Notices (`HITList/Views/Notices/`, round 45)
+What HITList has to say by itself (an update is out; what iOS's question about the icon's number is for) is a `Notice` offered to
+`NoticeDesk.shared`, never a card, sheet or alert of its own. The desk shows one at a time, once HITList has been in front for
+four seconds with nothing over the lists, and the next only after the person has left and come back. `holds` is asked at that
+moment, so nothing settled is said; `shown` is where "once" is written down. A symbol, a title, two sentences at most, "Not now"
+and one button: above the "+" on the iPhone, at the window's top right on the Mac, the iPad and the Duo's inner display.
+
 ## Notes for builders
 - `HITMenuRow("Title") { … }` with a statement closure is a tappable row; a closure that returns a
   view is the trailing control. Keep action closures non-empty.
