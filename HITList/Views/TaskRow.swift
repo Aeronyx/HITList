@@ -2,6 +2,8 @@ import SwiftUI
 import SwiftData
 import HITListCore
 
+/// A task's row, in every list. On the Mac it stands there as a picture until somebody needs it (`TaskRowPicture`), and its height is known
+/// without it (`TaskRowHeight`): what changes here in looks changes there too, or `TaskRowPictureTests` fails.
 struct TaskRow: View {
     @Bindable var task: TaskItem
     var now: Date
@@ -461,6 +463,11 @@ struct TaskRowTitle: View {
     /// and only cross-fades with Reduce Motion on.
     private var strikeLine: some View {
         Text(title)
+            #if os(macOS)
+            // In the title's own type: set in the page's 13 pt it broke into other lines than the title, and missed the end of some.
+            .font(HITType.taskTitle(for: islandPlacement))
+            .tracking(HITType.taskTitleTracking)
+            #endif
             .foregroundStyle(.clear)
             .strikethrough(color: Theme.secondaryText)
             .mask(alignment: .leading) {

@@ -139,6 +139,22 @@ final class ListPlaceKeeperTests: XCTestCase {
         XCTAssertEqual(stage.top, 0, accuracy: 0.5, "from there to the top")
     }
 
+    #if os(macOS)
+    /// The calendar answers a moment after the page has opened, as at a launch or on a busy Mac: the page stands at the day, the events come
+    /// above it, and it goes up to them. (The Mac's table keeps in its place what is in sight, and that was taken for somebody's scroll.)
+    func testTodayGoesUpToEventsThatComeLate() throws {
+        try seed(overdue: 40, today: 30)
+        let source = LateEvents(after: 0.8)
+        CalendarEvents.shared = CalendarEvents(source: source, onForTheRun: true)
+        stage.show(.today)
+        stage.wait(0.4)
+        XCTAssertEqual(try XCTUnwrap(stage.drop(headerOf: day(below: 40))), 0, accuracy: 0.5, "the day, while there are no events")
+        stage.wait { CalendarEvents.shared.loads > 0 && !CalendarEvents.shared.events(on: Date()).isEmpty && self.stage.keeper?.drawsWhatItNames == true }
+        stage.wait(0.5)
+        XCTAssertEqual(try XCTUnwrap(stage.drop(headerOf: .init(index: 1, headers: 2, rowsBefore: 40))), 0, accuracy: 0.5, "the events' header at the top")
+    }
+    #endif
+
     /// The rows that come into sight are only then measured, and the list grows: it stays under the person's hand all the same.
     func testAScrollRightAfterThePageOpenedIsNotUndone() throws {
         try seed(overdue: 60, today: 30)
@@ -627,3 +643,25 @@ final class ListPlaceKeeperTests: XCTestCase {
         XCTAssertEqual(keeper.reads, before + 1, "and never by itself")
     }
 }
+
+#if os(macOS)
+/// The demo's calendar, which takes its time.
+private final class LateEvents: CalendarEventSource, @unchecked Sendable {
+    private let demo = DemoEventSource(), after: TimeInterval
+
+    init(after: TimeInterval) { self.after = after }
+
+    func access() -> CalendarAccess { demo.access() }
+    func requestAccess() async -> CalendarAccess { await demo.requestAccess() }
+    func calendars() -> [CalendarInfo] { demo.calendars() }
+    func events(from start: Date, to end: Date) -> [CalendarEvent] {
+        Thread.sleep(forTimeInterval: after)
+        return demo.events(from: start, to: end)
+    }
+    func observeChanges(_ onChange: @escaping @Sendable () -> Void) { demo.observeChanges(onChange) }
+    func requestWriteAccess() async -> CalendarAccess { await demo.requestWriteAccess() }
+    func add(_ draft: CalendarDay.EventDraft, calendarID: String?) throws -> AddedCalendarEvent { try demo.add(draft, calendarID: calendarID) }
+    func remove(eventID: String) throws { try demo.remove(eventID: eventID) }
+    func defaultCalendarID() -> String? { demo.defaultCalendarID() }
+}
+#endif

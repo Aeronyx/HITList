@@ -183,6 +183,11 @@ struct InlineAddRow: View {
     /// Under the row where it ends the list (`ListMetrics.addRowRoom`).
     var room: CGFloat = 0
 
+    #if os(macOS)
+    /// How tall its row is while the card is closed.
+    static func closedHeight(room: CGFloat) -> CGFloat { 2 * ListMetrics.rowTopInset + 16 + room }
+    #endif
+
     @Environment(PopoutController.self) private var popouts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasContent = false
@@ -254,7 +259,6 @@ struct InlineAddRow: View {
         // The row has its new height at once, what is in it grows to it: from the top.
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(.bottom, room)
-        .background(InlineCardInView(place: .list(room: room), isOpen: popouts.state.isInlineOpen(key)))
         #endif
         .selectionDisabled()
         .listRowSeparator(.hidden)

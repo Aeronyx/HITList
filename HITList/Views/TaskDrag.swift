@@ -86,6 +86,18 @@ enum TaskDrag {
     static func canDrag(_ task: TaskItem, byHand: Bool = false) -> Bool { !task.isCompleted && (byHand || TaskRescheduling.movesDate(of: task)) }
     static func canDrag(_ row: SharedRow) -> Bool { !row.task.isCompleted && row.canWrite }
 
+    /// Posted while a drag is over a list that is sorted by hand and over no row of it that takes it: its table makes all of them live
+    /// (`TaskTableController`), also for a drag that began in another window.
+    static let isOverAList = Notification.Name("TaskDrag.isOverAList")
+
+    /// The same for a table of AppKit's (`TaskTable`), which carries it on a pasteboard and offers it to no other app.
+    static func lift(_ dragged: Dragged) -> NSPasteboardItem {
+        _ = begin(dragged)
+        let item = NSPasteboardItem()
+        item.setData(Data(dragged.id.uuidString.utf8), forType: .init(type.identifier))
+        return item
+    }
+
     /// Asked as a drag begins, and only then.
     static func begin(_ dragged: Dragged) -> NSItemProvider {
         current = dragged
@@ -260,6 +272,7 @@ private struct TaskListDelegate: DropDelegate {
     /// Over none of the rows of a list sorted by hand (`HandDropZone`): beside one, above the first, or anywhere below the last.
     func dropUpdated(info: DropInfo) -> DropProposal? {
         guard let byHand else { return DropProposal(operation: .move) }
+        NotificationCenter.default.post(name: TaskDrag.isOverAList, object: nil)
         return DropProposal(operation: HandDropEnd.shared.landing(at: info.location.y, in: byHand) == nil ? .forbidden : .move)
     }
 

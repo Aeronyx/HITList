@@ -265,6 +265,8 @@ final class SortByHandTests: XCTestCase {
         try add("One", "Two", "Three", "Four")
         defaults.set("manual", forKey: Preferences.inboxSort)
         open(.inbox)
+        // A row is live once the mouse has come to it, and is from then on.
+        XCTAssertEqual(page.rows.count, 4)
         let before = TaskRowToolChoice.asked
         for row in 0..<4 { page.hover(row: row) }
         XCTAssertEqual(TaskRowToolChoice.asked, before)

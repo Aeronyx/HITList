@@ -291,8 +291,7 @@ struct UpcomingBoard: View {
                         if let day = column.day, let context = column.addContext {
                             ZStack(alignment: .top) { addSlot(context, day: day) }
                                 #if os(macOS)
-                                .background(InlineCardInView(place: .boardColumn,
-                                                             isOpen: popouts.state.isInlineOpen(BoardInlineAdd.key(for: day, calendar: calendar))))
+                                .background(InlineCardInView(isOpen: popouts.state.isInlineOpen(BoardInlineAdd.key(for: day, calendar: calendar))))
                                 #endif
                                 .padding(.bottom, Self.addCardMargin)
                                 .id(Self.addSlotID)

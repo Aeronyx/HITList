@@ -424,11 +424,12 @@ final class Rev219ScrollTests: XCTestCase {
 
     /// A pixel scroll as the window server sends it. `phase`: 1 began, 2 changed, 4 ended; `momentum`: 1 begin, 2 continue,
     /// 3 end.
-    static func wheel(_ window: NSWindow, at point: NSPoint, dx: Int32, dy: Int32, phase: Int64 = 0, momentum: Int64 = 0) -> NSEvent {
+    static func wheel(_ window: NSWindow, at point: NSPoint, dx: Int32, dy: Int32, phase: Int64 = 0, momentum: Int64 = 0,
+                      time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> NSEvent {
         let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)!
         let screen = window.convertPoint(toScreen: point)
         cg.location = CGPoint(x: screen.x, y: (NSScreen.screens.first?.frame.height ?? 0) - screen.y)
-        cg.timestamp = CGEventTimestamp(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+        cg.timestamp = CGEventTimestamp(time * 1_000_000_000)
         cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
         cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)

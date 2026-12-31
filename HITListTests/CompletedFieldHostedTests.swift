@@ -82,9 +82,10 @@ final class CompletedFieldHostedTests: XCTestCase {
     /// Every view under `view`, depth first.
     private func views(under view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
 
-    /// A1. Today, then Completed, then Today again in the one detail screen: the list is the same list throughout (the
-    /// same table), so everything the list holds (`TaskListContent`'s state: the toast and its Undo, the completion
-    /// animator, the cache, the scroll) is the same too. A list rebuilt for Completed is a new table.
+    /// A1. Today, then Completed, then Today again in the one detail screen: the page is the same page throughout (what keeps its place,
+    /// `ListPlaceView`, is the same view), so everything it holds (`TaskListContent`'s state: the toast and its Undo, the completion
+    /// animator, the cache) is the same too. A page rebuilt for Completed has a new one. (The table is another one for each list since
+    /// round 45, so that no scroll goes on from one to the next.)
     ///
     /// The toast itself is not read here: a hosted SwiftUI screen gives a test in this process no accessibility elements
     /// (`accessibilityChildren()` is empty), so its checkbox cannot be pressed nor its toast found.
@@ -105,8 +106,7 @@ final class CompletedFieldHostedTests: XCTestCase {
         let pick = Pick()
         let window = host(pick)
         let scroll = try XCTUnwrap(listScrollView(in: window), "Today's list")
-        let table = views(under: scroll).first { $0 is NSTableView }
-        XCTAssertNotNil(table)
+        let page = try XCTUnwrap(PagePlaces.shared.live)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
         scroll.reflectScrolledClipView(scroll.contentView)
         run(0.3)
@@ -114,15 +114,12 @@ final class CompletedFieldHostedTests: XCTestCase {
 
         pick.item = .completed
         run(0.8)
-        let inCompleted = try XCTUnwrap(listScrollView(in: window), "Completed's list")
-        XCTAssertTrue(inCompleted === scroll, "Completed shows the same list, not a new one")
+        XCTAssertTrue(PagePlaces.shared.live === page, "Completed is shown by the same page, not a new one")
         pick.item = .today
         run(0.8)
         let after = try XCTUnwrap(listScrollView(in: window), "Today's list again")
-        let tableAfter = views(under: after).first { $0 is NSTableView }
-        print("REV212-A1 same scroll view \(after === scroll), same table \(tableAfter === table), offset before \(offset), after \(after.contentView.bounds.origin.y)")
-        XCTAssertTrue(after === scroll, "Today's list is the list it was")
-        XCTAssertTrue(tableAfter === table, "the same table")
+        XCTAssertTrue(PagePlaces.shared.live === page, "and so is Today again")
+        XCTAssertEqual(after.contentView.bounds.origin.y, offset, accuracy: 1, "where it was left")
     }
 
     /// Second review, C1: Completed scrolled down goes back to its top when its words change, typed or handed over.

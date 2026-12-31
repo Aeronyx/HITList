@@ -370,6 +370,14 @@ private struct TaskListContent: View {
 
         /// Today: one of the day's own sections, as opposed to an overdue one.
         var isOfTheDay: Bool { id == "today" || id.hasPrefix("today-") }
+
+        /// What its header is made of, which says how tall it is; nil: it has none.
+        var headerKind: String? {
+            if events != nil { return "events" }
+            if people != nil { return "people" }
+            if heading != nil { return banner == nil ? "group" : "day and group" }
+            return title.isEmpty ? nil : "day"
+        }
     }
 
     /// Tasks completed here in the last moment, which the list keeps showing until their animation ends.
@@ -597,7 +605,7 @@ private struct TaskListContent: View {
     /// The list's sections and rows as it draws them, for `keepsPlace`.
     private func placeSections(_ groups: [Group]) -> [PlaceSection] {
         var sections = groups.map { group in
-            PlaceSection(id: group.id, rows: group.events?.map { "event-\($0.id)" } ?? group.rows.map(\.id.uuidString))
+            PlaceSection(id: group.id, hasHeader: group.headerKind != nil, rows: group.events?.map { "event-\($0.id)" } ?? group.rows.map(\.id.uuidString))
         }
         if selection != .completed, !isCompact { sections.append(PlaceSection(id: "add", hasHeader: false, rows: ["add"])) }
         if currentListing.leftOutCompleted { sections.append(PlaceSection(id: "foot", hasHeader: false, rows: ["foot"])) }
@@ -727,68 +735,10 @@ private struct TaskListContent: View {
                         }
                         .frame(maxHeight: .infinity)
                     } else {
-                        List(selection: popouts.listSelection) {
-                            ForEach(groups) { group in
-                                Section {
-                                    if let events = group.events {
-                                        ForEach(events) { event in
-                                            CalendarEventRow(event: event, now: now)
-                                                .calendarEventListRow(compact: compactRows)
-                                        }
-                                    }
-                                    ListRowsForEach(rows: group.rows, mixes: mixes, byHand: hand) { task in
-                                        taskRow(task, in: group, byHand: hand)
-                                            .onAppear { completedRowAppeared(task.id, in: group) }
-                                    } shared: { shared in
-                                        sharedRow(shared, in: group)
-                                    }
-                                } header: {
-                                    if group.events != nil {
-                                        CalendarEventsHeader() // a quiet header of their own (brief 77)
-                                    } else if let people = group.people {
-                                        SharedSetHeader(heading: people)
-                                            .listRowInsets(EdgeInsets())
-                                    } else if let heading = group.heading {
-                                        VStack(spacing: 0) {
-                                            if let banner = group.banner {
-                                                headingLine(banner, short: group.shortBanner, in: group)
-                                                    .zIndex(1) // its button reaches to its foot, which the Group's name lies over
-                                            }
-                                            GroupSectionHeader(heading: heading, belowBanner: group.banner != nil)
-                                        }
-                                        .listRowInsets(EdgeInsets())
-                                    } else if !group.title.isEmpty {
-                                        headingLine(group.title, short: group.shortTitle, in: group)
-                                    }
-                                }
-                                // No hairline between the large title and the first row (brief 99: Completed and a
-                                // one-set Shared Tasks drew one; a section with a header has none).
-                                .hidesTopSeparatorWithoutHeader(group.title.isEmpty && group.heading == nil && group.people == nil)
-                            }
-                            if selection != .completed, !isCompact {
-                                Section {
-                                    InlineAddRow(context: addContext, key: Self.addRowKey,
-                                                 room: currentListing.leftOutCompleted ? 0 : ListMetrics.addRowRoom)
-                                }
-                            }
-                            if currentListing.leftOutCompleted {
-                                // Brief 211: the newest completed tasks only, and the way to the rest.
-                                Section { ShowCompletedFoot().padding(.bottom, ListMetrics.addRowRoom) }
-                            }
-                        }
-                        #if os(macOS)
-                        .listStyle(.inset)
-                        #else
-                        // Flat rows on the background with hairline separators, like the Mac (George, build
-                        // 11: the inset-grouped cards were "a different and worse design").
-                        .listStyle(.plain)
-                        .listSectionSpacing(0)
-                        #endif
-                        .environment(\.defaultMinListHeaderHeight, 0)
-                        .slateList()
-                        .taskRowTools(sortedBy: order, byHand: hand,
-                                      sortByHand: currentProject == nil ? nil : { groupSortBinding.wrappedValue = .manual })
-                        .keepsPlace(.list(selection, isPushed: isCompact), now: now, opening: opening(of: groups)) { placeSections(groups) }
+                        list(groups, mixes: mixes, byHand: hand)
+                            .taskRowTools(sortedBy: order, byHand: hand,
+                                          sortByHand: currentProject == nil ? nil : { groupSortBinding.wrappedValue = .manual })
+                            .keepsPlace(.list(selection, isPushed: isCompact), now: now, opening: opening(of: groups)) { placeSections(groups) }
                     }
                 case .failure(let error):
                     ContentUnavailableView {
@@ -873,6 +823,136 @@ private struct TaskListContent: View {
         .onChange(of: selection) { _, _ in completions.cancelAll() }
     }
 
+    // MARK: - The list
+
+    #if os(macOS)
+    /// The Mac's own table (`TaskTable`).
+    @ViewBuilder
+    private func list(_ groups: [Group], mixes: Bool, byHand hand: HandSort?) -> some View {
+        #if DEBUG
+        if TaskTableRecord.usesTheSystemsList {
+            systemList(groups, mixes: mixes, byHand: hand)
+        } else {
+            table(groups, byHand: hand)
+        }
+        #else
+        table(groups, byHand: hand)
+        #endif
+    }
+
+    private func table(_ groups: [Group], byHand hand: HandSort?) -> some View {
+        let leftOut = currentListing.leftOutCompleted
+        // As `placeSections` names them.
+        let lines = [TaskTableLine](groups.enumerated().map { index, group in
+            (group.headerKind.map { .header(group.id, section: index, kind: $0) }, (group.events ?? []).map(TaskTableLine.event) + group.rows.map { .row($0, section: index) })
+        } + (selection == .completed ? [] : [(nil, [.add(InlineAddRow.closedHeight(room: leftOut ? 0 : ListMetrics.addRowRoom))])]) + (leftOut ? [(nil, [.foot])] : []))
+        let rows = TaskTableRows(
+            style: { TaskRowStyle(showsProject: showsProjectOnRows, hidesDay: groups[$0].hidesDay, compact: compactRows, now: now) },
+            isFlashing: { completions.phase(of: $0) == .pending }, isBusy: { completions.phase(of: $0) != nil }, tomorrow: moveToTomorrow, delete: delete, isByHand: hand != nil,
+            cardIsOpen: { popouts.state.isInlineOpen(Self.addRowKey) },
+            comes: { line in if case .row(let row, let section) = line { completedRowAppeared(row.id, in: groups[section]) } })
+        // A table for each list: no scroll goes on from one to the next. In a stack of its own, or all that is said of it below would be new too.
+        return ZStack {
+            TaskTable(lines: lines, selection: popouts.listSelection, rows: rows, topOf: completedSearch) { line in
+                switch line {
+                case .header(_, let section, _): header(of: groups[section])
+                case .row(let row, let section):
+                    switch row.kind {
+                    case .own(let task): self.row(task, in: groups[section], byHand: hand)
+                    case .shared(let shared): self.row(shared, in: groups[section])
+                    }
+                case .event(let event): CalendarEventRow(event: event, now: now)
+                case .add: addRow(room: leftOut ? 0 : ListMetrics.addRowRoom)
+                case .foot: ShowCompletedFoot().padding(.bottom, ListMetrics.addRowRoom)
+                case .gap: EmptyView()
+                }
+            }
+            .id(selection)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Theme.background)
+    }
+    #else
+    private func list(_ groups: [Group], mixes: Bool, byHand hand: HandSort?) -> some View { systemList(groups, mixes: mixes, byHand: hand) }
+    #endif
+
+    private func addRow(room: CGFloat) -> some View { InlineAddRow(context: addContext, key: Self.addRowKey, room: room) }
+
+    #if os(iOS) || DEBUG
+    /// The system's list: the iPhone's and the iPad's. (On the Mac the tests lay it over the table.)
+    private func systemList(_ groups: [Group], mixes: Bool, byHand hand: HandSort?) -> some View {
+        List(selection: popouts.listSelection) {
+            ForEach(groups) { group in
+                Section {
+                    if let events = group.events {
+                        ForEach(events) { event in
+                            CalendarEventRow(event: event, now: now)
+                                .calendarEventListRow(compact: compactRows)
+                        }
+                    }
+                    ListRowsForEach(rows: group.rows, mixes: mixes, byHand: hand) { task in
+                        row(task, in: group, byHand: hand)
+                            .tag(ListSelection.task(task))
+                            .dragsTask(task, byHand: hand != nil)
+                            .completionRowBackground(flashing: completions.phase(of: task.id) == .pending)
+                            .taskRowSwipes(tomorrow: { moveToTomorrow(.own(task)) }, delete: { delete(.own(task)) })
+                            .onAppear { completedRowAppeared(task.id, in: group) }
+                    } shared: { shared in
+                        row(shared, in: group)
+                            .tag(ListSelection.shared(SharedTaskRef(shared)))
+                            .dragsTask(shared)
+                            .completionRowBackground(flashing: completions.phase(of: shared.id) == .pending)
+                            .taskRowSwipes(canWrite: shared.canWrite, tomorrow: { moveToTomorrow(.shared(shared)) }, delete: { delete(.shared(shared)) })
+                    }
+                } header: {
+                    header(of: group)
+                }
+                // No hairline between the large title and the first row (brief 99: Completed and a
+                // one-set Shared Tasks drew one; a section with a header has none).
+                .hidesTopSeparatorWithoutHeader(group.headerKind == nil)
+            }
+            if selection != .completed, !isCompact {
+                Section { addRow(room: currentListing.leftOutCompleted ? 0 : ListMetrics.addRowRoom) }
+            }
+            if currentListing.leftOutCompleted {
+                // Brief 211: the newest completed tasks only, and the way to the rest.
+                Section { ShowCompletedFoot().padding(.bottom, ListMetrics.addRowRoom) }
+            }
+        }
+        #if os(macOS)
+        .listStyle(.inset)
+        #else
+        // Flat rows on the background with hairline separators, like the Mac (George, build
+        // 11: the inset-grouped cards were "a different and worse design").
+        .listStyle(.plain)
+        .listSectionSpacing(0)
+        #endif
+        .environment(\.defaultMinListHeaderHeight, 0)
+        .slateList()
+    }
+    #endif
+
+    @ViewBuilder
+    private func header(of group: Group) -> some View {
+        if group.events != nil {
+            CalendarEventsHeader() // a quiet header of their own (brief 77)
+        } else if let people = group.people {
+            SharedSetHeader(heading: people)
+                .listRowInsets(EdgeInsets())
+        } else if let heading = group.heading {
+            VStack(spacing: 0) {
+                if let banner = group.banner {
+                    headingLine(banner, short: group.shortBanner, in: group)
+                        .zIndex(1) // its button reaches to its foot, which the Group's name lies over
+                }
+                GroupSectionHeader(heading: heading, belowBanner: group.banner != nil)
+            }
+            .listRowInsets(EdgeInsets())
+        } else if !group.title.isEmpty {
+            headingLine(group.title, short: group.shortTitle, in: group)
+        }
+    }
+
     // MARK: - Rows
 
     private func headingLine(_ title: String, short: String?, in group: Group) -> some View {
@@ -885,42 +965,45 @@ private struct TaskListContent: View {
         .taskSectionHeader(color: group.color)
     }
 
-    private func taskRow(_ task: TaskItem, in group: Group, byHand hand: HandSort?) -> some View {
+    /// A task's row, in whichever list.
+    private func row(_ task: TaskItem, in group: Group, byHand hand: HandSort?) -> some View {
         let phase = completions.phase(of: task.id)
         return TaskRow(task: task, now: now, showProject: showsProjectOnRows,
                        hidesDay: group.hidesDay, completionPhase: phase,
                        byHand: hand, onToggleCompletion: { toggleCompletion(task) })
             .opacity(phase == .animating ? 0 : 1)
-            .tag(ListSelection.task(task))
-            .dragsTask(task, byHand: hand != nil)
-            .completionRowBackground(flashing: phase == .pending)
-            // Carried through: Tomorrow moves it, Delete asks (brief 183). A move's save plans its reminders again, and its
-            // toast offers Undo (brief 213).
-            .taskRowSwipes(tomorrow: {
-                popouts.move(task, to: TaskRescheduling.QuickDate.tomorrow.date(now: now), in: context)
-            }, delete: {
-                popouts.requestSwipeDelete(task) {
-                    if popouts.task?.id == task.id { popouts.closeTask() }
-                    TaskActions.delete(task, in: context)
-                }
-            })
     }
 
     /// A shared task (briefs 62, 64): drawn as yours, the people where labels go and Shared Tasks where a Group sits;
     /// completing goes through the shared store; selecting it opens its editor.
-    private func sharedRow(_ row: SharedRow, in group: Group) -> some View {
+    private func row(_ row: SharedRow, in group: Group) -> some View {
         let phase = completions.phase(of: row.id)
         return SharedTaskListRow(row: row, now: now, showGroup: showsProjectOnRows, hidesDay: group.hidesDay,
                                  completionPhase: phase, onToggleCompletion: { toggleCompletion(row) })
             .opacity(phase == .animating ? 0 : 1)
-            .tag(ListSelection.shared(SharedTaskRef(row)))
-            .dragsTask(row)
-            .completionRowBackground(flashing: phase == .pending)
-            .taskRowSwipes(canWrite: row.canWrite, tomorrow: {
-                try? popouts.moveShared(row, to: TaskRescheduling.QuickDate.tomorrow.date(now: now))
-            }, delete: {
-                popouts.requestSwipeDelete(title: row.filterTitle) { try? sharedRows.delete(row) }
-            })
+    }
+
+    /// Carried through, a swipe runs its side's first button: Tomorrow moves the task (brief 183). A move's save plans its reminders again,
+    /// and its toast offers Undo (brief 213).
+    private func moveToTomorrow(_ row: TaskListRow) {
+        let tomorrow = TaskRescheduling.QuickDate.tomorrow.date(now: now)
+        switch row.kind {
+        case .own(let task): popouts.move(task, to: tomorrow, in: context)
+        case .shared(let shared): _ = try? popouts.moveShared(shared, to: tomorrow)
+        }
+    }
+
+    /// And Delete asks.
+    private func delete(_ row: TaskListRow) {
+        switch row.kind {
+        case .own(let task):
+            popouts.requestSwipeDelete(task) {
+                if popouts.task?.id == task.id { popouts.closeTask() }
+                TaskActions.delete(task, in: context)
+            }
+        case .shared(let shared):
+            popouts.requestSwipeDelete(title: shared.filterTitle) { try? sharedRows.delete(shared) }
+        }
     }
 
     // MARK: - Completion
