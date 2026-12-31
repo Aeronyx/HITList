@@ -77,7 +77,7 @@ final class SyncCoreUnderWayTests: XCTestCase {
         let arrived = await phone.cloud.record(taskKey("a"))
         XCTAssertEqual(arrived?.record["title"], .string("Call the plumber"), "setup: it is in iCloud, and nobody heard")
 
-        await phone.cloud.poke(taskKey("a"), ["notes": .string("He is called Sam"), "updatedAt": at(5)])
+        await phone.cloud.poke(taskKey("a"), ["notes": .string("Ring twice"), "updatedAt": at(5)])
         await phone.store.edit(taskKey("a"), later("Call the plumber about the tap", by: 9))
         await phone.core.localChanged([taskKey("a")])
         await phone.road.trouble(SyncTrouble(.network, "x")) // nothing can be fetched
@@ -85,7 +85,7 @@ final class SyncCoreUnderWayTests: XCTestCase {
         for _ in 0..<2 { try await phone.core.syncNow() }
         for record in [await phone.store.record(taskKey("a")), await phone.cloud.record(taskKey("a"))?.record] {
             XCTAssertEqual(record?["title"], .string("Call the plumber about the tap"))
-            XCTAssertEqual(record?["notes"], .string("He is called Sam"))
+            XCTAssertEqual(record?["notes"], .string("Ring twice"))
         }
     }
 
@@ -101,14 +101,14 @@ final class SyncCoreUnderWayTests: XCTestCase {
 
         let phone = Phone(cloud: first.cloud, store: first.store, ledger: first.ledger, patience: .once)
         await phone.store.edit(taskKey("a"), later("Call the plumber tomorrow", by: 5))
-        await phone.cloud.poke(taskKey("a"), ["notes": .string("He is called Sam"), "updatedAt": at(9)])
+        await phone.cloud.poke(taskKey("a"), ["notes": .string("Ring twice"), "updatedAt": at(9)])
         await phone.core.start()
         await phone.road.trouble(SyncTrouble(.network, "x")) // nothing can be fetched
         _ = await Task { try await phone.core.syncNow() }.result
         for _ in 0..<2 { try await phone.core.syncNow() }
         for record in [await phone.store.record(taskKey("a")), await phone.cloud.record(taskKey("a"))?.record] {
             XCTAssertEqual(record?["title"], .string("Call the plumber tomorrow"))
-            XCTAssertEqual(record?["notes"], .string("He is called Sam"))
+            XCTAssertEqual(record?["notes"], .string("Ring twice"))
         }
     }
 
@@ -163,6 +163,50 @@ final class SyncCoreUnderWayTests: XCTestCase {
         let status = await phone.core.status
         XCTAssertEqual(status.waiting, 0)
         XCTAssertTrue(status.isSynced, "\(status)")
+    }
+
+    // MARK: The update from 1.0.3
+
+    /// What 1.0.3 writes down of a send without an answer (its own shape, copied from its source): the last one, and no `earlier`.
+    private struct SendAs103WroteIt: Codable {
+        var epoch: Int
+        var record: SyncRecord
+    }
+
+    /// The update comes between a save whose answer was lost and the next sync. What 1.0.3 wrote down of it still counts: a change
+    /// here after it and one on the Mac both stay.
+    func testASend103RememberedStillCountsAfterTheUpdate() async throws {
+        let old = try await Phone(patience: .once).ready()
+        await old.store.put(task("a", "Call the plumber", updated: 1))
+        await old.core.localChanged([taskKey("a")])
+        await old.road.loseNextResponse()
+        _ = await Task { try await old.core.syncNow() }.result
+        await old.core.stop()
+        let name = SyncCore.sentFact(taskKey("a"))
+        let written = try await old.ledger.facts(prefix: name)[name]
+        var write = LedgerWrite()
+        let as103 = try JSONEncoder().encode(try JSONDecoder().decode(SendAs103WroteIt.self, from: XCTUnwrap(written, "setup: it was written down")))
+        XCTAssertFalse(String(decoding: as103, as: UTF8.self).contains("earlier"))
+        write.facts[name] = as103
+        try await old.ledger.write(write)
+        await old.cloud.poke(taskKey("a"), ["notes": .string("Ring twice"), "updatedAt": at(3)])
+        await old.store.edit(taskKey("a"), later("Call the plumber about the tap", by: 5))
+
+        let phone = Phone(cloud: old.cloud, store: old.store, ledger: old.ledger, patience: .once)
+        await phone.core.start()
+        for _ in 0..<2 { try await phone.core.syncNow() }
+        for record in [await phone.store.record(taskKey("a")), await phone.cloud.record(taskKey("a"))?.record] {
+            XCTAssertEqual(record?["title"], .string("Call the plumber about the tap"))
+            XCTAssertEqual(record?["notes"], .string("Ring twice"))
+        }
+    }
+
+    /// And back: 1.0.3, put on again over this build, finds the last send where it looks for it, as it always did.
+    func test103ReadsTheLastSendOfSeveralThisBuildRemembered() async throws {
+        let phone = Phone()
+        let first = task("a", "Call the plumber", updated: 1), last = task("a", "Call the plumber today", updated: 5)
+        let fact = await phone.core.rememberedFact([first, last])
+        XCTAssertEqual(try JSONDecoder().decode(SendAs103WroteIt.self, from: XCTUnwrap(fact)).record, last)
     }
 
     // MARK: While what iCloud holds is being settled
