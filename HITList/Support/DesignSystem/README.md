@@ -89,6 +89,16 @@ over them, so a layer has to say that it is up:
 
 `HoverSourcesTests` holds the sources to it, and `HoverCoverTests` moves a made-up mouse under each layer.
 
+## The Mac's pointer (`HITPointer.swift`, round 45)
+An I-beam lasts as long as the mouse is where a click would write. `PointerKeeper` sees to it for every field and every layer, by a hit
+test as the app comes to rest, so a new field, card or tip has nothing to do for it. Nobody else sets a pointer by hand (`NSCursor…set()`,
+a cursor rect, `.pointerStyle(.horizontalText)`): macOS never takes it back when the view goes.
+- **A text view of our own** (an `NSTextView` in a representable): `PointerText` says what the pointer is over it, `cursorUpdate` and
+  `mouseMoved` go to `PointerKeeper.heard`, `viewDidMoveToWindow` to `PointerKeeper.stands`, and `textPointer()` tells SwiftUI.
+- **Another shape over a control** (a link, a handle): SwiftUI's own `.pointerStyle(.link)`, `.grabIdle`. The keeper leaves it alone.
+
+`PointerSourcesTests` holds the sources to it, and `PointerTests` closes every card under a made-up mouse and goes over every field.
+
 ## Material (`HITMaterial.swift`)
 `hitGlass(in:tint:interactive:fallback:)` is the one way to draw Liquid Glass: glass on iOS 26 / macOS 26 when
 effects are allowed, the slate fill otherwise (`fallback`, else the tint, else `Theme.surface`). Glass is off

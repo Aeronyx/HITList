@@ -6,10 +6,10 @@ import AppKit
 /// the highlight boxes behind the glyphs (`HighlightLayoutManager`), in a borderless scroll view that shows
 /// up to `HighlightTextStyle.maxLines` lines.
 ///
-/// The text view decides its own pointer: the pointing hand over a box and the I-beam elsewhere, from
-/// `cursorUpdate` and `mouseMoved` alike, with one I-beam cursor rect (no edges at the boxes) and SwiftUI told
-/// the field is text (`.pointerStyle(.horizontalText)` in `TokenHighlightField`), so nothing in the window
-/// fights it (what made the old overlay's hand flicker). A click on a box switches it off and leaves the
+/// The text view says what the pointer is over it: the pointing hand over a box and the I-beam elsewhere
+/// (`PointerText`), from `cursorUpdate` and `mouseMoved` alike, with one I-beam cursor rect (no edges at the
+/// boxes) and SwiftUI told the field is text (`textPointer`), so nothing in the window fights it (what made the
+/// old overlay's hand flicker). `PointerKeeper` sets it, and takes it back. A click on a box switches it off and leaves the
 /// caret where it was; a click elsewhere places the caret. Backspace with the caret right after a box
 /// switches the box off and deletes nothing; ⌘Z brings it back. Return (and ⌘Return, ⌥Return, Enter)
 /// confirms; a pasted or dropped line break becomes a space.
@@ -227,7 +227,7 @@ struct HighlightTextField: NSViewRepresentable {
 }
 
 /// The text view under `HighlightTextField`.
-final class HighlightNSTextView: NSTextView {
+final class HighlightNSTextView: NSTextView, PointerText {
     private let stack: HighlightTextStack
     var highlightLayout: HighlightLayoutManager { stack.layoutManager }
     weak var coordinator: HighlightTextField.Coordinator?
@@ -342,6 +342,7 @@ final class HighlightNSTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        PointerKeeper.stands(self)
         // After the update that inserted the view: taking focus reports it to SwiftUI, which must not happen
         // inside that update.
         DispatchQueue.main.async { [weak self] in
@@ -515,37 +516,20 @@ final class HighlightNSTextView: NSTextView {
         }
     }
 
-    /// The pointer for `point` (this view's coordinates): the hand over a box, the I-beam over the text, set
-    /// here on every cursor update and move rather than left to the text view's own handling.
-    func cursor(at point: NSPoint) -> NSCursor {
-        run(at: point) != nil ? .pointingHand : .iBeam
+    /// The hand over a box, the I-beam over the text.
+    func pointer(at point: NSPoint) -> NSCursor? {
+        run(at: point) != nil ? .pointingHand : isEditable ? .iBeam : nil
     }
 
-    override func cursorUpdate(with event: NSEvent) {
-        guard isOnTop(at: event) else { return }
-        cursor(at: convert(event.locationInWindow, from: nil)).set()
-    }
+    override func cursorUpdate(with event: NSEvent) { PointerKeeper.heard(event, over: self) }
 
-    /// The text view sets the I-beam on every move; over a box it does not get the chance, and over the words
-    /// the I-beam is set again after it, whatever else answered.
-    override func mouseMoved(with event: NSEvent) {
-        guard isOnTop(at: event) else { return }
-        let cursor = cursor(at: convert(event.locationInWindow, from: nil))
-        if cursor != .pointingHand { super.mouseMoved(with: event) }
-        cursor.set()
-    }
-
-    /// Whether a click there would be the title's. It hears the mouse also under a picker's card or a toast, whose pointer it then is
-    /// (round 44).
-    private func isOnTop(at event: NSEvent) -> Bool {
-        window?.contentView?.superview?.hitTest(event.locationInWindow)?.isDescendant(of: self) ?? false
-    }
+    override func mouseMoved(with event: NSEvent) { PointerKeeper.heard(event, over: self) { super.mouseMoved(with: event) } }
 
     /// A click (or a tap on a touch Mac) on a box switches it off; anywhere else it is the text view's.
     override func mouseDown(with event: NSEvent) {
         if let index = run(at: convert(event.locationInWindow, from: nil)) {
             switchOff(index)
-            NSCursor.iBeam.set()
+            PointerKeeper.heard(event, over: self)
             return
         }
         super.mouseDown(with: event)

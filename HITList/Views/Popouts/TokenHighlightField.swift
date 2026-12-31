@@ -65,11 +65,7 @@ struct TokenHighlightField: View {
                            isFocused: focus.wrappedValue, onFocusChange: { report($0) },
                            onCaretChange: onCaretChange, caretRequest: caretRequest, onLines: onLines, insertion: insertion,
                            onSubmit: onSubmit)
-            #if os(macOS)
-            // SwiftUI sets the pointer over its own views; told nothing, it showed the arrow over the title's
-            // words (2026-11-05). The text view puts the hand over the boxes itself, on every move.
-            .pointerStyle(.horizontalText)
-            #endif
+            .textPointer()
             .frame(maxWidth: .infinity, alignment: .leading)
             .onChange(of: text) { old, new in
                 // The text views turn Return and pasted line breaks into what they should be before they land;

@@ -31,10 +31,7 @@ struct NotesField: View {
         NotesTextField(placeholder: placeholder, text: $text, look: look, maxLines: maxLines, isEditable: isEditable,
                        isFocused: focus.wrappedValue, formatter: formatter, foot: foot, onFocusChange: { report($0) }, onExit: onExit,
                        onSubmit: onSubmit)
-            #if os(macOS)
-            // As over the title: told nothing, SwiftUI shows the arrow over the words.
-            .pointerStyle(.horizontalText)
-            #endif
+            .textPointer(isWritten: isEditable)
             .frame(maxWidth: .infinity, alignment: .leading)
             .alignmentGuide(.firstTextBaseline) { _ in look.font.ascender }
     }

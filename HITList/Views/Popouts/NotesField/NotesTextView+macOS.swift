@@ -143,7 +143,7 @@ struct NotesTextField: NSViewRepresentable {
 }
 
 /// The text view under `NotesTextField`.
-final class NotesNSTextView: NSTextView, NotesTextView {
+final class NotesNSTextView: NSTextView, NotesTextView, PointerText {
     let editor: NotesEditor
     weak var coordinator: NotesTextField.Coordinator?
     var openURL: (URL) -> Void = { _ in }
@@ -351,6 +351,7 @@ final class NotesNSTextView: NSTextView, NotesTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        PointerKeeper.stands(self)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.wantsFocus, let window = self.window, window.firstResponder !== self else { return }
             window.makeFirstResponder(self)
@@ -448,16 +449,16 @@ final class NotesNSTextView: NSTextView, NotesTextView {
         super.mouseDown(with: event)
     }
 
-    /// As the title's: the pointer is set here on every move, so nothing in the window fights it.
-    override func cursorUpdate(with event: NSEvent) { cursor(for: event).set() }
-
-    override func mouseMoved(with event: NSEvent) {
-        let cursor = cursor(for: event)
-        if cursor != .pointingHand { super.mouseMoved(with: event) }
-        cursor.set()
+    /// The hand over a link that a click would open (⌘ held makes it one while the text is written in), the I-beam over the words where they
+    /// can be changed.
+    func pointer(at point: NSPoint) -> NSCursor? {
+        link(under: point, command: NSEvent.modifierFlags.contains(.command)) != nil ? .pointingHand : isEditable ? .iBeam : nil
     }
 
-    private func cursor(for event: NSEvent) -> NSCursor { link(under: event) == nil ? .iBeam : .pointingHand }
+    /// As the title's.
+    override func cursorUpdate(with event: NSEvent) { PointerKeeper.heard(event, over: self) }
+
+    override func mouseMoved(with event: NSEvent) { PointerKeeper.heard(event, over: self) { super.mouseMoved(with: event) } }
 
     /// The system's menu without its fonts and text directions, which a description does not keep, and with the styles it does.
     override func menu(for event: NSEvent) -> NSMenu? {

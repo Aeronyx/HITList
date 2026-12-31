@@ -26,7 +26,11 @@ class HoverGround {
     func set(_ isUp: Bool, by id: AnyHashable) {
         guard covers.contains(id) != isUp else { return }
         if isUp { covers.insert(id) } else { covers.remove(id) }
+        Self.changed()
     }
+
+    /// Something else may be under the mouse now: the Mac app's pointer looks again (`PointerKeeper`). The extensions have none.
+    static var changed: @MainActor () -> Void = {}
 
     /// Whether something else than `id` covers it.
     func isCovered(except id: AnyHashable? = nil) -> Bool { covers.contains { $0 != id } }

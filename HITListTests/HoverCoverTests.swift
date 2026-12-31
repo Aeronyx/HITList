@@ -119,9 +119,9 @@ final class HoverCoverTests: XCTestCase {
 
     private func spin(_ seconds: TimeInterval = 0.2) { EventLoop.wait(seconds) }
 
-    /// Waits for what must come, a second and a half at the most; the test says what it is.
-    private func wait(until isThere: () -> Bool) {
-        for _ in 0..<30 where !isThere() { spin(0.05) }
+    /// Waits for what must come, a second and a half at the most (`turns` of a twentieth); the test says what it is.
+    private func wait(atMost turns: Int = 30, until isThere: () -> Bool) {
+        for _ in 0..<turns where !isThere() { spin(0.05) }
     }
 
     /// A window on the screen, since macOS 27 gives the views of any other no tracking areas, that nobody sees: all but clear and behind
@@ -662,9 +662,11 @@ extension HoverCoverTests {
         XCTAssertEqual(stage.hovered, ["row"], "and its rows hover")
     }
 
-    /// The two tips that float in the window itself, Today's about the calendar and quick add's: on one, the row under it is not hovered,
-    /// and a click on it leaves nothing over the window. (Its name puts it before `testATipClosed…`, which hides every tip of this process
-    /// as it ends, and that can't be taken back.)
+    /// The tips that float in the window itself, Today's about the calendar and quick add's two: on one, the row under it is not hovered,
+    /// and a click on it leaves nothing over the window. Quick add's second comes in the place of its first once a highlight has been seen, and
+    /// lies over the list in its turn. (Until round 45 this test closed the first alone. A highlight counts for the whole process: after any
+    /// other test's quick add the second was there, and taken for a cover that had been left behind. Its name puts it before `testATipClosed…`,
+    /// which hides every tip of this process as it ends, and that can't be taken back.)
     func testAFloatingTipCoversWhatItLiesOnUntilItIsClosed() throws {
         struct Tipped: View {
             let stage: Stage, kind: HITTipKind
@@ -675,7 +677,7 @@ extension HoverCoverTests {
                         list.calendarInTodayTip(isToday: true)
                     } else {
                         list.overlay(alignment: .bottom) {
-                            Color.black.frame(width: 340, height: 40).quickAddTips(hasHighlight: false).floatingQuickAddTip().padding(.bottom, 200)
+                            Color.black.frame(width: 340, height: 40).quickAddTips(hasHighlight: true).floatingQuickAddTip().padding(.bottom, 200)
                         }
                     }
                 }
@@ -688,20 +690,25 @@ extension HoverCoverTests {
         try Tips.configure([.displayFrequency(.immediate), .datastoreLocation(.url(folder))])
         XCTAssertFalse(CalendarEvents.shared.isOn, "the calendar's tip is for whom calendar events are off")
         Task { await HITTip.settled.donate() }
-        for (kind, onTip) in [(HITTipKind.calendarInToday, NSPoint(x: 240, y: 330)), (.quickAddSyntax, NSPoint(x: 240, y: 280))] {
+        for (tips, onTip) in [([HITTipKind.calendarInToday], NSPoint(x: 240, y: 330)), ([.quickAddSyntax, .keepAsText], NSPoint(x: 240, y: 280))] {
             let stage = Stage()
-            open(Tipped(stage: stage, kind: kind), size: NSSize(width: 480, height: 400))
+            open(Tipped(stage: stage, kind: tips[0]), size: NSSize(width: 480, height: 400))
             go(to: NSPoint(x: 240, y: 60)) { stage.hovered == ["cell"] }
             XCTAssertEqual(stage.hovered, ["cell"], "beside the tip the list hovers")
-            // On a busy Mac a made-up move can go unheard, as in `PickerTests`: it moves again.
-            for _ in 0..<5 where stage.ground?.covers.count != 1 { go(to: onTip) { stage.ground?.covers.count == 1 && stage.hovered == [] } }
-            try keep(bitmap(of: XCTUnwrap(window.contentView)), as: "229 tip, \(kind)")
-            XCTAssertEqual(stage.ground?.covers.count, 1, "the mouse is on \(kind)")
-            XCTAssertEqual(stage.hovered, [], "and not on the row under it")
-            // What the click calls: the tip goes from under a mouse at rest.
-            HITTip(kind).invalidate(reason: .tipClosed)
-            wait { stage.ground?.covers == [] }
-            XCTAssertEqual(stage.ground?.covers, [], "\(kind) is not left over the window")
+            for tip in tips {
+                // On a busy Mac a made-up move can go unheard, as in `PickerTests`: it moves again.
+                for _ in 0..<5 where stage.ground?.covers.count != 1 { go(to: onTip) { stage.ground?.covers.count == 1 && stage.hovered == [] } }
+                try keep(bitmap(of: XCTUnwrap(window.contentView)), as: "229 tip, \(tip)")
+                let cover = stage.ground?.covers ?? []
+                XCTAssertEqual(cover.count, 1, "the mouse is on \(tip)")
+                XCTAssertEqual(stage.hovered, [], "and not on the row under it")
+                // What the click calls: the tip goes from under a mouse at rest.
+                HITTip(tip).invalidate(reason: .tipClosed)
+                // TipKit says so in its own time: on a Mac with much to do more than a second and a half after the click.
+                wait(atMost: 300) { stage.ground?.covers.isDisjoint(with: cover) == true }
+                XCTAssertEqual(stage.ground?.covers.intersection(cover), [], "\(tip) is not left over the window; TipKit calls it \(HITTip(tip).status)")
+            }
+            XCTAssertEqual(stage.ground?.covers, [], "and nothing after the last")
             // At rest or, on a Mac with too much to do, at its next move.
             wait { stage.hovered == ["cell"] }
             go(to: NSPoint(x: onTip.x, y: onTip.y - 1)) { stage.hovered == ["cell"] }
