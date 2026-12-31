@@ -136,6 +136,121 @@ final class Review247DescriptionTests: XCTestCase {
         spin(0.05)
     }
 
+    // MARK: Letters that are being composed
+
+    private func compose(_ words: String, caret: Int, in field: Field) {
+        #if os(macOS)
+        field.setMarkedText(words, selectedRange: NSRange(location: caret, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #else
+        field.setMarkedText(words, selectedRange: NSRange(location: caret, length: 0))
+        #endif
+        spin(0.05)
+    }
+
+    private func opened(_ notes: String) throws -> (task: TaskItem, popouts: PopoutController, window: Window, field: Field) {
+        let context = try store()
+        let task = try task("Pack for the trip", notes, in: context)
+        let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "Review247")!)
+        popouts.open(task)
+        let window = show(popouts, context)
+        return (task, popouts, window, try field(in: window))
+    }
+
+    /// Japanese, or an accent on its way: ⌘Return with the letters still underlined saves them as they stand. On the Mac nobody had told the card.
+    func testLettersBeingComposedAreSavedAsTheyStand() throws {
+        let (task, popouts, _, field) = try opened("Bring")
+        type(" ", into: field)
+        compose("にほん", caret: 3, in: field)
+        field.coordinator?.parent.onSubmit()
+        spin(2) { !popouts.state.isTaskOpen }
+        XCTAssertEqual(task.notes, "Bring にほん")
+    }
+
+    /// The keyboard goes elsewhere in the middle of it: the letters are the description's, and the next one stands after them.
+    func testLettersBeingComposedStayWhenTheKeyboardGoes() throws {
+        let (_, _, _, field) = try opened("Bring")
+        type(" ", into: field)
+        compose("にほん", caret: 3, in: field)
+        #if os(macOS)
+        field.window?.makeFirstResponder(nil)
+        #else
+        field.resignFirstResponder()
+        #endif
+        spin(0.2)
+        XCTAssertFalse(field.isComposing)
+        type("x", into: field)
+        XCTAssertEqual(field.editor.notes.text, "Bring にほんx")
+        XCTAssertEqual(field.coordinator?.parent.text, "Bring にほんx")
+    }
+
+    /// A word the keyboard offers, in gray after the caret, is nobody's yet: Confirm saves what was typed.
+    func testAWordOnlyOfferedIsNotSaved() throws {
+        let (task, popouts, _, field) = try opened("Bring")
+        type(" two tow", into: field)
+        compose("els", caret: 0, in: field)
+        XCTAssertEqual(field.coordinator?.parent.text, "Bring two tow")
+        field.coordinator?.parent.onSubmit()
+        spin(2) { !popouts.state.isTaskOpen }
+        XCTAssertEqual(task.notes, "Bring two tow")
+    }
+
+    /// And it is in nobody's way: Return goes on with the list, and the buttons do what they say. They did nothing while a word was offered.
+    func testAWordOnlyOfferedIsInNobodysWay() throws {
+        let (_, _, _, field) = try opened("- buy")
+        type(" mil", into: field)
+        compose("k", caret: 0, in: field)
+        #if os(macOS)
+        field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #else
+        field.insertText("\n")
+        #endif
+        spin(0.05)
+        XCTAssertEqual(field.editor.notes.text, "•\tbuy mil\n•\t")
+        type("tow", into: field)
+        for (key, then) in [(NotesKey.bold, "- buy mil\n- tow"), (.numbers, "- buy mil\n1. tow"), (.indent, "- buy mil\n    1. tow"),
+                            (.outdent, "- buy mil\n1. tow"), (.numbers, "- buy mil\ntow")] {
+            compose("els", caret: 0, in: field)
+            field.editor.press(key)
+            spin(0.02)
+            XCTAssertEqual(field.editor.markdown, then, key.rawValue)
+            XCTAssertEqual(field.coordinator?.parent.text, then, key.rawValue)
+        }
+        compose("els", caret: 0, in: field)
+        field.editor.insert(NotesText(text: "els"))
+        XCTAssertEqual(field.editor.markdown, "- buy mil\ntowels", "a paste too")
+        // Return outside a list is a line.
+        compose("k", caret: 0, in: field)
+        #if os(macOS)
+        field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #else
+        field.insertText("\n")
+        #endif
+        spin(0.05)
+        XCTAssertEqual(field.editor.notes.text, "•\tbuy mil\ntowels\n")
+        XCTAssertEqual(field.selection, NSRange(location: (field.editor.notes.text as NSString).length, length: 0))
+        while field.editor.history.undoManager.canUndo { field.editor.history.undoManager.undo() }
+        XCTAssertEqual(field.editor.markdown, "- buy")
+    }
+
+    /// Composed and given up, or offered and not taken: the caret is heard again. A button changed the line it had been in before.
+    func testAfterAComposingThatWentTheButtonsActWhereTheCaretIs() throws {
+        let (_, _, _, field) = try opened("- one\n- two")
+        type("", into: field)
+        for (words, caret) in [("abc", 0), ("に", 1)] {
+            compose(words, caret: caret, in: field)
+            compose("", caret: 0, in: field)
+            XCTAssertEqual(field.coordinator?.parent.text, "- one\n- two", "and none of it is kept: \(words)")
+            field.selection = NSRange(location: 3, length: 0)
+            spin(0.05)
+            field.editor.press(.numbers)
+            spin(0.05)
+            XCTAssertEqual(field.editor.markdown, "1. one\n- two", words)
+            field.editor.history.undoManager.undo()
+            field.selection = NSRange(location: (field.editor.notes.text as NSString).length, length: 0)
+            spin(0.05)
+        }
+    }
+
     // MARK: The card is taken away
 
     /// ⌘N, a reminder that is tapped, another list: the card goes without a question, and what was typed in it went too. It lands, as it

@@ -14,6 +14,10 @@ protocol NotesTextView: AnyObject {
     var selection: NSRange { get set }
     /// An input method is composing: its letters are not the person's yet, and nothing may be changed under it.
     var isComposing: Bool { get }
+    /// What is composed is only a word the keyboard offers, in gray after the caret: nobody has typed it.
+    var isOffered: Bool { get }
+    /// Takes that word away again.
+    func dropOffer()
     /// Runs `change` on the text storage and tells the system's text input about it.
     func editText(_ change: () -> Void)
     func typeNext(_ attributes: [NSAttributedString.Key: Any])
@@ -94,6 +98,8 @@ final class NotesEditor {
     var isAnnounced: Bool { incoming != nil }
     /// The text is not as `settled` says: a change is under way here, or the system's has not come to `changed` yet.
     private var isMidChange = false
+    /// The owner holds letters that were being composed, which may still be taken back.
+    private var hasToldComposed = false
     private var read: NotesText?
 
     init() {
@@ -197,6 +203,11 @@ final class NotesEditor {
     /// The system is about to put `text` in the place of `range`. False: not so, this has done what the key means instead.
     func willChange(_ range: NSRange, to text: String) -> Bool {
         incoming = nil
+        if view?.isOffered == true, text == "\n" || text == "\r" || text == "\r\n" {
+            // Return over a word that is only offered: a list goes on all the same.
+            if isFree(), !returnKey() { insert(NotesText(text: "\n"), typing: typing.subtracting(.code)) }
+            return false
+        }
         guard let view, !view.isComposing else { return true }
         let selection = settled.selection
         if range == selection {
@@ -243,7 +254,10 @@ final class NotesEditor {
         guard let view else { return }
         guard !view.isComposing else {
             // Told all the same, as the letters stand: a card closed now asks about them.
-            view.editorDidChange(text: true)
+            if !view.isOffered {
+                hasToldComposed = true
+                view.editorDidChange(text: true)
+            }
             return
         }
         let before = settled, incoming = incoming
@@ -269,8 +283,11 @@ final class NotesEditor {
         let allowed = NotesEditing.clamped(selection, in: notes, from: nil)
         if allowed != selection { view.selection = allowed }
         settle()
+        defer { hasToldComposed = false }
         guard settled.notes != before.notes else {
             ready()
+            // Composed and given up again: the owner goes back too.
+            if hasToldComposed { view.editorDidChange(text: true) }
             return
         }
         history.changed(from: before, kind)
@@ -323,6 +340,12 @@ final class NotesEditor {
 
     // MARK: Keys and buttons
 
+    /// Nothing is being composed, so the words may be changed. A word that is only offered goes first: it stands among them and is nobody's.
+    func isFree() -> Bool {
+        if view?.isOffered == true { view?.dropOffer() }
+        return view?.isComposing == false
+    }
+
     /// One change of ours: a step to undo.
     func apply(_ edit: NotesEdit, typing next: NotesStyle? = nil) {
         guard let view, !edit.changesNothing else { return }
@@ -353,13 +376,13 @@ final class NotesEditor {
 
     /// Tab and Shift-Tab. False outside a list, where they mean nothing here.
     func tab(outward: Bool) -> Bool {
-        guard view?.isComposing != true, NotesEditing.list(at: settled.selection, in: settled.notes) != nil else { return false }
+        guard isFree(), NotesEditing.list(at: settled.selection, in: settled.notes) != nil else { return false }
         if let edit = NotesEditing.tab(in: settled.notes, selection: settled.selection, outward: outward) { apply(edit, typing: typing) }
         return true
     }
 
     func toggle(_ style: NotesStyle) {
-        guard isWriting, view?.isComposing != true else { return }
+        guard isWriting, isFree() else { return }
         if let edit = NotesEditing.toggle(style, in: settled.notes, selection: settled.selection) {
             apply(edit)
         } else {
@@ -371,7 +394,7 @@ final class NotesEditor {
     }
 
     func toggle(_ list: NotesList) {
-        guard isWriting, view?.isComposing != true,
+        guard isWriting, isFree(),
               let edit = NotesEditing.toggle(list, in: settled.notes, selection: settled.selection) else { return }
         apply(edit, typing: typing)
     }
@@ -393,7 +416,7 @@ final class NotesEditor {
 
     /// Backspace. True when it moved an item out or took its marker away.
     func backspace() -> Bool {
-        guard view?.isComposing != true, settled.selection.length == 0,
+        guard isFree(), settled.selection.length == 0,
               let edit = NotesEditing.backspace(in: settled.notes, selection: settled.selection) else { return false }
         apply(edit, typing: typing)
         return true
