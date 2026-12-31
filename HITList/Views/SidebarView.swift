@@ -167,7 +167,7 @@ struct SidebarView: View {
                         Button("Delete", role: .destructive) { delete(filter) }
                     }
                 }
-                .onMove { from, to in move(&filtersSnapshot, from, to) }
+                .onMove { from, to in GroupReorder.move(filters, from: from, to: to) }
             } header: {
                 sectionHeader("Filters") { creatingFilter = true }
             }
@@ -383,7 +383,7 @@ struct SidebarView: View {
                      accepts: { if case .filter = $0 { true } else { false } }) { source, below in
             guard let from = filters.firstIndex(where: { SidebarItem.filter($0.id) == source }),
                   let move = SidebarReorder.move(from: from, onto: index, below: below) else { return }
-            self.move(&filtersSnapshot, move.from, move.to)
+            GroupReorder.move(filters, from: move.from, to: move.to)
         }
     }
     #endif
@@ -466,20 +466,6 @@ struct SidebarView: View {
         #else
         settingsRequest = SettingsSheetRequest()
         #endif
-    }
-
-    private var filtersSnapshot: [SavedFilter] {
-        get { filters }
-        nonmutating set {
-            for (i, f) in newValue.enumerated() where f.sortOrder != i { f.sortOrder = i; f.touch() }
-            try? context.save()
-        }
-    }
-
-    private func move(_ items: inout [SavedFilter], _ from: IndexSet, _ to: Int) {
-        var copy = items
-        copy.move(fromOffsets: from, toOffset: to)
-        items = copy
     }
 
     #if os(iOS)

@@ -16,4 +16,16 @@ enum GroupReorder {
         }
         try? reordered.first?.modelContext?.save()
     }
+
+    /// The same for the saved filters, in the sidebar.
+    static func move(_ filters: [SavedFilter], from source: IndexSet, to destination: Int) {
+        let dragged = Set(source.map { filters[$0].persistentModelID })
+        var reordered = filters
+        reordered.move(fromOffsets: source, toOffset: destination)
+        for (index, filter) in reordered.enumerated() where filter.sortOrder != index {
+            filter.sortOrder = index
+            if dragged.contains(filter.persistentModelID) { filter.touch() }
+        }
+        try? reordered.first?.modelContext?.save()
+    }
 }
