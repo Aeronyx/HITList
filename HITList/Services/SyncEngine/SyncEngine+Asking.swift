@@ -254,7 +254,9 @@ extension SyncEngine {
         }
         guard status.state == .idle else { return } // a sync is running: its end says the status again
         guard status.waiting > 0 || status.lastError != nil else {
-            cancelPendingSync()
+            // One that is due already stays: a sign asked for it (a Mac that wakes), and this is the last sync's word, heard
+            // after the sign. Called off, the Mac stood where it was until the next push.
+            if let pendingDeadline, pendingDeadline <= time.now { board.nextTry(nil) } else { cancelPendingSync() }
             retryStep = 0
             return
         }
