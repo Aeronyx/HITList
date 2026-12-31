@@ -29,9 +29,18 @@ struct SharingSheet: View {
     var body: some View {
         HITSheetChrome("Sharing", primaryTitle: "Done", cancelTitle: nil, onPrimary: onClose) {
             if let line = statusLine {
-                Label(line.text, systemImage: line.symbol)
-                    .font(HITType.footnote)
-                    .foregroundStyle(line.tint)
+                VStack(alignment: .leading, spacing: HITSpacing.s) {
+                    Label(line.text, systemImage: line.symbol)
+                        .font(HITType.footnote)
+                        .foregroundStyle(line.tint)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if center.problem == SharedTasksSync.unreachable {
+                        Button(SyncNowRows.tryNow) { run { await center.refresh() } }
+                            .buttonStyle(HITButtonStyle(.secondary, size: .small))
+                            .disabled(working)
+                            .accessibilityIdentifier("sharedTryNow")
+                    }
+                }
             }
             if let invitation = center.pendingInvitation {
                 SharedInvitationCard(invitation: invitation)
@@ -269,7 +278,11 @@ struct SharingSheet: View {
         if center.phase == .connecting, let line = center.account?.sentence {
             return (line, "icloud.slash", HITColor.dueTomorrow)
         }
-        if let problem = center.problem { return (problem, "exclamationmark.icloud", HITColor.dueTomorrow) }
+        if let problem = center.problem {
+            // Out of reach is no fault: it reads as offline does (round 45).
+            if problem == SharedTasksSync.unreachable { return (problem, "icloud.slash", Theme.secondaryText) }
+            return (problem, "exclamationmark.icloud", HITColor.dueTomorrow)
+        }
         if center.isSyncing || center.phase == .connecting { return ("Syncing…", "arrow.triangle.2.circlepath.icloud", Theme.secondaryText) }
         return nil
     }

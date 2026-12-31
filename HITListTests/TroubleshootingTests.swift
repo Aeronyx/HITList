@@ -132,7 +132,7 @@ final class TroubleshootingTests: XCTestCase {
         var words: [String] = [
             ICloudSyncGroup.title, ICloudSyncGroup.footer, ICloudCheckGroup.title,
             SyncWords.differenceNote, SyncWords.differenceWaitingNote, SyncWords.engineChecking,
-            SyncEngineStatusRows.syncNowSubtitle, SyncEngineWords.refusedNote, SyncEngineWords.refusedTitle(1),
+            SyncNowRows.syncNowSubtitle, SyncNowRows.tryNowSubtitle, SyncWords.tunnelNote, SyncWords.keepsTrying, SyncEngineWords.refusedNote, SyncEngineWords.refusedTitle(1),
             SyncEngineWords.refusedTitle(2), SyncWords.engineRefused(1), SyncWords.engineRefused(3),
             SyncEngineWords.removeSubtitle, SyncEngineWords.sendAgainSubtitle, SyncEngineWords.removeMessage,
             SyncEngineWords.reopenMessage, SyncEngineWords.stillHeld, SyncEngineWords.checkDifferenceNote,

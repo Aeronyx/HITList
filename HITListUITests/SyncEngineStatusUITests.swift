@@ -49,7 +49,7 @@ final class SyncEngineStatusUITests: XCTestCase {
         shot(state, "bolt")
         openICloudPage()
         // Round 35: "Waiting to go" only while something waits.
-        let waits = ["waiting3", "full12"].contains(state)
+        let waits = ["waiting3", "full12", "vpn3", "busy"].contains(state)
         XCTAssertEqual(element("settings-engine-waiting").exists, waits, "Waiting to go in \(state)")
         // Check iCloud… is the mirror's audit: hidden on the engine.
         XCTAssertFalse(element("settings-check-icloud").exists, "Check iCloud… on the engine")
@@ -73,6 +73,20 @@ final class SyncEngineStatusUITests: XCTestCase {
         shot("synced", "foot")
     }
     func testWaiting() { check("waiting3", words: "3 changes waiting to go to iCloud") }
+
+    /// Round 45 (brief 240): iCloud can't be reached. The bolt says so without a number, the page counts the seconds, and Try
+    /// Now stands there and on the Account page; over a VPN that carries nothing a second line names it.
+    func testUnreachable() {
+        check("unreachable", words: "Can't reach iCloud. HITList keeps trying.")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Can't reach iCloud. Trying again in ")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 3), "the status line counts down")
+        XCTAssertTrue(app.staticTexts["Try Now"].firstMatch.exists)
+        XCTAssertFalse(element("settings-sync-vpn-note").exists, "no VPN is claimed")
+    }
+    func testUnreachableOverAVPN() {
+        check("vpn3", words: "Can't reach iCloud, 3 changes wait. HITList keeps trying.", extra: ["settings-sync-vpn-note"])
+    }
+    func testBusy() { check("busy", words: "iCloud is busy, 1 change waits. HITList keeps trying.") }
     func testChecking() { check("checking", words: "Checking with iCloud…") }
     func testMassDeletion() {
     }

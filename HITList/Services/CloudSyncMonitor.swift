@@ -215,6 +215,9 @@ final class CloudSyncMonitor {
     var tunnelNote: String? {
         guard isOnEngine else { return nil }
         let board = SyncEngineBoard.shared
+        #if DEBUG
+        if SyncEngineDemo.showsTunnel { return SyncWords.tunnelNote }
+        #endif
         return SyncWords.tunnelNote(trouble: board.status?.trouble, unanswered: board.unanswered, hasTunnel: hasTunnel,
                                     isOnline: isOnline ?? true)
     }
