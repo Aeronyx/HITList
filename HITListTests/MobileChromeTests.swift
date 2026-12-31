@@ -97,6 +97,31 @@ final class MobileChromeTests: XCTestCase {
         island.frame.size.width = 400
         island.layoutIfNeeded()
         isUnder(0, "an island of another size puts it in its place there")
+
+        // Round 45: the Flipboard is a page the bar has no cell for.
+        XCTAssertEqual(island.pill.alpha, 1)
+        island.go(to: nil, still: false)
+        XCTAssertFalse(island.isLit)
+        XCTAssertEqual(island.pill.alpha, 0, "it goes out")
+        XCTAssertNotNil(island.pill.layer.animation(forKey: "opacity"), "by the system, whatever the app does next")
+        isUnder(0, "where it was")
+        island.go(to: place(2), still: false)
+        island.layoutIfNeeded()
+        isUnder(2, "and comes up under the page's own cell, with nothing to slide from")
+        XCTAssertEqual(island.pill.alpha, 1)
+        island.pill.layer.removeAllAnimations()
+        island.go(to: nil, still: true)
+        XCTAssertEqual(island.pill.alpha, 0)
+        XCTAssertTrue((island.pill.layer.animationKeys() ?? []).isEmpty, "Reduce Motion: at once")
+    }
+
+    /// The Flipboard as the start screen: no cell is lit from the first frame on.
+    func testAnIslandOpenedOnAPageOutsideTheBarLightsNothing() {
+        let island = IslandPillView(frame: CGRect(x: 0, y: 0, width: 349, height: 64))
+        island.go(to: nil, still: false)
+        island.layoutIfNeeded()
+        XCTAssertEqual(island.pill.alpha, 0)
+        XCTAssertFalse(island.isLit)
     }
 
     /// The page is built in the frame after the one that shows the tap, and of two taps in a row only the last one's.
@@ -209,19 +234,19 @@ final class MobileChromeTests: XCTestCase {
                              "a tab's first screen without a call just cleared it, as the supervisor saw")
     }
 
-    /// Three controls side by side in the title's row of the Duo's outer display (brief 234), 40 pt wide so that the longest
-    /// titles keep their size beside them.
-    func testTheTitleRowsControlsAreThreeTargetsSideBySide() {
-        XCTAssertEqual(TitleRowControlMetrics.controls, 3, "the screen's own, Browse, Settings")
+    /// Two controls side by side in the title's row of the Duo's outer display, 40 pt wide: nearer to the Mac's distance than the
+    /// system lets them stand in its own bar.
+    func testTheTitleRowsControlsAreTwoTargetsSideBySide() {
+        XCTAssertEqual(TitleRowControlMetrics.controls, 2, "the screen's own, Settings")
         XCTAssertEqual(TitleRowControlMetrics.control, CGSize(width: 40, height: 44))
-        XCTAssertEqual(TitleRowControlMetrics.pillWidth, 3 * 40 + 2 * 4)
+        XCTAssertEqual(TitleRowControlMetrics.pillWidth, 2 * 40 + 2 * 4)
         XCTAssertEqual(TitleRowControlMetrics.pillHeight, 44)
         XCTAssertEqual(TitleRowControlMetrics.glyphSize, 17, "the system toolbar's glyphs")
-        XCTAssertEqual(TitleRowControlMetrics.width, SyncBolt.frame.width + 6 + 128 + 12, "the bolt, its gap, the pill, the room after it")
+        XCTAssertEqual(TitleRowControlMetrics.width, SyncBolt.frame.width + 6 + 88 + 12, "the bolt, its gap, the pill, the room after it")
         // The content keeps the 382 pt left of the 84 pt column. After the 20 pt margin the title, 8 pt and the item: "Upcoming"
-        // (171 pt in Inter Bold 34) and "Completed" (183) fit, and Browse's (125) with its picture. "Shared Tasks" (224) does
-        // not any more; the system shrinks it, as it does a long Group's name.
-        let titles: [CGFloat] = [171, 183, 125 + 28 + 6]
+        // (171 pt in Inter Bold 34), "Completed" (183) and "Shared Tasks" (224) fit, and Browse's (125) with its picture. A longer
+        // Group's name the system shrinks.
+        let titles: [CGFloat] = [171, 183, 224, 125 + 28 + 6]
         for title in titles {
             XCTAssertLessThanOrEqual(20 + title + 8 + TitleRowControlMetrics.width, 382)
         }
@@ -308,52 +333,35 @@ final class MobileChromeTests: XCTestCase {
         XCTAssertEqual(Preferences.startTabValue("inbox"), .inbox)
     }
 
-    // MARK: Tabs (brief 35, order swapped back in brief 40)
+    // MARK: Pages and the bar (round 45)
 
-    func testTabsRunInboxTodayUpcomingFlipboard() {
-        XCTAssertEqual(MobileTab.allCases, [.inbox, .today, .upcoming, .flipboard], "Flipboard furthest right")
-        XCTAssertEqual(MobileTab.allCases.map(\.title), ["Inbox", "Today", "Upcoming", "Flipboard"])
-        XCTAssertEqual(MobileTab.allCases.map(\.rawValue), ["inbox", "today", "upcoming", "flipboard"],
-                       "raw values unchanged: a stored start tab still means the same screen")
+    func testTheBarHoldsInboxTodayUpcomingBrowse() {
+        XCTAssertEqual(MobileTab.bar, [.inbox, .today, .upcoming, .browse], "George: Browse has to be the fourth button")
+        XCTAssertEqual(MobileTab.bar.map(\.title), ["Inbox", "Today", "Upcoming", "Browse"])
+        XCTAssertEqual(Set(MobileTab.allCases).subtracting(MobileTab.bar), [.flipboard], "a page of the shell the bar has no button for")
+        XCTAssertEqual(Set(MobileTab.allCases.map(\.rawValue)), ["inbox", "today", "upcoming", "browse", "flipboard"],
+                       "stored as the start screen: never renamed")
+        for tab in MobileTab.allCases where tab != .today { XCTAssertNotNil(Self.symbol(tab.symbol), tab.title) }
     }
 
-    func testFlipboardTabLooksLikeItsSidebarRow() {
-        // SidebarView: row("Flipboard", "switch.2", .flipboard).
+    private static func symbol(_ name: String) -> Any? {
+        #if os(macOS)
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        #else
+        UIImage(systemName: name)
+        #endif
+    }
+
+    func testTheFlipboardLooksLikeItsSidebarRow() {
+        // SidebarView: row("Flipboard", "switch.2", .flipboard). Browse's row and the page's button take both from here.
         XCTAssertEqual(MobileTab.flipboard.symbol, "switch.2")
         XCTAssertEqual(MobileTab.flipboard.title, "Flipboard")
-        XCTAssertEqual(MobileTab.inbox.symbol, "tray")
-        XCTAssertEqual(MobileTab.upcoming.symbol, "calendar.badge.clock")
-        XCTAssertNil(MobileTab(rawValue: "browse"), "Browse is a pushed screen now, not a tab")
     }
 
-    func testFlipboardIsAStartScreenAndBrowseFallsBackToToday() {
-        XCTAssertEqual(Preferences.startTabValue("flipboard"), .flipboard)
-        XCTAssertEqual(Preferences.startTabValue("upcoming"), .upcoming)
-        XCTAssertEqual(Preferences.startTabValue("browse"), .today, "someone who chose Browse opens on Today")
-        XCTAssertEqual(Preferences.startScreenChoices, [.inbox, .today, .upcoming, .flipboard])
-    }
-
-    // MARK: Top-right control (brief 35)
-
-    /// The second tap of a double tap, with the list on its way off Browse: the path is one shorter, the routes may or may not be.
-    func testASecondTapOnALeavingListPushesNoSecondBrowse() {
-        let work = MobileRoute.list(.project(UUID()))
-        XCTAssertNil(PhoneStack([.browse, work]).browseStep(from: .list, depth: 1), "routes not cut yet")
-        XCTAssertNil(PhoneStack([.browse]).browseStep(from: .list, depth: 1), "routes cut")
-        XCTAssertEqual(PhoneStack([work]).browseStep(from: .list, depth: 1), .push, "a list that Browse is not under")
-    }
-
-    /// Brief 234: Browse is second from the right on every screen, so its magnifying glass is there on Browse and on the lists
-    /// inside it too. There is never a second Browse on a stack.
-    func testTheMagnifyingGlassOpensBrowseGoesBackToItOrToItsSearch() {
-        let work = MobileRoute.list(.project(UUID()))
-        XCTAssertEqual(PhoneStack().browseStep(from: .tabRoot, depth: 0), .push, "a tab's first screen")
-        XCTAssertNil(PhoneStack().browseStep(from: .tabRoot, depth: 1), "the second tap of a double tap, Browse on its way in")
-        XCTAssertEqual(PhoneStack([.browse]).browseStep(from: .browse, depth: 1), .search)
-        XCTAssertEqual(PhoneStack([.browse, work]).browseStep(from: .list, depth: 2), .back(1))
-        XCTAssertEqual(PhoneStack([.browse]).browseStep(from: .list, depth: 2), .back(1), "a list that has not come to rest yet")
-        XCTAssertEqual(PhoneStack([.browse, work, .list(.completed)]).browseStep(from: .list, depth: 3), .back(2))
-        XCTAssertEqual(PhoneStack([work]).browseStep(from: .list, depth: 1), .push, "a list no Browse led to")
+    /// No start screen anybody chose is lost: the Flipboard's still opens it, and one stored as Browse, before 0.6.0, opens Browse.
+    func testEveryStartScreenEverChosenOpensItsPage() {
+        for tab in MobileTab.allCases { XCTAssertEqual(Preferences.startTabValue(tab.rawValue), tab) }
+        XCTAssertEqual(Preferences.startScreenChoices, [.inbox, .today, .upcoming, .browse, .flipboard], "the bar's order, then the Flipboard")
     }
 
     #if os(iOS)
@@ -403,16 +411,15 @@ final class MobileChromeTests: XCTestCase {
     }
 
     /// As 0.9.20's system drew them: a menu's glyph (the screen's control) at medium weight as a template, which the
-    /// system tints paler; a button's (the magnifying glass, the gear) at regular weight, drawn in the accent.
-    func testPillGlyphsKeepTheirWeightAndColour() throws {
+    /// system tints paler; a button's (the gear) at regular weight, drawn in the accent.
+    func testPillGlyphsKeepTheirWeightAndColor() throws {
         XCTAssertEqual(PillGlyph.weight(.menu), .medium)
         XCTAssertEqual(PillGlyph.weight(.button), .regular)
-        XCTAssertEqual(PillGlyph.glyphs.filter { $0.role == .button }.map(\.name),
-                       [MobileTopControl.browse.symbol, MobileTopControl.settings.symbol])
+        XCTAssertEqual(PillGlyph.glyphs.filter { $0.role == .button }.map(\.name), [SettingsGearButton.symbol])
         let accent = UIColor(red: 108 / 255, green: 158 / 255, blue: 1, alpha: 1)
         let menu = PillGlyph.image("line.3.horizontal.decrease", role: .menu, accent: accent)
         XCTAssertEqual(menu.renderingMode, .alwaysTemplate)
-        let gear = PillGlyph.image(MobileTopControl.settings.symbol, role: .button, accent: accent)
+        let gear = PillGlyph.image(SettingsGearButton.symbol, role: .button, accent: accent)
         XCTAssertEqual(gear.renderingMode, .alwaysOriginal)
         // Drawn, the gear's solid pixels are the accent (8-bit sRGB; in whatever byte order, the four bytes are the
         // accent's three and a full alpha).
@@ -437,14 +444,14 @@ final class MobileChromeTests: XCTestCase {
 
     /// Under Bold Text 0.9.20's system drew the menus' glyphs at black and the buttons' at semibold. Its items grew by
     /// exactly what those weights add to each glyph's alignment width (measured: the filter lines 41.33 → 42.33 pt, New
-    /// 44.67 → 45.67, the magnifying glass 39.67 → 40, the gear 41 → 41.33), so the glyphs, with Bold Text's own step of
+    /// 44.67 → 45.67, the gear 41 → 41.33), so the glyphs, with Bold Text's own step of
     /// two weights, are those weights: the menus' asked for at bold, the buttons' at regular.
     func testUnderBoldTextTheGlyphsAre0920sWeights() throws {
         XCTAssertEqual(PillGlyph.weight(.menu, bold: true), .bold)
         XCTAssertEqual(PillGlyph.weight(.button, bold: true), .regular)
         let measured0920: [(String, PillGlyphRole, CGFloat, CGFloat)] = [
             ("line.3.horizontal.decrease", .menu, 41.33, 42.33), ("folder.badge.plus", .menu, 44.67, 45.67),
-            (MobileTopControl.browse.symbol, .button, 39.67, 40), (MobileTopControl.settings.symbol, .button, 41, 41.33),
+            (SettingsGearButton.symbol, .button, 41, 41.33),
         ]
         func alignment(_ image: UIImage) -> CGFloat {
             image.size.width - image.alignmentRectInsets.left - image.alignmentRectInsets.right
@@ -455,9 +462,9 @@ final class MobileChromeTests: XCTestCase {
             XCTAssertEqual(alignment(bold) - alignment(plain), boldItem - plainItem, accuracy: 0.34, "\(name) under Bold Text")
         }
         // Bold Text's step is in the symbol, as the system will draw it.
-        let regular = try XCTUnwrap(PillGlyph.symbol("magnifyingglass", look: PillGlyph.Look(role: .button)))
-        let bold = try XCTUnwrap(PillGlyph.symbol("magnifyingglass", look: PillGlyph.Look(role: .button, bold: true)))
-        XCTAssertNotEqual(regular.size, bold.size, "Bold Text draws the magnifying glass at semibold")
+        let regular = try XCTUnwrap(PillGlyph.symbol(SettingsGearButton.symbol, look: PillGlyph.Look(role: .button)))
+        let bold = try XCTUnwrap(PillGlyph.symbol(SettingsGearButton.symbol, look: PillGlyph.Look(role: .button, bold: true)))
+        XCTAssertNotEqual(regular.size, bold.size, "Bold Text draws the gear at semibold")
     }
 
     /// Each image is at the screen's own scale (an iPad's 2x gear was a 3x image resampled, and soft), and the cache is
@@ -483,33 +490,34 @@ final class MobileChromeTests: XCTestCase {
         XCTAssertEqual(PillGlyph.image("gearshape", look: PillGlyph.Look(role: .button, scale: 2)).scale, 2)
     }
 
-    /// Every screen keeps its three controls in the system's own bar, each 36 pt with 16 pt between (brief 234), from the
-    /// narrowest bar (an iPhone 16 with Display Zoom) to the widest: one that does not fit goes into the system's "…". Each
-    /// screen is hosted in a window as the iPhone shows it and its bar's buttons are measured.
-    func testEveryScreenKeepsItsThreeControlsInTheBar() throws {
+    /// Every screen keeps its two controls in the system's own bar, each 36 pt with 16 pt between, from the
+    /// narrowest bar (an iPhone 16 with Display Zoom) to the widest: one that does not fit goes into the system's "…" (38 pt wide, as
+    /// iOS 26 showed on Browse until 1.0.3). Each screen is hosted in a window as the iPhone shows it and its bar's buttons are measured.
+    func testEveryScreenKeepsItsTwoControlsInTheBar() throws {
         let container = ModelContainerFactory.preview()
         let profile = Profile()
         container.mainContext.insert(profile)
-        func check(_ name: String, _ screen: some View, _ kind: MobileScreenKind?, width: CGFloat) throws {
+        func check(_ name: String, _ screen: some View, _ kind: Shown = .page, width: CGFloat) throws {
             let window = try host(screen, kind, width: width, container: container)
             defer { window.isHidden = true }
             let buttons = barButtons(in: window)
-            XCTAssertEqual(buttons.count, kind == nil ? 2 : 3, "\(name) at \(width) keeps its controls in the bar: \(buttons)")
+            XCTAssertEqual(buttons.count, 2, "\(name) at \(width) keeps its controls in the bar: \(buttons)")
             for frame in buttons { XCTAssertEqual(frame.width, PillGlyph.itemWidth, accuracy: 0.5, "\(name) at \(width): \(frame)") }
             for (a, b) in zip(buttons, buttons.dropFirst()) {
                 XCTAssertEqual(b.midX - a.midX, PillGlyph.spacing, accuracy: 0.5, "\(name) at \(width)")
             }
         }
-        try check("Today", ListScreen(item: .today), .tabRoot, width: 375)
-        try check("Flipboard", ListScreen(item: .flipboard), .tabRoot, width: 393)
-        try check("Completed", ListScreen(item: .completed), .list, width: 375)
-        // The iPad and the open Duo have two, at the same distance: their sidebar stands where Browse would.
-        try check("An iPad's Today", ListScreen(item: .today), nil, width: 700)
+        try check("Today", ListScreen(item: .today), width: 375)
+        try check("Flipboard", ListScreen(item: .flipboard), width: 393)
+        try check("Completed", ListScreen(item: .completed), .pushed, width: 375)
+        // The iPad and the open Duo: the same two.
+        try check("An iPad's Today", ListScreen(item: .today), .iPad, width: 700)
         // Browse, whose bar holds the profile as well, with the longest name it shows at each width.
-        for width in [CGFloat(320), 375, 393, 402, 430, 440] {
-            let names = (1...20).map { String(repeating: "n", count: $0) }
+        for width in [CGFloat(320), 375, 393, 402, 420, 430, 440] {
+            let names = (1...30).map { String(repeating: "n", count: $0) }
             profile.displayName = names.last { nameFit($0, bar: width) == .name($0) } ?? ""
-            try check("Browse, \(profile.displayName),", BrowseView(), .browse, width: width)
+            XCTAssertNotEqual(profile.displayName, "", "a name fits at \(width)")
+            try check("Browse, \(profile.displayName),", BrowseView(), width: width)
         }
     }
 
@@ -519,20 +527,45 @@ final class MobileChromeTests: XCTestCase {
         return BrowseProfileButton.fit(name: name, maxWidth: room, width: BrowseProfileButton.textWidth)
     }
 
-    /// Brief 234: the magnifying glass on Browse itself puts the caret in the search field, every time it is tapped.
-    func testTheMagnifyingGlassOnBrowsePutsTheCaretInTheSearchField() throws {
-        let opener = BrowseOpener()
-        let window = try host(BrowseView(), .browse, opener: opener, width: 393, container: ModelContainerFactory.preview())
+    /// Round 45: Browse pressed in the bar while it is on show goes a step back toward how it opens, and from there into its search
+    /// field. What was searched for goes first, then the page goes to its top.
+    func testBrowsePressedAgainGoesToItsTopThenIntoItsSearch() throws {
+        let container = ModelContainerFactory.preview(), places = PagePlaces.shared
+        PagePlaces.shared = PagePlaces(defaults: UserDefaults(suiteName: "MobileChromeTests")!, forgets: true)
+        defer { PagePlaces.shared = places }
+        for n in 0..<40 { container.mainContext.insert(TaskLabel(name: "label \(n)")) }
+        try container.mainContext.save()
+        let pages = ShellPages()
+        let window = try host(BrowseView(), pages: pages, width: 393, container: container)
         defer { window.isHidden = true }
         let field = try XCTUnwrap(all(window).compactMap { $0 as? UITextField }.first, "the search field")
+        func list() -> UICollectionView? { all(window).compactMap { $0 as? UICollectionView }.first { $0.numberOfSections == 5 } }
+        XCTAssertTrue(wait { PagePlaces.shared.live?.drawsWhatItNames == true }, "Browse's own list")
         XCTAssertFalse(field.isFirstResponder, "not before it is asked")
-        for time in ["the first time", "again"] {
-            opener.searchRequests += 1
-            XCTAssertTrue(wait { field.isFirstResponder }, time)
-            field.resignFirstResponder()
-            XCTAssertTrue(wait { !field.isFirstResponder })
-        }
+
+        pages.browsePresses += 1
+        XCTAssertTrue(wait { field.isFirstResponder }, "at its top the caret goes into the search field")
+        field.resignFirstResponder()
+        XCTAssertTrue(wait { !field.isFirstResponder })
+
+        try XCTUnwrap(list()).contentOffset.y = 900
+        XCTAssertTrue(wait { !PagePlaces.shared.isAtTheTop })
+        pages.browsePresses += 1
+        XCTAssertTrue(wait { PagePlaces.shared.isAtTheTop }, "from further down it goes to its top")
+        XCTAssertFalse(field.isFirstResponder, "and no more than that")
+        pages.browsePresses += 1
+        XCTAssertTrue(wait { field.isFirstResponder }, "from there into the search field")
+
+        field.insertText("nothing has this title")
+        XCTAssertTrue(wait { list() == nil }, "what was found stands in the page's place")
+        field.resignFirstResponder()
+        pages.browsePresses += 1
+        XCTAssertTrue(wait { (field.text ?? "").isEmpty && list() != nil }, "the search is over, and Browse is back")
+        XCTAssertFalse(field.isFirstResponder)
     }
+
+    /// How a screen is hosted: as the first of its page, pushed (with Back), or as the iPad shows it.
+    private enum Shown { case page, pushed, iPad }
 
     private struct Host: View {
         let screen: AnyView
@@ -545,12 +578,11 @@ final class MobileChromeTests: XCTestCase {
         }
     }
 
-    /// `screen` in a window `width` wide, on a tab's first screen or pushed (with Back), or as the iPad shows it (nil), once
-    /// its bar has settled.
-    private func host(_ screen: some View, _ kind: MobileScreenKind?, opener: BrowseOpener? = nil, width: CGFloat,
+    /// `screen` in a window `width` wide, once its bar has settled.
+    private func host(_ screen: some View, _ kind: Shown = .page, pages: ShellPages? = nil, width: CGFloat,
                       container: ModelContainer) throws -> UIWindow {
-        let shown = AnyView(screen.environment(\.mobileChrome, kind.map { MobileChrome(screen: $0, browse: opener) }))
-        let root = Host(screen: shown, path: kind == .browse || kind == .list ? [1] : [])
+        let shown = AnyView(screen.environment(\.mobileChrome, kind == .iPad ? nil : MobileChrome(pages: pages)))
+        let root = Host(screen: shown, path: kind == .pushed ? [1] : [])
             .environment(PopoutController())
             .modelContainer(container)
         // A window in the test host's own scene: a window with none shows no bar.
@@ -600,13 +632,10 @@ final class MobileChromeTests: XCTestCase {
     }
     #endif
 
-    func testTopRightControlsLookAndRead() {
-        XCTAssertEqual(MobileTopControl.browse.symbol, "magnifyingglass")
-        XCTAssertEqual(MobileTopControl.browse.title, "Browse")
-        XCTAssertEqual(MobileTopControl.browse.identifier, "browseButton")
-        XCTAssertEqual(MobileTopControl.settings.symbol, "gearshape")
-        XCTAssertEqual(MobileTopControl.settings.title, "Settings")
-        XCTAssertEqual(MobileTopControl.settings.identifier, "settingsButton")
+    func testTheGearLooksAndReadsAsSettings() {
+        XCTAssertEqual(SettingsGearButton.symbol, "gearshape")
+        XCTAssertEqual(SettingsGearButton.title, "Settings")
+        XCTAssertEqual(SettingsGearButton.identifier, "settingsButton")
     }
 
     func testViewOptionsMenuRendersWithTheScreensItems() {
@@ -647,7 +676,7 @@ final class MobileChromeTests: XCTestCase {
         XCTAssertEqual(SyncBolt.look(for: .offline).color, Theme.secondaryText)
     }
 
-    /// The Mac's and iPad's second toolbar control is the gear that opens Settings (brief 99), iPhone's gear on Browse in
+    /// Every device's second toolbar control is the gear that opens Settings (brief 99), in
     /// symbol, words and identifier; a screen's own items render in the view options instead.
     func testSettingsGearRendersAndEveryScreensItemsRenderInTheViewOptions() {
         let gear = SettingsGearButton {}.frame(width: 60, height: 60).preferredColorScheme(.dark)
@@ -664,11 +693,18 @@ final class MobileChromeTests: XCTestCase {
     #if os(iOS)
     // MARK: Browse (brief 35)
 
-    /// Brief 184 (George, 2026-12-01: "Put Settings below the Quick Add guide on iOS"): Settings is Browse's last row.
-    func testBrowseEndsWithCompletedThenTheGuideThenSettings() {
-        XCTAssertEqual(BrowseView.lastRows, [.completed, .quickAddGuide, .settings], "no Flipboard row: it is a tab now")
-        XCTAssertEqual(BrowseView.lastRows.map(\.title), ["Completed", "Quick add guide", "Settings"])
-        XCTAssertEqual(BrowseView.lastRows.map(\.symbol), ["checkmark.circle", "questionmark.circle", "gearshape"])
+    /// Settings is at the top right of every page, so Browse's list no longer ends with it (round 45).
+    func testBrowseEndsWithCompletedThenTheGuide() {
+        XCTAssertEqual(BrowseView.lastRows, [.completed, .quickAddGuide])
+        XCTAssertEqual(BrowseView.lastRows.map(\.title), ["Completed", "Quick add guide"])
+        XCTAssertEqual(BrowseView.lastRows.map(\.symbol), ["checkmark.circle", "questionmark.circle"])
+    }
+
+    /// The Flipboard's row stands above the Groups, as in the sidebar.
+    func testBrowsesListHasTheFlipboardAboveTheGroups() {
+        let places = BrowseView.places(groups: [UUID(), UUID()], labels: [])
+        XCTAssertEqual(places.map(\.id), ["filters", "flipboard", "groups", "labels", "last"])
+        XCTAssertEqual(places.map(\.rows.count), [0, 1, 4, 1, 2], "with no label a line says so")
     }
 
     // MARK: Browse's top left (brief 40)
@@ -697,19 +733,18 @@ final class MobileChromeTests: XCTestCase {
         XCTAssertGreaterThan(long, short)
     }
 
-    /// Beside three controls (brief 234) the name stands only where it fits: a wider one pushed the gear into the system's
-    /// "…" (`testEveryScreenKeepsItsThreeControlsInTheBar` asks the bar itself).
+    /// The name stands only where it fits: a wider one pushed the gear into the system's
+    /// "…" (`testEveryScreenKeepsItsTwoControlsInTheBar` asks the bar itself). With Back and the magnifying glass gone, a first name fits
+    /// on every iPhone.
     func testBrowsesBarLeavesTheNameWhatIsLeft() {
         XCTAssertEqual(nameFit("Joanna", bar: 440), .name("Joanna"), "an iPhone Pro Max")
-        XCTAssertEqual(nameFit(nil, bar: 440), .prompt("Add name"))
-        XCTAssertEqual(nameFit("Joanna", bar: 393), .avatarOnly, "an iPhone 16")
-        XCTAssertEqual(nameFit("Al", bar: 393), .name("Al"))
-        XCTAssertEqual(nameFit(nil, bar: 393), .avatarOnly)
-        XCTAssertEqual(nameFit("Joanna", bar: 375), .avatarOnly)
-        for bar in [CGFloat(375), 393, 402, 430, 440] {
+        XCTAssertEqual(nameFit(nil, bar: 440), .prompt("Add your name"))
+        XCTAssertEqual(nameFit("Joanna", bar: 393), .name("Joanna"), "an iPhone 16")
+        XCTAssertEqual(nameFit("Joanna", bar: 375), .name("Joanna"))
+        XCTAssertEqual(nameFit("Joanna Bartholomew Fitzgerald", bar: 393), .name("Joanna"), "the first name of a long one")
+        for bar in [CGFloat(320), 375, 393, 402, 430, 440] {
             XCTAssertGreaterThanOrEqual(BrowseProfileButton.room(barWidth: bar), BrowseProfileButton.pictureWidth, "the picture at \(bar)")
         }
-        XCTAssertLessThan(BrowseProfileButton.room(barWidth: 320), BrowseProfileButton.pictureWidth, "Display Zoom: the controls go first")
     }
     #endif
 }

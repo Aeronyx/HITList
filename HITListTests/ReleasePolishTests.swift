@@ -25,7 +25,7 @@ final class ReleasePolishTests: XCTestCase {
     // MARK: 1. A tip never takes the first tap
 
     /// A popover tip on iPhone takes the first tap outside it to close itself. The tips that would show
-    /// on a screen the person reaches without doing anything (Browse's magnifying glass on every tab, the
+    /// on a screen the person reaches without doing anything (Browse's button in the bar, the
     /// board's Add task) or right as their first switch lands (the Flipboard) wait until they have settled in.
     func testTipsOnTheFirstScreensWaitUntilThePersonHasSettledIn() {
         let waiting = HITTipKind.allCases.filter { HITTip($0, generation: 0).waitsUntilSettled }

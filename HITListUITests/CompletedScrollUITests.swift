@@ -26,7 +26,7 @@ final class CompletedScrollUITests: XCTestCase {
         let inbox = app.buttons["tab-inbox"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 60))
         inbox.tap()
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 10))
         browse.tap()
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 10))

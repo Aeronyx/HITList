@@ -26,7 +26,7 @@ final class PagePlacesTests: XCTestCase {
 
     func testAPlaceIsKeptThroughTheDayAndAcrossLaunches() {
         let places = launch()
-        for page in [PlacePage.inbox, .today, .upcoming, .flipboard, label] {
+        for page in [PlacePage.inbox, .today, .upcoming, .browse, .flipboard, label] {
             XCTAssertNil(places.place(of: page))
             places.keep(rows, of: page, days: 60, focus: 3)
             now += 3 * 3600
@@ -34,18 +34,18 @@ final class PagePlacesTests: XCTestCase {
         }
         places.save()
         let after = launch()
-        for page in [PlacePage.inbox, .today, .upcoming, .flipboard] { XCTAssertEqual(after.place(of: page), places.place(of: page), page.id) }
+        for page in [PlacePage.inbox, .today, .upcoming, .browse, .flipboard] { XCTAssertEqual(after.place(of: page), places.place(of: page), page.id) }
         XCTAssertNil(after.place(of: label), "a Group's, a label's or a filter's place lasts while the app runs")
     }
 
     func testWhatGoesWithTheDayOpensAnewTomorrow() {
         let places = launch()
-        for page in [PlacePage.inbox, .today, .upcoming, .week, .flipboard] { places.keep(rows, of: page) }
+        for page in [PlacePage.inbox, .today, .upcoming, .week, .browse, .flipboard] { places.keep(rows, of: page) }
         now += 11 * 3600 + 3599 // a second before midnight
         XCTAssertNotNil(places.place(of: .today))
         now += 1
         for page in [PlacePage.today, .upcoming, .week] { XCTAssertNil(places.place(of: page), page.id) }
-        for page in [PlacePage.inbox, .flipboard] { XCTAssertNotNil(places.place(of: page), "\(page.id) has no day") }
+        for page in [PlacePage.inbox, .browse, .flipboard] { XCTAssertNotNil(places.place(of: page), "\(page.id) has no day") }
     }
 
     func testAPlaceUpInOverdueIsKeptForFiveMinutes() {

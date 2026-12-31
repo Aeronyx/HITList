@@ -259,7 +259,7 @@ final class Rev219ToastUITests: XCTestCase {
     /// a small drag, not far enough to send it away, does nothing: it does not open the task either.
     func testASwipeRightOnAPushedScreenDoesNotGoBackAndASmallDragDoesNothing() throws {
         launch(["-seedDemoData", "YES"])
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         let group = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Home'")).firstMatch
         XCTAssertTrue(group.waitForExistence(timeout: 5))
         group.tap()

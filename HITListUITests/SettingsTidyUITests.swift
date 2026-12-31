@@ -187,7 +187,7 @@ final class SettingsTidyUITests: XCTestCase {
             close()
         }
         tab("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "Browse")
         let work = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Work")).firstMatch
         XCTAssertTrue(work.waitForExistence(timeout: 5))
@@ -198,15 +198,6 @@ final class SettingsTidyUITests: XCTestCase {
         app.navigationBars.buttons["BackButton"].firstMatch.tap()
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "back on Browse")
         tapGear("Browse's gear")
-        close()
-
-        // Browse's last row, Settings.
-        let row = app.buttons["browse-settings-row"].firstMatch
-        let list = app.collectionViews.firstMatch
-        for _ in 0..<6 where !(row.exists && row.isHittable) { list.swipeUp(velocity: .fast) }
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
-        XCTAssertTrue(element("settings-profile").waitForExistence(timeout: 5), "Browse's Settings row")
         close()
 
         // The profile menu's Account settings….

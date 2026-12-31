@@ -166,7 +166,7 @@ Menu { projectButtons } label: { HITChipLabel("Inbox", systemImage: "tray") }
 HITField("Task name", text: $title, autofocus: true).onSubmit(save)
 HITField("Description", text: $notes, axis: .vertical, lineLimit: 1...6)
 HITField("Search projects", text: $search, systemImage: "magnifyingglass", clearable: true)
-HITField("Search", text: $search, focusRequests: searches)   // `searches += 1` puts the caret in it (Browse's magnifying glass)
+HITField("Search", text: $search, focusRequests: searches)   // `searches += 1` puts the caret in it (Browse pressed again in the bar)
 
 // Segmented
 HITSegmented(selection: $priority, segments: Priority.allCases.map {

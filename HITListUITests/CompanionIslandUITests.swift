@@ -37,10 +37,15 @@ final class CompanionIslandUITests: XCTestCase {
                 try XCTSkipUnless(today.minY >= inbox.maxY - 1, "the island stands upright only on the Duo's outer display")
                 Thread.sleep(forTimeInterval: 2.5)
                 save(folder, "\(id)-first-pad\(pad)")
-                let browse = app.buttons["browseButton"].firstMatch
-                XCTAssertTrue(browse.waitForExistence(timeout: 5), "\(id): the magnifying glass")
+                let browse = app.buttons["tab-browse"].firstMatch
+                XCTAssertTrue(browse.waitForExistence(timeout: 5), "\(id): Browse in the bar")
                 browse.tap()
                 XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 8), "\(id): Browse opened")
+                // A pushed screen, with Back over the companion.
+                let work = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work'")).firstMatch
+                XCTAssertTrue(work.waitForExistence(timeout: 5), "\(id): a Group")
+                work.tap()
+                XCTAssertTrue(app.buttons["BackButton"].firstMatch.waitForExistence(timeout: 5), "\(id): pushed")
                 Thread.sleep(forTimeInterval: 2)
                 save(folder, "\(id)-pushed-pad\(pad)")
                 app.terminate()

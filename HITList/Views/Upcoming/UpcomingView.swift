@@ -197,7 +197,7 @@ struct UpcomingView: View {
         // Rows, headers and the week strip's month on the large title's edge (brief 99).
         .followsSystemListMargin()
         .navigationTitle("Upcoming")
-        // One control beside the magnifying glass or gear, as on every screen (brief 184): the layout is the view
+        // One control beside the gear, as on every screen (brief 184): the layout is the view
         // options' first choice.
         .screenChrome {
             ViewOptionsMenu {

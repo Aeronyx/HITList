@@ -414,7 +414,7 @@ final class QASweepUITests: XCTestCase {
     }
 
     private func openBrowse() {
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         if browse.waitForExistence(timeout: 5) { browse.tap() }
         pause()
     }

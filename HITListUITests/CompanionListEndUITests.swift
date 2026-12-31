@@ -19,15 +19,15 @@ final class CompanionListEndUITests: XCTestCase {
 
     func testTheLastRowsComeClearOfTheCompanion() throws {
         app.launch()
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         XCTAssertTrue(app.descendants(matching: .any)["browseSearch"].firstMatch.waitForExistence(timeout: 5))
         scrollToEnd()
-        let settings = app.buttons["browse-settings-row"].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        let guide = app.buttons["browse-quick-add-guide"].firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
         snapshot("Browse at its end, clear of the companion")
-        assertClearOfTheCompanion(settings, "Browse's Settings row")
+        assertClearOfTheCompanion(guide, "Browse's last row")
         for name in ["Inbox", "Work"] {
             scrollToTop()
             let row = app.collectionViews.firstMatch.buttons

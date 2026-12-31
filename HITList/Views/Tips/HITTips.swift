@@ -11,14 +11,14 @@ import SwiftData
 /// Where each one attaches (`hitTip`, `quickAddTips`):
 /// - `quickAddSyntax`, `keepAsText`: the quick-add card's title field, in that order (`quickAddTips`);
 ///   the second waits until a highlight has appeared in a card.
-/// - `browse`: the iPhone's magnifying glass at the top right of a tab's first screen (`ScreenMenu`).
+/// - `browse`: Browse's button in the iPhone's bar (`MobileTabBar`), on every page but Browse itself.
 /// - `flipboard`: the Flipboard's first switch; `switchesStay` there instead for someone whose switches came from
 ///   before Switchboards (brief 72: `FlipboardTips`).
 /// - `boardAddTask`: today's "Add task" on the Upcoming board (Mac, full-width iPad).
 /// - `reviewSwipe`: inline on Review Inbox's card on iPhone (brief 60); gone after the first swipe.
 /// - `calendarInToday`: over the top of Today's list while calendar events are off (brief 136,
 ///   `calendarInTodayTip`): where the switch is. It floats, never pushing a row, and asks no permission. On the
-///   iPhone it comes after `browse`, which hangs over the same place (`HITTips.nextOnToday`).
+///   iPhone it comes after `browse`, so that there is one tip at a time (`HITTips.nextOnToday`).
 ///
 /// A tip never takes a friend's first tap (brief 56): on iPhone a popover tip closes on the first tap
 /// outside it and that tap goes nowhere. So the quick-add tips sit inside the card, inline (`quickAddTips`),
@@ -49,7 +49,7 @@ enum HITTipKind: String, CaseIterable, Identifiable {
         switch self {
         case .quickAddSyntax: "Try ‘Call mom tomorrow 5pm’ and the date and time fill in as you type."
         case .keepAsText: "Tap a highlighted word, or press Backspace after it, to keep it as text."
-        case .browse: "Tap the magnifying glass to search, or to open a Group, label or filter."
+        case .browse: "Tap Browse to search, or to open a Group, label or filter."
         case .flipboard: "Flip a switch once you’ve done it; it turns red again when it’s due."
         case .boardAddTask: "Add a task under a day to make it due then, or drag a card to move it."
         case .reviewSwipe: "Swipe right to move a task to Today, or left to delete."
@@ -148,8 +148,8 @@ enum HITTips {
 
     private static var onToday: (generation: Int, group: TipGroup)?
 
-    /// On the iPhone's Today two tips want one place: Browse's hangs from the magnifying glass over the Calendar's. One at
-    /// a time, Browse's first (until 1.0.0 a second launch showed both, one on the other). Made anew by Show tips again.
+    /// On the iPhone's Today two tips wait for the same moment, Browse's over the bar and the Calendar's over the list. One at
+    /// a time, Browse's first (until 1.0.0 a second launch showed both at once). Made anew by Show tips again.
     static func nextOnToday() -> HITTip? {
         // Every tip whatever its rules: TipKit then never counts Browse's as gone.
         if showsAllForTesting() { return HITTip(.calendarInToday) }

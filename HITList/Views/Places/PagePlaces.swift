@@ -50,6 +50,7 @@ struct PlacePage: Hashable {
     static let inbox = PlacePage(id: "inbox", keeping: .acrossLaunches)
     static let today = PlacePage(id: "today", keeping: .acrossLaunches, goesWithTheDay: true)
     static let upcoming = PlacePage(id: "upcoming", keeping: .acrossLaunches, goesWithTheDay: true)
+    static let browse = PlacePage(id: "browse", keeping: .acrossLaunches)
     static let flipboard = PlacePage(id: "flipboard", keeping: .acrossLaunches)
     /// Opened again after a launch, the Week layout shows the present hour.
     static let week = PlacePage(id: "upcoming.week", keeping: .whileRunning, goesWithTheDay: true)
@@ -76,7 +77,7 @@ final class PagePlaces {
     /// How long Today stays up in Overdue for somebody who went to look at another page. After it the day's own tasks matter again.
     static let overdueLasts: TimeInterval = 5 * 60
 
-    /// The page on show; nil while it is one without a place (Browse, Settings, the Mac's board).
+    /// The page on show; nil while it is one without a place (Browse's search results, Settings, the Mac's board).
     weak var live: ListPlaceView?
 
     private let defaults: UserDefaults
@@ -91,7 +92,7 @@ final class PagePlaces {
         if forgets {
             defaults.removeObject(forKey: Self.key)
         } else if let data = defaults.data(forKey: Self.key), let kept = try? JSONDecoder().decode([String: PagePlace].self, from: data) {
-            for page in [PlacePage.inbox, .today, .upcoming, .flipboard] {
+            for page in [PlacePage.inbox, .today, .upcoming, .browse, .flipboard] {
                 // Up in Overdue is a place for a moment, not one to start the app at.
                 if let place = kept[page.id], !place.isAboveTheDay { places[page] = place }
             }
@@ -119,6 +120,9 @@ final class PagePlaces {
 
     /// The tab, or the sidebar's row, of the page on show pressed once more: to where the page opens, and from there to its top.
     func pressedAgain() { live?.pressedAgain() }
+
+    /// The page on show stands at its very top, or has nowhere to go.
+    var isAtTheTop: Bool { live?.isAtTheTop ?? true }
 
     func save() {
         let lasting = places.filter { $0.key.keeping == .acrossLaunches }

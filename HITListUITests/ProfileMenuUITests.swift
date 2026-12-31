@@ -23,7 +23,7 @@ final class ProfileMenuUITests: XCTestCase {
     private func openMenu() {
         let profile = element("browse-profile")
         if !profile.exists {
-            let browse = element("browseButton")
+            let browse = element("tab-browse")
             XCTAssertTrue(browse.waitForExistence(timeout: 15), "the magnifying glass that opens Browse")
             browse.tap()
         }

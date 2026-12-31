@@ -2,7 +2,7 @@ import XCTest
 
 /// Brief 106: the iPhone Duo's outer display, where the system's bars stand in a column down the trailing edge and the
 /// tab island stands upright at its foot with the "+" under it. Nothing in that column may touch anything else, and the
-/// screen's own controls (the bolt, the view options or the screen's control, the magnifying glass, the gear) stand in the
+/// screen's own controls (the bolt, the view options or the screen's control, the gear) stand in the
 /// large title's row, out of the column, in the same place on every screen. Each check reads the frames XCUITest
 /// reports, on a tab's first screen and on pushed ones, at the default and the largest text size, and with the
 /// column 60 pt shorter (`-duoStatusPad 60`: a call widening the camera island, which the simulator can't place).
@@ -43,8 +43,8 @@ final class DuoColumnUITests: XCTestCase {
         walk(suffix: ", AX5")
     }
 
-    /// The title row's controls take a tap on the outer display: the view options open, the magnifying glass pushes
-    /// Browse. (Drawn by us over the title's row they took none: the navigation bar in front of the screen kept them.)
+    /// The title row's controls take a tap on the outer display: the view options open, the gear opens Settings.
+    /// (Drawn by us over the title's row they took none: the navigation bar in front of the screen kept them.)
     func testTheTitleRowsControlsTakeATap() throws {
         try launch()
         go("inbox")
@@ -54,7 +54,7 @@ final class DuoColumnUITests: XCTestCase {
         snap("view options")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.9)).tap()
         pause()
-        tap(app.buttons["browseButton"].firstMatch)
+        tap(app.buttons["tab-browse"].firstMatch)
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 8), "Browse opened")
         snap("Browse")
         tap(app.buttons["settingsButton"].firstMatch)
@@ -113,9 +113,9 @@ final class DuoColumnUITests: XCTestCase {
 
     // MARK: The walk
 
-    /// Every tab's first screen, then Browse, a Group and Completed pushed from it.
+    /// Every page's first screen, then a Group, Shared Tasks and Completed pushed from Browse.
     private func walk(suffix: String = "") {
-        for tab in ["inbox", "today", "upcoming", "flipboard"] {
+        for tab in ["inbox", "today", "upcoming", "browse", "flipboard"] {
             go(tab)
             check("\(tab)\(suffix)", pushed: false)
         }
@@ -126,9 +126,8 @@ final class DuoColumnUITests: XCTestCase {
         go("inbox")
         scrollDown()
         check("inbox, scrolled\(suffix)", pushed: false)
-        tap(app.buttons["browseButton"].firstMatch)
-        XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 8), "the magnifying glass opened Browse")
-        check("Browse\(suffix)", pushed: true)
+        go("browse")
+        XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 8), "Browse")
         for row in ["Work", "Shared Tasks", "Completed"] {
             let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
             guard scrollTo(link) else {
@@ -161,15 +160,15 @@ final class DuoColumnUITests: XCTestCase {
                 XCTFail("\(screen): no Back")
             }
         }
-        // The title row's controls: the bolt, the screen's control, the magnifying glass and the gear.
-        let ids = ["syncBolt", "viewOptions", "flipSound", "browseNew", "browseButton", "settingsButton"]
+        // The title row's controls: the bolt, the screen's control and the gear.
+        let ids = ["syncBolt", "viewOptions", "flipSound", "browseNew", "settingsButton"]
         var row: [(String, CGRect)] = []
         for id in ids {
             let element = app.descendants(matching: .any).matching(identifier: id).firstMatch
             if element.exists, !element.frame.isEmpty { row.append((id, element.frame)) }
         }
-        XCTAssertEqual(row.count, 4, "\(screen): the bolt and three controls, found \(row.map(\.0))")
-        XCTAssertEqual(row.suffix(2).map(\.0), ["browseButton", "settingsButton"], "\(screen): Browse, then Settings")
+        XCTAssertEqual(row.count, 3, "\(screen): the bolt and two controls, found \(row.map(\.0))")
+        XCTAssertEqual(row.last?.0, "settingsButton", "\(screen): Settings last")
         for (id, frame) in row {
             XCTAssertLessThanOrEqual(frame.maxX, island.minX, "\(screen): \(id) \(frame) in the column")
             XCTAssertLessThan(frame.maxY, window.height / 4, "\(screen): \(id) \(frame) not in the title's row")
@@ -192,7 +191,7 @@ final class DuoColumnUITests: XCTestCase {
 
     /// The upright island: its four tabs and the pill's inset around them.
     private func islandFrame() -> CGRect {
-        let tabs = ["inbox", "today", "upcoming", "flipboard"].map { app.buttons["tab-\($0)"].firstMatch.frame }
+        let tabs = ["inbox", "today", "upcoming", "browse"].map { app.buttons["tab-\($0)"].firstMatch.frame }
         return tabs.dropFirst().reduce(tabs[0]) { $0.union($1) }.insetBy(dx: 0, dy: -6)
     }
 
@@ -347,7 +346,7 @@ final class DuoSweepUITests: XCTestCase {
     func test2Browse() throws {
         launch(seed: true)
         go("inbox")
-        tap(app.buttons["browseButton"].firstMatch)
+        tap(app.buttons["tab-browse"].firstMatch)
         snap("Browse")
         scrolled("Browse")
         for (label, name) in [("Work", "a Group, Work"), ("Shared Tasks", "Shared Tasks"), ("errands", "a label, errands"),
@@ -374,13 +373,10 @@ final class DuoSweepUITests: XCTestCase {
 
     func test3EmptyAndTips() throws {
         launch(seed: false, tips: true)
-        for tab in ["inbox", "today", "upcoming", "flipboard"] {
+        for tab in ["inbox", "today", "upcoming", "flipboard", "browse"] {
             go(tab)
             snap("empty \(tab)")
         }
-        go("inbox")
-        tap(app.buttons["browseButton"].firstMatch)
-        snap("empty Browse")
         let completed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Completed")).firstMatch
         if scrollTo(completed) {
             completed.tap()

@@ -10,7 +10,7 @@ import SwiftUI
 /// from the window's size: a phone whose window is at least `bigScreenMinSide` both ways (only the
 /// inner display) gets `.duo`, the sidebar layout with the editor beside the list (`DuoSplit`).
 enum AppShell: Equatable {
-    /// The four-tab iPhone shell (`MobileShell`).
+    /// The iPhone's shell: the pages of the bar and the Flipboard (`MobileShell`).
     case tabs
     /// Sidebar + list: the Mac, the iPad, an iPhone Max on its side.
     case split
@@ -132,107 +132,48 @@ struct WindowGeometry: Equatable {
     }
 }
 
-/// A screen the iPhone pushes onto a tab's stack, as a value the shells can hand each other. The stack
-/// itself is a `NavigationPath` (Browse pushes `SidebarItem` values into it), which can't be read back,
-/// so `MobileShell` keeps these alongside it (`PhoneStack`).
-enum MobileRoute: Hashable {
-    case browse
-    case list(SidebarItem)
-}
-
-/// What the iPhone has pushed on one tab, kept in step with the tab's `NavigationPath`: `sync` when the
-/// path changes (a pop shortens it), `appeared` when a pushed screen comes up at the path's new depth.
-struct PhoneStack: Equatable {
-    private(set) var routes: [MobileRoute] = []
-
-    init(_ routes: [MobileRoute] = []) { self.routes = routes }
-
-    /// The path is now `count` deep: anything past that was popped.
-    mutating func sync(count: Int) {
-        if routes.count > count { routes.removeLast(routes.count - count) }
-    }
-
-    /// `route` is on show with the path `depth` deep (it is screen number `depth`). A screen below the top
-    /// coming back after a pop rewrites its own slot; a gap (a screen this never saw) is left alone.
-    mutating func appeared(_ route: MobileRoute, depth: Int) {
-        guard depth >= 1, routes.count >= depth - 1 else { return }
-        routes = Array(routes.prefix(depth - 1)) + [route]
-    }
-
-    /// What the magnifying glass does (brief 234).
-    enum BrowseStep: Equatable {
-        case push
-        /// Takes this many screens off Browse, which lies under them: never a second Browse on a stack.
-        case back(Int)
-        /// To Browse's own search field.
-        case search
-    }
-
-    /// For the magnifying glass of `screen`, with the path `depth` deep. Nil for the second tap of a double tap: on a tab's first
-    /// screen that something is already sliding over, and on a list that is on its way off Browse.
-    func browseStep(from screen: MobileScreenKind, depth: Int) -> BrowseStep? {
-        switch screen {
-        case .tabRoot: return depth == 0 ? .push : nil
-        case .browse: return .search
-        case .list:
-            // The path's top is Browse already. (Routes shorter than the path are a list's on its way in: that one may go back.)
-            if depth >= 1, routes.count >= depth, routes[depth - 1] == .browse { return nil }
-            guard let browse = routes.prefix(max(0, depth - 1)).lastIndex(of: .browse) else { return .push }
-            return .back(depth - 1 - browse)
-        }
-    }
-
-    /// The `NavigationPath` these routes stand for (Browse as `MobileDestination.browse`, a list as its
-    /// `SidebarItem`, the values the shell's destinations already handle).
-    var path: NavigationPath {
-        var path = NavigationPath()
-        for route in routes {
-            switch route {
-            case .browse: path.append(MobileDestination.browse)
-            case .list(let item): path.append(item)
-            }
-        }
-        return path
-    }
-}
-
-/// Where the user is: the phone's tab and what is pushed on it, from which the sidebar's selection
+/// Where the user is: the phone's page and what is pushed on it, from which the sidebar's selection
 /// follows. `ContentView` keeps one, so folding and unfolding (the window switching shells) lands on the
-/// same list: a tab is its sidebar row and back, a list opened from Browse is that list in the sidebar,
-/// and a sidebar list that is not a tab opens on the current tab through Browse, as a phone reaches it.
+/// same list: a page is its sidebar row and back, a list opened from Browse is that list in the sidebar,
+/// and a sidebar list that is no page of the phone's opens on Browse, where a phone finds it.
 struct ShellPlace: Equatable {
-    var tab: MobileTab
-    var routes: [MobileRoute] = []
+    var tab: MobileTab {
+        didSet { if tab == .browse, oldValue != .browse { beforeBrowse = oldValue } }
+    }
+    /// The lists pushed on the page, the uppermost last.
+    var routes: [SidebarItem] = []
+    /// The page on show before Browse. Browse itself is no list: the sidebar stands where it would, and beside it is what one came from.
+    private(set) var beforeBrowse: MobileTab = .today
 
-    /// The list on show: the last list pushed, else the tab's own.
+    /// The list on show: the last list pushed, else the page's own.
     var list: SidebarItem {
-        for route in routes.reversed() {
-            if case .list(let item) = route { return item }
-        }
-        return Self.item(for: tab)
+        routes.last ?? Self.item(for: tab) ?? Self.item(for: beforeBrowse) ?? .today
+    }
+
+    init(tab: MobileTab, routes: [SidebarItem] = []) {
+        self.tab = tab
+        self.routes = routes
     }
 
     /// The sidebar picked `item`.
     mutating func select(_ item: SidebarItem) {
         guard item != list else { return }
-        if let tab = Self.tab(for: item) {
-            self.tab = tab
-            routes = []
-        } else {
-            routes = [.browse, .list(item)]
-        }
+        tab = Self.tab(for: item) ?? .browse
+        routes = Self.tab(for: item) == nil ? [item] : []
     }
 
-    static func item(for tab: MobileTab) -> SidebarItem {
+    /// The page's own list; Browse has none.
+    static func item(for tab: MobileTab) -> SidebarItem? {
         switch tab {
         case .inbox: .inbox
         case .today: .today
-        case .flipboard: .flipboard
         case .upcoming: .upcoming
+        case .browse: nil
+        case .flipboard: .flipboard
         }
     }
 
-    /// The tab that is this list, if one is.
+    /// The page that is this list, if one is.
     static func tab(for item: SidebarItem) -> MobileTab? {
         switch item {
         case .inbox: .inbox

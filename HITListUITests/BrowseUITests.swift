@@ -16,7 +16,7 @@ final class BrowseUITests: XCTestCase {
     // MARK: - The end of Browse
 
     /// George, 2026-11-10: "The Browse tab has hidden button at the bottom again behind the home bar." Scrolled to its
-    /// end, Browse's last row (Settings, under the Quick add guide since brief 184) sits wholly above the island and the
+    /// end, Browse's last row (the Quick add guide, since round 45) sits wholly above the island and the
     /// "+", and a tap reaches it. Runs on
     /// whichever phone the suite runs on (the iPhone 17 and the smallest one, brief 73).
     func testBrowsesLastRowEndsAboveTheIsland() throws {
@@ -25,18 +25,13 @@ final class BrowseUITests: XCTestCase {
         openBrowse()
         // A long Browse builds its last rows only once they scroll into sight.
         scrollToEnd()
-        let settings = app.buttons["browse-settings-row"].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        snapshot("Browse at its end")
-        assertClearOfTheChrome(settings, "Browse's Settings row")
-        // Brief 184: Settings is the last row, under the Quick add guide.
         let guide = app.buttons["browse-quick-add-guide"].firstMatch
-        XCTAssertTrue(guide.exists, "the guide's row")
-        XCTAssertLessThanOrEqual(guide.frame.maxY, settings.frame.minY + 0.5, "the guide sits above Settings")
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5)
-                          || app.staticTexts["Settings"].waitForExistence(timeout: 1),
-                      "the tap reached the Settings row")
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        snapshot("Browse at its end")
+        assertClearOfTheChrome(guide, "Browse's last row")
+        XCTAssertFalse(app.buttons["browse-settings-row"].exists, "Settings is at the top right alone")
+        guide.tap()
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 5), "the tap reached the guide's row")
     }
 
     /// The same with labels and saved filters (the demo week has both), and without any: a fresh store has no labels,
@@ -44,13 +39,13 @@ final class BrowseUITests: XCTestCase {
     func testBrowsesLastRowEndsAboveTheIslandOnAnEmptyStore() throws {
         app.launch()
         openBrowse()
-        let settings = app.buttons["browse-settings-row"].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        let guide = app.buttons["browse-quick-add-guide"].firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
         // The top is as it was: the chips just under the field.
         snapshot("Browse at the top, empty store")
         scrollToEnd()
         snapshot("Browse at its end, empty store")
-        assertClearOfTheChrome(settings, "Browse's Settings row")
+        assertClearOfTheChrome(guide, "Browse's last row")
     }
 
     /// Every screen pushed inside Browse ends clear of the island too: the Inbox (the demo week's
@@ -182,7 +177,7 @@ final class BrowseUITests: XCTestCase {
     // MARK: - Helpers
 
     private func openBrowse() {
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         XCTAssertTrue(app.textFields["browseSearch"].firstMatch.waitForExistence(timeout: 5)
@@ -218,7 +213,7 @@ final class BrowseUITests: XCTestCase {
     /// `element` ends above the island's top and the "+"'s top, and is hittable.
     private func assertClearOfTheChrome(_ element: XCUIElement, _ name: String,
                                         file: StaticString = #filePath, line: UInt = #line) {
-        let tabs = ["inbox", "today", "upcoming", "flipboard"].map { app.buttons["tab-\($0)"].firstMatch }
+        let tabs = ["inbox", "today", "upcoming", "browse"].map { app.buttons["tab-\($0)"].firstMatch }
         XCTAssertTrue(tabs[0].exists, "the island is on show", file: file, line: line)
         // The tab buttons are the island's pills, 6 pt inside its edge (`IslandMetrics.pillInset`).
         let islandTop = tabs.map(\.frame.minY).min()! - 6

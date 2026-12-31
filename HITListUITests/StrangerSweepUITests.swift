@@ -770,7 +770,7 @@ final class StrangerSweepUITests: XCTestCase {
     }
 
     private func openBrowse() {
-        if tapIfExists(app.buttons["browseButton"].firstMatch, timeout: 5) { pause() }
+        if tapIfExists(app.buttons["tab-browse"].firstMatch, timeout: 5) { pause() }
     }
 
     private func openFromBrowse(_ target: XCUIElement, _ name: String) {

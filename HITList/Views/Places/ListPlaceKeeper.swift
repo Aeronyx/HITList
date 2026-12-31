@@ -349,6 +349,8 @@ final class ListPlaceView: PlacePlatformView {
         places.keep(spot, of: keeper.page, isAboveTheDay: isAboveTheDay, days: keeper.days, focus: keeper.focus)
     }
 
+    var isAtTheTop: Bool { list.map { $0.top <= Self.near } ?? true }
+
     /// For the tests: whether the page names the rows its list draws.
     var drawsWhatItNames: Bool { list.map { sections(drawnBy: $0) != nil } ?? false }
 
