@@ -253,12 +253,12 @@ final class SpeechListener {
         guard let text, let title = Self.title(from: heard, parser: parser) else { return }
         let words = before.trimmingCharacters(in: .whitespaces)
         let whole = words.isEmpty ? title : words + " " + title
+        hasHeard = true
         // Asked now, not at the next draw: a letter typed since then is never written over.
         guard text.wrappedValue == written else {
             if isWaited(for: text.wrappedValue) { last = whole } else { cancel() }
             return
         }
-        hasHeard = true
         guard whole != written else { return }
         written = whole
         text.wrappedValue = whole

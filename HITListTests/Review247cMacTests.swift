@@ -143,6 +143,38 @@ final class Review247cMacTests: XCTestCase {
         XCTAssertEqual(field.string, "Eggs")
     }
 
+    /// And the next one asked for as well before they come: both are added, and neither twice.
+    func testReturnTheNextTaskAndReturnAgain() throws {
+        let field = try openCard(), speech = try speak("Buy milk")
+        pressReturn()
+        EventLoop.wait(0.05)
+        field.insertText("Eggs", replacementRange: field.selectedRange())
+        EventLoop.wait(0.05)
+        pressReturn()
+        EventLoop.wait(0.1)
+        speech.out.yield(.words("Buy milk"))
+        speech.out.finish()
+        EventLoop.wait(0.4)
+        XCTAssertEqual(try tasks().map(\.title), ["Buy milk", "Eggs"])
+        XCTAssertEqual(field.string, "")
+    }
+
+    /// Return before the first word is on the screen, and the next task typed at once.
+    func testReturnBeforeAnyWordHasCome() throws {
+        let field = try openCard()
+        let speech = try speak("")
+        XCTAssertEqual(field.string, "")
+        pressReturn()
+        EventLoop.wait(0.05)
+        field.insertText("Eggs", replacementRange: field.selectedRange())
+        EventLoop.wait(0.05)
+        speech.out.yield(.words("Buy milk"))
+        speech.out.finish()
+        EventLoop.wait(0.4)
+        XCTAssertEqual(try tasks().map(\.title), ["Buy milk"])
+        XCTAssertEqual(field.string, "Eggs")
+    }
+
     // MARK: A way into the app while a task is half typed
 
     /// The window with quick add's panel and `router`'s way in, as `ContentView` puts them round the lists.
