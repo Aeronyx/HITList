@@ -120,6 +120,16 @@ struct HITColorWheel: View {
         return CGSize(width: cos(turn) * out, height: sin(turn) * out)
     }
 
+    /// A press on the disc or the slider ends the typing of a hex value. On a Mac the arrows then move what was pressed; on an
+    /// iPhone the keyboard goes, and a ring for keys nobody has would only be in the way.
+    static func takeKeyboard(for pressed: FocusState<Bool>.Binding) {
+        #if os(macOS)
+        pressed.wrappedValue = true
+        #else
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+    }
+
     /// Whether what is typed so far can still become a hex value: nothing but its digits, and not too many.
     static func mayBecomeAColor(_ text: String) -> Bool {
         let digits = text.hasPrefix("#") ? text.dropFirst() : text[...]
@@ -169,8 +179,7 @@ private struct HueDisc: View {
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat], action: move)
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHeld)
         .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isFocused)
-        // Two values to adjust, one in each half of the disc. Not a representation by two sliders: on a Mac those are there, unseen,
-        // and take the clicks.
+        // To VoiceOver the disc is two values to adjust, one in each half of it.
         .accessibilityHidden(true)
         .overlay {
             VStack(spacing: 0) {
@@ -190,6 +199,7 @@ private struct HueDisc: View {
         Circle()
             .fill(color.shown)
             .strokeBorder(.white, lineWidth: isHeld ? 4 : 3)
+            .compositingGroup() // one shadow around it, none from its ring into its color
             .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
             .frame(width: Self.knob, height: Self.knob)
             // Under a finger it grows until it can be seen around it.
@@ -198,8 +208,10 @@ private struct HueDisc: View {
     }
 
     private func pick(at point: CGPoint) {
-        isHeld = true
-        isFocused = true
+        if !isHeld {
+            isHeld = true
+            HITColorWheel.takeKeyboard(for: $isFocused)
+        }
         color = HITColorWheel.picked(at: point, on: size, from: color)
     }
 
@@ -266,6 +278,7 @@ private struct BrightnessSlider: View {
                 Circle()
                     .fill(color.shown)
                     .strokeBorder(.white, lineWidth: isHeld ? 4 : 3)
+                    .compositingGroup()
                     .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
                     .frame(width: Self.height, height: Self.height)
                     .scaleEffect(isHeld ? 1.2 : 1)
@@ -280,8 +293,10 @@ private struct BrightnessSlider: View {
             // 44 pt for a thumb, the track where it was.
             .hitOutset(vertical: (44 - Self.height) / 2)
             .highPriorityGesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                isHeld = true
-                isFocused = true
+                if !isHeld {
+                    isHeld = true
+                    HITColorWheel.takeKeyboard(for: $isFocused)
+                }
                 set(Double((drag.location.x - Self.height / 2) / way))
             }.onEnded { _ in isHeld = false })
             .hitOutsetLayout(vertical: (44 - Self.height) / 2)

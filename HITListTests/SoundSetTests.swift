@@ -66,7 +66,7 @@ final class SoundSetTests: XCTestCase {
             if let name = state.adding { defaults.set(name, forKey: AddSound.key) }
             SoundSet.adoptOnce(in: defaults)
             XCTAssertEqual(heard, state.after, state.name)
-            // Classic chosen afterwards is a choice, and the next starts leave it.
+            // Classic chosen after that is a choice, and the next starts leave it.
             CompletionSound.select(.bubble, in: defaults)
             defaults.set(AddSound.drop.rawValue, forKey: AddSound.key)
             SoundSet.adoptOnce(in: defaults)

@@ -224,8 +224,9 @@ slider for the brightness, the hex value to type or paste, and the Group, label 
   drawn lighter (`HexColor.readable`, core), while the store keeps what was picked. `ColorWheelTests` holds the sources to it.
 - A sheet makes room when told (`onWheel`): `ProjectEditorView` comes all the way up on an iPhone, so nothing of the wheel is to scroll to.
 - The arithmetic (hex, hue, luminance, the name VoiceOver says) is core's `HexColor` and `HueColor`, tested without a view.
-- For VoiceOver a control of our own gets `accessibilityAdjustableAction`. Not `accessibilityRepresentation { Slider(…) }`: on a Mac that
-  slider is there, unseen, and takes the clicks.
+- For VoiceOver a control of our own gets `accessibilityAdjustableAction`, one element for each value (`AdjustableValue`).
+- A test that presses a SwiftUI gesture in a hosted Mac window needs a key window **and** a hosting view that accepts the first mouse
+  (`ColorWheelTests.FirstMouse`): the app is never in front there, and AppKit then gives a click to buttons only.
 
 ## Sounds (`HITList/Support/Delight/`, `dev/sounds/`)
 `SoundSet` names the two pairs, `CompletionSound` and `AddSound` the sounds. A new one is drawn by `dev/sounds/make.py`, measured by

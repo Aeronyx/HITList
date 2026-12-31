@@ -52,6 +52,17 @@ final class ColorWheelUITests: XCTestCase {
         point(bright, 0.9, 0.5).press(forDuration: 0.05, thenDragTo: point(bright, 0.5, 0.5))
         XCTAssertTrue(["48%", "49%", "50%", "51%", "52%"].contains(value("Brightness")), value("Brightness"))
 
+        // Typed, and the disc touched without Return: the color is taken, and the keyboard leaves the wheel.
+        hex.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        app.typeText("f5d90a")
+        XCTAssertTrue(says("Hue", "Yellow"), value("Hue"))
+        point(disc, 0.9, 0.5).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(says("Hue", "Red"), value("Hue"))
+        still(disc)
+
         // A dark one typed: the field takes it, and the note under it says how it will look.
         hex.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
