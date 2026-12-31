@@ -69,6 +69,16 @@ final class PointerTests: XCTestCase {
     /// The middle of a view, in its window.
     private func middle(_ view: NSView) -> NSPoint { view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil) }
 
+    /// The mouse on the middle of `view`, once a click there would reach it: a window or a card may still be on its way to its place.
+    private func hover(_ view: NSView) {
+        for _ in 0..<60 {
+            let place = middle(view), root = view.window?.contentView?.superview
+            if let window = view.window { MadeUpMouse.move(in: window, to: place) }
+            if root?.hitTest(place)?.isDescendant(of: view) == true { return }
+            spin()
+        }
+    }
+
     private func openTheApp() throws {
         let stage = try MacListStage(tasks: 3) // the list's own card at their foot is in sight
         self.stage = stage
@@ -108,7 +118,7 @@ final class PointerTests: XCTestCase {
             wait { view = text == "title" ? views(HighlightNSTextView.self).first : views(NotesNSTextView.self).first; return view != nil }
             let field = try XCTUnwrap(view, "the \(text) of \(card)")
             spin(0.4)
-            MadeUpMouse.move(in: window, to: middle(field))
+            hover(field)
             spin()
             XCTAssertEqual(pointer, "I-beam", "on the \(text) of \(card)")
             close()
@@ -132,7 +142,7 @@ final class PointerTests: XCTestCase {
             var title: HighlightNSTextView?
             wait { title = views(HighlightNSTextView.self).first; return title != nil }
             spin(0.4)
-            MadeUpMouse.move(in: window, to: middle(try XCTUnwrap(title)))
+            hover(try XCTUnwrap(title))
             spin()
             XCTAssertEqual(pointer, "I-beam", "on the title of \(card)")
             MadeUpMouse.move(in: window, to: NSPoint(x: 950, y: 80))
@@ -153,6 +163,7 @@ final class PointerTests: XCTestCase {
         var title: HighlightNSTextView?
         wait { title = views(HighlightNSTextView.self).first; return title != nil }
         spin(0.4)
+        hover(try XCTUnwrap(title)) // it has come to its place
         let place = middle(try XCTUnwrap(title))
         popouts.closeAll()
         wait { views(HighlightNSTextView.self).isEmpty }
@@ -177,7 +188,7 @@ final class PointerTests: XCTestCase {
         try openTheApp()
         let popouts = try XCTUnwrap(stage?.popouts)
         let search = try XCTUnwrap(views(NSTextField.self).first { $0.isEditable }, "the sidebar's search field")
-        MadeUpMouse.move(in: window, to: middle(search))
+        hover(search)
         NSCursor.iBeam.set() // its cursor rect
         spin()
         XCTAssertEqual(pointer, "I-beam", "on the search field")
@@ -202,7 +213,9 @@ final class PointerTests: XCTestCase {
             var found: NSTextView?
             wait { found = text == "title" ? views(HighlightNSTextView.self).first : views(NotesNSTextView.self).first; return found != nil }
             spin(0.4)
-            let field = try XCTUnwrap(found, text), place = field.convert(NSPoint(x: 30, y: field.bounds.midY), to: nil)
+            let field = try XCTUnwrap(found, text)
+            hover(field) // it has come to its place
+            let place = field.convert(NSPoint(x: 30, y: field.bounds.midY), to: nil)
             MadeUpMouse.move(in: window, to: place)
             spin()
             XCTAssertEqual(pointer, "I-beam", "on the \(text)")
@@ -237,7 +250,7 @@ final class PointerTests: XCTestCase {
         Self.kept.append(container)
         sheet.contentView = NSHostingView(rootView: ProjectEditorView(project: nil).slateSheet().modelContainer(container))
         let search = try XCTUnwrap(views(NSTextField.self).first { $0.isEditable })
-        MadeUpMouse.move(in: window, to: middle(search))
+        hover(search)
         NSCursor.iBeam.set()
         spin()
         XCTAssertEqual(pointer, "I-beam")
@@ -248,7 +261,7 @@ final class PointerTests: XCTestCase {
         spin(0.4)
         XCTAssertEqual(pointer, "arrow", "the window under a sheet takes no word")
         let name = try XCTUnwrap(views(NSTextField.self, in: sheet.contentView!).first { $0.isEditable }, "the sheet's field")
-        MadeUpMouse.move(in: sheet, to: middle(name))
+        hover(name)
         NSCursor.iBeam.set()
         spin()
         XCTAssertEqual(pointer, "I-beam", "in the sheet")
@@ -298,7 +311,7 @@ final class PointerTests: XCTestCase {
         }
         open(Page(words: Words()), size: NSSize(width: 300, height: 200))
         let text = try XCTUnwrap(views(NotesNSTextView.self).first), scroll = try XCTUnwrap(text.enclosingScrollView?.superview?.enclosingScrollView)
-        MadeUpMouse.move(in: window, to: middle(text))
+        hover(text)
         spin()
         XCTAssertEqual(pointer, "I-beam")
         for (offset, expected) in [(120.0, "arrow"), (0, "I-beam"), (60, "arrow"), (4, "I-beam")] {
@@ -369,7 +382,7 @@ final class PointerTests: XCTestCase {
              size: NSSize(width: 300, height: 120))
         let text = try XCTUnwrap(views(NotesNSTextView.self).first), was = PointerKeeper.isPressed
         defer { PointerKeeper.isPressed = was }
-        MadeUpMouse.move(in: window, to: middle(text))
+        hover(text)
         spin()
         PointerKeeper.isPressed = { true }
         MadeUpMouse.move(in: window, to: NSPoint(x: 100, y: 10))
@@ -381,6 +394,11 @@ final class PointerTests: XCTestCase {
     }
 
     // MARK: Every field of the app
+
+    private struct TimeStep: View {
+        @AccessibilityFocusState private var spoken: DateMenuRow.ID?
+        var body: some View { DateMenuTimeStep(time: PickerTime(hour: 9, minute: 0), spoken: $spoken, onTime: { _ in }, back: {}) }
+    }
 
     /// Each card, sheet and page of the Mac with a text in it, one after the other: on each of its fields the I-beam, beside it an arrow, and an arrow when
     /// it goes from under the mouse.
@@ -408,7 +426,9 @@ final class PointerTests: XCTestCase {
             ("the reminder card", AnyView(ReminderPickerCard(day: date, time: PickerTime(hour: 9, minute: 0), offsetMinutes: 15, defaultOffsetMinutes: 0, now: date,
                                                              onTime: { _ in }, onClear: {}, onOffset: { _ in }, reminderDate: nil, onMoment: { _ in })), 0),
             ("the repeat card", AnyView(RepeatCustomCard(rule: nil, day: date, onCancel: {}, onDone: { _ in })), 0),
+            ("the date menu's time", AnyView(TimeStep()), 1),
             ("a new Group", AnyView(ProjectEditorView(project: nil)), 1),
+            ("the color wheel", AnyView(HITColorWheel(selection: .constant("#5E81F4"), preview: HITColorPreview(symbol: "circle.fill", name: "Home"))), 1),
             ("a new label", AnyView(LabelEditorView(label: nil)), 1),
             ("a new filter", AnyView(FilterEditorView(filter: nil)), 2),
             ("a new switch", AnyView(SwitchCard(editing: nil, style: .inline, onClose: {}, onSaved: { _ in })), 1),
@@ -425,7 +445,7 @@ final class PointerTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(seen.count, least, "\(what): its fields")
             for field in seen {
                 found.append(what)
-                MadeUpMouse.move(in: window, to: middle(field))
+                hover(field)
                 PointerKeeper.look()
                 spin(0.02)
                 XCTAssertEqual(pointer, "I-beam", "\(what), on \(type(of: field))")
@@ -439,7 +459,7 @@ final class PointerTests: XCTestCase {
                 }
             }
             if let last = seen.last {
-                MadeUpMouse.move(in: window, to: middle(last))
+                hover(last)
                 PointerKeeper.look()
                 spin(0.02)
                 window.contentViewController = NSViewController()
