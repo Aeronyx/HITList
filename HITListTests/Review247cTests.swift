@@ -94,6 +94,25 @@ final class Review247cTests: XCTestCase {
         XCTAssertFalse(try done(600).contains("already"), "asked for later it is another day's")
     }
 
+    /// "Mark water the plants as done", then "mark it as not done": Siri said that it is "still open", and today's was gone.
+    func testARepeatingTaskSaidToBeNotDoneAfterAllIsDueAgain() throws {
+        let today = Calendar.current.startOfDay(for: now), plants = try insert("Water the plants", due: today, repeats: .daily)
+        try TaskActions.addSubtask("Balcony", to: plants, in: context)
+        plants.subtasks?.first?.isCompleted = true
+        try context.save()
+        let before = try XCTUnwrap(plants.dueDate)
+        func change(_ isCompleted: Bool) throws -> String {
+            try IntentActions.changeTask(plants.id, SiriRequest(isCompleted: isCompleted), in: context, now: now)
+        }
+        _ = try change(true)
+        XCTAssertNotEqual(plants.dueDate, before)
+        XCTAssertEqual(try change(false), "‘Water the plants’ is open again, due today.")
+        XCTAssertEqual(plants.dueDate, before)
+        XCTAssertEqual(plants.subtasks?.first?.isCompleted, true, "its ticks too, as with Undo")
+        XCTAssertEqual(try change(false), "‘Water the plants’ is open, and next due today.", "what is so, where there is nothing to bring back")
+        XCTAssertEqual(try change(true), "Done. ‘Water the plants’ is next due tomorrow.", "and done again it is done")
+    }
+
     // MARK: Siri: a note
 
     /// "Add a note to Trip: ID." Siri says "with your note", and it has to be there.

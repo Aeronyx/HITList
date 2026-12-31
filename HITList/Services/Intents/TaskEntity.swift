@@ -172,18 +172,32 @@ extension IntentActions {
         if let last = justDone, last.id == id, last.next == task.dueDate, abs(now.timeIntervalSince(last.at)) < saidAgain {
             return "‘\(task.title)’ is already done. It’s next due \(spokenDue(last.next, hasTime: task.hasDueTime, now: now))."
         }
+        let before = TaskActions.RollOver(task)
         TaskActions.toggleCompletion(task, in: context, now: now)
         if !task.isCompleted, let next = task.dueDate {
-            justDone = (id, next, now)
+            justDone = (id, next, now, before)
             return "Done. ‘\(task.title)’ is next due \(spokenDue(next, hasTime: task.hasDueTime, now: now))."
         }
         return "Completed ‘\(task.title)’."
     }
 
-    /// The repeating task that was completed by voice last, and its next date. Whoever says it again at once did not hear the answer: that
-    /// would complete the next day as well, before it has come (as a reminder's Complete never does, `NotificationResponder`).
-    private static var justDone: (id: UUID, next: Date, at: Date)?
+    /// The repeating task that was completed by voice last, its next date, and what it was before.
+    private static var justDone: (id: UUID, next: Date, at: Date, before: TaskActions.RollOver)?
+    /// Whoever says it again at once did not hear the answer: that would complete the next day as well, before it has come (as a
+    /// reminder's Complete never does, `NotificationResponder`).
     static let saidAgain: TimeInterval = 120
+
+    /// "Mark it as not done": a repeating task is never done, it has moved on. The day that was completed by voice comes back, as with
+    /// the toast's Undo, for as long as nothing else has moved the task.
+    static func reopen(_ task: TaskItem, in context: ModelContext, now: Date) -> String {
+        guard task.recurrenceRule != nil, let due = task.dueDate else { return "‘\(task.title)’ is still open." }
+        guard let last = justDone, last.id == task.id, last.next == due else {
+            return "‘\(task.title)’ is open, and next due \(spokenDue(due, hasTime: task.hasDueTime, now: now))."
+        }
+        justDone = nil
+        TaskActions.undo(last.before, on: task, in: context)
+        return "‘\(task.title)’ is open again, due \(spokenDue(task.dueDate ?? due, hasTime: task.hasDueTime, now: now))."
+    }
 
     static func tasks(ids: [UUID], in context: ModelContext) throws -> [TaskItem] {
         let wanted = Set(ids)

@@ -152,7 +152,7 @@ extension IntentActions {
             if said.group != nil { TaskActions.setProject(group, of: task, in: context) }
             task.touch()
             guard said.isCompleted != true else { return try complete(id, in: context, now: now) }
-            guard said.changesATask else { return wasDone ? "‘\(task.title)’ is open again." : "‘\(task.title)’ is still open." }
+            guard said.changesATask else { return wasDone ? "‘\(task.title)’ is open again." : reopen(task, in: context, now: now) }
             return changedDialog(for: task, said, now: now)
         }
     }
