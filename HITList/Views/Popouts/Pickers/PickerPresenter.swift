@@ -955,7 +955,8 @@ struct PickerLayerRoot: View {
 
     /// A short fade and settle from the chip's side (`enter`), out with `exit`; a fade when calm.
     private var cardTransition: AnyTransition {
-        let towardChip: UnitPoint = model.anchor.midY > model.bounds.midY ? .bottom : .top
+        let isOnChip = model.menuPlace?.growsUp ?? (model.anchor.midY > model.bounds.midY)
+        let towardChip: UnitPoint = isOnChip ? .bottom : .top
         let look: AnyTransition = effects.calmMotion
             ? .opacity
             : .opacity.combined(with: .scale(scale: 0.97, anchor: towardChip))

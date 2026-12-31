@@ -91,10 +91,14 @@ final class DateMenuWindowTests: XCTestCase {
         }
     }
 
-    private func press(_ characters: String, _ code: UInt16) {
+    private func send(_ characters: String, _ code: UInt16) {
         NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                          windowNumber: window.windowNumber, context: nil, characters: characters,
                                          charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!)
+    }
+
+    private func press(_ characters: String, _ code: UInt16) {
+        send(characters, code)
         EventLoop.wait(0.4)
     }
 
@@ -389,6 +393,51 @@ final class DateMenuWindowTests: XCTestCase {
             pressReturn()
             try keep("\(name) 6 custom")
         }
+    }
+
+    /// The ways from step to step, frame by frame on one sheet each (`TEST_RUNNER_HITLIST_MAC_PICTURES=1`): what grows, and what fades over it.
+    func testTheMotion() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HITLIST_MAC_PICTURES"] != nil, "pictures on demand")
+        try openEditor(NSSize(width: 1000, height: 700), due: day(2))
+        let row = try dateRow()
+        let place = NSRect(x: row.minX - 40, y: row.minY - 10, width: 380, height: 380)
+        try film("motion 1 opens", place) { click(NSPoint(x: row.minX + 60, y: row.midY)) }
+        for _ in 0..<6 { pressDown() }
+        try film("motion 2 to the calendar", place) { send("\r", 36) }
+        try film("motion 3 back to the choices", place) { send("\u{1b}", 53) }
+        for _ in 0..<7 { pressDown() }
+        try film("motion 4 to the time", place) { send("\r", 36) }
+        try film("motion 5 back to the choices", place) { send("\u{1b}", 53) }
+        try film("motion 6 a day is picked", place) { send("m", 46) }
+    }
+
+    /// What the layer shows from `act` on, for half a second, in cells from left to right, each with its time in milliseconds.
+    private func film(_ name: String, _ place: NSRect, _ act: () -> Void) throws {
+        let start = ProcessInfo.processInfo.systemUptime
+        var frames: [(at: Int, image: NSBitmapImageRep)] = []
+        act()
+        while ProcessInfo.processInfo.systemUptime - start < 0.55 {
+            let rep = try XCTUnwrap(layer.bitmapImageRepForCachingDisplay(in: place))
+            layer.cacheDisplay(in: place, to: rep)
+            frames.append((Int((ProcessInfo.processInfo.systemUptime - start) * 1000), rep))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.004))
+        }
+        let columns = 8, cell = NSSize(width: place.width * 0.6, height: place.height * 0.6), rows = (frames.count + columns - 1) / columns
+        let sheet = NSImage(size: NSSize(width: cell.width * CGFloat(columns), height: cell.height * CGFloat(rows)), flipped: true) { _ in
+            NSColor.darkGray.setFill()
+            NSRect(origin: .zero, size: NSSize(width: cell.width * CGFloat(columns), height: cell.height * CGFloat(rows))).fill()
+            for (index, frame) in frames.enumerated() {
+                let at = NSRect(x: CGFloat(index % columns) * cell.width, y: CGFloat(index / columns) * cell.height, width: cell.width, height: cell.height).insetBy(dx: 2, dy: 2)
+                frame.image.draw(in: at, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                NSAttributedString(string: "\(frame.at)", attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 11)]).draw(at: NSPoint(x: at.minX + 4, y: at.minY + 2))
+            }
+            return true
+        }
+        let attachment = XCTAttachment(image: sheet)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        EventLoop.wait(0.3)
     }
 
     /// The same on the screen itself, each step held for a few seconds so that `scripts/window-shot.sh` can take it with its glass

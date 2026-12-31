@@ -17,7 +17,7 @@ struct DateMenuTimeStep: View {
         VStack(spacing: 0) {
             DateMenuHeader(title: "Time", spoken: spoken, back: back)
             PickerTimeField(time: time, placeholder: "Type a time", focusTrigger: focusRequest, removes: false,
-                            wordsInset: EditorMetrics.iconColumn + EditorMetrics.gap, onCommit: onTime)
+                            wordsInset: EditorMetrics.iconColumn + EditorMetrics.gap, lineHeight: DateMenuMetrics.fieldLine, onCommit: onTime)
                 .submitLabel(.done)
                 .padding(.horizontal, DateMenuMetrics.side)
                 .padding(.bottom, HITSpacing.s)

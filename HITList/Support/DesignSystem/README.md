@@ -281,9 +281,9 @@ popouts.open(task)
   On an iPhone it is a sheet from the bottom (`PickerSheet`), as tall as its content, rows 52 pt on the glass; under quick add it takes the
   keyboard's place and the card stands on whichever is there (`KeyboardObserver.top`). On an iPad it is a popover of the same rows. On the
   Mac it is a 260 pt card in the window, solid slate whatever the effects (it is read from top to bottom, and glass showed the pills under
-  it between its lines). It never covers the task's title (`PickerPlacement.menu`: under its row, else beside its words, else above;
-  `pickerTitle()` says which text the title is) and has the keys as soon as it is open (`PickerKeys`): ↑ ↓ Return, T M W N for the four
-  days, Esc a step back and then closed.
+  it between its lines). It never covers the task's title (`PickerPlacement.menu`: under its row, else beside its words, else above; from
+  a chip or a tile above before beside, where its neighbors are; `pickerTitle()` says which text the title is) and has the keys as soon as
+  it is open (`PickerKeys`): ↑ ↓ Return, T M W N for the four days, Esc a step back and then closed.
 - **Picker cards.** Each chip opens a card through `pickerAnchor(_ kind:isPresented:content:)`, and each
   popout's root has one `pickerOverlay()` (`Views/Popouts/Pickers/PickerPresenter.swift`). On the Mac the
   card is drawn inside the window, never as an `NSPopover`: below its chip, above it when there is no

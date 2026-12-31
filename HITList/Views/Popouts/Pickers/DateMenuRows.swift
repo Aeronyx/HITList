@@ -223,6 +223,7 @@ enum DateMenuMetrics {
     static let daySize: CGFloat = 27
     static let dayPitch: CGFloat = 28
     static let monthControls: CGFloat = 24
+    static let fieldLine: CGFloat? = nil
     /// The highlight's corners go round with the card's.
     static let radius: CGFloat = HITRadius.card - inset
     #else
@@ -240,6 +241,8 @@ enum DateMenuMetrics {
     static let daySize: CGFloat = 41
     static let dayPitch: CGFloat = 48
     static let monthControls: CGFloat = 46
+    /// The time's box: 48 pt with the 10 it has above and below its line.
+    static let fieldLine: CGFloat? = 28
     static let radius: CGFloat = HITRadius.card
     #endif
     /// Under the calendar's last week.
@@ -549,6 +552,8 @@ struct DateMenuHeader: View {
             .font(DateMenuMetrics.headerFont)
             .foregroundStyle(Theme.secondaryText)
             .lineLimit(1)
+            // "Pick a date" at the largest text, beside the way back.
+            .minimumScaleFactor(0.7)
             .padding(.horizontal, HITSpacing.xl)
             .frame(maxWidth: .infinity)
     }

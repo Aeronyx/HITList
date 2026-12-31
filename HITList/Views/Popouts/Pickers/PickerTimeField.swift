@@ -13,6 +13,8 @@ struct PickerTimeField: View {
     var removes = true
     /// How far from the field's edge its words begin, to stand in line with a list under it; nil: right after its clock.
     var wordsInset: CGFloat?
+    /// The least its line is tall inside the box, for a thumb; nil: as tall as its words.
+    var lineHeight: CGFloat?
     /// Nil removes the time.
     var onCommit: (PickerTime?) -> Void
 
@@ -21,12 +23,13 @@ struct PickerTimeField: View {
     @FocusState private var isFocused: Bool
 
     init(time: PickerTime?, placeholder: String = "Add time", focusTrigger: Int = 0, removes: Bool = true,
-         wordsInset: CGFloat? = nil, onCommit: @escaping (PickerTime?) -> Void) {
+         wordsInset: CGFloat? = nil, lineHeight: CGFloat? = nil, onCommit: @escaping (PickerTime?) -> Void) {
         self.time = time
         self.placeholder = placeholder
         self.focusTrigger = focusTrigger
         self.removes = removes
         self.wordsInset = wordsInset
+        self.lineHeight = lineHeight
         self.onCommit = onCommit
         _text = State(initialValue: time?.text() ?? "")
     }
@@ -53,7 +56,11 @@ struct PickerTimeField: View {
                     .help(removes ? "No time" : "Clear")
             }
         }
+        .frame(minHeight: lineHeight)
         .modifier(HITFieldChrome(isFocused: isFocused, isInvalid: invalid))
+        // All of the box takes the press, not its line of words alone.
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
         .help("Type a time, e.g. 9am, 17:30 or noon, then Return")
         .onChange(of: text) { _, _ in invalid = false }
         .onChange(of: time) { _, newTime in

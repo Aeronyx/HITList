@@ -89,7 +89,10 @@ struct DatePickerCard: View {
             case .calendar: calendar(filling: height)
             case .time: DateMenuTimeStep(time: time, spoken: $spoken, onTime: { onTime?($0) }, back: back)
             case .repeats: repeats
-            case .custom: RepeatCustomCard(rule: recurrence, day: repeatDay, onCancel: back, onDone: pickCustom)
+            case .custom:
+                // As in the Repeat chip's card: past this its four words side by side do not fit a phone.
+                RepeatCustomCard(rule: recurrence, day: repeatDay, onCancel: back, onDone: pickCustom)
+                    .dynamicTypeSize(...HITType.controlSizeCap)
             }
         }
         #if os(macOS)
