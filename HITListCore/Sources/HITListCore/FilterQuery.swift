@@ -1084,7 +1084,7 @@ enum FilterDescriber {
             if p.caseInsensitiveCompare("inbox") == .orderedSame { return "in the Inbox" }
             return p.contains("*") ? "in a project matching \(p)" : "in #\(p)"
         case .label(nil): return "no labels"
-        case .label(let l?): return l.contains("*") ? "with a label matching @\(l)" : "labelled @\(l)"
+        case .label(let l?): return l.contains("*") ? "with a label matching @\(l)" : "labeled @\(l)"
         case .search(let s): return "containing “\(s)”"
         case .completed(true): return "completed"
         case .completed(false): return "not completed"

@@ -40,7 +40,7 @@ struct HITListShortcuts: AppShortcutsProvider {
         AppShortcut(intent: CompleteTaskIntent(), phrases: [
             "Complete a task in \(.applicationName)",
             "Mark a \(.applicationName) task done",
-            "Tick off a task in \(.applicationName)",
+            "Check off a task in \(.applicationName)",
         ], shortTitle: "Complete Task", systemImageName: "checkmark.circle")
     }
 

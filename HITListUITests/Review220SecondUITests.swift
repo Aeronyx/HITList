@@ -207,7 +207,7 @@ final class Review220SecondUITests: XCTestCase {
         app.buttons["Socks"].firstMatch.tap()
         pause(1.5)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
-        let first = app.buttons["Tick Socks"].firstMatch.frame.midY, second = app.buttons["Tick Charger"].firstMatch.frame.midY
+        let first = app.buttons["Mark Socks done"].firstMatch.frame.midY, second = app.buttons["Mark Charger done"].firstMatch.frame.midY
         try finger([(0, CGPoint(x: 120, y: second)), (0.02, CGPoint(x: 120, y: second))])
         try finger([(0, CGPoint(x: 120, y: first)), (0.02, CGPoint(x: 120, y: first))])
         pause(1.5)

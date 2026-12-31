@@ -19,7 +19,7 @@ HITList is in beta on TestFlight.
 ## What it does
 
 - **Quick add.** `Pay rent tomorrow 5pm p1 #Finance @bills every month !1hb` becomes a dated, repeating,
-  labelled task with a reminder an hour before. Recognised phrases are highlighted as you type, and
+  labeled task with a reminder an hour before. Recognized phrases are highlighted as you type, and
   tapping a highlight turns it back into plain text. Repeats read a place in the month or year too:
   `every month on the 28th`, `every 3 months on the 10th`, `quarterly`, `every last day of the month`,
   `every first Monday`, `every year on Mar 3`. Typing `!` opens a list of reminders to pick from, and
@@ -35,14 +35,14 @@ HITList is in beta on TestFlight.
   zone, and the lists catch up by themselves when the zone or the day changes.
 - **Shared Tasks (preview).** Lists shared with other people through CloudKit sharing.
 - **Coming from Todoist.** Paste your Todoist API token and HITList reads the account once, on your device: tasks on
-  Todoist's own dates, repeats, reminders, filters, colours and comments, with a preview of what comes and what stays,
+  Todoist's own dates, repeats, reminders, filters, colors and comments, with a preview of what comes and what stays,
   a backup first, and Undo. A backup file works too. Nothing is written to Todoist and the token is kept nowhere.
 - **Claude connector.** HITList can be a connector of your Claude account: Claude Duet, claude.ai and Claude's phone apps
   list, add, plan, move, complete and edit the tasks you choose to expose, through a small relay of your own, while HITList on your Mac or
   iPhone does the work. For Claude Desktop and Claude Code an MCP server inside the Mac app does the same with nothing in between. It is
   off by default, and deleting and organizing need a second switch.
 - **Widgets.** Today, Upcoming and the Flipboard on the Home Screen, the Lock Screen and the Mac's
-  desktop. A task checked on a widget stays there, ticked, until iCloud has it.
+  desktop. A task checked off on a widget stays there, checked, until iCloud has it.
 - **System integration.** Siri and Shortcuts, Spotlight, local notifications, calendar events beside
   your tasks, and layouts for the foldable iPhone.
 - **Companions.** A small pixel creature for each of the eight themes sits on the search field or the

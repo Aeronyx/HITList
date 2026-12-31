@@ -251,10 +251,10 @@ final class TodoistRound2LeftBehindTests: XCTestCase {
         XCTAssertEqual(plan.account?.favouritesLeft, 2)
         XCTAssertEqual(plan.account?.subtaskDurations, 1)
         XCTAssertTrue(plan.accountNotes.contains("4 descriptions of projects, sections, labels or filters stay in Todoist."), "\(plan.accountNotes)")
-        XCTAssertTrue(plan.accountNotes.contains("2 favourites stay in Todoist: HITList has none."))
+        XCTAssertTrue(plan.accountNotes.contains("2 favorites stay in Todoist: HITList has none."))
         XCTAssertTrue(plan.accountNotes.contains("1 sub-task’s duration is kept in its parent’s notes."))
         XCTAssertTrue(plan.leftBehindText.contains("Descriptions of projects, sections, labels and filters, left in Todoist: 4"))
-        XCTAssertTrue(plan.leftBehindText.contains("Favourites, left in Todoist: 2"))
+        XCTAssertTrue(plan.leftBehindText.contains("Favorites, left in Todoist: 2"))
         XCTAssertTrue(plan.leftBehindText.contains("Sub-tasks’ durations, kept in their parent’s notes: 1"))
     }
 }

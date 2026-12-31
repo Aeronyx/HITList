@@ -108,7 +108,7 @@ struct PastedQuestion: Equatable {
     /// Under them: "and 4 more, 2 ticked left out". Nil when they are all there is.
     var rest: String? {
         let more = pasted.lines.count - first.count
-        let parts = [more > 0 ? "and \(more) more" : nil, pasted.ticked > 0 ? "\(pasted.ticked) ticked left out" : nil].compactMap { $0 }
+        let parts = [more > 0 ? "and \(more) more" : nil, pasted.ticked > 0 ? "\(pasted.ticked) completed left out" : nil].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 

@@ -98,7 +98,7 @@ enum TaskActions {
         if task.deadline != nil { lost.append("deadline") }
         if task.locationName != nil { lost.append("location") }
         let ticked = (task.subtasks ?? []).filter(\.isCompleted).count
-        if ticked > 0 { lost.append(ticked == 1 ? "ticked sub-task" : "\(ticked) ticked sub-tasks") }
+        if ticked > 0 { lost.append(ticked == 1 ? "completed sub-task" : "\(ticked) completed sub-tasks") }
         return lost
     }
 
@@ -877,7 +877,7 @@ enum TaskActions {
         "Gym today 7am #Health every weekday",
         "Renew passport p3 #Personal",
         "Read the article Alex sent",
-        "Birthday present ideas for Mum",
+        "Birthday present ideas for Mom",
         "Water the plants every 3 days @flipboard",
         "Take out the recycling every week @flipboard",
     ]

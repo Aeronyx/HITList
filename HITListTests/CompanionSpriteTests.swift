@@ -371,7 +371,7 @@ final class CompanionSpriteTests: XCTestCase {
                     gestureFPS: 8, flourishFPS: 12, flourishTurns: false, field: posture, plus: posture)
         let problems = bad.problems.joined(separator: "\n")
         for expected in ["unknown ink x", "2 wide, not 3", "no frame gone", "doesn't end on rest", "not under a second",
-                         "no gestures", "flourish at 12.0 fps", "not 12…24", "colours", "seat row 3",
+                         "no gestures", "flourish at 12.0 fps", "not 12…24", "colors", "seat row 3",
                          "cut changes pixels that wet changes", "bad.two: drawn nowhere"] {
             XCTAssertTrue(problems.contains(expected), "missing: \(expected)\n\(problems)")
         }

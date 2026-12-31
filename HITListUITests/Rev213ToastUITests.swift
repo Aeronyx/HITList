@@ -66,7 +66,7 @@ final class Rev213ToastUITests: XCTestCase {
         inbox.tap()
         Thread.sleep(forTimeInterval: 1.2)
 
-        let first = "Read the article Alex sent", next = "Birthday present ideas for Mum"
+        let first = "Read the article Alex sent", next = "Birthday present ideas for Mom"
         XCTAssertTrue(row(first).waitForExistence(timeout: 10))
         swipeToTomorrow(row(first))
         XCTAssertTrue(waitUntil { self.value(first).hasPrefix("Tomorrow") }, "the first moved")

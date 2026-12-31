@@ -654,7 +654,7 @@ private final class ProbeRun: @unchecked Sendable {
         await step("the bare engine answers the SDK's open questions") {
             let empty = await CKSyncEngine.RecordZoneChangeBatch(
                 pendingChanges: [.saveRecord(CKRecord.ID(recordName: "TaskItem.none", zoneID: zoneID))]) { _ in nil }
-            note("raw: the batch initialiser with every record nil returns \(empty == nil ? "nil" : "a batch of \(empty!.recordsToSave.count) saves")")
+            note("raw: the batch initializer with every record nil returns \(empty == nil ? "nil" : "a batch of \(empty!.recordsToSave.count) saves")")
 
             let raw = RawEngineDelegate()
             var configuration = CKSyncEngine.Configuration(database: database, stateSerialization: nil, delegate: raw)
