@@ -105,9 +105,18 @@ final class TaskTableLooksTests: XCTestCase {
     func testOursIsTheSystemsToThePixel() throws {
         let group = try MacScrollStage.fill(container.mainContext, with: 60, inOneGroup: false)
         let first = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<TaskItem>()).first { $0.parent == nil && $0.priority == 1 })
+        for index in 0..<6 {
+            let done = TaskItem(title: "Order number \(index) of the filters")
+            (done.isCompleted, done.completedAt) = (true, Date())
+            container.mainContext.insert(done)
+        }
+        try container.mainContext.save()
+        let search = SidebarSearch()
         for (name, item, sort, compact) in [("inbox", SidebarItem.inbox, "", false), ("inbox by group", .inbox, "group", false), ("inbox compact", .inbox, "", true),
-                                            ("today", .today, "", false), ("today by group", .today, "group", false), ("group", .project(group.id), "", false)] {
-            AppGroup.defaults.set(sort, forKey: item == .today ? Preferences.todaySort : Preferences.inboxSort)
+                                            ("today", .today, "", false), ("today by group", .today, "group", false), ("group", .project(group.id), "", false),
+                                            ("search for a word", .search, "order", false), ("search for a filter", .search, "today", false)] {
+            search.text = item == .search ? sort : ""
+            if item != .search { AppGroup.defaults.set(sort, forKey: item == .today ? Preferences.todaySort : Preferences.inboxSort) }
             AppGroup.defaults.set(compact, forKey: Preferences.compactRows)
             var pictures: [String: [CGImage]] = [:], heights: [[CGFloat]] = []
             for system in [true, false] {
@@ -115,7 +124,7 @@ final class TaskTableLooksTests: XCTestCase {
                 PagePlaces.shared = PagePlaces(defaults: defaults, forgets: true)
                 TaskTableRecord.corrections = []
                 let popouts = PopoutController(draftDefaults: defaults, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))
-                let page = MacListPage(NavigationStack { ListScreen(item: item) }, in: container, popouts: popouts)
+                let page = MacListPage(NavigationStack { ListScreen(item: item) }.environment(\.sidebarSearch, search), in: container, popouts: popouts)
                 func look(_ state: String) { page.picture().map { pictures["\(name) \(state)", default: []].append($0) } }
                 page.go(to: 0)
                 look("at the top")

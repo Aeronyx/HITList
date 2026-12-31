@@ -55,6 +55,13 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
                 MainActor.assumeIsolated { self?.isUnderFingers = isUnderFingers }
             })
         }
+        observers.list.append(NotificationCenter.default.addObserver(forName: TaskDrag.isOverAList, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.page.rows.isByHand else { return }
+                self.carriedUntil = max(self.carriedUntil, Self.clock + 1)
+                self.lookLater()
+            }
+        })
         followTheSelection()
         followTheTheme()
         return scroll
@@ -397,8 +404,8 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     private var isMoving: Bool { Self.clock - movedAt < (isUnderFingers ? 1 : rest) }
     private static var clock: TimeInterval { ProcessInfo.processInfo.systemUptime }
     private var isWaiting = false
-    /// A row is on its way over the lists, and may be let go between two others.
-    private var isCarried = false
+    /// Until then a row is on its way over the lists, and may be let go between two others.
+    private var carriedUntil: TimeInterval = 0
 
     /// Who has the pictures.
     private enum Ink {
@@ -450,7 +457,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     }
 
     /// In a list sorted by hand a row that is carried is let go between two others, which say where (`HandDropZone`).
-    private var wantsAll: Bool { isCarried && page.rows.isByHand }
+    private var wantsAll: Bool { page.rows.isByHand && Self.clock < carriedUntil }
 
     /// The rows in ink that somebody needs.
     private func wantedCells() -> [TaskTableCell] {
@@ -620,25 +627,24 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     }
 
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt point: NSPoint, forRowIndexes rows: IndexSet) {
-        isCarried = true
+        carriedUntil = .infinity
         lookLater()
     }
 
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation) {
-        isCarried = false
+        carriedUntil = 0
         RowUnderTheMouse.clear()
     }
 
     func tableView(_ tableView: NSTableView, rowActionsForRow row: Int, edge: NSTableView.RowActionEdge) -> [NSTableViewRowAction] {
-        guard case .row(let row, _) = lines[row] else { return [] }
+        guard let tomorrow = page.rows.tomorrow, let delete = page.rows.delete, case .row(let row, _) = lines[row] else { return [] }
         let canWrite = row.sharedTask?.canWrite ?? true, movesDate = row.ownTask.map(TaskRescheduling.movesDate(of:)) ?? true
         let buttons = edge == .leading ? TaskRowSwipeButton.leading(canWrite: canWrite, movesDate: movesDate, hasPickDate: false)
             : TaskRowSwipeButton.trailing(canWrite: canWrite)
         return buttons.map { button in
             let action = NSTableViewRowAction(style: .regular, title: button == .delete ? "Delete" : "Tomorrow") { [weak self] _, _ in
-                guard let self else { return }
-                self.table.rowActionsVisible = false
-                button == .delete ? self.page.rows.delete(row) : self.page.rows.tomorrow(row)
+                self?.table.rowActionsVisible = false
+                button == .delete ? delete(row) : tomorrow(row)
             }
             action.backgroundColor = NSColor(button == .delete ? Color.red : .orange)
             action.image = NSImage(systemSymbolName: button == .delete ? "trash" : "sunrise", accessibilityDescription: nil)

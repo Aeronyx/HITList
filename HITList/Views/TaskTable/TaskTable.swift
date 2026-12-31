@@ -15,7 +15,7 @@ enum TaskTableLine: Identifiable {
     case event(DayEvent)
     /// "Add task", or its card: so tall while it is closed, the room under it included.
     case add(CGFloat)
-    /// Show completed's last line.
+    /// A last line of the page's own: Show completed's, the search's way to the rest.
     case foot
 
     var id: ID {
@@ -57,9 +57,9 @@ struct TaskTableRows {
     var isFlashing: (UUID) -> Bool = { _ in false }
     /// The row is leaving, or about to: it moves and fades as only a live one does.
     var isBusy: (UUID) -> Bool = { _ in false }
-    /// The two-finger swipes (`TaskRowSwipeButton`).
-    var tomorrow: (TaskListRow) -> Void = { _ in }
-    var delete: (TaskListRow) -> Void = { _ in }
+    /// The two-finger swipes (`TaskRowSwipeButton`); nil: the list has none.
+    var tomorrow: ((TaskListRow) -> Void)?
+    var delete: ((TaskListRow) -> Void)?
     /// The list is sorted by hand: a Flipboard switch has a place too, and can be dragged.
     var isByHand = false
     /// "Add task" is a card now.

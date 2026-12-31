@@ -12,6 +12,7 @@ import HITListCore
 @MainActor
 final class MacListScrollTests: XCTestCase {
     private var stage: MacScrollStage!
+    private static var kept: [ModelContainer] = []
 
     override func tearDown() async throws {
         stage?.close()
@@ -190,6 +191,42 @@ final class MacListScrollTests: XCTestCase {
             XCTAssertEqual(pixels, 0, "\(palette.name): they differ in \(place), by up to \(most) of 255")
             stage.go(to: 4000)
             EventLoop.wait(0.3)
+        }
+    }
+
+    /// In a list sorted by hand a row is let go between two others, and only live ones say where. All are ink as the drag begins, here or in
+    /// another window; it lands where it is let go all the same.
+    func testARowCarriedOverRowsInInkLandsBetweenThem() throws {
+        AppGroup.defaults.set("manual", forKey: Preferences.inboxSort)
+        defer { AppGroup.defaults.removeObject(forKey: Preferences.inboxSort) }
+        for beginsHere in [true, false] {
+            PagePlaces.shared = PagePlaces(defaults: UserDefaults(suiteName: "MacListScrollTests") ?? .standard, forgets: true)
+            let container = ModelContainerFactory.preview(), context = container.mainContext, names = (1...30).map { "Task \($0)" }
+            Self.kept.append(container)
+            let tasks = names.enumerated().map { index, name in
+                let task = TaskItem(title: name, dueDate: Calendar.current.startOfDay(for: Date()))
+                task.createdAt = Date(timeIntervalSinceReferenceDate: Double(index))
+                context.insert(task)
+                return task
+            }
+            try context.save()
+            let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "MacListScrollTests")!, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))
+            let page = HostedMacPage(NavigationStack { ListScreen(item: .inbox) }.environment(popouts).modelContainer(container))
+            defer { page.close() }
+            let table = page.table
+            func ink() -> Int { HostedMacPage.all(table).count { ($0 as? TaskTableCell)?.isInk == true } }
+            func place(_ row: Int, y: CGFloat) -> NSPoint { table.convert(NSPoint(x: 300, y: table.rect(ofRow: row).minY + y), to: nil) }
+            XCTAssertGreaterThan(ink(), 7, "nobody needs one yet")
+            XCTAssertNotNil(table.dataSource?.tableView?(table, pasteboardWriterForRow: 1))
+            if beginsHere, let session = (NSClassFromString("NSDraggingSession") as? NSObject.Type)?.init() as? NSDraggingSession {
+                table.dataSource?.tableView?(table, draggingSession: session, willBeginAt: .zero, forRowIndexes: [1])
+                EventLoop.wait(0.4)
+                XCTAssertEqual(ink(), 0, "all of them are live for the drag")
+            }
+            XCTAssertTrue(page.carry(over: [place(2, y: 10), place(4, y: 10), place(5, y: 8)], pause: 0.4).taken)
+            var expected = names
+            expected.insert(expected.remove(at: 1), at: 4)
+            XCTAssertEqual(ManualOrder.ordered(tasks).map(\.title), expected, "the drag begins here: \(beginsHere)")
         }
     }
 
