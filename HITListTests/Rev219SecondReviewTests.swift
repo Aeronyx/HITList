@@ -190,15 +190,7 @@ final class Rev219WholeAppTests: XCTestCase {
         return reader.convert(NSPoint(x: reader.bounds.midX, y: reader.bounds.midY), to: nil)
     }
 
-    private func click(_ point: NSPoint) {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                                                pressure: type == .leftMouseUp ? 0 : 1)!)
-            spin(0.03)
-        }
-        spin(0.3)
-    }
+    private func click(_ point: NSPoint) { EventLoop.click(point, in: window, settle: 0.36) }
 
     /// The list's scroll view: the widest one in the window.
     private func list() throws -> NSScrollView {

@@ -396,14 +396,7 @@ final class Rev219StandsClearTests: XCTestCase {
         if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
     }
 
-    private func press(_ point: NSPoint, count: Int = 1) {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count,
-                                                pressure: type == .leftMouseUp ? 0 : 1)!)
-            spin(0.02)
-        }
-    }
+    private func press(_ point: NSPoint, count: Int = 1) { EventLoop.click(point, in: window, count: count) }
 
     private func list() throws -> NSScrollView {
         try XCTUnwrap(views(NSScrollView.self, in: content).filter { $0.documentView != nil }

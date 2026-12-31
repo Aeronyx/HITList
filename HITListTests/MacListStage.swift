@@ -220,13 +220,6 @@ final class MacListStage {
     }
 
     /// A click at `point`, in points from the window's top left.
-    func click(_ point: CGPoint) {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: point.x, y: content.bounds.height - point.y), modifierFlags: [],
-                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                                                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!)
-            wait(0.02)
-        }
-    }
+    func click(_ point: CGPoint) { EventLoop.click(NSPoint(x: point.x, y: content.bounds.height - point.y), in: window) }
 }
 #endif
