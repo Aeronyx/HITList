@@ -112,7 +112,7 @@ private actor ProbeDevice: SyncTransportDelegate {
             zoneLosses.append(loss)
             eventNames.append("zoneLost")
         case .didFetch(let error):
-            didFetchErrors.append(error)
+            didFetchErrors.append(error?.description)
             eventNames.append("didFetch")
         case .owed(let keys):
             eventNames.append("owed(\(keys.count))")
@@ -137,7 +137,7 @@ private actor ProbeDevice: SyncTransportDelegate {
             sentBatches.append(done.count + gone.count + refused.count)
             eventNames.append("sent(\(done.count),\(gone.count),\(refused.count))")
         case .didSend(let error):
-            didSendErrors.append(error)
+            didSendErrors.append(error?.description)
             eventNames.append("didSend")
         }
     }

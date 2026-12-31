@@ -27,6 +27,8 @@ final class SyncEngine {
     /// How long the engine's writes have held the main thread this launch.
     let applyTimes: SyncApplyTimes
     let transport: any SyncTransport
+    /// `transport` with patience, as the brain has it (round 45, brief 240): tries again, and gives up what hangs.
+    let road: PatientTransport
     let core: SyncCore
     let host: SyncEngineHost
     let board: SyncEngineBoard
@@ -37,18 +39,32 @@ final class SyncEngine {
     /// not sync with iCloud (a pretend iCloud, a test's transport).
     var auditZone: String?
 
-    // The pump (round 32): see `pumpAfter`.
+    // Asking for a sync, and the pump (round 32): `SyncEngine+Asking`.
     let drivesSync: Bool
-    private let delays: [Duration]
-    /// How long after a change, and then after each try that left something waiting or in trouble, the next sync is
-    /// asked for: at once for a new change, then backing off to ten minutes. A new change starts from the top.
-    static let retryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(30), .seconds(120), .seconds(600)]
-    private var retryStep = 0
-    private var lastWaiting = 0
-    private var pendingSync: Task<Void, Never>?
-    private var pendingDeadline: ContinuousClock.Instant?
+    /// The pump's waits (`SyncPump.ladder`), in seconds; the tests pass shorter ones.
+    let ladder: [TimeInterval]
+    /// The time its waits and limits go by, and the road's patience: a clock the tests hold.
+    let time: any SyncClock
+    /// What stands round a sync, as the monitor last said.
+    let place: SyncPlace
+    /// iPhone and iPad: the system's background time while the engine is at work.
+    let awake: SyncAwake
+    var retryStep = 0
+    var lastWaiting = 0
+    var pendingSync: Task<Void, Never>?
+    /// When it is due, on `time`.
+    var pendingDeadline: TimeInterval?
     /// Syncs the pump asked for, for the tests.
-    private(set) var pumpedSyncs = 0
+    var pumpedSyncs = 0
+    /// Syncs asked of the brain that have not ended.
+    var syncsAsked = 0
+    /// When a sign that the network lives last asked for one (`networkLives`), on `time`.
+    var lastSign: TimeInterval?
+    /// The start and the sync that ends it, for whoever asks meanwhile; nil before `begin()`.
+    var launch: Task<Answer, Never>?
+    /// The brain has started, or could not: a sync can be asked of it.
+    var isReady = false
+    var readyWaiters: [CheckedContinuation<Void, Never>] = []
 
     private var hintObserver: SyncSaveHintObserver?
     /// Save hints, in the order the saves posted them, read by one task (`feedHints`): the brain hears them in order.
@@ -59,7 +75,8 @@ final class SyncEngine {
     private let hintCount = HintCount()
     private var hintsDone = 0
     private var workers: [Task<Void, Never>] = []
-    private(set) var isStarted = false
+    /// From `begin()` to `stop()`: it is starting, or runs.
+    var isStarted = false
     /// The duplicate keys the app last merged for a `duplicates` hold: a hold that comes back with the same keys after
     /// a merge is left for the person (no loop).
     private var mergedFor: [SyncKey]?
@@ -97,14 +114,24 @@ final class SyncEngine {
     ///   - makeTransport: the road to iCloud, given the ledger (the transport keeps its state in it).
     /// - Parameter drivesSync: this engine asks for a sync itself after a change and after trouble (`pumpAfter`): the
     ///   app's engine on CloudKit. Off for tests and the pretend iCloud, which ask for each sync themselves.
+    /// - Parameter time: the clock every wait and limit here goes by.
+    /// - Parameter patience: how long the road to iCloud waits and how often it tries; left out, the app's for an engine that
+    ///   drives itself, one try for one that does not.
     init(container: ModelContainer, ledger: SyncLedgerStore, storeURL: URL?, board: SyncEngineBoard = .shared,
          clock: @escaping @Sendable () -> Date = { Date() },
          backUp: (@MainActor (SyncRemovalReason) throws -> Void)? = nil,
          drivesSync: Bool = false,
-         retryDelays: [Duration] = SyncEngine.retryDelays,
+         ladder: [TimeInterval] = SyncPump.ladder,
+         patience: PatientTransport.Patience? = nil,
+         time: any SyncClock = SystemSyncClock(),
+         place: SyncPlace = .shared,
+         awake: SyncAwake? = nil,
          makeTransport: (SyncLedgerStore) -> any SyncTransport) {
         self.drivesSync = drivesSync
-        self.delays = retryDelays
+        self.time = time
+        self.ladder = ladder
+        self.place = place
+        self.awake = awake ?? SyncAwake.system()
         self.container = container
         self.ledger = ledger
         self.storeURL = storeURL
@@ -117,7 +144,9 @@ final class SyncEngine {
         let transport = makeTransport(ledger)
         self.transport = transport
         host = SyncEngineHost(clock: clock, backUp: backUp ?? { reason in try SyncEngineHost.backUpStore(container, reason: reason) })
-        core = SyncCore(store: store, ledger: ledger, transport: transport, host: host, clock: clock, log: host.logLine)
+        road = PatientTransport(road: transport, patience: patience ?? (drivesSync ? .standard : .once), clock: time,
+                                surroundings: { place.now }, report: host.tried)
+        core = SyncCore(store: store, ledger: ledger, transport: road, host: host, clock: clock, log: host.logLine)
         var continuation: AsyncStream<Hint>.Continuation!
         hintStream = AsyncStream(bufferingPolicy: .unbounded) { continuation = $0 }
         hints = continuation
@@ -208,7 +237,7 @@ final class SyncEngine {
         if let moved = ledger.movedAside { engine.say("The ledger was damaged and was set aside (\(moved.lastPathComponent)); merging afresh") }
         engine.say("Engine: \(pretend.map { "pretend iCloud ‘\($0)’" } ?? "\(SyncEngineSwitch.containerID), zone \(zone)"), store \(storeName)")
         board.launched(.own, actions: engine.actions)
-        Task { await engine.start() }
+        engine.begin()
     }
 
     /// What "Sync stopped:" is followed by when the engine cannot run on this launch's store (147 F10, F12: a
@@ -228,8 +257,11 @@ final class SyncEngine {
 
     var actions: SyncEngineBoard.Actions {
         var actions = SyncEngineBoard.Actions(
-            // The person's own "sync now" looks at everything first, then fetches and sends.
-            syncNow: { [core] in
+            // The person's own "sync now" (and Try Now) looks at everything first, then fetches and sends. A request that hangs
+            // is given up for it.
+            syncNow: { [weak self, core, road] in
+                self?.retryStep = 0
+                await road.sign(.person)
                 await core.localChanged(nil)
                 try await core.syncNow()
             },
@@ -239,7 +271,8 @@ final class SyncEngine {
         if let zone = auditZone {
             // Check iCloud…: a sync first, so that what is merely on its way is not counted as a difference, then
             // the read and the comparison, said in the sync log by key.
-            actions.check = { [weak self, core, container] progress in
+            actions.check = { [weak self, core, road, container] progress in
+                await road.sign(.person)
                 await core.localChanged(nil)
                 try await core.syncNow()
                 let waiting = await core.status.waiting
@@ -265,13 +298,12 @@ final class SyncEngine {
         }
     }
 
-    /// Binds the ledger to the store file, merges rows that share an `id`, starts the brain and the first sync. Order:
+    /// Binds the ledger to the store file, merges rows that share an `id` and starts the brain; `begin()` ends it with the
+    /// first sync. Order:
     /// the saves watched first (a deletion must be taken down as it happens); the binding before anything reads the
     /// ledger (one written for another store file is forgotten, and the deletions taken down with it); the merge before
     /// the brain's first read (it refuses two rows with one key).
-    func start() async {
-        guard !isStarted else { return }
-        isStarted = true
+    func startUp() async {
         registerForPushes()
         watchSaves()
         workers.append(Task { [weak self] in await self?.consume() })
@@ -285,7 +317,6 @@ final class SyncEngine {
         if !unreadable.isEmpty {
             say("\(unreadable.count) row(s) of the sync memory could not be read and were forgotten; everything is fetched again")
         }
-        await syncNow(reason: "launch")
     }
 
     /// On the Mac the app never asked for pushes itself: Core Data's mirror registers once its setup succeeds
@@ -321,76 +352,6 @@ final class SyncEngine {
         }
     }
 
-    /// The app came forward: everything compared (a change whose hint was somehow missed is found here; an item
-    /// found gone with no deletion taken down comes back from iCloud, it is never deleted there), then a sync.
-    func cameForward() {
-        guard isStarted else { return }
-        retryStep = 0 // the person is back: trouble is tried again from the top
-        Task { [core] in
-            await core.localChanged(nil)
-            await self.syncNow(reason: "the app came forward")
-        }
-    }
-
-    /// The network came back: what waited goes now. Without this it went at the pump's next try, which after a
-    /// while offline is up to ten minutes away, or when the app next came forward (round 35; George, 2026-11-20:
-    /// "if a user adds a task while offline/in airplane mode, will it properly wait in local storage and sync when
-    /// next available?" It waited properly, and then went on waiting).
-    func networkReturned() {
-        guard isStarted else { return }
-        retryStep = 0 // what failed for want of a network is tried again from the top
-        Task { await self.syncNow(reason: "the network came back") }
-    }
-
-    /// A fetch and a send now, for a push or the background refresh, bounded by `limit` (what the system gives).
-    /// Returns whether it finished in time without an error.
-    func syncWithin(_ limit: Duration, reason: String) async -> Bool {
-        guard isStarted else { return false }
-        let core = self.core
-        let finished = await Self.within(limit) { try await core.syncNow(); return true }
-        say("Sync for \(reason): \(finished ? "done" : "not finished within \(limit), or it stopped")")
-        return finished
-    }
-
-    /// Whether iCloud was heard to its end within `limit`: before something here is taken away for good (Undo last import), what
-    /// the other devices have sent has to be here. What this device sends may still be on its way up (the second review of brief
-    /// 218: thousands of deletions take minutes, and were taken for an iCloud that could not be checked).
-    func hearsWithin(_ limit: Duration, reason: String) async -> Bool {
-        guard isStarted else { return false }
-        let core = self.core
-        let heard = await Self.within(limit) { try await core.fetchNow() }
-        say("Fetch for \(reason): \(heard ? "done" : "not finished within \(limit), or it stopped")")
-        return heard
-    }
-
-    /// `work`'s answer, false if it throws or takes longer. Two tasks and the first answer, not a task group: a group waits for
-    /// every child, and the sync does not stop when it is cancelled, so a group would not keep to the limit. It goes on after
-    /// the limit if it must.
-    private static func within(_ limit: Duration, _ work: @escaping @Sendable () async throws -> Bool) async -> Bool {
-        await withCheckedContinuation { (answer: CheckedContinuation<Bool, Never>) in
-            let once = FirstAnswer(answer)
-            Task { once.give((try? await work()) ?? false) }
-            Task {
-                try? await Task.sleep(for: limit)
-                once.give(false)
-            }
-        }
-    }
-
-    /// Resumes a continuation once, with whichever answer comes first.
-    private final class FirstAnswer: @unchecked Sendable {
-        private let lock = NSLock()
-        private var continuation: CheckedContinuation<Bool, Never>?
-        init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
-        func give(_ value: Bool) {
-            lock.lock()
-            let waiting = continuation
-            continuation = nil
-            lock.unlock()
-            waiting?.resume(returning: value)
-        }
-    }
-
     /// Returns once everything the brain said before this call has been handled here (posted, re-read), and every save
     /// hint posted before it has been through the brain. Never waits on time: two markers, one down each stream. For
     /// the hosted tests, which then know what the engine knows.
@@ -412,19 +373,8 @@ final class SyncEngine {
         hints.finish()
         host.finish()
         isStarted = false
-    }
-
-    private func syncNow(reason: String) async {
-        do {
-            try await core.syncNow()
-        } catch SyncCoreError.held(let hold) {
-            say("Not synced (\(reason)): \(hold.words)")
-        } catch SyncCoreError.notStarted {
-            // Asked while the engine was still starting (the app came forward in that moment; seen on CloudKit in round
-            // 30, where it read as an error): the start ends with a sync of its own, so nothing is owed and nothing said.
-        } catch {
-            say("Sync after \(reason) stopped: \(error.localizedDescription)")
-        }
+        isReady = false
+        awake.set(false)
     }
 
     // MARK: - What the brain says
@@ -434,6 +384,7 @@ final class SyncEngine {
         for await event in host.events {
             switch event {
             case .status(let status):
+                if status.trouble == nil { board.unanswered(for: 0) }
                 board.publish(status)
                 widgetFacts.update(status)
                 noteQuietIfSo(status)
@@ -450,6 +401,9 @@ final class SyncEngine {
                 widgetFacts.accepted(keys, at: at)
                 // What the mirror's export used to post: the widgets' completions finish on it.
                 NotificationCenter.default.post(name: .cloudKitExportSucceeded, object: nil)
+            case .tried(let one):
+                board.unanswered(for: one.unanswered)
+                say(SyncTryWords.line(one), level: SyncTryWords.level(one), fields: SyncTryWords.fields(one, hasTunnel: place.hasTunnel))
             case .log(let line):
                 say(line)
             case .barrier(let reached):
@@ -466,57 +420,6 @@ final class SyncEngine {
             hintsDone = max(hintsDone, hint.serial)
             noteQuietIfSo(await core.status)
         }
-    }
-
-    // MARK: - The pump
-
-    /// Asks for the next sync when something is waiting to go or the last sync ended in trouble. Apple's engine runs
-    /// with its own scheduling off (`launchIfSwitchedOn` says why), so nothing is sent unless a sync is asked for:
-    /// this is what asks. One sleep to a known deadline, armed by what the brain just said: a new change is sent a
-    /// second later; a try that leaves something waiting, or ends in trouble, is followed by the next after a longer
-    /// wait each time, up to ten minutes; nothing waiting and no trouble arms nothing. A hold arms nothing either:
-    /// the person lifts it, or the app coming forward tries again.
-    private func pumpAfter(_ status: SyncStatus) {
-        defer { lastWaiting = status.waiting }
-        guard drivesSync, isStarted else { return }
-        if status.hold != nil {
-            cancelPendingSync()
-            retryStep = 0
-            return
-        }
-        guard status.state == .idle else { return } // a sync is running: its end says the status again
-        guard status.waiting > 0 || status.lastError != nil else {
-            cancelPendingSync()
-            retryStep = 0
-            return
-        }
-        if status.waiting > lastWaiting { retryStep = 0 } // something new to send: from the top
-        syncSoon(after: delays[min(retryStep, delays.count - 1)])
-    }
-
-    /// One attempt, `delay` from now. An attempt already waiting stays if it comes sooner.
-    private func syncSoon(after delay: Duration) {
-        let deadline = ContinuousClock.now + delay
-        if let pendingDeadline, pendingSync != nil, pendingDeadline <= deadline { return }
-        pendingSync?.cancel()
-        pendingDeadline = deadline
-        pendingSync = Task { [weak self] in
-            try? await Task.sleep(until: deadline, clock: .continuous)
-            guard !Task.isCancelled, let self else { return }
-            self.pendingSync = nil
-            self.pendingDeadline = nil
-            self.retryStep += 1
-            self.pumpedSyncs += 1
-            await self.syncNow(reason: "a change waiting")
-            // Said again here: a try that changed nothing publishes no new status, and must still be followed.
-            if self.isStarted { self.pumpAfter(await self.core.status) }
-        }
-    }
-
-    private func cancelPendingSync() {
-        pendingSync?.cancel()
-        pendingSync = nil
-        pendingDeadline = nil
     }
 
     /// Every save of this process is in the brain's hands and nothing waits: every save until now is in iCloud.
@@ -567,9 +470,9 @@ final class SyncEngine {
         }
     }
 
-    func say(_ line: String) {
-        Self.osLog.notice("sync engine: \(line, privacy: .public)")
-        board.log(line)
+    func say(_ line: String, level: SyncLogEntry.Level = .info, fields: [String: String] = [:]) {
+        Self.osLog.notice("sync engine: \(line, privacy: .public)\(SyncLog.fieldsText(fields), privacy: .public)")
+        board.log(line, level: level, fields: fields)
         echo?(line)
     }
 }

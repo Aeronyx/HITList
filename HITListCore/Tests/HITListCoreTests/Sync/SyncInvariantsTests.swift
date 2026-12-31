@@ -598,7 +598,7 @@ final class SyncInvariantsTests: XCTestCase {
     /// what crashed, heals, and still reaches its checks. (The simple brain's findings are not the point here.)
     func testEveryFaultKindPlaysThroughTheRig() async {
         var config = SimConfig()
-        config.faults = Set(SimFaultKind.allCases)
+        config.faults = SimFaultKind.withoutPatience
         config.faultPercent = 30
         // Two seeds, so that every kind shows whatever the draw (a kind added later moves each seed's draws).
         var script: [String] = []

@@ -185,7 +185,7 @@ enum SyncEngineAudit {
                     box.unreadable("\(recordID.recordName): \(error)")
                 }
             case .failure(let error):
-                box.unreadable("\(recordID.recordName): \(SyncState.shortReason(for: error))")
+                box.unreadable("\(recordID.recordName): \(CloudErrorWords.causes(of: error))")
             }
             let count = box.count
             if count % 200 == 0 { progress(count) }

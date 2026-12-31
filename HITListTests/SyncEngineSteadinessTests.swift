@@ -459,14 +459,38 @@ final class SyncEngineSteadinessTests: XCTestCase {
                      "if NSApplication.shared.isActive { engineSteady.cameForward(at: now) }",
                      "NSApplication.didBecomeActiveNotification",
                      "if engineSteady.sessionFrom != session { SyncEngine.shared?.cameForward() }",
-                     "if cameBack, isOnEngine { SyncEngine.shared?.networkReturned() }"] {
+                     "case .returned: SyncEngine.shared?.networkReturned()",
+                     // Round 45 (brief 240): what makes a dropped connection heal by itself, and what is said of it.
+                     "case .another: SyncEngine.shared?.networkLives(.path)",
+                     "SyncPlace.shared.path(isReachable: online, SyncPlace.kind(of: path), hasTunnel: tunnel)",
+                     "SyncEngine.shared?.networkLives(.unlocked)",
+                     "if self?.isOnEngine == true { SyncEngine.shared?.networkLives(.front) }",
+                     "SyncPlace.shared.inFront(true)", "SyncPlace.shared.inFront(false)",
+                     "if ModelContainerFactory.isOwnEngineEnabled { SyncEngineBoard.shared.opened(for: .own) }"] {
             XCTAssertTrue(monitor.contains(line), "CloudSyncMonitor no longer has: \(line)")
         }
+        XCTAssertEqual(monitor.components(separatedBy: "if engineSteady.sessionFrom != session { engineErrorSince = nil }").count - 1, 2,
+                       "trouble from before the app was put away has not lasted: the scene's way back, and the Mac's")
         XCTAssertEqual(monitor.components(separatedBy: "engineSteady.left(at:").count - 1, 4,
                        "the app leaving the front: the scene's two phases, the Mac's own notification, the Mac going to sleep")
         guard let bolt = try? String(contentsOf: root.appending(path: "HITList/Support/SyncStatusViews.swift"), encoding: .utf8)
         else { throw XCTSkip("the sources are out of this process's reach") }
         XCTAssertTrue(bolt.contains(".onChange(of: monitor.filledQuietlyAt) { _, _ in Self.strikeGate.filledQuietly() }"))
+    }
+
+    /// Round 45: whoever may come before the engine's start has ended goes to the engine all the same, which waits for it.
+    /// (`if let engine = SyncEngine.shared, engine.isStarted` sent a push that launched the app down the earlier sync's road.)
+    func testNobodyWhoAsksForASyncLooksWhetherTheEngineHasStarted() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "HITList/Services")
+        var asking = 0
+        for file in ["Sync/SyncAppDelegate.swift", "Widgets/WidgetRefresh.swift", "Inbox/StreamInbox.swift", "Claude/ClaudeAccountConnector.swift"] {
+            guard let text = try? String(contentsOf: root.appending(path: file), encoding: .utf8) else { throw XCTSkip("the sources are out of this process's reach") }
+            for part in text.components(separatedBy: "if let engine = SyncEngine.shared").dropFirst() where part.prefix(500).contains("syncWithin(") {
+                asking += 1
+                XCTAssertTrue(part.hasPrefix(" {"), "\(file): \(part.prefix(40))")
+            }
+        }
+        XCTAssertEqual(asking, 5, "the two platforms' pushes, the background refresh, the ring's captures, Claude's changes")
     }
 
     /// A fill with no sync behind it spends the strike that was armed for it (a launch, a return, trouble that
@@ -483,10 +507,20 @@ final class SyncEngineSteadinessTests: XCTestCase {
     /// The network coming back sends what waited on the engine (round 35): only a return, never the first path of a
     /// launch, when the engine's own start syncs.
     func testOnlyAReturnOfTheNetworkCountsAsOne() {
-        XCTAssertTrue(CloudSyncMonitor.networkCameBack(was: false, is: true))
-        XCTAssertFalse(CloudSyncMonitor.networkCameBack(was: nil, is: true), "the first path of a launch")
-        XCTAssertFalse(CloudSyncMonitor.networkCameBack(was: true, is: true))
-        XCTAssertFalse(CloudSyncMonitor.networkCameBack(was: true, is: false))
-        XCTAssertFalse(CloudSyncMonitor.networkCameBack(was: false, is: false))
+        typealias Monitor = CloudSyncMonitor
+        XCTAssertTrue(Monitor.networkCameBack(was: false, is: true))
+        XCTAssertFalse(Monitor.networkCameBack(was: nil, is: true), "the first path of a launch")
+        XCTAssertFalse(Monitor.networkCameBack(was: true, is: true))
+        XCTAssertFalse(Monitor.networkCameBack(was: false, is: false))
+        XCTAssertEqual(Monitor.pathNews(was: false, over: "unreachable", is: true, over: "wifi"), .returned)
+        XCTAssertEqual(Monitor.pathNews(was: nil, over: nil, is: true, over: "wifi"), .none, "the first path of a launch")
+        XCTAssertEqual(Monitor.pathNews(was: true, over: "wifi", is: true, over: "wifi"), .none)
+        XCTAssertEqual(Monitor.pathNews(was: true, over: "wifi", is: false, over: "unreachable"), .none)
+        XCTAssertEqual(Monitor.pathNews(was: false, over: "unreachable", is: false, over: "unreachable (needs a connection)"), .none)
+        // Round 45: there all along, over something else now. (On 2026-12-30 a VPN came and went, and nothing heard it.)
+        for (old, new) in [("reachable via wifi", "reachable via cellular (expensive)"), ("reachable via wifi+other (tunnel)", "reachable via wifi"),
+                           ("reachable via wifi", "reachable via wifi (constrained)")] {
+            XCTAssertEqual(Monitor.pathNews(was: true, over: old, is: true, over: new), .another, "\(old) to \(new)")
+        }
     }
 }

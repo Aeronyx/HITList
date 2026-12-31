@@ -234,7 +234,8 @@ struct SyncSteadiness: Equatable {
         case .restricted: .restricted
         case .localOnly: .localOnly
         case .differs(let words, let stuck): .differs(words, stuck: stuck)
-        case .engine(let marks): .engine(marks)
+        // What the marks are about, whatever the clock says of the next try.
+        case .engine(let marks): .engine(SyncEngineMarks(look: marks.look, words: marks.words))
         }
     }
 }

@@ -97,6 +97,9 @@ public enum SimFault: Sendable {
     case network(up: Bool)
     case dropNetwork(after: Int)
     case loseNextResponse
+    /// The next fetch or send asked for stops answering (`FakeTransport.hang`): only a brain whose road has patience
+    /// (`PatientTransport`) rides it out.
+    case hang(after: Int, onceTaken: Bool)
     case crash(FakeCrash)
     case deliverTwice(FakeEventKind)
     case loseBookmark
@@ -122,6 +125,7 @@ extension SimFault: CustomStringConvertible {
         case .network(let up): return up ? "network up" : "network down"
         case .dropNetwork(let count): return "network drops after \(count) more batches or pages"
         case .loseNextResponse: return "next answer from iCloud lost"
+        case .hang(let count, let taken): return "hangs after \(count) more batches or pages" + (taken ? ", a send once iCloud took it" : "")
         case .crash(.afterHandling(let kind)): return "crash after handling the next \(kind.rawValue)"
         case .crash(.beforeSent): return "crash before the next sent"
         case .deliverTwice(let kind): return "deliverTwice the next \(kind.rawValue)"
@@ -195,6 +199,11 @@ public enum SimFaultKind: String, Hashable, Sendable, CaseIterable, Comparable {
     case sendByItself, zonePurged
     /// Added 2026-11-15 with the rule that only a deletion written down is a deletion: a store that loses rows.
     case rowsLost
+    /// Added in round 45 (brief 240), for brains whose road has patience: a request that never ends.
+    case hangs
+
+    /// Every kind a brain rides out whose road has no patience (`PatientTransport`): one that never ends would never end.
+    public static let withoutPatience: Set<SimFaultKind> = Set(allCases).subtracting([.hangs])
 
     public static let everyday: Set<SimFaultKind> = [.networkDown, .networkDrop, .responseLost, .crashAfterFetched,
                                                      .crashAfterSent, .crashBeforeSent, .deliverTwice, .loseBookmark,
@@ -493,6 +502,7 @@ public actor SyncSimulation {
             await device.transport.setNetwork(up: up)
         case .dropNetwork(let count): await device.transport.dropNetwork(after: count)
         case .loseNextResponse: await device.transport.loseNextResponse()
+        case .hang(let count, let taken): await device.transport.hang(after: count, onceTaken: taken)
         case .crash(let point): await device.transport.crash(point)
         case .deliverTwice(let kind): await device.transport.deliverTwice(kind)
         case .loseBookmark: await device.transport.loseBookmark()
@@ -588,6 +598,7 @@ public actor SyncSimulation {
             guard let device = slots[name] else { continue }
             await device.transport.setNetwork(up: true)
             await device.transport.loseNextResponse(false)
+            await device.transport.hangNoMore()
             if await cloud.account(of: name) != config.account {
                 await recordAccount(name, to: config.account)
                 await cloud.setAccount(config.account, for: name)
@@ -647,6 +658,7 @@ public actor SyncSimulation {
         findings += SyncInvariants.sameEverywhere(devices: devices, cloud: cloud, except: intent.heldBack)
         findings += SyncInvariants.noLostEdit(devices: devices, cloud: cloud, intent: intent)
         findings += SyncInvariants.nothingComesBack(devices: devices, cloud: cloud, intent: intent)
+        findings += SyncInvariants.laterStays(cloud: cloud, intent: intent)
         findings += observed.findings
         findings += SyncInvariants.oneOfEach(devices: devices)
         findings += SyncInvariants.whole(devices: devices, cloud: cloud)
@@ -711,6 +723,7 @@ public actor SyncSimulation {
             return .fault(name, .network(up: down.contains(name)))
         case .networkDrop: return .fault(name, .dropNetwork(after: random.below(3)))
         case .responseLost: return .fault(name, .loseNextResponse)
+        case .hangs: return .fault(name, .hang(after: random.below(3), onceTaken: random.chance(50)))
         case .crashAfterFetched: return .fault(name, .crash(.afterHandling(.fetched)))
         case .crashAfterSent: return .fault(name, .crash(.afterHandling(.sent)))
         case .crashBeforeSent: return .fault(name, .crash(.beforeSent))

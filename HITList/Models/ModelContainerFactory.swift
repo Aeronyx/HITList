@@ -26,7 +26,9 @@ enum ModelContainerFactory {
     /// Why the container runs without CloudKit, in a few words for the sync status line.
     static var localOnlyReason: String {
         if isRunningInMemory { return "couldn't open this device's data, changes aren't kept" }
-        if SyncEngineSwitch.current == .own { return "syncs on HITList's own engine, not SwiftData's mirror" }
+        // Never what a person should read: on HITList's own engine nothing is "local only", and the marks are the engine's from
+        // the moment the store is open (`CloudSyncMonitor.containerReady`).
+        if SyncEngineSwitch.current == .own { return "iCloud sync is starting" }
         if AppGroup.defaults.bool(forKey: "disableCloudKit") { return "iCloud sync turned off" }
         return startupError == nil ? "iCloud sync not started" : "iCloud unavailable at launch"
     }

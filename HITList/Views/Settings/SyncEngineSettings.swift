@@ -12,20 +12,10 @@ import HITListCore
 /// troubleshooting (`SyncEngineTimesRows`, round 35).
 struct SyncEngineStatusRows: View {
     private var board: SyncEngineBoard { .shared }
-    @State private var isSyncing = false
-    @State private var message: String?
 
     var body: some View {
         let status = board.status
-        HITMenuRow("Sync now", subtitle: Self.syncNowSubtitle, systemImage: "arrow.triangle.2.circlepath",
-                   iconTint: Theme.accent, accessory: .none) { syncNow() }
-            .disabled(isSyncing || board.actions == nil)
-            .accessibilityIdentifier("settings-engine-sync-now")
-        if let message {
-            SettingsMessage(text: message)
-                .padding(.leading, HITRowMetrics.titleInset)
-                .accessibilityIdentifier("settings-engine-sync-now-message")
-        }
+        SyncNowRows()
         if Self.showsWaiting(status) {
             HITMenuRow("Waiting to go", systemImage: "icloud.and.arrow.up", value: Self.waitingValue(status))
                 .accessibilityIdentifier("settings-engine-waiting")
@@ -34,8 +24,6 @@ struct SyncEngineStatusRows: View {
             SyncEngineRefusedRows(keys: status.refused)
         }
     }
-
-    static let syncNowSubtitle = "Fetches what changed in iCloud, then sends this device's changes"
 
     /// "Waiting to go" shows only while something waits (round 35: "Nothing" told a person nothing).
     static func showsWaiting(_ status: SyncStatus?) -> Bool { (status?.waiting ?? 0) > 0 }
@@ -50,6 +38,36 @@ struct SyncEngineStatusRows: View {
     static func when(_ date: Date?, now: Date) -> String {
         date.map { SyncState.relative($0, now: now) } ?? "Not yet"
     }
+}
+
+/// "Sync now", which is **"Try Now"** while the status line says that iCloud can't be reached (round 45, brief 240): the same
+/// sync, asked for at once instead of at the end of the engine's own wait, and what came of it. On the iCloud page it is
+/// always there; on the Account page (`onlyInTrouble`) it comes and goes with the words.
+struct SyncNowRows: View {
+    var onlyInTrouble = false
+    private var board: SyncEngineBoard { .shared }
+    @State private var isSyncing = false
+    @State private var message: String?
+
+    var body: some View {
+        let isTrouble = CloudSyncMonitor.shared.canTryNow
+        if !onlyInTrouble || isTrouble || isSyncing {
+            HITMenuRow(isTrouble ? Self.tryNow : "Sync now", subtitle: isTrouble ? Self.tryNowSubtitle : Self.syncNowSubtitle,
+                       systemImage: isTrouble ? "arrow.clockwise" : "arrow.triangle.2.circlepath",
+                       iconTint: Theme.accent, accessory: .none) { syncNow() }
+                .disabled(isSyncing || board.actions == nil)
+                .accessibilityIdentifier("settings-engine-sync-now")
+            if let message {
+                SettingsMessage(text: message)
+                    .padding(.leading, HITRowMetrics.titleInset)
+                    .accessibilityIdentifier("settings-engine-sync-now-message")
+            }
+        }
+    }
+
+    static let tryNow = "Try Now"
+    static let tryNowSubtitle = "Asks iCloud again at once"
+    static let syncNowSubtitle = "Fetches what changed in iCloud, then sends this device's changes"
 
     private func syncNow() {
         guard let actions = board.actions, !isSyncing else { return }
@@ -61,9 +79,15 @@ struct SyncEngineStatusRows: View {
                 try await actions.syncNow()
                 message = "Done."
             } catch {
-                message = "Nothing was synced: \(SyncEngineWords.error(error))"
+                message = Self.words(error)
             }
         }
+    }
+
+    /// What a sync asked for by hand says when it came to nothing.
+    static func words(_ error: any Error) -> String {
+        if (error as? any SyncTroubled)?.trouble?.kind == .network { return "Still no answer from iCloud. \(SyncWords.keepsTrying)" }
+        return "Nothing was synced: \(SyncEngineWords.error(error))"
     }
 }
 
@@ -654,7 +678,7 @@ enum SyncEngineWords {
             case .noBackup: return "no backup could be written, so nothing was removed."
             }
         }
-        return error.localizedDescription
+        return SyncState.shortReason(for: error)
     }
 }
 
@@ -670,7 +694,8 @@ private extension String {
 @MainActor
 enum SyncEngineDemo {
     static let key = "syncEngineDemo"
-    static let names = ["synced", "waiting3", "checking", "purged", "update", "full12", "failed", "refused2", "signedout"]
+    static let names = ["synced", "waiting3", "checking", "purged", "update", "full12", "failed", "refused2", "signedout",
+                        "unreachable", "vpn3", "busy"]
 
     static var requested: String? {
         guard let name = UserDefaults.standard.string(forKey: key), names.contains(name) else { return nil }
@@ -695,8 +720,12 @@ enum SyncEngineDemo {
         }
         let keys = refusedKeys.count == 2 ? refusedKeys : madeUpKeys
         guard let status = status(name, now: Date(), refused: keys) else { return }
-        SyncEngineBoard.shared.show(status, engine: .own, actions: actions)
+        SyncEngineBoard.shared.show(status, engine: .own, actions: actions, nextTry: status.trouble.map { _ in Date().addingTimeInterval(24) },
+                                    unanswered: status.trouble?.kind == .network ? 300 : 0)
     }
+
+    /// `vpn3`: as over a VPN that carries nothing.
+    static var showsTunnel: Bool { requested == "vpn3" }
 
     /// The made-up status for each name.
     static func status(_ name: String, now: Date, refused: [SyncKey]) -> SyncStatus? {
@@ -725,6 +754,12 @@ enum SyncEngineDemo {
             let first = refused.first.map { "\($0): too large" }
             return SyncStatus(state: .idle, waiting: 0, firstFetchDone: true, lastFetchEnded: fetched, lastSendEnded: sent,
                               refused: refused, refusal: first)
+        case "unreachable", "vpn3":
+            return SyncStatus(state: .idle, waiting: name == "vpn3" ? 3 : 0, firstFetchDone: true, lastFetchEnded: now.addingTimeInterval(-600),
+                              trouble: SyncTrouble(.network, SyncTrouble.unreachableWords, detail: "networkFailure"))
+        case "busy":
+            return SyncStatus(state: .idle, waiting: 1, firstFetchDone: true, lastFetchEnded: fetched,
+                              trouble: SyncTrouble(.busy, "iCloud is busy, will retry", detail: "zoneBusy"))
         case "signedout":
             return SyncStatus(state: .held(.noAccount), waiting: 0, firstFetchDone: true, lastFetchEnded: fetched,
                               lastSendEnded: sent)

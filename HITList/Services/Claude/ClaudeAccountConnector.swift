@@ -459,6 +459,7 @@ final class ClaudeAccountConnector {
                         guard self.socket === socket else { break }
                         welcomed = true
                         isWelcome = true
+                        SyncEngine.shared?.networkLives(.answer) // round 45: the relay answers, so iCloud may be asked again
                         await isThere(over: socket)
                     case .run(let call):
                         let reply = answer(call)
@@ -619,8 +620,8 @@ final class ClaudeAccountConnector {
     /// As the ring's captures get it: a sync now on HITList's own engine, or a few seconds for the mirror's export.
     private static func letItReachICloud() async {
         #if os(iOS)
-        if let engine = SyncEngine.shared, engine.isStarted {
-            _ = await engine.syncWithin(.seconds(8), reason: "what Claude changed")
+        if let engine = SyncEngine.shared {
+            await engine.syncWithin(8, reason: "what Claude changed")
         } else {
             try? await Task.sleep(for: .seconds(5))
         }

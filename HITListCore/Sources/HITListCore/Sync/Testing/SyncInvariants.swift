@@ -33,6 +33,8 @@ public enum SyncInvariant: String, Hashable, Sendable, CaseIterable, Comparable 
     case accountsApart = "I10"
     /// Kept at a sign-out (brief 165): after a sign-out every item that was on the device is there, as it was.
     case keptAtSignOut = "I11"
+    /// Later stays (sections 5 and 8, round 45): a deletion takes nothing a person made or changed after it.
+    case laterStays = "I12"
 
     public static func < (a: SyncInvariant, b: SyncInvariant) -> Bool {
         (Int(a.rawValue.dropFirst()) ?? 0) < (Int(b.rawValue.dropFirst()) ?? 0)
@@ -213,6 +215,15 @@ public struct SimIntent: Sendable {
         return current
     }
 
+    /// Whether `device` left its account for another one at `step` or later: what it had not sent by then left with the
+    /// backup, and is no account's any more (section 10).
+    func switchedAway(_ device: String, since step: Int) -> Bool {
+        accountChanges.contains { change in
+            guard change.device == device, change.step >= step, let next = change.account else { return false }
+            return next != accountOf(device, at: change.step - 1)
+        }
+    }
+
     /// Whether `key` was ever anything but the run's account's own: a person touched it on a device signed in to
     /// another account or signed out, or it travelled with its device. I2 and I3 judge only the run's own items.
     func foreign(_ key: SyncKey) -> Bool {
@@ -381,6 +392,19 @@ public struct SimIntent: Sendable {
     /// Every key a person touched, in order.
     var keys: [SyncKey] { byKey.keys.sorted() }
 
+    /// The last time a person made or changed `key`, by the clock they did it on, and where; nil when somebody deleted it
+    /// (or a task it was under, where it was held) after that: it is meant to be gone, whatever its marker's time.
+    func lastChange(_ key: SyncKey) -> (at: Date, event: Event)? {
+        guard let event = events(of: key).last else { return nil }
+        let at: Date?
+        switch event.change {
+        case .made(let record): at = record.updatedAt
+        case .changed(let fields): at = (fields[SyncSchema.updatedAt] ?? nil)?.dateValue
+        case .deleted: at = nil
+        }
+        return at.map { ($0, event) }
+    }
+
     /// The step of the last deletion of `key` with nothing made or changed after it; nil when the item is meant to
     /// be alive, or was changed after its deletion (either outcome is then defensible).
     func gone(_ key: SyncKey) -> Event? {
@@ -395,7 +419,7 @@ public struct SimIntent: Sendable {
 
     /// Whether a task goes with a parent a person deleted: any parent any person ever gave it, or gave that parent,
     /// and so on up, deleted by a person somewhere. The one cascade the models have takes a sub-task with its parent
-    /// on whichever device the deletion reaches, whatever the task's own history (section 5 does not save it).
+    /// on whichever device the deletion reaches; only a change later than the deletion saves it (section 8, I12).
     func underDeletedParent(_ key: SyncKey) -> Bool {
         var seen: Set<String> = []
         var next = parentsEverSet(key)
@@ -491,7 +515,8 @@ public enum SyncInvariants {
     /// merge keeps one of the two, section 5), an item made on two devices (they first meet by M5: the record changed
     /// last, whole), an edit up to a device's loss of memory (`SimIntent.exposedThrough`),
     /// the clocks (`updatedAt` and the fields a clock field times), and a sub-task under a parent a person deleted, at
-    /// any depth and through any parent anyone gave it (it goes with its parent, whenever it was made).
+    /// any depth and through any parent anyone gave it (it goes with its parent, unless it was made or changed after that
+    /// deletion: `laterStays` sees to those).
     public static func noLostEdit(devices: [DeviceHoldings], cloud: [CloudRecord], intent: SimIntent) -> [SyncFinding] {
         var findings: [SyncFinding] = []
         let holders: [(String, [SyncKey: SyncRecord])] = devices.sorted(by: { $0.name < $1.name }).map { device in
@@ -699,6 +724,27 @@ public enum SyncInvariants {
             if !back.isEmpty {
                 findings.append(SyncFinding(.nothingComesBack, "\(key) was deleted on device \(deletion.device) at step \(deletion.step) and not changed afterward; \(back.joined(separator: "; "))"))
             }
+        }
+        return findings
+    }
+
+    // MARK: I12
+
+    /// I12: when the last thing anybody did to an item was to make it or change it, iCloud does not hold it as deleted by an
+    /// older deletion, whether it was the item that was deleted or a task it was under. Read from the times alone, as the
+    /// engine decides: a deletion is dated when the brain takes note of it, never before the version it deletes. (I2 does
+    /// not see this: it leaves out every item under a task somebody deleted. Until round 45 a line changed on one device,
+    /// whose change had reached iCloud before the older deletion of its task did, was deleted everywhere, and no run said
+    /// so.) Not held to account: a change on a device that switched to another account afterwards.
+    public static func laterStays(cloud: [CloudRecord], intent: SimIntent) -> [SyncFinding] {
+        let heldBack = intent.heldBack
+        var findings: [SyncFinding] = []
+        for record in cloud.map(\.record).sorted(by: { $0.key < $1.key }) {
+            guard let deleted = record.deletedAt, !intent.foreign(record.key), !heldBack.contains(record.key),
+                  let last = intent.lastChange(record.key), last.at > deleted,
+                  !intent.switchedAway(last.event.device, since: last.event.step) else { continue }
+            let after = Int((last.at.timeIntervalSince(deleted) * 1000).rounded())
+            findings.append(SyncFinding(.laterStays, "\(record.key) was changed on device \(last.event.device) at step \(last.event.step), \(after) ms after the deletion iCloud holds it under"))
         }
         return findings
     }
