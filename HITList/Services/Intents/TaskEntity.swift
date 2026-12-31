@@ -169,12 +169,21 @@ extension IntentActions {
                 return "Flipped ‘\(task.title)’." + next
             }
         }
+        if let last = justDone, last.id == id, last.next == task.dueDate, abs(now.timeIntervalSince(last.at)) < saidAgain {
+            return "‘\(task.title)’ is already done. It’s next due \(spokenDue(last.next, hasTime: task.hasDueTime, now: now))."
+        }
         TaskActions.toggleCompletion(task, in: context, now: now)
         if !task.isCompleted, let next = task.dueDate {
+            justDone = (id, next, now)
             return "Done. ‘\(task.title)’ is next due \(spokenDue(next, hasTime: task.hasDueTime, now: now))."
         }
         return "Completed ‘\(task.title)’."
     }
+
+    /// The repeating task that was completed by voice last, and its next date. Whoever says it again at once did not hear the answer: that
+    /// would complete the next day as well, before it has come (as a reminder's Complete never does, `NotificationResponder`).
+    private static var justDone: (id: UUID, next: Date, at: Date)?
+    static let saidAgain: TimeInterval = 120
 
     static func tasks(ids: [UUID], in context: ModelContext) throws -> [TaskItem] {
         let wanted = Set(ids)

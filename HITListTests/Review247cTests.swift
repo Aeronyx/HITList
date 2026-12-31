@@ -79,6 +79,21 @@ final class Review247cTests: XCTestCase {
         XCTAssertEqual(try IntentActions.groupsMeant(by: "my old list", in: context).groups.map(\.name), [])
     }
 
+    // MARK: Siri: said twice
+
+    /// "Mark water the plants as done", and again, because nobody heard the answer: once.
+    func testARepeatingTaskSaidToBeDoneTwiceIsDoneOnce() throws {
+        let today = Calendar.current.startOfDay(for: now), tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let plants = try insert("Water the plants", due: today, repeats: .daily)
+        func done(_ seconds: TimeInterval) throws -> String {
+            try IntentActions.changeTask(plants.id, SiriRequest(isCompleted: true), in: context, now: now.addingTimeInterval(seconds))
+        }
+        XCTAssertEqual(try done(0), "Done. ‘Water the plants’ is next due tomorrow.")
+        XCTAssertEqual(try done(20), "‘Water the plants’ is already done. It’s next due tomorrow.")
+        XCTAssertTrue(Calendar.current.isDate(try XCTUnwrap(plants.dueDate), inSameDayAs: tomorrow))
+        XCTAssertFalse(try done(600).contains("already"), "asked for later it is another day's")
+    }
+
     // MARK: Siri: a note
 
     /// "Add a note to Trip: ID." Siri says "with your note", and it has to be there.
