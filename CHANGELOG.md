@@ -78,6 +78,7 @@ More:
 - Spoken tasks keep their last words after Return, even if you go to another list.
 - What you are typing stays when you come in from a reminder, a widget or the Lock Screen: what you tapped opens once your card is closed.
 - Checks on widgets and the Lock Screen count the next day too while iCloud can't be reached. A task that couldn't be saved is no longer added twice.
+- iOS 26 and macOS 26: a task that could not be saved, on a full disk for one, is saved when you press Confirm again.
 - American spelling throughout.
 
 ## 1.0.3 — build 41, 2026-12-29
