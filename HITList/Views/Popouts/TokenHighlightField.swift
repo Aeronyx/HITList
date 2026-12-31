@@ -67,6 +67,10 @@ struct TokenHighlightField: View {
                            onSubmit: onSubmit)
             .textPointer()
             .frame(maxWidth: .infinity, alignment: .leading)
+            // For who does not see the lock.
+            .onChange(of: tokens.contains { !$0.isSuperseded && $0.hidesFromClaude }) { _, hides in
+                if hides { AccessibilityNotification.Announcement(HiddenFromClaude.words).post() }
+            }
             .onChange(of: text) { old, new in
                 // The text views turn Return and pasted line breaks into what they should be before they land;
                 // a line break that arrives some other way (the owner's text) is resolved here, as before.
@@ -89,11 +93,14 @@ struct TokenHighlightField: View {
         let tokens = Self.drawable(tokens, in: text)
         return Self.spans(tokens, in: text, priority: priority).map { span in
             let members = span.tokens.map { tokens[$0] }
-            let tint = PopoutTint.token(members[0].kind, priority: priority).opacity(Self.highlightOpacity)
+            let tint = PopoutTint.token(members[0], priority: priority).opacity(Self.highlightOpacity)
             return HighlightRun(range: span.range, color: HighlightPlatformColor(tint).cgColor,
                                 words: Self.words(of: members, in: text),
                                 switchOff: { [onDisable] in members.forEach { onDisable?($0) } },
-                                switchOn: onEnable.map { enable in { members.reversed().forEach(enable) } })
+                                switchOn: onEnable.map { enable in { members.reversed().forEach(enable) } },
+                                locks: members.filter(\.hidesFromClaude).compactMap {
+                                    HighlightRules.nsRange($0.range, in: text).map { $0.location - span.range.location }
+                                })
         }
     }
 
@@ -128,7 +135,7 @@ struct TokenHighlightField: View {
             let gap = before.range.upperBound <= token.range.lowerBound && token.range.lowerBound <= text.endIndex
                 ? text[before.range.upperBound..<token.range.lowerBound] : "x"
             let joins = gap.allSatisfy { $0.isWhitespace && !$0.isNewline }
-                && PopoutTint.token(before.kind, priority: priority) == PopoutTint.token(token.kind, priority: priority)
+                && PopoutTint.token(before, priority: priority) == PopoutTint.token(token, priority: priority)
             groups.append(joins ? previous : previous + 1)
         }
         return groups

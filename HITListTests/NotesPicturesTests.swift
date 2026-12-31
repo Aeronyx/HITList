@@ -155,6 +155,56 @@ final class NotesPicturesTests: XCTestCase {
         try picture("mac shared writing")
     }
 
+    /// The label that hides a task from Claude (brief 244): as it is typed, on its chips, in the labels card and in a row; and the same words
+    /// with Claude integration off, where it is a label like any other.
+    func testPicturesOfTheLabelThatHidesFromClaude() async throws {
+        let suite = "notes-pictures-claude", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let settings = ClaudeSettings(defaults: defaults, storeSuffix: nil), before = HiddenFromClaude.shared
+        settings.isAllowed = true
+        settings.rule = ClaudeAccessRule(mode: .allExceptHidden)
+        HiddenFromClaude.shared = HiddenFromClaude(settings: settings)
+        defer {
+            HiddenFromClaude.shared = before
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let context = container.mainContext, label = try TaskActions.findOrCreateLabel(named: "private", in: context)
+        let tasks = try context.fetch(FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.title)])).filter { !$0.isCompleted }
+        for task in tasks where ["Gym", "Buy groceries"].contains(task.title) { task.labels = (task.labels ?? []) + [label] }
+        try context.save()
+        let controllers = await openTheApp()
+        try picture("mac label in rows")
+        func quickAdd(_ words: String, _ name: String) async throws {
+            for popouts in controllers {
+                popouts.openQuickAdd(.inbox)
+                popouts.state.quickAdd.map { QuickAddDraftStore.save(QuickAddDraft(context: .inbox, text: words), card: $0.id, to: popouts.draftDefaults) }
+                await spin(0.6)
+            }
+            await spin(0.6)
+            try picture(name)
+            controllers.forEach { $0.closeQuickAdd() }
+            await spin(0.6)
+        }
+        try await quickAdd("Call the doctor @private tomorrow", "mac label typed")
+        try await quickAdd("Call the doctor @errands @private tomorrow", "mac label typed beside another")
+        for task in tasks where ["Gym", "Buy groceries"].contains(task.title) {
+            controllers.forEach { $0.open(task) }
+            await spin(1)
+            try picture("mac label in the editor, \(task.title)")
+            controllers.forEach { $0.closeAll() }
+            await spin(0.6)
+        }
+        settings.isAllowed = false
+        await spin(0.3)
+        try await quickAdd("Call the doctor @errands @private tomorrow", "mac label typed, integration off")
+        settings.isAllowed = true
+        await spin(0.3)
+        window.close()
+        let labels = try context.fetch(FetchDescriptor<TaskLabel>(sortBy: [SortDescriptor(\.name)]))
+        await open(LabelsChipPopover(labels: labels, selected: ["private"], onToggle: { _ in }).frame(width: 300).background(Theme.surface)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Theme.background), size: NSSize(width: 340, height: 330))
+        try picture("mac label in the labels card")
+    }
+
     private struct ButtonsAlone: View {
         let formatter: NotesFormatter
         var body: some View { ZStack { if formatter.isUp { NotesFormatBar(formatter: formatter) } } }

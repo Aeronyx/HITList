@@ -294,7 +294,10 @@ struct InboxProcessView: View {
                         || InboxGroup.isNamed(name, groups: projects.map(\.name))
                     chip(known ? "#\(name)" : "#\(name) (new)", "number", known ? .purple : .orange)
                 }
-                ForEach(p.labelNames, id: \.self) { chip("@\($0)", "tag", .gray) }
+                ForEach(p.labelNames, id: \.self) { name in
+                    let hides = HiddenFromClaude.shared.hides(name)
+                    chip("@\(name)", hides ? HiddenFromClaude.symbol : "tag", hides ? HiddenFromClaude.tint : .gray)
+                }
             }
         }
     }

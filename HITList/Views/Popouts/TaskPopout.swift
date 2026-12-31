@@ -663,15 +663,17 @@ struct TaskPopout: View {
         rescheduleNotifications()
     }
 
+    @ViewBuilder
     private func labelsPill(_ names: [String]) -> some View {
-        HITChip(names.isEmpty ? "Labels" : names.map { "@" + $0 }.joined(separator: " "),
-                systemImage: "tag", tint: names.isEmpty ? Theme.secondaryText : PopoutTint.label,
-                isSelected: !names.isEmpty, size: .compact, speech: ChipSpeech.labels(names),
-                action: { openChip = .labels })
+        let shown = LabelChips(names)
+        LabelsChip(names: shown.first, hides: shown.firstHides) { openChip = .labels }
             .pickerAnchor(.labels, isPresented: chipBinding(.labels)) {
                 LabelsChipPopover(labels: labels, selected: names, onToggle: toggleLabel)
             }
             .accessibilityIdentifier("popoutLabelsChip")
+        if !shown.second.isEmpty {
+            LabelsChip(names: shown.second, hides: true) { openChip = .labels }.accessibilityIdentifier("popoutHiddenLabelChip")
+        }
     }
 
     /// The Repeat menu, worded for the task's day (today when it has none: a repeat picked then starts at its next

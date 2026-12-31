@@ -10,6 +10,8 @@ public struct QuickAddToken: Equatable, Sendable {
     /// highlighted, sets nothing, its words are title text. It applies again once every later phrase of its
     /// kind is switched off (`parse(_:disabling:)`).
     public var isSuperseded = false
+    /// The name in a label's phrase, as it is read: without its quotes and without the comma or the stop that ended its clause.
+    public var labelName: String?
 
     /// Said in plain language rather than typed as a code (brief 175): "remind me in an hour", "reminder 1 hour
     /// before", "Remind me to", "priority 1", "remind me at 5pm" when it became the due time (a time token), and the
@@ -253,7 +255,9 @@ public struct QuickAddParser: Sendable {
                 if !result.labelNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
                     result.labelNames.append(name)
                 }
-                mark(i, n, .label); i += n; continue
+                mark(i, n, .label)
+                result.tokens[result.tokens.count - 1].labelName = name
+                i += n; continue
             }
             // Reminder: !15m / !2h / !1d from now; !15mb / !2hb / !1db before the due time, !0 / !at at it; and in words
             // (brief 175): "!10 minutes before", "!In 5 minutes", "!At time of task", "!4:00 PM", "remind me 30 minutes

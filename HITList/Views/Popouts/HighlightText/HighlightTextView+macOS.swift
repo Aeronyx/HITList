@@ -540,8 +540,7 @@ extension HighlightNSTextView: NSViewToolTipOwner {
     /// Over a box: what a click does (as the old click target's help said).
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint,
               userData data: UnsafeMutableRawPointer?) -> String {
-        guard let index = run(at: point) else { return "" }
-        return "Click to keep “\(highlightLayout.runs[index].words)” as text"
+        run(at: point).map { highlightLayout.runs[$0].help } ?? ""
     }
 }
 

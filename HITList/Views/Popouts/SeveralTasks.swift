@@ -84,6 +84,7 @@ struct PastedQuestion: Equatable {
         /// Its day and time, as a row says them.
         var due: Date?
         var hasTime = false
+        var labels: [String] = []
     }
 
     static let shown = 3
@@ -99,7 +100,7 @@ struct PastedQuestion: Equatable {
         let range = self.range
         first = pasted.lines.prefix(Self.shown).map {
             let task = card.typing($0, at: range).resultWithATitle(parser)
-            return Shown(title: task.title, due: task.dueDate, hasTime: task.hasDueTime)
+            return Shown(title: task.title, due: task.dueDate, hasTime: task.hasDueTime, labels: task.labelNames)
         }
     }
 

@@ -117,7 +117,7 @@ struct QuickAddPopout: View {
     /// Paste was pressed and the system kept the clipboard to itself.
     @State private var pasteWasRefused = false
 
-    enum Chip: Hashable { case date, priority, reminder, project, labels, deadline, repeating }
+    enum Chip: Hashable { case date, priority, reminder, project, labels, hidden, deadline, repeating }
 
     init(context: QuickAddContext, style: Style = .floating, isClosing: Bool = false, closesAfterSave: Bool = false,
          isPaused: Bool = false, onClose: @escaping () -> Void, onSaved: @escaping () -> Void = {},
@@ -380,7 +380,7 @@ struct QuickAddPopout: View {
     /// fades over `QuickAddChipRow.fade`, so a chip leaves softly instead of ending in a cut; a chip that changes or
     /// appears scrolls itself into view.
     private func optionBar(_ chips: QuickAddChips, parser: QuickAddParser) -> some View {
-        QuickAddChipRow(signature: chipSignature(chips)) {
+        QuickAddChipRow(signature: chipSignature(chips), rather: hidingChip(chips)) {
             optionChips(chips, parser: parser)
         }
         // 30 pt chips in one line: past the first accessibility size their words outgrow them (round 34, brief 173).
@@ -398,12 +398,20 @@ struct QuickAddPopout: View {
             .reminder: "\(chips.hasDueTime)|\(chips.reminderOffsetMinutes ?? -1)|\(chips.reminderDate?.timeIntervalSinceReferenceDate ?? -1)",
             .project: chips.projectName ?? "",
         ]
-        if !chips.labelNames.isEmpty || draft.shows(.labels) { signature[.labels] = chips.labelNames.joined(separator: " ") }
+        let labels = LabelChips(chips.labelNames)
+        if !labels.first.isEmpty || draft.shows(.labels) { signature[.labels] = labels.first.joined(separator: " ") + (labels.firstHides ? "|hidden" : "") }
+        if !labels.second.isEmpty { signature[.hidden] = labels.second.joined(separator: " ") }
         if chips.deadline != nil || draft.shows(.deadline) {
             signature[.deadline] = "\(chips.deadline?.timeIntervalSinceReferenceDate ?? -1)"
         }
         if chips.recurrence != nil || draft.shows(.repeating) { signature[.repeating] = chips.recurrence?.rowText ?? "" }
         return signature
+    }
+
+    /// The chip that says "Hidden from Claude": of several that come at once, dictated or pasted, the one to be seen whole.
+    private func hidingChip(_ chips: QuickAddChips) -> Chip? {
+        let labels = LabelChips(chips.labelNames)
+        return labels.firstHides ? .labels : labels.second.isEmpty ? nil : .hidden
     }
 
     @ViewBuilder
@@ -413,7 +421,9 @@ struct QuickAddPopout: View {
         priorityChip(chips, parser: parser).id(Chip.priority)
         reminderChip(chips, parser: parser).id(Chip.reminder)
         groupChip(chips, parser: parser).id(Chip.project)
+        let hiding = LabelChips(chips.labelNames).second
         if !chips.labelNames.isEmpty || draft.shows(.labels) { labelsChip(chips, parser: parser).id(Chip.labels) }
+        if !hiding.isEmpty { LabelsChip(names: hiding, hides: true) { openChip = .labels }.id(Chip.hidden) }
         if chips.deadline != nil || draft.shows(.deadline) { deadlineChip(chips).id(Chip.deadline) }
         if chips.recurrence != nil || draft.shows(.repeating) { repeatChip(chips, parser: parser).id(Chip.repeating) }
     }
@@ -579,10 +589,8 @@ struct QuickAddPopout: View {
     }
 
     private func labelsChip(_ chips: QuickAddChips, parser: QuickAddParser) -> some View {
-        HITChip(chips.labelNames.isEmpty ? "Labels" : chips.labelNames.map { "@" + $0 }.joined(separator: " "),
-                systemImage: "tag", tint: chips.labelNames.isEmpty ? Theme.secondaryText : PopoutTint.label,
-                isSelected: !chips.labelNames.isEmpty, size: .compact, speech: ChipSpeech.labels(chips.labelNames),
-                action: { openChip = .labels })
+        let shown = LabelChips(chips.labelNames)
+        return LabelsChip(names: shown.first, hides: shown.firstHides) { openChip = .labels }
             .pickerAnchor(.labels, isPresented: chipBinding(.labels)) {
                 LabelsChipPopover(labels: labels, selected: chips.labelNames) { name in
                     draft.toggleLabel(name, parser)
@@ -902,6 +910,8 @@ struct QuickAddChipRow<Chips: View, ID: Hashable>: View {
     static var minimumHeight: CGFloat { HITChip.Size.compact.height + 2 }
 
     let signature: [ID: String]
+    /// The one to show, if it is among several that changed at once.
+    var rather: ID?
     @ViewBuilder var chips: () -> Chips
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -939,8 +949,9 @@ struct QuickAddChipRow<Chips: View, ID: Hashable>: View {
             }
             .mask { mask }
             .onChange(of: signature) { old, new in
-                // The chip that is new or whose words changed; the last such, as a typed token lights its own chip.
-                guard let changed = new.keys.filter({ old[$0] != new[$0] }).first else { return }
+                // The chip that is new or whose words changed, as a typed token lights its own chip; of several, `rather`.
+                let all = new.keys.filter { old[$0] != new[$0] }
+                guard let changed = all.first(where: { $0 == rather }) ?? all.first else { return }
                 withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
                     // Centred, as near as the row allows: at either end the row stops at its own content, so the
                     // first and last chips land whole against the padding.
