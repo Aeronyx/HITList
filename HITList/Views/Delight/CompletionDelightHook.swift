@@ -14,7 +14,7 @@ extension View {
 private struct CompletionDelightHook: ViewModifier {
     let completing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Not observed: the frame changes on every scroll step, and only the moment of completion reads it.
+    /// Not observed: the frame changes on every scroll step, and only the moment of completion reads it. (On the Mac it is read only then.)
     @State private var anchor = Anchor()
 
     private final class Anchor {
@@ -22,13 +22,26 @@ private struct CompletionDelightHook: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        // Where the checkbox is, is asked once, as it is checked: told at every step of a scroll, a screen of rows took 6 ms of each frame.
+        content.background {
+            if completing {
+                Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    guard anchor.frame == nil else { return }
+                    anchor.frame = frame
+                    celebrate()
+                }
+                .onDisappear { anchor.frame = nil }
+            }
+        }
+        #else
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.frame = $0 }
             .onChange(of: completing) { _, isCompleting in
                 if isCompleting { celebrate() }
             }
+        #endif
     }
-
 
     private func celebrate() {
         // Brief 132: the companion on screen cheers (its own rules: one in any 6 seconds, Reduce Motion, asleep…).
