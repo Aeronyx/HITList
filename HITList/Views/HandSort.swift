@@ -57,7 +57,7 @@ struct HandSort {
     /// Nil: a row that is given none. A completed task keeps the one it had and gets no other.
     private static func place(of row: TaskListRow) -> Int? {
         guard let task = row.ownTask else { return nil }
-        return task.isCompleted && task.sortOrder <= 0 ? nil : task.sortOrder
+        return task.isCompleted && task.filterManualOrder == 0 ? nil : task.filterManualOrder
     }
 }
 

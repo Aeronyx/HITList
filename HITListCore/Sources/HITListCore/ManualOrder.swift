@@ -30,6 +30,9 @@ public enum ManualOrder {
     /// will ever drag to the top still fit above 0.
     static let step = 1 << 16
     static let first = 1 << 40
+    /// No task is ever given a number below this one. One that has such a number was a line of a checklist, numbered 0, 1, 2, and has
+    /// outlived the task it was under.
+    public static let least = 1 << 20
 
     /// The numbers to write so that `id` comes to stand at `offset` of `rows` (which are in the list's order; the offset counts them as
     /// they are before the move, as a list's `onInsert` and `onMove` do). As few as can be: one between two rows that have places; with

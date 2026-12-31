@@ -284,4 +284,28 @@ final class HandSortReviewTests: XCTestCase {
         XCTAssertEqual(try step(-1), ["One", "Three", "Four"], "the first")
         XCTAssertEqual(tasks[1].sortOrder, 0)
     }
+
+    // MARK: A checklist's lines
+
+    /// A task is deleted on the phone while a line of its checklist is changed on the Mac: the line stays, as a task. Its place in the
+    /// checklist was read as one in the list, above all that had been put in order.
+    func testALineThatOutlivesItsTaskHasNoPlace() async throws {
+        let (mac, phone) = try await two(["One", "Two", "Three"])
+        for title in ["a", "b", "c"] { _ = try TaskActions.addSubtask(title, to: try task("One", mac.context), in: mac.context) }
+        try drag("Three", above: "Two", in: inbox(mac.context), mac.context)
+        try await meet(mac, phone)
+        TaskActions.delete(try task("One", phone.context), in: phone.context)
+        await phone.engine.settle()
+        try await later()
+        let line = try task("c", mac.context)
+        line.title = "c, longer"
+        line.touch()
+        try mac.save()
+        try await meet(phone, mac)
+        for device in [mac, phone] { XCTAssertEqual(try titles(inbox(device.context)), ["Three", "Two", "c, longer"], device.name) }
+        // Nor is it given a number so small that it would be taken for a checklist's.
+        try drag("c, longer", above: "Three", in: inbox(mac.context), mac.context)
+        try drag("Two", above: "c, longer", in: inbox(mac.context), mac.context)
+        XCTAssertEqual(try titles(inbox(mac.context)), ["Two", "c, longer", "Three"])
+    }
 }
