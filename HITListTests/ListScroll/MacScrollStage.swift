@@ -22,6 +22,7 @@ final class MacScrollStage {
     init(_ page: Page, tasks count: Int, size: NSSize = MacScrollStage.size, at origin: NSPoint = NSPoint(x: -6000, y: 100)) throws {
         self.page = page
         PagePlaces.shared = PagePlaces(defaults: UserDefaults(suiteName: "MacScrollStage") ?? .standard, forgets: true)
+        TaskTableRecord.corrections = []
         container = ModelContainerFactory.preview()
         let context = container.mainContext
         let group = try Self.fill(context, with: count, inOneGroup: page == .group)
@@ -144,10 +145,20 @@ final class MacScrollStage {
                     height: clip.bounds.height, rows: rows, bodies: TaskRowToolChoice.asked, thumb: scroll.verticalScroller?.knobProportion ?? 0)
     }
 
-    /// Goes there at once, as nobody's fingers do.
+    /// The first row whose top is in sight, and how far down it is.
+    var first: (row: Int, y: CGFloat)? {
+        let look = look(), top = scroll.contentInsets.top
+        return look.rows.filter { $0.value.y >= top - 0.5 }.min { $0.value.y < $1.value.y }.map { ($0.key, $0.value.y) }
+    }
+
+    func picture() -> CGImage? { MacListPage.picture(of: window) }
+
+    /// Goes there at once, as nobody's fingers do, and never past an end.
     func go(to offset: CGFloat) {
         let clip = scroll.contentView
-        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: offset - scroll.contentInsets.top))
+        var there = clip.bounds
+        there.origin.y = offset - scroll.contentInsets.top
+        clip.scroll(to: clip.constrainBoundsRect(there).origin)
         scroll.reflectScrolledClipView(clip)
     }
 
@@ -158,11 +169,12 @@ final class MacScrollStage {
         var offset: CGFloat = 0
         while true {
             let now = look()
-            guard offset + now.height < now.length + 1 else { break }
             offset += now.height * 0.8
             go(to: offset)
             window.contentView?.layoutSubtreeIfNeeded()
             EventLoop.wait(0.01)
+            // A list that grows as its rows are seen has another end by now.
+            guard offset + now.height < look().length else { break }
         }
         EventLoop.wait(0.3)
         return look().length

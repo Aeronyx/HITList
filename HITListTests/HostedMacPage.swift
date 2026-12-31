@@ -48,7 +48,12 @@ final class HostedMacPage {
     var rows: [Int] { (0..<table.numberOfRows).filter { Self.mouse(in: rowView(at: $0)) != nil } }
 
     private func rowView(at index: Int) -> NSView { table.rowView(atRow: index, makeIfNecessary: true)! }
-    private static func mouse(in rowView: NSView) -> NSView? { all(rowView).first { view in view.trackingAreas.contains { $0.owner === view } } }
+    /// The view of a row that hears the mouse. A row that is ink hears none: the live one comes as the mouse gets there (`MacListScrollTests`),
+    /// and here it has.
+    private static func mouse(in rowView: NSView) -> NSView? {
+        if let cell = all(rowView).lazy.compactMap({ $0 as? TaskTableCell }).first, cell.isInk { cell.comesAlive(cell) }
+        return all(rowView).first { view in view.trackingAreas.contains { $0.owner === view } }
+    }
 
     func rowView(_ row: Int) -> NSView { rowView(at: rows[row]) }
     /// The row's own hosting view, which hears the mouse for it.
@@ -106,8 +111,9 @@ final class HostedMacPage {
 
     /// Whether the list would begin a drag of this row, and what it would carry. Asked as the table asks as a drag begins; no drag does.
     func dragged(row: Int) -> NSPasteboardItem? {
-        guard let outline = table as? NSOutlineView, let item = outline.item(atRow: rows[row]),
-              let writer = outline.dataSource?.outlineView?(outline, pasteboardWriterForItem: item) else { return nil }
+        let place = rows[row], outline = table as? NSOutlineView
+        let asked = outline.map { outline in outline.item(atRow: place).flatMap { outline.dataSource?.outlineView?(outline, pasteboardWriterForItem: $0) } }
+        guard let writer = asked ?? table.dataSource?.tableView?(table, pasteboardWriterForRow: place) else { return nil }
         let board = NSPasteboard(name: .init("HITListTests-\(UUID().uuidString)"))
         board.clearContents()
         defer { board.releaseGlobally() }

@@ -86,6 +86,14 @@ enum TaskDrag {
     static func canDrag(_ task: TaskItem, byHand: Bool = false) -> Bool { !task.isCompleted && (byHand || TaskRescheduling.movesDate(of: task)) }
     static func canDrag(_ row: SharedRow) -> Bool { !row.task.isCompleted && row.canWrite }
 
+    /// The same for a table of AppKit's (`TaskTable`), which carries it on a pasteboard and offers it to no other app.
+    static func lift(_ dragged: Dragged) -> NSPasteboardItem {
+        _ = begin(dragged)
+        let item = NSPasteboardItem()
+        item.setData(Data(dragged.id.uuidString.utf8), forType: .init(type.identifier))
+        return item
+    }
+
     /// Asked as a drag begins, and only then.
     static func begin(_ dragged: Dragged) -> NSItemProvider {
         current = dragged

@@ -10,6 +10,7 @@ import HITListCore
 /// the page and count the rows' bodies). What must hold is in `MacListScrollTests`.
 ///
 /// `TEST_RUNNER_HITLIST_SCROLL_PAGES=inbox,today,group` and `…_SCROLL_TASKS=600,3000` choose; without them all of them.
+/// `…_SCROLL_WITH=list,live,ink` measures the system's `List`, our table with live rows alone, and as it is (by itself: `ink`).
 @MainActor
 final class MacListScrollMeasurements: XCTestCase {
     private static func asked(_ name: String) -> [String]? {
@@ -18,6 +19,8 @@ final class MacListScrollMeasurements: XCTestCase {
 
     private var pages: [MacScrollStage.Page] { Self.asked("PAGES")?.compactMap(MacScrollStage.Page.init) ?? MacScrollStage.Page.allCases }
     private var counts: [Int] { Self.asked("TASKS")?.compactMap(Int.init) ?? [600, 3000] }
+    private enum Way: String { case list, live, ink }
+    private var ways: [Way] { Self.asked("WITH")?.compactMap(Way.init) ?? [.ink] }
 
     override func setUp() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HITLIST_MEASURE_SCROLL"] == "1", "a measurement: TEST_RUNNER_HITLIST_MEASURE_SCROLL=1 runs it")
@@ -27,11 +30,15 @@ final class MacListScrollMeasurements: XCTestCase {
     private func say(_ line: String) { print("scroll |", line) }
 
     private func each(_ work: (MacScrollStage, String) throws -> Void) throws {
+        defer { (TaskTableRecord.usesTheSystemsList, TaskTableRecord.isAlwaysLive) = (false, false) }
         for page in pages {
             for count in counts {
-                let stage = try MacScrollStage(page, tasks: count)
-                defer { stage.close() }
-                try autoreleasepool { try work(stage, "\(page.rawValue) \(count)") }
+                for way in ways {
+                    (TaskTableRecord.usesTheSystemsList, TaskTableRecord.isAlwaysLive) = (way == .list, way == .live)
+                    let stage = try MacScrollStage(page, tasks: count)
+                    defer { stage.close() }
+                    try autoreleasepool { try work(stage, "\(way.rawValue) \(page.rawValue) \(count)") }
+                }
             }
         }
     }
@@ -52,6 +59,10 @@ final class MacListScrollMeasurements: XCTestCase {
         let works = film.frames.map(\.work)
         let jumps = film.jumps.filter { abs($0) > 0.5 }
         say("\(name): \(film.frames.count) frames, \(Int(film.way)) pt | ms median / 99th / worst: " + line("frame", film.frames.map(\.frame)) + ", " + line("with its rest", works))
+        let dear = works.enumerated().sorted { $0.element > $1.element }.prefix(8).map { index, work in
+            String(format: "%d: %.1f (%d new, %d live)", index, work, film.looks[index + 1].rows.count { film.looks[index].rows[$0.key]?.view != $0.value.view }, film.looks[index + 1].bodies - film.looks[index].bodies)
+        }
+        say("\(name): the dearest frames \(dear.joined(separator: ", "))")
         say("\(name): over 8.3 ms \(works.count { $0 > 8.3 }), over 25 ms \(works.count { $0 > 25 }) | rows built \(film.built), bodies \(film.bodies), all work \(Int(works.reduce(0, +))) ms"
             + String(format: ", a row built %.2f ms", works.reduce(0, +) / Double(max(1, film.built)))
             + " | jumps \(jumps.count), worst \(jumps.map(abs).max() ?? 0), together \(jumps.reduce(0, +))")
@@ -67,6 +78,81 @@ final class MacListScrollMeasurements: XCTestCase {
         }
     }
 
+    /// Where the time of a frame goes: over rows that come and go, over the ones that stay, and in the dear ones alone.
+    func testWhereTheTimeGoes() throws {
+        try each { stage, name in
+            _ = ScrollPlayer(stage.scroll).play(ScrollPlayer.pull(60, frames: 40), rest: 0.6)
+            for (what, reports) in [("hurry", Self.hurry() + Self.hurry()), ("an inch down and up", (0..<60).flatMap { ScrollPlayer.pull($0 % 2 == 0 ? 3 : -3, frames: 12) })] {
+                for line in MainThreadNotes.take(least: 0.02, below: "ScrollPlayer.(show", { _ = ScrollPlayer(stage.scroll).play(reports) }) { say("\(name) \(what) | \(line)") }
+            }
+            for (what, frames) in [("the first two frames", 0..<2), ("the next eight", 2..<10)] {
+                for line in MainThreadNotes.take(least: 0.03, below: "ScrollPlayer.(show", {
+                    for _ in 0..<12 {
+                        var mark = MainThreadNotes.taken
+                        _ = ScrollPlayer(stage.scroll).play(ScrollPlayer.flick(90, glides: 20), rest: 0.6) { index in
+                            if !frames.contains(index) { MainThreadNotes.taken = mark }
+                            mark = MainThreadNotes.taken
+                        }
+                        stage.go(to: 4000)
+                        EventLoop.wait(0.4)
+                    }
+                }) { say("\(name) \(what) | \(line)") }
+            }
+            for line in MainThreadNotes.take(least: 0.015, below: "TaskTableController.(lookLater", {
+                for turn in 0..<10 { stage.go(to: turn % 2 == 0 ? 9000 : 4000); EventLoop.wait(0.6) }
+            }) { say("\(name) coming to rest | \(line)") }
+            for line in MainThreadNotes.take(least: 0.03, below: "ScrollPlayer.(show", {
+                for turn in 0..<8 { _ = ScrollPlayer(stage.scroll).play(ScrollPlayer.pull(turn % 2 == 0 ? 12 : -12, frames: 60), rest: 0.6) }
+            }) { say("\(name) an even pace after a rest | \(line)") }
+        }
+    }
+
+    /// The frames in which a list comes to rest, a live row in each, and the first of the scroll after it, in which those rows go again.
+    func testWhatARestCosts() throws {
+        try each { stage, name in
+            var rests: [Double] = [], starts: [[Double]] = [[], [], []], firsts: [Double] = []
+            for turn in 0..<12 {
+                let film = ScrollFilm(ScrollPlayer.flick(turn % 2 == 0 ? 90 : -90, glides: 30), on: stage, rest: 0.6)
+                for (index, frame) in film.frames.enumerated() where film.looks[index + 1].bodies > film.looks[index].bodies { rests.append(frame.work) }
+                firsts.append(film.frames[0].work)
+                starts[0] += film.frames[0..<1].map(\.work)
+                starts[1] += film.frames[1..<4].map(\.work)
+                starts[2] += film.frames[4..<12].map(\.work)
+            }
+            func line(_ times: [Double]) -> String { String(format: "%.2f / %.2f / %.2f of %d", times.at(0.5), times.at(0.99), times.max() ?? 0, times.count) }
+            say("\(name) coming to rest, ms median / 99th / worst: \(line(rests)) | then the first frame of a scroll: \(line(starts[0])), the next 3: \(line(starts[1])), the next 8: \(line(starts[2]))")
+        }
+    }
+
+    /// Whose layers are drawn anew while the list moves, and how often.
+    func testWhatIsDrawn() throws {
+        try XCTSkipIf(Self.drawn != nil, "once")
+        let type: AnyClass = try XCTUnwrap(NSClassFromString("NSViewBackingLayer")), display = NSSelectorFromString("display")
+        let method = try XCTUnwrap(class_getInstanceMethod(type, display))
+        typealias Display = @convention(c) (CALayer, Selector) -> Void
+        let old = unsafeBitCast(method_getImplementation(method), to: Display.self)
+        Self.drawn = [:]
+        let new: @convention(block) (CALayer) -> Void = { layer in
+            MainActor.assumeIsolated { Self.drawn?[layer.delegate.map { String(describing: Swift.type(of: $0)).prefix(60).description } ?? "none", default: 0] += 1 }
+            old(layer, display)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(new))
+        defer { method_setImplementation(method, unsafeBitCast(old, to: IMP.self)) }
+        try each { stage, name in
+            _ = ScrollPlayer(stage.scroll).play(ScrollPlayer.pull(60, frames: 40), rest: 0.6)
+            for (what, reports) in [("hurry", Self.hurry()), ("an inch down and up", (0..<30).flatMap { ScrollPlayer.pull($0 % 2 == 0 ? 3 : -3, frames: 12) })] {
+                Self.drawn = [:]
+                TaskTableRecord.pictures = 0
+                let frames = ScrollPlayer(stage.scroll).play(reports).count
+                say("\(name) \(what), \(frames) frames: \(TaskTableRecord.pictures) pictures drawn")
+                say("\(name) \(what), \(frames) frames: \((Self.drawn ?? [:]).sorted { $0.value > $1.value }.prefix(9).map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
+                EventLoop.wait(0.6)
+            }
+        }
+    }
+
+    private static var drawn: [String: Int]?
+
     /// AppKit's own live scroll, at the screen's own pace: how far apart the moments are at which the main thread has caught up, and what it
     /// worked for each. On a Mac with other work going on, read the work and not the gaps.
     func testLiveScroll() throws {
@@ -75,6 +161,7 @@ final class MacListScrollMeasurements: XCTestCase {
                 let from = stage.look().offset - stage.scroll.contentInsets.top
                 let beats = LiveScroll.run(stage.scroll, from: from, to: from + CGFloat(step) * 200, step: CGFloat(step))
                 let gaps = zip(beats, beats.dropFirst()).map { ($1.time - $0.time) * 1000 }, works = beats.dropFirst().map(\.work)
+                say("\(name) live: from \(Int(beats.first?.offset ?? 0)) by way of \(Int(beats.map(\.offset).max() ?? 0)) to \(Int(beats.last?.offset ?? 0))")
                 say(String(format: "%@ live %.0f pt a frame: %d beats of 400 | gap ms median / 99th / worst %.1f / %.1f / %.1f, over 12 ms %d, over 25 ms %d | work ms %.2f / %.2f / %.2f, over 8.3 ms %d, over 25 ms %d",
                            name, step, beats.count, gaps.at(0.5), gaps.at(0.99), gaps.max() ?? 0, gaps.count { $0 > 12 }, gaps.count { $0 > 25 },
                            works.at(0.5), works.at(0.99), works.max() ?? 0, works.count { $0 > 8.3 }, works.count { $0 > 25 }))
@@ -84,35 +171,30 @@ final class MacListScrollMeasurements: XCTestCase {
 
     /// The content's length as the page opens and as it is once every row has been seen; and a flick that ends at the foot.
     func testWhereTheEndIs() throws {
-        for page in pages {
-            for count in counts {
-                var stage = try MacScrollStage(page, tasks: count)
-                let first = stage.look()
-                let length = stage.seeAll()
-                say("\(page.rawValue) \(count): \(Int(first.length)) pt long as it opens, \(Int(length)) once every row was seen, off by \(Int(first.length - length)); thumb \(first.thumb) then \(stage.look().thumb)")
-                stage.close()
-
-                stage = try MacScrollStage(page, tasks: count)
-                stage.go(to: length - 9000)
-                EventLoop.wait(0.3)
-                let film = ScrollFilm(ScrollPlayer.flick(170, held: 10, loss: 0.012), on: stage, rest: 3)
-                let end = film.looks.last!.length
-                let over = film.looks.map { $0.beyond(length) }
-                let beyond = over.enumerated().filter { $0.element > 1 }
-                let lengths = Set(film.looks.map { Int($0.length) }).count, thumbs = film.looks.map(\.thumb)
-                say("\(page.rawValue) \(count) to the foot: over the true end by \(Int(over.max() ?? 0)) pt at the most, for \(beyond.count) frames"
-                    + " (\(beyond.first?.offset ?? 0)…\(beyond.last?.offset ?? 0) of \(film.frames.count)); \(lengths) lengths, the last \(Int(end)); thumb \(thumbs.min() ?? 0)…\(thumbs.max() ?? 0)"
-                    + "; at rest \(Int(over.last ?? 0)) from the end")
-                costs("\(page.rawValue) \(count) to the foot", film)
-                stage.close()
-            }
+        var lengths: [String: CGFloat] = [:]
+        try each { stage, name in
+            let first = stage.look(), length = stage.seeAll()
+            lengths[name] = length
+            say("\(name): \(Int(first.length)) pt long as it opens, \(Int(length)) once every row was seen, off by \(Int(first.length - length)); thumb \(first.thumb) then \(stage.look().thumb)")
+        }
+        try each { stage, name in
+            let length = lengths[name] ?? 0
+            stage.go(to: length - 9000)
+            EventLoop.wait(0.3)
+            let film = ScrollFilm(ScrollPlayer.flick(170, held: 10, loss: 0.012), on: stage, rest: 3)
+            let over = film.looks.map { $0.beyond(length) }, beyond = over.enumerated().filter { $0.element > 1 }
+            let seen = Set(film.looks.map { Int($0.length) }), thumbs = film.looks.map(\.thumb)
+            say("\(name) to the foot: over the true end by \(Int(over.max() ?? 0)) pt at the most, for \(beyond.count) frames"
+                + " (\(beyond.first?.offset ?? 0)…\(beyond.last?.offset ?? 0) of \(film.frames.count)); \(seen.count) lengths, from \(seen.min() ?? 0) to \(seen.max() ?? 0); thumb \(thumbs.min() ?? 0)…\(thumbs.max() ?? 0)"
+                + "; at rest \(Int(over.last ?? 0)) from the end")
+            costs("\(name) to the foot", film)
         }
     }
 
     /// What the page's list is made of, for whoever has to draw the same.
-    func testWhatTheListIs() throws {
-        let stage = try MacScrollStage(pages[0], tasks: 60)
-        defer { stage.close() }
+    func testWhatTheListIs() throws { try each { stage, _ in describe(stage) } }
+
+    private func describe(_ stage: MacScrollStage) {
         let table = stage.table!, scroll = stage.scroll
         say("table \(Swift.type(of: table)) : \(String(describing: table.superclass)), delegate \(table.delegate.map { String(describing: Swift.type(of: $0)) } ?? "none")")
         say("automatic heights \(table.usesAutomaticRowHeights), rowHeight \(table.rowHeight), floats \(table.floatsGroupRows), style \(table.style.rawValue)/\(table.effectiveStyle.rawValue), spacing \(table.intercellSpacing), grid \(table.gridStyleMask.rawValue), highlight \(table.selectionHighlightStyle.rawValue)")
@@ -126,6 +208,31 @@ final class MacListScrollMeasurements: XCTestCase {
         if let last = table.rowView(atRow: table.numberOfRows - 1, makeIfNecessary: true) { say("last row"); tree(last, 1, 6) }
         var parent = scroll.superview, depth = 0
         while let view = parent, depth < 8 { say("in \(Swift.type(of: view)) \(view.frame)"); parent = view.superview; depth += 1 }
+
+        // Its manners: swipes, menus, type select, drags, the first row's background.
+        if let outline = table as? NSOutlineView, let item = outline.item(atRow: 1), let delegate = outline.delegate {
+            typealias Actions = @convention(c) (AnyObject, Selector, NSTableView, Int, NSTableView.RowActionEdge) -> [NSTableViewRowAction]
+            let ask = NSSelectorFromString("tableView:rowActionsForRow:edge:")
+            for owner in [delegate as AnyObject, table] where owner.responds(to: ask) {
+                let method = class_getMethodImplementation(object_getClass(owner), ask)
+                for edge in [NSTableView.RowActionEdge.leading, .trailing] {
+                    for action in unsafeBitCast(method, to: Actions.self)(owner, ask, table, 1, edge) {
+                        say("swipe \(edge.rawValue): \(action.title) style \(action.style.rawValue) color \(String(describing: action.backgroundColor)) image \(action.image.map { "\($0.size) template \($0.isTemplate)" } ?? "none")")
+                    }
+                }
+            }
+            say("type select \(table.allowsTypeSelect): \(delegate.outlineView?(outline, typeSelectStringFor: outline.tableColumns.first, item: item) ?? "nothing")")
+        }
+        let first = table.rect(ofRow: 1), place = table.convert(NSPoint(x: first.minX + 300, y: first.minY + 15), to: nil)
+        let press = NSEvent.mouseEvent(with: .rightMouseDown, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: stage.window.windowNumber,
+                                       context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        var hit = stage.window.contentView?.superview?.hitTest(place), names: [String] = []
+        while let view = hit, names.count < 12 {
+            names.append("\(Swift.type(of: view)) \(view.menu(for: press).map { "menu of \($0.items.map(\.title))" } ?? "none")")
+            if view === table { break }
+            hit = view.superview
+        }
+        for name in names { say("under a right click: \(name.prefix(300))") }
     }
 }
 #endif
