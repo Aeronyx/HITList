@@ -103,9 +103,10 @@ struct TaskRowFacts: Equatable {
         var isTwoLines: Bool { self == .twoLines || self == .twoLinesOfFewer }
     }
 
-    @MainActor func arrangement(in width: CGFloat) -> Arrangement {
+    /// `scale`: words take whole pixels, so on a coarse screen a little more room.
+    @MainActor func arrangement(in width: CGFloat, scale: CGFloat = 2) -> Arrangement {
         guard let group else { return .oneLine }
-        let all = Self.width(items), own = Self.width([group]), less = fewer.map(Self.width)
+        let all = Self.width(items, scale), own = Self.width([group], scale), less = fewer.map { Self.width($0, scale) }
         /// A gap on either side of the room between them, and the least there is of that.
         let apart = 2 * Self.gap + HITSpacing.s
         if all + apart + own <= width { return .oneLine }
@@ -125,12 +126,12 @@ struct TaskRowFacts: Equatable {
     static let symbolGap: CGFloat = 4
 
     /// Side by side, as wide as they like to be.
-    @MainActor static func width(_ items: [Item]) -> CGFloat {
-        items.reduce(0) { $0 + width($1) } + gap * CGFloat(max(0, items.count - 1))
+    @MainActor static func width(_ items: [Item], _ scale: CGFloat = 2) -> CGFloat {
+        items.reduce(0) { $0 + width($1, scale) } + gap * CGFloat(max(0, items.count - 1))
     }
 
-    @MainActor static func width(_ item: Item) -> CGFloat {
-        let words = item.text.map { SetWords.of($0, HITType.rowMetaFont).width } ?? 0
+    @MainActor static func width(_ item: Item, _ scale: CGFloat = 2) -> CGFloat {
+        let words = item.text.map { SetWords.of($0, HITType.rowMetaFont).width(at: scale) } ?? 0
         return item.room + words + (item.symbol?.width ?? 0) + (item.symbol != nil && item.text != nil ? symbolGap : 0)
     }
 }
@@ -139,8 +140,10 @@ struct TaskRowFacts: Equatable {
 @MainActor
 struct SetWords {
     let line: CTLine
-    /// As `Text` counts it: up to the next half point.
-    let width: CGFloat
+    private let exactWidth: CGFloat
+    /// As `Text` counts it: up to the next pixel.
+    func width(at scale: CGFloat) -> CGFloat { (exactWidth * scale).rounded(.up) / scale }
+    var width: CGFloat { width(at: 2) }
     /// How far below the top of its line the letters stand: on whole points where there is an emoji among them.
     let baseline: CGFloat
 
@@ -152,7 +155,7 @@ struct SetWords {
         if let known = kept[key] { return known }
         let words = NSAttributedString(string: text, attributes: [.font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true])
         let line = CTLineCreateWithAttributedString(words)
-        let new = SetWords(line: line, width: (CTLineGetTypographicBounds(line, nil, nil, nil) * 2).rounded(.up) / 2,
+        let new = SetWords(line: line, exactWidth: CTLineGetTypographicBounds(line, nil, nil, nil),
                            baseline: text.utf8.allSatisfy { $0 < 128 } || !hasEmoji(line) ? font.ascender : font.ascender.rounded(.up))
         if kept.count > 4000 { kept.removeAll() }
         kept[key] = new

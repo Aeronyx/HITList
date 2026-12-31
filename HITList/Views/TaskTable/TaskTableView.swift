@@ -29,6 +29,14 @@ final class TaskTableView: NSTableView {
     /// Before the rows are put in their places: a width or heights that have changed meanwhile. Never sooner: a table that is asked for
     /// rows while AppKit sizes it leaves some of them behind for good.
     var willTile: () -> Void = {}
+    /// The window is on a screen of another fineness.
+    var hasNewPixels: () -> Void = {}
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        hasNewPixels()
+    }
+
     /// The mouse is over the list and has moved.
     var mouseHasMoved: () -> Void = {}
     var menuOfRow: (Int, NSEvent) -> NSMenu? = { _, _ in nil }

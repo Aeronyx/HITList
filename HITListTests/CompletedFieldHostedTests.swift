@@ -158,7 +158,7 @@ final class CompletedFieldHostedTests: XCTestCase {
 
         // Typed: scrolled down, then a word added in the field (which has the keyboard).
         let scroll = try scrollDown()
-        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "Completed's field has the keyboard")
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "Completed's field has the keyboard, not \(String(describing: window.firstResponder.map { type(of: $0) })), window key \(window.isKeyWindow)")
         editor.insertText(" before", replacementRange: NSRange(location: editor.string.count, length: 0))
         run(1.0)
         print("REV212-C1 typed '\(editor.string)': offset \(scroll.contentView.bounds.origin.y) inset \(scroll.contentInsets.top)")

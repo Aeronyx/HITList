@@ -108,9 +108,13 @@ final class InlineAddRoomTests: XCTestCase {
             stage.wait(0.6)
             XCTAssertEqual(try stage.context.fetchCount(FetchDescriptor<TaskItem>()), 40 + index)
         }
-        stage.click(CGPoint(x: 1000 - 28.5 - 16 - 56 - 8 - 14, y: try card().bottom - 12 - 17))
+        let close = CGPoint(x: 1000 - 28.5 - 16 - 56 - 8 - 14, y: try card().bottom - 12 - 17), height = stage.content.bounds.height
+        let under = stage.window.contentView?.superview?.hitTest(NSPoint(x: close.x, y: height - close.y))
+        let there = sequence(first: under, next: { $0?.superview }).prefix(5).map { $0.map { "\(type(of: $0))".prefix(60) + " \($0.convert($0.bounds, to: nil))" } ?? "nobody" }
+        let before = stage.popouts.inlineCard, stood = try card()
+        stage.click(close)
         stage.wait(0.6)
-        XCTAssertFalse(stage.popouts.state.isInlineOpen("list"))
+        XCTAssertFalse(stage.popouts.state.isInlineOpen("list"), "a click at \(close), the card \(stood), told as \(String(describing: before)) of \(height), typed “\(stage.views(HighlightNSTextView.self).first?.string ?? "nothing")”, toast \(String(describing: stage.popouts.addedToast?.message)); under it \(there); the keys are \(String(describing: stage.window.firstResponder.map { type(of: $0) }))'s")
     }
 
     // MARK: Opening and closing
@@ -206,6 +210,7 @@ final class InlineAddRoomTests: XCTestCase {
             let film = try stage.film(["card": stage.addRow, "above": above], until: { stage.table.numberOfRows > last }) { try stage.pressReturn() }
             assertStands("card", in: film, "added \(index + 1)")
             XCTAssertEqual(stage.table.numberOfRows, last + 1)
+            stage.wait(0.4) // a Mac that is busy elsewhere has drawn little of it by now
             let new = try XCTUnwrap(stage.rowView(last - 2)), row = try XCTUnwrap(stage.seen(new))
             XCTAssertEqual(try XCTUnwrap(stage.seen(above)).top, start - (row.bottom - row.top), accuracy: 1, "the rows above have risen by one")
             // It slides: some of the moments are on the way.

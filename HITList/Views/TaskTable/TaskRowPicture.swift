@@ -60,6 +60,7 @@ final class TaskRowPicture: NSView {
     static func draws(_ facts: TaskRowFacts, in width: CGFloat) -> Bool {
         let words = width - 2 * ListMetrics.horizontalInset - TaskRowHeight.titleInset
         let items = facts.items(in: words)
+        guard LetterWidths.title.most(facts.title) <= words || TitleLines.isCertain(facts.title, width: words) else { return false }
         return max(TaskRowFacts.width(items), TaskRowFacts.width([facts.group].compactMap(\.self))) <= words
     }
 
@@ -133,7 +134,7 @@ final class TaskRowPicture: NSView {
             x += put(item, x: x, y: y, scale, context) + TaskRowFacts.gap
         }
         if let group = facts.group {
-            if facts.arrangement(in: right - left).isTwoLines { y += TaskRowHeight.metaLine + ListMetrics.rowLineGap }
+            if facts.arrangement(in: right - left).isTwoLines { y += (facts.items.isEmpty ? 0 : TaskRowHeight.metaLine) + ListMetrics.rowLineGap }
             put(group, x: right - TaskRowFacts.width(group), y: y, scale, context, symbolLast: true)
         }
     }
