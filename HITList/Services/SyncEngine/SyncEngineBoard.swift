@@ -45,7 +45,7 @@ final class SyncEngineBoard {
     private(set) var actions: Actions?
     /// While the engine is in trouble: when it asks iCloud again by itself (`SyncEngine.pumpAfter`); past while it asks.
     private(set) var nextTry: Date?
-    /// How long HITList has waited for iCloud in tries it answered nothing in, since it last answered; 0 when it has.
+    /// How long HITList has asked iCloud in vain, since it last answered; 0 when it has.
     private(set) var unanswered: TimeInterval = 0
     /// One plain line per thing the engine did, for the sync log, with what the log keeps of it as fields; set by whoever
     /// shows the log.

@@ -237,9 +237,12 @@ final class SyncEngineAskingTests: XCTestCase {
         /// runs and only the pump's wait is, or all is well and nothing is.
         func quiet() async {
             await until("everybody waits", at: { "\(phone.clock.now) s: \(String(describing: phone.board.status?.state)), \(phone.clock.asleep) asleep, \(phone.lines.all.suffix(6))" }) {
-                let isHanging = await phone.fake.isHanging
                 await phone.engine.settle()
-                guard phone.engine.syncsAsked == 0 else { return isHanging && phone.clock.asleep == 1 }
+                guard phone.engine.syncsAsked == 0 else {
+                    // In this order: a patience that is counted now is the newest request's, and so is what hangs after it.
+                    guard phone.clock.asleep == 1 else { return false }
+                    return await phone.fake.isHanging
+                }
                 guard phone.board.status?.state == .idle else { return false }
                 return phone.clock.asleep == (phone.board.status?.lastError == nil ? 0 : 1)
             }
@@ -413,8 +416,8 @@ final class SyncEngineAskingTests: XCTestCase {
         await until("the short one is counted") { phone.clock.untilNext == 30 }
     }
 
-    /// The VPN of 2026-12-30, up and carrying nothing: after a minute of waiting for answers that do not come the page names it,
-    /// and the first answer takes the line away. The hours in between two looks at the phone are no waiting.
+    /// The VPN of 2026-12-30, up and carrying nothing: after a minute of asking in vain the page names it, and the first answer
+    /// takes the line away. The hours in between two looks at the phone are no asking.
     func testAMinuteWithoutAnAnswerOverAVPNNamesIt() async throws {
         let phone = phone()
         await phone.engine.start()
@@ -436,7 +439,7 @@ final class SyncEngineAskingTests: XCTestCase {
         XCTAssertNil(note(), "half a minute may be anything")
         phone.clock.standStill(for: 7200)
         await silence([15, 60])
-        XCTAssertEqual(phone.board.unanswered, 105, "two hours in a pocket are not counted")
+        XCTAssertEqual(phone.board.unanswered, 30 + 45 + 75, "of two hours in a pocket no more than a wait is counted")
         XCTAssertEqual(note(), SyncWords.tunnelNote)
         let answer = await phone.engine.syncNow(reason: "a test")
         XCTAssertEqual(answer, .done)

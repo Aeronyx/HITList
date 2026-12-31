@@ -553,14 +553,15 @@ arrives and counts what waits, and is tried again on return to the app only (nev
 number when changes are waiting ("3 changes waiting to go to iCloud"). No comparison of every record, no gates, no
 guessing; Check iCloud… stays as the person's own audit.
 
-**iCloud that can't be reached is no fault and never red** (round 45). Once the tries of T16 have failed the marks read as
-offline does, struck through in gray: "Can't reach iCloud, 3 changes wait. Trying again in 20 s", with **Try Now** where
-the words stand (Settings → iCloud & data, Settings → Account, Sharing…; the bolt opens the first of them, and counts no
-seconds itself: at rest it draws nothing). Busy is hollow, in the same words. While the network runs through a VPN and
-HITList has waited a minute for answers without a single one, a second line says "A VPN is on. If this lasts, turn it off
-and on.": what is known and what helps, no diagnosis. What does not pass by itself says so after two minutes in which the
-app ran, never on the strength of the hours it was away. **Nobody reads a code, a domain or a name of CloudKit's**:
-`CloudErrorWords` has plain words for every `CKError.Code`, and a test takes all of them down every road to a person's eyes.
+**iCloud that can't be reached is no fault and never red** (round 45). Once the tries of T16 have failed the marks
+read as offline does, struck through in gray: "Can't reach iCloud, 3 changes wait. Trying again in 20 s", with **Try
+Now** where the words stand (Settings → iCloud & data, Settings → Account, Sharing…; the bolt opens the first of them,
+and counts no seconds itself: at rest it draws nothing). Busy is hollow, in the same words. While the network runs
+through a VPN and HITList has asked in vain for a minute (its tries and the waits between them, never the hours an app
+was away), a second line says "A VPN is on. If this lasts, turn it off and on.": what is known and what helps, no
+diagnosis. What does not pass by itself says so after two minutes in which the app ran, never on the strength of the
+hours it was away. **Nobody reads a code, a domain or a name of CloudKit's**: `CloudErrorWords` has plain words for
+every `CKError.Code`, and a test takes all of them down every road to a person's eyes.
 
 ## 11. Moving from the mirror
 

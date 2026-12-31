@@ -277,6 +277,38 @@ final class PatientTransportTests: XCTestCase {
         XCTAssertNil(after.lastError)
     }
 
+    /// A tunnel may refuse at once instead of swallowing everything: the time without an answer is then in the waits between the
+    /// tries. They count, the hours in a pocket do not, and an answer or another path begins afresh.
+    func testTheTimeAskedInVainCountsTheWaitsAndNotTheHoursAway() async throws {
+        let phone = try await Phone().ready()
+        func fail() async {
+            await phone.road.trouble(network(), times: 3)
+            let sync = Task { try await phone.core.syncNow() }
+            for _ in 0..<2 {
+                await until { phone.clock.untilNext == 1 }
+                phone.clock.advance(by: 1)
+            }
+            _ = await sync.result
+        }
+        var asked: TimeInterval { phone.around.tries.last?.unanswered ?? 0 }
+        await fail()
+        XCTAssertEqual(asked, 2)
+        for wait in [30.0, 30] { // the pump's, in front
+            phone.clock.advance(by: wait)
+            await fail()
+        }
+        XCTAssertEqual(asked, 66, "a minute has gone by, and nothing was ever answered")
+        phone.clock.standStill(for: 7200)
+        await fail()
+        XCTAssertEqual(asked, 66 + 45 + 2, "not the two hours in between")
+        await phone.patient.sign(.path)
+        await fail()
+        XCTAssertEqual(asked, 2, "over another path nothing is known yet")
+        try await phone.core.syncNow()
+        await fail()
+        XCTAssertEqual(asked, 2, "and an answer ends it")
+    }
+
     /// Every fourth silent try in a row may take a minute: a network on which iCloud's first answer takes twenty seconds
     /// still syncs.
     func testANetworkSlowerThanFifteenSecondsStillGetsThere() async throws {

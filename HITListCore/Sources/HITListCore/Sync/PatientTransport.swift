@@ -130,8 +130,12 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
     private var drops = 0
     /// Tries given up while they may have been moving, since the last that ended well: the line is slower than thought.
     private var slow: [SyncWork: Int] = [:]
-    /// How long was waited in tries iCloud answered nothing in, since it last answered (`SyncTry.unanswered`).
+    /// How long iCloud has been asked in vain, since it last answered (`SyncTry.unanswered`), and the end of the last such try.
     private var unanswered: TimeInterval = 0
+    private var unansweredUntil: TimeInterval?
+    /// The longest wait between two tries that still counts as asking: a little more than the pump's in front
+    /// (`SyncPump.longestInFront`). Longer than that the app was put away.
+    private static let longestWait: TimeInterval = 45
     /// Until when iCloud asked to be left alone, and in which words.
     private var limit: (until: TimeInterval, trouble: SyncTrouble)?
     /// The last fetch, or the last fetch or send, ended in trouble the brain was told.
@@ -181,7 +185,7 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
         if sign != .answer { isInTrouble = false }
         if sign.isNewStart { silent = 0 }
         if sign.isPlain { drops = 0 }
-        if sign == .path { unanswered = 0 }
+        if sign == .path { heardAtLast() }
         for (work, rest) in rests where !rest.isBinding { wake(work, rest) }
         for trip in Array(trips.values) where hangs(trip, sign) {
             if !sign.isPlain { drops += 1 }
@@ -239,7 +243,7 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
             }
             if isFree { free += 1; since = clock.now } else { counted += 1 }
             if outcome.ending == .silent { silent += 1 }
-            if !isFree, !trip.isAnswered, trouble.kind == .network { unanswered += clock.now - trip.began }
+            if !isFree, !trip.isAnswered, trouble.kind == .network { askedInVain(trip) }
             if trouble.isBinding, let wait = trouble.retryAfter { limit = (clock.now + wait, trouble) }
 
             let next = isStopped ? nil
@@ -256,6 +260,19 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
             if let thrown = outcome.thrown { throw thrown }
             return // told, not thrown: iCloud was reached, and something of it could not be read
         }
+    }
+
+    /// Counts the try, and the wait before it. (A dead tunnel may refuse at once instead of swallowing everything: the time is
+    /// then in the waits.)
+    private func askedInVain(_ trip: Trip) {
+        let from = unansweredUntil.map { max($0, trip.began - Self.longestWait) } ?? trip.began
+        unanswered += clock.now - from
+        unansweredUntil = clock.now
+    }
+
+    private func heardAtLast() {
+        unanswered = 0
+        unansweredUntil = nil
     }
 
     /// How soon another try is worth it after `trouble`; nil: not inside this sync.
@@ -468,7 +485,7 @@ public actor PatientTransport: SyncTransport, SyncTransportDelegate {
     private func answered(_ work: SyncWork) {
         silent = 0
         drops = 0
-        unanswered = 0
+        heardAtLast()
         guard let trip = trips[work] else { return }
         trip.isAnswered = true
         trip.records = 0

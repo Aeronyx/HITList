@@ -145,8 +145,8 @@ public struct SyncTry: Equatable, Sendable {
     public var after: SyncSurroundings
     /// Another try of the same sync follows, this many seconds later; nil: none does, and the brain hears of the trouble.
     public var next: TimeInterval?
-    /// How long HITList has waited, in all its tries since iCloud last answered anything, for an answer that did not come; 0
-    /// when it has answered. Time in which the app was suspended is no waiting.
+    /// How long HITList has asked in vain since iCloud last answered anything: its tries and the waits between them, and never
+    /// the hours an app was suspended in; 0 when iCloud has answered.
     public var unanswered: TimeInterval
 
     public init(work: SyncWork, ending: Ending, trouble: SyncTrouble?, number: Int, of: Int, took: TimeInterval, wasAnswered: Bool,

@@ -86,8 +86,8 @@ enum SyncWords {
     /// iPhone, 2026-12-30: a VPN was up and carried nothing for half an hour, to iCloud and to everyone else. It names what
     /// is known (a VPN is on) and what helps if that is it, and claims nothing more.
     static let tunnelNote = "A VPN is on. If this lasts, turn it off and on."
-    /// How long HITList must have waited for iCloud without a single answer for that (`SyncTry.unanswered`): a minute of
-    /// waiting, a minute or two by the clock, and never the hours an app was suspended.
+    /// How long HITList must have asked iCloud without a single answer for that (`SyncTry.unanswered`): its tries and the waits
+    /// between them, never the hours the app was suspended.
     static let tunnelNoteAfter: TimeInterval = 60
 
     static func tunnelNote(trouble: SyncTrouble?, unanswered: TimeInterval, hasTunnel: Bool, isOnline: Bool) -> String? {
