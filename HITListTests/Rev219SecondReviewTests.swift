@@ -476,10 +476,12 @@ final class Rev219WholeAppTests: XCTestCase {
     // MARK: A swipe
 
     /// Two fingers as the app gets them, through its queue: a scroll view follows a gesture by taking its events from there
-    /// itself, so they are all in it.
+    /// itself, so they are all in it. All of one moment: with the time it took the test to make them between them, a few milliseconds on a busy
+    /// Mac, AppKit saw a flick in them now and then, and the list glided on for 2,000 points.
     private func fingers(at point: NSPoint, first: (dx: Int32, dy: Int32), then steps: [(dx: Int32, dy: Int32)]) {
+        let now = ProcessInfo.processInfo.systemUptime
         func post(_ dx: Int32, _ dy: Int32, _ phase: Int64) {
-            NSApp.postEvent(Rev219ScrollTests.wheel(window, at: point, dx: dx, dy: dy, phase: phase), atStart: false)
+            NSApp.postEvent(Rev219ScrollTests.wheel(window, at: point, dx: dx, dy: dy, phase: phase, time: now), atStart: false)
         }
         post(first.dx, first.dy, 1)
         for step in steps { post(step.dx, step.dy, 2) }
