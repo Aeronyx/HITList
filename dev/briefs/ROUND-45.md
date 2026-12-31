@@ -57,6 +57,78 @@ The supervisor's own: the tests GitHub fails, the screen tests 1.0.3 never ran, 
   that launches the app gave up after a second (14 times in three days; four times the phone then stayed behind, once for over two and a half hours). Both are in brief 240 now.
 - **GitHub**: "Yes, push to test": the round's finished branch may be pushed so that macOS 26 is asked before the release. `master` and the release are theirs.
 
-## Decided by the supervisor (George's to reverse)
+## What became of it
 
-Each brief lists its own.
+- **240 Sync.** Two faults. A push that launched the app was given up after a second, because the engine was still starting: the phone then stayed behind until it was
+  opened. And on a network that carried nothing each request hung for a minute. Now a push waits for the engine and is held awake while it does; a request iCloud
+  leaves unanswered is given up after 15 silent seconds and asked again at once (`PatientTransport`, T17 in `SYNC-ENGINE.md`); at most half a minute between two tries
+  while HITList is open; any sign that the network is back starts one. The words are gray and plain, with Try Now, and no error code is left in the app.
+- **241 The Mac's lists.** The system's list learned a row's height by building it, 10.8 ms for one of ours where a fast flick brings two or three in every
+  8.3 ms, and guessed the end. They are a table of our own now (`Views/TaskTable/`), told every height beforehand, which draws a row as a picture ("ink") until
+  somebody needs the live one. This Mac, optimized build, 600 and 3,000 tasks, 18 fast flicks a run:
+
+  | | the system's list | now |
+  |---|---|---|
+  | a frame, in the middle (99 of 100 under) | 11 to 13 ms (17 to 24) | 2.7 to 3.4 (5 to 7) |
+  | the longest while moving | 19 to 49 ms | 6 to 10, and two single ones of 83 nobody has explained |
+  | frames that came too late, per flick | 27 to 29 | 0 to 0.2 |
+  | the end, as a page of 600 / 3,000 opens | 25,000 / 125,000 pt short | right |
+  | Today with 3,000 tasks opens in | 728 ms | 515 ms |
+
+  On macOS 26, and on a screen of one pixel a point, rows are live only (9.4 ms, 16 at the 99th percentile): there the picture is not proven the same to the
+  pixel. When the list comes to rest one frame takes 21 to 36 ms, as the row under the mouse becomes live; nothing moves then.
+- **242 The date menu.** Rows first (Today, Tomorrow, This weekend, Next week, No date), then Pick a date…, Time and Repeat in the same card, with a way back. From the
+  bottom of the iPhone, in the keyboard's place in quick add; on the Mac beside the title, never over it. One component for the editor, quick add, a row, the board,
+  Shared Tasks and Review Inbox.
+- **243 The home bar.** Browse is the fourth button; the Flipboard is the round button at the bottom left, its page untouched; two controls at the top right everywhere.
+- **244 Texts.** The description's tools stand right at its box; one place decides the Mac's pointer (`HITPointer`); the label that hides a task from Claude shows a lock.
+- **245 Sounds, colors, spelling.** New sounds (a pump and a soft shot), the old ones one choice away (Extras → Sound set → Classic); a color wheel with a hex field; American spelling.
+- **246 The badge, updates, switches.** Tasks due today on the icon, on by default; an update that is out is said once and then by a dot on the gear; a switch that becomes
+  a task is due today until it is flipped, never overdue.
+- **247 The owed reviews.** Nine faults in the description's editor, six in sorting by hand, eleven in the rest, all mended with tests that failed before.
+- **The review of 240** (two reviewers' work in one: told to lose a task). Five faults, each with a test that failed before: a correction made right after adding a task was taken back by the device's own earlier save when
+  that save's answer was lost (new with 240); a task deleted while its save was on its way came back (1.0.3 too); a slow line never finished its first fetch (new
+  with 240); "1 change waiting" for good after a reset (1.0.3 too); "sign in again" never said to somebody who looks for less than two minutes at a time. Then
+  about 18,000 histories of three devices with everything at once, none lost.
+
+## Decided by the supervisor and the builders (George's to reverse)
+
+- **Flipboard's button** covers the check circle of the row under it until one scrolls. Undo messages stand above the two round buttons. On a folded Duo it stands left of the "+".
+- **Browse** pressed again goes to its top, then into its search; leaving it closes the Group that was open; the start screen can be Browse.
+- **Dates**: a row's Reschedule… opens the menu, no longer a submenu (one click more on the Mac); on a weekend the third choice is "Next weekend"; quick add's card stands about 130 pt higher
+  while the menu is up; T, M, W and N take the four days.
+- **Sounds**: who had picked Bubble or Drop by hand gets the new set once, as everybody on the old default does; a sound of one's own, or none, stays. Picking a set plays its two sounds.
+- **The badge**: today's tasks only (the overdue ones are a choice); it counts switches that are due; the Mac's goes when HITList quits. On the iPhone up to 8 of the 60 places for reminders keep it right.
+- **Updates** are looked for every four hours, from the project's own page on GitHub; TestFlight opens where it was left.
+- **Switches**: a missed switch of a board stays a task after the board's reset; one with a time reminds again each day; the Flipboard's own tiles still say "3 days overdue", the page being left as it is.
+- **Cards**: one that is taken away by a new task, a reminder or another list saves what was typed instead of asking; ⌘N leaves a begun card alone; if two devices changed the same line of a
+  description both versions stay, the typed one first.
+- **@private**: the "@" itself turns into the lock.
+- **The Mac's lists**: a row's pencil and calendar come once the list rests, not while it moves; a day's header covers what goes by under it (4 pt showed through); the line
+  through a finished title of several lines lies on its words (the iPhone's still runs through the first line's middle).
+
+## Proof on the merged tree
+
+- **This Mac** (macOS 27.3.1, Xcode 27.3), full depth, with 1.0.4 (42) set as the release sets it: core 1,927 tests and the Mac 4,124, 0 failures, 42 skipped.
+- **The iPhone's suite** (iOS 27.2 simulator): 3,797 tests, 0 failures, 12 skipped. Screen tests on an iPhone 16: 247 of 58 classes, everything the round touched among them; on
+  an iPhone SE, a folded iPhone Duo and an iPad mini what differs there. What failed was looked at in its recording: two faults of the app (the color wheel, VoiceOver's word for the
+  dot on the gear), the rest the tests' own.
+- **macOS 26.7.3 and iOS 26, on GitHub**: @@GITHUB@@
+- **The real iCloud** (Development, side stores), twice, the second time with the review's mends in: two devices changing the same tasks and a third fetching 3,009 records, with
+  some thirty requests cut off on purpose each time and apps killed on the way. The same on every device and in iCloud, record by record.
+- **The update for real**: 1.0.3 with 46 rows and its settings on a simulator, 1.0.4 over it, opened twice: every row the same. The engine launched cold twice: no crash,
+  and the system's half minute given back.
+- `scripts/connector-e2e.sh`: 35 of 35. Release builds of both apps with Xcode 27.3.
+
+## Not proven
+
+- George's own iPhone and Mac by hand: how the new sounds sound (nobody has heard them), a real trackpad on the Mac's lists, the badge with the app closed for days, a push that
+  launches the app on a real phone (`Sync for a push: done (… the engine was still starting)` in the Sync Log says it).
+- VoiceOver was read by its elements, not listened to. On the Mac's lists: made-up drags and right clicks only, no Tab, no two windows, no sync in mid-flick.
+
+## Left open
+
+- "Move it to 5 PM" said to Siri about an overdue task keeps the old day (worth asking George).
+- Two devices that both confirm a description while apart: the later one wins whole. A Group deleted elsewhere is made again by a card still open in it.
+- Sorting by hand keeps one number for two lists (the Inbox's and a Group's): a number per list is a change of the model.
+- ⌘Return in a Mac title still loses letters an input method is composing. Claude's connector rounds a color to the nearest of the ten.
