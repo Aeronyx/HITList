@@ -325,6 +325,23 @@ final class Review247DescriptionTests: XCTestCase {
         XCTAssertEqual(draft.notes, "from the other device\n")
     }
 
+    // MARK: Paste
+
+    /// A styled list whose items have tabs in them ("Milk", a tab, "2", a tab, "bottles"), as a table made a list or Word gives it. macOS reads
+    /// the bullet as no letter any more, and the first words were taken for it and thrown away.
+    func testAStyledListKeepsTheWordsBeforeItsTabs() {
+        let list = NSMutableParagraphStyle()
+        list.textLists = [NSTextList(markerFormat: .disc, options: 0)]
+        let bold = HighlightPlatformFont(name: "Helvetica-Bold", size: 12)!
+        func pasted(_ text: String) -> String { NotesPasteboard.notes(NSAttributedString(string: text, attributes: [.paragraphStyle: list, .font: bold])).text }
+        XCTAssertEqual(pasted("Milk\t2\tbottles\nTea"), "•\tMilk\t2\tbottles\n•\tTea")
+        XCTAssertEqual(pasted("12\tEggs\tlarge"), "•\t12\tEggs\tlarge")
+        // The marker, where it does stand there, with a tab before it and without.
+        XCTAssertEqual(pasted("\t•\tMilk\t2\tbottles\n\t•\tTea"), "•\tMilk\t2\tbottles\n•\tTea")
+        XCTAssertEqual(pasted("•\tMilk\t2\tbottles\n•\tTea"), "•\tMilk\t2\tbottles\n•\tTea")
+        XCTAssertEqual(pasted("\t3.\tMilk\t2\tbottles\n4)\tTea\n\tb.\tJam"), "3.\tMilk\t2\tbottles\n4.\tTea\n•\tJam")
+    }
+
     // MARK: A save that fails
 
     private func sql(_ file: URL, _ words: String) {
