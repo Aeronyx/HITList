@@ -76,10 +76,16 @@ final class MacListScrollTests: XCTestCase {
 
     // MARK: A row in ink
 
+    /// Before macOS 27, and on a screen of one pixel a point, the app has live rows alone.
+    private func skipWhereNoRowIsInk() throws {
+        try XCTSkipUnless(TaskRowPicture.isTheLiveRow(scale: stage.window.backingScaleFactor), "no row is ink on this macOS and screen")
+    }
+
     /// The mouse comes to a row, and the live one with its two tools is there; it goes on, and stops where the list scrolls under it.
     func testTheRowUnderTheMouseIsLiveAndHovered() throws {
         try XCTSkipUnless(MadeUpMouse.isFelt, "SwiftUI's hover does not answer a made-up mouse on this macOS")
         try open(.inbox)
+        try skipWhereNoRowIsInk()
         MadeUpMouse.leave()
         stage.go(to: 1500)
         EventLoop.wait(0.4)
@@ -111,6 +117,7 @@ final class MacListScrollTests: XCTestCase {
     /// A press finds the live row: one on the check circle completes the task.
     func testAPressOnARowInInk() throws {
         try open(.group)
+        try skipWhereNoRowIsInk()
         stage.go(to: 2000)
         // One that does not repeat: that would only move to its next day.
         func repeats(_ cell: TaskTableCell) -> Bool {
@@ -365,6 +372,17 @@ final class MacListScrollTests: XCTestCase {
         }
         EventLoop.wait(0.5)
         XCTAssertEqual(try XCTUnwrap(stage.first).y, first.y, accuracy: 0.5, "and so it stands")
+        // One width on the heels of another, the rows live: what one says of the width before is not heard.
+        TaskTableRecord.isAlwaysLive = true
+        defer { TaskTableRecord.isAlwaysLive = false }
+        stage.go(to: 6000)
+        EventLoop.wait(0.5)
+        for width in [800.0, 1300, 780, 1240, 820, 1100] {
+            stage.window.setFrame(NSRect(origin: stage.window.frame.origin, size: NSSize(width: width, height: 860)), display: true)
+        }
+        EventLoop.wait(0.5)
+        stage.go(to: 4000)
+        EventLoop.wait(0.3)
         let length = stage.look().length
         XCTAssertEqual(stage.seeAll(), length, accuracy: 0.5)
         XCTAssertEqual(TaskTableRecord.corrections, [])

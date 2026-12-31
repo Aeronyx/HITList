@@ -337,9 +337,12 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     private var sizer: NSHostingView<AnyView>?
 
     /// A live line says how tall it is by itself: "Add task" opens its card, and no reckoning is left alone with a mistake.
-    private func hasMeasured(_ id: TaskTableLine.ID, _ height: CGFloat) {
-        let height = TaskRowHeight.onPixels(height, scale: scale)
-        guard isReady, !hasLeft, let known = heights[id], abs(known - height) > 0.25 else { return }
+    ///
+    /// It says so a moment after it was laid out, and the list may be of another width by then, which it was reckoned for: what is said of the width
+    /// before is not heard. (Heard, a title had a line too many for a moment, or for good when it was out of sight by the time it could speak again.)
+    private func hasMeasured(_ id: TaskTableLine.ID, _ size: CGSize) {
+        let height = TaskRowHeight.onPixels(size.height, scale: scale), isWidthBefore = abs(size.width - width) > 0.5
+        guard isReady, !hasLeft, !isWidthBefore, let known = heights[id], abs(known - height) > 0.25 else { return }
         #if DEBUG
         if id != .add { TaskTableRecord.corrections.append("\(known) was \(height): \(lines.first { $0.id == id }?.task?.title ?? "\(id)")") }
         #endif
@@ -514,15 +517,12 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         case never
     }
 
-    /// Known to be the live row to the pixel on macOS 27 and a screen of two pixels a point. On macOS 26 it was half a point off
-    /// (2026-12-31), and a row would twitch as the mouse comes to it.
     private var isInkTheLiveRow: Bool {
         #if DEBUG
         // Their tests are about when a row is which, on any Mac.
         if TaskTableRecord.goesByKeyboard != nil { return true }
         #endif
-        guard scale == 2 else { return false }
-        if #available(macOS 27, *) { return true } else { return false }
+        return TaskRowPicture.isTheLiveRow(scale: scale)
     }
 
     private var inkIs: Ink {
@@ -655,7 +655,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         return facts
     }
 
-    private func hosted(_ line: TaskTableLine, measured: @escaping (CGFloat) -> Void) -> Hosted {
+    private func hosted(_ line: TaskTableLine, measured: @escaping (CGSize) -> Void) -> Hosted {
         let insets: EdgeInsets = switch line {
         case .header: EdgeInsets(top: TaskTableRowView.headerMargin, leading: 0, bottom: TaskTableRowView.headerMargin, trailing: 0)
         case .add: ListMetrics.rowInsets(compact: false)

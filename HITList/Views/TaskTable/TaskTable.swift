@@ -122,14 +122,14 @@ struct TaskTableHosted<Content: View>: View {
     let insets: EdgeInsets
     let environment: EnvironmentValues
     /// Told how tall it is by itself.
-    let measured: (CGFloat) -> Void
+    let measured: (CGSize) -> Void
     let content: Content
 
     var body: some View {
         content
             .padding(insets)
             .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { measured($0) }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.self, environment)
             .id(id)

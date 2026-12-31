@@ -11,6 +11,13 @@ import HITListCore
 /// each other, so a change of `TaskRow`'s looks that is not made here too fails there). It answers nothing: the list makes the row live
 /// before the mouse, a key or VoiceOver gets to it (`TaskTableController.look`).
 final class TaskRowPicture: NSView {
+    /// Known to be the live row to the pixel on macOS 27 and a screen of two pixels a point. On macOS 26 it was half a point off (2026-12-31),
+    /// and a row would twitch as the mouse comes to it.
+    static func isTheLiveRow(scale: CGFloat) -> Bool {
+        guard scale == 2 else { return false }
+        if #available(macOS 27, *) { return true } else { return false }
+    }
+
     private(set) var facts: TaskRowFacts?
     private var compact = false
     private let ink = Ink()
