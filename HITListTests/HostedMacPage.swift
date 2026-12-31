@@ -48,10 +48,14 @@ final class HostedMacPage {
     var rows: [Int] { (0..<table.numberOfRows).filter { Self.mouse(in: rowView(at: $0)) != nil } }
 
     private func rowView(at index: Int) -> NSView { table.rowView(atRow: index, makeIfNecessary: true)! }
-    /// The view of a row that hears the mouse. A row that is ink hears none: the live one comes as the mouse gets there (`MacListScrollTests`),
-    /// and here it has.
+    /// The view of a task's row that hears the mouse. In our own table a row that is ink hears none: the live one comes as the mouse gets there
+    /// (`MacListScrollTests`), and here it has. (Not told by its tracking area: a row that was just made has none yet.)
     private static func mouse(in rowView: NSView) -> NSView? {
-        if let cell = all(rowView).lazy.compactMap({ $0 as? TaskTableCell }).first, cell.isInk { cell.comesAlive(cell) }
+        if let cell = all(rowView).lazy.compactMap({ $0 as? TaskTableCell }).first {
+            guard case .row? = cell.line else { return nil }
+            if cell.isInk { cell.comesAlive(cell) }
+            return cell.host
+        }
         return all(rowView).first { view in view.trackingAreas.contains { $0.owner === view } }
     }
 

@@ -361,7 +361,7 @@ private struct InboxContent: View {
         let tomorrow = TaskRescheduling.QuickDate.tomorrow.date(now: now)
         switch row.kind {
         case .own(let task): popouts.move(task, to: tomorrow, in: context)
-        case .shared(let shared): try? popouts.moveShared(shared, to: tomorrow)
+        case .shared(let shared): _ = try? popouts.moveShared(shared, to: tomorrow)
         }
     }
 

@@ -193,6 +193,13 @@ final class MacListScrollMeasurements: XCTestCase {
         }
     }
 
+    /// What else the app does on the main thread after a list was filled: the frames that are dear though the list has nothing to do in them.
+    func testWhatElseTakesTime() throws {
+        try each { stage, name in
+            for line in MainThreadNotes.take(least: 0.04, { EventLoop.wait(12) }) { say("\(name) at rest | \(line)") }
+        }
+    }
+
     /// The window drawn narrower and wider, a step in every frame.
     func testWhatAResizeCosts() throws {
         try each { stage, name in

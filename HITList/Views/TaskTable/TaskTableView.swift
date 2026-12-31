@@ -117,6 +117,9 @@ final class TaskTableRowView: NSTableRowView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        // On its way to another place the row is in it already, and Core Animation draws the way. (By itself AppKit would redraw the row at every
+        // step, and so take it there step by step.)
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
         for layer in [ground, hairline] {
             layer.actions = ["position": NSNull(), "bounds": NSNull(), "backgroundColor": NSNull(), "hidden": NSNull()]
         }
@@ -124,6 +127,11 @@ final class TaskTableRowView: NSTableRowView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func setFrameSize(_ size: NSSize) {
+        if size != frame.size { needsDisplay = true }
+        super.setFrameSize(size)
+    }
 
     override func layout() {
         super.layout()
@@ -175,10 +183,23 @@ final class TaskTableCell: NSView {
         picture?.frame = bounds
     }
 
+    /// The live line stands behind the picture, laid out, and is only to be shown.
+    var isPrepared: Bool { isInk && host?.superview === self }
+
+    func prepare(_ host: NSView) {
+        if self.host !== host { self.host?.removeFromSuperview() }
+        self.host = host
+        host.isHidden = true
+        host.frame = bounds
+        addSubview(host, positioned: .below, relativeTo: picture)
+        host.layoutSubtreeIfNeeded()
+    }
+
     /// The live line in the same moment that the picture goes: laid out and drawn before either is seen.
     func show(_ host: NSView) {
         if self.host !== host { self.host?.removeFromSuperview() }
         self.host = host
+        host.isHidden = false
         if host.superview !== self {
             host.frame = bounds
             addSubview(host)

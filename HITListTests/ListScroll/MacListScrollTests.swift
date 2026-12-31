@@ -354,6 +354,16 @@ final class MacListScrollTests: XCTestCase {
             XCTAssertEqual(now.row, first.row, "\(width)")
             XCTAssertEqual(now.y, first.y, accuracy: 0.5, "\(width)")
         }
+        // Drawn by hand: another width in every frame, and the rows in sight are as tall as they need at each.
+        for step in 1...40 {
+            stage.window.setFrame(NSRect(origin: stage.window.frame.origin, size: NSSize(width: 1100 - 8 * CGFloat(step), height: 860)), display: true)
+            EventLoop.wait(0.004)
+            let now = try XCTUnwrap(stage.first)
+            XCTAssertEqual(now.row, first.row, "step \(step)")
+            XCTAssertEqual(now.y, first.y, accuracy: 0.5, "step \(step)")
+        }
+        EventLoop.wait(0.5)
+        XCTAssertEqual(try XCTUnwrap(stage.first).y, first.y, accuracy: 0.5, "and so it stands")
         let length = stage.look().length
         XCTAssertEqual(stage.seeAll(), length, accuracy: 0.5)
         XCTAssertEqual(TaskTableRecord.corrections, [])

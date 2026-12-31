@@ -154,9 +154,9 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         // SwiftUI lays a page out once in no room at all: no row is made for that.
         guard new > 200, new != width, !hasLeft else { return }
         width = new
-        heights = [:]
         guard isReady else {
             isReady = true
+            readyAt = Self.clock
             isChanging = true
             table.reloadData()
             table.learnItsLength()
@@ -164,8 +164,44 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
             lookLater(rest)
             return select()
         }
+        // While somebody draws the window wider, or the sidebar goes, there is another width in every frame, and breaking all the titles of a
+        // long list anew takes longer than that: the rows round the ones in sight are measured, the others once the width stands.
+        guard lines.count > 200, Self.clock - readyAt > 1 else { return measureAgain(0..<lines.count) }
+        resizedAt = Self.clock
+        let clip = scroll.contentView.bounds, near = table.rows(in: clip.insetBy(dx: 0, dy: -clip.height / 2))
+        measureAgain(near.lowerBound..<min(near.upperBound, lines.count))
+        measureTheOthersLater()
+    }
+
+    private var readyAt: TimeInterval = 0
+    private var resizedAt: TimeInterval = 0
+    /// Rows out of sight are as tall yet as they were in another width.
+    private var isBehind = false
+
+    private func measureTheOthersLater() {
+        guard !isBehind else { return }
+        isBehind = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.hasLeft else { return }
+                self.isBehind = false
+                Self.clock - self.resizedAt < 0.14 ? self.measureTheOthersLater() : self.measureAgain(0..<self.lines.count)
+            }
+        }
+    }
+
+    private func measureAgain(_ rows: Range<Int>) {
         let before = standing()
-        note(IndexSet(integersIn: 0..<lines.count))
+        var changed = IndexSet()
+        for row in rows where !isGone(lines[row]) {
+            let id = lines[row].id, was = heights[id]
+            // How tall "Add task" is, its card says.
+            if id == .add { continue }
+            heights[id] = nil
+            if height(of: lines[row]) != was { changed.insert(row) }
+        }
+        guard !changed.isEmpty else { return }
+        note(changed)
         stand(as: before, by: nil)
     }
 
@@ -467,14 +503,15 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         }
     }
 
-    /// One row in a frame, the one under the mouse first, so that a scroll which begins meanwhile waits for no more than one.
+    /// One row at a time, the one under the mouse first, built in one frame and shown in the next, so that a scroll which begins meanwhile waits
+    /// for no more than that.
     private func look() {
         guard !hasLeft, isReady else { return }
         guard !isMoving || wantsAll else { return lookLater(rest) }
         let wanted = wantedCells()
         guard let first = wanted.first else { return }
-        comeAlive(first)
-        if wanted.count > 1 { lookLater(1.0 / 120) }
+        if first.isPrepared { comeAlive(first) } else { prepare(first) }
+        if first.isInk || wanted.count > 1 { lookLater(1.0 / 120) }
     }
 
     /// In a list sorted by hand a row that is carried is let go between two others, which say where (`HandDropZone`).
@@ -485,7 +522,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         let mouse = rowUnderTheMouse, chosen = page.selection.wrappedValue, wantsAll = wantsAll || inkIs != .atRest
         var cells: [(cell: TaskTableCell, distance: Int)] = []
         table.enumerateAvailableRowViews { view, row in
-            guard view.numberOfColumns > 0, let cell = view.view(atColumn: 0) as? TaskTableCell, cell.isInk, row < lines.count else { return }
+            guard view.numberOfColumns > 0, let cell = view.view(atColumn: 0) as? TaskTableCell, cell.isInk, row < lines.count, !isGone(lines[row]) else { return }
             guard wantsAll || row == mouse || (chosen != nil && lines[row].selection == chosen) else { return }
             cells.append((cell, abs(row - (mouse ?? 0))))
         }
@@ -501,8 +538,19 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     }
 
     private func comeAlive(_ cell: TaskTableCell) {
-        guard cell.isInk, let line = lines.first(where: { $0.id == cell.line }), !isGone(line) else { return }
+        if cell.isPrepared, let host = cell.host { return cell.show(host) }
+        guard let line = lineInInk(cell) else { return }
         fill(cell, with: line, isNeeded: true)
+    }
+
+    private func prepare(_ cell: TaskTableCell) {
+        guard let line = lineInInk(cell) else { return }
+        cell.prepare(host(of: line, for: cell))
+    }
+
+    private func lineInInk(_ cell: TaskTableCell) -> TaskTableLine? {
+        guard cell.isInk, let line = lines.first(where: { $0.id == cell.line }), !isGone(line) else { return nil }
+        return line
     }
 
     private var addCell: TaskTableCell?
@@ -514,13 +562,15 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         cell.comesAlive = { [weak self] in self?.comeAlive($0) }
         if case .gap = line { return cell.showNothing() }
         if !isNeeded, !isLive, let facts = ink(for: line) { return cell.show(facts, compact: page.rows.style(line.section).compact) }
+        cell.show(host(of: line, for: cell))
+    }
+
+    /// The cell's own, with the line in it.
+    private func host(of line: TaskTableLine, for cell: TaskTableCell) -> TaskTableHost<Hosted> {
         let hosted = hosted(line) { [weak self] in self?.hasMeasured(line.id, $0) }
-        if let host = cell.host as? TaskTableHost<Hosted> {
-            withTransaction(transaction) { host.rootView = hosted }
-            cell.show(host)
-        } else {
-            cell.show(TaskTableHost(rootView: hosted))
-        }
+        guard let host = cell.host as? TaskTableHost<Hosted> else { return TaskTableHost(rootView: hosted) }
+        withTransaction(transaction) { host.rootView = hosted }
+        return host
     }
 
     /// What a picture of the line says; nil: only the live row will do.
