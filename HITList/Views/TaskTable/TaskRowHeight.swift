@@ -55,7 +55,8 @@ struct TaskRowHeight {
         if task.dueDate != nil { most += date + gap }
         if task.reminderDate != nil { most += date + gap }
         if !(task.subtasks ?? []).isEmpty { most += 80 }
-        for label in task.labels ?? [] { most += letters.most(label.name) + 14 + gap }
+        // Its "@", and the lock that one of them may have.
+        for label in task.labels ?? [] { most += letters.most(label.name) + 14 + 13 + gap }
         return most
     }
 }

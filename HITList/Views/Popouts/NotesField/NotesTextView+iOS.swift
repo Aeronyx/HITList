@@ -14,7 +14,10 @@ struct NotesTextField: UIViewRepresentable {
     var isEditable: Bool
     var isFocused: Bool
     var formatter: NotesFormatter
+    var foot: CGFloat
     var onFocusChange: (Bool) -> Void
+    /// The Mac's Esc.
+    var onExit: (() -> Void)?
     var onSubmit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -35,6 +38,7 @@ struct NotesTextField: UIViewRepresentable {
     private func apply(to view: NotesUITextView, context: Context) {
         let coordinator = context.coordinator
         view.apply(look: look, placeholder: placeholder)
+        view.foot = foot
         if view.isEditable != isEditable { view.isEditable = isEditable }
         if view.editor.formatter !== formatter { view.editor.formatter = formatter }
         view.openURL = { [openURL = context.environment.openURL] in openURL($0) }
@@ -134,11 +138,14 @@ struct NotesTextField: UIViewRepresentable {
             lastFocus = true
             view.editor.isWriting = view.isEditable
             if !view.isMovingKeyboardForOwner { report(true) }
-            view.showCaretNextTurn()
+            // The line that was tapped may stand where the buttons come.
+            view.showCaretNextTurn(animated: true)
         }
 
         func textViewDidEndEditing(_ textView: UITextView) {
             guard let view = textView as? NotesUITextView else { return }
+            // What was being composed stays as it stands (the next letter would take its place); a word that was only offered goes.
+            if view.isOffered { view.dropOffer() } else if view.isComposing { view.unmarkText() }
             view.wantsFocus = false
             lastFocus = false
             view.editor.isWriting = false
@@ -167,6 +174,8 @@ final class NotesUITextView: UITextView, NotesTextView {
     let editor: NotesEditor
     weak var coordinator: NotesTextField.Coordinator?
     var openURL: (URL) -> Void = { _ in }
+    /// `NotesField.foot`.
+    var foot: CGFloat = 0
     var wantsFocus = false
     private(set) var isMovingKeyboardForOwner = false
     private let placeholderLabel = UILabel()
@@ -233,6 +242,18 @@ final class NotesUITextView: UITextView, NotesTextView {
     }
 
     var isComposing: Bool { markedTextRange != nil }
+
+    /// UIKit says nothing when the last composed letter is taken back: the owner went on holding it, and the editor was deaf to the caret
+    /// (review 247).
+    override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+        super.setMarkedText(markedText, selectedRange: selectedRange)
+        if !isComposing { editor.changed() }
+    }
+
+    override func setAttributedMarkedText(_ markedText: NSAttributedString?, selectedRange: NSRange) {
+        super.setAttributedMarkedText(markedText, selectedRange: selectedRange)
+        if !isComposing { editor.changed() }
+    }
 
     func editText(_ change: () -> Void) {
         inputDelegate?.textWillChange(self)
@@ -463,15 +484,15 @@ final class NotesUITextView: UITextView, NotesTextView {
 
     private var isShowingCaret = false
 
-    /// Keeps the caret's line in sight in the card that scrolls around the field, once the field has its new height: UIKit does so inside
-    /// the text view alone, and the card's foot stands over whatever is lower.
-    func showCaretNextTurn() {
+    /// Keeps the caret's line in sight in the card that scrolls around the field, and the buttons under it, once the field has its new
+    /// height: UIKit does so inside the text view alone, and the card's foot stands over whatever is lower.
+    func showCaretNextTurn(animated: Bool = false) {
         guard !isShowingCaret else { return }
         isShowingCaret = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.isShowingCaret = false
-            self.showCaret()
+            self.showCaret(animated: animated)
         }
     }
 
@@ -485,7 +506,8 @@ final class NotesUITextView: UITextView, NotesTextView {
         guard let page else { return }
         let caret = caretRect(for: end).intersection(bounds)
         guard !caret.isNull, !caret.isInfinite else { return }
-        page.scrollRectToVisible(page.convert(caret.insetBy(dx: 0, dy: -12), from: self), animated: animated)
+        let seen = CGRect(x: caret.minX, y: caret.minY - 12, width: caret.width, height: caret.height + 12 + max(12, foot))
+        page.scrollRectToVisible(page.convert(seen, from: self), animated: animated)
     }
 }
 #endif

@@ -24,7 +24,7 @@ final class SearchCompletedUITests: XCTestCase {
         let inbox = app.buttons["tab-inbox"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 30))
         inbox.tap()
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 10))
         browse.tap()
         let field = app.textFields["browseSearch"]
@@ -80,7 +80,7 @@ final class SearchCompletedUITests: XCTestCase {
         let inbox = app.buttons["tab-inbox"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 30))
         inbox.tap()
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         let field = app.textFields["browseSearch"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         let row = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Completed")).firstMatch
@@ -111,7 +111,7 @@ final class SearchCompletedUITests: XCTestCase {
         let inbox = app.buttons["tab-inbox"]
         XCTAssertTrue(inbox.waitForExistence(timeout: 30))
         inbox.tap()
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 10))
         let row = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Completed")).firstMatch
         for _ in 0..<10 where !(row.exists && row.isHittable) { app.collectionViews.firstMatch.swipeUp(); pause(0.4) }

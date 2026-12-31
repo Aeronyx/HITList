@@ -2,8 +2,8 @@ import SwiftUI
 import HITListCore
 
 // The Repeat menu (brief 97; George, 2026-11-11: "there should be a custom dropdown like when repeating tasks on a
-// calendar"). Wherever a repeat is chosen (the editor's Repeat pill, the quick-add card's Repeat chip, the date card's
-// Repeat button) it is the same list, worded for the task's day by core (`RepeatChoice`): Every day · Every weekday
+// calendar"). Wherever a repeat is chosen (the editor's Repeat pill, the quick-add card's Repeat chip, the date menu's
+// Repeat, `DateMenuRow.repeats`) it is the same list, worded for the task's day by core (`RepeatChoice`): Every day · Every weekday
 // (Mon – Fri) · Every week on Wednesday · Every 2 weeks on Wednesday · Every month on the 11th · Every 3 months on the
 // 11th · Every year on November 11 · Custom… · and, under a hairline once a repeat is set, Don’t repeat. The words
 // after the repeat itself are quieter, as in Todoist's (picture 4). The rule in force is ticked; a rule that is none
@@ -11,15 +11,10 @@ import HITListCore
 
 /// The menu's rows. Picking the rule already in force changes nothing (`onKeep`): a typed "every wed" is not rewritten.
 struct RepeatMenuList: View {
-    /// `.card`: menu rows in a picker card (32 pt on the Mac, 44 on iPhone). `.dropdown`: the denser rows of
-    /// the date card's dropdown on the Mac, highlighted inside the list as a menu's are.
-    enum Density { case card, dropdown }
-
     var rule: RecurrenceRule?
     /// The task's day, or today when it has none.
     var day: Date
     var weekStart: Int = Preferences.weekStartWeekday()
-    var density: Density = .card
     /// A new rule, or nil for Don’t repeat.
     var onPick: (RecurrenceRule?) -> Void
     /// The ticked line was picked again.
@@ -82,7 +77,7 @@ struct RepeatMenuList: View {
                     .accessibilityIdentifier("repeatNone")
             }
         }
-        .padding(.vertical, density == .dropdown ? 5 : HITSpacing.xs)
+        .padding(.vertical, HITSpacing.xs)
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
@@ -94,15 +89,13 @@ struct RepeatMenuList: View {
 
     private var hairline: some View {
         Rectangle().fill(Theme.separator).frame(height: 1)
-            .padding(.vertical, density == .dropdown ? 4 : 0)
-            .padding(.horizontal, density == .dropdown ? 10 : 0)
     }
 
     private func row(_ row: Row, lead: String, detail: String, isTicked: Bool) -> some View {
         Button { pick(row) } label: {
             RepeatMenuRowLabel(lead: lead, detail: detail, isTicked: isTicked)
         }
-        .buttonStyle(RepeatMenuRowStyle(density: density, isKeyboardRow: keyboardRow == row,
+        .buttonStyle(RepeatMenuRowStyle(isKeyboardRow: keyboardRow == row,
                                         cardRowHeight: RepeatMenuMetrics.cardRowHeight(rows: rows.count, room: pickerRoom)))
         .accessibilityLabel(detail.isEmpty ? lead : lead + " " + detail)
         .accessibilityAddTraits(isTicked ? .isSelected : [])
@@ -176,15 +169,12 @@ enum RepeatMenuMetrics {
     static let tickSize: CGFloat = 11
     static let tickColumn: CGFloat = 14
     static let tickGap: CGFloat = 8
-    /// The dropdown's rows, as dense as a Mac menu's.
-    static let dropdownRowHeight: CGFloat = 28
     /// A card's rows: a menu's, a little denser than a settings row (36), as Todoist's are (picture 4).
     static let cardRowHeight: CGFloat = 32
     #else
     static let tickSize: CGFloat = 14
     static let tickColumn: CGFloat = 18
     static let tickGap: CGFloat = 10
-    static let dropdownRowHeight: CGFloat = 40
     static let cardRowHeight: CGFloat = HITRowMetrics.minHeight
     #endif
 
@@ -202,23 +192,19 @@ enum RepeatMenuMetrics {
     }
 }
 
-/// A menu row: the other cards' rows (`HITRowButtonStyle`'s padding and fills) in a card; in the dropdown a rounded
-/// highlight inset from its edges, as a Mac menu draws it. The keyboard's row is highlighted as a hovered one.
+/// A menu row: the other cards' rows (`HITRowButtonStyle`'s padding and fills). The keyboard's row is highlighted as a hovered one.
 struct RepeatMenuRowStyle: ButtonStyle {
-    var density: RepeatMenuList.Density
     var isKeyboardRow = false
     /// A card's row height (`RepeatMenuMetrics.cardRowHeight(rows:room:)`).
     var cardRowHeight = RepeatMenuMetrics.cardRowHeight
 
     func makeBody(configuration: Configuration) -> some View {
-        RepeatMenuRowBody(configuration: configuration, density: density, isKeyboardRow: isKeyboardRow,
-                          cardRowHeight: cardRowHeight)
+        RepeatMenuRowBody(configuration: configuration, isKeyboardRow: isKeyboardRow, cardRowHeight: cardRowHeight)
     }
 }
 
 private struct RepeatMenuRowBody: View {
     let configuration: ButtonStyle.Configuration
-    let density: RepeatMenuList.Density
     let isKeyboardRow: Bool
     let cardRowHeight: CGFloat
     @Environment(\.isEnabled) private var isEnabled
@@ -228,30 +214,17 @@ private struct RepeatMenuRowBody: View {
     var body: some View {
         let fill = configuration.isPressed ? Theme.separator.opacity(0.6)
             : (isHovered || isKeyboardRow) ? Theme.elevated : Color.clear
-        Group {
-            switch density {
-            case .card:
-                configuration.label
-                    .padding(.leading, HITSpacing.m)
-                    .padding(.trailing, HITSpacing.l)
-                    .padding(.vertical, cardRowHeight < RepeatMenuMetrics.cardRowHeight ? 4 : 6)
-                    .frame(minHeight: cardRowHeight)
-                    .background(fill)
-            case .dropdown:
-                configuration.label
-                    .padding(.leading, HITSpacing.s)
-                    .padding(.trailing, HITSpacing.m)
-                    .padding(.vertical, 4)
-                    .frame(minHeight: RepeatMenuMetrics.dropdownRowHeight)
-                    .background(RoundedRectangle(cornerRadius: HITRadius.chip, style: .continuous).fill(fill))
-                    .padding(.horizontal, 5)
-            }
-        }
-        .contentShape(Rectangle())
-        .opacity(isEnabled ? 1 : HITButtonStyle.Appearance.disabledOpacity)
-        .hitHover { isHovered = $0 && isEnabled }
-        .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
-        .animation(HITMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
+        configuration.label
+            .padding(.leading, HITSpacing.m)
+            .padding(.trailing, HITSpacing.l)
+            .padding(.vertical, cardRowHeight < RepeatMenuMetrics.cardRowHeight ? 4 : 6)
+            .frame(minHeight: cardRowHeight)
+            .background(fill)
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : HITButtonStyle.Appearance.disabledOpacity)
+            .hitHover { isHovered = $0 && isEnabled }
+            .animation(HITMotion.quick(reduceMotion: reduceMotion), value: isHovered)
+            .animation(HITMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
     }
 }
 

@@ -390,6 +390,48 @@ final class ListPlaceKeeperTests: XCTestCase {
     }
     #endif
 
+    #if os(iOS)
+    private func openBrowse() {
+        stage.close()
+        stage = PlaceStage(container)
+        stage.open(NavigationStack { BrowseView() }.environment(stage.popouts).modelContainer(container))
+        stage.wait { self.stage.keeper?.drawsWhatItNames == true }
+        stage.wait(0.3)
+    }
+
+    /// Browse is a page of the bar (round 45) and keeps its place as the others do. It names what it draws, with nothing in it and with
+    /// Groups, labels and filters.
+    func testBrowseComesBackWhereItWasLeft() throws {
+        openBrowse()
+        XCTAssertEqual(stage.rowCounts, [0, 1, 2, 1, 2], "the filters' chips, the Flipboard, the Inbox and Shared Tasks, no label yet, the last two")
+        XCTAssertEqual(stage.keeper?.drawsWhatItNames, true, "empty")
+        for n in 0..<14 { context.insert(Project(name: "Group \(n)")) }
+        for n in 0..<25 { context.insert(TaskLabel(name: "label \(n)")) }
+        context.insert(SavedFilter(name: "Urgent", query: "p1"))
+        try context.save()
+        stage.wait { self.stage.rowCounts == [0, 1, 16, 25, 2] }
+        XCTAssertEqual(stage.rowCounts, [0, 1, 16, 25, 2])
+        XCTAssertEqual(stage.keeper?.drawsWhatItNames, true, "with Groups and labels")
+
+        openBrowse()
+        XCTAssertEqual(stage.top, 0, accuracy: 0.5, "never left anywhere else, it opens at its top")
+        stage.scrollTo(700)
+        stage.wait(0.5)
+        let left = try XCTUnwrap(stage.first)
+        XCTAssertGreaterThan(left.path.section, 1, "down among the Groups or labels")
+        for how in ["opened again", "after a restart"] {
+            PagePlaces.shared.keepLive()
+            if how == "after a restart" {
+                PagePlaces.shared.save()
+                launch()
+            }
+            openBrowse()
+            XCTAssertEqual(stage.first?.path, left.path, how)
+            XCTAssertEqual(try XCTUnwrap(stage.first).drop, left.drop, accuracy: 0.5, how)
+        }
+    }
+    #endif
+
     #if os(macOS)
     /// Not by the sidebar's row, which reads the place first, but by Siri, a link or a menu, before the list has come to rest.
     func testAListLeftRightAfterAScrollIsReadAllTheSame() throws {

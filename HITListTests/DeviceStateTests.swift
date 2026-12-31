@@ -182,7 +182,7 @@ final class DeviceStateTests: XCTestCase {
         XCTAssertEqual(real, "Account changed: pending and delivered reminders, the badge and the ledger cleared", "as in 0.9.21")
         let test = NotificationScheduler.accountChangeNotice(isDeviceCentre: false)
         XCTAssertNotEqual(test, real)
-        XCTAssertTrue(test.contains("(a test's centre)"))
+        XCTAssertTrue(test.contains("(a test's center)"))
         XCTAssertFalse(NotificationScheduler.isDeviceCentre(FakeCenter()), "the tests' centres are never taken for the device's")
     }
 }

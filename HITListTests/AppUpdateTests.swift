@@ -2,7 +2,7 @@
 import XCTest
 @testable import HITList
 
-/// Brief 186: the Mac's update dot. Which state wins, what counts as newer, the thirty minutes, once a day, a failed
+/// Brief 186: the Mac's update dot. Which state wins, what counts as newer, the thirty minutes, how often it asks, a failed
 /// fetch is silence, a Debug or suffixed build never asks, the receipt decides whom to ask, nothing restarts over
 /// typing, and the bundle on disk read fresh and watched.
 @MainActor
@@ -109,20 +109,9 @@ final class AppUpdateTests: XCTestCase {
                        "the project's file always says when")
     }
 
-    // MARK: - Once a day
+    // MARK: - Every four hours at most
 
-    func testOnceADay() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
-        let today = AppUpdateRules.dayKey(now, calendar: calendar)
-        XCTAssertEqual(today, "2026-12-02")
-        XCTAssertTrue(AppUpdateRules.isDue(lastCheckDay: nil, now: now, calendar: calendar))
-        XCTAssertFalse(AppUpdateRules.isDue(lastCheckDay: today, now: now, calendar: calendar))
-        XCTAssertFalse(AppUpdateRules.isDue(lastCheckDay: today, now: now.addingTimeInterval(8 * 3600), calendar: calendar))
-        XCTAssertTrue(AppUpdateRules.isDue(lastCheckDay: today, now: now.addingTimeInterval(24 * 3600), calendar: calendar))
-    }
-
-    func testASecondActivationTheSameDayDoesNotAskAgain() async {
+    func testASecondActivationSoonAfterDoesNotAskAgain() async {
         var asked = 0
         let file = Data(#"{"version": "0.9.22", "build": 37, "released": "2026-12-02T12:00:00Z"}"#.utf8)
         let update = makeUpdate(source: .projectFile) { _ in asked += 1; return file }
@@ -131,7 +120,7 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertEqual(update.state, .released(AppRelease(version: "0.9.22", build: 37, released: ISO8601DateFormatter().date(from: "2026-12-02T12:00:00Z")), .projectFile))
         await update.checkOutsideIfDue()
         XCTAssertEqual(asked, 1)
-        // A new launch the same day: what the check said is kept, and it does not ask.
+        // A new launch soon after: what the check said is kept, and it does not ask.
         let again = makeUpdate(source: .projectFile) { _ in asked += 1; return file }
         again.refresh(.launch)
         await again.checkOutsideIfDue()
@@ -242,7 +231,7 @@ final class AppUpdateTests: XCTestCase {
         let update = makeUpdate(source: nil) { _ in asked += 1; return nil }
         await update.checkOutsideIfDue()
         XCTAssertEqual(asked, 0)
-        XCTAssertNil(defaults.string(forKey: AppUpdate.Keys.lastCheckDay), "nothing kept either")
+        XCTAssertNil(defaults.object(forKey: AppUpdate.Keys.lastCheck), "nothing kept either")
     }
 
     // MARK: - Ready, from the disk
@@ -396,11 +385,9 @@ final class AppUpdateTests: XCTestCase {
     private func makeUpdate(source: AppUpdateSource?, clock: (() -> Date)? = nil, cardOpen: @escaping () -> Bool = { false },
                             relaunch: @escaping (@escaping @MainActor () -> Void) -> Void = { _ in },
                             fetch: @escaping (URL) async -> Data?) -> AppUpdate {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
         let fixed = now
         let environment = AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: clock ?? { fixed }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: clock ?? { fixed },
             source: source, feedURL: nil, forced: nil, fetch: fetch, cardOpen: cardOpen, somethingPresented: { false },
             relaunchReopensStore: true, relaunch: relaunch, open: { _ in true })
         return AppUpdate(environment: environment)

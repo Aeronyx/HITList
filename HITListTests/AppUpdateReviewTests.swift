@@ -34,16 +34,10 @@ final class AppUpdateReviewTests: XCTestCase {
             .write(to: bundle.appending(path: "Contents/Info.plist"))
     }
 
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
-        return calendar
-    }
-
     private func environment(source: AppUpdateSource? = .projectFile, clock: @escaping () -> Date, feedURL: URL? = nil,
                              fetch: @escaping (URL) async -> Data?) -> AppUpdate.Environment {
         AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: clock, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: clock,
             source: source, feedURL: feedURL, forced: nil, fetch: fetch, cardOpen: { false },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in }, open: { _ in true })
     }
@@ -77,7 +71,7 @@ final class AppUpdateReviewTests: XCTestCase {
         var clock = now
         var answer: Data? = file
         let environment = AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { clock }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { clock },
             source: .projectFile, feedURL: nil, forced: nil, fetch: { _ in answer }, cardOpen: { false },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in }, open: { _ in true })
         let update = AppUpdate(environment: environment)
@@ -98,16 +92,16 @@ final class AppUpdateReviewTests: XCTestCase {
         XCTAssertTrue(query.contains("entity=macSoftware") || query.contains("entity=desktopSoftware"), query)
     }
 
-    // MARK: - 1: only an answered check spends the day; a failure asks again an hour on, and keeps what was known
+    // MARK: - 1: only an answered check holds; a failure asks again an hour on, and keeps what was known
 
-    func testAFailureAsksAgainNoSoonerThanAnHourAndAnAnswerSpendsTheDay() async {
+    func testAFailureAsksAgainNoSoonerThanAnHourAndAnAnswerHolds() async {
         var clock = now
         var answer: Data? = nil
         var asked = 0
         let update = AppUpdate(environment: environment(clock: { clock }) { _ in asked += 1; return answer })
         await update.checkOutsideIfDue()
         XCTAssertEqual(asked, 1)
-        XCTAssertNil(defaults.string(forKey: AppUpdate.Keys.lastCheckDay), "a failed check is not the day's check")
+        XCTAssertNil(defaults.object(forKey: AppUpdate.Keys.lastCheck), "a failed check is no check")
         clock = now.addingTimeInterval(59 * 60)
         await update.checkOutsideIfDue()
         XCTAssertEqual(asked, 1, "never sooner than an hour after the last attempt")
@@ -118,7 +112,10 @@ final class AppUpdateReviewTests: XCTestCase {
         XCTAssertNotEqual(update.state, .none)
         clock = now.addingTimeInterval(3 * 3600)
         await update.checkOutsideIfDue()
-        XCTAssertEqual(asked, 2, "an answered check is the day's")
+        XCTAssertEqual(asked, 2, "two hours after the answer")
+        clock = now.addingTimeInterval(5 * 3600)
+        await update.checkOutsideIfDue()
+        XCTAssertEqual(asked, 3, "four hours after it")
     }
 
     func testTheHourHoldsAcrossALaunch() async {
@@ -198,7 +195,7 @@ final class AppUpdateReviewTests: XCTestCase {
         try writeInfo(at: bundleURL, build: "37")
         var cardOpen = true
         let update = AppUpdate(environment: AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now },
             source: nil, feedURL: nil, forced: nil, fetch: { _ in nil }, cardOpen: { cardOpen },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in }, open: { _ in true }))
         update.refresh(.launch)
@@ -220,7 +217,7 @@ final class AppUpdateReviewTests: XCTestCase {
         var urlOpens = true
         let forced = AppUpdateState.released(AppRelease(version: "1.0", build: nil, released: .distantPast), .appleLookup)
         let update = AppUpdate(environment: AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now },
             source: nil, feedURL: nil, forced: forced, fetch: { _ in nil }, cardOpen: { false },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in },
             open: { opened.append($0); return true }, openURL: { urls.append($0); return urlOpens }))
@@ -238,7 +235,7 @@ final class AppUpdateReviewTests: XCTestCase {
         var urls: [URL] = []
         let forced = AppUpdateState.released(AppRelease(version: "0.9.22", build: 37, released: .distantPast), .projectFile)
         let update = AppUpdate(environment: AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now },
             source: nil, feedURL: nil, forced: forced, fetch: { _ in nil }, cardOpen: { false },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in },
             open: { opened.append($0); return true }, openURL: { urls.append($0); return true }))
@@ -311,10 +308,6 @@ final class AppUpdateReviewTests: XCTestCase {
                        "nor down to plain http")
     }
 
-    func testTheCalendarFollowsTheSystemZone() {
-        XCTAssertEqual(AppUpdate.Environment.live.calendar, Calendar.autoupdatingCurrent)
-    }
-
     // MARK: - The reviewer's seven mutations, each held
 
     /// M1: Update and Restart refuses under a sheet or a modal window, not only under a card.
@@ -322,7 +315,7 @@ final class AppUpdateReviewTests: XCTestCase {
         try writeInfo(at: bundleURL, build: "37")
         var relaunched = 0
         let update = AppUpdate(environment: AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now },
             source: nil, feedURL: nil, forced: nil, fetch: { _ in nil }, cardOpen: { false },
             somethingPresented: { true }, relaunchReopensStore: true, relaunch: { _ in relaunched += 1 }, open: { _ in true }))
         update.refresh(.launch)
@@ -336,7 +329,7 @@ final class AppUpdateReviewTests: XCTestCase {
         try writeInfo(at: bundleURL, build: "37")
         var relaunched = 0
         let update = AppUpdate(environment: AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now },
             source: nil, feedURL: nil, forced: nil, fetch: { _ in nil }, cardOpen: { false },
             somethingPresented: { false }, relaunchReopensStore: false, relaunch: { _ in relaunched += 1 }, open: { _ in true }))
         update.refresh(.launch)
@@ -357,7 +350,7 @@ final class AppUpdateReviewTests: XCTestCase {
     func testM4AChangeOfStateClearsTheProblem() throws {
         try writeInfo(at: bundleURL, build: "37")
         let update = AppUpdate(environment: AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now },
             source: nil, feedURL: nil, forced: nil, fetch: { _ in nil }, cardOpen: { true },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in }, open: { _ in true }))
         update.refresh(.launch)
@@ -372,7 +365,7 @@ final class AppUpdateReviewTests: XCTestCase {
     func testM5AMissingTestFlightIsSaid() {
         let forced = AppUpdateState.released(AppRelease(version: "0.9.22", build: 37, released: .distantPast), .projectFile)
         let update = AppUpdate(environment: AppUpdate.Environment(
-            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now }, calendar: calendar,
+            running: running, bundleURL: bundleURL, defaults: defaults, now: { self.now },
             source: nil, feedURL: nil, forced: forced, fetch: { _ in nil }, cardOpen: { false },
             somethingPresented: { false }, relaunchReopensStore: true, relaunch: { _ in }, open: { _ in false }))
         update.refresh(.launch)

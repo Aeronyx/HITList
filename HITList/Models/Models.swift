@@ -170,8 +170,9 @@ extension TaskItem: FilterableTask {
     var filterCreatedDate: Date? { createdAt }
     var filterDeadline: Date? { deadline }
     var filterIsSubtask: Bool { parent != nil }
-    /// `sortOrder`, which is a sub-task's place in its checklist, is any other task's in a list sorted by hand (round 44).
-    var filterManualOrder: Int { parent == nil ? sortOrder : 0 }
+    /// `sortOrder`, which is a sub-task's place in its checklist, is any other task's in a list sorted by hand (round 44). A checklist's
+    /// number is no such place either once the line stands by itself (`ManualOrder.least`).
+    var filterManualOrder: Int { parent == nil && sortOrder >= ManualOrder.least ? sortOrder : 0 }
     /// Brief 72: "Overdue becomes task", by the switch's own toggle or its Switchboard's.
     var filterSwitchOptedIn: Bool { overdueBecomesTask || (switchboard?.overdueBecomesTask ?? false) }
     /// The clock of the Switchboard the switch resets with (brief 72; round 30: only a switch whose repeat is the

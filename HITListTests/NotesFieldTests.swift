@@ -50,9 +50,10 @@ final class NotesFieldTests: XCTestCase {
             VStack(alignment: .leading, spacing: 12) {
                 if model.isShown {
                     NotesField(placeholder: "Description", text: $model.text, focus: $model.isFocused, formatter: model.formatter,
-                               place: model.place, maxLines: model.maxLines, isEditable: model.isEditable, onSubmit: { model.submits += 1 })
+                               place: model.place, maxLines: model.maxLines, isEditable: model.isEditable, onExit: { model.escapes += 1 },
+                               onSubmit: { model.submits += 1 })
                 }
-                NotesFormatBar(formatter: model.formatter)
+                if model.formatter.isUp { NotesFormatBar(formatter: model.formatter) }
                 if model.formatter.isWriting { Lamp(model: model) }
                 Text("\(model.unrelated)")
             }
@@ -228,11 +229,13 @@ final class NotesFieldTests: XCTestCase {
     }
 
     #if os(macOS)
+    /// Told by the text itself (`NotesField.onExit`), once: on macOS 26 SwiftUI's exit command, to which this was left, did not come.
     func testEscReachesTheCard() throws {
         let (model, hosted) = try writing("one")
         defer { hosted.close() }
         hosted.send("\u{1B}", code: 53)
         spin(1) { model.escapes > 0 }
+        spin(0.1)
         XCTAssertEqual(model.escapes, 1)
         XCTAssertEqual(model.text, "one")
     }
@@ -881,28 +884,35 @@ final class NotesFieldTests: XCTestCase {
         #endif
     }
 
-    /// The keyboard coming and going moves nothing in the field.
+    /// The keyboard coming and going moves nothing in the field. Its height to a pixel: this host stands in the middle of what the keyboard
+    /// leaves, and SwiftUI cuts a frame to whole pixels by where it stands (on iOS 26 188 pt with the keyboard and 187.67 without it).
     func testNothingMovesWithTheKeyboard() throws {
         let model = Model()
         model.text = Self.everything
         let hosted = try host(model)
         defer { hosted.close() }
         let layout = hosted.view.editor.stack.layoutManager
-        func places() -> [CGRect] {
-            (0..<layout.numberOfGlyphs).map { layout.lineFragmentUsedRect(forGlyphAt: $0, effectiveRange: nil) } + [CGRect(origin: .zero, size: hosted.view.frame.size)]
+        func lines() -> [CGRect] { (0..<layout.numberOfGlyphs).map { layout.lineFragmentUsedRect(forGlyphAt: $0, effectiveRange: nil) } }
+        func check(_ when: String, line: UInt = #line) {
+            let now = lines(), moved = zip(now, resting).enumerated().first { $1.0 != $1.1 }
+            XCTAssertEqual(now.count, resting.count, "\(when): the letters", line: line)
+            XCTAssertNil(moved, "\(when): the first letter that moved, and from where", line: line)
+            XCTAssertEqual(hosted.view.frame.width, size.width, accuracy: 0.5, when, line: line)
+            XCTAssertEqual(hosted.view.frame.height, size.height, accuracy: 0.5, when, line: line)
         }
-        let resting = places()
+        spin(0.2)
+        let resting = lines(), size = hosted.view.frame.size
         XCTAssertFalse(model.formatter.isWriting)
         model.isFocused = true
         spin(2) { hosted.hasKeyboard && model.formatter.isWriting }
         spin(0.2)
         XCTAssertTrue(model.formatter.isWriting)
-        XCTAssertEqual(places(), resting)
+        check("with the keyboard")
         model.isFocused = false
         spin(2) { !hosted.hasKeyboard }
         spin(0.1)
         XCTAssertFalse(model.formatter.isWriting)
-        XCTAssertEqual(places(), resting)
+        check("without it again")
     }
 
     func testAReadOnlyDescriptionShowsItsWordsAndNoButtons() throws {

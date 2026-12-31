@@ -62,6 +62,39 @@ enum SyncWords {
                               : "Offline: HITList checks with iCloud when you are back online"
     }
 
+    /// The device is online and iCloud does not answer (round 45): what waits, when something does.
+    static func engineUnreachable(waiting: Int) -> String { SyncTrouble.unreachableWords + waits(waiting) }
+
+    /// iCloud answered that it is busy, or asked HITList to wait.
+    static func engineBusy(waiting: Int) -> String { "iCloud is busy" + waits(waiting) }
+
+    private static func waits(_ count: Int) -> String {
+        count == 0 ? "" : count == 1 ? ", 1 change waits" : ", \(count) changes wait"
+    }
+
+    /// "Trying again in 20 s", "Trying again now…".
+    static func tryingAgain(_ retry: SyncEngineMarks.Retry, now: Date) -> String {
+        guard case .at(let date) = retry else { return "Trying again now…" }
+        let seconds = Int(date.timeIntervalSince(now).rounded(.up))
+        if seconds <= 0 { return "Trying again now…" }
+        return "Trying again in " + (seconds < 100 ? "\(seconds) s" : "\(Int((Double(seconds) / 60).rounded(.up))) min")
+    }
+
+    static let keepsTrying = "HITList keeps trying."
+
+    /// The second line while iCloud has answered nothing for a while and the device's network runs through a VPN. George's
+    /// iPhone, 2026-12-30: a VPN was up and carried nothing for half an hour, to iCloud and to everyone else. It names what
+    /// is known (a VPN is on) and what helps if that is it, and claims nothing more.
+    static let tunnelNote = "A VPN is on. If this lasts, turn it off and on."
+    /// How long HITList must have asked iCloud without a single answer for that (`SyncTry.unanswered`): its tries and the waits
+    /// between them, never the hours the app was suspended.
+    static let tunnelNoteAfter: TimeInterval = 60
+
+    static func tunnelNote(trouble: SyncTrouble?, unanswered: TimeInterval, hasTunnel: Bool, isOnline: Bool) -> String? {
+        guard trouble?.kind == .network, isOnline, hasTunnel, unanswered >= tunnelNoteAfter else { return nil }
+        return tunnelNote
+    }
+
     /// The name of the Settings page that holds sync, as the person sees it: one page on an iPhone and an iPad, a
     /// page of its own on the Mac (round 34, brief 169: the words sent an iPhone's person to "Settings → iCloud",
     /// a page that is not there).

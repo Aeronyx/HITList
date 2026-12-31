@@ -46,7 +46,7 @@ final class ScreenTourUITests: XCTestCase {
 
         // Browse, a Group of yours, then Shared Tasks.
         tab("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         pause()
         snapshot("7 Browse")
         let work = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Work")).firstMatch

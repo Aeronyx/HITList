@@ -115,6 +115,8 @@ struct StreamInboxClient {
         } catch {
             throw StreamInboxProblem(error)
         }
+        // Answered, whatever it says: the network lives, and iCloud may be asked again (round 45).
+        await SyncEngine.shared?.networkLives(.answer)
         guard let http = response as? HTTPURLResponse else { throw StreamInboxProblem.unreadable }
         guard (200..<300).contains(http.statusCode) else { throw StreamInboxProblem(status: http.statusCode) }
         return data

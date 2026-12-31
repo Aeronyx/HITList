@@ -89,6 +89,16 @@ over them, so a layer has to say that it is up:
 
 `HoverSourcesTests` holds the sources to it, and `HoverCoverTests` moves a made-up mouse under each layer.
 
+## The Mac's pointer (`HITPointer.swift`, round 45)
+An I-beam lasts as long as the mouse is where a click would write. `PointerKeeper` sees to it for every field and every layer, by a hit
+test as the app comes to rest, so a new field, card or tip has nothing to do for it. Nobody else sets a pointer by hand (`NSCursor…set()`,
+a cursor rect, `.pointerStyle(.horizontalText)`): macOS never takes it back when the view goes.
+- **A text view of our own** (an `NSTextView` in a representable): `PointerText` says what the pointer is over it, `cursorUpdate` and
+  `mouseMoved` go to `PointerKeeper.heard`, `viewDidMoveToWindow` to `PointerKeeper.stands`, and `textPointer()` tells SwiftUI.
+- **Another shape over a control** (a link, a handle): SwiftUI's own `.pointerStyle(.link)`, `.grabIdle`. The keeper leaves it alone.
+
+`PointerSourcesTests` holds the sources to it, and `PointerTests` closes every card under a made-up mouse and goes over every field.
+
 ## Material (`HITMaterial.swift`)
 `hitGlass(in:tint:interactive:fallback:)` is the one way to draw Liquid Glass: glass on iOS 26 / macOS 26 when
 effects are allowed, the slate fill otherwise (`fallback`, else the tint, else `Theme.surface`). Glass is off
@@ -127,12 +137,13 @@ every theme. Every text/surface pair passes WCAG AA (`ThemeTests`).
 | Smaller buttons in rows | `HITButtonStyle(.secondary, size: .small)` (28 pt; regular is 34) |
 | On/off | `Toggle(...).toggleStyle(.hit)` |
 | Date, priority, project, label, reminder tokens | `HITChip`, several in `HITChipRow` (wraps) |
+| A task's labels, or one label anywhere | `LabelsChip`; ask `HiddenFromClaude.shared.hides(name)`: the label that hides a task from Claude has a lock, a color of its own (`HiddenFromClaude.tint`) and, where there is room, its words (`HiddenFromClaudeMark(says: true)`), but only while Claude integration is on and it does hide |
 | A chip as a `Menu` label | `HITChipLabel` |
 | Text input | `HITField` (single or `axis: .vertical`); a `TextField` you can't replace: `.textFieldStyle(HITTextFieldStyle())` |
-| A task's description | `NotesField` with a `NotesFormatter`, and `NotesFormatBar` at the start of the card's last line (below) |
+| A task's description | `NotesBox` with a `NotesFormatter`: the words, their box, and the formatting buttons at its lower edge (below) |
 | 2-4 exclusive options (P1-P4, date presets, a filter) | `HITSegmented` + `HITSegment`; `size: .small` (28 pt in all) beside small buttons |
-| Colour choice | `HITColorDots(selection: $hex)` |
-| A day (due date, deadline) | `HITCalendar` (never the system `DatePicker`) |
+| A color choice | `HITColorDots(selection: $hex, preview: .group(name))`: eight dots, and a wheel after the last (below) |
+| A day (due date, deadline), a time and a repeat with it | the date menu, `DatePickerCard` (below); a calendar alone: `HITCalendar`, never the system `DatePicker` |
 | An editor sheet | `HITSheetChrome` with `HITSection`s inside |
 | A sheet whose pages open inside it (iPhone and iPad Settings) | `HITSheetPages`: the first screen under the bar, a page pushed in on `enter`/`exit` with "‹ back" in the bar, the edge swipe, Esc; never a second sheet |
 | Settings-style lists | `HITGroup` of `HITMenuRow`s |
@@ -166,7 +177,7 @@ Menu { projectButtons } label: { HITChipLabel("Inbox", systemImage: "tray") }
 HITField("Task name", text: $title, autofocus: true).onSubmit(save)
 HITField("Description", text: $notes, axis: .vertical, lineLimit: 1...6)
 HITField("Search projects", text: $search, systemImage: "magnifyingglass", clearable: true)
-HITField("Search", text: $search, focusRequests: searches)   // `searches += 1` puts the caret in it (Browse's magnifying glass)
+HITField("Search", text: $search, focusRequests: searches)   // `searches += 1` puts the caret in it (Browse pressed again in the bar)
 
 // Segmented
 HITSegmented(selection: $priority, segments: Priority.allCases.map {
@@ -177,7 +188,7 @@ HITSegmented(selection: $priority, segments: Priority.allCases.map {
 // No NavigationStack; present with .sheet { … .slateSheet() }.
 HITSheetChrome("New Project", isPrimaryEnabled: !name.isEmpty, onPrimary: save) {
     HITSection("Name") { HITField("Name", text: $name, autofocus: true).onSubmit(save) }
-    HITSection("Colour") { HITColorDots(selection: $colorHex) }
+    HITSection("Color") { HITColorDots(selection: $colorHex, preview: .group(name)) }
 }
 // cancelTitle: nil gives a Done-only sheet; background: Theme.background for a page of groups.
 
@@ -204,8 +215,9 @@ HITGroup("Reminders", footer: "Only tasks with a time get a notification.") {
 ## Calendar (`HITCalendar.swift`)
 A month grid in Inter, drawn by us instead of the system graphical `DatePicker`: "November 2026" in
 `HITType.headline`, ‹ and › with a dot between them that returns to this month (accent while another month
-shows), weekday initials in `Theme.secondaryText`, then always six weeks of 32 pt day circles so the height
-never changes. Today is ringed in the accent; the selected day is filled with it and its number is
+shows; with `circlesOnEdges` the three stand over the last three columns), weekday initials in
+`Theme.secondaryText`, then always six weeks of 32 pt day circles so the height never changes (`rowPitch` and
+`controlSize` make room for a thumb). Today is ringed in the accent; the selected day is filled with it and its number is
 `HITColor.onAccent`; the neighbouring months' days are dimmed and past days a little dimmer; hover fills
 `Theme.elevated` (`quick`). With keyboard focus, the arrow keys move the selection (crossing months) and
 Return picks it; a click picks at once. Weeks start on the user's choice (`Preferences.weekStartWeekday()`).
@@ -216,6 +228,22 @@ The grid maths is pure and tested: `HITCalendar.weeks(for:month:weekStart:calend
 HITCalendar(selection: due, today: now, weekStart: Preferences.weekStartWeekday(),
             focusTrigger: focusRequest) { day in onPick(day) }
 ```
+
+## Colors a person picks (`HITColorWheel.swift`, round 45)
+`HITColorDots` is the quick way; the ring after its last dot opens `HITColorWheel` under it, in place: a disc of hue and saturation, a
+slider for the brightness, the hex value to type or paste, and the Group, label or filter as a list will show it (`HITColorPreview`).
+- **Draw a stored color with `Color(itemHex:)`**, never `Color(hex:)`: it can be any color now, and one too dark for our backgrounds is
+  drawn lighter (`HexColor.readable`, core), while the store keeps what was picked. `ColorWheelTests` holds the sources to it.
+- A sheet makes room when told (`onWheel`): `ProjectEditorView` comes all the way up on an iPhone, so nothing of the wheel is to scroll to.
+- The arithmetic (hex, hue, luminance, the name VoiceOver says) is core's `HexColor` and `HueColor`, tested without a view.
+- For VoiceOver a control of our own gets `accessibilityAdjustableAction`, one element for each value (`AdjustableValue`).
+- A test that presses a SwiftUI gesture in a hosted Mac window needs a key window **and** a hosting view that accepts the first mouse
+  (`ColorWheelTests.FirstMouse`): the app is never in front there, and AppKit then gives a click to buttons only.
+
+## Sounds (`HITList/Support/Delight/`, `dev/sounds/`)
+`SoundSet` names the two pairs, `CompletionSound` and `AddSound` the sounds. A new one is drawn by `dev/sounds/make.py`, measured by
+`measure.py` against the ones there are, and asked of `hear.swift` what a trained ear calls it: at the same LUFS a wide sound is twice as
+loud to the ear as a narrow one, so go by the sone. A screen test that would make a sound passes `-muteSounds YES`.
 
 ## Popouts (`HITList/Views/Popouts/`)
 There is no detail column: tasks are added and opened in two popouts, presented by the one
@@ -270,6 +298,19 @@ popouts.open(task)
   stay open so a time can follow; a time (typed or 9 AM / Noon / 5 PM / 8 PM) closes it. The card says
   when it fires ("Fires 10:45 AM"). Stored as `TaskItem.reminderOffsetMinutes` (nil = at the time);
   the notification goes out at due − offset reading "in 15 min · Haircut" (`NotificationPlan`).
+- **The date menu** (`Pickers/DatePickerCard.swift`, brief 242) is what opens wherever a date is picked: the editor's date and deadline,
+  quick add's chips, "Reschedule…" and the calendar button of a row, the board's overdue tasks, a shared task, Review Inbox. It opens on
+  its choices, a list of full-width rows (`DateMenuRow`: Today, Tomorrow, This weekend, Next week, No date where there is one to take
+  away; a hairline; Pick a date…, Time, Repeat), the day each means at its right in the secondary color and a check mark on the one in
+  force. One press picks and closes. The last three open a step in the same place with a way back; the menu goes to a step's height in the
+  motion the steps change in, and the calendar fills the card its choices were in. Symbols and words stand in the editor's two columns
+  (`DateMenuMetrics`). A new step is a page in `DatePickerCard`, its rows a `DateMenuList`; never a second card.
+  On an iPhone it is a sheet from the bottom (`PickerSheet`), as tall as its content, rows 52 pt on the glass; under quick add it takes the
+  keyboard's place and the card stands on whichever is there (`KeyboardObserver.top`). On an iPad it is a popover of the same rows. On the
+  Mac it is a 260 pt card in the window, solid slate whatever the effects (it is read from top to bottom, and glass showed the pills under
+  it between its lines). It never covers the task's title (`PickerPlacement.menu`: under its row, else beside its words, else above; from
+  a chip or a tile above before beside, where its neighbors are; `pickerTitle()` says which text the title is) and has the keys as soon as
+  it is open (`PickerKeys`): ↑ ↓ Return, T M W N for the four days, Esc a step back and then closed.
 - **Picker cards.** Each chip opens a card through `pickerAnchor(_ kind:isPresented:content:)`, and each
   popout's root has one `pickerOverlay()` (`Views/Popouts/Pickers/PickerPresenter.swift`). On the Mac the
   card is drawn inside the window, never as an `NSPopover`: below its chip, above it when there is no
@@ -280,10 +321,9 @@ popouts.open(task)
   keyboard into it and closing gives it back to the title. Because the popout panel clips what it draws,
   the card lives on one transparent layer over the window's content (`PickerLayerHost`) and a local event
   monitor handles Escape, Tab and clicks while a card is open. iPhone and iPad keep SwiftUI popovers.
-- The cards: `DatePickerCard` (presets Today, Tomorrow, Next week, Weekend, No date; `HITCalendar`; the time
-  row, a `HITField`-styled box that takes "9am", "17:30", "noon" via `PickerTime.parse`; the Repeat chip;
-  Deadline uses it with `title: "Deadline"`, no time or repeat), `ReminderPickerCard`, and in
-  `PopoutPickers.swift` priority, group, labels, repeat and location. They are shared by both popouts.
+- The cards: `DatePickerCard` (above; the Deadline's has `title: "Deadline"` and no time or repeat),
+  `ReminderPickerCard`, and in `PopoutPickers.swift` priority, group, labels, repeat and location. A typed time
+  ("9am", "17:30", "noon") is a `PickerTimeField`. They are shared by both popouts.
   `TaskPopout` shows Deadline and Location chips when set (tap to edit, × to remove) and offers Location /
   Deadline in its `…` menu.
 - Return saves and keeps the card open and empty; Esc, × or a tap on the backdrop closes. Completing in
@@ -297,15 +337,22 @@ writes and edits it without a view). Return makes a line, ⌘Return is the owner
   view. `NotesLook` has every font, colour and distance; `NotesTextStack.restyle` makes them from two attributes of ours, so
   nothing else a letter carries is ever stored. Never set a text view's `font`: it takes the styles from every letter.
 - Undo is whole states (`NotesHistory` says why the system's was no use).
-- `NotesFormatBar` shows only while the description is written in, in room that is empty otherwise, so nothing moves. It
-  alone reads the `NotesFormatter`: a card that read it would be drawn again at every move of the caret.
-- The keys are `NotesKey`; their combinations stand once, in `HITShortcuts`.
+- **`NotesBox`** is what a card draws (round 45): the field, its box and, while it is written in, the formatting buttons at the box's
+  lower edge under a thin line. In quick add the box is always there (`place: .box`); in the editors the words stand plainly under the title
+  and get their box with the writing (`place: .card`), in room they have anyway. The words never move for it, and what is below the box goes
+  down by the buttons' height alone (`NotesFormatBar.height`). The iPhone's quick add stands on the keyboard and grows upward: its foot
+  takes one line instead of two meanwhile (`QuickAddFoot`), 40 pt for 40.
+- Where the box goes on under the card's foot, which stands over the keyboard, the buttons stand at the edge of what one sees of it
+  (`NotesFormatBar.lift`), and the caret's line is kept above them (`NotesField.foot`).
+- `formatter.expect()` where a control leads to the description: the buttons come with the box and not after the keyboard. The box reads
+  `NotesFormatter.isUp`, the buttons the rest: a card that read what is on at the caret would be drawn again at every move of it.
+- The keys are `NotesKey`; their combinations stand once, in `HITShortcuts`. Esc is told by the text itself (`onExit`).
 
 ```swift
 @State private var isWriting = false // plain, as the title's
 @State private var formatter = NotesFormatter()
-NotesField(placeholder: "Description", text: $draft.notes, focus: $isWriting, formatter: formatter, onSubmit: confirm)
-HStack(spacing: 0) { NotesFormatBar(formatter: formatter); Spacer(minLength: HITSpacing.m); ConfirmPill(action: confirm) }
+NotesBox(text: $draft.notes, focus: $isWriting, formatter: formatter, identifier: "editorDescription", onExit: close, onSubmit: confirm)
+    .padding(NotesBox.outsets) // in the title card
 ```
 
 ## Places (`HITList/Views/Places/`)
@@ -316,6 +363,23 @@ since SwiftUI's own scroll positions do nothing to a `List`. Name every section 
 missing the keeper does nothing and the page opens at its top (`ListPlaceKeeperTests.testEveryPageNamesTheRowsItDraws`).
 Today opens at the day (`PageOpening.section`), "↑ 12 overdue" (`OverdueAbove`) in its header. What is kept, and for
 how long: `PagePlaces`. Screen tests that open one store more than once pass `-forgetPlaces`.
+
+## The iPhone's shell (`HITList/Views/Tabs/`)
+`MobileTab` names the pages, `MobileTab.bar` the four the island has a button for: Inbox, Today, Upcoming, Browse. The Flipboard is a page
+as they are, opened by the round button across from the "+" (`FlipboardButton`); while it is on show that button is lit and none of the
+bar's. Both kinds of button are `TabButton`. **To move the round one**: its size and its distance from the edge are
+`IslandMetrics.flipboardButton…`, its corner one line of `MobileShell.chrome`, and the toasts keep clear of it in
+`PopoutHost.phoneToastInsets`.
+- The top right holds two controls on every page of every device: the page's own, then Settings (`screenChrome`).
+- A page asks something of the shell through `mobileChrome?.pages` (`ShellPages`), never through a closure or a `Binding` it is handed.
+- What answers a press is drawn first and by itself (`IslandPill`), the page a frame later (`MobileShell.turn(to:)`).
+
+## Notices (`HITList/Views/Notices/`, round 45)
+What HITList has to say by itself (an update is out; what iOS's question about the icon's number is for) is a `Notice` offered to
+`NoticeDesk.shared`, never a card, sheet or alert of its own. The desk shows one at a time, once HITList has been in front for
+four seconds with nothing over the lists, and the next only after the person has left and come back. `holds` is asked at that
+moment, so nothing settled is said; `shown` is where "once" is written down. A symbol, a title, two sentences at most, "Not now"
+and one button: above the "+" on the iPhone, at the window's top right on the Mac, the iPad and the Duo's inner display.
 
 ## Notes for builders
 - `HITMenuRow("Title") { … }` with a statement closure is a tappable row; a closure that returns a

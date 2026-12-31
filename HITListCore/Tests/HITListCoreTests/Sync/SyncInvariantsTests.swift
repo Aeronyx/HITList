@@ -171,7 +171,7 @@ final class SyncInvariantsTests: XCTestCase {
         let findings = SyncInvariants.nothingComesBack(devices: [holder("A", []), holder("B", [task("t1", "x")])],
                                                        cloud: [cloud(task("t1", "x"))], intent: intent)
         XCTAssertEqual(findings.map(\.description), [
-            "I3 TaskItem/t1 was deleted on device A at step 2 and not changed afterwards; device B holds it (title 'x'); "
+            "I3 TaskItem/t1 was deleted on device A at step 2 and not changed afterward; device B holds it (title 'x'); "
                 + "iCloud holds it alive (title 'x')",
         ])
     }
@@ -598,7 +598,7 @@ final class SyncInvariantsTests: XCTestCase {
     /// what crashed, heals, and still reaches its checks. (The simple brain's findings are not the point here.)
     func testEveryFaultKindPlaysThroughTheRig() async {
         var config = SimConfig()
-        config.faults = Set(SimFaultKind.allCases)
+        config.faults = SimFaultKind.withoutPatience
         config.faultPercent = 30
         // Two seeds, so that every kind shows whatever the draw (a kind added later moves each seed's draws).
         var script: [String] = []

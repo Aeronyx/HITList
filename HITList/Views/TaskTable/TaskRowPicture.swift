@@ -14,7 +14,9 @@ final class TaskRowPicture: NSView {
     private(set) var facts: TaskRowFacts?
     private var compact = false
     private let ink = Ink()
-    private let circle = CAShapeLayer(), dot = CAShapeLayer()
+    /// For the symbols that are outlines: the circle, a lock, the Group's dot.
+    private let shapes = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
+    private var shapesUsed = 0
 
     /// What is drawn is a layer's and not the view's own: AppKit has every view that draws draw its layer again at each step of a scroll,
     /// a tenth of a millisecond for each row in sight.
@@ -39,7 +41,7 @@ final class TaskRowPicture: NSView {
         // Every color of a row is one of the web's: twice as many bits would only be twice the work.
         ink.contentsFormat = .RGBA8Uint
         ink.draws = { [weak self] context in MainActor.assumeIsolated { self?.draw(in: context) } }
-        for part in [ink, circle, dot] {
+        for part in [ink] + shapes {
             part.actions = Dictionary(uniqueKeysWithValues: ["position", "bounds", "contents", "path", "fillColor", "hidden", "onOrderIn", "onOrderOut"].map { ($0, NSNull()) })
             layer?.addSublayer(part)
         }
@@ -100,11 +102,13 @@ final class TaskRowPicture: NSView {
         TaskTableRecord.pictures += 1
         #endif
         guard let facts else { return }
+        shapesUsed = 0
+        defer { for shape in shapes[shapesUsed...] { shape.isHidden = true } }
         let scale = scale, inset = ListMetrics.horizontalInset
         var y = ListMetrics.rowInsets(compact: compact).top
         let left = inset + TaskRowMetrics.checkSize + 2 + TaskRowMetrics.checkGap, right = bounds.width - inset - TaskRowMetrics.checkGap
 
-        put(SymbolInk.of(facts.isChecked ? .check : .circle, facts.checkColor, scale: scale), facts.checkColor, as: circle,
+        put(SymbolInk.of(facts.isChecked ? .check : .circle, facts.checkColor, scale: scale), facts.checkColor,
             in: CGRect(x: inset, y: y + TaskRowMetrics.checkDrop, width: TaskRowMetrics.checkSize + 2, height: TaskRowMetrics.lineHeight), context)
 
         let lines = LetterWidths.title.most(facts.title) <= right - left ? 1 : TitleLines.count(facts.title, width: right - left)
@@ -128,7 +132,6 @@ final class TaskRowPicture: NSView {
         for item in facts.items(in: right - left) {
             x += put(item, x: x, y: y, scale, context) + TaskRowFacts.gap
         }
-        dot.isHidden = facts.group == nil
         if let group = facts.group {
             if facts.arrangement(in: right - left).isTwoLines { y += TaskRowHeight.metaLine + ListMetrics.rowLineGap }
             put(group, x: right - TaskRowFacts.width(group), y: y, scale, context, symbolLast: true)
@@ -155,16 +158,16 @@ final class TaskRowPicture: NSView {
     @discardableResult
     private func put(_ item: TaskRowFacts.Item, x: CGFloat, y: CGFloat, _ scale: CGFloat, _ context: CGContext, symbolLast: Bool = false) -> CGFloat {
         var words = CGFloat(0)
-        let symbol = item.symbol.map { SymbolInk.of(.small($0), item.color, scale: scale) }
-        let before = symbol != nil && !symbolLast ? TaskRowFacts.symbolWidth + TaskRowFacts.symbolGap : 0
+        let before = item.symbol.map { symbolLast ? 0 : $0.width + TaskRowFacts.symbolGap } ?? 0
         if let text = item.text {
             let set = SetWords.of(text, HITType.rowMetaFont)
             context.setFillColor(NSColor(item.color).cgColor)
             put(set.line, x: x + before, baseline: y + set.baseline, context)
             words = set.width
         }
-        if let symbol {
-            put(symbol, item.color, as: dot, in: CGRect(x: symbolLast ? x + words + TaskRowFacts.symbolGap : x, y: y, width: TaskRowFacts.symbolWidth, height: TaskRowHeight.metaLine), context)
+        if let look = item.symbol {
+            put(SymbolInk.of(look, item.color, scale: scale), item.color,
+                in: CGRect(x: symbolLast ? x + words + TaskRowFacts.symbolGap : x, y: y, width: look.width, height: TaskRowHeight.metaLine), context)
         }
         return TaskRowFacts.width(item)
     }
@@ -176,16 +179,18 @@ final class TaskRowPicture: NSView {
     }
 
     /// A symbol in the middle of `room`, on whole pixels; an outline as the layer it is in a live row.
-    private func put(_ ink: SymbolInk, _ color: Color, as shape: CAShapeLayer, in room: CGRect, _ context: CGContext) {
+    private func put(_ ink: SymbolInk, _ color: Color, in room: CGRect, _ context: CGContext) {
         let scale = scale, y = room.minY + (room.height - ink.box.height) / 2
         let place = CGRect(x: room.minX, y: (y * scale).rounded() / scale, width: ink.box.width, height: ink.box.height)
-        if let outline = ink.outline {
+        if let outline = ink.outline, shapesUsed < shapes.count {
+            let shape = shapes[shapesUsed]
+            shapesUsed += 1
+            shape.isHidden = false
             shape.frame = outline.frame.offsetBy(dx: place.minX, dy: place.minY)
             shape.path = outline.path
             shape.fillColor = NSColor(color).cgColor
             shape.contentsScale = scale
         } else if let image = ink.image {
-            if shape === circle { shape.path = nil }
             context.saveGState()
             context.interpolationQuality = .none
             context.translateBy(x: 0, y: place.minY + place.maxY)

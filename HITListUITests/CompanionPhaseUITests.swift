@@ -54,13 +54,9 @@ final class CompanionPhaseUITests: XCTestCase {
     // MARK: - Helpers
 
     private func chooseTheme(_ name: String) {
-        let browse = app.buttons["browseButton"].firstMatch
-        if browse.waitForExistence(timeout: 15) { browse.tap() }
-        let list = app.collectionViews.firstMatch
-        let settings = app.buttons["browse-settings-row"].firstMatch
-        for _ in 0..<6 where !(settings.exists && settings.isHittable) { list.swipeUp(velocity: .fast) }
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tap()
+        let gear = app.buttons["settingsButton"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 15))
+        gear.tap()
         let swatch = app.buttons["\(name) theme"].firstMatch
         for _ in 0..<8 where !(swatch.exists && swatch.isHittable) { app.swipeUp() }
         XCTAssertTrue(swatch.waitForExistence(timeout: 5), "the \(name) swatch")

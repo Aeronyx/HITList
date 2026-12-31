@@ -60,9 +60,12 @@ final class PhoneListMotionTests: XCTestCase {
         let under = stage.row(title(6)), row = try XCTUnwrap(under).bounds.height, add = try XCTUnwrap(pill())
         let count = rowCount
         let film = stage.film(["under": under], until: { rowCount > count }) { XCTAssertTrue(add.accessibilityActivate()) }
-        // Asked for again: the list may have given the row another cell.
-        let tops = film.tops("under"), from = try XCTUnwrap(tops.first), to = try XCTUnwrap(stage.seen(stage.row(title(6)))).top
-        XCTAssertEqual(to - from, row, accuracy: 1, "one row down")
+        // Asked for again: the list may have given the row another cell. On a slow machine the rows set out after the film.
+        let tops = film.tops("under"), from = try XCTUnwrap(tops.first)
+        func top() -> CGFloat? { stage.seen(stage.row(title(6)))?.top }
+        for _ in 0..<40 where abs((top() ?? from) - from - row) > 1 { stage.wait(0.25) }
+        let to = try XCTUnwrap(top())
+        XCTAssertEqual(to - from, row, accuracy: 1, "one row down; the list went from \(film.first?.offset ?? -1) to \(stage.list.contentOffset.y)")
         if film.isSmooth { XCTAssertFalse(tops.filter { $0 > from + 4 && $0 < to - 4 }.isEmpty, "it was never seen between its places") }
         XCTAssertNotNil(stage.row("Aaa new"))
     }

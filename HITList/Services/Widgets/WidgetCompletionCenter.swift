@@ -270,8 +270,9 @@ final class WidgetCompletionCenter {
                                    isSwitch: Flipboard.isMember(task),
                                    isRedSwitch: Flipboard.side(of: task, now: Self.moment(of: request, now: now)) == .red)
         }
-        return WidgetCompletion.verdict(for: request, found: found, canTellGone: sync.canTellGone,
-                                        taskHasLiveRequest: ledger.hasLiveRequest(for: request.taskID, other: request.id))
+        let other = ledger.live.last { $0.request.taskID == request.taskID && $0.id != request.id }
+        return WidgetCompletion.verdict(for: request, found: found, canTellGone: sync.canTellGone, taskHasLiveRequest: other != nil,
+                                        before: other?.stage == .waiting ? other?.request : nil)
     }
 
     /// The moment a request is applied as of: when it was tapped (a switch flipped at 23:59 flips on that day), never
@@ -292,6 +293,8 @@ final class WidgetCompletionCenter {
         entry.before = Self.fingerprint(task)
         // An export that starts after this moment carries the save below.
         entry.appliedAt = now
+        // The widgets draw one row of a task: this one's, not also that of a tap that still waits for iCloud.
+        for index in ledger.entries.indices where ledger.entries[index].request.taskID == task.id { ledger.entries[index].task = nil }
         ledger.upsert(entry)
         guard saveLedger() else {
             ledger.entries.removeAll { $0.id == request.id }

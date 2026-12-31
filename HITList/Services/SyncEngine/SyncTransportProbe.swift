@@ -112,7 +112,7 @@ private actor ProbeDevice: SyncTransportDelegate {
             zoneLosses.append(loss)
             eventNames.append("zoneLost")
         case .didFetch(let error):
-            didFetchErrors.append(error)
+            didFetchErrors.append(error?.description)
             eventNames.append("didFetch")
         case .owed(let keys):
             eventNames.append("owed(\(keys.count))")
@@ -137,7 +137,7 @@ private actor ProbeDevice: SyncTransportDelegate {
             sentBatches.append(done.count + gone.count + refused.count)
             eventNames.append("sent(\(done.count),\(gone.count),\(refused.count))")
         case .didSend(let error):
-            didSendErrors.append(error)
+            didSendErrors.append(error?.description)
             eventNames.append("didSend")
         }
     }
@@ -654,7 +654,7 @@ private final class ProbeRun: @unchecked Sendable {
         await step("the bare engine answers the SDK's open questions") {
             let empty = await CKSyncEngine.RecordZoneChangeBatch(
                 pendingChanges: [.saveRecord(CKRecord.ID(recordName: "TaskItem.none", zoneID: zoneID))]) { _ in nil }
-            note("raw: the batch initialiser with every record nil returns \(empty == nil ? "nil" : "a batch of \(empty!.recordsToSave.count) saves")")
+            note("raw: the batch initializer with every record nil returns \(empty == nil ? "nil" : "a batch of \(empty!.recordsToSave.count) saves")")
 
             let raw = RawEngineDelegate()
             var configuration = CKSyncEngine.Configuration(database: database, stateSerialization: nil, delegate: raw)

@@ -276,19 +276,19 @@ public enum ClaudeTools {
         MCPTool(
             name: completeTasks, title: "Complete tasks",
             description: """
-                Completes up to \(maxItems) tasks or sub-tasks, as ticking them in the app does, and answers for each in order. A \
+                Completes up to \(maxItems) tasks or sub-tasks, as checking them off in the app does, and answers for each in order. A \
                 task's open sub-tasks are completed with it. A repeating task is not marked done but moves to its next date, its \
-                sub-tasks open again: `due` is that date, `was_due` the one it had, and `subtasks_were_done` those that were ticked. \
+                sub-tasks open again: `due` is that date, `was_due` the one it had, and `subtasks_were_done` those that were checked off. \
                 A Flipboard switch is flipped to done for now, or counts one flip if it takes several.
                 """,
             inputSchema: object([("ids", ids)], required: ["ids"]), readOnly: false, destructive: true),
         MCPTool(
             name: reopenTasks, title: "Reopen tasks",
             description: """
-                Opens up to \(maxItems) completed tasks or sub-tasks again, as unticking them in the app does, and answers for \
+                Opens up to \(maxItems) completed tasks or sub-tasks again, as unchecking them in the app does, and answers for \
                 each in order. Sub-tasks completed together with their task open again with it. A Flipboard switch that is done \
                 for now is flipped back to due. A repeating task that moved to its next date is not completed, so there is \
-                nothing to reopen: update_tasks can give it the date it had, and complete_tasks tick what was ticked.
+                nothing to reopen: update_tasks can give it the date it had, and complete_tasks can check off its sub-tasks again.
                 """,
             inputSchema: object([("ids", ids)], required: ["ids"]), readOnly: false, destructive: true),
     ]

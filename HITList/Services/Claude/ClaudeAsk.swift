@@ -216,7 +216,7 @@ private struct Conversation {
     /// The open tasks Claude may see, in the filters' order: the store gives them in none, and the tasks a title may mean
     /// are numbered.
     private func openTasks() throws -> [TaskItem] {
-        FilterQuery.defaultSort(try handler.visibleTasks(openOnly: true), now: handler.now, calendar: handler.calendar, flipboardRule: false)
+        FilterQuery.defaultSort(try handler.visibleTasks(openOnly: true), now: handler.now, calendar: handler.calendar)
     }
 
     /// What this action did within the hour.

@@ -79,7 +79,7 @@ final class SortByHandTests: XCTestCase {
         hand.move(tasks[2].id, to: 1)
         XCTAssertEqual(ManualOrder.ordered(tasks).map(\.title), ["One", "Three", "Two", "Four"])
         XCTAssertEqual(tasks.map { $0.sortOrder != 0 }, [true, false, true, false], "its own place and the one above it")
-        XCTAssertEqual(zip(tasks, before).map { $0.updatedAt != $1 }, [true, false, true, false])
+        XCTAssertEqual(zip(tasks, before).map { $0.updatedAt != $1 }, [false, false, true, false], "and only its own date")
         XCTAssertEqual(saves.count, 1)
         hand.move(tasks[0].id, to: 0)
         XCTAssertEqual(saves.count, 1, "a row put back writes nothing")

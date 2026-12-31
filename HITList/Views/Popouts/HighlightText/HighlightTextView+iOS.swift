@@ -11,6 +11,7 @@ import UIKit
 ///
 /// Return does nothing (brief 36: the card's Confirm adds) and the key reads "return"; a pasted, dropped or
 /// dictated line break becomes a space. Undo (shake, three-finger swipe, ⌘Z) brings a switched-off box back.
+/// A word the keyboard only offers is nobody's until it is taken (`OfferedWord.swift`).
 struct HighlightTextField: UIViewRepresentable {
     var placeholder: String
     @Binding var text: String
@@ -47,8 +48,8 @@ struct HighlightTextField: UIViewRepresentable {
         // Never while an input method is composing: setting the text would throw the composition away. A caret asked
         // for with the text (a pick from the reminder list) goes where asked, once; otherwise to the end. A text drawn
         // from before the last keys is not the owner's word (`TextAgreement`): it is asked again a turn later.
-        if view.markedTextRange == nil {
-            switch context.coordinator.agreement.read(text, shown: view.text) {
+        if !view.isComposingLetters {
+            switch context.coordinator.agreement.read(text, shown: view.typedText) {
             case .inStep:
                 if let caret = context.coordinator.newCaret() { view.placeCaretFromOwner(caret) }
             case .older:
@@ -57,7 +58,7 @@ struct HighlightTextField: UIViewRepresentable {
                 context.coordinator.takeOwnersText(text, into: view)
             }
         }
-        view.highlightLayout.runs = runs
+        view.highlightLayout.runs = HighlightRules.placed(runs, around: view.offer)
         view.updatePlaceholder()
         // After this update: it changes the text, which the owner is then told.
         if let insertion = context.coordinator.newInsertion() {
@@ -137,8 +138,8 @@ struct HighlightTextField: UIViewRepresentable {
             DispatchQueue.main.async { [weak self, weak view] in
                 guard let self else { return }
                 self.isSettling = false
-                guard let view, view.markedTextRange == nil else { return }
-                switch self.agreement.settle(owner: self.parent.text, shown: view.text) {
+                guard let view, !view.isComposingLetters else { return }
+                switch self.agreement.settle(owner: self.parent.text, shown: view.typedText) {
                 case .nothing: break
                 case .tellOwner: self.tellText(view)
                 case .takeOwners:
@@ -148,15 +149,17 @@ struct HighlightTextField: UIViewRepresentable {
             }
         }
 
-        /// The view's text, told to the owner.
+        /// What is typed in the view, told to the owner. Not less than that while a word is offered: a letter and the next offer can come as one
+        /// change.
         private func tellText(_ view: HighlightUITextView) {
-            guard parent.text != view.text else {
+            let text = view.typedText
+            guard parent.text != text else {
                 // One Undo can take back a word typed again and its deletion before: the same text, and not the same words.
-                if TitleUndo.isUnderWay(view.undoManager) { TitleUndo.telling(view.undoManager) { parent.text = view.text } }
+                if TitleUndo.isUnderWay(view.undoManager) { TitleUndo.telling(view.undoManager) { parent.text = text } }
                 return
             }
-            agreement.tell(view.text)
-            TitleUndo.telling(view.undoManager) { parent.text = view.text }
+            agreement.tell(text)
+            TitleUndo.telling(view.undoManager) { parent.text = text }
         }
 
         /// Tells the owner where the caret is: nil with a selection, while composing, or without the keyboard. Inside
@@ -164,13 +167,13 @@ struct HighlightTextField: UIViewRepresentable {
         func reportCaret(_ textView: UITextView) {
             guard let tell = parent.onCaretChange else { return }
             let range = textView.selectedRange
-            let caret: Int? = textView.isFirstResponder && textView.markedTextRange == nil && range.length == 0
+            let caret: Int? = textView.isFirstResponder && !textView.isComposingLetters && range.length == 0
                 && range.location != NSNotFound ? range.location : nil
             guard lastCaret != .some(caret) else { return }
             lastCaret = .some(caret)
             // A letter typed moves the caret before the text reaches the owner: were the owner to update then, its older
             // text could be written back over the letter. Told a turn later, the text is in step (a guard).
-            if let view = textView as? HighlightUITextView, view.isApplyingOwnerText || parent.text != view.text {
+            if let view = textView as? HighlightUITextView, view.isApplyingOwnerText || parent.text != view.typedText {
                 // The text first, should the keyboard have changed it without a word (`TextAgreement`), then the caret in it.
                 settleNextTurn(view)
                 DispatchQueue.main.async { tell(caret) }
@@ -228,6 +231,7 @@ struct HighlightTextField: UIViewRepresentable {
         /// update that moved it, and not if the owner has asked for it back by then.
         func textViewDidEndEditing(_ textView: UITextView) {
             guard let view = textView as? HighlightUITextView else { return }
+            if view.isOffered { view.dropOffer() }
             view.wantsFocus = false
             lastFocus = false
             // The owner still says "focused" until it is told, and it is drawn again before that (the caret's report
@@ -246,7 +250,12 @@ struct HighlightTextField: UIViewRepresentable {
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
-            guard replacement.contains(where: \.isNewline), textView.markedTextRange == nil else { return true }
+            guard replacement.contains(where: \.isNewline), !textView.isComposingLetters else { return true }
+            var range = range
+            if textView.isOffered {
+                textView.dropOffer()
+                range = textView.selectedRange
+            }
             // Return (on-screen or hardware): nothing happens, the title stays as it was (brief 36).
             if replacement == "\n" || replacement == "\r" || replacement == "\r\n" {
                 if TitleReturn.returnSubmits { parent.onSubmit() }
@@ -368,13 +377,15 @@ final class HighlightUITextView: UITextView {
     func placeCaretFromOwner(_ offset: Int) {
         isApplyingOwnerText = true
         defer { isApplyingOwnerText = false }
+        if isOffered { dropOffer() }
         let length = (text as NSString).length
         selectedRange = NSRange(location: min(max(offset, 0), length), length: 0)
     }
 
     /// Words of the owner's where the caret is, as a paste puts them there: undoable, and the owner is told the text as for typing.
     func insertFromOwner(_ insertion: HighlightInsertion) {
-        guard markedTextRange == nil else { return }
+        guard !isComposingLetters else { return }
+        if isOffered { dropOffer() }
         let range = selectedRange, (before, after) = neighbours(of: range)
         if insertion.asksAboutLines, coordinator?.parent.onLines?(insertion.text, range) == true { return }
         put(insertion.words(before: before, after: after), over: range)
@@ -478,6 +489,7 @@ final class HighlightUITextView: UITextView {
     /// Backspace: with the caret right after a box (nothing selected, nothing being composed), the box goes
     /// and no letter does; otherwise a letter goes as usual.
     override func deleteBackward() {
+        if isOffered { dropOffer() }
         let visible = highlightLayout.visibleRuns
         if let target = HighlightRules.backspaceTarget(visible.map { highlightLayout.runs[$0].range },
                                                        selection: selectedRange, composing: markedTextRange != nil) {

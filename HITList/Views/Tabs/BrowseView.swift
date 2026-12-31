@@ -3,16 +3,16 @@ import SwiftUI
 import SwiftData
 import HITListCore
 
-/// The iPhone's Browse, the Mac sidebar as a page, pushed onto the current tab's stack by the magnifying
-/// glass at the top right (brief 35), which here puts the caret in the search field (brief 234): the search field on top,
-/// the saved filters as a row of chips under it (brief 61), then Groups (Inbox first, the default grey Group, then each
-/// Group in its colour with its open count, Shared Tasks last, brief 64) and Labels, each header with its "+", then
-/// Completed, the quick add guide and Settings (`lastRows`; the Flipboard is a tab). A Group or a label swipes left to Delete (brief 73;
+/// The iPhone's Browse, the Mac sidebar as a page: the fourth of the bar (`MobileTab.bar`, round 45; until 1.0.3 it was pushed onto the
+/// other pages from the top right). The search field on top,
+/// the saved filters as a row of chips under it (brief 61), then the Flipboard, Groups (Inbox first, the default gray Group, then each
+/// Group in its color with its open count, Shared Tasks last, brief 64) and Labels, each header with its "+", then
+/// Completed and the quick add guide (`lastRows`; Settings is at the top right). A Group or a label swipes left to Delete (brief 73;
 /// `SidebarItem.swipesToDelete`), through its menu's path.
-/// Who this is sits at the top left beside the Back chevron (`BrowseProfileButton`, brief 40) and opens the
+/// Who this is sits at the top left (`BrowseProfileButton`, brief 40) and opens the
 /// profile menu (`BrowseProfileMenu`, brief 53): Account settings… (the Settings sheet, whose first group is
 /// Account), What's New, Send Beta Feedback… and the version.
-/// A row pushes its list on the same stack, where the tab bar and the "+" stay. Typing in the search field swaps the sections for
+/// A row pushes its list on Browse's own stack, where the tab bar and the "+" stay. Typing in the search field swaps the sections for
 /// matching tasks: a filter query (`#Work`, `@waiting & p1`, `overdue`) filters as a saved filter would, with
 /// "Save as filter…" under the field; other text matches titles and notes: the open matches, then at most three completed
 /// ones and a row to the rest in Completed (`SearchIntent`, brief 212). A result opens the task popout.
@@ -48,12 +48,14 @@ struct BrowseView: View {
     @State private var editingLabel: TaskLabel?
     @State private var creatingLabel = false
     @State private var settingsRequest: SettingsSheetRequest?
+    /// Each one puts the caret in the search field.
+    @State private var searches = 0
     /// Where the island stands upright (the Duo's outer display) the profile, the bolt and the pill share the large
     /// title's row: the profile is its picture alone there, so "Browse" keeps the size every other title has.
     @Environment(\.islandPlacement) private var islandPlacement
-    /// The magnifying glass at the top right asks here for the search field.
+    /// The shell: Browse pressed again in the bar, and the way to the Flipboard's page.
     @Environment(\.mobileChrome) private var mobileChrome
-    /// The bar's width, for what fits beside Back (`BrowseProfileButton.room`). Nil until the screen is laid out.
+    /// The bar's width, for what fits beside the pill (`BrowseProfileButton.room`). Nil until the screen is laid out.
     @State private var barWidth: CGFloat?
 
     /// What the field holds, once rested: nothing, words to find, or a filter query (`SearchIntent`, brief 61).
@@ -63,7 +65,7 @@ struct BrowseView: View {
         let intent = intent
         VStack(spacing: 0) {
             HITField("Search or filter: #Work, p1", text: $search, systemImage: "magnifyingglass", clearable: true,
-                     focusRequests: mobileChrome?.browse?.searchRequests ?? 0)
+                     focusRequests: searches)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -92,6 +94,7 @@ struct BrowseView: View {
             guard !Task.isCancelled else { return }
             fed = search
         }
+        .onChange(of: mobileChrome?.pages?.browsePresses) { _, _ in pressedAgain() }
         .background(Theme.background)
         // Search results' rows on the field's and the large title's edge (brief 99); the cards keep the system's insets.
         .followsSystemListMargin()
@@ -134,6 +137,18 @@ struct BrowseView: View {
         .sheet(item: $editingLabel) { LabelEditorView(label: $0).slateSheet() }
     }
 
+    /// Browse pressed in the bar while it is on show: a step back toward how it opens each time, and once there into the search field,
+    /// so no press is for nothing. What was searched for goes first, then the page goes to its top.
+    private func pressedAgain() {
+        if !search.isEmpty {
+            search = ""
+        } else if !PagePlaces.shared.isAtTheTop {
+            PagePlaces.shared.pressedAgain()
+        } else {
+            searches += 1
+        }
+    }
+
     // MARK: - Profile
 
     /// How wide the profile may be: its picture alone in the Duo's title row, and until the bar has been measured.
@@ -142,14 +157,16 @@ struct BrowseView: View {
         return BrowseProfileButton.room(barWidth: barWidth)
     }
 
-    /// Top left, beside Back. Plain on iOS 26 (outside the toolbar's shared glass), like the sync bolt.
+    /// Top left, the picture on the edge the title and the search field share: the button gives back its own room for the finger there.
+    /// Plain on iOS 26 (outside the toolbar's shared glass), like the sync bolt.
     @ToolbarContentBuilder
     private var profileItem: some ToolbarContent {
+        let button = profileButton.padding(.leading, -HITSpacing.xs)
         if #available(iOS 26, *) {
-            ToolbarItem(placement: .topBarLeading) { profileButton }
+            ToolbarItem(placement: .topBarLeading) { button }
                 .sharedBackgroundVisibility(.hidden)
         } else {
-            ToolbarItem(placement: .topBarLeading) { profileButton }
+            ToolbarItem(placement: .topBarLeading) { button }
         }
     }
 
@@ -174,6 +191,13 @@ struct BrowseView: View {
             }
             .listSectionSpacing(HITSpacing.s)
 
+            // The Flipboard, the sidebar's row (round 45): the page the bar has no room for.
+            Section {
+                button(id: "browse-flipboard") { mobileChrome?.pages?.show(.flipboard) } label: {
+                    BrowseRow(title: MobileTab.flipboard.title, symbol: MobileTab.flipboard.symbol, tint: Theme.accent)
+                }
+            }
+
             Section {
                 link(.inbox) {
                     BrowseRow(title: "Inbox", symbol: "tray.fill", tint: Theme.secondaryText,
@@ -181,7 +205,7 @@ struct BrowseView: View {
                 }
                 ForEach(projects) { project in
                     link(.project(project.id)) {
-                        BrowseRow(title: project.name, symbol: "circle.fill", tint: Color(hex: project.colorHex),
+                        BrowseRow(title: project.name, symbol: "circle.fill", tint: Color(itemHex: project.colorHex),
                                   count: counts.group(project.id), smallIcon: true)
                     }
                     .contextMenu {
@@ -211,7 +235,7 @@ struct BrowseView: View {
                 if labels.isEmpty { emptyRow("No labels yet") }
                 ForEach(labels) { label in
                     link(.label(label.id)) {
-                        BrowseRow(title: label.name, symbol: "tag.fill", tint: Color(hex: label.colorHex),
+                        BrowseRow(title: label.name, symbol: "tag.fill", tint: Color(itemHex: label.colorHex),
                                   count: counts.label(label.id))
                     }
                     .contextMenu {
@@ -234,20 +258,11 @@ struct BrowseView: View {
                     switch row {
                     case .completed:
                         link(.completed) { BrowseRow(title: row.title, symbol: row.symbol, tint: Theme.accent) }
-                    case .settings, .quickAddGuide:
+                    case .quickAddGuide:
                         // Brief 98: the quick add guide is a page of the Settings sheet, opened straight on it.
-                        Button { settingsRequest = SettingsSheetRequest(page: row == .quickAddGuide ? .quickAddGuide : nil) } label: {
-                            HStack {
-                                BrowseRow(title: row.title, symbol: row.symbol, tint: Theme.secondaryText)
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Theme.secondaryText.opacity(0.6))
-                            }
-                            .contentShape(Rectangle())
+                        button(id: "browse-quick-add-guide") { settingsRequest = SettingsSheetRequest(page: .quickAddGuide) } label: {
+                            BrowseRow(title: row.title, symbol: row.symbol, tint: Theme.secondaryText)
                         }
-                        .buttonStyle(.plain)
-                        .slateRow()
-                        .accessibilityIdentifier(row == .quickAddGuide ? "browse-quick-add-guide" : "browse-settings-row")
                     }
                 }
             }
@@ -257,9 +272,20 @@ struct BrowseView: View {
         // `MobileShell` sets its bottom margin for: a `.scrollContent` margin here (0.8.1 to 0.9.0) took the place of
         // the shell's whole margin for this list, so its last row ended behind the island and the "+" (brief 73).
         .contentMargins(.top, 0, for: .automatic)
+        // Where it was left, as every page of the bar.
+        .keepsPlace(.browse, now: now) { [groups = projects.map(\.id), labels = labels.map(\.id)] in Self.places(groups: groups, labels: labels) }
         .modifier(CardsClearTheBarColumn())
         .slateList()
         .scrollDismissesKeyboard(.immediately)
+    }
+
+    /// The list's sections and rows as `sections` draws them, for `keepsPlace`.
+    static func places(groups: [UUID], labels: [UUID]) -> [PlaceSection] {
+        let groupRows: [String] = ["inbox"] + groups.map(\.uuidString) + ["shared"]
+        let labelRows: [String] = labels.isEmpty ? ["none"] : labels.map(\.uuidString)
+        return [PlaceSection(id: "filters", rows: []), PlaceSection(id: "flipboard", hasHeader: false, rows: ["flipboard"]),
+                PlaceSection(id: "groups", rows: groupRows), PlaceSection(id: "labels", rows: labelRows),
+                PlaceSection(id: "last", hasHeader: false, rows: lastRows.map(\.title))]
     }
 
     // MARK: - Filters in the search field (brief 61)
@@ -272,7 +298,7 @@ struct BrowseView: View {
                 ForEach(filters) { filter in
                     NavigationLink(value: SidebarItem.filter(filter.id)) {
                         HITChipLabel(filter.name, systemImage: "line.3.horizontal.decrease.circle.fill",
-                                     tint: Color(hex: filter.colorHex))
+                                     tint: Color(itemHex: filter.colorHex))
                             .padding(.vertical, HITSpacing.s)
                             .contentShape(Rectangle())
                     }
@@ -334,12 +360,11 @@ struct BrowseView: View {
 
     /// The last section's rows, in order.
     enum LastRow: Hashable {
-        case completed, settings, quickAddGuide
+        case completed, quickAddGuide
 
         var title: String {
             switch self {
             case .completed: "Completed"
-            case .settings: "Settings"
             case .quickAddGuide: QuickAddGuide.rowTitle
             }
         }
@@ -347,18 +372,36 @@ struct BrowseView: View {
         var symbol: String {
             switch self {
             case .completed: "checkmark.circle"
-            case .settings: "gearshape"
             case .quickAddGuide: QuickAddGuide.systemImage
             }
         }
     }
 
-    /// Settings last, under the quick add guide (brief 184, George: "Put Settings below the Quick Add guide on iOS").
-    static let lastRows: [LastRow] = [.completed, .quickAddGuide, .settings]
+    /// Settings stood under them until 1.0.3: it is at the top right of every page.
+    static let lastRows: [LastRow] = [.completed, .quickAddGuide]
 
     private func link<Label: View>(_ item: SidebarItem, @ViewBuilder label: () -> Label) -> some View {
         NavigationLink(value: item) { label() }
             .slateRow()
+    }
+
+    /// A row that opens something else than a list of this stack; it looks as those that do, their chevron to the pixel (the system
+    /// draws it at the text's size, small and semibold, a hair before the row's end).
+    private func button<Label: View>(id: String, action: @escaping () -> Void, @ViewBuilder label: () -> Label) -> some View {
+        Button(action: action) {
+            HStack {
+                label()
+                Image(systemName: "chevron.forward")
+                    .font(.system(.body, weight: .semibold))
+                    .imageScale(.small)
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    .padding(.trailing, 5.0 / 3)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .slateRow()
+        .accessibilityIdentifier(id)
     }
 
     /// What a Group or a label is, under its section (brief 57).
@@ -400,7 +443,7 @@ struct BrowseView: View {
     }
 }
 
-/// Browse's top left: the profile's avatar and name, small. A name too wide for the space beside Back
+/// Browse's top left: the profile's avatar and name, small. A name too wide for the space before the pill
 /// shows its first word, then only the avatar; before a name is set, the empty avatar and "Add your name"
 /// (or "Add name" where that doesn't fit).
 struct BrowseProfileButton: View {
@@ -413,15 +456,15 @@ struct BrowseProfileButton: View {
     /// The button with its picture alone: a little room for the finger either side of it.
     static let pictureWidth = avatarSize + 2 * HITSpacing.xs
 
-    /// What a bar `width` wide has for the button between Back and the bolt, beside three controls. Where it is wider the
-    /// system folds the gear away into a "…" (measured 2026-12-28 on bars of 320 to 440 pt: it wants more than 11 pt before
-    /// the bolt, and 14 is enough). A short first name fits from 402 pt on; at 393 there is room for some 50 pt of name, at
-    /// 375 for the picture, and at 320 (Display Zoom) for neither: the profile is the first thing in Settings too.
+    /// What a bar `width` wide has for the button before the bolt and the two controls. Where it is wider the
+    /// system folds the gear away into a "…": iOS 27 leaves the bar alone from 14 pt before the bolt on, iOS 26 wants more. With 17 to
+    /// 19 pt there it folded one of 1.0.3's three controls on every iPhone, with 68 none (GitHub, 2026-12-30), so 68 it is.
+    /// A first name fits on every iPhone, and beside Display Zoom's narrowest bar (320 pt) a very short one.
     static func room(barWidth width: CGFloat) -> CGFloat {
-        let margin: CGFloat = width < 414 ? 16 : 20, back: CGFloat = 44, gapAfterBack: CGFloat = 12, gapBeforeBolt: CGFloat = 14
+        let margin: CGFloat = width < 414 ? 16 : 20, gapBeforeBolt: CGFloat = 68
         // The bolt's slot, then the pill's controls, the last of which ends 4 pt before the capsule does.
-        let controls = 36 + 3 * PillGlyph.spacing + 4
-        return width - 2 * margin - back - gapAfterBack - gapBeforeBolt - controls
+        let controls = 36 + 2 * PillGlyph.spacing + 4
+        return width - 2 * margin - gapBeforeBolt - controls
     }
 
     /// Before a name is set, longest first.

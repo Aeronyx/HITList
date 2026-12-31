@@ -276,7 +276,7 @@ final class TodoistCompletedUITests: XCTestCase {
 
     private func openBrowseRow(_ name: String) {
         tab("inbox")
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         let row = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
@@ -291,7 +291,7 @@ final class TodoistCompletedUITests: XCTestCase {
 
     private func search(_ text: String) {
         tab("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         var field = app.textFields["browseSearch"]
         if !field.waitForExistence(timeout: 5) { field = app.searchFields.firstMatch }
         XCTAssertTrue(field.waitForExistence(timeout: 5), "the search field")

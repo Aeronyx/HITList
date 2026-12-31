@@ -19,13 +19,17 @@ extension ClaudeToolHandler {
 
     private func fields(of task: TaskItem, whole: Bool, sayingNext: Bool = false) -> ClaudeAnswer.Fields {
         var row: ClaudeAnswer.Fields = ["title": .string(task.title)]
-        if let due = task.dueDate { row["due"] = .string(dateText(due, hasTime: task.hasDueTime)) }
+        // A switch that has become a task is due today, as the app has it (round 45).
+        if let due = FlipboardSwitch.shownDueDate(for: task, now: now, calendar: calendar) {
+            row["due"] = .string(dateText(due, hasTime: task.hasDueTime))
+        }
         if isOverdue(task) { row["overdue"] = true }
         if let rule = task.recurrenceRule {
             row["repeats"] = .string(ClaudeDates.words(of: rule))
             if sayingNext, let due = task.dueDate {
-                // As completing it has it (`TaskActions.toggleCompletion`).
-                let next = rule.rolledOver(from: due, hasTime: task.hasDueTime, now: now, calendar: calendar).due
+                // As completing it has it (`TaskActions.toggleCompletion`; a switch flips).
+                let next = Flipboard.isMember(task) ? Flipboard.Clock(task).dueAfterFlip(due, now: now, calendar: calendar)
+                    : rule.rolledOver(from: due, hasTime: task.hasDueTime, now: now, calendar: calendar).due
                 row["next"] = .string(dateText(next, hasTime: task.hasDueTime))
             }
         }

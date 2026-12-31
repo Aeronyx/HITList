@@ -185,10 +185,55 @@ final class DescriptionEditorUITests: XCTestCase {
         print("NOTES undone: \(seen)")
     }
 
-    /// The buttons come and go with the keyboard and nothing moves; the keyboard is as high for the title as for the description.
+    /// The keyboard offers the rest of a word in gray, and it stands in the text as if it were typed: until 1.0.3 Confirm saved it. Return over
+    /// it goes on with the list, and Confirm saves what was typed and no more (review 247).
+    func testAWordTheKeyboardOffersIsNotSaved() throws {
+        /// On the keys themselves, and then a moment for the keyboard to make its offer: the letters typed, and more.
+        func type(_ text: String) throws {
+            for letter in text {
+                let key = letter == " " ? app.keys["space"] : app.keys[String(letter)].exists ? app.keys[String(letter)] : app.keys[letter.uppercased()]
+                guard key.firstMatch.exists else { throw XCTSkip("no keys on the screen") }
+                key.firstMatch.tap()
+                pause(0.12)
+            }
+            pause(1.5)
+            try XCTSkipIf(words.lowercased().hasSuffix(text), "this keyboard offers nothing: \(words)")
+        }
+        openEditor()
+        beginDescription()
+        element("notes-bullets").tap()
+        pause(0.4)
+        try type("thank you very mu")
+        shot("offered")
+        (app.buttons["Return"].exists ? app.buttons["Return"] : app.buttons["return"]).firstMatch.tap()
+        pause()
+        XCTAssertTrue(words.hasSuffix("\n•\t"), "Return makes the next item: \(words.debugDescription)")
+        try type("thank you very mu")
+        app.buttons["editorConfirm"].firstMatch.tap()
+        pause(1.2)
+        openTask()
+        XCTAssertTrue(words.lowercased().hasSuffix("•\tthank you very mu"), "saved as it was typed: \(words.debugDescription)")
+        shot("saved")
+    }
+
+    private static let buttons = ["bold", "italic", "underline", "bullets", "numbers", "outdent", "indent"]
+
+    /// All seven beside one another, each as large as a finger wants it, and none out of sight.
+    private func checkTheSeven(file: StaticString = #filePath, line: UInt = #line) {
+        let wide: CGFloat = app.frame.width >= 393 ? 43.5 : 40
+        for id in Self.buttons {
+            let button = element("notes-\(id)")
+            XCTAssertTrue(button.exists && button.isHittable, id, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(button.frame.width, wide, id, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 43.5, id, file: file, line: line)
+        }
+    }
+
+    /// The buttons stand in the description's own box, under its words, and come and go with the writing. The title, the words, the pill and
+    /// the keyboard stay where they are for them, and what is under the box moves by their height.
     func testNothingJumps() throws {
         openEditor()
-        let title = element("editorTitle"), confirm = app.buttons["editorConfirm"].firstMatch, bar = element("notesFormatBar")
+        let title = element("editorTitle"), confirm = app.buttons["editorConfirm"].firstMatch, bar = element("notesFormatBar"), group = element("editorGroupRow")
         tap(title)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         pause(1)
@@ -201,29 +246,139 @@ final class DescriptionEditorUITests: XCTestCase {
         // The iPad's panel is as tall as what is in it, and its foot with it.
         if !isPad { XCTAssertEqual(confirm.frame, pill, "the pill stays") }
         XCTAssertEqual(title.frame.minY, top, accuracy: 0.5, "the title too")
-        XCTAssertLessThanOrEqual(bar.frame.maxX, confirm.frame.minX - 11.5, "the buttons keep off the pill")
-        XCTAssertGreaterThanOrEqual(bar.frame.minX, 12)
-        for id in ["bold", "italic", "underline", "bullets", "numbers", "outdent", "indent"] {
-            let button = element("notes-\(id)")
-            XCTAssertTrue(button.exists, id)
-            XCTAssertGreaterThanOrEqual(button.frame.width, 35.5, id)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 43.5, id)
+        app.typeText("Passport")
+        pause()
+        XCTAssertGreaterThanOrEqual(bar.frame.minY, field.frame.maxY, "under the words")
+        XCTAssertLessThanOrEqual(bar.frame.minY - field.frame.maxY, 10, "and right under them")
+        XCTAssertLessThanOrEqual(bar.frame.maxY, group.frame.minY, "over the Group")
+        checkTheSeven()
+        let words = field.frame, under = group.frame.minY
+        for turn in 1...2 {
+            tap(title)
+            pause()
+            XCTAssertFalse(bar.exists, "gone with the description's writing")
+            XCTAssertEqual(app.keyboards.firstMatch.frame.minY, keyboard.minY, accuracy: 0.5)
+            XCTAssertEqual(field.frame.minY, words.minY, accuracy: 0.4, "turn \(turn): the words stay")
+            XCTAssertEqual(under - group.frame.minY, 40, accuracy: 0.5, "what is under them comes up by the buttons' height")
+            tap(field)
+            XCTAssertTrue(bar.waitForExistence(timeout: 3))
+            pause()
+            XCTAssertEqual(field.frame.minY, words.minY, accuracy: 0.4, "turn \(turn): and as they come back")
+            XCTAssertEqual(group.frame.minY, under, accuracy: 0.5)
         }
-        // Long: the line being written stays in sight above the card's foot.
+        // A press on one, or beside one, does not end the writing.
+        for id in Self.buttons {
+            element("notes-\(id)").tap()
+            XCTAssertTrue(app.keyboards.firstMatch.exists, id)
+        }
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+    }
+
+    /// Long: the line being written stays in sight over the buttons, and they over the card's foot, at the edge of what one sees of the box.
+    func testInALongDescriptionTheButtonsStayInSight() throws {
+        openEditor()
+        beginDescription()
+        let bar = element("notesFormatBar"), confirm = app.buttons["editorConfirm"].firstMatch, pill = confirm.frame
         for line in 1...16 {
             app.typeText("line \(line)\n")
             pause(0.15)
         }
         pause()
         if !isPad { XCTAssertEqual(confirm.frame, pill, "however long it is") }
-        XCTAssertLessThanOrEqual(field.frame.maxY, confirm.frame.minY, "the description ends above the foot")
+        XCTAssertLessThanOrEqual(field.frame.maxY, bar.frame.minY, "the description ends above them")
+        XCTAssertLessThanOrEqual(bar.frame.maxY, confirm.frame.minY, "and they above the foot")
+        checkTheSeven()
         shot("long")
-        // On the smallest iPhone the title has scrolled out of sight for it.
-        guard title.isHittable else { return }
-        tap(title)
+        // Back to its beginning: first the words in their box, then the page (drawn by the box's icon), so that the box goes on under the
+        // foot. The buttons do not.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3)).press(forDuration: 0.05, thenDragTo: field.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.95)))
+        pause(1)
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard stays while one scrolls")
+        let icon = field.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.3)).withOffset(CGVector(dx: -26, dy: 0))
+        icon.press(forDuration: 0.05, thenDragTo: icon.withOffset(CGVector(dx: 0, dy: 120)))
+        pause(1)
+        shot("long from its beginning")
+        XCTAssertTrue(element("editorTitle").isHittable, "the title is in sight again")
+        if app.frame.height < 900 { XCTAssertGreaterThan(field.frame.maxY, bar.frame.minY, "the words go on under them") }
+        XCTAssertLessThanOrEqual(bar.frame.maxY, confirm.frame.minY)
+        checkTheSeven()
+        element("notes-bold").tap()
+        XCTAssertTrue(element("notes-bold").isSelected, "and they work there")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+    }
+
+    /// Quick add stands on the keyboard and can only grow upward. Its title, its words, the × and the pill keep their places all the same.
+    func testInQuickAddNothingJumps() throws {
+        launch()
+        app.buttons["quickAddButton"].firstMatch.tap()
+        let title = element("quickAddTitle"), notes = element("quickAddDescription"), bar = element("notesFormatBar")
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("Pack for the trip")
         pause()
-        XCTAssertFalse(bar.exists, "gone with the description's keyboard")
-        XCTAssertEqual(app.keyboards.firstMatch.frame.minY, keyboard.minY, accuracy: 0.5)
+        let save = app.buttons["quickAddSave"].firstMatch, pill = save.frame
+        element("quickAddPlus").tap()
+        app.buttons["Description"].firstMatch.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        pause(1)
+        if !isPad { XCTAssertEqual(save.frame, pill, "the pill stays") }
+        app.typeText("Passport")
+        pause()
+        checkTheSeven()
+        shot("quick add")
+        XCTAssertGreaterThanOrEqual(bar.frame.minY, notes.frame.maxY)
+        XCTAssertLessThanOrEqual(bar.frame.minY - notes.frame.maxY, 11)
+        let writing = (title: title.frame, notes: notes.frame, pill: save.frame)
+        for turn in 1...2 {
+            tap(title)
+            pause()
+            XCTAssertFalse(bar.exists)
+            XCTAssertEqual(title.frame.minY, writing.title.minY, accuracy: 0.4, "turn \(turn): the title")
+            XCTAssertEqual(notes.frame.minY, writing.notes.minY, accuracy: 0.4, "turn \(turn): the description")
+            if !isPad { XCTAssertEqual(save.frame, writing.pill) }
+            if turn == 1 { shot("quick add, the title again") }
+            tap(notes)
+            XCTAssertTrue(bar.waitForExistence(timeout: 3))
+            pause()
+            XCTAssertEqual(title.frame.minY, writing.title.minY, accuracy: 0.4, "turn \(turn): and back")
+            XCTAssertEqual(notes.frame.minY, writing.notes.minY, accuracy: 0.4)
+        }
+        element("notes-bold").tap()
+        app.typeText(" now")
+        pause()
+        XCTAssertEqual(notes.value as? String, "Passport now", "the writing goes on")
+    }
+
+    /// A shared task's editor is a card of its own, with the same box.
+    func testASharedTasksDescriptionHasTheSameBox() throws {
+        app.launchArguments += ["-seedSharedTasksSample", "YES"]
+        app.launch()
+        if !isPad { app.buttons["tab-today"].firstMatch.tap() }
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'taskRow' AND label BEGINSWITH 'Oat milk'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        for _ in 0..<4 where !row.isHittable || row.frame.maxY > app.frame.height - 160 { app.swipeUp(velocity: .slow); pause() }
+        row.tap()
+        XCTAssertTrue(element("editorTitle").waitForExistence(timeout: 5))
+        pause(0.8)
+        let title = element("editorTitle").frame
+        beginDescription()
+        app.typeText("Two cartons, from the shop\n- the blue one\nif they have it")
+        pause()
+        let bar = element("notesFormatBar"), group = element("editorGroupRow")
+        XCTAssertGreaterThanOrEqual(bar.frame.minY, field.frame.maxY)
+        XCTAssertLessThanOrEqual(bar.frame.maxY, group.frame.minY)
+        XCTAssertEqual(element("editorTitle").frame.minX, title.minX, accuracy: 0.5)
+        checkTheSeven()
+        shot("shared writing")
+        app.buttons["editorConfirm"].firstMatch.tap()
+        pause(1.2)
+        row.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        pause(0.8)
+        XCTAssertEqual(words, "Two cartons, from the shop\n•\tthe blue one\n•\tif they have it")
+        XCTAssertFalse(bar.exists)
+        shot("shared resting")
     }
 
     /// A description with everything in it, being written in and at rest, in the editor and in quick add.

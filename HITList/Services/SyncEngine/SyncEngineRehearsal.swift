@@ -19,6 +19,8 @@ import HITListCore
 /// - `-rehearsalEdits <seed>`: on the engine, after the first check, a handful of ordinary edits made the way a
 ///   person makes them (`TaskActions`): two tasks completed, one renamed, one moved to another Group, one made, one
 ///   deleted, chosen by `seed` so that two devices choose differently; then another check once they have gone.
+/// - `-rehearsalPatience <seconds>` (round 45): how long a try may go without an answer, a fetch or a send. With a few tenths of a second
+///   most requests to the real iCloud are given up while they run (every fourth has its minute), which nothing else can bring about.
 /// - `-rehearsalRollout go|pause|clear [-rehearsalRolloutMinBuild <n>]` (round 34, brief 170): writes, pauses or
 ///   deletes the word that lets every device move (`SyncEngineRollout`, `HLRollout/everyone` in the engine's
 ///   container's public database: Development for a Debug build). `go` writes `paused` 0 and `minBuild` as given
@@ -27,6 +29,15 @@ import HITListCore
 ///   answer, the sync log's line, and this account's user record name in this environment.
 @MainActor
 enum SyncEngineRehearsal {
+    static func patience(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> PatientTransport.Patience? {
+        guard !ModelContainerFactory.isMainStoreOpen, let seconds = value("-rehearsalPatience", arguments).flatMap(Double.init) else { return nil }
+        var patience = PatientTransport.Patience.standard
+        patience.firstAnswer = seconds
+        patience.nextAnswer = seconds
+        (patience.perRecord, patience.bytesPerSecond) = (0, .greatestFiniteMagnitude)
+        return patience
+    }
+
     static func runIfAsked(container: ModelContainer, arguments: [String] = ProcessInfo.processInfo.arguments) {
         guard !ModelContainerFactory.isMainStoreOpen, !ModelContainerFactory.isRunningInMemory else { return }
         let delay = value("-rehearsalDelay", arguments).flatMap(Double.init) ?? 8

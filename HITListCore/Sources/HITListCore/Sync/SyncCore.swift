@@ -13,7 +13,7 @@ import Foundation
 ///
 /// Files: this one (the parts, the queue, the public surface, the status), `SyncCore+Compare` (finding what changed,
 /// what to send), `SyncCore+Settle` (what arrives, what comes back from a send), `SyncCore+Holds` (accounts, a lost
-/// zone, holds and their ways out).
+/// zone, holds and their ways out), `SyncCore+Asking` (a sync asked for).
 public actor SyncCore: SyncTransportDelegate {
     // MARK: The parts
 
@@ -98,8 +98,8 @@ public actor SyncCore: SyncTransportDelegate {
     /// record, not the older base, is what the two last agreed on (`decide`). Cleared when a send is answered.
     var unanswered: [SyncKey: [SyncRecord]] = [:]
     static let unansweredKept = 4
-    var fetchError: String?
-    var sendError: String?
+    var fetchError: SyncTrouble?
+    var sendError: SyncTrouble?
     /// Words that go with the current hold (a backup that failed).
     var holdNote: String?
     var lastFetchEnded: Date?
@@ -149,6 +149,8 @@ public actor SyncCore: SyncTransportDelegate {
     /// new start lifts: a failure (tried again), duplicates (checked again), a full iCloud (tried again), and a
     /// format this build now reads. A ledger that cannot be read holds the brain (`failed`) and starts nothing.
     public func start() async {
+        phase = .starting
+        defer { startEnded() }
         let ready: Bool = await serially { await loadMemory() }
         guard ready else { return }
         if !transportStarted {
@@ -193,36 +195,6 @@ public actor SyncCore: SyncTransportDelegate {
             await settleUnsettled(keys)
             await refetchIfOwed()
             publish()
-        }
-    }
-
-    /// A fetch, then a send: the person's "sync now". Throws `SyncCoreError.held` while held (a full iCloud, or one
-    /// not ready for this build, is tried again first), and what the transport throws. Never call it from inside
-    /// `handle`.
-    public func syncNow() async throws {
-        try await readyForSyncNow()
-        try await transport.fetch()
-        try await transport.send()
-    }
-
-    /// The fetch of `syncNow` alone, for what must not go on before iCloud was heard (Undo last import): whether a whole fetch
-    /// ended after this was asked. A fetch that stopped early is told (`didFetch(error:)`), not thrown, and counts for nothing.
-    public func fetchNow() async throws -> Bool {
-        let before = lastFetchEnded
-        try await readyForSyncNow()
-        try await transport.fetch()
-        return lastFetchEnded != before
-    }
-
-    private func readyForSyncNow() async throws {
-        try await serially {
-            guard loaded, transportStarted else { throw SyncCoreError.notStarted }
-            if hold?.triedOnReturn == true {
-                await lift(resetTransport: false)
-                await compare(nil)
-            }
-            publish()
-            if let hold { throw SyncCoreError.held(hold) }
         }
     }
 
@@ -353,6 +325,15 @@ public actor SyncCore: SyncTransportDelegate {
     /// Operations waiting their turn (tests).
     var queuedOperations: Int { queue.count }
 
+    // MARK: One sync at a time (`SyncCore+Asking`)
+
+    /// A sync is under way, or one that was asked for meanwhile is about to begin.
+    var isSyncing = false
+    /// Whoever asked for a sync while one was under way: they share the next.
+    var askers: [CheckedContinuation<Result<Void, any Error>, Never>] = []
+    /// Whoever asked for one while the brain was starting.
+    var startWaiters: [CheckedContinuation<Void, Never>] = []
+
     // MARK: - The ledger
 
     /// Writes to the ledger, all or nothing, then to the brain's copy of it. Nothing is changed in memory if the
@@ -452,7 +433,8 @@ public actor SyncCore: SyncTransportDelegate {
         }
         return SyncStatus(state: state, waiting: waiting.count, firstFetchDone: firstFetchDone,
                           lastFetchEnded: lastFetchEnded, lastSendEnded: lastSendEnded,
-                          lastError: fetchError ?? sendError ?? holdNote, refused: refusedKeys, refusal: refusalWords)
+                          lastError: (fetchError ?? sendError)?.words ?? holdNote, trouble: fetchError ?? sendError,
+                          refused: refusedKeys, refusal: refusalWords)
     }
 
     private func dropListener(_ id: UUID) {

@@ -8,10 +8,11 @@ import HITListCore
 ///
 /// - × (close) and "…" (duplicate, move, a day earlier / later, delete) at the top.
 /// - The title card: the check circle and the title, the description under it once it has one (or the
-///   Description pill is tapped), then the Group row and the date row (with the time and the repeat),
-///   which open the Group and date cards. The title reads quick-add phrases typed in it (brief 65): they
-///   light up as in the quick-add card, the rows and pills below show what they set (`EditorFields`), and
-///   Confirm saves them (`TitlePhrases`). Picking a value replaces a typed phrase of its kind.
+///   Description pill is tapped), in a box with its formatting while it is written in (`NotesBox`), then the
+///   Group row and the date row (with the time and the repeat), which open the Group and date cards. The title
+///   reads quick-add phrases typed in it (brief 65): they light up as in the quick-add card, the rows and pills
+///   below show what they set (`EditorFields`), and Confirm saves them (`TitlePhrases`). Picking a value replaces
+///   a typed phrase of its kind.
 /// - A sideways row of pills: Description, Priority, Reminder, Labels, Repeat, Deadline, Location,
 ///   outlined until set, filled with their value once set.
 /// - The Flipboard row for a repeating task, then the "Sub-tasks" checklist (`SubtaskChecklist`).
@@ -40,6 +41,8 @@ struct TaskPopout: View {
     @State private var confirmShared = false
     /// Why a move into Shared Tasks didn't happen (signed out of iCloud, its lists not fetched yet): brief 199.
     @State private var sharedMoveRefusal: String?
+    /// Confirm could not save: said once, over the card that keeps what was typed (review 247).
+    @State private var couldNotSave = false
     @Environment(\.scenePhase) private var scenePhase
     /// The check fills for a moment before the popout closes with the toast.
     @State private var completing = false
@@ -201,11 +204,21 @@ struct TaskPopout: View {
         } message: {
             Text(sharedMoveRefusal ?? "")
         }
+        .alert("Couldn’t save", isPresented: $couldNotSave) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("What you typed is still in the card.")
+        }
         // iOS may end the app while it is in the background: what was typed lands first, the editor staying open as it
         // was, asking nothing (the data review's B9), the space typed last still in its field
         // (`TaskEditorDraft.commitOnLeaving`).
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, !isClosing { commitOnLeaving() }
+        }
+        // Taken away by none of its own ways out (⌘N, another list, a reminder that is tapped): what was typed lands too, and nothing
+        // asks. Until 1.0.3 it was dropped without a word (review 247).
+        .onDisappear {
+            if !isClosing, !isMoving { commitOnLeaving() }
         }
         #if os(macOS)
         // ⌘Q with the editor open: what was typed lands, as it does when the iPhone's app goes to the background. Until
@@ -330,29 +343,29 @@ struct TaskPopout: View {
         let priority = shown.priority
         let look = HighlightTextStyle.editorTitle(isChecked: isChecked, isCompleted: task.isCompleted)
         return EditorCard {
-            HStack(alignment: .top, spacing: EditorMetrics.gap) {
-                Button(action: toggleCompletion) {
-                    Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: EditorMetrics.checkSize, weight: .light))
-                        .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.titleLine)
-                        .foregroundStyle(isChecked ? (priority == .p4 ? Theme.accent : priority.color)
-                                         : priority == .p4 ? Theme.secondaryText : priority.color)
-                        .contentTransition(isChecked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
-                        .hitCelebratePop(trigger: pops)
-                        .contentShape(Rectangle())
-                        #if os(macOS)
-                        // 24 × 24 (brief 99; the 22 pt icon column made it 22 × 24): a point of the empty space each side.
-                        .hitOutset(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
-                        #endif
-                }
-                .buttonStyle(.plain)
-                #if os(macOS)
-                .hitOutsetLayout(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
-                #endif
-                .accessibilityLabel(task.isCompleted ? "Mark incomplete" : "Complete task")
-                .accessibilityIdentifier("popoutCheckbox")
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: EditorMetrics.gap) {
+                    Button(action: toggleCompletion) {
+                        Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: EditorMetrics.checkSize, weight: .light))
+                            .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.titleLine)
+                            .foregroundStyle(isChecked ? (priority == .p4 ? Theme.accent : priority.color)
+                                             : priority == .p4 ? Theme.secondaryText : priority.color)
+                            .contentTransition(isChecked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
+                            .hitCelebratePop(trigger: pops)
+                            .contentShape(Rectangle())
+                            #if os(macOS)
+                            // 24 × 24 (brief 99; the 22 pt icon column made it 22 × 24): a point of the empty space each side.
+                            .hitOutset(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
+                            #endif
+                    }
+                    .buttonStyle(.plain)
+                    #if os(macOS)
+                    .hitOutsetLayout(horizontal: HITHitTarget.outset(for: EditorMetrics.iconColumn))
+                    #endif
+                    .accessibilityLabel(task.isCompleted ? "Mark incomplete" : "Complete task")
+                    .accessibilityIdentifier("popoutCheckbox")
 
-                VStack(alignment: .leading, spacing: HITSpacing.xs) {
                     // The quick-add card's field (brief 65): phrases light up as typed; a click, a tap or Backspace
                     // right after one keeps it as text. Return never adds a line: the Mac confirms, the iPhone's
                     // plain "return" key does nothing (brief 36, `TitleReturn`).
@@ -371,17 +384,17 @@ struct TaskPopout: View {
                         .accessibilityIdentifier("editorTitle")
                         // The reminder list on "!", as in the quick-add card (brief 175).
                         .reminderList(reminderList(shown: shown))
-                    if showsNotes {
-                        NotesField(placeholder: "Description", text: $draft.notes, focus: $notesFocused, formatter: notesFormatter,
-                                   onSubmit: confirm)
-                            .transition(.opacity)
-                            .accessibilityIdentifier("editorDescription")
-                    }
+                }
+                .padding(.horizontal, EditorMetrics.inset)
+                if showsNotes {
+                    NotesBox(text: $draft.notes, focus: $notesFocused, formatter: notesFormatter, isGoing: isClosing,
+                             identifier: "editorDescription", onExit: requestClose, onSubmit: confirm)
+                        .padding(NotesBox.outsets)
+                        .transition(.opacity)
                 }
             }
-            .padding(.horizontal, EditorMetrics.inset)
             .padding(.top, EditorMetrics.inset)
-            .padding(.bottom, HITSpacing.m)
+            .padding(.bottom, showsNotes ? 0 : HITSpacing.m)
 
             // While a Group is typed ("#Work"), the row shows it as it will be saved; otherwise the task's own.
             if let typedGroup { typedGroupRow(typedGroup) } else { groupRow }
@@ -470,7 +483,7 @@ struct TaskPopout: View {
         let isInbox = InboxGroup.isNamed(name, groups: projects.map(\.name))
         let shown = isInbox ? InboxGroup.name : project?.name ?? name
         return EditorRow(shown, systemImage: isInbox ? "tray" : GroupDot.symbol,
-                         tint: isInbox ? Theme.accent : project.map { Color(hex: $0.colorHex) } ?? PopoutTint.project,
+                         tint: isInbox ? Theme.accent : project.map { Color(itemHex: $0.colorHex) } ?? PopoutTint.project,
                          action: { openChip = .project })
             .pickerAnchor(.group, isPresented: chipBinding(.project)) {
                 ProjectChipPopover(projects: projects, selectedName: isInbox ? nil : shown) { project in
@@ -485,7 +498,7 @@ struct TaskPopout: View {
     private var groupRow: some View {
         // A Group's dot, never "#" (brief 64).
         EditorRow(task.project?.name ?? "Inbox", systemImage: task.project == nil ? "tray" : GroupDot.symbol,
-                  tint: task.project.map { Color(hex: $0.colorHex) } ?? Theme.accent,
+                  tint: task.project.map { Color(itemHex: $0.colorHex) } ?? Theme.accent,
                   action: { openChip = .project })
             .pickerAnchor(.group, isPresented: chipBinding(.project)) {
                 ProjectChipPopover(projects: projects, selectedName: task.project?.name, onPickShared: {
@@ -503,7 +516,7 @@ struct TaskPopout: View {
 
     /// Into Shared Tasks (brief 64): the task moves to the shared store and its editor opens there.
     private func moveToShared() {
-        commitDraft()
+        try? commitDraft()
         guard let taskID else { return }
         // The shared store says why it refuses (signed out; its lists not fetched yet): show it, the task stays yours.
         let row: SharedRow
@@ -525,10 +538,10 @@ struct TaskPopout: View {
     }
 
     private func dateRow(now: Date, shown: EditorFields) -> some View {
-        let due = shown.dueDate
+        let (due, colorsByTime) = SwitchToday.editorDue(shown, of: task, now: now) // its own date, or today for a switch that waits
         return EditorRow(due.map { DueFormatter.text(for: $0, hasTime: shown.hasDueTime, now: now) } ?? "No date",
                          systemImage: "calendar",
-                         tint: due == nil ? Theme.secondaryText : PopoutTint.date(due, hasTime: shown.hasDueTime, now: now),
+                         tint: due == nil ? Theme.secondaryText : PopoutTint.date(due, hasTime: colorsByTime, now: now),
                          isPlaceholder: due == nil, action: { openChip = .date }) {
             if let rule = shown.recurrence {
                 HStack(spacing: 4) {
@@ -543,12 +556,8 @@ struct TaskPopout: View {
                 openChip = nil
                 setDate(day)
             }, time: shown.timeParts.map { PickerTime(hour: $0.hour, minute: $0.minute) }, onTime: { time in
-                if let time {
-                    openChip = nil
-                    setTime(hour: time.hour, minute: time.minute)
-                } else {
-                    clearTime()
-                }
+                openChip = nil
+                if let time { setTime(hour: time.hour, minute: time.minute) } else { clearTime() }
             }, recurrence: shown.recurrence, onRepeat: { rule in
                 openChip = nil
                 setRecurrence(rule)
@@ -589,6 +598,7 @@ struct TaskPopout: View {
                        isSelected: hasNotes,
                        size: .compact) {
             withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) { showsNotes = true }
+            notesFormatter.expect()
             Task { @MainActor in notesFocused = true }
         }
         .accessibilityIdentifier("editorDescriptionPill")
@@ -661,15 +671,17 @@ struct TaskPopout: View {
         rescheduleNotifications()
     }
 
+    @ViewBuilder
     private func labelsPill(_ names: [String]) -> some View {
-        HITChip(names.isEmpty ? "Labels" : names.map { "@" + $0 }.joined(separator: " "),
-                systemImage: "tag", tint: names.isEmpty ? Theme.secondaryText : PopoutTint.label,
-                isSelected: !names.isEmpty, size: .compact, speech: ChipSpeech.labels(names),
-                action: { openChip = .labels })
+        let shown = LabelChips(names)
+        LabelsChip(names: shown.first, hides: shown.firstHides) { openChip = .labels }
             .pickerAnchor(.labels, isPresented: chipBinding(.labels)) {
                 LabelsChipPopover(labels: labels, selected: names, onToggle: toggleLabel)
             }
             .accessibilityIdentifier("popoutLabelsChip")
+        if !shown.second.isEmpty {
+            LabelsChip(names: shown.second, hides: true) { openChip = .labels }.accessibilityIdentifier("popoutHiddenLabelChip")
+        }
     }
 
     /// The Repeat menu, worded for the task's day (today when it has none: a repeat picked then starts at its next
@@ -745,11 +757,10 @@ struct TaskPopout: View {
     // MARK: Footer
 
     /// Just Confirm, on the editor's ground: no divider and no "Created" line (brief 36; the dates are in
-    /// the "…" menu); at its start the description's formatting while it is written in.
+    /// the "…" menu).
     private var footer: some View {
-        HStack(spacing: 0) {
-            NotesFormatBar(formatter: notesFormatter)
-            Spacer(minLength: HITSpacing.m)
+        HStack(spacing: HITSpacing.m) {
+            Spacer(minLength: HITSpacing.s)
             // The quick-add card's send pill (George: "ideally the same as the Confirm add task button").
             ConfirmPill(action: confirm)
             .keyboardShortcut(.return, modifiers: .command)
@@ -790,11 +801,19 @@ struct TaskPopout: View {
 
     // MARK: Confirm and close
 
-    /// Saves everything typed and closes, in one tap.
+    /// Saves everything typed and closes, in one tap. What can't be saved (a full disk) stays in the card.
     private func confirm() {
         guard !isClosing else { return }
         isClosing = true
-        commitDraft(confirming: true)
+        do {
+            try commitDraft(confirming: true)
+        } catch {
+            // As it is stored, or Confirm would find nothing to save the next time.
+            context.takeBack()
+            isClosing = false
+            couldNotSave = true
+            return
+        }
         popouts.closeTask()
     }
 
@@ -808,6 +827,15 @@ struct TaskPopout: View {
             if confirmingDiscard, Date.now.timeIntervalSince(discardOfferedAt) < 0.3 { return }
             discardTyping()
         }
+    }
+
+    /// The same task goes on in another editor (the iPhone Duo's fold, an iPad's window made narrow), and its typing with it.
+    private var isMoving: Bool {
+        #if os(macOS)
+        false
+        #else
+        carryOver != nil && popouts.state.taskID == taskID
+        #endif
     }
 
     /// Hands the typing to the next editor of this task, should a fold replace this one (brief 50). Not while
@@ -827,17 +855,15 @@ struct TaskPopout: View {
 
     /// `confirming`: Confirm (or Return on the Mac), which alone sets a woken stored reminder (brief 127); completing,
     /// duplicating and moving the task save only the typing.
-    private func commitDraft(confirming: Bool = false) {
+    private func commitDraft(confirming: Bool = false) throws {
         // Closed because the task was deleted elsewhere: leave it alone (a write would bring it back).
         guard let taskID, PopoutController.taskExists(taskID, in: context) else { return }
-        if (try? draft.commit(to: task, in: context, parser: parser(), confirming: confirming)) == true {
-            rescheduleNotifications()
-        }
+        if try draft.commit(to: task, in: context, parser: parser(), confirming: confirming) { rescheduleNotifications() }
     }
 
     private func commitOnLeaving() {
-        // Closed because the task was deleted elsewhere: leave it alone (a write would bring it back).
-        guard let taskID, PopoutController.taskExists(taskID, in: context) else { return }
+        // By id: the card may be going because its task is gone, or because one of two copies of it is (`Deduplicator`).
+        guard let taskID, let task = TaskActions.task(withID: taskID, in: context) else { return }
         if (try? draft.commitOnLeaving(to: task, in: context, parser: parser())) == true { rescheduleNotifications() }
     }
 
@@ -963,7 +989,7 @@ struct TaskPopout: View {
 
     /// A copy with what was typed so far, its checklist open again, opened in place of this one.
     private func duplicate() {
-        commitDraft()
+        try? commitDraft()
         let copy = TaskItem(title: task.title, notes: task.notes, priority: task.priority, dueDate: task.dueDate,
                             hasDueTime: task.hasDueTime, project: task.project, labels: task.labels ?? [],
                             recurrence: task.recurrenceRule)
@@ -985,6 +1011,7 @@ struct TaskPopout: View {
 
     private func delete() {
         guard let taskID else { return }
+        isClosing = true
         Self.deleteAnswered(taskID: taskID, popouts: popouts, in: context)
     }
 
@@ -1023,7 +1050,7 @@ struct TaskPopout: View {
         }
         guard !completing else { return }
         // Typing lands with it: completing is as deliberate as Confirm.
-        commitDraft()
+        try? commitDraft()
         isClosing = true
         if !reduceMotion { pops += 1 }
         withAnimation(.easeOut(duration: 0.15)) { completing = true }

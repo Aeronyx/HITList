@@ -414,7 +414,7 @@ extension ClaudeToolHandler {
         let ids = Set(matching.map(\.persistentModelID))
         let below = open.filter { task in task.parent.map { question.query == nil || ids.contains($0.persistentModelID) } ?? false }
         let found = (matching + below).filter { TaskOrdering.matchesSearch($0, words: question.words) }
-        return (Self.sorted(FilterQuery.defaultSort(found, now: now, calendar: calendar, flipboardRule: false), question.sort), 0)
+        return (Self.sorted(FilterQuery.defaultSort(found, now: now, calendar: calendar), question.sort), 0)
     }
 
     /// By priority or by when they were added, those of one priority or one moment by their due dates still.

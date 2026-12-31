@@ -193,7 +193,7 @@ case "$wake" in
     say ""
     say "Make the key in a browser, once (Apple shows the .p8 file one time only):"
     say "  1. developer.apple.com → Account → Certificates, IDs & Profiles → Keys → the + button."
-    say "  2. Key Name: HITList relay. Tick “Apple Push Notifications service (APNs)”, then Configure:"
+    say "  2. Key Name: HITList relay. Check “Apple Push Notifications service (APNs)”, then Configure:"
     say "     Environment “Sandbox & Production”, Key Restriction “Team Scoped (All Topics)”, Save."
     say "  3. Continue, then Register, then Download. Note the Key ID on that page (10 characters)."
     p8=""

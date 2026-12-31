@@ -14,7 +14,8 @@ import XCTest
 //
 // (`-DDEBUG`: the rig is compiled into Debug builds only, so that none of it ships.)
 // `HITLIST_SIM_FAULTS` is one of `SyncCoreSimulationTests.faultSets` (everyday, conflict, ledger, zone, memory, account,
-// quota, refusal, rows, all). It prints, for the report: seeds run, steps, records made, saves accepted, conflicts settled,
+// quota, refusal, rows, all). `HITLIST_SIM_PATIENT=1` puts `PatientTransport` on every device's road, as the app has it,
+// and has requests hang (round 45, brief 240); `=same` plays the very histories of a run without it. It prints, for the report: seeds run, steps, records made, saves accepted, conflicts settled,
 // crashes ridden out, and every finding with its seed.
 //
 // One seed traced:
@@ -67,17 +68,53 @@ struct SyncCoreSimBrain: SimBrain {
     let purgeAnswer: @Sendable (String) -> PurgeAnswer
     let device: String
 
-    init(_ parts: SimParts, purgeAnswer: @escaping @Sendable (String) -> PurgeAnswer = { _ in .keepAndSendAgain }) {
+    /// - Parameter patient: the road as the app has it (`PatientTransport`), on a clock of its own: the waits between two
+    ///   tries pass at once, and time goes by only where a request hangs.
+    init(_ parts: SimParts, patient: Bool = false, purgeAnswer: @escaping @Sendable (String) -> PurgeAnswer = { _ in .keepAndSendAgain }) {
         host = SimHost()
         device = parts.device
         self.purgeAnswer = purgeAnswer
         // Each line says which device and when (the rig's clock, as the script's lines do).
         let log = parts.log, name = parts.device, clock = parts.clock
-        core = SyncCore(store: parts.store, ledger: parts.ledger, transport: parts.transport, host: host,
+        core = SyncCore(store: parts.store, ledger: parts.ledger, transport: patient ? Self.patience(parts) : parts.transport, host: host,
                         clock: parts.clock.function, log: { log("\(name) @\(clock.millis) \($0)") })
     }
 
     static let make: SimBrainFactory = { parts in SyncCoreSimBrain(parts) }
+    static let makePatient: SimBrainFactory = { parts in
+        let brain = SyncCoreSimBrain(parts, patient: true)
+        await parts.transport.whenHanging(hanging[parts.device, parts.transport])
+        return brain
+    }
+
+    private static func patience(_ parts: SimParts) -> PatientTransport {
+        let clock = ManualSyncClock(passing: 10)
+        hanging[parts.device, parts.transport] = {
+            // Until it is given up, time goes by to the moment patience runs out; every third time the whole device had stood
+            // still meanwhile (the app was suspended).
+            let extra: TimeInterval = Int(clock.now) % 3 == 0 ? 300 : 0
+            Task {
+                while await parts.transport.isHanging {
+                    if let next = clock.untilNext { clock.advance(by: next + extra) }
+                    await Task.yield()
+                }
+            }
+        }
+        let log = parts.log, name = parts.device, time = parts.clock
+        return PatientTransport(road: parts.transport, clock: clock,
+                                report: { log("\(name) @\(time.millis) TRY \($0.work.rawValue) \($0.number): \($0.ending)") })
+    }
+
+    /// What each patient device's transport does when it hangs, from the brain's making to the transport's hearing of it.
+    private static let hanging = Hanging()
+    private final class Hanging: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [ObjectIdentifier: @Sendable () -> Void] = [:]
+        subscript(device: String, transport: FakeTransport) -> (@Sendable () -> Void)? {
+            get { lock.withLock { all[ObjectIdentifier(transport)] } }
+            set { lock.withLock { all[ObjectIdentifier(transport)] = newValue } }
+        }
+    }
 
     func start() async throws {
         await core.start()
@@ -118,11 +155,15 @@ struct SimTally: CustomStringConvertible {
     var removalsAccepted = 0
     var conflictsSettled = 0
     var crashes = 0
+    /// With patience on the road: tries given up because nothing was heard, and those that failed and were made again.
+    var givenUp = 0
+    var triedAgain = 0
     var failing: [(UInt64, [SyncFinding])] = []
 
     var description: String {
         "\(seeds) seeds, \(steps) steps, \(recordsMade) records made, \(savesAccepted) saves accepted, "
             + "\(removalsAccepted) removed for good, \(conflictsSettled) conflicts settled, \(crashes) crashes ridden out, "
+            + (givenUp + triedAgain > 0 ? "\(triedAgain) failed tries, \(givenUp) given up, " : "")
             + "\(failing.reduce(0) { $0 + $1.1.count }) findings on \(failing.count) seeds"
             + (failing.isEmpty ? "" : " \(failing.map(\.0))")
     }
@@ -132,6 +173,8 @@ struct SimTally: CustomStringConvertible {
 final class LineCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var conflicts = 0
+    private var givenUp = 0
+    private var triedAgain = 0
     private var kept: [String] = []
     private let keys: [String]
 
@@ -141,8 +184,14 @@ final class LineCounter: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if line.hasSuffix("(T6); settled again") { conflicts += 1 }
+        if line.contains(" TRY ") {
+            if line.hasSuffix("silent") || line.hasSuffix("stoodStill") { givenUp += 1 } else if line.hasSuffix("failed") { triedAgain += 1 }
+        }
         if !keys.isEmpty, keys.contains(where: { line.contains($0) }) { kept.append(line) }
     }
+
+    var givenUpCount: Int { lock.withLock { givenUp } }
+    var triedAgainCount: Int { lock.withLock { triedAgain } }
 
     var conflictCount: Int {
         lock.lock()
@@ -176,7 +225,7 @@ final class SyncCoreSimulationTests: XCTestCase {
         // Without the transport losing its state in the same run: a reference to a lost row is remembered only in
         // the ledger (section 8), and a ledger forgotten before the row is back forgets it (a written limit).
         case "rows": config.faults = SimFaultKind.everyday.subtracting([.transportStateLost]).union([.rowsLost]); config.faultPercent = 12
-        case "all": config.faults = Set(SimFaultKind.allCases); config.faultPercent = 10
+        case "all": config.faults = SimFaultKind.withoutPatience; config.faultPercent = 10
         default: break
         }
         return config
@@ -185,12 +234,17 @@ final class SyncCoreSimulationTests: XCTestCase {
     static let faultSets = ["everyday", "conflict", "ledger", "zone", "memory", "account", "quota", "refusal", "rows", "all"]
 
     /// One random run with the brain under test, its numbers added to `tally`.
-    static func run(seed: UInt64, steps: Int, faults: String, devices: Int = 3, keys: [String] = [],
-                    tally: inout SimTally) async -> SimReport {
+    /// `hangs` false with `patient`: the very histories played without patience, to compare the two seed for seed.
+    static func run(seed: UInt64, steps: Int, faults: String, patient: Bool = false, hangs: Bool = true, devices: Int = 3,
+                    keys: [String] = [], tally: inout SimTally) async -> SimReport {
         var config = Self.config(faults)
+        if patient, hangs { // with more to go wrong, and requests that hang
+            config.faults.insert(.hangs)
+            config.faultPercent = max(config.faultPercent, 15)
+        }
         let counter = LineCounter(keys: keys)
         config.log = { counter.take($0) }
-        let sim = SyncSimulation(seed: seed, config: config, brain: SyncCoreSimBrain.make)
+        let sim = SyncSimulation(seed: seed, config: config, brain: patient ? SyncCoreSimBrain.makePatient : SyncCoreSimBrain.make)
         for index in 0..<devices { await sim.addDevice(SyncSimulation.name(index)) }
         await sim.runRandom(steps: steps)
         let findings = await sim.check()
@@ -204,6 +258,8 @@ final class SyncCoreSimulationTests: XCTestCase {
         tally.savesAccepted += await sim.cloud.acceptedSaves
         tally.removalsAccepted += await sim.cloud.acceptedRemovals
         tally.conflictsSettled += counter.conflictCount
+        tally.givenUp += counter.givenUpCount
+        tally.triedAgain += counter.triedAgainCount
         tally.crashes += report.notes.filter { $0.contains("crashed at step") }.count
         if !findings.isEmpty { tally.failing.append((seed, findings)) }
         return report
@@ -286,6 +342,10 @@ final class SyncCoreSimulationTests: XCTestCase {
             KeptSeed(seed: 6, faults: "all", keys: [], found: "brain: the sign-out removed an item with an unsent edit"),
             KeptSeed(seed: 13, faults: "all", keys: ["A9DFB91B"], found: "brain: a deletion made signed out came back (I3)"),
             KeptSeed(seed: 26, faults: "all", keys: ["C2DC5F8B"], found: "brain: the same"),
+            // Round 45: a line changed after its task was deleted elsewhere went with it when the change was in iCloud first.
+            // Nothing had judged it until I12 (66 in 540 histories).
+            KeptSeed(seed: 22, keys: ["7CF210A4", "9D93645D"], found: "brain: a later change went with an older deletion (I12)"),
+            KeptSeed(seed: 9, faults: "conflict", keys: ["06E3796A", "455DB0E8"], found: "brain: the same"),
         ]
         return seeds
     }
@@ -322,6 +382,22 @@ final class SyncCoreSimulationTests: XCTestCase {
             }
         }
         print("SyncCore, the spread: \(tally)")
+    }
+
+    /// Round 45, brief 240: the same with `PatientTransport` on every device's road, as the app has it. Failures are tried
+    /// again inside a sync, what waits is sent although nothing could be fetched, requests hang (also once iCloud had taken
+    /// the batch) and are given up in the middle, the devices stand still meanwhile: every invariant holds as before.
+    func testWithPatienceOnTheRoadEveryInvariantHolds() async {
+        var tally = SimTally()
+        for faults in ["everyday", "conflict", "zone", "memory", "quota", "refusal", "account", "rows"] {
+            for seed: UInt64 in 1...2 {
+                let report = await Self.run(seed: seed, steps: 300, faults: faults, patient: true, tally: &tally)
+                XCTAssertEqual(report.findings, [], "\(faults), patient: \(report.description)")
+            }
+        }
+        print("SyncCore, patient: \(tally)")
+        XCTAssertGreaterThan(tally.givenUp, 20, "\(tally)")
+        XCTAssertGreaterThan(tally.triedAgain, 50, "\(tally)")
     }
 
     /// Section 10, as brief 165 changed it: at a sign-out nothing leaves the device, what iCloud never held included;
@@ -966,7 +1042,8 @@ final class SyncCoreSimulationTests: XCTestCase {
         let faults = environment["HITLIST_SIM_FAULTS"] ?? "everyday"
         var tally = SimTally()
         for seed in first..<(first + count) {
-            let report = await Self.run(seed: seed, steps: steps, faults: faults, tally: &tally)
+            let report = await Self.run(seed: seed, steps: steps, faults: faults, patient: environment["HITLIST_SIM_PATIENT"] != nil,
+                                        hangs: environment["HITLIST_SIM_PATIENT"] != "same", tally: &tally)
             if !report.findings.isEmpty { print(report.description) }
         }
         print("SyncCore, \(faults) faults, seeds \(first)…\(first + count - 1) × \(steps) steps: \(tally)")
@@ -984,7 +1061,13 @@ final class SyncCoreSimulationTests: XCTestCase {
         var config = Self.config(faults)
         let counter = LineCounter(keys: keys.isEmpty ? [""] : keys)
         config.log = { counter.take($0) }
-        let sim = SyncSimulation(seed: seed, config: config, brain: SyncCoreSimBrain.make)
+        // The same history as the run it was found in (`run`): with patience on the road when that had it.
+        let patient = environment["HITLIST_SIM_PATIENT"]
+        if patient != nil, patient != "same" {
+            config.faults.insert(.hangs)
+            config.faultPercent = max(config.faultPercent, 15)
+        }
+        let sim = SyncSimulation(seed: seed, config: config, brain: patient == nil ? SyncCoreSimBrain.make : SyncCoreSimBrain.makePatient)
         for index in 0..<3 { await sim.addDevice(SyncSimulation.name(index)) }
         await sim.runRandom(steps: steps)
         let findings = await sim.check()

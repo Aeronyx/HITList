@@ -11,8 +11,7 @@ struct TaskRow: View {
     var hidesDay: Bool = false
     /// Set while the list animates this row's completion (see `CompletionAnimator`).
     var completionPhase: CompletionPhase? = nil
-    /// Pick Date…'s calendar on this row, where the list opens it from elsewhere too (Upcoming's swipe); nil: the row
-    /// keeps its own.
+    /// This row's date menu is open, where the list opens it from elsewhere too (Upcoming's swipe); nil: the row keeps its own.
     var pickingDate: Binding<Bool>? = nil
     /// How the list moves a task (Upcoming's animation); nil: `PopoutController.move`. Nil `Date`: no date.
     var onMove: ((Date?) -> Void)? = nil
@@ -23,7 +22,7 @@ struct TaskRow: View {
     /// Completes or un-completes the task; the list owns this so it can animate the row out.
     var onToggleCompletion: () -> Void
     @State private var picksDate = false
-    /// Pick Date…'s ask, kept honest (brief 196).
+    /// Reschedule's ask, kept honest (brief 196).
     @State private var calendar = RowCalendarOpener()
     @Environment(\.modelContext) private var context
     /// Optional: a row rendered outside the app shell (tests, previews) deletes at once.
@@ -75,8 +74,7 @@ struct TaskRow: View {
                                        compact: compactRows, isHeld: pickDateShown.wrappedValue,
                                        edit: { popouts?.open(task) }, reschedule: { calendar.toggle(pickDateShown) }))
                 #endif
-                // Pick Date…: the app's calendar on the row, the task's day ringed; a day moves it there, No date removes it.
-                // Fitted as the editor's date card is (brief 196).
+                // Reschedule: the date menu; a day moves the task there, No date removes its date.
                 .rowCalendar(isPresented: pickDateShown, opener: calendar, selected: task.dueDate, now: now,
                              onPick: { move(to: $0) }, onRemove: { move(to: nil) })
         }
@@ -89,11 +87,8 @@ struct TaskRow: View {
                     } label: { Label(p.displayName, systemImage: p.symbol) }
                 }
             }
-            // Today, Tomorrow, Next Week, Pick Date… (brief 183): the calendar's own No date removes the date. Never on a
-            // Flipboard switch's row: its date moves when it is flipped (brief 196).
-            if movesDate {
-                RescheduleMenu(now: now, move: { move(to: $0) }, pickDate: { calendar.open(pickDateShown) })
-            }
+            // The date menu on the row (brief 242). Never on a Flipboard switch's row: its date moves when it is flipped (brief 196).
+            if movesDate { Button("Reschedule…") { calendar.open(pickDateShown) } }
             // One event on the calendar, by choice (brief 136); only for a dated task. A switch's too, as its editor offers:
             // it puts one event on the switch's due day and changes nothing in the task.
             AddToCalendarButton(task: task)
@@ -105,7 +100,7 @@ struct TaskRow: View {
                 Self.deleteFromMenu(task, popouts: popouts, in: context, then: onDelete)
             } label: { Label("Delete", systemImage: "trash") }
         }
-        // The list's swipes (`taskRowSwipes`) leave out Tomorrow and Pick Date on a switch's row (brief 196).
+        // The list's swipes (`taskRowSwipes`) leave out Tomorrow and Reschedule on a switch's row (brief 196).
         .preference(key: TaskRowMovesDateKey.self, value: movesDate)
     }
 
@@ -149,10 +144,10 @@ struct TaskRow: View {
         if let popouts { popouts.requestDelete(task, perform: delete) } else { delete() }
     }
 
-    /// The row's calendar is open: the list's flag where it opens it from elsewhere too, else the row's own.
+    /// The row's date menu is open: the list's flag where it opens it from elsewhere too, else the row's own.
     private var pickDateShown: Binding<Bool> { pickingDate ?? $picksDate }
 
-    /// A move from the menu or the calendar: the list's way where it has one, else the popouts' (`PopoutController.move`,
+    /// A move from the date menu: the list's way where it has one, else the popouts' (`PopoutController.move`,
     /// whose toast offers Undo, brief 213), else `TaskActions.reschedule` (a row outside the app shell). The save plans the
     /// reminders again (`NotificationScheduler.triggers`).
     private func move(to day: Date?) {
@@ -180,6 +175,7 @@ struct TaskRow: View {
         parts.reminder = Self.reminderText(for: task, now: now)
         parts.checklist = task.subtaskProgress
         parts.labels = task.labelList.map(\.name)
+        parts.isHiddenFromClaude = parts.labels.contains(where: HiddenFromClaude.shared.hides)
         if showProject { parts.group = task.project?.name }
         parts.notes = TaskNotes.firstLine(of: task.notes)
         return parts
@@ -256,11 +252,9 @@ struct TaskRow: View {
                     .accessibilityLabel("\(checklist.replacingOccurrences(of: "/", with: " of ")) sub-tasks done")
             }
             if allLabels {
-                ForEach(task.labelList) { label in
-                    MetaItem("@" + label.name, systemImage: nil, tint: Color(hex: label.colorHex))
-                }
-            } else if let first = task.labelList.first {
-                MetaItem("@" + first.name, systemImage: nil, tint: Color(hex: first.colorHex))
+                ForEach(task.labelList) { label in labelItem(label) }
+            } else if let first = task.labelList.first(where: { HiddenFromClaude.shared.hides($0.name) }) ?? task.labelList.first {
+                labelItem(first)
                 MetaItem("+\(task.labelList.count - 1)", systemImage: nil, tint: Theme.secondaryText)
                     .accessibilityLabel("\(task.labelList.count - 1) more labels")
             }
@@ -268,6 +262,13 @@ struct TaskRow: View {
         if differentiateWithoutColor, let priority = PriorityWords.shown(task.priorityValue, isChecked: isChecked) {
             MetaItem(priority, systemImage: "flag.fill", tint: task.priorityValue.color)
         }
+    }
+
+    /// In the label's own color; the one that hides the task from Claude with its lock (`HiddenFromClaude`).
+    private func labelItem(_ label: TaskLabel) -> some View {
+        let hides = HiddenFromClaude.shared.hides(label.name)
+        return MetaItem("@" + label.name, systemImage: hides ? HiddenFromClaude.symbol : nil, tint: hides ? HiddenFromClaude.tint : Color(itemHex: label.colorHex),
+                        iconSize: hides ? 10 : 11, iconWidth: hides ? 9 : 12)
     }
 
     /// The Group with its dot at the line's trailing end; a hidden space keeps the line's height without one.
@@ -394,7 +395,7 @@ struct TaskRowGroupItem: View {
     let colorHex: String
 
     var body: some View {
-        MetaItem(name, systemImage: "circle.fill", tint: Color(hex: colorHex), iconSize: 8, iconTrailing: true)
+        MetaItem(name, systemImage: "circle.fill", tint: Color(itemHex: colorHex), iconSize: 8, iconTrailing: true)
     }
 }
 
@@ -535,7 +536,7 @@ extension View {
 
 extension View {
     /// A task row's swipes on every list (brief 183), yours and a shared task's where it may be written: on the leading
-    /// side an orange Tomorrow (and, where `pickDate` is given, Upcoming's Pick Date beside it), on the trailing side a
+    /// side an orange Tomorrow (and, where `pickDate` is given, Upcoming's Reschedule beside it), on the trailing side a
     /// red Delete. Carried through, a swipe runs its side's first button with no press: Tomorrow moves the task, Delete
     /// asks. The swipe's Delete always asks, however it was reached (a tap on the button, a swipe carried through from
     /// the row or from the button, a trackpad): `PopoutController.requestSwipeDelete` (round 38's ruling).
@@ -562,7 +563,7 @@ struct TaskRowMovesDateKey: PreferenceKey {
 enum TaskRowSwipeButton: Equatable {
     case tomorrow, pickDate, delete
 
-    /// The leading side: Tomorrow, and Pick Date where the list opens the calendar from a swipe (Upcoming); nothing on
+    /// The leading side: Tomorrow, and Reschedule where the list opens the date menu from a swipe (Upcoming); nothing on
     /// a row that may not be written or whose date does not move (a switch's).
     static func leading(canWrite: Bool, movesDate: Bool, hasPickDate: Bool) -> [TaskRowSwipeButton] {
         guard canWrite, movesDate else { return [] }
@@ -600,7 +601,7 @@ private struct TaskRowSwipes: ViewModifier {
             Button(action: tomorrow) { Label("Tomorrow", systemImage: "sunrise") }
                 .tint(.orange)
         case .pickDate:
-            Button(action: { pickDate?() }) { Label("Pick Date", systemImage: "calendar") }
+            Button(action: { pickDate?() }) { Label("Reschedule", systemImage: "calendar") }
                 .tint(Theme.accent)
         case .delete:
             Button(action: delete) { Label("Delete", systemImage: "trash") }
@@ -616,16 +617,19 @@ struct MetaItem: View {
     let systemImage: String?
     let tint: Color
     var iconSize: CGFloat = 11
+    /// The icon's room; a narrow one (the lock) needs less to stand as close to its words as the calendar does.
+    var iconWidth: CGFloat = 12
     /// The icon after the text (the Group at the trailing end of the line).
     var iconTrailing = false
     /// A step larger beside the upright island (`HITType.taskMeta(for:)`).
     @Environment(\.listIslandPlacement) private var islandPlacement
 
-    init(_ text: String?, systemImage: String?, tint: Color, iconSize: CGFloat = 11, iconTrailing: Bool = false) {
+    init(_ text: String?, systemImage: String?, tint: Color, iconSize: CGFloat = 11, iconWidth: CGFloat = 12, iconTrailing: Bool = false) {
         self.text = text
         self.systemImage = systemImage
         self.tint = tint
         self.iconSize = iconSize
+        self.iconWidth = iconWidth
         self.iconTrailing = iconTrailing
     }
 
@@ -645,7 +649,7 @@ struct MetaItem: View {
         if let systemImage {
             Image(systemName: systemImage)
                 .font(.system(size: iconSize, weight: TaskRowMetrics.metaIconWeight))
-                .frame(width: 12)
+                .frame(width: iconWidth)
                 // Its text says it ("Today", the Group's name); VoiceOver read the dot as "Circle". An item with no
                 // text (the repeat and switch glyphs) is labelled where it is made, and keeps its image.
                 .accessibilityHidden(true, isEnabled: text != nil)

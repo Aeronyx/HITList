@@ -77,8 +77,8 @@ final class RowSwipeAndCalendarTests: XCTestCase {
     #if os(macOS)
     // MARK: The row menu on the Mac, yours and a shared task's
 
-    /// The right-click menu of a row, as the Mac builds it: top-level titles, and Reschedule's.
-    private func menu<V: View>(of view: V) throws -> (top: [String], reschedule: [String]) {
+    /// The right-click menu of a row, as the Mac builds it.
+    private func menu<V: View>(of view: V) throws -> [String] {
         let host = NSHostingView(rootView: view.frame(width: 420).modelContainer(container))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 120), styleMask: [.titled],
                               backing: .buffered, defer: false)
@@ -94,17 +94,14 @@ final class RowSwipeAndCalendarTests: XCTestCase {
                                                      modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
                                                      context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         let menu = try XCTUnwrap(host.menu(for: event), "the row has a menu")
-        let top = menu.items.map { $0.isSeparatorItem ? "—" : $0.title }
-        let reschedule = menu.items.first { $0.title == "Reschedule" }?.submenu?.items.map(\.title) ?? []
-        return (top, reschedule)
+        return menu.items.map { $0.isSeparatorItem ? "—" : $0.title }
     }
 
-    /// Yours: Priority, Reschedule (Today, Tomorrow, Next Week, Pick Date…), Add to Calendar, Delete; no Remove Date.
+    /// Yours: Priority, Reschedule… (the date menu, which has the days: brief 242), Add to Calendar, Delete.
     func testTheMacRowMenu() throws {
         let dated = task("Dated", due: Calendar.current.startOfDay(for: Date()))
-        let own = try menu(of: TaskRow(task: dated, now: Date(), onToggleCompletion: {}))
-        XCTAssertEqual(own.top, ["Priority", "Reschedule", "Add to Calendar", "—", "Delete"])
-        XCTAssertEqual(own.reschedule, ["Today", "Tomorrow", "Next Week", "Pick Date…"])
+        XCTAssertEqual(try menu(of: TaskRow(task: dated, now: Date(), onToggleCompletion: {})),
+                       ["Priority", "Reschedule…", "Add to Calendar", "—", "Delete"])
     }
 
     /// A shared task you may write: the same Reschedule (no Add to Calendar there, as in 0.9.20).
@@ -116,20 +113,10 @@ final class RowSwipeAndCalendarTests: XCTestCase {
                                        due: SharedDue(date: Calendar.current.startOfDay(for: Date()), hasTime: false))
         let row = SharedRow(task: shared, list: try XCTUnwrap(store.list(list.id)))
         XCTAssertTrue(row.canWrite)
-        let theirs = try menu(of: SharedTaskListRow(row: row, now: Date(), onToggleCompletion: {}))
-        XCTAssertEqual(theirs.top, ["Priority", "Reschedule", "—", "Delete"])
-        XCTAssertEqual(theirs.reschedule, ["Today", "Tomorrow", "Next Week", "Pick Date…"])
+        XCTAssertEqual(try menu(of: SharedTaskListRow(row: row, now: Date(), onToggleCompletion: {})),
+                       ["Priority", "Reschedule…", "—", "Delete"])
     }
     #endif
-
-    // MARK: Reschedule ends in a calendar
-
-    /// One Reschedule for every task row: Today, Tomorrow, Next Week, Pick Date…, in that order, never Remove Date.
-    func testRescheduleEndsInPickDate() {
-        XCTAssertEqual(TaskRescheduling.menuChoices.map(\.title), ["Today", "Tomorrow", "Next Week", "Pick Date…"])
-        XCTAssertFalse(TaskRescheduling.menuChoices.map(\.title).contains("Remove Date"))
-        XCTAssertEqual(TaskRescheduling.menuChoices.last?.symbol, "calendar")
-    }
 
     // MARK: What moving does
 
@@ -211,23 +198,6 @@ final class RowSwipeAndCalendarTests: XCTestCase {
         XCTAssertEqual(plain.dueDate, tomorrow)
     }
 
-    // MARK: The short-room text cap is the calendars' (the review of brief 196, finding 1)
-
-    /// A card short of room stops at the largest standard size only where it is a calendar (the date and deadline cards,
-    /// whose 28 pt short-layout days held no two figures at the first accessibility size). Every other card keeps
-    /// `HITType.controlSizeCap` in any room, as in 0.9.21: on an iPhone on its side at the third accessibility size the
-    /// shared cap had shrunk quick add's Group rows from 31 pt to 26–28 and Reminder's from 28 to 24.
-    func testOnlyTheCalendarsStopAtTheShortCap() {
-        let short: CGFloat = 120
-        for kind in PickerKind.allCases {
-            XCTAssertEqual(kind.sizeCap(room: nil), HITType.controlSizeCap, "\(kind), no room given")
-            XCTAssertEqual(kind.sizeCap(room: 2000), HITType.controlSizeCap, "\(kind), all the room it needs")
-            let calendar = kind == .date || kind == .deadline
-            XCTAssertEqual(kind.sizeCap(room: short), calendar ? PickerKind.shortSizeCap : HITType.controlSizeCap,
-                           "\(kind), short of room")
-        }
-    }
-
     // MARK: ⌘← / ⌘→ and the editor's "A day earlier / later" leave a switch (the review of brief 196, finding 5)
 
     /// A switch moves only when it is flipped: the editor's day shift (⌘←, ⌘→, its … menu) leaves it where it is; an
@@ -261,44 +231,11 @@ final class RowSwipeAndCalendarTests: XCTestCase {
     /// (`testTheMacRowMenu`).
     func testTheMacMenuOfASwitchsRow() throws {
         let red = try Flipboard.createSwitch(title: "Water the plants", rule: .weekly, in: context)
-        let menu = try menu(of: TaskRow(task: red, now: Date(), onToggleCompletion: {}))
-        XCTAssertEqual(menu.top, ["Priority", "Add to Calendar", "—", "Delete"])
-        XCTAssertEqual(menu.reschedule, [])
+        XCTAssertEqual(try menu(of: TaskRow(task: red, now: Date(), onToggleCompletion: {})), ["Priority", "Add to Calendar", "—", "Delete"])
     }
     #endif
 
-    // MARK: The row's calendar fits (brief 196)
-
-    #if os(iOS)
-    /// The room a row's calendar gets on the short screens, from the editor's own placement (`PhonePickerPlacement`): no
-    /// wider than the screen less the popover's margins, on the side of the row with more room, and short (its compact
-    /// layout, scrolling inside the card) wherever that side holds less than the regular 313 pt card.
-    func testTheRowsCalendarTakesTheRoomItHas() {
-        let card = PickerKind.date.width
-        func check(_ name: String, area: CGRect, row: CGRect, short: Bool, narrower: Bool) {
-            let placed = PhonePickerPlacement.place(anchor: row, area: area)
-            let width = min(card, placed.width ?? .infinity)
-            XCTAssertLessThanOrEqual(width, area.width - 2 * PhonePickerPlacement.margin, name)
-            XCTAssertEqual(width < card, narrower, "\(name): narrower than the card (\(width))")
-            XCTAssertGreaterThan(placed.room, 0, name)
-            XCTAssertEqual(DatePickerCardLayout(room: placed.room, hasFoot: false).isShort, short, "\(name): room \(placed.room)")
-        }
-        // An iPhone 16 upright: a row in the middle of Today has the whole card's room on either side.
-        check("iPhone 16 upright", area: CGRect(x: 0, y: 59, width: 393, height: 852 - 59 - 34),
-              row: CGRect(x: 0, y: 300, width: 393, height: 64), short: false, narrower: false)
-        // On its side: 852 × 393 inside a 59 pt safe area on either side and 21 below; a row mid-list has under 313 pt.
-        check("iPhone 16 on its side", area: CGRect(x: 59, y: 15, width: 852 - 118, height: 393 - 15 - 21),
-              row: CGRect(x: 59, y: 170, width: 734, height: 56), short: true, narrower: false)
-        // The Duo's outer display upright: 376 pt beside the bar column, so the 360 pt card is 356 at most.
-        check("the Duo's outer display upright", area: CGRect(x: 0, y: 15, width: 376, height: 648),
-              row: CGRect(x: 0, y: 300, width: 376, height: 64), short: true, narrower: true)
-        // On its side: 678 × 466 less the column, a row in the middle has about 170 pt either side.
-        check("the Duo's outer display on its side", area: CGRect(x: 0, y: 15, width: 588, height: 436),
-              row: CGRect(x: 0, y: 200, width: 588, height: 64), short: true, narrower: false)
-    }
-    #endif
-
-    // MARK: Pick Date… cannot stick (brief 196)
+    // MARK: Reschedule… cannot stick (brief 196)
 
     /// A flag as a row's `@State` is, recording each value it is given; `onAsk` runs as each ask sets it.
     private final class Flag {

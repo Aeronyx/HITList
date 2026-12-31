@@ -135,9 +135,10 @@ enum WidgetRefresh {
         if ModelContainerFactory.isCloudKitEnabled {
             return "import \(await CloudSyncMonitor.shared.nextImport(after: Date(), within: importWait))"
         }
-        if let engine = SyncEngine.shared, engine.isStarted {
-            // Brief 143: on HITList's own engine, a fetch and a send within the refresh's time.
-            return "the sync engine \(await engine.syncWithin(importWait, reason: "the background refresh") ? "synced" : "did not finish")"
+        if let engine = SyncEngine.shared {
+            // Brief 143: on HITList's own engine, a fetch and a send within the refresh's time (which mostly launches the app:
+            // the engine is still starting then, and its start ends with the sync that is waited for).
+            return "the sync engine \(await engine.syncWithin(importWait.seconds, reason: "the background refresh").words)"
         }
         return "sync off"
     }

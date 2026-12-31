@@ -89,7 +89,18 @@ final class TaskRowPictureTests: XCTestCase {
     func testEveryKindOfRow() throws {
         let now = Date(), today = Calendar.current.startOfDay(for: now), home = Project(name: "Home", colorHex: "#4F8EF7"), balcony = Project(name: "Garden and balcony", colorHex: "#8FD694")
         let labels = [("errands", "#F2A65A"), ("phone", "#4FD1E8"), ("ten minutes", "#B07CF5")].map { TaskLabel(name: $0.0, colorHex: $0.1) }
-        for model in [home, balcony] { context.insert(model) }
+        // The label that hides a task from Claude has a lock, and a color as dark as the page is drawn lighter.
+        let suite = "TaskRowPictureTests.claude", defaults = try XCTUnwrap(UserDefaults(suiteName: suite)), settings = ClaudeSettings(defaults: defaults, storeSuffix: nil)
+        let hidden = HiddenFromClaude.shared, secret = TaskLabel(name: "private", colorHex: "#101418"), cellar = Project(name: "Cellar", colorHex: "#101418")
+        (settings.isAllowed, settings.rule) = (true, ClaudeAccessRule(mode: .allExceptHidden))
+        HiddenFromClaude.shared = HiddenFromClaude(settings: settings)
+        defer {
+            HiddenFromClaude.shared = hidden
+            defaults.removePersistentDomain(forName: suite)
+        }
+        XCTAssertTrue(HiddenFromClaude.shared.hides("private"))
+        context.insert(secret)
+        for model in [home, balcony, cellar] { context.insert(model) }
         for model in labels { context.insert(model) }
         func day(_ days: Int, _ hours: Double = 0) -> Date { Calendar.current.date(byAdding: .day, value: days, to: today)!.addingTimeInterval(hours * 3600) }
         func make(_ title: String, _ change: (TaskItem) -> Void = { _ in }) -> TaskItem {
@@ -111,6 +122,8 @@ final class TaskRowPictureTests: XCTestCase {
             ("many lines", make(long + " " + long) { $0.dueDate = day(2, 9.5); $0.hasDueTime = true; $0.labels = labels; $0.project = balcony }),
             ("a reminder", make("Send the receipt") { $0.reminderDate = now.addingTimeInterval(30 * 3600); $0.dueDate = day(1) }),
             ("other scripts", make("日本語のテキスト Привет naïve café 🎂 👩‍👩‍👧‍👦 “words” … 👍🏽") { $0.project = home }),
+            ("hidden from Claude", make("Write the letter") { $0.labels = [secret]; $0.dueDate = day(0) }),
+            ("hidden, among others", make("Write another letter") { $0.labels = labels + [secret]; $0.dueDate = day(0, 9.25); $0.hasDueTime = true; $0.project = cellar }),
             ("done", make("Buy stamps") { $0.isCompleted = true; $0.completedAt = now; $0.dueDate = day(-1); $0.project = home; $0.priority = 1 }),
             ("done, two lines", make(long) { $0.isCompleted = true; $0.completedAt = now; $0.labels = [labels[1]]; $0.notes = "A note" }),
         ]

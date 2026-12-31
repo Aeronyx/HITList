@@ -195,7 +195,7 @@ actor PretendCloudTransport: SyncTransport {
         do {
             cloud = try withFile { $0 }
         } catch {
-            await deliver(.didFetch(error: "the pretend iCloud's file could not be read: \(error.localizedDescription)"), to: delegate)
+            await deliver(.didFetch(error: SyncTrouble(.other, "the pretend iCloud's file could not be read", detail: "\(error)")), to: delegate)
             throw error
         }
         let after = state.bookmark
@@ -270,7 +270,7 @@ actor PretendCloudTransport: SyncTransport {
                     }
                 }
             } catch {
-                await deliver(.didSend(error: "the pretend iCloud's file could not be written: \(error.localizedDescription)"), to: delegate)
+                await deliver(.didSend(error: SyncTrouble(.other, "the pretend iCloud's file could not be written", detail: "\(error)")), to: delegate)
                 throw error
             }
             // T4: what was answered leaves the list before `sent` is delivered, so what the brain adds back stays.

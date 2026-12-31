@@ -134,9 +134,9 @@ final class SubtaskTests: XCTestCase {
         fern.isCompleted = true
         palm.isCompleted = true
         let losses = TaskActions.sharedMoveLosses(of: rich)
-        XCTAssertEqual(losses, ["label", "repeat", "reminder", "deadline", "location", "2 ticked sub-tasks"])
+        XCTAssertEqual(losses, ["label", "repeat", "reminder", "deadline", "location", "2 completed sub-tasks"])
         XCTAssertEqual(TaskActions.sharedMoveMessage(losses),
-                       "Shared tasks can’t keep its label, repeat, reminder, deadline, location and 2 ticked sub-tasks. They’ll be dropped.")
+                       "Shared tasks can’t keep its label, repeat, reminder, deadline, location and 2 completed sub-tasks. They’ll be dropped.")
         XCTAssertEqual(TaskActions.sharedMoveMessage(["deadline"]), "Shared tasks can’t keep its deadline. It’ll be dropped.")
         XCTAssertEqual(TaskActions.sharedMoveMessage(["labels"]), "Shared tasks can’t keep its labels. They’ll be dropped.")
     }

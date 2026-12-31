@@ -21,7 +21,7 @@ final class DuoCardsUITests: XCTestCase {
 
     // MARK: Always: the cards fit the screen they open on
 
-    /// Quick add's and the editor's Date and Reminder cards open whole on any phone: their first and last controls on
+    /// Quick add's and the editor's date menu and Reminder card open whole on any phone: their first and last controls on
     /// screen, tappable, inside the window (on the iPhone Duo's outer display in 0.9.4 the date card's grid and the
     /// Reminder card's left side were off the display).
     func testDateAndReminderCardsOpenWhole() throws {
@@ -31,8 +31,7 @@ final class DuoCardsUITests: XCTestCase {
         app.typeText("Haircut tom 11am ")
         pause()
         openCard("quickAddDateChip")
-        assertWhole(presetToday, "quick add's date card: its presets")
-        assertWhole(element("datePickerRepeat"), "quick add's date card: its Repeat button, under the calendar")
+        assertDateMenuWhole("quick add's date menu")
         dismissPopover()
         openCard("quickAddReminderChip")
         assertWhole(element("reminderOffset1440"), "quick add's reminder card: its offsets")
@@ -45,8 +44,7 @@ final class DuoCardsUITests: XCTestCase {
         go("today")
         openTask("Reply to Sam about the lease")
         openCard("popoutDateRow")
-        assertWhole(presetToday, "the editor's date card: its presets")
-        assertWhole(element("datePickerRepeat"), "the editor's date card: its Repeat button")
+        assertDateMenuWhole("the editor's date menu")
         dismissPopover()
         openCard("popoutReminderChip")
         assertWhole(element("reminderOffset1440"), "the editor's reminder card: its offsets")
@@ -55,8 +53,16 @@ final class DuoCardsUITests: XCTestCase {
         closeEditor()
     }
 
-    private var presetToday: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Today, ")).firstMatch
+    /// Its first choice and its last row, then the calendar's first line and its last week.
+    private func assertDateMenuWhole(_ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        assertWhole(element("dateChoice-today"), "\(what): Today", file: file, line: line)
+        assertWhole(element("datePickerRepeat"), "\(what): Repeat", file: file, line: line)
+        element("datePickerCalendar").tap()
+        assertWhole(element("datePickerBack"), "\(what): the calendar's way back", file: file, line: line)
+        pause()
+        let days = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "^[A-Z][a-z]+day, [A-Z][a-z]+ [0-9]+(, Today)?$"))
+        XCTAssertEqual(days.count, 42, "\(what): six weeks", file: file, line: line)
+        assertWhole(days.element(boundBy: 41), "\(what): the last of them", file: file, line: line)
     }
 
     private func openCard(_ id: String) {
@@ -320,7 +326,7 @@ final class DuoCardsUITests: XCTestCase {
         try XCTSkipUnless(walks, "brief 107's walk runs only on demand (TEST_RUNNER_HITLIST_DUO_WALK=1)")
         launch()
         go("inbox")
-        let browse = app.buttons["browseButton"].firstMatch
+        let browse = app.buttons["tab-browse"].firstMatch
         guard browse.waitForExistence(timeout: 5) else { return note("no Browse") }
         browse.tap()
         pause()
@@ -496,7 +502,7 @@ final class DuoCardsUITests: XCTestCase {
     /// A tap just outside the open card (above it, or below where it reaches the top), which the card's dismissal layer
     /// takes; a corner of the screen is the status bar on an iPhone, where a tap closes nothing.
     private func dismissPopover() {
-        let popover = app.popovers.firstMatch
+        let popover = app.popovers.firstMatch.exists ? app.popovers.firstMatch : element("pickerCard")
         if popover.exists {
             let card = popover.frame
             let y = card.minY > 90 ? card.minY - 30 : min(card.maxY + 30, app.frame.height - 40)

@@ -13,6 +13,8 @@ final class ClaudeAccountConnectorTests: XCTestCase {
     final class ManualTime {
         private(set) var now = Date(timeIntervalSince1970: 1_798_400_000)
         private var sleepers: [(id: Int, until: Date, wake: CheckedContinuation<Void, Never>)] = []
+        /// How many wait for a later time: before time passes, a test makes sure that whoever is to notice it has gone to sleep.
+        var asleep: Int { sleepers.count }
         private var next = 0
 
         func sleep(_ duration: Duration) async {
@@ -1162,13 +1164,18 @@ final class ClaudeAccountConnectorTests: XCTestCase {
         PretendConnectorRelay.status = #"{"address":"https://relay.example.workers.dev/mcp","waiting":$ASKED}"#
         let connector = connector()
         func asked(in seconds: Int, isLookedAt: Bool) async -> Int {
-            let before = PretendConnectorRelay.asked
-            let following = Task { await connector.follow(isLookedAt: isLookedAt) }
-            await until("the first answer") { connector.status?.waiting == before + 1 }
+            let before = PretendConnectorRelay.asked, others = time.asleep
+            var hasEnded = false
+            let following = Task {
+                await connector.follow(isLookedAt: isLookedAt)
+                hasEnded = true
+            }
+            // Time stands still while the relay answers, and until the page waits for its next time: on a slow machine it passed unseen.
+            func rests() -> Bool { connector.status?.waiting == PretendConnectorRelay.asked && (hasEnded || time.asleep > others) }
+            await until("the first answer") { PretendConnectorRelay.asked == before + 1 && rests() }
             for _ in 0..<seconds {
                 await time.pass(1, step: 1)
-                // Time stands still while the relay answers.
-                await until("an answer") { connector.status?.waiting == PretendConnectorRelay.asked }
+                await until("an answer") { rests() }
             }
             following.cancel()
             await time.pass(30, step: 30)

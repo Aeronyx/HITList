@@ -906,7 +906,7 @@ struct CompanionCharacter: Identifiable {
         if !(4...10).contains(gestureFPS) { out.append("\(id): gestures at \(gestureFPS) fps, not 4…10") }
         if !(8...10).contains(flourishFPS) { out.append("\(id): flourish at \(flourishFPS) fps, not 8…10") }
         let inks = inks
-        if !(4...6).contains(inks.count) { out.append("\(id): \(inks.count) colours, not 4…6") }
+        if !(4...6).contains(inks.count) { out.append("\(id): \(inks.count) colors, not 4…6") }
         let accented = inks.contains(.accent) || inks.contains(.veil) || inks.contains(.accentLight) || inks.contains(.frost)
         if accented && (inks.contains(.warm) || inks.contains(.glow)) {
             out.append("\(id): both an accent and a warm detail")

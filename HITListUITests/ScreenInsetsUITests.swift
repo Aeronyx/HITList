@@ -43,7 +43,7 @@ final class ScreenInsetsUITests: XCTestCase {
         let inbox = app.buttons["tab-inbox"].frame, today = app.buttons["tab-today"].frame
         try XCTSkipUnless(today.minY >= inbox.maxY - 1, "the controls stand in the title's row only on the Duo's outer display")
         go("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 8), "Browse opened")
         pause()
         let profile = app.buttons["browse-profile"].firstMatch
@@ -73,7 +73,7 @@ final class ScreenInsetsUITests: XCTestCase {
             snapScrolled("list \(tab)")
         }
         go("inbox")
-        app.buttons["browseButton"].firstMatch.tap()
+        app.buttons["tab-browse"].firstMatch.tap()
         let work = app.staticTexts["Work"].firstMatch
         if work.waitForExistence(timeout: 8) {
             work.tap()

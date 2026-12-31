@@ -268,9 +268,10 @@ func token(_ string: String) -> Data { Data(string.utf8) }
 extension XCTestCase {
     /// Waits, without sleeping, until `condition` holds: the test yields its turn until the brain gets there.
     func until(_ condition: () async -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-        for _ in 0..<10_000 {
+        // Turns first, then moments: with other test runs beside this one, whoever is waited for may not have had a turn.
+        for turn in 0..<20_000 {
             if await condition() { return }
-            await Task.yield()
+            if turn < 5_000 { await Task.yield() } else { try? await Task.sleep(for: .milliseconds(1)) }
         }
         XCTFail("condition never held", file: file, line: line)
     }

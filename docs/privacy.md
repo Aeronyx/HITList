@@ -5,7 +5,7 @@ permalink: /privacy/
 
 # HITList Privacy Policy
 
-Effective 2026-12-29.
+Effective 2026-12-31.
 
 ## Who we are
 
@@ -39,7 +39,7 @@ pixels at most) before it is saved.
 
 HITList can let Claude, Anthropic's assistant, work with your tasks. It is off and hidden until you switch on
 Settings → Claude → Claude integration and connect Claude yourself. While it is on, Claude can list, add, complete, reopen and edit the tasks
-your privacy setting allows (everything except tasks labelled `@private`, or only tasks labelled `@claude`; one labelled `@private` is
+your privacy setting allows (everything except tasks labeled `@private`, or only tasks labeled `@claude`; one labeled `@private` is
 hidden either way); hidden tasks are never shown to it. Deleting tasks and changing your Groups, labels, filters and Switchboards is a
 second switch, off until you turn it on; HITList keeps a task Claude deleted for 30 days, on the device that deleted it, so that it can be
 brought back (and the name of a Group, label or Switchboard it deleted that stayed for tasks hidden from Claude). An edit replaces what it changes, so HITList's reply to Claude carries a title or description that was replaced, and a
@@ -98,7 +98,7 @@ for your calendars.
 
 HITList writes to a calendar only when you choose Add to Calendar on a task: one event, in the calendar you picked
 in Settings → Calendar, with the task's title, time, notes and a link back to the task. If events are off, it asks
-only to add events, not to read them. It never changes or deletes an event afterwards, except when you tap Undo on
+only to add events, not to read them. It never changes or deletes an event afterward, except when you tap Undo on
 the "Added" message right away. Switching events off stops the reading; you can also withdraw access in your
 device's settings under Privacy & Security → Calendars.
 
@@ -127,8 +127,9 @@ under Privacy & Security → Location Services → HITList.
 ## Notifications
 
 Reminders, the morning summary and the app badge are scheduled by the app on your device with Apple's
-notification system. HITList asks for permission at your first reminder, or when you turn one of them on. Nothing about your
-reminders leaves the device apart from your tasks syncing through iCloud as described above.
+notification system. HITList asks for permission at your first reminder, when you turn one of them on, or, on an iPhone or
+iPad, after a card that says what it is for: showing how many tasks are due today on the app's icon. Nothing about your
+reminders or that number leaves the device apart from your tasks syncing through iCloud as described above.
 
 ## Backups and exports
 
@@ -147,14 +148,16 @@ nowhere: not in settings, the Keychain, a file or a log. HITList never changes a
 passes through us. What you import becomes ordinary HITList tasks, stored and synced like any others. What Todoist
 does with the request is covered by Todoist's own privacy policy.
 
-## Looking for a newer version (Mac only)
+## Looking for a newer version
 
-On a Mac, at most once a day when you come back to it, HITList looks up whether a newer version has been released,
-so it can show a dot on Settings when there is one. A build from TestFlight reads one small public file from
-HITList's own website (`aeronyx.github.io/HITList/version.json`, hosted by GitHub Pages); a build from the App Store
-asks Apple's public App Store lookup instead. The request carries nothing about you, your device or your tasks: no
-account, no identifier, no cookies. As with any web request, the host sees the network address it came from, which
-GitHub and Apple handle under their own privacy policies. HITList on iPhone and iPad makes no such request.
+When you open HITList or come back to it, on iPhone, iPad and Mac, and at most once every four hours, HITList looks up
+whether a newer version has been released, so that it can tell you once and show a dot on Settings until you have it.
+A build from TestFlight reads one small public file from HITList's own website (`aeronyx.github.io/HITList/version.json`,
+hosted by GitHub Pages); a build from the App Store asks Apple's public App Store lookup instead. Nothing is sent but the
+request itself: nothing about you, your device or your tasks, no account, no identifier, no cookies. As with any web
+request, the host sees the network address it came from, which GitHub and Apple handle under their own privacy policies.
+What the answer said is kept on the device, with when it was asked and which version you have been told of, and nowhere
+else.
 
 ## Diagnostics and the sync log
 

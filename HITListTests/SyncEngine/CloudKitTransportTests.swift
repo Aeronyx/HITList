@@ -7,6 +7,16 @@ import HITListCore
 /// serialization, so every decision lives in `CloudKitTransportRules` and is tested here, each against the rule of
 /// `dev/SYNC-ENGINE.md` section 6 it keeps. What only a server can show is the probe's (`SyncTransportProbe`).
 final class CloudKitTransportTests: XCTestCase {
+    /// A batch that is cut off meets the same trouble 250 times: one line of the log, not all of it.
+    func testABatchThatIsCutOffIsOneLineOfTheLog() {
+        var unsent = SyncAlike()
+        XCTAssertEqual(unsent.lines, [])
+        let keys = (0..<250).map { SyncKey(type: "TaskItem", name: "\($0)") }
+        for key in keys { unsent.note(key, "not saved: cut off → keep") }
+        unsent.note(keys[7], "not saved: iCloud has another → conflict")
+        XCTAssertEqual(unsent.lines, ["\(keys[0]) and 249 more not saved: cut off → keep", "\(keys[7]) not saved: iCloud has another → conflict"])
+    }
+
     private let zone = CloudRecordCodec.zoneID("HITList")
     private typealias Rules = CloudKitTransportRules
 
@@ -204,6 +214,83 @@ final class CloudKitTransportTests: XCTestCase {
         XCTAssertEqual(Rules.words(failure(.quotaExceeded)), "quotaExceeded (25): words")
     }
 
+    // MARK: - What kind of trouble an error is (round 45, brief 240)
+
+    /// The kind decides whether a failure is tried again inside the same sync (`PatientTransport`), how soon the next sync is
+    /// asked for (`SyncPump`), and whether it reads as offline does or as a fault.
+    func testEveryCodeHasItsKind() {
+        let kinds: [SyncTrouble.Kind: [CKError.Code]] = [
+            .network: [.networkFailure, .networkUnavailable, .serverResponseLost],
+            .busy: [.serviceUnavailable, .zoneBusy],
+            .limited: [.requestRateLimited],
+            .account: [.notAuthenticated, .accountTemporarilyUnavailable, .managedAccountRestricted],
+            .ended: [.operationCancelled],
+        ]
+        for raw in 1...37 {
+            guard let code = CKError.Code(rawValue: raw) else { continue }
+            let expected = kinds.first { $0.value.contains(code) }?.key ?? .other
+            XCTAssertEqual(Rules.kind(code), expected, "\(raw)")
+            XCTAssertEqual(Rules.trouble(for: CKError(code)).kind, expected, "\(raw)")
+        }
+        XCTAssertEqual(Rules.trouble(for: URLError(.timedOut)).kind, .network)
+        XCTAssertEqual(Rules.trouble(for: CancellationError()).kind, .ended)
+        XCTAssertEqual(Rules.trouble(for: CocoaError(.fileNoSuchFile)).kind, .other)
+    }
+
+    /// The Mac's blip of 2026-12-30: error 4 with `CKRetryAfter` 3 over NSURLErrorDomain -1005. What it was is for the log, by
+    /// name and number alone; an address an underlying error names never gets there.
+    func testATroubleCarriesICloudsTimeAndWhatLiesUnderIt() {
+        let under = NSError(domain: NSURLErrorDomain, code: -1005,
+                            userInfo: [NSLocalizedDescriptionKey: "The network connection was lost.", "NSErrorFailingURLStringKey": "https://example.com/private/secret"])
+        let middle = NSError(domain: "CKInternalErrorDomain", code: 3000, userInfo: [NSUnderlyingErrorKey: under])
+        let trouble = Rules.trouble(for: CKError(.networkFailure, userInfo: [NSUnderlyingErrorKey: middle, CKErrorRetryAfterKey: NSNumber(value: 3)]))
+        XCTAssertEqual(trouble, SyncTrouble(.network, "Can't reach iCloud", detail: "networkFailure ← CKInternalErrorDomain 3000 ← NSURLErrorDomain -1005", retryAfter: 3))
+        XCTAssertFalse("\(trouble)".contains("example.com"))
+        // Named only by the error under it: read there too.
+        let outer = CKError(.networkFailure, userInfo: [NSUnderlyingErrorKey: NSError(domain: CKErrorDomain, code: 7, userInfo: [CKErrorRetryAfterKey: 12])])
+        XCTAssertEqual(Rules.trouble(for: outer).retryAfter, 12)
+        XCTAssertNil(Rules.trouble(for: CKError(.networkFailure)).retryAfter)
+    }
+
+    // MARK: - A hanging engine is replaced (T15)
+
+    /// The engine answers nothing any more, its own cancel among it: another takes its place from the state it last handed
+    /// over, with the list as it is now. Nothing that waited is lost, and no account is announced (which would cost the brain
+    /// its memory, T12).
+    func testReplacingAHangingEngineKeepsWhatWaits() async throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["HITLIST_UNSIGNED"] == "1", "an unsigned build cannot make an engine in an iCloud container")
+        let ledger = MemoryLedger()
+        var known = StoredState(engine: nil, zoneReady: true, account: "_me")
+        known.fetchedWhole = true
+        known.subscribed = true
+        await ledger.saveTransportState(known.encoded(log: SyncTransportLog { _ in }))
+        let transport = CloudKitTransport(containerID: SyncEngineSwitch.containerID, zoneName: "HITList-t240", state: ledger,
+                                          automaticallySync: false, log: SyncTransportLog { print("transport: \($0)") })
+        await transport.start(delegate: NoDelegate())
+        let keys = (0..<3).map { _ in SyncKey(type: "TaskItem", name: UUID().uuidString) }
+        await transport.add(keys.map { .save($0) })
+        await transport.remove([.save(keys[1])])
+        await transport.replaceHangingEngine()
+        let pending = await transport.pending()
+        XCTAssertEqual(pending, [.save(keys[0]), .save(keys[2])], "as the list was, in its order")
+        await transport.add([.delete(keys[0])])
+        let after = await transport.pending()
+        XCTAssertEqual(Set(after), [.delete(keys[0]), .save(keys[2])], "and it goes on being kept")
+        let saved = StoredState.decode(await ledger.loadTransportState(), log: SyncTransportLog { _ in })
+        XCTAssertEqual(saved.account, "_me")
+        XCTAssertTrue(saved.zoneReady)
+        XCTAssertEqual(saved.fetchedWhole, true, "the bookmark was not forgotten: no whole fetch follows")
+        await transport.stop()
+    }
+
+    /// With nothing under way there is nothing to give up.
+    func testGivingUpWithNothingUnderWayDoesNothing() async throws {
+        let transport = CloudKitTransport(containerID: "iCloud.com.trammells.hitlist", zoneName: "HITListTest",
+                                          state: MemoryLedger(), automaticallySync: false, log: SyncTransportLog { _ in XCTFail("said something") })
+        await transport.giveUp(.fetch)
+        await transport.giveUp(.send)
+    }
+
     // MARK: - The transport's own state
 
     func testTheStoredStateRoundTripsAndUnreadableStateStartsAfresh() throws {
@@ -259,12 +346,15 @@ final class CloudKitTransportTests: XCTestCase {
         XCTAssertNil(Rules.fetchEnding(nil, owed: owed, wholeFetchSeenBefore: true), "nothing owed: a fetch that ended well")
         owed.reasons["Profile.profile"] = "asset avatarData unreadable: no file"
         XCTAssertEqual(owed.words, "1 record in iCloud could not be read here: Profile/profile (asset avatarData unreadable: no file); asked for again at each fetch")
-        XCTAssertEqual(Rules.fetchEnding(nil, owed: owed, wholeFetchSeenBefore: true), owed.words, "the bolt is not filled")
+        XCTAssertEqual(Rules.fetchEnding(nil, owed: owed, wholeFetchSeenBefore: true), owed.trouble, "the bolt is not filled")
+        XCTAssertEqual(owed.trouble?.words, "1 item in iCloud can't be read here yet", "the person's words name no record")
+        XCTAssertEqual(owed.trouble?.detail, owed.words)
         // The first fetch under a state ends well: before its first whole fetch the brain sends nothing, and one
         // record that never becomes readable must not stop everything else.
         XCTAssertNil(Rules.fetchEnding(nil, owed: owed, wholeFetchSeenBefore: false))
         XCTAssertEqual(Rules.fetchEnding("no network", owed: owed, wholeFetchSeenBefore: true), "no network", "the fetch's own trouble first")
         owed.reasons["TaskItem.00000000-0000-0000-0000-000000000001"] = "asset x unreadable: no file"
+        XCTAssertEqual(owed.trouble?.words, "2 items in iCloud can't be read here yet")
         XCTAssertEqual(owed.words, "2 records in iCloud could not be read here, the first: Profile/profile (asset avatarData unreadable: no file); asked for again at each fetch")
     }
 

@@ -7,16 +7,18 @@ import UIKit
 #endif
 
 /// Settings → Extras (George, 2026-11-05: "Delight" is called "Extras"), in three small groups (brief 86): sounds and
-/// haptics (completing a task, adding one, your own sound, haptics), companions (Companions, then Weather with Apple's
-/// attribution) and effects (the sync bolt, holiday touches, rare surprises, the creaky hinge on a Duo). The iPhone's
-/// Extras page and the Mac page's Extras section. A sound's row opens a compact list of sounds, each with a ▶ that
-/// plays it without choosing it.
+/// haptics (the sound set, then completing a task, adding one, flipping a switch, your own sound, haptics), companions
+/// (Companions, then Weather with Apple's attribution) and effects (the sync bolt, holiday touches, rare surprises, the
+/// creaky hinge on a Duo). The iPhone's Extras page and the Mac page's Extras section. A sound's row opens a compact list
+/// of sounds, each with a ▶ that plays it without choosing it.
 struct DelightSettingsSection: View {
     @AppStorage(CompletionFeedback.hapticsKey, store: AppGroup.defaults) private var haptics = true
     @AppStorage(Preferences.holidayTouches, store: AppGroup.defaults) private var holidayTouches = true
     @AppStorage(Preferences.rareSurprises, store: AppGroup.defaults) private var rareSurprises = true
     @AppStorage(Preferences.companions, store: AppGroup.defaults) private var companions = true
     @AppStorage(AddSound.key, store: AppGroup.defaults) private var addSound = AddSound.fallback
+    @AppStorage(FlipSound.key, store: AppGroup.defaults) private var flipSoundOn = true
+    @AppStorage(FlipSound.Choice.key, store: AppGroup.defaults) private var flipSound = FlipSound.Choice.fallback
     @State private var sound: CompletionSound
     @State private var customName: String?
     @State private var isImporting = false
@@ -24,6 +26,7 @@ struct DelightSettingsSection: View {
     /// Each list opens by itself: one closing as the other opened would move the row just tapped.
     @State private var showingSounds = false
     @State private var showingAddSounds = false
+    @State private var showingFlipSounds = false
     @State private var preview = SoundPreview()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -33,7 +36,7 @@ struct DelightSettingsSection: View {
     init() {
         let selected = CompletionSound.selected(in: AppGroup.defaults)
         let name = CustomSoundStore().displayName
-        // A custom file deleted behind the app's back plays `pop`, so show that (without saving it).
+        // A custom file deleted behind the app's back plays the default, so show that (without saving it).
         _sound = State(initialValue: selected == .custom && name == nil ? CompletionSound.fallback : selected)
         _customName = State(initialValue: name)
     }
@@ -44,6 +47,7 @@ struct DelightSettingsSection: View {
 
     var body: some View {
         HITGroup(Self.soundsTitle, footer: Self.soundsFooter) {
+            SoundSetRow(completing: $sound, adding: $addSound, preview: preview)
             HITMenuRow(Self.completingTitle, systemImage: "checkmark.circle", value: sound.displayName,
                        accessory: .expand(isExpanded: showingSounds)) {
                 withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { showingSounds.toggle() }
@@ -65,6 +69,21 @@ struct DelightSettingsSection: View {
                     soundRow(choice.displayName, isSelected: choice == addSound,
                              plays: choice != .none ? { choice.bundleURL } : nil) { addSound = choice }
                 }
+            }
+            HITMenuRow(Self.flippingTitle, systemImage: "switch.2", value: flipSoundOn ? flipSound.displayName : Self.noSound,
+                       accessory: .expand(isExpanded: showingFlipSounds)) {
+                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { showingFlipSounds.toggle() }
+            }
+            .accessibilityIdentifier("settings-flipSound")
+            if showingFlipSounds {
+                ForEach(FlipSound.Choice.allCases) { choice in
+                    soundRow(choice.displayName, isSelected: flipSoundOn && choice == flipSound, plays: { choice.bundleURL }) {
+                        flipSound = choice
+                        flipSoundOn = true
+                    }
+                }
+                // The same switch as the board's own "Flip sound off", which leaves the choice as it is.
+                soundRow(Self.noSound, isSelected: !flipSoundOn, plays: nil) { flipSoundOn = false }
             }
             if let customName {
                 // `trailing:` by name: without it the button was taken for what the row does, and never shown.
@@ -118,6 +137,8 @@ struct DelightSettingsSection: View {
     static let soundsTitle = "Sounds and haptics"
     static let completingTitle = "Completing a task"
     static let addingTitle = "Adding a task"
+    static let flippingTitle = "Flipping a switch"
+    static let noSound = AddSound.none.displayName
     static let companionsTitle = "Companions"
     static let effectsTitle = "Effects"
 
@@ -406,19 +427,34 @@ private struct BoltStyleRow: View {
     }
 }
 
-/// Plays any sound once for the ▶ buttons, whichever is chosen. Uses the same ambient audio category
-/// as `CompletionSoundPlayer`, so it follows the silent switch and mixes with music.
+/// Plays any sound once for the ▶ buttons, whichever is chosen, or several one after another. Uses the same ambient audio
+/// category as `CompletionSoundPlayer`, so it follows the silent switch and mixes with music.
 @MainActor
 final class SoundPreview {
     private var player: AVAudioPlayer?
+    private var rest: Task<Void, Never>?
 
     func play(_ url: URL?) {
+        rest?.cancel()
         guard let url else { return }
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.ambient)
         #endif
         player?.stop()
         player = try? AVAudioPlayer(contentsOf: url)
+        player?.volume = CompletionSoundPlayer.volume
         player?.play()
+    }
+
+    /// Each once the one before it is over and a breath has passed.
+    func play(oneAfterAnother urls: [URL]) {
+        play(urls.first)
+        guard urls.count > 1 else { return }
+        let next = player.map { $0.duration + 0.25 } ?? 0
+        rest = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(next))
+            guard !Task.isCancelled else { return }
+            self?.play(oneAfterAnother: Array(urls.dropFirst()))
+        }
     }
 }

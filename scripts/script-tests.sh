@@ -267,6 +267,7 @@ CASE=(
 "ios: a hung test is named while it hangs" 'export PRETEND_HANGS="AlphaTests/testTwo" PRETEND_HANG_TILL_SAID=1 HITLIST_TEST_QUIET=2; run scripts/test.sh ios; ends 0; says "^▸ ios: for [0-9]+ s now in AlphaTests/testTwo"'
 "both: Ctrl-C names the test that hangs" 'export PRETEND_HANGS="GammaTests/testOne"; ctrl_c scripts/test.sh core macos; ends 130; says "^(✔ core: 6 tests|✘ core: interrupted)"; says "^  in GammaTests/testOne( for [0-9]+ s)?: /"; says "^✘ macos: interrupted in its tests"
   log=$(sed -nE "s/^  in GammaTests.testOne[^:]*: //p" $NOTES/out); [[ -s "$log" ]] || no "no such log: $log"'
+"both: Ctrl-C with the suites one after the other, as on GitHub" 'instead sysctl "echo 3"; export PRETEND_HANGS="GammaTests/testOne"; ctrl_c scripts/test.sh core macos; ends 130; says "^✔ core: 6 tests"; says "^✘ macos: interrupted in its tests"'
 "both: Ctrl-C names the test that hangs, on a busy Mac" 'instead tail "sleep 1; exec /usr/bin/tail \"\$@\""; export PRETEND_HANGS="GammaTests/testOne"; ctrl_c scripts/test.sh core macos; ends 130; says "^  in GammaTests/testOne( for [0-9]+ s)?: /"; says "^✘ macos: interrupted in its tests"'
 "core: Ctrl-C names the test that hangs" 'export PRETEND_HANGS="RuleTests/testTwo"; ctrl_c scripts/test.sh core; ends 130; says "^  in RuleTests/testTwo( for [0-9]+ s)?: /"; says "^✘ core: interrupted in its tests"'
 "ios: Ctrl-C names the test that hangs" 'export PRETEND_HANGS="AlphaTests/testTwo"; ctrl_c scripts/test.sh ios; ends 130; says "^▸ ios"; says "^  in AlphaTests/testTwo( for [0-9]+ s)?: /"'

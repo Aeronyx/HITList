@@ -45,7 +45,7 @@ final class SeveralTasksTests: XCTestCase {
         XCTAssertEqual(question.add, "Add 4 tasks")
         XCTAssertEqual(question.first.map(\.title), ["Milk", "Call the bank", "Bread"])
         XCTAssertEqual(question.first.map { $0.due != nil }, [true, true, false], "with their days")
-        XCTAssertEqual(question.rest, "and 1 more, 1 ticked left out")
+        XCTAssertEqual(question.rest, "and 1 more, 1 completed left out")
         let (added, place) = try add(question)
         XCTAssertNil(place, "not all in one place")
         let made = try tasks()
@@ -84,7 +84,7 @@ final class SeveralTasksTests: XCTestCase {
     func testOneTaskBesideTickedOnes() throws {
         let question = try question("[x] Milk\n[ ] Eggs")
         XCTAssertEqual(question.add, "Add 1 task")
-        XCTAssertEqual(question.rest, "1 ticked left out")
+        XCTAssertEqual(question.rest, "1 completed left out")
         let (added, place) = try add(question)
         XCTAssertEqual(PopoutController.addedMessage(.several(added), to: place), "Added 1 task to Inbox")
     }

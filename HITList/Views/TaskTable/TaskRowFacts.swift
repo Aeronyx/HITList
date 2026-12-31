@@ -22,7 +22,7 @@ struct TaskRowFacts: Equatable {
     /// A small thing on the row's second line (`MetaItem`).
     struct Item: Equatable {
         var text: String?
-        var symbol: String?
+        var symbol: SymbolInk.Look?
         var color: Color
     }
 
@@ -46,23 +46,31 @@ struct TaskRowFacts: Equatable {
         notes = TaskNotes.firstLine(of: task.notes)
         var first: [Item] = []
         if isSwitch {
-            first.append(Item(symbol: "switch.2", color: isChecked ? Theme.secondaryText : HITColor.dueToday))
+            first.append(Item(symbol: .small("switch.2"), color: isChecked ? Theme.secondaryText : HITColor.dueToday))
         } else if let due = task.dueDate {
             let color = isChecked ? Theme.secondaryText : HITColor.due(due, hasTime: task.hasDueTime, now: style.now), repeats = task.recurrence != nil
             if !style.hidesDay {
-                first.append(Item(text: DueFormatter.text(for: due, hasTime: task.hasDueTime, now: style.now), symbol: repeats ? "repeat" : "calendar", color: color))
+                first.append(Item(text: DueFormatter.text(for: due, hasTime: task.hasDueTime, now: style.now), symbol: .small(repeats ? "repeat" : "calendar"), color: color))
             } else if task.hasDueTime {
-                first.append(Item(text: DueFormatter.timeText(for: due), symbol: repeats ? "repeat" : "clock", color: color))
+                first.append(Item(text: DueFormatter.timeText(for: due), symbol: .small(repeats ? "repeat" : "clock"), color: color))
             } else if repeats {
-                first.append(Item(symbol: "repeat", color: color))
+                first.append(Item(symbol: .small("repeat"), color: color))
             }
         }
-        if let reminder = TaskRow.reminderText(for: task, now: style.now) { first.append(Item(text: reminder, symbol: "bell", color: Theme.secondaryText)) }
-        if let checklist = TaskRow.checklistText(for: task) { first.append(Item(text: checklist, symbol: "checklist", color: Theme.secondaryText)) }
-        let labels = task.labelList.map { Item(text: "@" + $0.name, color: Color(hex: $0.colorHex)) }
-        items = first + labels
-        fewer = labels.count > 1 ? first + [labels[0], Item(text: "+\(labels.count - 1)", color: Theme.secondaryText)] : nil
-        group = style.showsProject ? task.project.map { Item(text: $0.name, symbol: "circle.fill", color: Color(hex: $0.colorHex)) } : nil
+        if let reminder = TaskRow.reminderText(for: task, now: style.now) { first.append(Item(text: reminder, symbol: .small("bell"), color: Theme.secondaryText)) }
+        if let checklist = TaskRow.checklistText(for: task) { first.append(Item(text: checklist, symbol: .small("checklist"), color: Theme.secondaryText)) }
+        let labels = task.labelList, words = labels.map(Self.item)
+        items = first + words
+        let one = labels.firstIndex { HiddenFromClaude.shared.hides($0.name) } ?? 0
+        fewer = labels.count > 1 ? first + [words[one], Item(text: "+\(labels.count - 1)", color: Theme.secondaryText)] : nil
+        group = style.showsProject ? task.project.map { Item(text: $0.name, symbol: .dot, color: Color(itemHex: $0.colorHex)) } : nil
+    }
+
+    /// In the label's own color; the one that hides the task from Claude with its lock.
+    @MainActor private static func item(_ label: TaskLabel) -> Item {
+        let hides = HiddenFromClaude.shared.hides(label.name)
+        return Item(text: "@" + label.name, symbol: hides ? .small(HiddenFromClaude.symbol, size: 10, width: 9) : nil,
+                    color: hides ? HiddenFromClaude.tint : Color(itemHex: label.colorHex))
     }
 
     /// How the second line is laid out where the Group stands on it (`TaskMetaLine`): the first of these that fits.
@@ -90,7 +98,7 @@ struct TaskRowFacts: Equatable {
     }
 
     static let gap = HITSpacing.s + 2
-    static let symbolWidth: CGFloat = 12, symbolGap: CGFloat = 4
+    static let symbolGap: CGFloat = 4
 
     /// Side by side, as wide as they like to be.
     @MainActor static func width(_ items: [Item]) -> CGFloat {
@@ -99,7 +107,7 @@ struct TaskRowFacts: Equatable {
 
     @MainActor static func width(_ item: Item) -> CGFloat {
         let words = item.text.map { SetWords.of($0, HITType.rowMetaFont).width } ?? 0
-        return words + (item.symbol == nil ? 0 : symbolWidth) + (item.symbol != nil && item.text != nil ? symbolGap : 0)
+        return words + (item.symbol?.width ?? 0) + (item.symbol != nil && item.text != nil ? symbolGap : 0)
     }
 }
 

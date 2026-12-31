@@ -52,6 +52,17 @@ final class SystemDatesTests: XCTestCase {
         XCTAssertEqual(due(DateComponents(month: 5, day: 4)), date(2027, 5, 4))
     }
 
+    /// Said on 4 November: a Tuesday of this November is ahead, and not only one of next year's.
+    func testAMonthThatHasBegunIsThisOne() {
+        XCTAssertEqual(due(DateComponents(month: 11, weekday: 3)), date(2026, 11, 10))
+        XCTAssertEqual(due(DateComponents(year: 2026, month: 11, weekday: 3)), date(2026, 11, 10))
+        XCTAssertEqual(due(DateComponents(month: 11, hour: 9, weekday: 4)), date(2026, 11, 11, 9), "nine has gone by today")
+        XCTAssertEqual(due(DateComponents(month: 11, weekday: 5, weekdayOrdinal: 4)), date(2026, 11, 26), "the fourth Thursday")
+        XCTAssertEqual(due(DateComponents(month: 11, weekday: 2, weekdayOrdinal: 1)), date(2027, 11, 1), "the first Monday has gone by")
+        XCTAssertEqual(due(DateComponents(month: 12, weekday: 3)), date(2026, 12, 1))
+        XCTAssertEqual(due(DateComponents(month: 11)), date(2027, 11, 1), "“in November” alone is the next one")
+    }
+
     func testWhatIsNoDateIsNone() {
         XCTAssertNil(due(DateComponents()))
         XCTAssertNil(due(DateComponents(minute: 30)))

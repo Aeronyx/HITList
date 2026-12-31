@@ -77,6 +77,38 @@ final class HighlightLayoutManager: NSLayoutManager {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
     }
 
+    /// The "@" of a label that hides the task from Claude is seen as a lock (round 45). It stays a letter, for the caret, a copy and
+    /// VoiceOver, and as wide as it is: nothing in the line moves as the label is understood, or as one types on.
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        var from = glyphsToShow.location
+        for run in visibleRuns.map({ runs[$0] }).filter({ !$0.locks.isEmpty }) {
+            for lock in run.locks where run.range.location + lock < textStorage?.length ?? 0 {
+                let glyph = glyphIndexForCharacter(at: run.range.location + lock)
+                guard glyph >= from, glyph < NSMaxRange(glyphsToShow) else { continue }
+                if glyph > from { super.drawGlyphs(forGlyphRange: NSRange(location: from, length: glyph - from), at: origin) }
+                drawLock(glyph, at: origin)
+                from = glyph + 1
+            }
+        }
+        if from < NSMaxRange(glyphsToShow) { super.drawGlyphs(forGlyphRange: NSRange(location: from, length: NSMaxRange(glyphsToShow) - from), at: origin) }
+    }
+
+    /// Where a lock is seen in the place of the letter at `glyph`, in text container coordinates: as tall as the capitals, in their middle.
+    func lockFrame(_ glyph: Int, size: CGSize) -> CGRect {
+        guard let container = textContainers.first else { return .zero }
+        let letter = boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+        let baseline = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + location(forGlyphAt: glyph).y
+        let font = textStorage?.attribute(.font, at: characterIndexForGlyph(at: glyph), effectiveRange: nil) as? HighlightPlatformFont
+        let capitals = font?.capHeight ?? letter.height * 0.6
+        return CGRect(x: letter.midX - size.width / 2, y: baseline - capitals / 2 - size.height / 2, width: size.width, height: size.height)
+    }
+
+    private func drawLock(_ glyph: Int, at origin: CGPoint) {
+        let font = textStorage?.attribute(.font, at: characterIndexForGlyph(at: glyph), effectiveRange: nil) as? HighlightPlatformFont
+        guard let image = HiddenFromClaude.lock(size: (font?.pointSize ?? 15) * 0.8) else { return }
+        image.draw(in: lockFrame(glyph, size: image.size).offsetBy(dx: origin.x, dy: origin.y))
+    }
+
     /// Every edit (typing, paste, dictation, undo, marked text) moves the boxes after it and drops the ones
     /// it touches, so they stay on their words until the parse of the new text replaces them.
     override func processEditing(for textStorage: NSTextStorage, edited editMask: HighlightEditActions,

@@ -25,22 +25,11 @@ final class MotionUITests: XCTestCase {
     }
 
     func testTabsAndBrowse() {
-        for name in ["inbox", "today", "upcoming", "flipboard", "today"] {
+        for name in ["inbox", "today", "upcoming", "browse", "flipboard", "today", "browse"] {
             mark("tab \(name)")
             app.buttons["tab-\(name)"].tap()
             pause(1.2)
         }
-        mark("push browse")
-        app.buttons["tab-inbox"].tap()
-        pause(1)
-        element("browseButton").tap()
-        pause(1.5)
-        mark("back from browse")
-        app.navigationBars.buttons.firstMatch.tap()
-        pause(1.5)
-        mark("push browse again")
-        element("browseButton").tap()
-        pause(1.2)
         let work = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Work")).firstMatch
         if work.waitForExistence(timeout: 3) {
             mark("push group")
@@ -50,8 +39,8 @@ final class MotionUITests: XCTestCase {
         mark("tab today from a pushed screen")
         app.buttons["tab-today"].tap()
         pause(1.2)
-        mark("tab inbox returns to its first screen")
-        app.buttons["tab-inbox"].tap()
+        mark("tab browse returns to its first screen")
+        app.buttons["tab-browse"].tap()
         pause(1.5)
     }
 
@@ -106,8 +95,8 @@ final class MotionUITests: XCTestCase {
             element(chip).tap()
             pause(1.4)
             mark("close \(chip)")
-            // A tap on the card's title closes the card and gives the keyboard back.
-            element("quickAddTitle").tap()
+            // A tap on the card's title closes the card and gives the keyboard back; over the date menu's sheet, a tap above it.
+            if element("dateMenu").exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap() } else { element("quickAddTitle").tap() }
             pause(1.4)
         }
         mark("plus menu")
@@ -205,7 +194,7 @@ final class MotionUITests: XCTestCase {
     }
 
     func testProfileWhatsNewSettings() {
-        element("browseButton").tap()
+        element("tab-browse").tap()
         pause(1.2)
         mark("profile menu")
         element("browse-profile").tap()
@@ -217,8 +206,7 @@ final class MotionUITests: XCTestCase {
         element("whatsNewDone").tap()
         pause(1.5)
         mark("settings")
-        let gear = element("browse-settings-row")
-        if gear.waitForExistence(timeout: 2) { gear.tap() } else { element("settingsButton").tap() }
+        element("settingsButton").tap()
         pause(2)
         mark("settings done")
         let done = app.buttons["Done"].firstMatch
@@ -274,7 +262,7 @@ final class MotionUITests: XCTestCase {
     /// The screens at rest, for overlays against another build (brief 75: nothing may move at rest). Pin the status
     /// bar first (`xcrun simctl status_bar <udid> override --time 9:41`).
     func testRestScreens() {
-        for name in ["today", "inbox", "upcoming", "flipboard"] {
+        for name in ["today", "inbox", "upcoming", "browse", "flipboard"] {
             app.buttons["tab-\(name)"].tap()
             pause(2)
             still(name)

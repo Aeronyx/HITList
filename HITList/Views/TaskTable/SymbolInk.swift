@@ -23,7 +23,9 @@ struct SymbolInk {
         static let circle = Look(name: "circle", size: TaskRowMetrics.checkSize, weight: TaskRowMetrics.checkWeight, width: TaskRowMetrics.checkSize + 2)
         static let check = Look(name: "checkmark.circle.fill", size: TaskRowMetrics.checkSize, weight: TaskRowMetrics.checkWeight, width: TaskRowMetrics.checkSize + 2)
         /// On the second line (`MetaItem`).
-        static func small(_ name: String) -> Look { Look(name: name, size: name == "circle.fill" ? 8 : 11, weight: TaskRowMetrics.metaIconWeight, width: TaskRowFacts.symbolWidth) }
+        static func small(_ name: String, size: CGFloat = 11, width: CGFloat = 12) -> Look { Look(name: name, size: size, weight: TaskRowMetrics.metaIconWeight, width: width) }
+        /// A Group's.
+        static let dot = small("circle.fill", size: 8)
     }
 
     private struct Key: Hashable { let look: Look, color: Color, scale: CGFloat }

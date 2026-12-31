@@ -194,7 +194,7 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(HITCalendar.firstOfMonth(date(2026, 1, 31).addingTimeInterval(3600 * 15), calendar: calendar), date(2026, 1, 1))
     }
 
-    // MARK: The date card's time row and presets
+    // MARK: A time typed in a card
 
     func testTimeRowAcceptsTheUsualSpellings() {
         let cases: [(String, Int, Int)] = [
@@ -234,20 +234,6 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(calendar.dateComponents([.year, .month, .day, .hour, .minute], from: at),
                        DateComponents(year: 2026, month: 11, day: 3, hour: 10, minute: 45))
         XCTAssertEqual(PickerTime(at, calendar: calendar), PickerTime(hour: 10, minute: 45))
-    }
-
-    func testDatePresets() {
-        // Saturday 31 October 2026, 2 pm.
-        let now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 31, hour: 14))!
-        let monday = DatePreset.all(now: now, weekStart: 2, calendar: calendar)
-        XCTAssertEqual(monday.map(\.title), ["Today", "Tomorrow", "Next week", "Weekend", "No date"])
-        XCTAssertEqual(monday.map(\.date), [date(2026, 10, 31), date(2026, 11, 1), date(2026, 11, 2), date(2026, 11, 7), nil])
-        let sunday = DatePreset.all(now: now, weekStart: 1, calendar: calendar, clearTitle: "No deadline")
-        XCTAssertEqual(sunday[2].date, date(2026, 11, 1), "a Sunday week starts tomorrow")
-        XCTAssertEqual(sunday.last?.title, "No deadline")
-        // From a Wednesday, the weekend is this Saturday.
-        let wednesday = calendar.date(from: DateComponents(year: 2026, month: 11, day: 4, hour: 9))!
-        XCTAssertEqual(DatePreset.all(now: wednesday, weekStart: 2, calendar: calendar)[3].date, date(2026, 11, 7))
     }
 
     // MARK: The reminder card

@@ -189,7 +189,7 @@ final class Review218SecondTests: XCTestCase {
         await engine.settle()
         try await phone.sync()
         XCTAssertEqual(try onPhone.open(), try road.open(), "setup")
-        road.hearFirst = { await engine.hearsWithin(.milliseconds(600), reason: "Undo last import") }
+        road.hearFirst = { await engine.hearsWithin(0.6, reason: "Undo last import") }
         road.model = road.makeModel()
         return (engine, odd, road, phone, onPhone)
     }

@@ -11,6 +11,9 @@ import AppKit
 /// When work it showed ends in a good sync, the icon
 /// turns into a checkmark for a few seconds, then it settles back (brief 78: once per visible stretch of work, not on
 /// every export). Every change crossfades; plain fades under Reduce Motion.
+///
+/// While iCloud can't be reached it counts the seconds to the engine's next try (round 45), the only time it is drawn every
+/// second, and names a VPN under itself when nothing has answered over one for a while (`SyncWords.tunnelNote`).
 struct SyncStatusLine: View {
     private var monitor: CloudSyncMonitor { .shared }
     @State private var confirming = false
@@ -19,10 +22,17 @@ struct SyncStatusLine: View {
 
     var body: some View {
         let state = monitor.state
-        TimelineView(.periodic(from: .now, by: 30)) { context in
+        TimelineView(.periodic(from: .now, by: Self.tick(state))) { context in
             Label {
-                Text(Self.health.line(now: context.date))
-                    .contentTransition(.opacity)
+                VStack(alignment: .leading, spacing: HITSpacing.xs) {
+                    Text(Self.health.line(now: context.date))
+                        .contentTransition(.opacity)
+                    if let note = monitor.tunnelNote {
+                        Text(note)
+                            .font(HITType.caption)
+                            .accessibilityIdentifier("settings-sync-vpn-note")
+                    }
+                }
             } icon: {
                 Image(systemName: confirming && state.isSynced ? "checkmark.circle.fill" : state.symbol)
                     .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
@@ -43,6 +53,12 @@ struct SyncStatusLine: View {
             }
         }
         .onDisappear { confirmTask?.cancel() }
+    }
+
+    /// How often the line is drawn again: every half minute, so that "3 min ago" ages; every second while it counts down.
+    static func tick(_ state: SyncState) -> TimeInterval {
+        if case .engine(let marks) = state, case .at? = marks.retry { return 1 }
+        return 30
     }
 
     /// The checkmark plays when the marks turn green after showing work or trouble, never on an ordinary sync.
@@ -240,7 +256,7 @@ struct SyncBolt: View {
         #if DEBUG
         if BoltStrikeDemo.isRequested { return state.summary(now: now) }
         #endif
-        return CloudSyncMonitor.shared.statusWords(now: now)
+        return CloudSyncMonitor.shared.statusWords(now: now, isCounting: false)
     }
 
     /// In front and visible: on the Mac also the active app, so a sync that lands while George works in
@@ -359,7 +375,7 @@ struct SyncIndicatorDot: View {
             .frame(width: Self.size, height: Self.size)
             .scaleEffect(scale)
             .animation(BoltSteadyMotion.crossfadeAnimation, value: Self.color(for: state))
-            .accessibilityLabel(monitor.statusWords())
+            .accessibilityLabel(monitor.statusWords(isCounting: false))
             .onChange(of: monitor.confirmedAt) { old, new in
                 guard Self.pulses(for: SyncBolt.strikeGate.advance(from: old, to: new, now: Date(), isActive: isActive,
                                                                      reduceMotion: reduceMotion)) else { return }

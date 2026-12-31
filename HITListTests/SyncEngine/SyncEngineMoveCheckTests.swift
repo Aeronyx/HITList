@@ -40,7 +40,7 @@ final class SyncEngineMoveCheckTests: XCTestCase {
     func testTheResultIsKeptAndSaidAndADifferenceIsCheckedAgain() async {
         let board = SyncEngineBoard()
         var lines: [String] = []
-        board.onLog = { lines.append($0) }
+        board.onLog = { line, _, _ in lines.append(line) }
         var report = SyncEngineAudit.Report()
         report.here = 12; report.inCloud = 12; report.same = 11
         report.onlyHere = [SyncKey(type: "Task", name: UUID().uuidString)]

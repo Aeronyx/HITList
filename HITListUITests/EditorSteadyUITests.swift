@@ -170,10 +170,14 @@ final class EditorSteadyUITests: XCTestCase {
         still("a priority picked")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "and does not come back by itself after the pick")
 
+        // The date menu is a sheet of its own in front of the editor (brief 242): the editor is measured again once it has gone.
         app.descendants(matching: .any)["popoutDateRow"].firstMatch.tap()
-        still("the date card")
-        shot("220 the date card")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tomorrow'")).firstMatch.tap()
+        let tomorrow = app.buttons["dateChoice-tomorrow"].firstMatch
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 5), "the date menu")
+        Thread.sleep(forTimeInterval: 0.7)
+        shot("220 the date menu")
+        tomorrow.tap()
+        XCTAssertTrue(tomorrow.waitForNonExistence(timeout: 5))
         still("a date picked")
         shot("220 after the picks")
 

@@ -131,7 +131,8 @@ private struct StopsListening: ViewModifier {
             // Only while it listens: the system's question about the microphone may take the keyboard for as long as it stands.
             .onChange(of: hasTitleFocus) { _, has in if !has, speech.state == .listening { speech.stop() } }
             .onChange(of: isGoing) { _, going in if going { speech.cancel() } }
-            .onDisappear { speech.cancel() }
+            // Under the question whether to discard it, it goes as it is.
+            .onDisappear { if isElsewhere { speech.cancel() } else { speech.settle() } }
             // Not while the system asks whether the microphone may be used: its question takes the app from the front too.
             #if os(iOS)
             .onChange(of: scenePhase) { _, phase in

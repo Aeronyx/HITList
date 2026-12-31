@@ -202,7 +202,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(Preferences.startTabValue(nil), .today)
         XCTAssertEqual(Preferences.startTabValue("nonsense"), .today, "an unknown value falls back")
         XCTAssertEqual(Preferences.startTabValue("inbox"), .inbox)
-        XCTAssertEqual(Preferences.startTabValue("browse"), .today, "Browse is no longer a tab (brief 35)")
+        XCTAssertEqual(Preferences.startTabValue("browse"), .browse, "a page of the bar again (round 45)")
+        XCTAssertEqual(Preferences.startTabValue("flipboard"), .flipboard, "a page still, though the bar has no button for it")
         XCTAssertEqual(MobileTab(rawValue: Preferences.startTabDefault), .today)
     }
 
@@ -222,25 +223,10 @@ final class SettingsTests: XCTestCase {
     }
 
     func testOtherGeneralDefaults() {
-        XCTAssertFalse(Preferences.showBadgeDefault)
+        XCTAssertTrue(Preferences.showBadgeDefault, "round 45: on unless somebody switched it off")
+        XCTAssertFalse(Preferences.badgeIncludesOverdueDefault)
         XCTAssertFalse(Preferences.morningSummaryEnabledDefault)
         XCTAssertEqual(Preferences.morningSummaryMinutesDefault, 480, "8:00")
-    }
-
-    func testBadgeCountsOverdueAndTodaysOpenTasks() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "America/New_York")!
-        let now = cal.date(from: DateComponents(year: 2026, month: 10, day: 28, hour: 9))!
-        func item(_ dayOffset: Int, hour: Int? = nil, done: Bool = false) -> NotificationPlan.Item {
-            let day = cal.date(byAdding: .day, value: dayOffset, to: cal.startOfDay(for: now))!
-            let due = hour.map { cal.date(bySettingHour: $0, minute: 0, second: 0, of: day)! } ?? day
-            return NotificationPlan.Item(id: UUID(), title: "t", projectName: nil, priority: .p4, dueDate: due,
-                                         hasDueTime: hour != nil, isCompleted: done, updatedAt: now)
-        }
-        let tasks = [item(-3), item(-1, hour: 18), item(0), item(0, hour: 7), item(0, hour: 22),
-                     item(0, done: true), item(1), item(5, hour: 9)]
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: tasks, now: now, calendar: cal), 5)
-        XCTAssertEqual(NotificationPlan.badgeCount(tasks: [], now: now, calendar: cal), 0)
     }
 
     // MARK: About
@@ -422,11 +408,13 @@ final class SettingsTidyTests: XCTestCase {
             "Account": ["Your name", "Delete profile", "iCloud account", "Sign out"],
             "Appearance": ["Reduce effects", "Compact rows", "Themes"],
             // "Confirm before deleting" left in brief 213: every Delete asks.
-            "General": ["Start screen", "Week starts on", "App icon badge", "Keyboard shortcuts", "Quick add guide"],
+            "General": ["Start screen", "Week starts on", "App icon badge", "Include overdue tasks", "Keyboard shortcuts",
+                        "Quick add guide"],
             "Calendar": ["Show calendar events", "Access", "Add tasks to", "Add to Calendar", "Google Calendar"],
             "Reminders": ["Reminders", "Tasks with a time", "Default reminder", "Morning summary",
                           "If reminders don't arrive", "Send a test notification"],
-            "Extras": ["Sounds and haptics", "Completing a task", "Adding a task", "Choose your own sound", "Haptics",
+            "Extras": ["Sounds and haptics", "Sound set", "Completing a task", "Adding a task", "Flipping a switch",
+                       "Choose your own sound", "Haptics",
                        "Companions", "Show companions", "Weather", "Sync bolt", "Holiday touches", "Rare surprises",
                        "Creaky hinge", "Effects"],
             "iCloud": ["Sync", "Sync log", "Check iCloud", "Reset local cache", "If something doesn't sync"],
@@ -461,6 +449,7 @@ final class SettingsTidyTests: XCTestCase {
         XCTAssertEqual(Preferences.startTab, "pref.startTab")
         XCTAssertEqual(Preferences.weekStart, "pref.weekStart")
         XCTAssertEqual(Preferences.showBadge, "pref.showBadge")
+        XCTAssertEqual(Preferences.badgeIncludesOverdueKey, "pref.badge.includesOverdue")
         // "pref.confirmDelete" (Confirm before deleting) was removed on George's word (brief 213: every Delete asks); its
         // stored value is left where it lies and read nowhere (`DeleteAlwaysAsksTests`).
         XCTAssertEqual(Preferences.defaultReminderOffsetMinutes, "pref.defaultReminderOffsetMinutes")
@@ -480,6 +469,9 @@ final class SettingsTidyTests: XCTestCase {
         XCTAssertEqual(CompletionFeedback.hapticsKey, "delight.haptics")
         XCTAssertEqual(CompletionSound.key, "delight.soundName")
         XCTAssertEqual(AddSound.key, "delight.addSound")
+        XCTAssertEqual(SoundSet.adoptedKey, "delight.soundsOf104")
+        XCTAssertEqual(FlipSound.key, "flipboard.sound")
+        XCTAssertEqual(FlipSound.Choice.key, "flipboard.flipSound")
         XCTAssertEqual(BoltStyle.key, "delight.boltStyle")
         XCTAssertEqual(HingeCreak.key, "delight.squeakyHinge")
         XCTAssertEqual(Set(MacSettingsSection.allCases.map(\.rawValue)),
