@@ -221,6 +221,34 @@ final class SyncEngineAskingTests: XCTestCase {
         await until("nothing waits") { phone.board.status?.waiting == 0 && phone.board.status?.state == .idle }
     }
 
+    /// The app's own delete, SwiftData's own note of it: a task made by mistake and deleted in the second it is on its way to iCloud.
+    /// iCloud's "saved" came after the deletion was taken down, wiped it, and the task was back on every device (the review of
+    /// brief 240; `SyncCoreUnderWayTests`).
+    func testATaskDeletedWhileItIsOnItsWayStaysDeleted() async throws {
+        let phone = phone()
+        await phone.engine.start()
+        let task = TaskItem(title: "By mistake")
+        let key = SyncSchema.key(SyncSchema.taskItem, id: task.id)
+        phone.context.insert(task)
+        try phone.context.save()
+        await phone.engine.settle()
+        await phone.fake.hang(after: 1, onceTaken: true) // the fetch goes through, and iCloud takes the save
+        let sync = Task { await phone.engine.syncNow(reason: "a change waiting") }
+        await until("it is on its way") { await phone.fake.isHanging }
+        TaskActions.delete(task, in: phone.context)
+        await phone.engine.settle()
+        await phone.fake.letGo()
+        _ = await sync.value
+        for _ in 0..<2 {
+            await phone.engine.syncNow(reason: "a test")
+            await phone.engine.settle()
+        }
+        XCTAssertEqual(try phone.titles(), [], "it came back")
+        let there = await cloud.record(key)
+        XCTAssertEqual(there?.record.isDeleted, true)
+        XCTAssertEqual(phone.board.status?.isSynced, true)
+    }
+
     // MARK: - The evening of 2026-12-30
 
     /// A VPN that is up and carries nothing, for twenty-nine minutes, with the app in front; then it carries again, and nothing
