@@ -84,7 +84,7 @@ final class RepeatPickerUITests: XCTestCase {
         XCTAssertTrue(element("repeatCustomSummary").label.contains(" and "), element("repeatCustomSummary").label)
         snapshot("09 Custom, every 2 weeks on several days")
         element("repeatCustomDone").tap()
-        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "Done closes the card")
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 5), "Done closes the card")
 
         let repeatChip = app.buttons["quickAddRepeatChip"].firstMatch
         XCTAssertTrue(repeatChip.waitForExistence(timeout: 5), "the Repeat chip shows the rule")
@@ -156,7 +156,7 @@ final class RepeatPickerUITests: XCTestCase {
         XCTAssertTrue(element("repeatNone").exists)
         snapshot("16 Editor, the rule ticked")
         element("repeatCustom").tap()
-        XCTAssertTrue(element("repeatCustomCard").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("repeatCustomSummary").waitForExistence(timeout: 5))
         XCTAssertEqual(element("repeatCustomSummary").label, "Every month on the 11th", "Custom opens on the rule")
         snapshot("17 Editor, Custom on the rule")
     }
@@ -212,7 +212,7 @@ final class RepeatPickerUITests: XCTestCase {
 
     /// A segment of one of Custom's segmented controls, by its words.
     private func segment(_ title: String) -> XCUIElement {
-        let button = element("repeatCustomCard").buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        let button = element("pickerCard").buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 3), title)
         return button
     }
