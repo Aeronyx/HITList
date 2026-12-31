@@ -795,19 +795,14 @@ struct UpcomingView: View {
             break
         }
 
-        let revert: CompletedTask.Revert = if task.recurrenceRule != nil, let due = task.dueDate {
-            .restoreDueDate(due)
-        } else {
-            .uncomplete
-        }
         // Taken before the roll-over: Undo puts a repeating task's reminder and ticked sub-tasks back too, as in
-        // every other list (round 32, brief 157).
-        let rollOver: TaskActions.RollOver? = if case .restoreDueDate = revert { TaskActions.RollOver(task) } else { nil }
+        // every other list (round 32, brief 157). A Flipboard switch under today flips.
+        let completed = Flipboard.completion(for: task)
         let token = withAnimation(HITMotion.quick) { completions.begin(task.id, anchor: task.dueDate) }
-        TaskActions.toggleCompletion(task, in: context)
+        Flipboard.completeRow(task, in: context)
         CompletionFeedback.shared.taskCompleted()
         Task { await finishCompletion(of: task.id, token: token) }
-        showToast(CompletedTask(id: task.id, title: task.title, revert: revert, rollOver: rollOver))
+        showToast(completed)
     }
 
     private func showToast(_ completed: CompletedTask) {
@@ -849,7 +844,7 @@ struct UpcomingView: View {
     /// moves to that day instead; a shared one never repeats.
     private func finishCompletion(of id: UUID, token: Int) async {
         await $completions.finish(id, token: token, reduceMotion: reduceMotion) { id in
-            guard let task = context.storedTask(id), !task.isCompleted, task.dueDate != nil else { return .leaves }
+            guard let task = context.storedTask(id), !task.isCompleted, task.dueDate != nil, !Flipboard.isMember(task) else { return .leaves }
             return .movesOn
         }
     }

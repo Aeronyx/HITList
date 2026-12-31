@@ -1,14 +1,13 @@
 import Foundation
 
 /// Upcoming's day rules (brief 74), pure so the app's Upcoming and the Upcoming widget judge a task the same way: an
-/// open top-level task that isn't a Flipboard switch is scheduled on its due day; a switch is on the Flipboard only
-/// (a green one is done for now, a red one is Today's when it opted in). The app's `UpcomingSchedule.isScheduled` and
-/// `counts` (Views/Upcoming/UpcomingSchedule.swift) say the same today and can call these.
+/// open top-level task is scheduled on the day it is listed under (`FlipboardSwitch.listedDueDate`): a Flipboard switch that has
+/// become a task on today, as on every other list (round 45), and any other switch nowhere. The app's `UpcomingSchedule` asks here.
 public enum UpcomingDays {
-    /// An open top-level task that isn't a switch.
+    /// An open top-level task, a switch only as one of today's tasks.
     public static func isScheduled<T: FilterableTask>(_ task: T, now: Date, calendar: Calendar = .current) -> Bool {
         !task.filterIsCompleted && !task.filterIsSubtask
-            && FlipboardSwitch.listing(for: task, now: now, calendar: calendar) == .unchanged
+            && FlipboardSwitch.listing(for: task, now: now, calendar: calendar) != .hidden
     }
 
     /// Scheduled tasks per day (each a start of day), for the dots under a week or a month: every dated one, the days
@@ -16,7 +15,7 @@ public enum UpcomingDays {
     public static func counts<T: FilterableTask>(_ tasks: [T], now: Date, calendar: Calendar = .current) -> [Date: Int] {
         var counts: [Date: Int] = [:]
         for task in tasks where isScheduled(task, now: now, calendar: calendar) {
-            guard let due = task.filterDueDate else { continue }
+            guard let due = FlipboardSwitch.listedDueDate(for: task, now: now, calendar: calendar) else { continue }
             counts[calendar.startOfDay(for: due), default: 0] += 1
         }
         return counts
@@ -29,7 +28,7 @@ public enum UpcomingDays {
         let today = DayNumber(now, calendar: calendar)
         var buckets: [Int: [T]] = [:]
         for task in tasks where isScheduled(task, now: now, calendar: calendar) {
-            guard let due = task.filterDueDate else { continue }
+            guard let due = FlipboardSwitch.listedDueDate(for: task, now: now, calendar: calendar) else { continue }
             let index = DayNumber(due, calendar: calendar).value - today.value
             if (0..<dayCount).contains(index) { buckets[index, default: []].append(task) }
         }

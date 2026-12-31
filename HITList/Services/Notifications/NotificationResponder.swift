@@ -155,11 +155,12 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
     /// Whether a reminder scheduled for the due time `remindedDue` still stands for `task`: the task is
     /// open and still due then. A reminder outlives the task's moves: completed (a recurring task rolls
     /// on), moved, or snoozed on another device or in the app before the reminder was cleared. Nil (build
-    /// 1's reminders stored no due time) can't tell, so it counts.
+    /// 1's reminders stored no due time) can't tell, so it counts. The due time as the plan had it: a switch left undone
+    /// since an earlier day reminds at its time each day, and its stored date stays that day's (round 45).
     static func reminderIsCurrent(for task: TaskItem, remindedDue: Date?) -> Bool {
         guard !task.isCompleted else { return false }
         guard let remindedDue else { return true }
-        guard let due = task.dueDate else { return false }
+        guard let due = NotificationPlan.Item(task, now: remindedDue).dueDate else { return false }
         return Int(due.timeIntervalSince1970) == Int(remindedDue.timeIntervalSince1970)
     }
 
@@ -172,7 +173,7 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
     static func complete(_ task: TaskItem, remindedDue: Date? = nil, in context: ModelContext) -> Bool {
         guard !task.isCompleted else { return false }
         if task.recurrenceRule != nil, !reminderIsCurrent(for: task, remindedDue: remindedDue) { return false }
-        TaskActions.toggleCompletion(task, in: context)
+        Flipboard.completeRow(task, in: context) // a switch flips, as on every list
         return true
     }
 
@@ -194,7 +195,7 @@ final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate {
     @discardableResult
     static func complete(_ task: TaskItem, remindedAt: Date?, in context: ModelContext) -> Bool {
         guard reminderIsCurrent(for: task, remindedAt: remindedAt) else { return false }
-        TaskActions.toggleCompletion(task, in: context)
+        Flipboard.completeRow(task, in: context)
         return true
     }
 

@@ -437,12 +437,8 @@ final class PopoutController {
     /// Completes a task from its popout: saves, closes the popout, and shows the undo toast. (The
     /// popout has already played the check and the completion feedback.)
     func complete(_ task: TaskItem, in context: ModelContext) {
-        var record = CompletedTask(id: task.id, title: task.title, revert: .uncomplete)
-        if task.recurrenceRule != nil, let due = task.dueDate {
-            record = CompletedTask(id: task.id, title: task.title, revert: .restoreDueDate(due),
-                                   rollOver: TaskActions.RollOver(task))
-        }
-        TaskActions.toggleCompletion(task, in: context)
+        let record = Flipboard.completion(for: task)
+        Flipboard.completeRow(task, in: context) // a switch flips, as on the lists (round 45)
         Task { await NotificationScheduler.reschedule(context: context) }
         if self.task?.id == task.id { closeTask() }
         showToast(record)

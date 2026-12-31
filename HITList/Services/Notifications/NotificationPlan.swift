@@ -28,6 +28,9 @@ struct NotificationPlan: Equatable {
         var switchOptedIn = false
         /// The clock of the Switchboard a switch is on; nil for a loose switch.
         var switchboard: SwitchboardSchedule? = nil
+        /// The day a switch was due and left undone, when `dueDate` here is its time today (`init(_:now:calendar:)`): since then it is
+        /// one of today's tasks, whatever the hour.
+        var leftUndone: Date? = nil
 
         /// The offset in seconds, never negative.
         var offset: TimeInterval { TimeInterval(max(0, reminderOffsetMinutes ?? 0) * 60) }
@@ -275,7 +278,8 @@ struct NotificationPlan: Equatable {
             if c.kind == .reminder { return reminderRequest(c, zone: zone) }
             let due = c.due ?? c.remindAt
             let overdue = c.kind == .overdue
-            let body = self.body(projectName: c.item.projectName, priority: c.item.priority, overdue: overdue)
+            // A switch is due, however late its reminder is: never overdue (round 45).
+            let body = self.body(projectName: c.item.projectName, priority: c.item.priority, overdue: overdue && !c.item.isSwitch)
             let title = self.title(c.item.title, due: due, remindAt: c.remindAt, now: now, overdue: overdue)
             var parts = [title, body, String(Int(due.timeIntervalSince1970)), zone, overdue ? "overdue" : "due"]
             // Without an offset the fingerprint is build 4's, so upgrading replaces nothing.
@@ -445,18 +449,21 @@ extension NotificationPlan {
 extension NotificationPlan.Item {
     /// A timed switch reminds at its time as any timed task does (brief 72), whatever Settings → Reminders → "Tasks with
     /// a time" says (brief 214: a switch's time is its reminder). One on a Switchboard that was missed in
-    /// an earlier board day is due again at this board day's time, so the plan reads that moment, not the old one.
+    /// an earlier board day is due again at this board day's time, so the plan reads that moment, not the old one; and so is a loose
+    /// one that becomes a task and was left undone on an earlier day (round 45: it is today's every day, so at its time today).
     init(_ task: TaskItem, now: Date = Date(), calendar: Calendar = .current) {
         let isSwitch = Flipboard.isMember(task)
         let board = isSwitch ? task.filterSwitchboard : nil
         var due = task.dueDate
         if let board, task.hasDueTime {
             due = board.dueMoment(due: task.dueDate, hasTime: true, now: now, calendar: calendar)
+        } else if isSwitch, task.hasDueTime, task.filterSwitchOptedIn, FlipboardSwitch.isOverdue(due: due, now: now, calendar: calendar) {
+            due = FlipboardSwitch.today(at: due, now: now, calendar: calendar)
         }
         self.init(id: task.id, title: task.title, projectName: task.project?.name, priority: task.priorityValue,
                   dueDate: due, hasDueTime: task.hasDueTime, isCompleted: task.isCompleted,
                   updatedAt: task.updatedAt, reminderOffsetMinutes: task.reminderOffsetMinutes,
                   reminderDate: task.reminderDate, isSwitch: isSwitch, switchOptedIn: isSwitch && task.filterSwitchOptedIn,
-                  switchboard: board)
+                  switchboard: board, leftUndone: due == task.dueDate ? nil : task.dueDate)
     }
 }

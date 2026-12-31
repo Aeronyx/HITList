@@ -462,6 +462,7 @@ struct WeekChip: View {
 
     private var priority: Priority { Priority(clamping: entry.filterPriority) }
     private var isChecked: Bool { entry.filterIsCompleted || phase != nil }
+    private var isSwitch: Bool { entry.ownTask.map { TaskRow.showsSwitch($0, now: now, completing: phase != nil) } ?? false }
     private var canToggle: Bool { entry.sharedTask?.canWrite ?? true }
     private var tint: Color { priority == .p4 ? Theme.accent : priority.color }
 
@@ -507,7 +508,7 @@ struct WeekChip: View {
         .accessibilityAction(.default, onOpen)
         .accessibilityActions {
             if canToggle {
-                Button(TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: false), action: onToggle)
+                Button(TaskRowSpeech.actionName(isChecked: isChecked, isSwitch: isSwitch), action: onToggle)
             }
         }
         .help(entry.filterTitle)
@@ -516,8 +517,8 @@ struct WeekChip: View {
     /// The row's facts as Upcoming's list reads them under a day's header: the time (no day), the repeat, the priority,
     /// the labels, the Group, the description's first line.
     var speech: TaskRowSpeech.Parts {
-        var parts = TaskRowSpeech.Parts(completed: entry.filterIsCompleted, priority: priority)
-        if let due = entry.filterDueDate {
+        var parts = TaskRowSpeech.Parts(completed: entry.filterIsCompleted, isSwitch: isSwitch, priority: priority)
+        if let due = entry.filterDueDate, !isSwitch { // a switch under today is due today, and never late (as `TaskRow` has it)
             if entry.filterHasDueTime { parts.due = DueFormatter.timeText(for: due) }
             parts.overdue = DueFormatter.isOverdue(due, hasTime: entry.filterHasDueTime,
                                                    isCompleted: entry.filterIsCompleted, now: now)

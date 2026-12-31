@@ -68,6 +68,27 @@ enum FlipboardDebug {
         Flipboard.flip(task, in: context, now: now)
     }
 
+    /// `-seedSwitchesLeft` (round 45): on a side store, once, switches that become tasks, due three days ago and left: two loose ones, and
+    /// one each on a daily and a weekly Switchboard (`SwitchTodayUITests`).
+    static let leftArgument = "-seedSwitchesLeft"
+
+    static func seedSwitchesLeftIfRequested(in context: ModelContext, arguments: [String] = CommandLine.arguments, now: Date = Date()) {
+        guard arguments.contains(leftArgument), ModelContainerFactory.storeName != ModelContainerFactory.mainStoreName,
+              ((try? context.fetchCount(FetchDescriptor<TaskItem>())) ?? 1) == 0 else { return }
+        let calendar = Calendar.current, before = calendar.date(byAdding: .day, value: -10, to: now)!
+        let day = calendar.date(byAdding: .day, value: -3, to: calendar.startOfDay(for: now))!, nine = PickerTime(hour: 21, minute: 0)
+        let daily = try? Flipboard.createSwitchboard(name: "Before Bed", overdueBecomesTask: true, in: context)
+        let weekly = try? Flipboard.createSwitchboard(name: "Deep Clean", cadence: .weekly, overdueBecomesTask: true, in: context)
+        for (title, rule, time, board) in [("Water the ferns", RecurrenceRule(frequency: .daily, interval: 2), nil, nil),
+                                           ("Shave", .daily, nil, nil), ("Take meds", .daily, nine, daily),
+                                           ("Vacuum", .weekly, nil, weekly)] as [(String, RecurrenceRule, PickerTime?, Switchboard?)] {
+            let task = try? Flipboard.createSwitch(title: title, rule: rule, time: time, board: board, overdueBecomesTask: board == nil,
+                                                   in: context, now: before)
+            task?.dueDate = time.map { $0.on(day, calendar: calendar) } ?? day
+        }
+        try? context.save()
+    }
+
     /// `-seedFlipboardRows N` (brief 126): two more Switchboards on a side store, once: "Kitchen", N switches (12, 20, 40)
     /// with about two in three flipped, for the lights' backups; "Morning", three switches all on, for a board that is
     /// wholly green. Debug builds only, side stores only.

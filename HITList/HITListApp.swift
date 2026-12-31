@@ -67,6 +67,7 @@ struct HITListApp: App {
         TaskActions.seedSyncLoadIfRequested(in: context) // a store of a few thousand tasks, to time a first sync
         TaskActions.seedGrownStoreIfRequested(in: context) // brief 193: a store shaped like his after the import
         FlipboardDebug.seedBoardResetIfRequested(in: context) // round 45: a Switchboard that resets in a minute
+        FlipboardDebug.seedSwitchesLeftIfRequested(in: context) // round 45: switches due three days ago
         TaskActions.seedFromNewestBackupIfRequested(in: context) // the move's rehearsal: a side store from the newest backup
         #endif
         // Imports arrive in bursts (one event per zone fetch); dedupe once the burst settles.

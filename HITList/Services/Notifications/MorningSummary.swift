@@ -34,10 +34,14 @@ extension NotificationPlan {
         if !today.isEmpty { counts.append("\(today.count) \(today.count == 1 ? "task" : "tasks") today") }
         if overdue > 0 { counts.append("\(overdue) overdue") }
         var body = counts.joined(separator: ", ")
-        let first = today
-            .filter { $0.hasDueTime && ($0.dueDate ?? .distantPast) >= fire }
-            .min { a, b in a.dueDate! != b.dueDate! ? a.dueDate! < b.dueDate! : a.priority.rawValue < b.priority.rawValue }
-        if let first, let due = first.dueDate {
+        // Each at its time that day: a switch left undone is today's again every day.
+        let timed = today.compactMap { item -> (item: Item, due: Date)? in
+            guard item.hasDueTime, let due = item.dueDate else { return nil }
+            return (item, item.isSwitch ? FlipboardSwitch.today(at: due, now: fire, calendar: calendar) : due)
+        }
+        let first = timed.filter { $0.due >= fire }
+            .min { a, b in a.due != b.due ? a.due < b.due : a.item.priority.rawValue < b.item.priority.rawValue }
+        if let (first, due) = first {
             let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar,
                                         timeZone: calendar.timeZone)
             body += " · first: \(first.title) \(due.formatted(time))"
@@ -67,7 +71,7 @@ extension NotificationPlan.Item {
     /// The Today section it is listed in at `now` (`FlipboardSwitch.listing`): an opted-in switch that is due is
     /// today's, any other switch in neither, anything else by its date.
     func todaySection(now: Date, calendar: Calendar = .current) -> TaskOrdering.TodaySection? {
-        switch FlipboardSwitch.listing(isSwitch: isSwitch, optedIn: switchOptedIn, due: dueDate, hasTime: hasDueTime,
+        switch FlipboardSwitch.listing(isSwitch: isSwitch, optedIn: switchOptedIn, due: leftUndone ?? dueDate, hasTime: hasDueTime,
                                        board: switchboard, now: now, calendar: calendar) {
         case .hidden: return nil
         case .today: return .today
