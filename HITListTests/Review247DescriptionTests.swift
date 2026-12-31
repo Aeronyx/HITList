@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import SwiftData
+import SQLite3
 #if os(iOS)
 import UIKit
 #else
@@ -287,5 +288,42 @@ final class Review247DescriptionTests: XCTestCase {
         task.notes = "from the other device\n"
         try draft.commitOnLeaving(to: task, in: context)
         XCTAssertEqual(draft.notes, "from the other device\n")
+    }
+
+    // MARK: A save that fails
+
+    private func sql(_ file: URL, _ words: String) {
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, words, nil, nil, nil), SQLITE_OK, words)
+    }
+
+    /// The store refuses the write, as a full disk does.
+    func testAConfirmThatCannotBeSavedKeepsTheCardAndItsWords() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Review247-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "HITList.store")
+        let container = ModelContainerFactory.open(schema: HITListSchema.schema, url: file, useCloudKit: false).container
+        containers.append(container)
+        let context = container.mainContext
+        let task = try task("Pack for the trip", "Bring", in: context)
+        let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "Review247")!)
+        popouts.open(task)
+        let window = show(popouts, context)
+        let field = try field(in: window)
+        type(" two towels", into: field)
+        sql(file, "create trigger no before update on ZTASKITEM begin select abs(-9223372036854775807 - 1); end;")
+        field.coordinator?.parent.onSubmit()
+        spin(0.5)
+        XCTAssertTrue(popouts.state.isTaskOpen, "the card stays")
+        XCTAssertEqual(field.editor.notes.text, "Bring two towels")
+        sql(file, "drop trigger no;")
+        field.coordinator?.parent.onSubmit()
+        spin(2) { !popouts.state.isTaskOpen }
+        XCTAssertFalse(popouts.state.isTaskOpen)
+        let anew = ModelContainerFactory.open(schema: HITListSchema.schema, url: file, useCloudKit: false).container
+        XCTAssertEqual(try anew.mainContext.fetch(FetchDescriptor<TaskItem>()).map(\.notes), ["Bring two towels"])
     }
 }

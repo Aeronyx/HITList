@@ -40,6 +40,8 @@ struct TaskPopout: View {
     @State private var confirmShared = false
     /// Why a move into Shared Tasks didn't happen (signed out of iCloud, its lists not fetched yet): brief 199.
     @State private var sharedMoveRefusal: String?
+    /// Confirm could not save: said once, over the card that keeps what was typed (review 247).
+    @State private var couldNotSave = false
     @Environment(\.scenePhase) private var scenePhase
     /// The check fills for a moment before the popout closes with the toast.
     @State private var completing = false
@@ -200,6 +202,11 @@ struct TaskPopout: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(sharedMoveRefusal ?? "")
+        }
+        .alert("Couldn’t save", isPresented: $couldNotSave) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("What you typed is still in the card.")
         }
         // iOS may end the app while it is in the background: what was typed lands first, the editor staying open as it
         // was, asking nothing (the data review's B9), the space typed last still in its field
@@ -508,7 +515,7 @@ struct TaskPopout: View {
 
     /// Into Shared Tasks (brief 64): the task moves to the shared store and its editor opens there.
     private func moveToShared() {
-        commitDraft()
+        try? commitDraft()
         guard let taskID else { return }
         // The shared store says why it refuses (signed out; its lists not fetched yet): show it, the task stays yours.
         let row: SharedRow
@@ -795,11 +802,19 @@ struct TaskPopout: View {
 
     // MARK: Confirm and close
 
-    /// Saves everything typed and closes, in one tap.
+    /// Saves everything typed and closes, in one tap. What can't be saved (a full disk) stays in the card.
     private func confirm() {
         guard !isClosing else { return }
         isClosing = true
-        commitDraft(confirming: true)
+        do {
+            try commitDraft(confirming: true)
+        } catch {
+            // As it is stored, or Confirm would find nothing to save the next time.
+            context.takeBack()
+            isClosing = false
+            couldNotSave = true
+            return
+        }
         popouts.closeTask()
     }
 
@@ -841,12 +856,10 @@ struct TaskPopout: View {
 
     /// `confirming`: Confirm (or Return on the Mac), which alone sets a woken stored reminder (brief 127); completing,
     /// duplicating and moving the task save only the typing.
-    private func commitDraft(confirming: Bool = false) {
+    private func commitDraft(confirming: Bool = false) throws {
         // Closed because the task was deleted elsewhere: leave it alone (a write would bring it back).
         guard let taskID, PopoutController.taskExists(taskID, in: context) else { return }
-        if (try? draft.commit(to: task, in: context, parser: parser(), confirming: confirming)) == true {
-            rescheduleNotifications()
-        }
+        if try draft.commit(to: task, in: context, parser: parser(), confirming: confirming) { rescheduleNotifications() }
     }
 
     private func commitOnLeaving() {
@@ -977,7 +990,7 @@ struct TaskPopout: View {
 
     /// A copy with what was typed so far, its checklist open again, opened in place of this one.
     private func duplicate() {
-        commitDraft()
+        try? commitDraft()
         let copy = TaskItem(title: task.title, notes: task.notes, priority: task.priority, dueDate: task.dueDate,
                             hasDueTime: task.hasDueTime, project: task.project, labels: task.labels ?? [],
                             recurrence: task.recurrenceRule)
@@ -1038,7 +1051,7 @@ struct TaskPopout: View {
         }
         guard !completing else { return }
         // Typing lands with it: completing is as deliberate as Confirm.
-        commitDraft()
+        try? commitDraft()
         isClosing = true
         if !reduceMotion { pops += 1 }
         withAnimation(.easeOut(duration: 0.15)) { completing = true }
