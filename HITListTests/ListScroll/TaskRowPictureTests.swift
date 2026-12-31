@@ -18,6 +18,8 @@ final class TaskRowPictureTests: XCTestCase {
     private var stage: NSView { window.contentView! }
 
     override func setUp() async throws {
+        // On macOS 26 SwiftUI sets its letters half a point elsewhere, and every row is the live one (`TaskTableController.inkIs`).
+        guard #available(macOS 27, *) else { throw XCTSkip("no row is ink on this macOS") }
         container = ModelContainerFactory.preview()
         popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "TaskRowPictureTests")!, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))
         window = NSWindow(contentRect: NSRect(x: -6000, y: 100, width: 1400, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -30,6 +32,7 @@ final class TaskRowPictureTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        guard window != nil else { return } // skipped
         window.close()
         window = nil
         popouts = nil

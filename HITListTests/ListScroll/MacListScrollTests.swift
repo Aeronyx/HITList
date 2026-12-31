@@ -219,6 +219,7 @@ final class MacListScrollTests: XCTestCase {
 
     /// Another theme: every picture on the page is drawn anew, in the colors that the live rows have.
     func testAnotherThemeIsInTheInkToo() throws {
+        guard #available(macOS 27, *) else { throw XCTSkip("ink is not the live row to the pixel on this macOS, and no row is ink there") }
         let theme = ThemeStore.shared.palette
         defer { ThemeStore.shared.select(theme, persist: false) }
         try open(.inbox)

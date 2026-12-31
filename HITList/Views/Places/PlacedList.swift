@@ -191,8 +191,10 @@ final class PlacedList {
         self.scroll = scroll
         scroll.contentView.postsBoundsChangedNotifications = true
         scroll.documentView?.postsFrameChangedNotifications = true
-        observe(NSView.boundsDidChangeNotification, of: scroll.contentView) { $0.onMove() }
-        observe(NSView.frameDidChangeNotification, of: scroll.documentView) { $0.onResize() }
+        // While our own table changes its rows it moves the list itself, and says when it is through.
+        observe(NSView.boundsDidChangeNotification, of: scroll.contentView) { if !$0.isInChange { $0.onMove() } }
+        observe(NSView.frameDidChangeNotification, of: scroll.documentView) { if !$0.isInChange { $0.onResize() } }
+        observe(TaskTableScrollView.hasChanged, of: scroll) { $0.onResize() }
         observe(NSScrollView.willStartLiveScrollNotification, of: scroll) { $0.isTouched = true }
         observe(NSScrollView.didEndLiveScrollNotification, of: scroll) { $0.isTouched = false }
     }
@@ -202,6 +204,8 @@ final class PlacedList {
             MainActor.assumeIsolated { if let self { work(self) } }
         })
     }
+
+    private var isInChange: Bool { (scroll as? TaskTableScrollView)?.isInChange ?? false }
 
     var isInWindow: Bool { scroll.window != nil && clip.bounds.height > 0 }
     var hasSelection: Bool { (table?.numberOfSelectedRows ?? 0) > 0 }

@@ -106,6 +106,8 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
             lines = new
             return remeasureWhatIsOther()
         }
+        let isOver = beginChange()
+        defer { isOver() }
         let before = standing()
         isChanging = true
         defer { isChanging = false }
@@ -191,6 +193,8 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     }
 
     private func measureAgain(_ rows: Range<Int>) {
+        let isOver = beginChange()
+        defer { isOver() }
         let before = standing()
         var changed = IndexSet()
         for row in rows where !isGone(lines[row]) {
@@ -288,6 +292,8 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
             if before != height(of: line) { rows.insert(row) }
         }
         guard !rows.isEmpty else { return }
+        let isOver = beginChange()
+        defer { isOver() }
         let before = standing()
         note(rows)
         stand(as: before, by: nil)
@@ -323,6 +329,8 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         #endif
         heights[id] = height
         guard let row = lines.firstIndex(where: { $0.id == id }) else { return }
+        let isOver = beginChange()
+        defer { isOver() }
         let before = standing()
         note([row])
         // A card opens and closes on `enter`.
@@ -330,6 +338,16 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     }
 
     // MARK: - What stands still
+
+    /// Until what it gives back is called, whatever moves the list is this and nobody's scroll.
+    private func beginChange() -> () -> Void {
+        guard !scroll.isInChange else { return {} }
+        scroll.isInChange = true
+        return { [scroll] in
+            scroll.isInChange = false
+            NotificationCenter.default.post(name: TaskTableScrollView.hasChanged, object: scroll)
+        }
+    }
 
     /// Where the list and the lines that count stood before a change of its rows.
     private struct Standing {
@@ -421,13 +439,16 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
 
     func numberOfRows(in tableView: NSTableView) -> Int { isReady ? lines.count : 0 }
 
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { height(of: lines[row]) }
+    /// AppKit may ask for a row of the list as it was in the middle of a change.
+    private func line(_ row: Int) -> TaskTableLine? { lines.indices.contains(row) ? lines[row] : nil }
 
-    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { lines[row].isHeader }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { line(row).map(height) ?? tableView.rowHeight }
+
+    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { line(row)?.isHeader ?? false }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         // A header's row view has a line of its own on top: it is never another row's.
-        let kind: NSUserInterfaceItemIdentifier = lines[row].isHeader ? .taskTableHeader : .taskTableRow
+        let kind: NSUserInterfaceItemIdentifier = line(row)?.isHeader == true ? .taskTableHeader : .taskTableRow
         let view = tableView.makeView(withIdentifier: kind, owner: nil) as? TaskTableRowView ?? TaskTableRowView()
         view.identifier = kind
         dress(view, row)
@@ -435,7 +456,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
-        let line = lines[row]
+        guard let line = line(row) else { return nil }
         page.rows.comes(line)
         // One card, one view for as long as the page is on show: what is typed in it is in no other.
         if case .add = line, let addCell { return addCell }
@@ -473,10 +494,20 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
         case never
     }
 
+    private static var inkIsTheLiveRow: Bool {
+        #if DEBUG
+        if TaskTableRecord.goesByKeyboard != nil { return true }
+        #endif
+        if #available(macOS 27, *) { return true } else { return false }
+    }
+
     private var inkIs: Ink {
         #if DEBUG
         if TaskTableRecord.isAlwaysLive { return .never }
         #endif
+        // macOS 26 sets SwiftUI's letters otherwise than Core Text does, and a row would twitch as the mouse comes to it. (Measured there on
+        // 2026-12-31: half a point, by the pictures.)
+        guard Self.inkIsTheLiveRow else { return .never }
         let looks = NSWorkspace.shared
         guard !looks.isVoiceOverEnabled, !TaskRowSpeech.forced, !looks.accessibilityDisplayShouldDifferentiateWithoutColor,
               !looks.accessibilityDisplayShouldIncreaseContrast else { return .never }
@@ -652,7 +683,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     /// The rows are being changed: what AppKit says of the selection meanwhile is nobody's choice.
     private var isChanging = false
 
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { lines[row].selection != nil }
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { line(row)?.selection != nil }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !isChanging else { return }
@@ -687,7 +718,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
 
     /// Letters typed go to the task whose title begins with them.
     func tableView(_ tableView: NSTableView, typeSelectStringFor column: NSTableColumn?, row: Int) -> String? {
-        guard case .row(let task, _) = lines[row] else { return nil }
+        guard case .row(let task, _)? = line(row) else { return nil }
         return task.filterTitle
     }
 
@@ -705,7 +736,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
-        guard case .row(let row, _) = lines[row] else { return nil }
+        guard case .row(let row, _)? = line(row) else { return nil }
         switch row.kind {
         case .own(let task): return TaskDrag.canDrag(task, byHand: page.rows.isByHand) ? TaskDrag.lift(.init(task)) : nil
         case .shared(let shared): return TaskDrag.canDrag(shared) ? TaskDrag.lift(.init(shared)) : nil
@@ -723,7 +754,7 @@ final class TaskTableController<Content: View>: NSObject, NSTableViewDataSource,
     }
 
     func tableView(_ tableView: NSTableView, rowActionsForRow row: Int, edge: NSTableView.RowActionEdge) -> [NSTableViewRowAction] {
-        guard let tomorrow = page.rows.tomorrow, let delete = page.rows.delete, case .row(let row, _) = lines[row] else { return [] }
+        guard let tomorrow = page.rows.tomorrow, let delete = page.rows.delete, case .row(let row, _)? = line(row) else { return [] }
         let canWrite = row.sharedTask?.canWrite ?? true, movesDate = row.ownTask.map(TaskRescheduling.movesDate(of:)) ?? true
         let buttons = edge == .leading ? TaskRowSwipeButton.leading(canWrite: canWrite, movesDate: movesDate, hasPickDate: false)
             : TaskRowSwipeButton.trailing(canWrite: canWrite)

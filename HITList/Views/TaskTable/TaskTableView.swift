@@ -11,11 +11,17 @@ final class TaskTableScrollView: NSScrollView {
 
     /// Each page has a list of its own, and a scroll that began on another one is not this one's: not the fingers that are still down as the
     /// page changes, nor the glide after them. A wheel's clicks begin nothing and always count.
-    override func scrollWheel(with event: NSEvent) {
+    func takes(_ event: NSEvent) -> Bool {
         if !event.phase.intersection([.began, .mayBegin]).isEmpty { isUnderFingers = true }
-        guard isUnderFingers || (event.phase.isEmpty && event.momentumPhase.isEmpty) else { return }
-        super.scrollWheel(with: event)
+        return isUnderFingers || (event.phase.isEmpty && event.momentumPhase.isEmpty)
     }
+
+    override func scrollWheel(with event: NSEvent) { if takes(event) { super.scrollWheel(with: event) } }
+
+    /// The rows are being changed, and the list put where nothing in sight has moved (`TaskTableController.stand`): nobody scrolls it.
+    var isInChange = false
+    /// That is over. Whoever keeps a place in the list may look now (`PlacedList`).
+    static let hasChanged = Notification.Name("TaskTableScrollView.hasChanged")
 }
 
 /// The table of a list of the Mac: AppKit's, asked for what the page needs by its controller.
@@ -57,12 +63,19 @@ final class TaskTableView: NSTableView {
     override func viewWillMove(toWindow new: NSWindow?) {
         if new == nil, let window, window.firstResponder === self {
             let number = window.windowNumber
-            DispatchQueue.main.async {
+            // A moment later: the next page may have a field that asks for them.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 guard let next = Self.all.allObjects.first(where: { $0.window?.windowNumber == number }), let window = next.window, window.firstResponder === window else { return }
                 window.makeFirstResponder(next)
             }
         }
         super.viewWillMove(toWindow: new)
+    }
+
+    /// The table hears of a scroll before its scroll view does, and waits in a loop of its own for the rest of it, to tell a swipe of a row from
+    /// it. It is not to wait for the rest of one that began elsewhere.
+    override func scrollWheel(with event: NSEvent) {
+        if (enclosingScrollView as? TaskTableScrollView)?.takes(event) ?? true { super.scrollWheel(with: event) }
     }
 
     override func mouseMoved(with event: NSEvent) {
