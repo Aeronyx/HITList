@@ -265,4 +265,23 @@ final class HandSortReviewTests: XCTestCase {
         try await meet(mac, phone)
         for device in [mac, phone] { XCTAssertEqual(try titles(inbox(device.context)), [0, 2, 6, 3, 4, 1, 5, 7, 8, 9].map { names[$0] }, device.name) }
     }
+
+    // MARK: VoiceOver
+
+    /// A completed task on show, and a shared one, have no place among the others: Move down stopped above it for good.
+    func testMoveDownGoesPastARowThatHasNoPlace() throws {
+        let context = store(), tasks = try add(["One", "Done", "Three", "Four"], in: context)
+        TaskActions.toggleCompletion(tasks[1], in: context)
+        func step(_ by: Int) throws -> [String] {
+            hand(try inbox(context, completed: true), context).step(tasks[0].id, by: by)
+            return try titles(inbox(context))
+        }
+        XCTAssertEqual(try step(1), ["Three", "One", "Four"])
+        XCTAssertEqual(try step(1), ["Three", "Four", "One"])
+        XCTAssertEqual(try step(1), ["Three", "Four", "One"], "the last")
+        XCTAssertEqual(try step(-1), ["Three", "One", "Four"])
+        XCTAssertEqual(try step(-1), ["One", "Three", "Four"])
+        XCTAssertEqual(try step(-1), ["One", "Three", "Four"], "the first")
+        XCTAssertEqual(tasks[1].sortOrder, 0)
+    }
 }

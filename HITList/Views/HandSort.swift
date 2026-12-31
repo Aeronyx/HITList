@@ -35,9 +35,15 @@ struct HandSort {
         return placed.filter { $0.filterManualOrder > 0 && !here.contains($0.id) }.map { .own($0) }
     }
 
+    /// Past the next row that can have a place: one that can't stays below those that have one, and beside it there is nowhere to stand.
     func step(_ id: UUID, by step: Int) {
         guard let index = index(of: id) else { return }
-        move(id, to: step < 0 ? index - 1 : index + 2)
+        let canBePlaced: (TaskListRow) -> Bool = { Self.place(of: $0) != nil }
+        if step < 0 {
+            if let next = rows[..<index].lastIndex(where: canBePlaced) { move(id, to: next) }
+        } else if let next = rows[(index + 1)...].firstIndex(where: canBePlaced) {
+            move(id, to: next + 1)
+        }
     }
 
     func index(of id: UUID) -> Int? { rows.firstIndex { $0.id == id } }
