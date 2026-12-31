@@ -49,9 +49,11 @@ struct SharedTaskDraft: Equatable {
             openedTitle = title
             changed = true
         }
-        if let notes = notesToSave(for: row.task) {
-            try rows.setNotes(notes, row)
-            openedNotes = notes
+        if let saved = notesToSave(for: row.task) {
+            try rows.setNotes(saved, row)
+            // With another member's lines in it, the card goes on from what is stored.
+            if TaskNotes.savedParts(notes).kept != saved { notes = saved }
+            openedNotes = saved
             changed = true
         }
         if changed { title = TaskEditorDraft.titleToSave(title, current: "") ?? title }

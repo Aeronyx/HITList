@@ -262,6 +262,41 @@ final class Review247DescriptionTests: XCTestCase {
         XCTAssertFalse(draft.hasPendingChanges(for: try XCTUnwrap(rows.row(ref.taskID)).task))
     }
 
+    // MARK: Two write in it at once
+
+    /// The card is open on the Mac and written in; meanwhile the phone changes a line, or Claude adds one. Confirm wrote the card's text over it.
+    func testWhatAnotherDeviceWroteStandsBesideWhatWasTyped() throws {
+        let context = try store()
+        let task = try task("Pack for the trip", "- towels\n- tent", in: context)
+        var draft = TaskEditorDraft(task: task)
+        draft.notes = "- towels\n- tent\n- lamp"
+        task.notes = "- two towels\n- tent"
+        XCTAssertTrue(try draft.commit(to: task, in: context))
+        XCTAssertEqual(task.notes, "- two towels\n- tent\n- lamp")
+        // Left and come back to: the card goes on from what is stored, and what it is confirmed with takes none of it away.
+        draft.notes = "- two towels\n- tent\n- lamp\n- rope"
+        task.notes = "- two towels\n- tent\n- lamp\n- matches"
+        XCTAssertTrue(try draft.commitOnLeaving(to: task, in: context))
+        XCTAssertEqual(task.notes, "- two towels\n- tent\n- lamp\n- rope\n- matches")
+        XCTAssertEqual(draft.notes, task.notes)
+        XCTAssertFalse(draft.hasPendingChanges(for: task))
+        XCTAssertFalse(try draft.commit(to: task, in: context))
+        XCTAssertEqual(task.notes, "- two towels\n- tent\n- lamp\n- rope\n- matches")
+    }
+
+    func testWhatAnotherMemberWroteStandsBesideWhatWasTyped() throws {
+        let (rows, store, ref) = try sharedRow("Two nights")
+        func row() throws -> SharedRow { try XCTUnwrap(rows.row(ref.taskID)) }
+        var draft = SharedTaskDraft(task: try row().task)
+        draft.notes = "Two nights\nnear the lake"
+        try store.setNotes("Two nights\nwith a stove", task: ref.taskID, in: ref.listID)
+        try draft.commitOnLeaving(to: row(), in: rows)
+        XCTAssertEqual(try row().task.notes.value, "Two nights\nnear the lake\nwith a stove")
+        draft.notes += "\nby Friday"
+        XCTAssertTrue(try draft.commit(to: row(), in: rows))
+        XCTAssertEqual(try row().task.notes.value, "Two nights\nnear the lake\nwith a stove\nby Friday")
+    }
+
     // MARK: The app is left and come back to
 
     /// Claude and Todoist end a description with a line break. Each time the app was left with the card open the field got it once more,
