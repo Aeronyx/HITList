@@ -147,4 +147,28 @@ final class Review247cTests: XCTestCase {
         XCTAssertEqual(try anew.fetch(FetchDescriptor<TaskItem>()).map(\.title).sorted(), ["Buy milk", "Eggs", "Kept, and renamed"])
         XCTAssertEqual(try anew.fetch(FetchDescriptor<Project>()).map { "\($0.name) \($0.tasks?.count ?? 0)" }, ["Groceries 2"])
     }
+
+    // MARK: The check on the Lock Screen while iCloud does not answer
+
+    /// A task that repeats every day, checked off on its card two days running, with no word from iCloud in between.
+    func testTheNextDaysCheckCountsWhileICloudDoesNotAnswer() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Review247c-\(UUID().uuidString)")
+        self.folder = folder
+        let nine = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: now)!
+        let meds = try insert("Take meds", due: nine, hasTime: true, repeats: .daily)
+        var clock = nine, shown: [WidgetSnapshot.Pending] = []
+        let outbox = WidgetOutbox(folder: folder.appending(path: "taps"))
+        let center = WidgetCompletionCenter(outbox: outbox, ledgerURL: folder.appending(path: "ledger.json"), container: container,
+                                            sync: WidgetCompletionTests.FakeSync(), storeIsReal: { true }, clock: { clock },
+                                            snapshot: { shown = $0 }, log: { _, _ in })
+        for days in 1...2 {
+            let due = try XCTUnwrap(meds.dueDate)
+            clock = due.addingTimeInterval(60)
+            try outbox.record(XCTUnwrap(WidgetCompletionIntent(taskID: meds.id, due: due, hasTime: true, action: .complete, widget: "lock screen")
+                .request(at: clock)))
+            center.drain()
+            XCTAssertEqual(meds.dueDate, Calendar.current.date(byAdding: .day, value: days, to: nine), "day \(days)")
+            XCTAssertEqual(shown.map(\.task.id), [meds.id], "one row of it on the widgets, not two")
+        }
+    }
 }

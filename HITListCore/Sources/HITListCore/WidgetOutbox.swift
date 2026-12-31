@@ -239,12 +239,17 @@ public enum WidgetCompletion {
     /// What to do with a request the ledger has not applied. `found`: the task now, nil when the store hasn't it.
     /// `canTellGone`: the store has imported at least once (or doesn't sync), so a task it hasn't is really gone, not
     /// still on its way after a reset. `taskHasLiveRequest`: another request for the same task is still unresolved.
+    /// `before`: that one, once the app has applied it and only iCloud's word is waited for.
     public static func verdict(for request: WidgetRequest, found: Found?, canTellGone: Bool,
-                               taskHasLiveRequest: Bool) -> Verdict {
+                               taskHasLiveRequest: Bool, before: WidgetRequest? = nil) -> Verdict {
         guard let found else { return canTellGone ? .resolve(.gone) : .wait }
-        if taskHasLiveRequest { return .resolve(.duplicate) }
+        let isAsShown = sameDue(request.seenDue, found.due) && request.seenHasTime == found.hasTime
+        // The tap before did its work, and the task is open at the very date this one shows: its next day has come while iCloud does not
+        // answer, or it was opened again. That is a new wish. (A switch that takes several flips stays at its date after one.)
+        let isAnother = before.map { isAsShown && !found.isCompleted && (!found.isSwitch || !sameDue($0.seenDue, request.seenDue)) } ?? false
+        if taskHasLiveRequest, !isAnother { return .resolve(.duplicate) }
         if found.isCompleted { return .resolve(.alreadyDone) }
-        if !sameDue(request.seenDue, found.due) || request.seenHasTime != found.hasTime { return .resolve(.changedElsewhere) }
+        if !isAsShown { return .resolve(.changedElsewhere) }
         if request.action == .flip {
             guard found.isSwitch else { return .resolve(.changedElsewhere) }
             guard found.isRedSwitch else { return .resolve(.alreadyDone) }
