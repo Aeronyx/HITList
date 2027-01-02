@@ -456,6 +456,8 @@ struct WeekChip: View {
     var narrow = false
     var onToggle: () -> Void
     var onOpen: () -> Void
+    /// The ring's own answer to its press, before the list has heard of it (`TaskRowCheckbox`).
+    @PressAnswer private var isAnswered
 
     /// Below this width a chip is drawn narrow: the ring, its gap and the padding would leave no room for a word.
     static let narrowBelow: CGFloat = 72
@@ -470,8 +472,8 @@ struct WeekChip: View {
         let shape = RoundedRectangle(cornerRadius: HITRadius.chip, style: .continuous)
         HStack(spacing: narrow ? 0 : 6) {
             if !narrow {
-                Button(action: onToggle) {
-                    Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                Button { isChecked ? onToggle() : _isAnswered.give(onToggle) } label: {
+                    Image(systemName: isChecked || isAnswered ? "checkmark.circle.fill" : "circle")
                         .font(HITType.captionBold)
                         .foregroundStyle(priority == .p4 ? Theme.secondaryText : priority.color)
                         .contentShape(Rectangle())

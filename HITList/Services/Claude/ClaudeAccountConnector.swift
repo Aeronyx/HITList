@@ -664,7 +664,7 @@ final class ClaudeAccountConnector {
         copying?.cancel()
         copying = nil
         copyIsOld = false
-        guard let text = copyText() else { return await takeCopyBack(over: socket) }
+        guard let text = TapWatch.shared.piece("Claude", copyText) else { return await takeCopyBack(over: socket) }
         // Written down before it goes: whatever happens next, it is known that there is one to take back.
         settings.copyOut = ClaudeAccountWords.sees(settings.rule)
         await sayOfCopy(text, over: socket)

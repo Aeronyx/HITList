@@ -20,7 +20,6 @@ struct SubtaskChecklist: View {
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = true
-    @State private var pops: [UUID: Int] = [:]
     @State private var dropTarget: UUID?
     /// Mac: the row under the pointer shows its ×.
     @State private var hoveredRow: UUID?
@@ -130,17 +129,7 @@ struct SubtaskChecklist: View {
     private func row(_ subtask: TaskItem, index: Int, count: Int) -> some View {
         let rename = draft.renaming?.id == subtask.id ? renameText : leaving?.id == subtask.id ? leavingText : nil
         return HStack(alignment: .top, spacing: EditorMetrics.gap) {
-            Button { toggle(subtask) } label: {
-                Image(systemName: subtask.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: EditorMetrics.subtaskCheckSize))
-                    .foregroundStyle(subtask.isCompleted ? Theme.accent : Theme.secondaryText)
-                    .contentTransition(subtask.isCompleted && !reduceMotion ? .symbolEffect(.replace) : .opacity)
-                    .hitCelebratePop(trigger: pops[subtask.id, default: 0])
-                    .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.subtaskLine)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(subtask.isCompleted ? "Mark \(subtask.title) not done" : "Mark \(subtask.title) done")
+            SubtaskCheck(title: subtask.title, isCompleted: subtask.isCompleted) { toggle(subtask) }
 
             if let rename {
                 TextField("Sub-task", text: rename, axis: .vertical)
@@ -317,10 +306,7 @@ struct SubtaskChecklist: View {
     }
 
     private func toggle(_ subtask: TaskItem) {
-        if !subtask.isCompleted {
-            if !reduceMotion { pops[subtask.id, default: 0] += 1 }
-            CompletionFeedback.shared.taskCompleted()
-        }
+        if !subtask.isCompleted { CompletionFeedback.shared.taskCompleted() }
         withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
             TaskActions.toggleCompletion(subtask, in: context)
         }
@@ -357,3 +343,36 @@ private struct SubtaskDeleteButton: View {
     }
 }
 #endif
+
+/// A sub-task's circle, filled in the next frame as a task's is (`TaskRowCheckbox`).
+private struct SubtaskCheck: View {
+    let title: String
+    let isCompleted: Bool
+    let toggle: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pops = 0
+    @PressAnswer private var isAnswered
+
+    var body: some View {
+        let isFilled = isCompleted || isAnswered
+        Button(action: press) {
+            Image(systemName: isFilled ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: EditorMetrics.subtaskCheckSize))
+                .foregroundStyle(isFilled ? Theme.accent : Theme.secondaryText)
+                .contentTransition(isFilled && !reduceMotion ? .symbolEffect(.replace) : .opacity)
+                .hitCelebratePop(trigger: pops)
+                .frame(width: EditorMetrics.iconColumn, height: EditorMetrics.subtaskLine)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isCompleted ? "Mark \(title) not done" : "Mark \(title) done")
+    }
+
+    private func press() {
+        guard !isCompleted else { return toggle() }
+        _isAnswered.give {
+            toggle()
+            if !reduceMotion { pops += 1 }
+        }
+    }
+}

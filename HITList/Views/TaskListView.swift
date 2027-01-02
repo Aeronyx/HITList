@@ -571,7 +571,7 @@ private struct TaskListContent: View {
 
     /// The card in the "Add task" row is open: the list stays round it when its last task is completed, or the typing would go
     /// with the list (round 44).
-    private var cardIsOpen: Bool { popouts.state.isInlineOpen(Self.addRowKey) }
+    private var cardIsOpen: Bool { popouts.inlineKey == Self.addRowKey }
     private static let addRowKey = "list"
 
     /// Today with events but no tasks, or with its card open: the day's header (and its "Add task" row) still show under the events,
@@ -849,7 +849,7 @@ private struct TaskListContent: View {
         let rows = TaskTableRows(
             style: { TaskRowStyle(showsProject: showsProjectOnRows, hidesDay: groups[$0].hidesDay, compact: compactRows, now: now) },
             isFlashing: { completions.phase(of: $0) == .pending }, isBusy: { completions.phase(of: $0) != nil }, tomorrow: moveToTomorrow, delete: delete, isByHand: hand != nil,
-            cardIsOpen: { popouts.state.isInlineOpen(Self.addRowKey) },
+            cardIsOpen: { popouts.inlineKey == Self.addRowKey },
             comes: { line in if case .row(let row, let section) = line { completedRowAppeared(row.id, in: groups[section]) } })
         // A table for each list: no scroll goes on from one to the next. In a stack of its own, or all that is said of it below would be new too.
         return ZStack {
@@ -1032,9 +1032,9 @@ private struct TaskListContent: View {
 
         // A Flipboard switch's row flips instead of completing (brief 59); its toast says "Flipped".
         let completed = Flipboard.completion(for: task)
+        CompletionFeedback.shared.taskCompleted()
         let token = withAnimation(HITMotion.quick) { completions.begin(task.id, anchor: task.dueDate) }
         Flipboard.completeRow(task, in: context)
-        CompletionFeedback.shared.taskCompleted()
         Task { await finishCompletion(of: task.id, token: token) }
         showToast(completed)
     }

@@ -578,7 +578,7 @@ enum NotificationScheduler {
 
     @MainActor
     private static func performReschedule(context: ModelContext, reason: String) async {
-        let center = UNUserNotificationCenter.current()
+        let center = UNUserNotificationCenter.current(), began = TapWatch.shared.now
         let now = Date()
         let calendar = Calendar.current
         let summaryOn = Preferences.isMorningSummaryOn
@@ -608,6 +608,7 @@ enum NotificationScheduler {
             : []
         let badge = badgeOn ? BadgePlan.make(tasks: counted, now: now, includingOverdue: Preferences.badgeIncludesOverdue,
                                              calendar: calendar) : .none
+        TapWatch.shared.note("reminders", since: began)
         let allowed = await center.notificationSettings()
         if IconBadge.standing(allowed.authorizationStatus, badges: allowed.badgeSetting) == .shows { await IconBadge.show(badge.count) }
         #if os(iOS)
@@ -688,7 +689,7 @@ enum NotificationScheduler {
             // The moments it stands in for are gone with it (round 37, brief 181).
             ledger.formUnion(request.standsFor)
         }
-        AppGroup.defaults.set(NotificationPlan.prunedLedger(ledger, now: now).sorted(), forKey: ledgerKey)
+        AppGroup.notes.set(NotificationPlan.prunedLedger(ledger, now: now).sorted(), forKey: ledgerKey)
 
         let delivered = await center.deliveredNotifications().map { note in
             let info = note.request.content.userInfo

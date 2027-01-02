@@ -168,6 +168,9 @@ struct PopoutHost: ViewModifier {
                 .padding(toastInsets(alone: popouts.moveToast != nil))
                 .environment(\.toastScrolls, coversContent ? .covered : .list)
             }
+            #if os(iOS)
+            .overlay { if !usesPanel { QuickAddGround() } }
+            #endif
             .overlay {
                 if let quickAdd = popouts.state.quickAdd, quickAdd.placement == .floating {
                     floatingQuickAdd(quickAdd.context, card: quickAdd.id)
@@ -482,12 +485,13 @@ struct PopoutHost: ViewModifier {
                 let aboveKeyboard = max(0, keyboardHeight - geo.safeAreaInsets.bottom,
                                         closing ? 0 : min(keyboard.sheetHeight - geo.safeAreaInsets.bottom, roof))
                 ZStack(alignment: .bottom) {
-                    Color.black.opacity(closing ? 0 : 0.5)
+                    // (Its dark is `QuickAddGround`'s.)
+                    Color.clear
+                        .contentShape(Rectangle())
                         .ignoresSafeArea()
                         .onTapGesture { if confirmingDiscard { resumeDraft() } else { requestClose() } }
                         .accessibilityAddTraits(.isButton)
                         .accessibilityLabel(confirmingDiscard ? "Keep editing" : "Close")
-                        .transition(.opacity)
                     VStack(spacing: 10) {
                         if confirmingDiscard {
                             DiscardBubble(action: discardDraft)
@@ -546,6 +550,45 @@ struct PopoutHost: ViewModifier {
 }
 
 #if os(iOS)
+/// The dark behind the iPhone's quick-add card, alone in reading when it is there: the press of the "+" draws nothing else for its answer.
+private struct QuickAddGround: View {
+    @Environment(PopoutController.self) private var popouts
+
+    var body: some View {
+        QuickAddShade(isDark: popouts.shadesTheScreen)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Core Animation brings it up and takes it away by itself, smoothly, while the main thread builds the card and the system its keyboard. (A
+/// `Color` with a transition stood still until both were done.)
+struct QuickAddShade: UIViewRepresentable {
+    let isDark: Bool
+    static let opacity: Float = 0.5
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .black
+        view.isUserInteractionEnabled = false
+        view.layer.opacity = 0
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        let layer = view.layer, target = isDark ? Self.opacity : 0
+        guard layer.opacity != target else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = (layer.presentation() ?? layer).opacity
+        fade.toValue = target
+        fade.duration = isDark ? 0.25 : PopoutHost.retractDuration
+        fade.timingFunction = CAMediaTimingFunction(name: isDark ? .easeOut : .easeIn)
+        layer.opacity = target
+        layer.add(fade, forKey: "fade")
+    }
+}
+
 /// The iPhone editor sheet's opening height (brief 36, George: "give the Edit task pane some more screen
 /// space"): `EditorMetrics.sheetOpeningHeight`, so the title card, the pills, two sub-tasks and the Confirm
 /// pill fit with air above it, but never more than 85% of what the sheet can take, so the screen still shows a

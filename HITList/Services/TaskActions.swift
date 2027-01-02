@@ -966,7 +966,7 @@ extension ModelContext {
     /// `save()`, but for work done inside `TaskActions.savingOnce`, which is saved whole at its end.
     @MainActor
     func saveUnlessHeld() throws {
-        if !TaskActions.holdsSaves { try save() }
+        if !TaskActions.holdsSaves { try TapWatch.shared.piece("save") { try save() } }
     }
 }
 

@@ -6,6 +6,8 @@ import SwiftUI
 struct QuickAddPill: View {
     /// The text makes a title.
     let canAdd: Bool
+    /// The iPhone's card has taken the task and is about to go: the press is answered with a check, in the next frame (round 46).
+    var hasAdded = false
     let speech: SpeechListener
     var add: () -> Void
     var speak: () -> Void
@@ -44,6 +46,9 @@ struct QuickAddPill: View {
             .accessibilityLabel(Self.label(role))
             .accessibilityIdentifier(role == .add ? "quickAddSave" : "quickAddSpeak")
             .help(role == .add ? "Add task (Return)" : Self.label(role))
+            #if DEBUG || RESPONSE_PROBE
+            .probePress("add") { press(role) }
+            #endif
     }
 
     static func label(_ role: Role) -> String {
@@ -69,7 +74,7 @@ struct QuickAddPill: View {
     @ViewBuilder
     private func glyph(_ role: Role) -> some View {
         switch role {
-        case .add: symbol("arrow.up")
+        case .add: symbol(hasAdded ? "checkmark" : "arrow.up")
         case .speak, .wait: symbol("waveform")
         case .stop:
             HStack(spacing: 6) {

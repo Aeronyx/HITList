@@ -176,7 +176,7 @@ private struct InboxContent: View {
         VStack(spacing: 0) {
             SwiftUI.Group {
                 // With the card in the "Add task" row open the list stays round it: the typing would go with the list (round 44).
-                if listed.rows.isEmpty, !popouts.state.isInlineOpen(Self.addRowKey) {
+                if listed.rows.isEmpty, popouts.inlineKey != Self.addRowKey {
                     InboxZeroView()
                         .transition(.opacity)
                 } else {
@@ -258,7 +258,7 @@ private struct InboxContent: View {
         let rows = TaskTableRows(
             style: { TaskRowStyle(showsProject: sort != .group, hidesDay: sections.indices.contains($0) && Self.namesDay(sections[$0].key), compact: compactRows, now: now) },
             isFlashing: { completions.phase(of: $0) == .pending }, isBusy: { completions.phase(of: $0) != nil }, tomorrow: moveToTomorrow, delete: delete, isByHand: hand != nil,
-            cardIsOpen: { popouts.state.isInlineOpen(Self.addRowKey) })
+            cardIsOpen: { popouts.inlineKey == Self.addRowKey })
         return TaskTable(lines: lines, selection: popouts.listSelection, rows: rows) { line in
             switch line {
             case .header(_, let section, _): header(of: sections[section])
@@ -422,9 +422,9 @@ private struct InboxContent: View {
 
         // A Flipboard switch's row flips instead of completing (brief 59); its toast says "Flipped".
         let completed = Flipboard.completion(for: task)
+        CompletionFeedback.shared.taskCompleted()
         let token = withAnimation(HITMotion.quick) { completions.begin(task.id, anchor: task.dueDate) }
         Flipboard.completeRow(task, in: context)
-        CompletionFeedback.shared.taskCompleted()
         Task { await finishCompletion(of: task.id, token: token) }
         showToast(completed)
     }

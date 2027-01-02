@@ -108,6 +108,7 @@ final class SpotlightSync {
     }
 
     private func apply(in context: ModelContext) async -> SpotlightPlan {
+        let began = TapWatch.shared.now
         let tasks: [TaskItem]
         do {
             tasks = Self.indexable(try IntentActions.openTopLevelTasks(in: context), now: Date())
@@ -118,7 +119,7 @@ final class SpotlightSync {
         // Every task is read here, before the first await: a model read after one may have been changed or deleted
         // meanwhile (an import, another window), and a deleted one must never be read (round 32, brief 157). What is
         // indexed is then exactly what the fingerprint describes; a change made meanwhile is the next refresh's.
-        let records = Dictionary(tasks.map { (SpotlightRecord($0).id, $0) }, uniquingKeysWith: { first, _ in first })
+        let records = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let current = records.mapValues { SpotlightRecord($0).fingerprint }
         // No ledger (first run, a newer ledger format, an account switch): start from an empty index.
         let stored = SpotlightLedger.load(from: defaults)
@@ -127,6 +128,7 @@ final class SpotlightSync {
         let entities = Dictionary(uniqueKeysWithValues: plan.index.compactMap { id in
             records[id].map { (id, TaskEntity(spotlight: $0)) }
         })
+        TapWatch.shared.note("Spotlight", since: began)
         if stored == nil {
             do { try await index.removeAll() } catch { Self.log.error("Spotlight: clear failed: \(error.localizedDescription, privacy: .public)") }
             SpotlightLedger.save(ledger, to: defaults)

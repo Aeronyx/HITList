@@ -93,9 +93,8 @@ struct DuoNextDays: View {
     }
 
     private func complete(_ task: TaskItem) {
-        let wasCompleted = task.isCompleted
+        if !task.isCompleted { CompletionFeedback.shared.taskCompleted() }
         withAnimation(HITMotion.standard) { TaskActions.toggleCompletion(task, in: context) }
-        if !wasCompleted { CompletionFeedback.shared.taskCompleted() }
         Task { await NotificationScheduler.reschedule(context: context) }
     }
 }

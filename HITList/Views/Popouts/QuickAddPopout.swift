@@ -88,6 +88,8 @@ struct QuickAddPopout: View {
     /// delivered twice, a tap on the pill during the fade) must not add it again. The draft is left as it
     /// is while the card fades (`closesAfterSave`), so this flag is what makes the save idempotent.
     @State private var hasSavedForClose = false
+    /// Between the card's answer and the word that the task is saved: what the card held stays stored until then.
+    @State private var isSaving = false
     /// This card's id while it is on screen; its draft is stored under it (`QuickAddDraftStore`).
     @State private var cardID: UUID?
     /// Not `@FocusState`: the title is a native text view whose own bridge is the one thing that moves its
@@ -151,6 +153,10 @@ struct QuickAddPopout: View {
     }
 
     var body: some View {
+        #if DEBUG || RESPONSE_PROBE
+        let _ = ResponseTaps.draws(.open)
+        let _ = draft.text.isEmpty || hasSavedForClose || isClosing ? ResponseTaps.draws(.card) : ()
+        #endif
         // The text is read once per keystroke: the highlights, the chips and the add button all come from
         // this one parse (they used to make four, each repeated for every switched-off token).
         let parser = parser
@@ -674,7 +680,7 @@ struct QuickAddPopout: View {
     /// 11); hollow until then, and the microphone (brief 237). A pill, so it never reads as a second "+": the same as the editor's Confirm
     /// (`ConfirmPill`, brief 36).
     private func addButton(canAdd: Bool) -> some View {
-        QuickAddPill(canAdd: canAdd, speech: speech, add: submit, speak: speak)
+        QuickAddPill(canAdd: canAdd, hasAdded: hasSavedForClose, speech: speech, add: submit, speak: speak)
     }
 
     /// The pill, and Return on the Mac: the pasted lines if they wait for an answer, else the task, with the last words of one being spoken.
@@ -746,30 +752,13 @@ struct QuickAddPopout: View {
 
     /// A task for each line, as `save` adds one.
     private func addSeveral() {
-        guard let pasted, !hasSavedForClose else { return }
+        guard let question = pasted, !hasSavedForClose, !isSaving else { return }
         TapHaptic.play()
-        do {
-            let (added, place) = try withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) {
-                try SeveralTasks.add(pasted.drafts, parser: parser, groups: projects.map(\.name), in: modelContext)
-            }
-            CompletionFeedback.shared.taskAdded() // once, however many lines
-            errorMessage = nil
-            if closesAfterSave { hasSavedForClose = true }
-            if let cardID, let popouts { QuickAddDraftStore.clear(card: cardID, from: popouts.draftDefaults) }
-            if !closesAfterSave {
-                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) {
-                    draft.reset()
-                    self.pasted = nil
-                }
-                focusedLine = nil
-                titleFocused = true
-            }
-            onSaved()
-            popouts?.showAdded(.several(added), to: place, after: closesAfterSave ? .seconds(PopoutHost.retractDuration + 0.1) : .zero)
-            AccessibilityNotification.Announcement(PopoutController.addedMessage(.several(added), to: place)).post()
-            Task { await NotificationScheduler.reschedule(context: modelContext) }
-        } catch {
-            errorMessage = error.localizedDescription
+        add(question.drafts) { pasted = nil } said: { new, place in
+            popouts?.showAdded(.several(new), to: place, after: closesAfterSave ? .seconds(PopoutHost.retractDuration + 0.1) : .zero)
+            AccessibilityNotification.Announcement(PopoutController.addedMessage(.several(new), to: place)).post()
+        } notAdded: {
+            pasted = question
         }
     }
 
@@ -845,7 +834,7 @@ struct QuickAddPopout: View {
     /// Keeps what is in the card, under its id, so a kill in the background loses nothing. Not once the
     /// iPhone card has added its task and is fading (the controller clears it as the card goes).
     private func storeDraft() {
-        guard let cardID, let popouts, !hasSavedForClose else { return }
+        guard let cardID, let popouts, !hasSavedForClose, !isSaving else { return }
         QuickAddDraftStore.save(draft, card: cardID, to: popouts.draftDefaults)
     }
 
@@ -858,33 +847,55 @@ struct QuickAddPopout: View {
 
     private func save() {
         let result = draft.result(parser)
-        guard !result.title.isEmpty, !hasSavedForClose else { return }
-        do {
-            // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame). With its
-            // description and sub-tasks in one save, or none of it: what is added is never half of what the card holds, nor added twice.
-            let (new, place) = try withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) {
-                try SeveralTasks.add([draft], parser: parser, groups: projects.map(\.name), in: modelContext)
-            }
-            let added = new.shared.first.map(PopoutController.AddedToast.Added.shared) ?? new.tasks.first.map(PopoutController.AddedToast.Added.task)
-            guard let added else { return }
-            CompletionFeedback.shared.taskAdded() // round 44: once, however many sub-tasks this saved
-            errorMessage = nil
+        guard !result.title.isEmpty, !hasSavedForClose, !isSaving else { return }
+        let card = draft
+        add([card]) { draft.reset() } said: { new, place in
+            guard let added = new.shared.first.map(PopoutController.AddedToast.Added.shared) ?? new.tasks.first.map(PopoutController.AddedToast.Added.task) else { return }
             // A task added from the card: the syntax tip has done its work (brief 162).
             HITTip(.quickAddSyntax).invalidate(reason: .actionPerformed)
-            if closesAfterSave { hasSavedForClose = true }
-            if let cardID, let popouts { QuickAddDraftStore.clear(card: cardID, from: popouts.draftDefaults) }
-            if !closesAfterSave {
-                withAnimation(HITMotion.standard(reduceMotion: reduceMotion)) { draft.reset() }
-                focusedLine = nil
-                titleFocused = true
-            }
-            onSaved()
             // "Added to Inbox · Open" (brief 219), on the iPhone once the card and the keyboard have gone.
             popouts?.showAdded(added, to: place, after: closesAfterSave ? .seconds(PopoutHost.retractDuration + 0.1) : .zero)
             AccessibilityNotification.Announcement("Added \(result.title)").post()
-            Task { await NotificationScheduler.reschedule(context: modelContext) }
-        } catch {
-            errorMessage = error.localizedDescription
+        } notAdded: {
+            draft = card
+        }
+    }
+
+    /// Adds what the card holds, the card's answer first (round 46, `TapAnswer`): the iPhone's pill shows its check, every other card is
+    /// `emptied` for the next task. Saved in the same breath; should that fail, the card has back what it held, and says why. What is stored
+    /// of it in case the app ends stays until the task is saved.
+    private func add(_ drafts: [QuickAddDraft], emptied: () -> Void, said: @escaping (SeveralTasks, String?) -> Void, notAdded: () -> Void) {
+        TapAnswer.give(.added) {
+            isSaving = true
+            if closesAfterSave { hasSavedForClose = true } else { emptied() }
+        } then: {
+            defer { isSaving = false }
+            do {
+                // The new row slides into the list, and the rows it moves go with it (until 1.0.2 all of them jumped, in one frame). With its
+                // description and sub-tasks in one save, or none of it: what is added is never half of what the card holds, nor added twice.
+                let (new, place) = try withAnimation(HITMotion.enter(reduceMotion: reduceMotion)) {
+                    try SeveralTasks.add(drafts, parser: parser, groups: projects.map(\.name), in: modelContext)
+                }
+                CompletionFeedback.shared.taskAdded() // round 44: once, however many lines or sub-tasks this saved
+                errorMessage = nil
+                if let cardID, let popouts { QuickAddDraftStore.clear(card: cardID, from: popouts.draftDefaults) }
+                if !closesAfterSave {
+                    draft.reset()
+                    focusedLine = nil
+                    titleFocused = true
+                }
+                // The row comes first; that the card goes, the toast and the reminders are a turn of their own.
+                TapAnswer.afterward {
+                    onSaved()
+                    said(new, place)
+                    tellNextTask() // the next one may be begun by now
+                    Task { await NotificationScheduler.reschedule(context: modelContext) }
+                }
+            } catch {
+                hasSavedForClose = false
+                if !closesAfterSave { notAdded() }
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }

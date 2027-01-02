@@ -47,6 +47,15 @@ enum AppGroup {
         return shared
     }()
 
+    /// The same settings, for what the app writes down for itself and no view shows: the text of an open card, which reminders were set,
+    /// whether iCloud holds everything. SwiftUI brings every view that reads a setting (`@AppStorage`) up to date after each write through
+    /// `defaults`, whichever key was written: the open list with all its rows, up to four times for one added task (round 46). Of a write
+    /// through this second way in it does not hear. Reading gives the same through either; what a view shows is written through `defaults`.
+    static let notes: UserDefaults = {
+        guard defaults !== UserDefaults.standard, let second = UserDefaults(suiteName: suiteName(suffix: suiteSuffix)) else { return defaults }
+        return second
+    }()
+
     /// Which settings suite this process uses: the one its store has. Its launcher's (`HITLIST_STORE_SUFFIX`); in a
     /// process that hosts unit tests, one of the tests' own; otherwise the suffix the store guard gives this build
     /// (`SyncStoreGuard.isolationSuffix`: "Development" for a build run from Xcode, nothing for a TestFlight or App

@@ -428,33 +428,44 @@ private struct BoltStyleRow: View {
 }
 
 /// Plays any sound once for the ▶ buttons, whichever is chosen, or several one after another. Uses the same ambient audio
-/// category as `CompletionSoundPlayer`, so it follows the silent switch and mixes with music.
+/// category as `CompletionSoundPlayer`, so it follows the silent switch and mixes with music, and as there on a queue of its own: no button
+/// waits for headphones to wake (round 46).
 @MainActor
 final class SoundPreview {
-    private var player: AVAudioPlayer?
-    private var rest: Task<Void, Never>?
+    private final class Voice: @unchecked Sendable {
+        private let queue = DispatchQueue(label: "com.trammells.hitlist.sound-preview", qos: .userInitiated)
+        private var player: AVAudioPlayer?
 
-    func play(_ url: URL?) {
-        rest?.cancel()
-        guard let url else { return }
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setCategory(.ambient)
-        #endif
-        player?.stop()
-        player = try? AVAudioPlayer(contentsOf: url)
-        player?.volume = CompletionSoundPlayer.volume
-        player?.play()
+        /// Back once it has begun, with how long it lasts.
+        func play(_ url: URL) async -> TimeInterval {
+            await withCheckedContinuation { done in
+                queue.async { [self] in
+                    #if os(iOS)
+                    try? AVAudioSession.sharedInstance().setCategory(.ambient)
+                    #endif
+                    player?.stop()
+                    player = try? AVAudioPlayer(contentsOf: url)
+                    player?.volume = CompletionSoundPlayer.volume
+                    player?.play()
+                    done.resume(returning: player?.duration ?? 0)
+                }
+            }
+        }
     }
+
+    private let voice = Voice()
+    private var playing: Task<Void, Never>?
+
+    func play(_ url: URL?) { play(oneAfterAnother: [url].compactMap { $0 }) }
 
     /// Each once the one before it is over and a breath has passed.
     func play(oneAfterAnother urls: [URL]) {
-        play(urls.first)
-        guard urls.count > 1 else { return }
-        let next = player.map { $0.duration + 0.25 } ?? 0
-        rest = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(next))
-            guard !Task.isCancelled else { return }
-            self?.play(oneAfterAnother: Array(urls.dropFirst()))
+        playing?.cancel()
+        playing = Task { [voice] in
+            for (index, url) in urls.enumerated() where !Task.isCancelled {
+                let lasts = await voice.play(url)
+                if index < urls.count - 1 { try? await Task.sleep(for: .seconds(lasts + 0.25)) }
+            }
         }
     }
 }
