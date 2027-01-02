@@ -90,9 +90,10 @@ One reviewer for 248. The supervisor's own: the merge, the suites, GitHub's macO
 
 - **This Mac** (macOS 27.3.1, Xcode 27.3), with George's sounds in: core 1,927 tests and the Mac 4,180, 0 failures, no second try; the release scripts 96 of 96.
 - **The iPhone's suite** (iOS 27.2 simulator): 3,841 tests, 0 failures, 12 skipped.
-- **Screen tests** on an iPhone 16: 283 of 71 classes. Seven failed at first: three because the simulator had once seen a hardware keyboard, one that waited for a menu for a minute and one for the calendar (both pass alone), and two whose own steps were wrong
+- **Screen tests** on an iPhone 16: 273 of 75 classes. Seven failed at first: three because the simulator had once seen a hardware keyboard, one that waited for a menu for a minute and one for the calendar (both pass alone), and two whose own steps were wrong
   (Browse opens where it was left; a tip's popover takes the first press). No fault of the app among them. An iPhone SE, the folded and the open Duo and an iPad for what differs there (`shots/249/`).
-- **macOS 26 and iOS 26**, on GitHub: GITHUB
+- **macOS 26 and iOS 26**, on GitHub: the finished tree with George's sounds: macOS 26 4,175 tests, 0 failures; iOS 26 3,837, one of them on its second try (`ListPlaceKeeperTests/testAPageComesBackToTheRowItWasLeftAt`); core and the scripts green. On the way there it refused two
+  lines its older compiler could not read, and one thing that only a test did (a Group's tasks set from the Group's side).
 - **The review** of 248 (twice; the second time the rewritten hint alone): "Ship. I could not make the app itself save something that the hint leaves out." 60 walks of 2,983 saves.
 - **The fireworks** beside 1.0.4's, moment by moment: the same. **The update** from 1.0.4 with 46 rows: every row the same, opened twice. Release builds of both apps.
 
