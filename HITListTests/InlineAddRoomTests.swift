@@ -17,8 +17,8 @@ final class InlineAddRoomTests: XCTestCase {
         stage = nil
     }
 
-    private func open(tasks count: Int, prepare: (ModelContext) throws -> Void = { _ in }) throws {
-        stage = try MacListStage(tasks: count, prepare: prepare)
+    private func open(tasks count: Int, reducesMotion: Bool = false, prepare: (ModelContext) throws -> Void = { _ in }) throws {
+        stage = try MacListStage(tasks: count, reducesMotion: reducesMotion, prepare: prepare)
     }
 
     private func picture(_ name: String) {
@@ -198,6 +198,19 @@ final class InlineAddRoomTests: XCTestCase {
         XCTAssertGreaterThan(way, 30)
         if film.isSmooth { XCTAssertFalse(tops.filter { $0 > tops[0] + 4 && $0 < tops[0] + way - 4 }.isEmpty, "\(tops)") }
         picture("228 closed again at the foot")
+    }
+
+    /// With Reduce Motion the list is where it goes at once.
+    func testWithReduceMotionTheListIsThereAtOnce() throws {
+        try open(tasks: 40, reducesMotion: true)
+        stage.scrollToTheFoot()
+        stage.clip.scroll(to: NSPoint(x: stage.clip.bounds.minX, y: stage.offset - 60))
+        stage.scroll.reflectScrolledClipView(stage.clip)
+        stage.wait(0.3)
+        let tops = stage.film(["row": stage.addRow]) { openCard() }.tops("row")
+        let from = try XCTUnwrap(tops.first), to = try XCTUnwrap(tops.last)
+        XCTAssertGreaterThan(from - to, 30, "the list makes room: \(tops)")
+        XCTAssertEqual(tops.filter { $0 < from - 0.5 && $0 > to + 0.5 }, [], "it was seen on its way")
     }
 
     // MARK: Adding

@@ -17,8 +17,9 @@ final class MacListStage {
     var context: ModelContext { container.mainContext }
     var content: NSView { window.contentView! }
 
-    /// `titles`: today's tasks, in the list's order.
-    init(tasks count: Int, on item: SidebarItem = .today, size: NSSize = NSSize(width: 1000, height: 640), prepare: (ModelContext) throws -> Void = { _ in }) throws {
+    /// `reducesMotion`: as System Settings would have it, whatever this Mac has. GitHub's Macs have it on: a card's row that should glide was at
+    /// its place at once there, and a test that waited for the glide failed whenever the machine was quick enough to see that (1.0.5's push).
+    init(tasks count: Int, on item: SidebarItem = .today, size: NSSize = NSSize(width: 1000, height: 640), reducesMotion: Bool = false, prepare: (ModelContext) throws -> Void = { _ in }) throws {
         // Every window opens as the first does: a page remembers where the test before this one left it (`PagePlaces`).
         PagePlaces.shared = PagePlaces(defaults: UserDefaults(suiteName: "MacListStage") ?? .standard, forgets: true)
         container = ModelContainerFactory.preview()
@@ -29,7 +30,8 @@ final class MacListStage {
         for index in 0..<count { context.insert(TaskItem(title: String(format: "Task %02d", index), dueDate: today)) }
         try prepare(context)
         try context.save()
-        let host = NSHostingController(rootView: ContentView().preferredColorScheme(.dark).tint(Theme.accent).modelContainer(container))
+        let host = NSHostingController(rootView: ContentView().preferredColorScheme(.dark).tint(Theme.accent).modelContainer(container)
+            .environment(\._accessibilityReduceMotion, reducesMotion))
         host.sceneBridgingOptions = [.toolbars, .title]
         host.sizingOptions = []
         let frame = NSRect(origin: NSPoint(x: -6000, y: 200), size: size)
