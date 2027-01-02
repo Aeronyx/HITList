@@ -15,7 +15,8 @@ extension XCUIApplication {
         guard !showsTheFlipboard else { return }
         if !button.exists { today.tap() }
         XCTAssertTrue(button.waitForExistence(timeout: 5), "the button at the top left", file: file, line: line)
-        button.tap()
+        // Where it is, as a finger would: now and then XCUITest finds no point of a button to press, and then presses nowhere (1.0.4 too).
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(today.wait(for: \.label, toEqual: "Flipboard", timeout: 5), "the Flipboard", file: file, line: line)
     }
 }

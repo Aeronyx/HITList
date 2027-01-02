@@ -137,8 +137,9 @@ final class Review248HintTests: XCTestCase {
             try context.save()
             return "labeled from the label's side"
         case 15:
-            // A Group's tasks set from the Group's side, with a row made in the same save.
-            guard let group = dice.one(all(Project.self)), let task = dice.one(tasks) else { return "nothing" }
+            // A Group's tasks set from the Group's side, with a row made in the same save. (Before 27 SwiftData itself ends the process over it now
+            // and then, "Never access a full future backing data" in `Project.tasks`' setter. HITList sets a task's Group, never a Group's tasks.)
+            guard #available(iOS 27, macOS 27, *), let group = dice.one(all(Project.self)), let task = dice.one(tasks) else { return "nothing" }
             group.tasks = (group.tasks ?? []).filter { $0.id != task.id } + [task]
             context.insert(TaskItem(title: "Beside the Group \(step)"))
             try context.save()
