@@ -83,6 +83,8 @@ session's simulator, never quit George's `/Applications/HITList.app`, and quit a
 - **The sync log's "Waiting to go" is the engine's time, not the main thread's.** The supervisor misread it and told George so.
 - Sounds: `dev/sounds/guns.py <folder> --install <shot> <other shot> <load> <other load>` puts a pick into the app; `measure.py --room` is the loudness to go by.
 - The Flipboard belongs to Today's button (`MobileTab.barButton`); screen tests open it with `XCUIApplication.openFlipboard` (`XCUIApplication+Flipboard.swift`).
+- **A simulator that has once seen a hardware keyboard** (the app's simulator panel gives it one; `HardwareKeyboardLastSeen` in its `com.apple.keyboard.preferences.plist`) puts its own away while a test types: `Review220UITests` and
+  `DescriptionEditorUITests` then fail on places. Ask a fresh one before looking for a fault.
 - Xcode 26 gives up on a sum of three `Int(…)` inside a closure: write it out.
 - A session's shell may stand in another checkout than one thinks: a commit of the briefs went to `master` that way. `git -C` or `cd` in every command.
 
