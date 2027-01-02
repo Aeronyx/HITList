@@ -12,21 +12,23 @@ import SwiftData
 /// - `quickAddSyntax`, `keepAsText`: the quick-add card's title field, in that order (`quickAddTips`);
 ///   the second waits until a highlight has appeared in a card.
 /// - `browse`: Browse's button in the iPhone's bar (`MobileTabBar`), on every page but Browse itself.
+/// - `flipboardPlace`: over Today's button in that bar, which has the Flipboard behind it (`BehindTodayTip`), after `browse` (round 46). Not at
+///   the Flipboard's own button at the top left: the system's bar shows no tip, and that button speaks for itself.
 /// - `flipboard`: the Flipboard's first switch; `switchesStay` there instead for someone whose switches came from
 ///   before Switchboards (brief 72: `FlipboardTips`).
 /// - `boardAddTask`: today's "Add task" on the Upcoming board (Mac, full-width iPad).
 /// - `reviewSwipe`: inline on Review Inbox's card on iPhone (brief 60); gone after the first swipe.
 /// - `calendarInToday`: over the top of Today's list while calendar events are off (brief 136,
 ///   `calendarInTodayTip`): where the switch is. It floats, never pushing a row, and asks no permission. On the
-///   iPhone it comes after `browse`, so that there is one tip at a time (`HITTips.nextOnToday`).
+///   iPhone it comes after the two before, so that there is one tip at a time (`HITTips.isNext`).
 ///
 /// A tip never takes a friend's first tap (brief 56): on iPhone a popover tip closes on the first tap
-/// outside it and that tap goes nowhere. So the quick-add tips sit inside the card, inline (`quickAddTips`),
-/// and the popover tips (`browse`, `boardAddTask`, `flipboard`) wait until the person has settled in
-/// (`HITTip.settled`, `TipSettling`: back in the app after their first task, or any later launch), never
+/// outside it and that tap goes nowhere. So the quick-add tips sit inside the card, inline (`quickAddTips`), the one that tells
+/// of a touch on the bar floats over it (`flipboardPlace`), and the popover tips (`browse`, `boardAddTask`, `flipboard`) wait until
+/// the person has settled in (`HITTip.settled`, `TipSettling`: back in the app after their first task, or any later launch), never
 /// popping up on a first screen or the moment something lands.
 enum HITTipKind: String, CaseIterable, Identifiable {
-    case quickAddSyntax, keepAsText, browse, flipboard, boardAddTask, reviewSwipe, switchesStay, calendarInToday
+    case quickAddSyntax, keepAsText, browse, flipboard, boardAddTask, reviewSwipe, switchesStay, calendarInToday, flipboardPlace
 
     var id: String { rawValue }
 
@@ -42,6 +44,7 @@ enum HITTipKind: String, CaseIterable, Identifiable {
         case .reviewSwipe: "Swipe to sort"
         case .switchesStay: "Switches stay here"
         case .calendarInToday: "See your calendar here"
+        case .flipboardPlace: "Your Flipboard"
         }
     }
 
@@ -55,6 +58,8 @@ enum HITTipKind: String, CaseIterable, Identifiable {
         case .reviewSwipe: "Swipe right to move a task to Today, or left to delete."
         case .switchesStay: "Turn on Become a task when Overdue to see a red switch in Today."
         case .calendarInToday: "Turn on Calendar in Settings to see the day’s events beside your tasks."
+        // (Not "at the top left": the folded Duo has that button at the top of its column.)
+        case .flipboardPlace: "Hold Today to open it, or tap its button at the top."
         }
     }
 
@@ -66,7 +71,7 @@ enum HITTipKind: String, CaseIterable, Identifiable {
         case .flipboard: "switch.2"
         case .boardAddTask: "calendar.badge.plus"
         case .reviewSwipe: "hand.draw"
-        case .switchesStay: "switch.2"
+        case .switchesStay, .flipboardPlace: "switch.2"
         case .calendarInToday: "calendar"
         }
     }
@@ -97,7 +102,10 @@ struct HITTip: Tip {
 
     /// Shows only once the person has settled in, so it never sits on their very first screen.
     var waitsUntilSettled: Bool {
-        kind == .browse || kind == .boardAddTask || kind == .flipboard || kind == .switchesStay || kind == .calendarInToday
+        switch kind {
+        case .browse, .boardAddTask, .flipboard, .switchesStay, .calendarInToday, .flipboardPlace: true
+        case .quickAddSyntax, .keepAsText, .reviewSwipe: false
+        }
     }
 
     var rules: [Rule] {
@@ -146,21 +154,34 @@ enum HITTips {
 
     // MARK: One at a time
 
-    private static var onToday: (generation: Int, group: TipGroup)?
+    private static var onThePhone: (generation: Int, group: TipGroup)?
 
-    /// On the iPhone's Today two tips wait for the same moment, Browse's over the bar and the Calendar's over the list. One at
-    /// a time, Browse's first (until 1.0.0 a second launch showed both at once). Made anew by Show tips again.
-    static func nextOnToday() -> HITTip? {
+    /// On the iPhone three tips wait for the same moment: Browse's and the Flipboard's over the bar, and the Calendar's over Today's list.
+    /// One at a time, in this order (until 1.0.0 a second launch showed two at once): whether it is `kind`'s turn. Made anew by Show tips
+    /// again.
+    static func isNext(_ kind: HITTipKind) -> Bool {
+        guard configured else { return false }
         // Every tip whatever its rules: TipKit then never counts Browse's as gone.
-        if showsAllForTesting() { return HITTip(.calendarInToday) }
+        if showsAllForTesting() { return kind == .calendarInToday }
         let generation = generation()
-        if onToday?.generation != generation {
-            onToday = (generation, TipGroup(.ordered) {
+        if onThePhone?.generation != generation {
+            onThePhone = (generation, TipGroup(.ordered) {
                 HITTip(.browse, generation: generation)
+                HITTip(.flipboardPlace, generation: generation)
                 HITTip(.calendarInToday, generation: generation)
             })
         }
-        return onToday?.group.currentTip as? HITTip
+        return (onThePhone?.group.currentTip as? HITTip)?.kind == kind
+    }
+
+    private static var used: Set<String> = []
+
+    /// What a tip speaks of has been used: nobody needs telling any more. Written down after the press that used it, which waits for nothing,
+    /// and once a launch: it may be the hundredth.
+    static func wasUsed(_ kind: HITTipKind) {
+        let tip = HITTip(kind)
+        guard used.insert(tip.id).inserted else { return }
+        Task { tip.invalidate(reason: .actionPerformed) }
     }
 
     // MARK: Settled in (brief 56)

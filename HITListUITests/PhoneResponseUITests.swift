@@ -100,7 +100,7 @@ final class PhoneResponseUITests: XCTestCase {
         let button = app.buttons["tab-\(name)"].firstMatch
         timed("tab \(name) \(round)", tap: button) {
             if let title { return self.text(title).exists }
-            return button.isSelected
+            return self.app.showsTheFlipboard
         }
         pause()
     }
@@ -153,7 +153,7 @@ final class MobileTabsUITests: XCTestCase {
         expect(context: "today")
         for _ in 1...3 {
             for (tab, context) in [("inbox", "inbox"), ("upcoming", "upcoming"), ("browse", "inbox"), ("flipboard", "plain"), ("today", "today")] {
-                app.buttons["tab-\(tab)"].firstMatch.tap()
+                if tab == "flipboard" { app.openTheFlipboard() } else { app.buttons["tab-\(tab)"].firstMatch.tap() }
                 expect(context: context, "after a tap on \(tab)")
             }
         }

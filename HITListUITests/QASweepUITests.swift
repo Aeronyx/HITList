@@ -385,6 +385,10 @@ final class QASweepUITests: XCTestCase {
 
     /// A tab on iPhone (`inbox`), a sidebar row elsewhere (`Inbox`, a Group's name).
     private func go(_ name: String) {
+        if name == "flipboard", isPhoneShell {
+            app.openTheFlipboard()
+            return pause()
+        }
         let tab = app.buttons["tab-\(name)"]
         if tab.exists {
             // Back to the tab's first screen: re-tapping a selected tab pops it.

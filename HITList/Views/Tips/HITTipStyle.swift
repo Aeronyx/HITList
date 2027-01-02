@@ -173,7 +173,7 @@ struct HITTipStyle: TipViewStyle {
         }
         .padding(HITSpacing.l)
         // `width` wherever the tip is sized to its own wishes (a popover, the floating tips); narrower only inside a
-        // card that has less room (Review Inbox's).
+        // card that has less room (Review Inbox's), and beside the "+" (`BehindTodayTip`).
         .frame(minWidth: 0, idealWidth: Self.width, maxWidth: Self.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         // Laid out once: nothing in the tip animates from its first frame.

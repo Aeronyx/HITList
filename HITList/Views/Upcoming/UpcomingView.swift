@@ -473,7 +473,7 @@ struct UpcomingView: View {
             })
             // iPhone: a long press is the context menu, so rows don't drag there (swipe → Reschedule instead).
             #if os(macOS)
-            .draggable(TaskRescheduling.dragPayload(for: task.id)) { DragPreview(title: task.title) }
+            .draggable(TaskRescheduling.dragPayload(for: task.id)) { DragPreview(title: task.title, isHidden: task.isHiddenFromClaude) }
             #endif
     }
 
@@ -909,9 +909,14 @@ extension QuickAddResult {
 /// What a dragged row (or board card) looks like under the finger or pointer.
 struct DragPreview: View {
     let title: String
+    /// The row's lock goes with it.
+    var isHidden = false
 
     var body: some View {
-        Label(title, systemImage: "circle")
+        HStack(spacing: HITSpacing.s) {
+            Label(title, systemImage: "circle")
+            if isHidden { TaskRowLock() }
+        }
             .lineLimit(1)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

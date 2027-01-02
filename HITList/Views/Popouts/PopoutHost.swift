@@ -63,7 +63,7 @@ struct PopoutHost: ViewModifier {
     /// How the popouts are drawn for each shell (`AppShell`).
     enum Style: Equatable {
         /// The iPhone's four tabs: the oval card above the keyboard, the editor in a sheet, undo toasts
-        /// above the "+".
+        /// beside the "+".
         case phone
         /// The Mac and the iPad (and an iPhone Max on its side): both in the centered panel.
         case panel
@@ -90,7 +90,7 @@ struct PopoutHost: ViewModifier {
 
         /// The quick-add card in the panel (else the oval).
         var panelQuickAdd: Bool { self == .panel }
-        /// Undo toasts at the bottom-trailing corner, lists drawing their own (else above the iPhone's
+        /// Undo toasts at the bottom-trailing corner, lists drawing their own (else beside the iPhone's
         /// "+", the host drawing the lists' too).
         var cornerToasts: Bool { self != .phone }
         /// The oval card's widest: the phone's full width, the panel's on the Duo's big screen.
@@ -131,7 +131,7 @@ struct PopoutHost: ViewModifier {
             .environment(\.toastScrolls, coversContent ? .covered : .list)
             .overlay(alignment: style.cornerToasts ? .bottomTrailing : .bottomLeading) {
                 // iPhone: every undo toast is drawn here, the lists' included (`completionToast`), over
-                // the shell, above the line of the "+" and the Flipboard's button (`toastClearance`).
+                // the shell, to the left of the oval "+" and centered on it (George, build 13: not above it).
                 // This overlay has the shell's own frame, so its bottom edge is the one the island stands
                 // on whatever the screen size; a toast inside a list sat under the chrome and depended on
                 // that list's frame. Mac and iPad: the popout's toast at the window's bottom-trailing
@@ -907,13 +907,11 @@ private struct TaskDeletionWatch: View {
 
 extension PopoutHost {
     /// iPhone: from the bottom of the shell (the top of the home indicator, where the island stands) to
-    /// the toast's frame: above the line of the "+" and the Flipboard's button, the island's own gap over them.
-    ///
-    /// It stood on that line, left of the "+", until the Flipboard's button came there (round 45). Between the two are 211 pt on an
-    /// iPhone 16 and 193 on an SE, and what a toast says takes more: "Completed ‘Gym’ · Undo" 243, "Moved to Tomorrow · Undo" 263.
-    static var toastClearance: CGFloat { IslandMetrics.chromeHeight + IslandMetrics.addButtonGap }
-    /// iPhone: from the right edge of the shell to the toast: clear of the "+" and a gap, as it was beside it, so its words have the room
-    /// they had and the creature that stands on the "+" has its own.
+    /// the toast's frame, which is centered on the "+" beside it.
+    static var toastClearance: CGFloat {
+        IslandMetrics.addButtonBottom + (FloatingAddButton.size.height - CompletionToast.height) / 2
+    }
+    /// iPhone: from the right edge of the shell to the toast, clear of the "+" and a gap.
     static var toastTrailingClearance: CGFloat {
         IslandMetrics.sideInset + FloatingAddButton.size.width + HITSpacing.m
     }
@@ -921,10 +919,9 @@ extension PopoutHost {
         EdgeInsets(top: 0, leading: IslandMetrics.sideInset, bottom: toastClearance, trailing: toastTrailingClearance)
     }
     /// iPhone, wherever the island stands. Upright in the system's bar column (the Duo's outer display, brief
-    /// 50) the toast sits at the bottom of the content, on the line of the "+" at the island's foot, and ends before the Flipboard's
-    /// button, which stands beside that "+": there are 288 pt for it.
+    /// 50) the toast sits at the bottom of the content, centered on the "+" at the island's foot; the safe area
+    /// already keeps it off the column, so only a gap separates them.
     static func phoneToastInsets(for placement: IslandPlacement, listMargin: CGFloat? = nil) -> EdgeInsets {
-        let besideTheButton = IslandMetrics.flipboardButtonSideGap + IslandMetrics.flipboardButtonSize + HITSpacing.m
         let bottom = IslandMetrics.bottomGap + (IslandMetrics.sideAddButtonSize.height - CompletionToast.height) / 2
         // A list's toast starts on its rows' left edge, the list's margin (brief 114), where the island is not there.
         let leading = listMargin ?? IslandMetrics.sideInset
@@ -934,9 +931,9 @@ extension PopoutHost {
             insets.leading = leading
             return insets
         case .side(.leading):
-            return EdgeInsets(top: 0, leading: besideTheButton, bottom: bottom, trailing: IslandMetrics.sideInset)
+            return EdgeInsets(top: 0, leading: HITSpacing.m, bottom: bottom, trailing: IslandMetrics.sideInset)
         case .side:
-            return EdgeInsets(top: 0, leading: leading, bottom: bottom, trailing: besideTheButton)
+            return EdgeInsets(top: 0, leading: leading, bottom: bottom, trailing: HITSpacing.m)
         }
     }
     /// Mac and iPad: the popout's toast sits one toast and a gap above a list's (`ListCompletionToast`).
@@ -959,7 +956,7 @@ extension PopoutHost {
 extension View {
     /// A list's undo toast. Mac and iPad: at the bottom-trailing corner of the list (on iPad above the
     /// floating "+", which `quickAddEntry` insets below it). iPhone: handed to `PopoutHost`
-    /// (`PopoutController.listToast`), which draws it above the "+"; the list itself sits under the
+    /// (`PopoutController.listToast`), which draws it beside the "+"; the list itself sits under the
     /// shell's chrome, so a toast drawn inside it could end up hidden behind it. `message` is nil while
     /// there is no toast; `onDismiss` clears it without undoing after a swipe.
     func completionToast(_ message: String?, onUndo: @escaping () -> Void,

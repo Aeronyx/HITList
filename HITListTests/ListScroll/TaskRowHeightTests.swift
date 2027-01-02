@@ -83,6 +83,14 @@ final class TaskRowHeightTests: XCTestCase {
         let now = Date(), today = Calendar.current.startOfDay(for: now)
         let groups = ["Home", "Garden and balcony", "A Group with a name that is longer than anybody needs"].map { Project(name: $0) }
         let labels = ["errands", "phone", "ten minutes", "waiting for somebody", "日本語"].map { TaskLabel(name: $0) }
+        // One of them hides its tasks from Claude: the lock takes some of the title's room, and the label none of the second line's.
+        let suite = "TaskRowHeightTests.claude", settings = ClaudeSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), storeSuffix: nil), hidden = HiddenFromClaude.shared
+        (settings.isAllowed, settings.rule) = (true, ClaudeAccessRule(mode: .allExceptHidden, hiddenLabel: "waiting for somebody"))
+        HiddenFromClaude.shared = HiddenFromClaude(settings: settings)
+        defer {
+            HiddenFromClaude.shared = hidden
+            settings.defaults.removePersistentDomain(forName: suite)
+        }
         for model in groups { context.insert(model) }
         for model in labels { context.insert(model) }
         let popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "TaskRowHeightTests")!, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))

@@ -514,12 +514,7 @@ final class FlipboardPhoneUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
     }
 
-    private func openFlipboard() {
-        let tab = app.buttons["tab-flipboard"]
-        XCTAssertTrue(tab.waitForExistence(timeout: 15))
-        tab.tap()
-        XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 5))
-    }
+    private func openFlipboard() { app.openTheFlipboard() }
 
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch

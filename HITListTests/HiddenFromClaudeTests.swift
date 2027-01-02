@@ -10,7 +10,8 @@ import AppKit
 #endif
 
 /// The label that hides a task from Claude is told apart wherever a label is shown, and only while it does what it says (round 45, brief 244;
-/// George: "Give the @private label a different highlight or some other distinguisher so the user knows it's understood when typed").
+/// George: "Give the @private label a different highlight or some other distinguisher so the user knows it's understood when typed"), and
+/// quietly (round 46: "I just also liked when it was grey as a tag on the tasks, the blue is pretty but too bright").
 @MainActor
 final class HiddenFromClaudeTests: XCTestCase {
     private var defaults: UserDefaults!
@@ -106,8 +107,8 @@ final class HiddenFromClaudeTests: XCTestCase {
         XCTAssertEqual(marked("Call the doctor @private"), [])
     }
 
-    /// A color of its own, so also a box of its own beside another label.
-    func testItHasAColorAndABoxOfItsOwn() throws {
+    /// A box of its own, light gray, where every other phrase has a color: seen beside another label, and as the last letter is typed.
+    func testItsBoxHasNoColorAndIsItsOwn() throws {
         let text = "Call @errands @private tomorrow"
         func colors() -> [Color] { tokens(text).map { PopoutTint.token($0, priority: .p4) } }
         func boxes() -> [Int] { TokenHighlightField.groups(tokens(text), in: text, priority: .p4) }
@@ -116,12 +117,18 @@ final class HiddenFromClaudeTests: XCTestCase {
         XCTAssertEqual(boxes(), [0, 0, 1])
         set(true)
         XCTAssertEqual(colors()[0], PopoutTint.label)
-        XCTAssertEqual(colors()[1], HiddenFromClaude.tint)
-        XCTAssertFalse(colors()[2] == HiddenFromClaude.tint, "a date is not that color either")
+        XCTAssertEqual(colors()[1], HiddenFromClaude.highlight)
         XCTAssertEqual(boxes(), [0, 1, 2])
         for tint in [PopoutTint.label, PopoutTint.today, PopoutTint.project] + Priority.allCases.map(\.color) {
-            XCTAssertNotEqual(tint, HiddenFromClaude.tint)
+            XCTAssertNotEqual(tint, HiddenFromClaude.highlight)
         }
+        func strength(_ color: Color) -> Float {
+            let parts = color.resolve(in: EnvironmentValues())
+            return max(parts.red, parts.green, parts.blue) - min(parts.red, parts.green, parts.blue)
+        }
+        XCTAssertLessThan(strength(HiddenFromClaude.highlight), 0.06, "gray")
+        XCTAssertGreaterThan(strength(PopoutTint.label), 0.4, "and the step from “@privat” is from orange")
+        XCTAssertEqual(HiddenFromClaude.gray, Theme.secondaryText, "everywhere else the gray of a row's small things")
     }
 
     // MARK: Drawn
@@ -233,13 +240,19 @@ final class HiddenFromClaudeTests: XCTestCase {
 
     // MARK: A row
 
-    /// The lock stands on the row's second line, which is there for the label already: no row is higher for it.
+    /// The lock stands at the end of the title's line, and the label is not written out: no row is higher for it, and the title gives way.
     func testARowsLockNeedsNoLineOfItsOwn() throws {
         let container = ModelContainerFactory.preview(), now = Date()
         let task = TaskItem(title: "Call the doctor", dueDate: now)
         container.mainContext.insert(task)
         task.labels = [try TaskActions.findOrCreateLabel(named: "errands", in: container.mainContext),
                        try TaskActions.findOrCreateLabel(named: "private", in: container.mainContext)]
+        set(true)
+        XCTAssertTrue(task.isHiddenFromClaude)
+        XCTAssertEqual(task.labelsInARow.map(\.name), ["errands"])
+        set(false)
+        XCTAssertFalse(task.isHiddenFromClaude)
+        XCTAssertEqual(task.labelsInARow.map(\.name), ["errands", "private"], "a label like any other")
         #if os(macOS)
         func height() -> CGFloat {
             let host = NSHostingView(rootView: TaskRow(task: task, now: now, onToggleCompletion: {}).frame(width: 320).modelContainer(container))
@@ -257,14 +270,30 @@ final class HiddenFromClaudeTests: XCTestCase {
         set(true)
         XCTAssertEqual(height(), plain)
         XCTAssertGreaterThan(plain, 20)
+        // A title that fills its line to the end breaks before the lock.
+        set(false)
+        while height() == plain { task.title += " x" }
+        task.title.removeLast(2)
+        XCTAssertEqual(height(), plain, "one line, and full")
+        set(true)
+        XCTAssertGreaterThan(height(), plain)
     }
 
-    func testTheRowSaysIt() {
-        var parts = TaskRowSpeech.Parts()
-        parts.labels = ["errands", "private"]
-        XCTAssertEqual(TaskRowSpeech.value(parts), "labels errands, private")
-        parts.isHiddenFromClaude = true
-        XCTAssertEqual(TaskRowSpeech.value(parts), "labels errands, private, hidden from Claude")
+    func testTheRowSaysIt() throws {
+        let container = ModelContainerFactory.preview(), now = Date()
+        let task = TaskItem(title: "Call the doctor")
+        container.mainContext.insert(task)
+        let secret = try TaskActions.findOrCreateLabel(named: "private", in: container.mainContext)
+        func said() -> String { TaskRowSpeech.value(TaskRow(task: task, now: now, onToggleCompletion: {}).speechParts) }
+        task.labels = [secret]
+        set(true)
+        XCTAssertEqual(said(), "hidden from Claude", "the lock, not the label")
+        XCTAssertFalse(TaskRow.hasMeta(task, hidesDay: false, showProject: true, now: now), "and nothing on the second line")
+        task.labels = [secret, try TaskActions.findOrCreateLabel(named: "errands", in: container.mainContext)]
+        XCTAssertEqual(said(), "label errands, hidden from Claude")
+        set(false)
+        XCTAssertEqual(said(), "labels errands, private")
+        XCTAssertTrue(TaskRow.hasMeta(task, hidesDay: false, showProject: true, now: now))
     }
 }
 

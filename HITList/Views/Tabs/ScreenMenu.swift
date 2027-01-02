@@ -10,7 +10,8 @@ import SwiftUI
 /// Mac should just be the Settings button"). Every screen passes **one** control for the first slot (brief 184: Upcoming's
 /// Layout is a choice inside its view options, not a button beside them), so the pill is the same on every screen of a
 /// device (`ScreenPillUITests` and `MacScreenPillTests` measure each). Until 1.0.3 the iPhone had a third between them, the
-/// magnifying glass to Browse, which has its place in the bar now (`MobileTab.bar`).
+/// magnifying glass to Browse, which has its place in the bar now (`MobileTab.bar`). Across from the pill, at the top left of
+/// the iPhone's pages, stands the way to the Flipboard (`FlipboardButton`).
 ///
 /// The screen's `menu` items (Review Inbox…, Edit Group…, Jump to today, Add Switch…) live in its
 /// view-options control, under a divider (`ViewOptionsMenu` and `ScreenOptionButton` read them from
@@ -117,6 +118,9 @@ private struct ScreenChrome<Options: View, Items: View>: ViewModifier {
 
     @ToolbarContentBuilder
     private var phoneToolbar: some ToolbarContent {
+        if let way = mobileChrome?.flipboard {
+            ToolbarItem(placement: .topBarLeading) { FlipboardButton(way: way, pages: mobileChrome?.pages) }
+        }
         if controlsPlacement == .titleRow {
             // Where the bars stand in a column the system draws a screen's first plain trailing item in the large
             // title's row, and shortens the title for it; the rest it stacks down the column. So the bolt and the pill
@@ -278,6 +282,9 @@ enum PillGlyphRole: Hashable {
     case menu
     /// A button's (the gear): regular weight, in the accent (an image drawn in the accent).
     case button
+    /// A page's (`FlipboardButton`), as the bar at the bottom draws its own: regular and gray, and while the page is on show semibold, in
+    /// the accent, on the bar's pill.
+    case page(isLit: Bool)
 }
 
 extension EnvironmentValues {
@@ -300,6 +307,8 @@ enum PillGlyph {
         ("line.3.horizontal.decrease", .menu), ("speaker.wave.2", .menu), ("speaker.slash", .menu),
         ("folder.badge.plus", .menu), (SettingsGearButton.symbol, .button),
     ]
+    /// Under a page's glyph while the page is on show: round, with the edge of the glass free around it and air around the glyph.
+    static let litDiameter: CGFloat = 36
     /// The toolbar's glyph size.
     static let pointSize: CGFloat = 17
     /// From the middle of one glyph to the middle of the next (brief 234; George: "spaced slightly too far apart"). It was
@@ -315,7 +324,7 @@ enum PillGlyph {
     /// The alignment rectangle's width every glyph is centered in.
     static var alignmentWidth: CGFloat { itemWidth - itemPadding }
 
-    /// How a glyph is drawn: its role, Bold Text, the screen's scale and the theme's accent (a button's color). The
+    /// How a glyph is drawn: its role, Bold Text, the screen's scale and its color (a button's: the theme's accent). The
     /// cache is keyed by all of them, so a change of any (Bold Text switched while the app is open, a 2x iPad, a theme)
     /// makes the image afresh.
     struct Look: Hashable {
@@ -332,7 +341,7 @@ enum PillGlyph {
             hasher.combine(bold)
             hasher.combine(scale)
             hasher.combine(isMarked)
-            if role == .button { hasher.combine(accent.description) }
+            if role != .menu { hasher.combine(accent.description) }
         }
 
         static func == (a: Look, b: Look) -> Bool {
@@ -351,7 +360,8 @@ enum PillGlyph {
         switch (role, bold) {
         case (.menu, false): .medium
         case (.menu, true): .bold
-        case (.button, _): .regular
+        case (.button, _), (.page(isLit: false), _): .regular
+        case (.page(isLit: true), _): .semibold
         }
     }
 
@@ -396,13 +406,32 @@ enum PillGlyph {
         guard let symbol = symbol(name, look: look) else { return UIImage() }
         let insets = symbol.alignmentRectInsets
         let widening = widening(of: symbol, scale: look.scale)
-        let tinted = look.role == .button ? symbol.withTintColor(look.accent, renderingMode: .alwaysOriginal)
-            : symbol.withRenderingMode(.alwaysTemplate)
+        let tinted = look.role == .menu ? symbol.withRenderingMode(.alwaysTemplate)
+            : symbol.withTintColor(look.accent, renderingMode: .alwaysOriginal)
         let aligned = tinted.withAlignmentRectInsets(UIEdgeInsets(top: insets.top, left: insets.left - widening.left,
                                                                   bottom: insets.bottom, right: insets.right - widening.right))
-        let image = look.isMarked ? AppUpdateMark.marked(aligned, scale: look.scale) : aligned
+        let image = look.isMarked ? AppUpdateMark.marked(aligned, scale: look.scale) : look.role == .page(isLit: true) ? lit(aligned, look: look) : aligned
         cache[key] = image
         return image
+    }
+
+    /// `glyph` on the bar's pill, which lies round the middle of its alignment rectangle; that stays as wide as it was.
+    private static func lit(_ glyph: UIImage, look: Look) -> UIImage {
+        let insets = glyph.alignmentRectInsets, size = glyph.size
+        let middle = CGPoint(x: insets.left + (size.width - insets.left - insets.right) / 2, y: insets.top + (size.height - insets.top - insets.bottom) / 2)
+        let pill = CGRect(x: middle.x - litDiameter / 2, y: middle.y - litDiameter / 2, width: litDiameter, height: litDiameter)
+        let whole = pill.union(CGRect(origin: .zero, size: size)).integral
+        let format = UIGraphicsImageRendererFormat()
+        (format.scale, format.opaque) = (look.scale, false)
+        return UIGraphicsImageRenderer(size: whole.size, format: format).image { renderer in
+            renderer.cgContext.translateBy(x: -whole.minX, y: -whole.minY)
+            look.accent.withAlphaComponent(IslandMetrics.pillOpacity).setFill()
+            renderer.cgContext.fillEllipse(in: pill)
+            glyph.draw(in: CGRect(origin: .zero, size: size))
+        }
+        .withRenderingMode(.alwaysOriginal)
+        .withAlignmentRectInsets(UIEdgeInsets(top: insets.top - whole.minY, left: insets.left - whole.minX,
+                                              bottom: insets.bottom + whole.maxY - size.height, right: insets.right + whole.maxX - size.width))
     }
 
     static func image(_ name: String, role: PillGlyphRole, accent: UIColor) -> UIImage {
@@ -469,15 +498,19 @@ struct MobileChrome: Equatable {
     /// The shell's own object, not a closure: an environment value with a closure in it is never the same twice, and the toolbar was
     /// built again each time the shell was drawn (round 43).
     var pages: ShellPages?
+    /// The button at the top left of the screen (`FlipboardButton`); nil: something else stands there.
+    var flipboard: FlipboardWay?
 
-    static func == (a: Self, b: Self) -> Bool { a.pages === b.pages }
+    static func == (a: Self, b: Self) -> Bool { a.pages === b.pages && a.flipboard == b.flipboard }
 }
 
 /// What a page asks of the shell it is in, and hears from it.
 @MainActor @Observable
 final class ShellPages {
-    /// Shows a page as the bar's buttons do (`MobileShell` says how): Browse's Flipboard row.
+    /// Shows a page as the bar's buttons do (`MobileShell` says how): Browse's Flipboard row, the button at the top left.
     @ObservationIgnored var show: (MobileTab) -> Void = { _ in }
+    /// From the Flipboard back to where one came from (`ShellPlace.beforeFlipboard`).
+    @ObservationIgnored var leaveTheFlipboard: () -> Void = {}
     /// Counts the presses on Browse in the bar while Browse's own first screen is up. Only Browse reads it (`BrowseView.pressedAgain`).
     var browsePresses = 0
 }

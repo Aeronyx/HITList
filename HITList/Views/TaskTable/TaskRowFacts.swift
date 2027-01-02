@@ -29,6 +29,8 @@ struct TaskRowFacts: Equatable {
     }
 
     let title: String
+    /// The lock at the end of the title's line.
+    let isHidden: Bool
     let isChecked: Bool
     let checkColor: Color
     /// The description's first line.
@@ -61,10 +63,10 @@ struct TaskRowFacts: Equatable {
         }
         if let reminder = TaskRow.reminderText(for: task, now: style.now) { first.append(Item(text: reminder, symbol: .small("bell"), color: Theme.secondaryText)) }
         if let checklist = TaskRow.checklistText(for: task) { first.append(Item(text: checklist, symbol: .small("checklist"), color: Theme.secondaryText)) }
-        let labels = task.labelList, words = labels.map(Self.item)
+        isHidden = task.isHiddenFromClaude
+        let words = task.labelsInARow.map { Item(text: "@" + $0.name, color: Color(itemHex: $0.colorHex)) }
         items = first + words
-        let one = labels.firstIndex { HiddenFromClaude.shared.hides($0.name) } ?? 0
-        fewer = labels.count > 1 ? first + [words[one], Item(text: "+\(labels.count - 1)", color: Theme.secondaryText)] : nil
+        fewer = words.count > 1 ? first + [words[0], Item(text: "+\(words.count - 1)", color: Theme.secondaryText)] : nil
         group = style.showsProject ? task.project.map { Item(text: $0.name, symbol: .dot, color: Color(itemHex: $0.colorHex)) } : nil
     }
 
@@ -72,6 +74,7 @@ struct TaskRowFacts: Equatable {
     @MainActor init(_ row: SharedRow, _ style: TaskRowStyle) {
         let task = row.task
         title = task.title.value
+        isHidden = false
         isChecked = task.isCompleted
         checkColor = Theme.secondaryText
         notes = TaskNotes.firstLine(of: task.notes.value)
@@ -90,12 +93,8 @@ struct TaskRowFacts: Equatable {
         group = style.showsProject ? Item(text: SharedTasksGroup.name, symbol: .dot, color: Theme.secondaryText) : nil
     }
 
-    /// In the label's own color; the one that hides the task from Claude with its lock.
-    @MainActor private static func item(_ label: TaskLabel) -> Item {
-        let hides = HiddenFromClaude.shared.hides(label.name)
-        return Item(text: "@" + label.name, symbol: hides ? .small(HiddenFromClaude.symbol, size: 10, width: 9) : nil,
-                    color: hides ? HiddenFromClaude.tint : Color(itemHex: label.colorHex))
-    }
+    /// What of `width` the title has for its words.
+    func titleRoom(in width: CGFloat) -> CGFloat { isHidden ? width - TaskRowMetrics.lockRoom : width }
 
     /// How the second line is laid out where the Group stands on it (`TaskMetaLine`): the first of these that fits.
     enum Arrangement {

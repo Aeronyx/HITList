@@ -27,7 +27,7 @@ final class MotionUITests: XCTestCase {
     func testTabsAndBrowse() {
         for name in ["inbox", "today", "upcoming", "browse", "flipboard", "today", "browse"] {
             mark("tab \(name)")
-            app.buttons["tab-\(name)"].tap()
+            go(name)
             pause(1.2)
         }
         let work = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Work")).firstMatch
@@ -222,7 +222,7 @@ final class MotionUITests: XCTestCase {
     }
 
     func testFlipboard() {
-        app.buttons["tab-flipboard"].tap()
+        go("flipboard")
         pause(1.5)
         let tile = app.descendants(matching: .any).matching(identifier: "flipSwitchTile").firstMatch
         if tile.waitForExistence(timeout: 3) {
@@ -263,7 +263,7 @@ final class MotionUITests: XCTestCase {
     /// bar first (`xcrun simctl status_bar <udid> override --time 9:41`).
     func testRestScreens() {
         for name in ["today", "inbox", "upcoming", "browse", "flipboard"] {
-            app.buttons["tab-\(name)"].tap()
+            go(name)
             pause(2)
             still(name)
         }
@@ -291,6 +291,10 @@ final class MotionUITests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    private func go(_ name: String) {
+        if name == "flipboard" { app.openTheFlipboard() } else { app.buttons["tab-\(name)"].tap() }
+    }
 
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch

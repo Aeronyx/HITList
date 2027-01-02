@@ -118,7 +118,7 @@ extension Preferences {
     static var badgeIncludesOverdue: Bool { value(badgeIncludesOverdueKey, default: badgeIncludesOverdueDefault) }
 
     /// The page the iPhone opens on: the stored one if it names a page, otherwise Today. The Flipboard is one still, though the bar
-    /// has no button for it any more, and Browse is one again (a "browse" stored before 0.6.0 opened on Today meanwhile).
+    /// has it behind Today's button, and Browse is one again (a "browse" stored before 0.6.0 opened on Today meanwhile).
     static func startTabValue(_ stored: String? = AppGroup.defaults.string(forKey: startTab)) -> MobileTab {
         stored.flatMap(MobileTab.init(rawValue:)) ?? MobileTab(rawValue: startTabDefault) ?? .today
     }

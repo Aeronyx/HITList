@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The iPhone's pages. The bar at the bottom holds four of them (`bar`; George, 2026-12-30: "'Browse' simply has to be fourth home bar
-/// button on iOS; we can't hide things like Groups and Labels in a top right submenu"). The Flipboard is a page as they are, opened by
-/// the round button across from the "+" (`FlipboardButton`), Browse's row, a link, a widget or Siri.
+/// button on iOS; we can't hide things like Groups and Labels in a top right submenu"). The Flipboard is a page as they are, and behind
+/// Today's button (`barButton`): hold Today and the button turns over (`TabCard`). The button at the top left of a page leads there too
+/// (`FlipboardButton`), and so do Browse's row, a link, a widget and Siri.
 ///
 /// The raw values are stored (the start screen), so the order may change but they may not: a start screen of "flipboard" still opens the
 /// Flipboard, and "browse", which builds before 0.6.0 stored, Browse again.
@@ -11,6 +12,9 @@ enum MobileTab: String, CaseIterable, Identifiable, Hashable {
 
     /// The bar's four, left to right (top to bottom upright). Never more: a fifth would have no thumb's width left.
     static let bar: [MobileTab] = [.inbox, .today, .upcoming, .browse]
+
+    /// The button of the bar a page belongs to: its own; the Flipboard is the other side of Today's.
+    var barButton: MobileTab { self == .flipboard ? .today : self }
 
     var id: String { rawValue }
 
@@ -65,17 +69,6 @@ enum IslandMetrics {
     static var addButtonBottom: CGFloat { bottomGap + height + addButtonGap }
     /// Everything the shell adds at the bottom, from the home indicator to the top of the "+".
     static var chromeHeight: CGFloat { addButtonBottom + FloatingAddButton.size.height }
-
-    // The Flipboard's round button (`FlipboardButton`, round 45). Its place is said here and in `MobileShell.chrome`, nowhere else.
-
-    /// As tall as the "+" it stands across from, on whose line its middle is; and round.
-    static var flipboardButtonSize: CGFloat { FloatingAddButton.size.height }
-    /// From the side of the screen: its left edge is the island's.
-    static var flipboardButtonInset: CGFloat { sideInset }
-    /// The bar's glyph a little larger, as no word stands under it.
-    static let flipboardGlyphSize: CGFloat = 21
-    /// Beside the upright island: from the bar column to the button, which stands left of the "+" at the foot of the lists.
-    static let flipboardButtonSideGap: CGFloat = HITSpacing.m
 
     // The island on its side (the iPhone Duo's outer display, brief 50), in the column the system leaves for
     // its vertical bar.
@@ -155,10 +148,10 @@ enum IslandPlacement: Equatable {
 
     var isSide: Bool { self != .bottom }
 
-    /// The lists' bottom content margin: the island, the "+" and the Flipboard's button below them, or (on the side) that button alone.
+    /// The lists' bottom content margin: the island and the "+" below them, or (on the side) only a gap above
+    /// the home indicator.
     var listBottomMargin: CGFloat {
-        let chrome: CGFloat = isSide ? IslandMetrics.bottomGap + IslandMetrics.flipboardButtonSize : IslandMetrics.chromeHeight
-        return chrome + HITSpacing.s
+        isSide ? HITSpacing.s : IslandMetrics.chromeHeight + HITSpacing.s
     }
 
     /// On the side: how much more room than the system's bar column (`columnWidth`, the safe area on that edge)
@@ -197,7 +190,8 @@ enum IslandPlacement: Equatable {
 }
 
 /// The iPhone Duo's outer display upright, down its bar column from the top (brief 106): the system's status (the camera
-/// island, the clock, the battery ring), Back on a pushed screen, then clear room, then our island and the "+" standing on
+/// island, the clock, the battery ring), Back on a pushed screen (`pushed`; on a page that leads to the Flipboard the button
+/// that does, `FlipboardButton`, in the same place and as large), then clear room, then our island and the "+" standing on
 /// the home indicator's gap. Summed against the display's height, so `MobileChromeTests` can show that nothing in the
 /// column touches anything else, during a call too. The system's parts are measured on the iPhone Duo simulator (iOS
 /// 27.1, 2026-11-11, `DuoColumnUITests`); ours are `IslandMetrics`'. The screen's own controls are not in the column
@@ -242,7 +236,7 @@ enum BarColumnBudget {
 /// with Inter labels, the selected one in accent on a faint pill. The pill is one view that slides to the
 /// tapped tab (`IslandPill`, along whichever axis the island runs; it jumps under Reduce Motion), as
 /// in George's Todoist recording (brief 58). Tapping the selected tab again calls
-/// `onReselect` (the shell pops that tab to its root). On a page that is not in the bar (the Flipboard) none of the four is lit.
+/// `onReselect` (the shell pops that tab to its root). While the Flipboard is on show Today's button shows its other side, lit (`TabCard`).
 /// The island is Liquid Glass tinted slate on iOS 26 (`hitGlass`), plain `Theme.surface` before that and under Reduce
 /// Transparency / Reduce Effects.
 struct MobileTabBar: View {
@@ -254,7 +248,7 @@ struct MobileTabBar: View {
     var axis: Axis = .horizontal
     var onReselect: (MobileTab) -> Void = { _ in }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @HITEffectsSetting private var effects
 
     var body: some View {
         let capsule = Capsule(style: .continuous)
@@ -296,36 +290,60 @@ struct MobileTabBar: View {
     /// The four tabs, in `MobileTab.bar`'s order whichever way the island runs.
     private var buttons: some View {
         ForEach(MobileTab.bar) { tab in
-            let button = TabButton(tab: tab, selection: $selection, onReselect: onReselect) { item(tab, selected: $0) }
+            let button = TabButton(tab: tab, selection: $selection, onReselect: onReselect) { face(of: tab) }
                 .frame(height: axis == .vertical ? IslandMetrics.sideItemHeight : nil)
-            if tab == .browse {
+            switch tab {
+            case .browse:
                 // What Browse is for, once, to somebody new. On Browse itself nobody needs telling. (Outside what names the button: a tip's
                 // modifier is an element of its own, and inside it each button was there twice for VoiceOver.)
                 button.hitTip(selection == .browse ? nil : HITTip(.browse), arrowEdge: axis == .vertical ? .trailing : .bottom)
-            } else {
+            case .today:
+                button.anchorPreference(key: TodayButtonPlace.self, value: .bounds) { $0 } // for the tip after it (`BehindTodayTip`)
+            default:
                 button
             }
         }
     }
 
-    /// The selected tab's pill: one capsule, inset `pillInset` across the island so its curve is concentric
-    /// with the island's, in the selected cell's place (`IslandPill`). None on a page that has no cell.
-    private var pill: some View {
-        let cell = MobileTab.bar.firstIndex(of: selection)
-        return IslandPill(place: cell.map { IslandPillPlace(index: $0, count: MobileTab.bar.count, axis: axis) },
-                          color: Theme.accent.opacity(IslandMetrics.pillOpacity), still: reduceMotion)
-            .accessibilityHidden(true)
+    /// The tapped tab is lit and the last one gray in the first frame after the tap, with no animation of ours: the frames
+    /// after it are the new page's to build (`MobileShell.turn(to:)`), and one begun here stood still until that was done.
+    @ViewBuilder
+    private func face(of tab: MobileTab) -> some View {
+        if tab == .today {
+            TabCard(front: TabFace(tab: .today, isLit: selection == .today, day: day, axis: axis), back: TabFace(tab: .flipboard, isLit: true, axis: axis),
+                    showsBack: selection == .flipboard, isCalm: effects.calmMotion)
+        } else {
+            TabFace(tab: tab, isLit: selection == tab, axis: axis)
+        }
     }
 
-    private func item(_ tab: MobileTab, selected: Bool) -> some View {
+    /// The selected tab's pill: one capsule, inset `pillInset` across the island so its curve is concentric
+    /// with the island's, in the selected cell's place (`IslandPill`). Where it lies already it turns over with the card on it.
+    private var pill: some View {
+        IslandPill(place: IslandPillPlace(index: MobileTab.bar.firstIndex(of: selection.barButton) ?? 0, count: MobileTab.bar.count, axis: axis,
+                                          isOver: selection == .flipboard && !effects.calmMotion),
+                   color: Theme.accent.opacity(IslandMetrics.pillOpacity), still: effects.reduceMotion)
+            .accessibilityHidden(true)
+    }
+}
+
+/// What a button of the bar shows: the page's symbol over its name.
+struct TabFace: View {
+    let tab: MobileTab
+    let isLit: Bool
+    /// Today's day of the month, for its own icon.
+    var day = 1
+    var axis = Axis.horizontal
+
+    var body: some View {
         VStack(spacing: axis == .vertical ? IslandMetrics.sideLabelGap : IslandMetrics.labelGap) {
             SwiftUI.Group {
                 if tab == .today {
-                    TodayTabIcon(day: day, selected: selected)
+                    TodayTabIcon(day: day, selected: isLit)
                 } else {
                     Image(systemName: tab.symbol)
-                        .font(.system(size: 19, weight: selected ? .semibold : .regular))
-                        .symbolVariant(selected ? .fill : .none)
+                        .font(.system(size: 19, weight: isLit ? .semibold : .regular))
+                        .symbolVariant(isLit ? .fill : .none)
                 }
             }
             .frame(height: 24)
@@ -336,26 +354,31 @@ struct MobileTabBar: View {
                 .minimumScaleFactor(axis == .vertical ? 0.75 : 1)
                 .dynamicTypeSize(...IslandMetrics.labelSizeCap(axis))
         }
-        .foregroundStyle(selected ? Theme.accent : Theme.secondaryText)
+        .foregroundStyle(isLit ? Theme.accent : Theme.secondaryText)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        // The tapped tab is lit and the last one gray in the first frame after the tap, with no animation of ours: the frames
-        // after it are the new page's to build (`MobileShell.turn(to:)`), and one begun here stood still until that was done.
     }
 }
 
-/// A page of the shell as a button, in the bar and outside it (`FlipboardButton`): a press shows the page, with the selection tick; on
-/// the page on show the shell says what a press does (`onReselect`).
+/// A button of the bar: a press shows its page, with the selection tick; on the page on show the shell says what a press does
+/// (`onReselect`). Today's has another side, the Flipboard (round 46; George: "Behind Today via force touch"): held for a moment the button
+/// turns over, with a bump, and the Flipboard opens. While it is on show a press of this button turns it back to Today.
 struct TabButton<Face: View>: View {
     let tab: MobileTab
     @Binding var selection: MobileTab
     var onReselect: (MobileTab) -> Void
-    /// How it looks, lit (its page is on show) or not.
-    @ViewBuilder var face: (Bool) -> Face
+    @ViewBuilder var face: Face
+
+    @State private var hold = TabHold()
+    /// At the accessibility text sizes the system shows what is under a finger that stays, large: the finger is its then.
+    @Environment(\.dynamicTypeSize.isAccessibilitySize) private var showsLargeContent
+
+    private var showsTheFlipboard: Bool { tab == .today && selection == .flipboard }
 
     var body: some View {
-        let isLit = selection == tab
+        let isLit = selection.barButton == tab, shown = showsTheFlipboard ? .flipboard : tab, turnsOver = tab == .today && !showsTheFlipboard
         Button {
+            // The end of a hold, which has had its answer.
+            guard !hold.isHeld else { return }
             switch TabTap(tapped: tab, selected: selection) {
             case .reselect:
                 onReselect(tab)
@@ -364,17 +387,28 @@ struct TabButton<Face: View>: View {
                 selection = tab
             }
         } label: {
-            face(isLit)
+            // The whole cell, also where a view of UIKit's that takes no finger draws it (`TabCard`).
+            face.contentShape(Rectangle())
         }
-        .buttonStyle(TabItemPressStyle(preparesSelectionHaptic: true))
-        .accessibilityLabel(tab.title)
+        .buttonStyle(TabItemPressStyle(preparesSelectionHaptic: true, hold: hold, onHold: turnsOver && !showsLargeContent ? turnOver : nil))
+        .accessibilityLabel(shown.title)
         .accessibilityAddTraits(isLit ? [.isButton, .isSelected] : .isButton)
+        .accessibilityHint(showsTheFlipboard ? "Turns back to Today" : "")
+        .accessibilityActions { if turnsOver { Button("Open Flipboard", action: turnOver) } }
         .accessibilityIdentifier("tab-\(tab.rawValue)")
-        // The bar's labels stop growing (`IslandMetrics.labelSizeCap`) and the Flipboard's button has none: at an accessibility text size a
-        // long press shows the tab large, as the system's tab bars do.
+        // The labels stop growing (`IslandMetrics.labelSizeCap`): at an accessibility text size a long press shows the tab large, as the
+        // system's tab bars do.
         .accessibilityShowsLargeContentViewer {
-            Label(tab.title, systemImage: tab.symbol)
+            Label(shown.title, systemImage: shown.symbol)
         }
+        // Then no tip tells of a hold, and the one after it need not wait.
+        .onChange(of: showsLargeContent, initial: true) { _, shows in if shows, tab == .today { HITTips.wasUsed(.flipboardPlace) } }
+    }
+
+    private func turnOver() {
+        TapHaptic.hold()
+        selection = .flipboard
+        HITTips.wasUsed(.flipboardPlace)
     }
 }
 
@@ -383,6 +417,8 @@ struct IslandPillPlace: Equatable {
     var index = 0
     var count = 1
     var axis = Axis.horizontal
+    /// The button on it shows its other side (`TabCard`).
+    var isOver = false
 
     /// The pill's frame in cells `size` large together: its cell's, inset `pillInset` across the island, its edges on whole
     /// pixels as SwiftUI sets the cells themselves.
@@ -399,9 +435,8 @@ struct IslandPillPlace: Equatable {
 #if os(iOS)
 /// The pill, slid from cell to cell by Core Animation (round 43): the system moves it, so it keeps moving while the app builds the
 /// page that was asked for. Drawn by SwiftUI it began with the page, a fifth of a second or more after the tap.
-struct IslandPill: UIViewRepresentable {
-    /// Nil: no pill.
-    let place: IslandPillPlace?
+private struct IslandPill: UIViewRepresentable {
+    let place: IslandPillPlace
     let color: Color
     /// Reduce Motion: it jumps.
     let still: Bool
@@ -427,10 +462,8 @@ final class IslandPillView: UIView {
     }
 
     let pill = Shape()
-    /// Where the pill is, or was when it went out.
     private(set) var place = IslandPillPlace()
-    /// Whether a cell is lit.
-    private(set) var isLit = false
+    private(set) var turn = CardTurn(at: 0)
     private var laidOut = CGSize.zero
     var color = UIColor.clear {
         didSet { if color != oldValue { pill.shape?.fillColor = color.cgColor } }
@@ -440,7 +473,6 @@ final class IslandPillView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         pill.shape?.fillColor = color.cgColor
-        pill.alpha = 0
         addSubview(pill)
     }
 
@@ -458,24 +490,17 @@ final class IslandPillView: UIView {
         UIView.performWithoutAnimation { pill.frame = target }
     }
 
-    /// Slides to `new`. With nowhere to slide from it comes up in its place; for a page without a cell (nil) it goes out where it is.
-    func go(to new: IslandPillPlace?, still: Bool) {
-        let wasLit = isLit
-        isLit = new != nil
-        guard let new else {
-            if wasLit { fade(to: 0, still: still) }
-            return
-        }
-        guard wasLit else {
-            let isNew = laidOut == .zero
-            place = new
-            laidOut = .zero
-            setNeedsLayout()
-            return fade(to: 1, still: still || isNew)
-        }
+    func go(to new: IslandPillPlace, still: Bool) {
         guard new != place else { return }
         let moves = new.axis == place.axis && new.count == place.count && window != nil && laidOut == bounds.size && !still
+        let stays = new.index == place.index, side = new.isOver ? 1.0 : 0
         place = new
+        if moves, stays {
+            // In its place already, it turns over with the card on it. It is the same on both sides: nothing is left to say once it has.
+            turn = turn.turned(to: side, at: CACurrentMediaTime())
+            return pill.layer.add(turn.animation(from: 0), forKey: "turn")
+        }
+        turn = CardTurn(at: side)
         guard moves else {
             laidOut = .zero
             setNeedsLayout()
@@ -495,19 +520,11 @@ final class IslandPillView: UIView {
         stretch.duration = out + back
         pill.layer.add(stretch, forKey: "stretch")
     }
-
-    /// By the system too, whatever the app is at. `still`: at once.
-    private func fade(to opacity: CGFloat, still: Bool) {
-        guard window != nil, !still else { return pill.alpha = opacity }
-        UIView.animate(withDuration: HITMotion.Role.standard.arrival, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
-            self.pill.alpha = opacity
-        }
-    }
 }
 #else
 /// The Mac has no island; only this file's measurements are tested there.
-struct IslandPill: View {
-    let place: IslandPillPlace?
+private struct IslandPill: View {
+    let place: IslandPillPlace
     let color: Color
     let still: Bool
 
@@ -558,16 +575,23 @@ enum TabTap: Equatable {
 /// A soft dip while a tab is pressed; no system highlight. A tab readies the selection tick as the finger
 /// lands, so it plays on time when the finger lifts. It dips softly and comes back at once: what follows the finger's lift
 /// (a page, a card) holds the frames an animation back would need, and the tab stayed dim meanwhile.
+///
+/// `onHold`: what a finger that stays asks for (`TabHold`). From then on the tab is as it is without a finger on it.
 private struct TabItemPressStyle: ButtonStyle {
     var preparesSelectionHaptic = false
+    var hold: TabHold?
+    var onHold: (() -> Void)?
 
     func makeBody(configuration: Configuration) -> some View {
+        let isDown = configuration.isPressed && hold?.isHeld != true
         configuration.label
-            .opacity(configuration.isPressed ? 0.6 : 1)
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(configuration.isPressed ? HITMotion.quick : nil, value: configuration.isPressed)
+            .opacity(isDown ? 0.6 : 1)
+            .scaleEffect(isDown ? 0.96 : 1)
+            .animation(isDown ? HITMotion.quick : nil, value: isDown)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed && preparesSelectionHaptic { TapHaptic.prepareSelection() }
+                guard let hold else { return }
+                if pressed { hold.begin(then: onHold) } else { hold.end() }
             }
     }
 }

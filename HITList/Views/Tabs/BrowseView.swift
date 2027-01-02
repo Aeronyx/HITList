@@ -191,7 +191,7 @@ struct BrowseView: View {
             }
             .listSectionSpacing(HITSpacing.s)
 
-            // The Flipboard, the sidebar's row (round 45): the page the bar has no room for.
+            // The Flipboard, the sidebar's row (round 45): the page that has no button of its own in the bar.
             Section {
                 button(id: "browse-flipboard") { mobileChrome?.pages?.show(.flipboard) } label: {
                     BrowseRow(title: MobileTab.flipboard.title, symbol: MobileTab.flipboard.symbol, tint: Theme.accent)

@@ -3,7 +3,8 @@ import Observation
 import HITListCore
 
 /// Which label hides a task from Claude just now, for whatever shows a label (round 45, brief 244; George: "Give the @private label a
-/// different highlight or some other distinguisher so the user knows it's understood when typed").
+/// different highlight or some other distinguisher so the user knows it's understood when typed"), and how quietly that is said (round 46:
+/// "the blue is pretty but too bright for a tag that's supposed to mark something as private").
 ///
 /// Only while it does what it says. With Claude integration off on this device no label does, nor one the rule goes by without hiding by it
 /// (`ClaudeAccessRule.hides(label:)`; its name is the person's own choice, in Settings). Asked by every row and at every letter typed, so the
@@ -14,10 +15,15 @@ final class HiddenFromClaude {
     /// The app's own; a test brings another.
     static var shared = HiddenFromClaude()
 
-    /// How it is told apart, everywhere: a color no other phrase has, a small lock, and these words where there is room. (Of seven colors tried
-    /// behind the title's words this one is the farthest from the others there: green, blue, purple, orange and red.)
-    nonisolated static let tint = Color(hex: "#3DBBDB")
+    /// How it is told apart, everywhere: a small lock in the gray of a row's small things. A task's row has it at the end of its title's line
+    /// and leaves the label out (`TaskRowLock`).
     nonisolated static let symbol = "lock.fill"
+    nonisolated static var gray: Color { Theme.secondaryText }
+    /// The box behind the finished label in a title that is being typed, and the lock in it: no color, where every other phrase has one, so
+    /// the step from "@privat" to "@private" is seen. (Of four grays tried on the card the calmest that still is: as light as the other
+    /// boxes, and lighter than "p4"'s.)
+    nonisolated static let highlight = Color(hex: "#B3B6BC")
+    /// Said where somebody asks (a mouse at rest, VoiceOver) and, small, in the labels card.
     nonisolated static let words = "Hidden from Claude"
     /// The same in the middle of a sentence that VoiceOver says.
     nonisolated static let spoken = "hidden from Claude"
@@ -52,6 +58,14 @@ final class HiddenFromClaude {
         answers[label] = answer
         return answer
     }
+}
+
+extension TaskItem {
+    /// One of its labels hides it from Claude.
+    @MainActor var isHiddenFromClaude: Bool { (labels ?? []).contains { HiddenFromClaude.shared.hides($0.name) } }
+
+    /// The labels its row writes out: the one that hides it is the lock at the title's end (`TaskRowLock`).
+    @MainActor var labelsInARow: [TaskLabel] { labelList.filter { !HiddenFromClaude.shared.hides($0.name) } }
 }
 
 extension QuickAddToken {
