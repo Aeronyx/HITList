@@ -5,9 +5,10 @@ of each round; delegated sessions never edit it (their rows conflicted at every 
 release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; George's standing decisions are in
 `dev/SUPERVISOR.md` §7. Rewritten 2026-11-10: the file had grown a row per brief (history is in git before that date).
 
-## Now: George's notes on 1.0.4 (round 46, for 1.0.5)
+## Now: 1.0.5, George's notes on 1.0.4 (round 46, the night of 2027-01-02)
 
-Not here yet.
+Four notes (`dev/briefs/ROUND-46.md`, briefs 248 to 250): taps that waited a second for the first fireworks of New Year, the Flipboard's place (top left, and behind Today), a quieter @private, and sounds that deserve the name. On master; it waits for
+George's ear, then for the release.
 
 ## Before: 1.0.4, their notes on 1.0.3 (round 45, the night of 2026-12-30 to 31)
 
