@@ -88,14 +88,17 @@ One reviewer for 248. The supervisor's own: the merge, the suites, GitHub's macO
 
 ## Proof on the merged tree
 
-- **This Mac** (macOS 27.3.1, Xcode 27.3), with George's sounds in: core 1,927 tests and the Mac 4,180, 0 failures, no second try; the release scripts 96 of 96.
-- **The iPhone's suite** (iOS 27.2 simulator): 3,841 tests, 0 failures, 12 skipped.
+- **This Mac** (macOS 27.3.1, Xcode 27.3), the release's own preflight from the main folder, at full depth and with the version raised to 1.0.5 (43): core 1,927 tests and the Mac 4,181, 0 failures, no second try, in five and a half minutes. The release scripts 96 of 96.
+- **What the full depth found the first time**, after an everyday run without a failure: a row of the Mac's list with an empty line in it, where a title's word with a soft hyphen meets the end of a line (in 1.0.4 too; SwiftUI is asked for such
+  titles now, and 36,000 rows by chance agree with the screen to the pixel); a test that read its clock a moment too soon; and a new one that walked through the whole app for nine minutes, and takes a minute and a half now. The first two had passed
+  "on a second try": that line is worth reading every time.
+- **The iPhone's suite** (iOS 27.2 simulator): 3,842 tests, 0 failures, 12 skipped.
 - **Screen tests** on an iPhone 16: 273 of 75 classes. Seven failed at first: three because the simulator had once seen a hardware keyboard, one that waited for a menu for a minute and one for the calendar (both pass alone), and two whose own steps were wrong
-  (Browse opens where it was left; a tip's popover takes the first press). No fault of the app among them. An iPhone SE, the folded and the open Duo and an iPad for what differs there (`shots/249/`).
-- **macOS 26 and iOS 26**, on GitHub: the finished tree with George's sounds: macOS 26 4,175 tests, 0 failures; iOS 26 3,837, one of them on its second try (`ListPlaceKeeperTests/testAPageComesBackToTheRowItWasLeftAt`); core and the scripts green. On the way there it refused two
+  (Browse opens where it was left; a tip's popover takes the first press). No fault of the app among them. An iPhone SE, the folded and the open Duo and an iPad for what differs there (`build.noindex/r46/249/` on George's Mac).
+- **macOS 26 and iOS 26**, on GitHub (run 53314090490; the tree with the soft hyphen mended went there again as 53322301665): with George's sounds, macOS 26 4,175 tests, 0 failures; iOS 26 3,837, one of them on its second try (`ListPlaceKeeperTests/testAPageComesBackToTheRowItWasLeftAt`); core and the scripts green. On the way there it refused two
   lines its older compiler could not read, and one thing that only a test did (a Group's tasks set from the Group's side).
 - **The review** of 248 (twice; the second time the rewritten hint alone): "Ship. I could not make the app itself save something that the hint leaves out." 60 walks of 2,983 saves.
-- **The fireworks** beside 1.0.4's, moment by moment: the same. **The update** from 1.0.4 with 46 rows: every row the same, opened twice. Release builds of both apps.
+- **The fireworks** beside 1.0.4's, moment by moment: the same. **The update** from 1.0.4 with 46 rows: every row the same, opened twice. Release builds of both apps, with the four sounds in them.
 
 ## Not proven
 
