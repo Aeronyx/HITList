@@ -1,0 +1,221 @@
+#if os(macOS)
+import XCTest
+import AppKit
+import SwiftUI
+import SwiftData
+import HITListCore
+@testable import HITList
+
+/// The review of brief 248 on the whole Mac app: presses in quick succession, and what may come between a press and the end of what it
+/// began: Undo, another task's card, a deletion that arrives from another device.
+@MainActor
+final class Review248MacTests: XCTestCase {
+    private var stage: MacListStage?
+    private var window: NSWindow?
+
+    override func tearDown() async throws {
+        stage?.close()
+        stage = nil
+        window?.contentView = nil
+        window?.orderOut(nil)
+        window = nil
+    }
+
+    private func task(_ title: String, in context: ModelContext) throws -> TaskItem {
+        try XCTUnwrap(context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.title == title })).first, title)
+    }
+
+    private func stored(_ id: UUID, on stage: MacListStage) throws -> TaskItem? {
+        // Its container is the stage's, which is kept.
+        try ModelContext(stage.container).fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })).first
+    }
+
+    /// The place of a task's circle in the window, from its top left.
+    private func circle(of task: TaskItem, on stage: MacListStage) throws -> CGPoint {
+        for row in 0..<stage.table.numberOfRows {
+            guard let view = stage.table.rowView(atRow: row, makeIfNecessary: false), view.numberOfColumns > 0,
+                  let cell = view.view(atColumn: 0) as? TaskTableCell, cell.line == .row(task.id) else { continue }
+            let place = view.convert(view.bounds, to: nil)
+            return CGPoint(x: place.minX + 37, y: stage.content.bounds.height - place.maxY + 19)
+        }
+        return try XCTUnwrap(nil, "\(task.title) is in no row")
+    }
+
+    /// The first click in a list only wakes the row under the mouse, where it is ink: as `MacListStage.check` has it.
+    private func press(_ point: CGPoint, on stage: MacListStage) {
+        NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                           context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
+        _ = NSApp.nextEvent(matching: .applicationDefined, until: Date(), inMode: .default, dequeue: true)
+        stage.click(point)
+    }
+
+    private func commandZ(on stage: MacListStage) {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                     windowNumber: stage.window.windowNumber, context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6)!
+        _ = stage.window.performKeyEquivalent(with: event)
+    }
+
+    private func pressTheEditorsCircle(in window: NSWindow, count: Int = 1, settle: TimeInterval = 0.04) throws {
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let title = try XCTUnwrap(all(XCTUnwrap(window.contentView)).first { ($0 as? NSTextView)?.isFieldEditor == false && !$0.isHiddenOrHasHiddenAncestor }, "the editor's title")
+        let place = title.convert(title.bounds, to: nil)
+        EventLoop.click(NSPoint(x: place.minX - EditorMetrics.gap - EditorMetrics.iconColumn / 2, y: place.maxY - EditorMetrics.titleLine / 2), in: window, count: count, settle: settle)
+    }
+
+    // MARK: Lists
+
+    /// Two clicks on a circle, and two more: completed once; a repeating one goes on by one day, not two.
+    func testTwoClicksOnACircleCompleteOnce() throws {
+        let today = Calendar.current.startOfDay(for: Date())
+        let stage = try MacListStage(tasks: 4) { context in
+            context.insert(TaskItem(title: "Every day", dueDate: today, recurrence: .daily))
+        }
+        self.stage = stage
+        let one = try task("Task 01", in: stage.context), daily = try task("Every day", in: stage.context)
+        var point = try circle(of: one, on: stage)
+        for _ in 0..<3 { press(point, on: stage) }
+        stage.wait(1.5)
+        XCTAssertEqual(try stored(one.id, on: stage)?.isCompleted, true)
+        point = try circle(of: daily, on: stage)
+        for _ in 0..<3 { press(point, on: stage) }
+        stage.wait(1.5)
+        let next = try XCTUnwrap(stored(daily.id, on: stage)?.dueDate)
+        XCTAssertEqual(Calendar.current.dateComponents([.day], from: today, to: Calendar.current.startOfDay(for: next)).day, 1)
+        XCTAssertEqual(try stored(daily.id, on: stage)?.isCompleted, false)
+    }
+
+    /// Six circles one right after the other, and Undo: each is completed, and each is open again.
+    func testSixInARowAndUndo() throws {
+        let stage = try MacListStage(tasks: 8)
+        self.stage = stage
+        let tasks = try (0..<6).map { try task(String(format: "Task %02d", $0), in: stage.context) }
+        let points = try tasks.map { try circle(of: $0, on: stage) }
+        for point in points { press(point, on: stage) }
+        stage.wait(0.1)
+        for task in tasks { XCTAssertEqual(try stored(task.id, on: stage)?.isCompleted, true, task.title) }
+        commandZ(on: stage)
+        stage.wait(0.2)
+        for task in tasks { XCTAssertEqual(try stored(task.id, on: stage)?.isCompleted, false, task.title) }
+        stage.wait(1.5)
+        // They stand where they stood, with empty circles, and can be completed again.
+        press(try circle(of: tasks[2], on: stage), on: stage)
+        stage.wait(0.3)
+        XCTAssertEqual(try stored(tasks[2].id, on: stage)?.isCompleted, true)
+    }
+
+    /// Undo on the heels of the press: the task is open, its circle is empty again, and the next press completes it.
+    func testUndoOnTheHeelsOfThePress() throws {
+        let stage = try MacListStage(tasks: 5)
+        self.stage = stage
+        let one = try task("Task 02", in: stage.context), point = try circle(of: one, on: stage)
+        press(point, on: stage)
+        commandZ(on: stage)
+        stage.wait(0.05)
+        XCTAssertEqual(try stored(one.id, on: stage)?.isCompleted, false)
+        stage.wait(1)
+        XCTAssertEqual(try stored(one.id, on: stage)?.isCompleted, false)
+        press(try circle(of: one, on: stage), on: stage)
+        stage.wait(0.2)
+        XCTAssertEqual(try stored(one.id, on: stage)?.isCompleted, true)
+    }
+
+    /// A deletion from another device arrives while the row still shows its check, and while an editor shows its own.
+    func testADeletionThatArrivesMeanwhile() async throws {
+        let stage = try MacListStage(tasks: 5)
+        self.stage = stage
+        let sync = SwiftDataSyncStore(container: stage.container)
+        func deleteFromElsewhere(_ id: UUID) async throws {
+            let key = SyncKey(type: "TaskItem", name: id.uuidString), records = try await sync.records([key]), record = try XCTUnwrap(records.first)
+            let stale = try await sync.apply([LocalWrite(key: key, expected: record, record: nil)])
+            XCTAssertTrue(stale.isEmpty)
+        }
+        let one = try task("Task 01", in: stage.context).id
+        press(try circle(of: task("Task 01", in: stage.context), on: stage), on: stage)
+        try await deleteFromElsewhere(one)
+        stage.wait(1.5)
+        commandZ(on: stage)
+        stage.wait(0.5)
+        XCTAssertNil(try stored(one, on: stage), "gone, and Undo makes no other of it")
+
+        let two = try task("Task 02", in: stage.context), twoID = two.id
+        stage.popouts.open(two)
+        stage.wait(0.8)
+        try pressTheEditorsCircle(in: stage.window)
+        XCTAssertEqual(try stored(twoID, on: stage)?.isCompleted, true)
+        try await deleteFromElsewhere(twoID)
+        stage.wait(1.2)
+        XCTAssertNil(stage.popouts.task)
+        XCTAssertNil(stage.popouts.state.taskID)
+        stage.popouts.undoCompletions(in: stage.context)
+        XCTAssertNil(try stored(twoID, on: stage))
+    }
+
+    // MARK: The editor
+
+    /// Another task is opened while the first one's check is still seen (a reminder that is clicked): its card stays, and the toast is the first's.
+    func testAnotherCardInTheMeantimeStays() throws {
+        let stage = try MacListStage(tasks: 4)
+        self.stage = stage
+        let one = try task("Task 01", in: stage.context), two = try task("Task 02", in: stage.context)
+        stage.popouts.open(one)
+        stage.wait(0.8)
+        try pressTheEditorsCircle(in: stage.window)
+        stage.popouts.open(two)
+        stage.wait(1.5)
+        XCTAssertEqual(stage.popouts.task?.id, two.id)
+        XCTAssertEqual(try stored(one.id, on: stage)?.isCompleted, true)
+        XCTAssertEqual(try stored(two.id, on: stage)?.isCompleted, false)
+        XCTAssertEqual(stage.popouts.toast.completed.map(\.id), [one.id])
+    }
+
+    /// What was typed in the title lands with the press, also when the card is closed the next moment.
+    func testTypingLandsWithThePress() throws {
+        let stage = try MacListStage(tasks: 4)
+        self.stage = stage
+        let one = try task("Task 01", in: stage.context)
+        stage.popouts.open(one)
+        stage.wait(0.8)
+        let title = try stage.title()
+        stage.window.makeFirstResponder(title)
+        title.insertText(" and more", replacementRange: NSRange(location: (title.string as NSString).length, length: 0))
+        stage.wait(0.1)
+        try pressTheEditorsCircle(in: stage.window)
+        stage.popouts.closeTask()
+        stage.wait(1)
+        XCTAssertEqual(try stored(one.id, on: stage)?.title, "Task 01 and more")
+        XCTAssertEqual(try stored(one.id, on: stage)?.isCompleted, true)
+        XCTAssertEqual(stage.popouts.toast.completed.count, 1, "and the toast comes, once")
+    }
+
+    /// A shared task's circle pressed twice: it was completed for everybody, and opened again for everybody, under a toast that says "Completed".
+    func testASecondPressInASharedTasksEditorDoesNotOpenItAgain() throws {
+        let store = SharedTasksStore(persistence: .memory)
+        store.setMe("_me000000000000000000000000000000")
+        let list = try store.createList(title: "Shared Tasks"), shared = try store.addTask(to: list.id, title: "Book the cabin")
+        let rows = SharedRows(store: { store }), suite = "review-248-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let popouts = PopoutController(draftDefaults: defaults, center: NotificationCenter(), sharedRows: rows), container = ModelContainerFactory.preview()
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: 200, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Color.black.popoutHost(popouts, style: .panel).environment(popouts).modelContainer(container)
+            .preferredColorScheme(.dark).frame(width: 900, height: 700))
+        window.makeKeyAndOrderFront(nil)
+        self.window = window
+        EventLoop.wait(0.5)
+        popouts.openShared(SharedTaskRef(try XCTUnwrap(rows.row(shared.id))))
+        EventLoop.wait(1)
+        // Its title is SwiftUI's own field: the circle stands where the editor's measures put it, in a panel 560 pt wide.
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let field = try XCTUnwrap(all(window.contentView!).first { $0 is NSTextField || ($0 as? NSTextView)?.isFieldEditor == false }, "its title")
+        let place = field.convert(field.bounds, to: nil)
+        let point = NSPoint(x: place.minX - EditorMetrics.gap - EditorMetrics.iconColumn / 2, y: place.maxY - EditorMetrics.titleLine / 2)
+        EventLoop.click(point, in: window)
+        XCTAssertEqual(store.list(list.id)?.task(shared.id)?.isCompleted, true, "the click hit the circle")
+        EventLoop.click(point, in: window, count: 2)
+        EventLoop.wait(1.2)
+        XCTAssertEqual(popouts.toast.completed.map(\.id), [shared.id], "the toast says that it is completed")
+        XCTAssertEqual(store.list(list.id)?.task(shared.id)?.isCompleted, true, "and it is")
+        withExtendedLifetime(container) {}
+    }
+}
+#endif

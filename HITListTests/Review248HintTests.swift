@@ -1,0 +1,205 @@
+import XCTest
+import SwiftData
+import HITListCore
+@testable import HITList
+
+/// The review of brief 248, the hint of a save (`SyncSaveHintObserver`): since round 46 a save that makes a row names its rows, where it said
+/// "everything" before. Is anything a person does left out of it? A device with the whole engine, on a pretend iCloud; after each thing done
+/// the brain is asked to look at everything, and must find no more waiting than the hints had told it.
+@MainActor
+final class Review248HintTests: XCTestCase {
+    private typealias Device = SyncEngineTwoDeviceTests.Device
+    private var cloud: FakeCloud!
+    private var device: Device!
+    private var hook: DayAnchoring.SaveHook?
+    private var folder: URL?
+    private static var kept: [ModelContainer] = []
+
+    override func tearDown() async throws {
+        hook?.stop()
+        hook = nil
+        await device?.engine.stop()
+        if let device { Self.kept.append(device.container) }
+        device = nil
+        cloud = nil
+        if let folder { try? FileManager.default.removeItem(at: folder) }
+        folder = nil
+    }
+
+    private struct Dice {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+        mutating func roll(_ n: Int) -> Int { Int(next() % UInt64(max(1, n))) }
+        mutating func one<T>(_ from: [T]) -> T? { from.isEmpty ? nil : from[roll(from.count)] }
+    }
+
+    private func start(onDisk: Bool, hookFirst: Bool) async throws {
+        cloud = FakeCloud()
+        let container: ModelContainer
+        if onDisk {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "Review248-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            self.folder = folder
+            container = ModelContainerFactory.open(schema: HITListSchema.schema, url: folder.appending(path: "HITList.store"), useCloudKit: false).container
+        } else {
+            container = ModelContainerFactory.preview()
+        }
+        // Whoever is told first of a save that is about to be made: the days' anchoring, or sync.
+        if hookFirst { hook = DayAnchoring.SaveHook(container: container) }
+        device = Device("A", cloud: cloud, container: container)
+        device.engine.echo = { _ in }
+        await device.start()
+        if !hookFirst { hook = DayAnchoring.SaveHook(container: container) }
+        try await device.sync()
+    }
+
+    private var context: ModelContext { device.context }
+
+    private func all<M: PersistentModel>(_ type: M.Type) -> [M] { (try? context.fetch(FetchDescriptor<M>())) ?? [] }
+
+    /// One thing a person does, by the app's own actions. What it holds on to goes when it returns.
+    private func act(_ dice: inout Dice, step: Int) throws -> String {
+        let groups = ["Home", "Work", "Errands", "New \(step)"], labels = ["calls", "waiting", "fresh\(step)"]
+        let tasks = all(TaskItem.self).filter { $0.parent == nil }
+        switch dice.roll(20) {
+        case 0, 1, 2, 3:
+            var draft = QuickAddDraft(context: dice.roll(2) == 0 ? .today : .inbox, text: "Task \(step)")
+            if dice.roll(2) == 0 { draft.text += " #\"\(dice.one(groups)!)\"" }
+            for _ in 0..<dice.roll(3) { draft.text += " @\(dice.one(labels)!)" }
+            if dice.roll(3) == 0 { draft.text += " every day" }
+            if dice.roll(3) == 0 { draft.notes = "A note" }
+            if dice.roll(3) == 0 { draft.reveal(.subtasks); draft.subtaskLines = ["one", "two"] }
+            let names = all(Project.self).map(\.name)
+            _ = try SeveralTasks.add([draft], parser: QuickAddParser(knownProjects: names, knownLabels: all(TaskLabel.self).map(\.name)), groups: names, in: context)
+            return "quick add: \(draft.text)"
+        case 4:
+            let names = all(Project.self).map(\.name), text = (0..<4).map { "Line \(step).\($0) #\"\(groups[$0 % groups.count])\" @\(labels[$0 % labels.count])" }.joined(separator: "\n")
+            let parser = QuickAddParser(knownProjects: names, knownLabels: [])
+            guard let question = PastedQuestion(text, into: QuickAddDraft(context: .inbox), at: NSRange(location: 0, length: 0), parser: parser) else { return "nothing" }
+            let added = try SeveralTasks.add(question.drafts, parser: parser, groups: names, in: context).added
+            if dice.roll(2) == 0 { added.takeBack(in: context, shared: SharedRows(store: { nil })); return "several, taken back" }
+            return "several"
+        case 5, 6:
+            guard let task = dice.one(tasks) else { return "nothing" }
+            let record = Flipboard.completion(for: task)
+            Flipboard.completeRow(task, in: context)
+            if dice.roll(3) == 0 {
+                if !Flipboard.undo(record, on: task, in: context), task.isCompleted { TaskActions.toggleCompletion(task, in: context) }
+                return "completed and undone"
+            }
+            return "completed"
+        case 7:
+            guard let task = dice.one(tasks) else { return "nothing" }
+            TaskActions.delete(task, in: context)
+            return "deleted"
+        case 8:
+            guard let task = dice.one(tasks) else { return "nothing" }
+            let deleted = Flipboard.delete(task, in: context)
+            _ = Flipboard.restore(deleted, in: context)
+            return "deleted and put back"
+        case 9:
+            guard let group = dice.one(all(Project.self)) else { return "nothing" }
+            context.delete(group)
+            // In the same save somebody makes a row, whom nobody holds.
+            if dice.roll(2) == 0 { context.insert(TaskItem(title: "With the Group's end \(step)", dueDate: Calendar.current.startOfDay(for: Date()))) }
+            try context.save()
+            return "a Group deleted"
+        case 10:
+            guard let label = dice.one(all(TaskLabel.self)) else { return "nothing" }
+            context.delete(label)
+            if dice.roll(2) == 0 { context.insert(TaskItem(title: "With the label's end \(step)")) }
+            try context.save()
+            return "a label deleted"
+        case 11:
+            guard let task = dice.one(tasks) else { return "nothing" }
+            TaskActions.setProject(dice.one(all(Project.self)), of: task, in: context)
+            return "moved to a Group"
+        case 12:
+            guard let task = dice.one(tasks) else { return "nothing" }
+            try TaskActions.addSubtask("Line \(step)", to: task, in: context)
+            return "a sub-task"
+        case 13:
+            guard let task = dice.one(tasks), let under = dice.one(tasks), TaskActions.canNest(task, under: under) else { return "nothing" }
+            TaskActions.makeSubtask(task, of: under, in: context)
+            return "nested"
+        case 14:
+            // Labels from the label's own side, with a row that is made in the same save.
+            guard let label = dice.one(all(TaskLabel.self)), let task = dice.one(tasks) else { return "nothing" }
+            label.tasks = (label.tasks ?? []) + [task]
+            context.insert(TaskItem(title: "Beside it \(step)"))
+            try context.save()
+            return "labeled from the label's side"
+        case 15:
+            // A Group's tasks set from the Group's side, with a row made in the same save.
+            guard let group = dice.one(all(Project.self)), let task = dice.one(tasks) else { return "nothing" }
+            group.tasks = (group.tasks ?? []).filter { $0.id != task.id } + [task]
+            context.insert(TaskItem(title: "Beside the Group \(step)"))
+            try context.save()
+            return "put into a Group from the Group's side"
+        case 16:
+            let board = try Flipboard.createSwitchboard(name: "Board \(step)", cadence: .daily, in: context)
+            _ = try Flipboard.createSwitch(title: "Switch \(step)", rule: .weekly, board: board, in: context)
+            return "a Switchboard"
+        case 17:
+            guard let board = dice.one(all(Switchboard.self)) else { return "nothing" }
+            Flipboard.deleteSwitchboard(board, deletingSwitches: dice.roll(2) == 0, in: context)
+            return "a Switchboard deleted"
+        case 18:
+            guard !tasks.isEmpty else { return "nothing" }
+            let some = Array(tasks.prefix(5))
+            TaskActions.place(some, at: Dictionary(uniqueKeysWithValues: some.enumerated().map { ($1.id, 1_000_000 + step * 10 + $0) }), moved: some[0].id, in: context)
+            return "sorted by hand"
+        default:
+            // A context of its own, as an intent's or the share sheet's would be.
+            let other = ModelContext(device.container)
+            let group = try other.fetch(FetchDescriptor<Project>()).first
+            other.insert(TaskItem(title: "From elsewhere \(step)", dueDate: Calendar.current.startOfDay(for: Date()), project: group))
+            try other.save()
+            return "from another context"
+        }
+    }
+
+    private func walk(seed: UInt64, steps: Int, onDisk: Bool, hookFirst: Bool) async throws {
+        try await start(onDisk: onDisk, hookFirst: hookFirst)
+        var dice = Dice(state: seed), everything = 0, named = 0
+        let hints = Locked<[Set<SyncKey>?]>([])
+        let observer = SyncSaveHintObserver(container: device.container, deletions: SyncDeletionLog(ledger: nil)) { keys in hints.mutate { $0.append(keys) } }
+        defer { observer.stop() }
+        for step in 0..<steps {
+            let what = try autoreleasepool { try act(&dice, step: step) }
+            await device.engine.settle()
+            let told = await device.status.waiting
+            await device.engine.core.localChanged(nil)
+            let whole = await device.status.waiting
+            XCTAssertEqual(told, whole, "seed \(seed), step \(step), \(what): the hints told of \(told) changes, and there are \(whole)")
+            if dice.roll(3) == 0 { try await device.sync() }
+        }
+        for hint in hints.value { if hint == nil { everything += 1 } else { named += 1 } }
+        print("REVIEW248 seed \(seed) disk \(onDisk) hookFirst \(hookFirst): \(named) saves named their rows, \(everything) said everything")
+        // At the end iCloud has what the device has.
+        try await device.sync()
+        let here = try await device.engine.store.records()
+        let there = await cloud.records().filter { !$0.record.isDeleted && $0.key.type != "Meta" }
+        XCTAssertEqual(Set(here.map(\.key)), Set(there.map(\.key)), "seed \(seed)")
+        let byKey = Dictionary(uniqueKeysWithValues: there.map { ($0.key, $0.record) })
+        for record in here {
+            guard let other = byKey[record.key] else { continue }
+            XCTAssertEqual(record["title"], other["title"])
+            XCTAssertEqual(record["dueDate"], other["dueDate"], "seed \(seed) \(record.key)")
+            XCTAssertEqual(record["isCompleted"], other["isCompleted"])
+        }
+    }
+
+    func testNothingAPersonDoesIsLeftOutOfTheHint() async throws {
+        for seed in UInt64(1)...6 {
+            try await walk(seed: seed, steps: 45, onDisk: seed % 2 == 0, hookFirst: seed % 3 == 0)
+            try await tearDown()
+        }
+    }
+}
