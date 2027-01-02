@@ -280,12 +280,15 @@ final class TodoistCompletedUITests: XCTestCase {
         XCTAssertTrue(browse.waitForExistence(timeout: 15))
         browse.tap()
         let row = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        for _ in 0..<8 where !row.isHittable {
-            app.collectionViews.firstMatch.swipeUp()
+        // From the top: Browse opens where one left it. And by where the row is: XCUITest finds no point to press of one now and then.
+        for _ in 0..<2 { app.collectionViews.firstMatch.swipeDown(velocity: .fast); pause(0.6) }
+        let sight = app.frame.insetBy(dx: 0, dy: 130)
+        for _ in 0..<8 where !(row.exists && sight.contains(CGPoint(x: row.frame.midX, y: row.frame.midY))) {
+            app.collectionViews.firstMatch.swipeUp(velocity: .slow)
             pause(0.4)
         }
         XCTAssertTrue(row.waitForExistence(timeout: 5), name)
-        row.tap()
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         pause()
     }
 

@@ -61,10 +61,14 @@ final class TipShotsUITests: XCTestCase {
         let save = element("quickAddSave")
         if save.exists { save.tap() }
         pause(1.5)
+        dismissTip() // Browse's may come up now, and a popover takes the first touch outside it for itself
 
         // The Flipboard: its first switch's tip.
         let flip = app.buttons["tab-flipboard"].firstMatch
         if flip.waitForExistence(timeout: 3) {
+            // With every tip on, one that was closed comes back, and Browse's takes the first press for itself.
+            flip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            pause(1)
             app.openTheFlipboard()
             pause(1.5)
             watchTip("flipboard tip")
@@ -120,7 +124,7 @@ final class TipShotsUITests: XCTestCase {
 
     private func dismissTip() {
         let close = app.buttons["Dismiss tip"].firstMatch
-        if close.exists, close.isHittable { close.tap() }
+        if close.exists { close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         pause(0.8)
     }
 
