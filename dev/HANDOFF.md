@@ -21,8 +21,8 @@ The memory folder loads into every session in this folder and holds the same rul
 
 ## Where things stand
 
-- **1.0.4 (build 42) is released** (2026-12-31) and on George's Mac and iPhone. **HITList is their main app**, and Claude Duet works with it through the connector. Friends get it from TestFlight.
-- **1.0.5 is on master, not released** (round 46, `dev/briefs/ROUND-46.md`, the night of 2027-01-02): a tap on a circle or "Add task" is answered before anything else, the Flipboard at the top left and behind Today, a quiet gray lock for
+- **1.0.5 (build 43) is released** (2027-01-02, "without issue", pushed with its tags). **HITList is George's main app**, and Claude Duet works with it through the connector. Friends get it from TestFlight.
+- **What it is** (round 46, `dev/briefs/ROUND-46.md`, one night): a tap on a circle or "Add task" is answered before anything else, the Flipboard at the top left and behind Today, a quiet gray lock for
   @private, cartoon sounds (a ricochet; 1.0.4's load turned round). No model or record changed. George is still thinking about the sounds: what they pick next on the page (the artifact "HITList gun sounds") goes in with
   `python3 dev/sounds/cartoon.py <folder> --install <shot> <other shot> <load> <other load>`.
 - George's Mac runs macOS 27.3.1 with Xcode 27.3; the phone is an iPhone 16 on iOS 27.2.1. Both run TestFlight builds, and so do a

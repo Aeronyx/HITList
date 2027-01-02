@@ -1590,16 +1590,16 @@ through his own relay, and Claude can do there what he can**. The supervisor's c
 switch, off until switched on, on each device; Shared Tasks stay out of Claude's reach; the relay keeps a copy of the open tasks only if he asks for
 one; a change that finds no device waits three days.
 
-## 8. Where things stand (2027-01-02: 1.0.4 released; 1.0.5 on master, not released)
+## 8. Where things stand (2027-01-02, noon: 1.0.5 released)
 
-**1.0.4 (build 42) is released** (2026-12-31) and on George's Mac and iPhone; it is their main app, and Claude Duet works with it.
+**1.0.5 (build 43) is released** (2027-01-02, 12:35) and pushed with its tags, "without issue" in George's words; HITList is their main app, and Claude Duet works with it.
 
-**1.0.5 is on master** (round 46, `dev/briefs/ROUND-46.md`; briefs 248 to 250, three builders and one reviewer in one night): their four notes on 1.0.4. A tap is answered before the work it asks for; the Flipboard at the top left and behind Today;
+**What it is** (round 46, `dev/briefs/ROUND-46.md`; briefs 248 to 250, three builders and one reviewer in one night): their four notes on 1.0.4. A tap is answered before the work it asks for; the Flipboard at the top left and behind Today;
 a quiet gray lock for @private; cartoon sounds. **No model and no record changed since 0.9.21**: nothing to migrate, no schema to deploy.
 
 **Proven**: `ROUND-46.md`, "Proof on the merged tree", which also says what is not.
 
-**What George does**: `scripts/release.sh --version 1.0.5 --quick`; when the macOS build shows Ready to Test, `git push origin master --tags`; the update on both devices.
+**The next release**: before handing it over, the release's own preflight twice at full depth with the version raised (`as-the-release.sh` in the notes folder `round-46/tools`), at least once while George is at the Mac. The release itself took thirteen minutes.
 
 **Open with them**: how taps, the hold on Today and the fireworks feel on their iPhone; the sounds, which they go on thinking about ("headed in the right direction"); what the round chose for them (`ROUND-46.md`); "Move it to 5 PM" said to Siri about an
 overdue task; the App Store, theirs to decide; the word for their friends (the rehearsal first). The next brief number is 251, the next round 47.
