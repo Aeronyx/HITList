@@ -55,6 +55,18 @@ final class NotesAnythingTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
+    /// What is typed here is the test's, whatever the person at this Mac has macOS write for them (`MadeUpMouse.swift`).
+    func testNobodysOwnReplacementsComeIn() throws {
+        let (field, close) = try open(NotesFieldTests.Model())
+        defer { close() }
+        XCTAssertFalse(field.isAutomaticTextReplacementEnabled)
+        XCTAssertFalse(field.isAutomaticSpellingCorrectionEnabled)
+        XCTAssertFalse(field.isAutomaticQuoteSubstitutionEnabled)
+        XCTAssertFalse(field.isAutomaticDashSubstitutionEnabled)
+    }
+    #endif
+
     func testAnythingAtAll() throws {
         for seed in 0..<TestDepth.of(5, whole: 72) {
             let start = Self.starts[seed % Self.starts.count], model = NotesFieldTests.Model()

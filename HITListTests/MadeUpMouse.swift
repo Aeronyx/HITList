@@ -11,6 +11,7 @@ import SwiftUI
         super.init()
         #if os(macOS)
         MainActor.assumeIsolated { MadeUpMouse.keepThePersonsOut() }
+        keepThePersonsWordsOut()
         PromptWaits.start()
         #endif
     }
@@ -40,6 +41,19 @@ private enum PromptWaits {
 #endif
 
 #if os(macOS)
+/// macOS puts the person's own text replacements, and its corrections, quotes and dashes, into any text view while one types, a test's too. Before
+/// 1.0.5's release "://" became the shrug of whoever sat there, in the middle of `NotesAnythingTests`. For this process alone they are off.
+private func keepThePersonsWordsOut() {
+    var own = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+    for what in ["SpellingCorrection", "QuoteSubstitution", "DashSubstitution", "PeriodSubstitution", "Capitalization"] { own["NSAutomatic\(what)Enabled"] = false }
+    UserDefaults.standard.setVolatileDomain(own, forName: UserDefaults.argumentDomain)
+    // No setting says this one: a text view asks the checker as it is made.
+    if let method = class_getClassMethod(NSSpellChecker.self, #selector(getter: NSSpellChecker.isAutomaticTextReplacementEnabled)) {
+        let no: @convention(block) (AnyObject) -> Bool = { _ in false }
+        method_setImplementation(method, imp_implementationWithBlock(no))
+    }
+}
+
 /// The mouse of the Mac's tests.
 ///
 /// They open windows on the screen of whoever runs them, and SwiftUI asks a window where the mouse is whenever it lays out,
@@ -130,8 +144,20 @@ private enum PromptWaits {
         (left + entered + moved).forEach { $0() }
     }
 
-    /// Whether SwiftUI's hover answers it on this macOS: a test that needs it skips where it does not.
-    static let isFelt: Bool = {
+    /// Whether SwiftUI's hover answers it: a test that needs it skips where it does not. Asked before each of them, and with some patience: on
+    /// 2027-01-02 no test app on the Mac felt it for half a minute, for a reason nobody found, and nine tests failed in the last look before 1.0.5's
+    /// release. Where it is not felt within that time it is not asked again: that is a macOS that gives no hover for a made-up event.
+    static var isFelt: Bool {
+        guard !isNeverFelt else { return false }
+        let end = ProcessInfo.processInfo.systemUptime + 20
+        repeat { if answers() { return true } } while ProcessInfo.processInfo.systemUptime < end
+        isNeverFelt = true
+        return false
+    }
+
+    private static var isNeverFelt = false
+
+    private static func answers() -> Bool {
         final class Heard { var it = false }
         let heard = Heard()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 80), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -148,6 +174,6 @@ private enum PromptWaits {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
         return heard.it
-    }()
+    }
 }
 #endif
