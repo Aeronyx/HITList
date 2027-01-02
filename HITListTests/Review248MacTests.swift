@@ -21,6 +21,12 @@ final class Review248MacTests: XCTestCase {
         window = nil
     }
 
+    /// The app's own loop, turned while an asynchronous test stands aside: in the middle of one no task of the main actor goes on.
+    private func rest(_ seconds: TimeInterval) async {
+        let end = ProcessInfo.processInfo.systemUptime + seconds
+        repeat { try? await Task.sleep(for: .milliseconds(8)) } while ProcessInfo.processInfo.systemUptime < end
+    }
+
     private func task(_ title: String, in context: ModelContext) throws -> TaskItem {
         try XCTUnwrap(context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.title == title })).first, title)
     }
@@ -132,18 +138,18 @@ final class Review248MacTests: XCTestCase {
         let one = try task("Task 01", in: stage.context).id
         press(try circle(of: task("Task 01", in: stage.context), on: stage), on: stage)
         try await deleteFromElsewhere(one)
-        stage.wait(1.5)
+        await rest(1.5)
         commandZ(on: stage)
-        stage.wait(0.5)
+        await rest(0.5)
         XCTAssertNil(try stored(one, on: stage), "gone, and Undo makes no other of it")
 
         let two = try task("Task 02", in: stage.context), twoID = two.id
         stage.popouts.open(two)
-        stage.wait(0.8)
+        await rest(0.8)
         try pressTheEditorsCircle(in: stage.window)
         XCTAssertEqual(try stored(twoID, on: stage)?.isCompleted, true)
         try await deleteFromElsewhere(twoID)
-        stage.wait(1.2)
+        await rest(1.2)
         XCTAssertNil(stage.popouts.task)
         XCTAssertNil(stage.popouts.state.taskID)
         stage.popouts.undoCompletions(in: stage.context)

@@ -198,7 +198,7 @@ final class Review248HintTests: XCTestCase {
     }
 
     func testNothingAPersonDoesIsLeftOutOfTheHint() async throws {
-        for seed in UInt64(1)...6 {
+        for seed in UInt64(1)...TestDepth.of(6, whole: 60) {
             try await walk(seed: seed, steps: 45, onDisk: seed % 2 == 0, hookFirst: seed % 3 == 0)
             try await tearDown()
         }
