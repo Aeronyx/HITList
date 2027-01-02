@@ -6,6 +6,19 @@ import SwiftData
 import HITListCore
 @testable import HITList
 
+@MainActor @Observable private final class CircleModel {
+    var isDone = false
+    var presses = 0
+}
+
+private struct CircleRow: View {
+    let model: CircleModel
+    var body: some View {
+        TaskRowCheckbox(isChecked: model.isDone, color: .gray, answer: .blue, accessibilityLabel: "Complete task") { model.isDone.toggle(); model.presses += 1 }
+            .frame(width: 60, height: 60)
+    }
+}
+
 /// The review of brief 248 on the whole Mac app: presses in quick succession, and what may come between a press and the end of what it
 /// began: Undo, another task's card, a deletion that arrives from another device.
 @MainActor
@@ -222,6 +235,37 @@ final class Review248MacTests: XCTestCase {
         XCTAssertEqual(popouts.toast.completed.map(\.id), [shared.id], "the toast says that it is completed")
         XCTAssertEqual(store.list(list.id)?.task(shared.id)?.isCompleted, true, "and it is")
         withExtendedLifetime(container) {}
+    }
+
+    /// Where no list animates a completion (a search's results, the Duo's next days, a checklist), a second press opens the task again, as ever.
+    /// For what is left of the 0.4 s the circle says otherwise; then it is empty, as the task is stored.
+    func testACircleThatNobodyAnimatesIsRightInTheEnd() throws {
+        let model = CircleModel()
+        let window = NSWindow(contentRect: NSRect(x: -3000, y: 200, width: 60, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: CircleRow(model: model))
+        window.makeKeyAndOrderFront(nil)
+        self.window = window
+        EventLoop.wait(0.4)
+        func ink() throws -> Int {
+            let layer = try XCTUnwrap(window.contentView?.layer)
+            var pixels = [UInt8](repeating: 0, count: 60 * 60 * 4)
+            let context = try XCTUnwrap(CGContext(data: &pixels, width: 60, height: 60, bitsPerComponent: 8, bytesPerRow: 240, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            layer.render(in: context)
+            return stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] > 90 }.count
+        }
+        let empty = try ink(), point = NSPoint(x: 30, y: 30)
+        EventLoop.click(point, in: window, settle: 0.02)
+        XCTAssertEqual(model.presses, 1, "the click hit it")
+        EventLoop.click(point, in: window, count: 2, settle: 0.02)
+        XCTAssertFalse(model.isDone)
+        let between = try ink()
+        EventLoop.wait(1.2)
+        XCTAssertEqual(model.presses, 2)
+        let after = try ink()
+        print("REVIEW248 circle: empty \(empty), open again within the moment \(between), a second later \(after)")
+        XCTAssertLessThan(abs(after - empty), max(12, empty / 4), "empty again: \(after) beside \(empty)")
     }
 
     // MARK: The log's line
