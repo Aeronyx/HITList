@@ -26,15 +26,18 @@ George sleeps while this round runs, and another development session on this Mac
 
 ## What their sync log says (counts and times only; the log itself stays private)
 
-The time from a save on the Mac to the engine's next word, which needs the main thread:
+The time from a save on the Mac to the sync engine's next word:
 
 | | after adding a task | after changing one |
 |---|---|---|
 | 1.0.2 | 131 ms (146 at most) | 122 ms |
 | 1.0.3 | 202 ms (215) | 118 ms |
-| 1.0.4 | **520 ms (1,147)** | 88 ms, and up to 562 |
+| 1.0.4 | 520 ms (1,147) | 88 ms, and up to 562 |
 
-Their store: 5,076 tasks in 8 Groups with 5 labels, about 4,800 of them completed. The stores measured so far had 30 Groups and 40 labels.
+The supervisor first took this for time the main thread was held, and told George so. It is not: brief 248 measured it, and the main thread is idle for most of it. It is the engine's own time, off the main thread: after an
+added task it read and compared the whole store, because the save's hint could not name the new row. Mended in the same brief (116 to 180 ms in the lab).
+
+Their store: 5,076 tasks in 8 Groups with 5 labels, about 4,800 of them completed. The stores measured before had 30 Groups and 40 labels.
 
 ## How the round is cut
 
