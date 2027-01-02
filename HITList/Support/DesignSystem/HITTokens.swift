@@ -307,6 +307,8 @@ enum HITMotion {
         /// The iPhone island's pill (`tabPill`): emphasis's response, damped harder so it settles without a
         /// visible bounce (0.5% overshoot, under half a point on a tab's 80 pt move).
         static let tabPill = SpringSpec(response: 0.28, damping: 0.86)
+        /// Today's button in the bar turning over (`CardTurn`): on its edge after 120 ms, flat after 330, a hair past it and back.
+        static let cardTurn = SpringSpec(response: 0.5, damping: 0.8)
 
         /// Time to the first peak of an underdamped spring: π / ω_d, with ω_0 = 2π / response.
         var timeToPeak: TimeInterval {

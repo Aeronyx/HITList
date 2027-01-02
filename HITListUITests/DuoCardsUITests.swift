@@ -399,6 +399,10 @@ final class DuoCardsUITests: XCTestCase {
     }
 
     private func go(_ name: String) {
+        if name == "flipboard" {
+            app.openTheFlipboard()
+            return pause()
+        }
         let tab = app.buttons["tab-\(name)"]
         guard tab.waitForExistence(timeout: 5) else { return note("no tab \(name)") }
         tab.tap()

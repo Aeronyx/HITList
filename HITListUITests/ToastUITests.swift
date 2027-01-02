@@ -63,10 +63,8 @@ final class ToastUITests: XCTestCase {
         shot("219 added to Home")
         let plus = app.buttons["quickAddButton"].firstMatch
         XCTAssertTrue(plus.waitForExistence(timeout: 2))
-        let flipboard = app.buttons["tab-flipboard"].firstMatch
-        XCTAssertEqual(plus.frame.minY - home.frame.maxY, 12, accuracy: 1, "above the \"+\" and the Flipboard's button, the island's gap over them")
-        XCTAssertEqual(home.frame.minX, flipboard.frame.minX, accuracy: 1, "it begins where the Flipboard's button does")
-        XCTAssertLessThan(home.frame.maxX, plus.frame.minX, "and ends before the creature on the \"+\"")
+        XCTAssertLessThan(home.frame.maxX, plus.frame.minX, "beside the \"+\", not under it")
+        XCTAssertEqual(home.frame.midY, plus.frame.midY, accuracy: 1, "and level with it")
         home.tap()
         let title = app.descendants(matching: .any)["editorTitle"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5), "its editor")

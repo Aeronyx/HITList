@@ -65,7 +65,7 @@ final class TipShotsUITests: XCTestCase {
         // The Flipboard: its first switch's tip.
         let flip = app.buttons["tab-flipboard"].firstMatch
         if flip.waitForExistence(timeout: 3) {
-            flip.tap()
+            app.openTheFlipboard()
             pause(1.5)
             watchTip("flipboard tip")
             shot("5 Flipboard, switch tip")

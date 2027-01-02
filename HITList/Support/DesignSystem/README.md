@@ -366,13 +366,16 @@ how long: `PagePlaces`. Screen tests that open one store more than once pass `-f
 
 ## The iPhone's shell (`HITList/Views/Tabs/`)
 `MobileTab` names the pages, `MobileTab.bar` the four the island has a button for: Inbox, Today, Upcoming, Browse. The Flipboard is a page
-as they are, opened by the round button across from the "+" (`FlipboardButton`); while it is on show that button is lit and none of the
-bar's. Both kinds of button are `TabButton`. **To move the round one**: its size and its distance from the edge are
-`IslandMetrics.flipboardButton…`, its corner one line of `MobileShell.chrome`, and the toasts keep clear of it in
-`PopoutHost.phoneToastInsets`.
+as they are, with two ways in (round 46):
+- **Behind Today** (`TabCard`, `TabHold`): held for 0.4 s the button turns over, and shows that side for as long as the Flipboard is on show,
+  whoever opened it (`MobileTab.barButton`). The hold is the button's own press that lasts, no gesture: a plain press waits for nothing.
+  Off at the accessibility text sizes, where a finger that stays gets the system's large picture of the button.
+- **At the top left** of Inbox, Today and Upcoming (`FlipboardButton`, an item of `screenChrome`'s bar). On the Flipboard it is lit and leads
+  back to where one came from, with the list that was open there (`ShellPlace.beforeFlipboard`).
+- Nothing stands at the bottom left: a toast has the line of the "+" to itself (`PopoutHost.phoneToastInsets`).
 - The top right holds two controls on every page of every device: the page's own, then Settings (`screenChrome`).
 - A page asks something of the shell through `mobileChrome?.pages` (`ShellPages`), never through a closure or a `Binding` it is handed.
-- What answers a press is drawn first and by itself (`IslandPill`), the page a frame later (`MobileShell.turn(to:)`).
+- What answers a press is drawn first and by itself (`IslandPill`, `TabCard`), the page a frame later (`MobileShell.turn(to:)`).
 
 ## Notices (`HITList/Views/Notices/`, round 45)
 What HITList has to say by itself (an update is out; what iOS's question about the icon's number is for) is a `Notice` offered to

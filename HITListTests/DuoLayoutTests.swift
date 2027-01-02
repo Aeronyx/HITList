@@ -83,6 +83,26 @@ final class DuoLayoutTests: XCTestCase {
         }
     }
 
+    /// The Flipboard's button leads back to where one was, with what was open there; a fold in between forgets nothing.
+    func testTheFlipboardKnowsWhereItWasOpenedFrom() {
+        XCTAssertEqual(ShellPlace(tab: .flipboard).beforeFlipboard, .init(tab: .today), "the start screen: it lies behind Today")
+        let group = SidebarItem.project(UUID())
+        var place = ShellPlace(tab: .browse, routes: [group])
+        place.tab = .flipboard
+        place.routes = []
+        XCTAssertEqual(place.beforeFlipboard, .init(tab: .browse, routes: [group]))
+        place.tab = .flipboard
+        XCTAssertEqual(place.beforeFlipboard, .init(tab: .browse, routes: [group]), "the Flipboard said twice")
+        place.tab = .inbox
+        place.tab = .flipboard
+        XCTAssertEqual(place.beforeFlipboard, .init(tab: .inbox))
+        // In the sidebar of an unfolded Duo.
+        place.select(group)
+        place.select(.flipboard)
+        XCTAssertEqual(place.tab, .flipboard)
+        XCTAssertEqual(place.beforeFlipboard, .init(tab: .browse, routes: [group]))
+    }
+
     func testPickingAPagesRowInTheSidebarIsThatPageAtItsFirstScreen() {
         var place = ShellPlace(tab: .browse, routes: [.completed])
         place.select(.upcoming)
@@ -251,9 +271,8 @@ final class DuoLayoutTests: XCTestCase {
 
     func testOnTheSideTheListsGetTheirRoomBack() {
         XCTAssertEqual(IslandPlacement.bottom.listBottomMargin, IslandMetrics.chromeHeight + HITSpacing.s, "as before")
-        XCTAssertEqual(IslandPlacement.side(.trailing).listBottomMargin,
-                       IslandMetrics.bottomGap + IslandMetrics.flipboardButtonSize + HITSpacing.s,
-                       "only the Flipboard's button stands there (round 45)")
+        XCTAssertEqual(IslandPlacement.side(.trailing).listBottomMargin, HITSpacing.s,
+                       "nothing at the bottom any more, only the gap above the home indicator")
     }
 
     func testTheSideIslandLivesInTheSystemsBarColumn() {
@@ -293,12 +312,11 @@ final class DuoLayoutTests: XCTestCase {
         XCTAssertEqual(trailing.bottom,
                        IslandMetrics.bottomGap + (IslandMetrics.sideAddButtonSize.height - CompletionToast.height) / 2,
                        "centred on the + at the island's foot")
-        let besideTheButton = IslandMetrics.flipboardButtonSideGap + IslandMetrics.flipboardButtonSize + HITSpacing.m
-        XCTAssertEqual(trailing.trailing, besideTheButton, "it ends before the Flipboard's button, which stands beside the +")
+        XCTAssertEqual(trailing.trailing, HITSpacing.m, "the safe area already keeps it off the bar's column")
         XCTAssertEqual(trailing.leading, IslandMetrics.sideInset)
         XCTAssertGreaterThanOrEqual(382 - 20 - trailing.trailing, 273, "its words have the room they have on an iPhone 16")
         let leading = PopoutHost.phoneToastInsets(for: .side(.leading))
-        XCTAssertEqual(leading.leading, besideTheButton)
+        XCTAssertEqual(leading.leading, HITSpacing.m)
         XCTAssertEqual(leading.trailing, IslandMetrics.sideInset)
     }
 

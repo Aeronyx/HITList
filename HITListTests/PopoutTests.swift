@@ -1245,14 +1245,17 @@ final class PopoutTests: XCTestCase {
         XCTAssertNil(popouts.listToast)
     }
 
-    /// Every iPhone toast stands above the line of the "+" and the Flipboard's button (round 45: no toast's words fit between the two,
-    /// `FlipboardButtonTests`), as near to them as they are to the island, and never reaches over the creature on the "+".
-    func testToastStandsAboveTheTwoButtons() {
+    /// Every iPhone toast sits to the left of the "+", centered on it (George, build 13: not above it),
+    /// above the island, and never reaches under the "+".
+    func testToastSitsBesideTheAddButton() {
         let toastBottom = PopoutHost.toastClearance
-        XCTAssertEqual(toastBottom - IslandMetrics.addButtonBottom - max(FloatingAddButton.size.height, IslandMetrics.flipboardButtonSize),
-                       IslandMetrics.addButtonGap, "the island's own gap over both")
+        let toastTop = toastBottom + CompletionToast.height
+        XCTAssertGreaterThan(toastBottom, IslandMetrics.bottomGap + IslandMetrics.height, "clear of the island")
+        XCTAssertEqual((toastBottom + toastTop) / 2,
+                       IslandMetrics.addButtonBottom + FloatingAddButton.size.height / 2, "centered on the +")
+        XCTAssertLessThan(toastTop, IslandMetrics.chromeHeight + 1, "beside the +, not above it")
         XCTAssertGreaterThan(PopoutHost.toastTrailingClearance,
-                             IslandMetrics.sideInset + FloatingAddButton.size.width, "never over what stands on the +")
+                             IslandMetrics.sideInset + FloatingAddButton.size.width, "never under the +")
         XCTAssertEqual(PopoutHost.phoneToastInsets.leading, IslandMetrics.sideInset)
         // On the narrowest iPhone (375 pt) there is still room for a readable toast.
         XCTAssertGreaterThan(375 - PopoutHost.phoneToastInsets.leading - PopoutHost.toastTrailingClearance, 200)

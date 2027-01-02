@@ -453,6 +453,10 @@ final class AccessibilityAuditUITests: XCTestCase {
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
     private func tab(_ name: String) {
+        if name == "flipboard" {
+            app.openTheFlipboard()
+            return pause()
+        }
         let button = app.buttons["tab-\(name)"]
         XCTAssertTrue(button.waitForExistence(timeout: 20), "tab \(name)")
         button.tap()

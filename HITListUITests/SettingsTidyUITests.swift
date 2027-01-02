@@ -269,6 +269,7 @@ final class SettingsTidyUITests: XCTestCase {
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
     private func tab(_ name: String) {
+        guard name != "flipboard" else { return app.openTheFlipboard() }
         let button = app.buttons["tab-\(name)"]
         XCTAssertTrue(button.waitForExistence(timeout: 15))
         button.tap()

@@ -25,7 +25,7 @@ final class TipsTests: XCTestCase {
     func testFiveTipsEachWithItsOwnStableID() {
         XCTAssertEqual(HITTipKind.allCases.map(\.rawValue),
                        ["quickAddSyntax", "keepAsText", "browse", "flipboard", "boardAddTask", "reviewSwipe", "switchesStay",
-                        "calendarInToday"],
+                        "calendarInToday", "flipboardPlace"],
                        "stored in TipKit's datastore: never rename")
         XCTAssertEqual(Set(HITTipKind.allCases.map { HITTip($0, generation: 0).id }).count, HITTipKind.allCases.count)
     }
@@ -47,6 +47,7 @@ final class TipsTests: XCTestCase {
         XCTAssertTrue(HITTipKind.quickAddSyntax.message.contains("‘Call mom tomorrow 5pm’"))
         XCTAssertTrue(HITTipKind.keepAsText.message.contains("Backspace"))
         XCTAssertTrue(HITTipKind.browse.message.contains("Tap Browse"), "it says the word on the bar's button")
+        for way in ["Hold Today", "button at the top"] { XCTAssertTrue(HITTipKind.flipboardPlace.message.contains(way), "both ways in: \(way)") }
         XCTAssertTrue(HITTipKind.boardAddTask.message.contains("under a day"))
     }
 

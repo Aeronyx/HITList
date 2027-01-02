@@ -965,7 +965,7 @@ files" is obeyed; one that does not produces merge conflicts.
   toasts, sheets), `PopoutController.swift`.
 - Task editor: `Views/Popouts/TaskPopout.swift` + `Views/Popouts/Editor/*` (cards, checklist, line field).
 - Lists: `TaskListView.swift`, `Inbox/`, `Upcoming/`, `Tabs/` (iPhone shell: `MobileShell`, `MobileTabBar`,
-  `BrowseView`, `FlipboardButton` = the round button at the bottom left, `ScreenMenu` = the top-right controls (the page's own and Settings, on every
+  `BrowseView`, `FlipboardButton` = the button at the top left, `TabCard` = the Flipboard behind Today's button, `ScreenMenu` = the top-right controls (the page's own and Settings, on every
   device; `PillGlyph.spacing` is the one number, and 52 pt is as close as the system's toolbar group goes), `PillGlyph` = each control's symbol with its alignment widened so
   the system's own group is one size everywhere), `TaskRow.swift` (the row, `taskRowSwipes`), `ListChrome.swift` (`ListMetrics`),
   `TaskTable/` (the Mac's lists: a table of our own since round 45; the iPhone's and iPad's are the system's),

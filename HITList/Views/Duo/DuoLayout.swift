@@ -138,12 +138,23 @@ struct WindowGeometry: Equatable {
 /// and a sidebar list that is no page of the phone's opens on Browse, where a phone finds it.
 struct ShellPlace: Equatable {
     var tab: MobileTab {
-        didSet { if tab == .browse, oldValue != .browse { beforeBrowse = oldValue } }
+        didSet {
+            if tab == .browse, oldValue != .browse { beforeBrowse = oldValue }
+            if tab == .flipboard, oldValue != .flipboard { beforeFlipboard = Page(tab: oldValue, routes: routes) }
+        }
     }
     /// The lists pushed on the page, the uppermost last.
     var routes: [SidebarItem] = []
     /// The page on show before Browse. Browse itself is no list: the sidebar stands where it would, and beside it is what one came from.
     private(set) var beforeBrowse: MobileTab = .today
+
+    /// A page with what was open on it.
+    struct Page: Equatable {
+        var tab: MobileTab
+        var routes: [SidebarItem] = []
+    }
+    /// Where the Flipboard was opened from, and its lit button leads back to (`FlipboardButton`). Opened first of all it lies behind Today.
+    private(set) var beforeFlipboard = Page(tab: .today)
 
     /// The list on show: the last list pushed, else the page's own.
     var list: SidebarItem {

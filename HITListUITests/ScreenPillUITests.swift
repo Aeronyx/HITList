@@ -312,6 +312,10 @@ final class ScreenPillUITests: XCTestCase {
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
     private func go(_ tab: String) {
+        if tab == "flipboard" {
+            app.openTheFlipboard()
+            return pause()
+        }
         let button = app.buttons["tab-\(tab)"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 20), "the \(tab) tab")
         button.tap()

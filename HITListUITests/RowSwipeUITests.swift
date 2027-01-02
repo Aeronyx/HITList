@@ -199,11 +199,9 @@ final class RowSwipeUITests: XCTestCase {
         dismissMenu()
     }
 
-    /// The Flipboard tab, the switch's tile → Edit switch… → Overdue becomes task on → Save (as `HITListUITests` does).
+    /// The Flipboard, the switch's tile → Edit switch… → Overdue becomes task on → Save (as `HITListUITests` does).
     private func optInToToday(_ title: String) {
-        let tab = app.buttons["tab-flipboard"]
-        XCTAssertTrue(tab.waitForExistence(timeout: 10), "the Flipboard tab")
-        tab.tap()
+        app.openTheFlipboard()
         let tile = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 10), "\(title) on the Flipboard")
         IdleWaits.offWhileAMenuIsOpen()
