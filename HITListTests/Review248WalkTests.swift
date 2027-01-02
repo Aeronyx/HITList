@@ -67,7 +67,12 @@ final class Review248WalkTests: XCTestCase {
         if !layer.isGeometryFlipped { context.translateBy(x: 0, y: CGFloat(side) - layer.bounds.height) }
         context.translateBy(x: -12, y: 0)
         layer.render(in: context)
-        return stride(from: 0, to: pixels.count, by: 4).filter { Int(pixels[$0]) + Int(pixels[$0 + 1]) + Int(pixels[$0 + 2]) > 200 }.count
+        var covered = 0
+        for at in stride(from: 0, to: pixels.count, by: 4) {
+            let light = Int(pixels[at]) + Int(pixels[at + 1]) + Int(pixels[at + 2]) // in a line of its own: Xcode 26 gives up on the sum inside a closure
+            if light > 200 { covered += 1 }
+        }
+        return covered
     }
 
     private func walk(seed: UInt64, steps: Int, talks: Bool = false) async throws {
