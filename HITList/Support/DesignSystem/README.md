@@ -137,7 +137,8 @@ every theme. Every text/surface pair passes WCAG AA (`ThemeTests`).
 | Smaller buttons in rows | `HITButtonStyle(.secondary, size: .small)` (28 pt; regular is 34) |
 | On/off | `Toggle(...).toggleStyle(.hit)` |
 | Date, priority, project, label, reminder tokens | `HITChip`, several in `HITChipRow` (wraps) |
-| A task's labels, or one label anywhere | `LabelsChip`; ask `HiddenFromClaude.shared.hides(name)`: the label that hides a task from Claude has a lock, a color of its own (`HiddenFromClaude.tint`) and, where there is room, its words (`HiddenFromClaudeMark(says: true)`), but only while Claude integration is on and it does hide |
+| A task's labels, or one label anywhere | `LabelsChip`; ask `HiddenFromClaude.shared.hides(name)`: the label that hides a task from Claude is gray (`HiddenFromClaude.gray`) with a lock, and its words stand in the labels card alone (`HiddenFromClaudeMark(says: true)`), elsewhere in `.help` and for VoiceOver; but only while Claude integration is on and it does hide |
+| A task that is hidden from Claude, in a row | `TaskRowTitleLine(isHidden: task.isHiddenFromClaude)`: a small gray lock (`TaskRowLock`) at the end of the title's line, and `task.labelsInARow` under it, which leaves the hiding label out |
 | A chip as a `Menu` label | `HITChipLabel` |
 | Text input | `HITField` (single or `axis: .vertical`); a `TextField` you can't replace: `.textFieldStyle(HITTextFieldStyle())` |
 | A task's description | `NotesBox` with a `NotesFormatter`: the words, their box, and the formatting buttons at its lower edge (below) |

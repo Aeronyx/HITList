@@ -6,8 +6,8 @@ import UIKit
 import AppKit
 #endif
 
-/// A task's labels as quick add and the editor show them: one chip for all of them, and one of its own for the label that hides the task
-/// from Claude (`HiddenFromClaude`).
+/// A task's labels as quick add and the editor show them: one chip for all of them, and a gray one of its own, with a lock, for the label
+/// that hides the task from Claude (`HiddenFromClaude`).
 ///
 /// The first chip is always the same one, whichever labels it shows: the labels card hangs from it, and stays open while they change.
 @MainActor
@@ -33,10 +33,10 @@ struct LabelsChip: View {
 
     var body: some View {
         let words = names.map { "@" + $0 }.joined(separator: " ")
-        let chip = HITChip(names.isEmpty ? "Labels" : hides ? "\(words) · \(HiddenFromClaude.words)" : words, systemImage: hides ? HiddenFromClaude.symbol : "tag",
-                           tint: names.isEmpty ? Theme.secondaryText : hides ? HiddenFromClaude.tint : PopoutTint.label,
+        let chip = HITChip(names.isEmpty ? "Labels" : words, systemImage: hides ? HiddenFromClaude.symbol : "tag",
+                           tint: names.isEmpty ? Theme.secondaryText : hides ? HiddenFromClaude.gray : PopoutTint.label,
                            isSelected: !names.isEmpty, size: .compact, speech: ChipSpeech.labels(names, hides: hides), action: action)
-        if hides { chip.help("Claude can’t see this task") } else { chip }
+        if hides { chip.help(HiddenFromClaude.words) } else { chip }
     }
 }
 
@@ -49,7 +49,7 @@ struct HiddenFromClaudeMark: View {
             Image(systemName: HiddenFromClaude.symbol).font(.system(size: 10, weight: .semibold))
             if says { Text(HiddenFromClaude.words).font(HITType.caption).lineLimit(1) }
         }
-        .foregroundStyle(HiddenFromClaude.tint)
+        .foregroundStyle(HiddenFromClaude.gray)
         .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(HiddenFromClaude.words)
@@ -64,15 +64,15 @@ extension HiddenFromClaude {
     typealias PlatformImage = NSImage
     #endif
 
-    /// The lock a text view draws in the place of the label's "@" (`HighlightLayoutManager`), `size` points large, in its color.
+    /// The lock a text view draws in the place of the label's "@" (`HighlightLayoutManager`), `size` points large.
     nonisolated static func lock(size: CGFloat) -> PlatformImage? {
         if let made = locks.object(forKey: size as NSNumber) { return made }
         #if os(iOS)
         let image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .bold))?
-            .withTintColor(UIColor(tint), renderingMode: .alwaysOriginal)
+            .withTintColor(UIColor(highlight), renderingMode: .alwaysOriginal)
         #else
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: size, weight: .bold).applying(.init(paletteColors: [NSColor(tint)])))
+            .withSymbolConfiguration(.init(pointSize: size, weight: .bold).applying(.init(paletteColors: [NSColor(highlight)])))
         #endif
         if let image { locks.setObject(image, forKey: size as NSNumber) }
         return image

@@ -75,7 +75,7 @@ private struct FilterChip: View {
     private var hides: Bool { suggestion.kind == .label && HiddenFromClaude.shared.hides(suggestion.title) }
 
     private var tint: Color {
-        if hides { return HiddenFromClaude.tint }
+        if hides { return HiddenFromClaude.gray }
         switch suggestion.kind {
         case .project: return Color(hex: "#5E81F4")
         case .label: return Color(hex: "#F76B15")

@@ -72,7 +72,7 @@ struct TaskRow: View {
                                step: byHand.map { hand in { hand.step(task.id, by: $0) } }, toggle: onToggleCompletion)
                 #if os(macOS)
                 .modifier(TaskRowTools(choice: TaskRowToolChoice(task, byHand: byHand != nil), id: task.id, byHand: byHand, title: task.title,
-                                       group: showProject ? task.project.map { ($0.name, $0.colorHex) } : nil,
+                                       hasLock: task.isHiddenFromClaude, group: showProject ? task.project.map { ($0.name, $0.colorHex) } : nil,
                                        compact: compactRows, isHeld: pickDateShown.wrappedValue,
                                        edit: { popouts?.open(task) }, reschedule: { calendar.toggle(pickDateShown) }))
                 #endif
@@ -114,7 +114,7 @@ struct TaskRow: View {
                             action: onToggleCompletion)
 
             VStack(alignment: .leading, spacing: ListMetrics.rowLineGap) {
-                TaskRowTitle(title: task.title, isChecked: isChecked)
+                TaskRowTitleLine(title: task.title, isChecked: isChecked, isHidden: task.isHiddenFromClaude)
                 // The description's first line, Todoist style; the popout shows the rest.
                 TaskRowNotes(notes: task.notes)
                 metaLine
@@ -176,8 +176,8 @@ struct TaskRow: View {
         }
         parts.reminder = Self.reminderText(for: task, now: now)
         parts.checklist = task.subtaskProgress
-        parts.labels = task.labelList.map(\.name)
-        parts.isHiddenFromClaude = parts.labels.contains(where: HiddenFromClaude.shared.hides)
+        parts.labels = task.labelsInARow.map(\.name)
+        parts.isHiddenFromClaude = task.isHiddenFromClaude
         if showProject { parts.group = task.project?.name }
         parts.notes = TaskNotes.firstLine(of: task.notes)
         return parts
@@ -204,7 +204,7 @@ struct TaskRow: View {
             }
             .lineLimit(1)
         } else if showProject, task.project != nil {
-            TaskMetaLine(items: metaItems(), fewerLabels: task.labelList.count > 1 ? metaItems(allLabels: false) : nil) {
+            TaskMetaLine(items: metaItems(), fewerLabels: task.labelsInARow.count > 1 ? metaItems(allLabels: false) : nil) {
                 groupItem
             }
         } else {
@@ -253,12 +253,13 @@ struct TaskRow: View {
                 MetaItem(checklist, systemImage: "checklist", tint: Theme.secondaryText)
                     .accessibilityLabel("\(checklist.replacingOccurrences(of: "/", with: " of ")) sub-tasks done")
             }
+            let labels = task.labelsInARow
             if allLabels {
-                ForEach(task.labelList) { label in labelItem(label) }
-            } else if let first = task.labelList.first(where: { HiddenFromClaude.shared.hides($0.name) }) ?? task.labelList.first {
+                ForEach(labels) { label in labelItem(label) }
+            } else if let first = labels.first {
                 labelItem(first)
-                MetaItem("+\(task.labelList.count - 1)", systemImage: nil, tint: Theme.secondaryText)
-                    .accessibilityLabel("\(task.labelList.count - 1) more labels")
+                MetaItem("+\(labels.count - 1)", systemImage: nil, tint: Theme.secondaryText)
+                    .accessibilityLabel("\(labels.count - 1) more labels")
             }
         }
         if differentiateWithoutColor, let priority = PriorityWords.shown(task.priorityValue, isChecked: isChecked) {
@@ -266,11 +267,9 @@ struct TaskRow: View {
         }
     }
 
-    /// In the label's own color; the one that hides the task from Claude with its lock (`HiddenFromClaude`).
+    /// In the label's own color.
     private func labelItem(_ label: TaskLabel) -> some View {
-        let hides = HiddenFromClaude.shared.hides(label.name)
-        return MetaItem("@" + label.name, systemImage: hides ? HiddenFromClaude.symbol : nil, tint: hides ? HiddenFromClaude.tint : Color(itemHex: label.colorHex),
-                        iconSize: hides ? 10 : 11, iconWidth: hides ? 9 : 12)
+        MetaItem("@" + label.name, systemImage: nil, tint: Color(itemHex: label.colorHex))
     }
 
     /// The Group with its dot at the line's trailing end; a hidden space keeps the line's height without one.
@@ -289,7 +288,7 @@ struct TaskRow: View {
         if let _ = task.dueDate, !hidesDay || task.hasDueTime || task.recurrence != nil { return true }
         if showProject, task.project != nil { return true }
         if reminderText(for: task, now: now) != nil { return true }
-        return !task.labelList.isEmpty || task.subtaskProgress != nil
+        return !task.labelsInARow.isEmpty || task.subtaskProgress != nil
     }
 
     /// The bell's text for an open task's own reminder still to come ("!15m", brief 48): "3:47 PM" today,
@@ -331,6 +330,12 @@ enum TaskRowMetrics {
     static let checkDrop: CGFloat = 0
     static let metaIconWeight: Font.Weight = .semibold
     #endif
+    /// The lock at the end of the title's line (`TaskRowLock`) has the room of a small symbol of the second line, so it stands right
+    /// above the Group's dot; the title keeps `lockGap` from it.
+    static let lockSize: CGFloat = 10
+    static let lockWidth: CGFloat = 12
+    static let lockGap: CGFloat = HITSpacing.s
+    static let lockRoom = lockGap + lockWidth
 }
 
 /// A row's second line with its Group at the trailing end (brief 106), yours and a shared task's alike: the first of
@@ -482,6 +487,45 @@ struct TaskRowTitle: View {
     }
 }
 
+/// A row's first line: the title and, where the task is hidden from Claude, the lock at the line's end (round 46; George: "just put the
+/// small grey … lock symbol on the outside of tasks that are @private so the user knows instantly when something is private without having
+/// to actually see the full tag").
+struct TaskRowTitleLine: View {
+    let title: String
+    let isChecked: Bool
+    let isHidden: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            TaskRowTitle(title: title, isChecked: isChecked)
+            if isHidden {
+                Spacer(minLength: TaskRowMetrics.lockGap)
+                TaskRowLock()
+            }
+        }
+    }
+}
+
+/// The small gray lock: always in the same column, above the Group's dot, whatever the title, so that the eye finds it on its way down a list.
+struct TaskRowLock: View {
+    /// The type of the line it ends, in whose middle it stands; nil: a row's title.
+    var font: Font?
+    @Environment(\.listIslandPlacement) private var islandPlacement
+
+    var body: some View {
+        // At every text size: a line with nothing on it says where its middle is.
+        Text(" ").font(font ?? HITType.taskTitle(for: islandPlacement)).hidden()
+            .frame(width: TaskRowMetrics.lockWidth)
+            .overlay {
+                Image(systemName: HiddenFromClaude.symbol)
+                    .font(.system(size: TaskRowMetrics.lockSize, weight: TaskRowMetrics.metaIconWeight))
+                    .foregroundStyle(HiddenFromClaude.gray)
+                    .accessibilityLabel(HiddenFromClaude.words)
+            }
+            .help(HiddenFromClaude.words)
+    }
+}
+
 /// The description's first line under the title, Todoist style, as words: no list's marker and no Markdown (round 44); nothing without one.
 struct TaskRowNotes: View {
     let notes: String
@@ -619,19 +663,16 @@ struct MetaItem: View {
     let systemImage: String?
     let tint: Color
     var iconSize: CGFloat = 11
-    /// The icon's room; a narrow one (the lock) needs less to stand as close to its words as the calendar does.
-    var iconWidth: CGFloat = 12
     /// The icon after the text (the Group at the trailing end of the line).
     var iconTrailing = false
     /// A step larger beside the upright island (`HITType.taskMeta(for:)`).
     @Environment(\.listIslandPlacement) private var islandPlacement
 
-    init(_ text: String?, systemImage: String?, tint: Color, iconSize: CGFloat = 11, iconWidth: CGFloat = 12, iconTrailing: Bool = false) {
+    init(_ text: String?, systemImage: String?, tint: Color, iconSize: CGFloat = 11, iconTrailing: Bool = false) {
         self.text = text
         self.systemImage = systemImage
         self.tint = tint
         self.iconSize = iconSize
-        self.iconWidth = iconWidth
         self.iconTrailing = iconTrailing
     }
 
@@ -651,7 +692,7 @@ struct MetaItem: View {
         if let systemImage {
             Image(systemName: systemImage)
                 .font(.system(size: iconSize, weight: TaskRowMetrics.metaIconWeight))
-                .frame(width: iconWidth)
+                .frame(width: 12)
                 // Its text says it ("Today", the Group's name); VoiceOver read the dot as "Circle". An item with no
                 // text (the repeat and switch glyphs) is labeled where it is made, and keeps its image.
                 .accessibilityHidden(true, isEnabled: text != nil)

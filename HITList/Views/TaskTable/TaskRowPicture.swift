@@ -65,9 +65,9 @@ final class TaskRowPicture: NSView {
 
     /// Whether the whole row can be had in ink. What is laid out by rules that only few rows need is left to SwiftUI.
     static func draws(_ facts: TaskRowFacts, in width: CGFloat) -> Bool {
-        let words = width - 2 * ListMetrics.horizontalInset - TaskRowHeight.titleInset
+        let words = width - 2 * ListMetrics.horizontalInset - TaskRowHeight.titleInset, title = facts.titleRoom(in: words)
         let items = facts.items(in: words)
-        guard LetterWidths.title.most(facts.title) <= words || TitleLines.isCertain(facts.title, width: words) else { return false }
+        guard LetterWidths.title.most(facts.title) <= title || TitleLines.isCertain(facts.title, width: title) else { return false }
         return max(TaskRowFacts.width(items), TaskRowFacts.width([facts.group].compactMap(\.self))) <= words
     }
 
@@ -119,14 +119,18 @@ final class TaskRowPicture: NSView {
         put(SymbolInk.of(facts.isChecked ? .check : .circle, facts.checkColor, scale: scale), facts.checkColor,
             in: CGRect(x: inset, y: y + TaskRowMetrics.checkDrop, width: TaskRowMetrics.checkSize + 2, height: TaskRowMetrics.lineHeight), context)
 
-        let lines = LetterWidths.title.most(facts.title) <= right - left ? 1 : TitleLines.count(facts.title, width: right - left)
+        let room = facts.titleRoom(in: right - left), lines = LetterWidths.title.most(facts.title) <= room ? 1 : TitleLines.count(facts.title, width: room)
         let words = CGFloat(lines) * TitleLines.line, height = max(TaskRowMetrics.lineHeight, words), top = y + (height - words) / 2
         if lines == 1, !facts.isChecked {
             context.setFillColor(NSColor(HITColor.text).cgColor)
             let title = SetWords.of(facts.title, HITType.rowTitleFont)
             put(title.line, x: left, baseline: top + title.baseline, context)
         } else {
-            draw(facts, in: CGRect(x: left, y: top, width: right - left, height: words), context)
+            draw(facts, in: CGRect(x: left, y: top, width: room, height: words), context)
+        }
+        if facts.isHidden {
+            put(SymbolInk.of(.lock, HiddenFromClaude.gray, scale: scale), HiddenFromClaude.gray,
+                in: CGRect(x: right - TaskRowMetrics.lockWidth, y: top, width: TaskRowMetrics.lockWidth, height: TitleLines.line), context)
         }
         y += height + ListMetrics.rowLineGap
 

@@ -200,6 +200,32 @@ final class TaskRowToolsTests: XCTestCase {
         }
     }
 
+    /// Nor is the lock of a task that is hidden from Claude: the buttons stand before it, as far apart as they are from each other, and a
+    /// Group's row and one without have them in the same place.
+    func testTheLockIsNotCovered() throws {
+        let suite = "TaskRowToolsTests.claude", settings = ClaudeSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), storeSuffix: nil)
+        let hidden = HiddenFromClaude.shared, group = Project(name: "Home"), secret = TaskLabel(name: "private")
+        (settings.isAllowed, settings.rule) = (true, ClaudeAccessRule(mode: .allExceptHidden))
+        HiddenFromClaude.shared = HiddenFromClaude(settings: settings)
+        defer {
+            HiddenFromClaude.shared = hidden
+            settings.defaults.removePersistentDomain(forName: suite)
+        }
+        context.insert(group)
+        context.insert(secret)
+        for task in try add("Write to the landlord") + add("Call the doctor", group: group) { task.labels = [secret] }
+        try add("Short")
+        open()
+        for row in 0..<2 {
+            page.hover(row: 2)
+            let rest = drawn(row)
+            page.hover(row: row)
+            let buttons = try XCTUnwrap(change(rest, drawn(row), from: 28), "row \(row)")
+            XCTAssertLessThan(buttons.maxY, 9 + 24, "beside the title")
+            XCTAssertEqual(buttons.maxX, 642.5, accuracy: 1.5, "row \(row): the lock's room before it, which is 652 to 664")
+        }
+    }
+
     /// What shows is what the task allows.
     func testWhatShowsIsWhatTheTaskAllows() throws {
         let open = try add("Open")[0], done = try add("Done")[0]

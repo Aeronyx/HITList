@@ -22,19 +22,24 @@ struct TaskRowHeight {
     /// More than the second line can be wide with the Group on it; none without a Group, whose line gives way in itself.
     private let metaMost: CGFloat?
     private let insets: CGFloat
+    /// Whether the title shares its line with the lock. Nil: not asked, as the title is too short for that to matter in any list (and a
+    /// task's labels are the store's to fetch).
+    private let hasLock: Bool?
 
     init(_ task: TaskItem, _ style: TaskRowStyle) {
-        self.init(title: task.title, notes: task.notes, metaMost: style.showsProject ? task.project.map { Self.most(task, group: $0.name) } : nil, style)
+        self.init(title: task.title, notes: task.notes, metaMost: style.showsProject ? task.project.map { Self.most(task, group: $0.name) } : nil,
+                  hasLock: { task.isHiddenFromClaude }, style)
     }
 
     /// A shared task's is laid out as one of yours (`SharedListsTests`), the faces in the line's height.
     init(_ row: SharedRow, _ style: TaskRowStyle) {
-        self.init(title: row.task.title.value, notes: row.task.notes.value, metaMost: style.showsProject ? Self.most(row) : nil, style)
+        self.init(title: row.task.title.value, notes: row.task.notes.value, metaMost: style.showsProject ? Self.most(row) : nil, hasLock: { false }, style)
     }
 
-    private init(title: String, notes: String, metaMost: CGFloat?, _ style: TaskRowStyle) {
+    private init(title: String, notes: String, metaMost: CGFloat?, hasLock: () -> Bool, _ style: TaskRowStyle) {
         self.title = title
         titleMost = LetterWidths.title.most(title)
+        self.hasLock = titleMost > Self.shortTitle ? hasLock() : nil
         hasNotes = TaskNotes.firstLine(of: notes) != nil
         insets = 2 * ListMetrics.rowInsets(compact: style.compact).top
         self.metaMost = metaMost
@@ -43,8 +48,9 @@ struct TaskRowHeight {
     /// `width`: the line's, with its insets. `facts`: what the row says, asked for only where the second line may not hold it all.
     func height(in width: CGFloat, scale: CGFloat = 2, facts: () -> TaskRowFacts) -> CGFloat {
         let words = width - 2 * ListMetrics.horizontalInset - Self.titleInset
-        var height = insets + ListMetrics.rowLineGap + Self.metaLine
-        height += titleMost <= words ? TaskRowMetrics.lineHeight : max(TaskRowMetrics.lineHeight, CGFloat(TitleLines.count(title, width: words)) * TitleLines.line)
+        var height = insets + ListMetrics.rowLineGap + Self.metaLine, title = words
+        if titleMost > words - TaskRowMetrics.lockRoom, hasLock ?? facts().isHidden { title -= TaskRowMetrics.lockRoom }
+        height += titleMost <= title ? TaskRowMetrics.lineHeight : max(TaskRowMetrics.lineHeight, CGFloat(TitleLines.count(self.title, width: title)) * TitleLines.line)
         if hasNotes { height += ListMetrics.rowLineGap + Self.notesLine }
         if let metaMost, metaMost > words {
             let facts = facts()
@@ -62,6 +68,9 @@ struct TaskRowHeight {
     static let notesLine = LetterWidths.line(of: HITType.rowNotesFont)
     static let metaLine = LetterWidths.line(of: HITType.rowMetaFont)
 
+    /// A title no longer than this has its one line in the narrowest list there is, lock or not: 276 points of it.
+    private static let shortTitle: CGFloat = 260
+
     /// More than a day and a time are in any language: "Wednesday 12:45 PM" is 118.
     private static let date: CGFloat = 200
 
@@ -72,8 +81,8 @@ struct TaskRowHeight {
         if task.dueDate != nil { most += date + gap }
         if task.reminderDate != nil { most += date + gap }
         if !(task.subtasks ?? []).isEmpty { most += 80 }
-        // Its "@", and the lock that one of them may have.
-        for label in task.labels ?? [] { most += letters.most(label.name) + 14 + 13 + gap }
+        // With its "@". (The one that hides the task is not among them: it may be a hair too much.)
+        for label in task.labels ?? [] { most += letters.most(label.name) + 14 + gap }
         return most
     }
 

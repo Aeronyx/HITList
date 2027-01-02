@@ -28,9 +28,9 @@ enum PopoutTint {
         }
     }
 
-    /// A phrase's own: the label that hides the task from Claude has a color of its own (`HiddenFromClaude`).
+    /// A phrase's own: the label that hides the task from Claude has no color, where the others have one (`HiddenFromClaude`).
     @MainActor static func token(_ token: QuickAddToken, priority: Priority) -> Color {
-        token.hidesFromClaude ? HiddenFromClaude.tint : self.token(token.kind, priority: priority)
+        token.hidesFromClaude ? HiddenFromClaude.highlight : self.token(token.kind, priority: priority)
     }
 }
 
@@ -245,9 +245,7 @@ struct LabelsChipPopover: View {
                         row(label.name, color: Color(itemHex: label.colorHex))
                     }
                     if !query.isEmpty, !labels.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame }) {
-                        HITMenuRow(title: "Create “@\(query)”", systemImage: "plus", iconTint: Theme.accent, accessory: .none, action: createTyped) {
-                            if HiddenFromClaude.shared.hides(query) { HiddenFromClaudeMark(says: true) }
-                        }
+                        row("Create “@\(query)”", hides: HiddenFromClaude.shared.hides(query), systemImage: "plus", iconTint: Theme.accent, action: createTyped)
                     }
                 }
             }
@@ -260,10 +258,22 @@ struct LabelsChipPopover: View {
 
     private func row(_ name: String, color: Color) -> some View {
         let hides = HiddenFromClaude.shared.hides(name)
-        return HITMenuRow(title: "@" + name, systemImage: isSelected(name) ? "checkmark.square.fill" : "square",
-                          iconTint: !isSelected(name) ? Theme.secondaryText : hides ? HiddenFromClaude.tint : color, accessory: .none,
-                          action: { onToggle(name) }) {
-            if hides { HiddenFromClaudeMark(says: true) }
+        return row("@" + name, hides: hides, systemImage: isSelected(name) ? "checkmark.square.fill" : "square",
+                   iconTint: !isSelected(name) ? Theme.secondaryText : hides ? HiddenFromClaude.gray : color) { onToggle(name) }
+    }
+
+    /// The label that hides a task from Claude says so beside its name, and under it where the card has no room for both (the iPhone).
+    @ViewBuilder
+    private func row(_ title: String, hides: Bool, systemImage: String, iconTint: Color, action: @escaping () -> Void) -> some View {
+        if hides {
+            ViewThatFits(in: .horizontal) {
+                HITMenuRow(title: title, systemImage: systemImage, iconTint: iconTint, accessory: .none, action: action) { HiddenFromClaudeMark(says: true) }
+                HITMenuRow(title: title, subtitle: HiddenFromClaude.words, systemImage: systemImage, iconTint: iconTint, accessory: .none, action: action) {
+                    HiddenFromClaudeMark().accessibilityHidden(true)
+                }
+            }
+        } else {
+            HITMenuRow(title: title, systemImage: systemImage, iconTint: iconTint, accessory: .none, action: action) { EmptyView() }
         }
     }
 

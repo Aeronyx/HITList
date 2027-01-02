@@ -426,9 +426,9 @@ struct UpcomingBoard: View {
             case .own(let task): TaskDrag.begin(.init(task))
             case .shared(let row): TaskDrag.begin(.init(row))
             }
-        } preview: { DragPreview(title: entry.filterTitle) }
+        } preview: { DragPreview(title: entry.filterTitle, isHidden: entry.ownTask?.isHiddenFromClaude ?? false) }
         #else
-        .draggable(TaskRescheduling.dragPayload(for: entry.id)) { DragPreview(title: entry.filterTitle) }
+        .draggable(TaskRescheduling.dragPayload(for: entry.id)) { DragPreview(title: entry.filterTitle, isHidden: entry.ownTask?.isHiddenFromClaude ?? false) }
         #endif
         .accessibilityAction(named: "Open") { onOpen(entry) }
     }
