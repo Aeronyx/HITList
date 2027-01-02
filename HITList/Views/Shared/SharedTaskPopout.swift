@@ -522,11 +522,11 @@ struct SharedTaskPopout: View {
 
     /// Reopening happens in place; completing fills the check, plays the usual feedback, then closes with the toast.
     private func toggleCompletion(_ row: SharedRow) {
+        guard !completing else { return } // first, as in your own task's editor: here a second press would open it again for everybody
         if row.task.isCompleted {
             perform { try rows.setCompleted(false, row) }
             return
         }
-        guard !completing else { return }
         TapAnswer.give(.completed) { completing = true } then: {
             CompletionFeedback.shared.taskCompleted()
             commit(row)

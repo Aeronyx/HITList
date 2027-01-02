@@ -37,7 +37,7 @@ final class TapWatch {
     private var frontSince: TimeInterval
     private var observer: NSObjectProtocol?
 
-    /// A tap whose answer came late, until its line is written.
+    /// A tap whose answer came late, until the work behind it is done. Its line is written a second later, and once.
     private struct Late {
         let kind: TapAnswer.Kind
         let tapped: TimeInterval
@@ -57,7 +57,7 @@ final class TapWatch {
         frontSince = clock()
     }
 
-    /// From the app's start: hears when the app comes to the front, and on iOS when a finger lifts.
+    /// From the app's start: hears when the app comes to the front, when a finger lifts, and on the Mac of clicks and keys.
     func start() {
         guard observer == nil else { return }
         #if os(iOS)
@@ -65,6 +65,7 @@ final class TapWatch {
         LiftedFinger.watch()
         #else
         let front = NSApplication.didBecomeActiveNotification
+        PressedButton.watch()
         #endif
         observer = NotificationCenter.default.addObserver(forName: front, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.cameToTheFront() }
@@ -110,6 +111,7 @@ final class TapWatch {
             guard let self else { return }
             self.note("list", since: from)
             guard let late = self.late else { return }
+            self.late = nil
             // A moment for the sound, which begins when it can.
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(1))
@@ -119,7 +121,6 @@ final class TapWatch {
     }
 
     private func tell(_ tap: Late) {
-        late = nil
         write(Self.words(tap.kind, late: tap.answered - tap.tapped), Self.fields(pieces, tapped: tap.tapped, answered: tap.answered, inFront: tap.inFront, sound: sound.since(tap.tapped)))
     }
 
@@ -146,15 +147,16 @@ final class TapWatch {
         return fields
     }
 
-    /// When the last tap, click or key was made, by its own clock: this app may hear of it late, and that is what is to be known.
+    /// When the tap, the click or the key was made that the app has just heard of, by its own clock: it may have waited to be heard, and that
+    /// is what is to be known. Nil where the last one was heard of a while ago: a spoken task is added a second or two after Return, VoiceOver
+    /// presses with no event at all, and neither was late.
     static func lastTap() -> TimeInterval? {
         #if os(iOS)
-        // Of this very tap, which the app has just heard of: not the one before a Return on a keyboard.
-        LiftedFinger.last.flatMap { CACurrentMediaTime() - $0.heard < 0.5 ? $0.lifted : nil }
+        let last = LiftedFinger.last
         #else
-        guard let event = NSApp?.currentEvent, [.leftMouseUp, .leftMouseDown, .keyDown].contains(event.type) else { return nil }
-        return event.timestamp
+        let last = PressedButton.last
         #endif
+        return last.flatMap { CACurrentMediaTime() - $0.heard < 0.5 ? $0.made : nil }
     }
 }
 
@@ -168,10 +170,25 @@ final class SoundWait: @unchecked Sendable {
     func since(_ moment: TimeInterval) -> TimeInterval? { lock.withLock { last.flatMap { $0.asked >= moment ? $0.took : nil } } }
 }
 
-#if os(iOS)
+#if os(macOS)
+/// Hears of every click and key as the app takes it from its queue, and lets it go on its way.
+@MainActor
+private enum PressedButton {
+    private(set) static var last: (made: TimeInterval, heard: TimeInterval)?
+    private static var monitor: Any?
+
+    static func watch() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .keyDown]) { event in
+            last = (event.timestamp, CACurrentMediaTime())
+            return event
+        }
+    }
+}
+#else
 /// Hears when a finger leaves the screen, and takes no touch from anybody: SwiftUI's buttons say that they were pressed, not when.
 private final class LiftedFinger: UIGestureRecognizer, UIGestureRecognizerDelegate {
-    private(set) static var last: (lifted: TimeInterval, heard: TimeInterval)?
+    private(set) static var last: (made: TimeInterval, heard: TimeInterval)?
     private static var observer: NSObjectProtocol?
 
     /// Every window of the app, as it becomes key (as `CaretTaps` does).

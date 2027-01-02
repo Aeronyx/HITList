@@ -303,6 +303,7 @@ final class PopoutController {
         setTask(nil)
         dismissAddedToast()
         update { $0.openQuickAdd(context ?? listContext, placement: placement) }
+        shadeTheScreen(for: state) // no card, no dark
     }
 
     func closeQuickAdd() { update { $0.closeQuickAdd() } }
@@ -363,6 +364,14 @@ final class PopoutController {
         if let id = state.quickAdd?.id { Self.liveCards.remove(id) }
     }
 
+    /// Dark as long as a card floats that is not on its way out, whatever `openQuickAdd` has said before there was one. Told twice, as `state` is.
+    private func shadeTheScreen(for state: PopoutState) {
+        let shades = state.isFloatingQuickAddOpen && !state.isQuickAddClosing
+        guard shadesTheScreen != shades else { return }
+        shadesTheScreen = shades
+        withMutation(keyPath: \.shadesTheScreen) {}
+    }
+
     /// Every change to what is popped out goes through here: when a quick-add card goes (closed, replaced
     /// by another card or by a task), its stored draft goes with it. A change that leaves the state as it was
     /// (closing everything on a tab switch with nothing open) writes nothing, so nothing that reads it is
@@ -383,8 +392,7 @@ final class PopoutController {
             inlineKey = inline
             withMutation(keyPath: \.inlineKey) {}
         }
-        let shades = next.isFloatingQuickAddOpen && !next.isQuickAddClosing
-        if shadesTheScreen != shades { shadesTheScreen = shades }
+        shadeTheScreen(for: next)
         writes += 1
         let after = state.quickAdd?.id
         guard before != after else { return }

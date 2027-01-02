@@ -1047,12 +1047,14 @@ struct TaskPopout: View {
     /// Un-completing happens in place. Completing fills the check before anything else (`TapAnswer`), plays the usual feedback and saves;
     /// when the check has been seen the popout closes with the "Completed" toast (and its Undo).
     private func toggleCompletion() {
+        // First of all: the task is completed from the first press on, and a second one before the card has closed (a double click, a press
+        // that waited for a busy app) is no wish to open it again (the review of brief 248).
+        guard !completing else { return }
         if task.isCompleted {
             TaskActions.toggleCompletion(task, in: context)
             rescheduleNotifications()
             return
         }
-        guard !completing else { return }
         TapAnswer.give(.completed) { completing = true } then: {
             CompletionFeedback.shared.taskCompleted()
             // Typing lands with it: completing is as deliberate as Confirm.
