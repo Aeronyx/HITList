@@ -1,0 +1,31 @@
+name: Probe
+# Temporary: master as it is to be pushed, twice on macOS 26.
+on:
+  push:
+    branches: ['probe/**']
+permissions:
+  contents: read
+env:
+  HITLIST_TEST_LOGS: ${{ github.workspace }}/build.noindex/test-logs
+  HITLIST_TEST_PARTS: 3
+jobs:
+  one:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          x="$(printf '%s\n' /Applications/Xcode_*.app | sort -V | tail -1)"; sudo xcode-select -s "$x/Contents/Developer"; echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$GITHUB_ENV"
+      - run: scripts/test.sh --unsigned scripts core macos
+      - if: failure()
+        run: grep -rhaE "error:" build.noindex/test-logs | cut -c1-500 | awk '!a[$0]++' | head -100
+  two:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          x="$(printf '%s\n' /Applications/Xcode_*.app | sort -V | tail -1)"; sudo xcode-select -s "$x/Contents/Developer"; echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$GITHUB_ENV"
+      - run: scripts/test.sh --unsigned scripts core macos
+      - if: failure()
+        run: grep -rhaE "error:" build.noindex/test-logs | cut -c1-500 | awk '!a[$0]++' | head -100
