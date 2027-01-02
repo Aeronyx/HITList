@@ -79,6 +79,8 @@ session's simulator, never quit George's `/Applications/HITList.app`, and quit a
 - **A write to `AppGroup.defaults` brings every view with an `@AppStorage` up to date**, whichever key it was. What the app notes for itself goes through `AppGroup.notes`.
 - **Lists read `popouts.inlineKey`**, never `popouts.state`: that is told of with every added task.
 - `ModelContext` keeps none of its rows: a row nobody holds is gone before `didSave`.
+- **Before 27 a Group's tasks set from the Group's side** (`group.tasks = …`) end the process now and then ("Never access a full future backing data"). Set a task's Group.
+- XCUITest finds no point to press of some buttons now and then and presses nowhere ("Computed hit point {-1, -1}" in the log): press the button's coordinate.
 - `-responseAutopilot YES -autopilotPlan taps` measures a tap's answer; `-seedGrownStore 150,4800,8,5` makes a store of George's shape (few Groups, many tasks in each); `ResponseSampler` takes the main thread's stacks from inside the app.
 - **The sync log's "Waiting to go" is the engine's time, not the main thread's.** The supervisor misread it and told George so.
 - Sounds: `dev/sounds/guns.py <folder> --install <shot> <other shot> <load> <other load>` puts a pick into the app; `measure.py --room` is the loudness to go by.
