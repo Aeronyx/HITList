@@ -237,12 +237,13 @@ final class MacChromeTests: XCTestCase {
 
     /// The window coming back (a Dock click, ⌘Tab) or becoming key again does the same.
     func testBecomingKeyAgainDoesNotHandTheFieldTheKeyboard() throws {
-        let (window, host, focusGuard, _) = try sidebarWindow()
+        let (window, host, _, _) = try sidebarWindow()
         defer { tearDown(window) }
         let field = try XCTUnwrap(textField(in: host))
         spin(WindowFocusGuard.settleTime + 0.1)
-        focusGuard.windowDidResignKey()
-        focusGuard.windowDidBecomeKey()
+        // As the system tells it: the guard listens.
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         window.makeFirstResponder(field)
         spin(0.3)
         XCTAssertFalse(window.firstResponder is NSText)
@@ -313,6 +314,13 @@ final class MacChromeTests: XCTestCase {
         XCTAssertFalse(window.firstResponder is NSText, "a click elsewhere takes the field's keyboard back first")
     }
 
+    /// A window of which only the test says when it becomes key and when not. The system says so when it gets to it, and on a busy Mac that
+    /// was after the click: the guard took the field's keyboard back, as it should for a window that has just become key (1.0.5's push).
+    private final class ToldWindow: NSWindow {
+        override func becomeKey() {}
+        override func resignKey() {}
+    }
+
     /// A window holding the real `SidebarView` with its search field, and the window's focus guard attached the way
     /// `SplitContent` attaches it.
     private func sidebarWindow() throws -> (NSWindow, NSView, WindowFocusGuard, SidebarSearch) {
@@ -330,8 +338,8 @@ final class MacChromeTests: XCTestCase {
             .frame(width: 260, height: 500)
             .preferredColorScheme(.dark)
         let size = CGSize(width: 260, height: 500)
-        let window = NSWindow(contentRect: NSRect(origin: CGPoint(x: -4000, y: -4000), size: size), styleMask: [.titled],
-                              backing: .buffered, defer: false)
+        let window = ToldWindow(contentRect: NSRect(origin: CGPoint(x: -4000, y: -4000), size: size), styleMask: [.titled],
+                                backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: root)
         host.frame = NSRect(origin: .zero, size: size)
