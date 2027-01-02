@@ -237,5 +237,22 @@ final class Review248MacTests: XCTestCase {
         stage.wait(1.6)
         XCTAssertEqual(lines, [], "nobody waited")
     }
+
+    /// One late answer is one line, also when the next circle is pressed within the second that the line waits for its sound.
+    func testALateAnswerIsToldOfOnce() {
+        var now: TimeInterval = 1000, tapped: TimeInterval = 1000, lines: [String] = []
+        let watch = TapWatch(clock: { now }, tappedAt: { tapped }, write: { words, _ in lines.append(words) })
+        now += 0.6
+        TapAnswer.give(.completed, watch: watch, {}, then: {})
+        EventLoop.wait(0.2)
+        for _ in 0..<3 {
+            tapped = now
+            now += 0.01
+            TapAnswer.give(.completed, watch: watch, {}, then: {})
+            EventLoop.wait(0.1)
+        }
+        EventLoop.wait(2.5)
+        XCTAssertEqual(lines.count, 1, "\(lines)")
+    }
 }
 #endif
