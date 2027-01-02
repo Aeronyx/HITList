@@ -19,7 +19,7 @@ final class QuickAddHeightTests: XCTestCase {
     private var suites: [String] = []
 
     override func tearDown() async throws {
-        for key in ["debugCardError", "debugAskDiscard"] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in ["debugCardError", "debugAskDiscard"] { UserDefaults.pretend(nil, for: key) }
         for suite in suites { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     }
 
@@ -112,9 +112,9 @@ final class QuickAddHeightTests: XCTestCase {
         let empty: [(Form, CGFloat)] = [(.phone, 151), (.panel, 115)]
         #endif
         let plain = try measure(empty.flatMap { [($0.0, .empty), ($0.0, .twoLines)] }, "228 the cards, empty and with two lines")
-        UserDefaults.standard.set("No task was added.", forKey: "debugCardError")
+        UserDefaults.pretend("No task was added.", for: "debugCardError")
         let wrong = try measure(empty.map { ($0.0, .error) }, "228 the cards with an error")
-        UserDefaults.standard.removeObject(forKey: "debugCardError")
+        UserDefaults.pretend(nil, for: "debugCardError")
         for (form, expected) in empty {
             let one = try height(plain, form, .empty)
             XCTAssertEqual(one, expected, accuracy: 1, "\(form)")
@@ -129,7 +129,7 @@ final class QuickAddHeightTests: XCTestCase {
     #if os(macOS)
     /// "Discard this task?" is a row of the card's own under a hairline: beside its buttons in a list, over them in the board's column.
     func testTheQuestionAddsARowOfItsOwn() throws {
-        UserDefaults.standard.set(true, forKey: "debugAskDiscard")
+        UserDefaults.pretend(true, for: "debugAskDiscard")
         let asks = try measure([(.inline, .asks), (.board, .asks)], "228 the cards as they ask")
         let button = HITButtonStyle.Size.small.height
         XCTAssertEqual(try height(asks, .inline, .asks), 87 + 1 + HITSpacing.m + button + QuickAddPopout.Metrics.inline.bottom, accuracy: 1)

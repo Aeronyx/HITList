@@ -381,7 +381,7 @@ final class PickerTests: XCTestCase {
     /// take one, and wrote "!1 hour before" for "!10 minutes before" (1.0.1's preflight: the person's own mouse lay in the
     /// corner of the screen where the test above opens its window). Once it moves, the row under it is Return's.
     func testTheMouseTakesARowOnlyOnceItMoves() throws {
-        try XCTSkipUnless(MadeUpMouse.isFelt, "this macOS gives SwiftUI no hover for a made-up event")
+        try MadeUpMouse.needed()
         let first = "Call mom 5pm !10 minutes before "
         try withQuickAddCard { card in
             // Where the second row will be: the card stays where it is, so every list of "!1" opens there.

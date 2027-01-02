@@ -261,7 +261,7 @@ final class SortByHandTests: XCTestCase {
 
     /// Sorted by hand SwiftUI still counts the rows, and the mouse draws none again.
     func testTheMouseDrawsNoRowAgainByHand() throws {
-        try XCTSkipUnless(MadeUpMouse.isFelt, "this macOS gives SwiftUI no hover for a made-up event")
+        try MadeUpMouse.needed()
         try add("One", "Two", "Three", "Four")
         defaults.set("manual", forKey: Preferences.inboxSort)
         open(.inbox)

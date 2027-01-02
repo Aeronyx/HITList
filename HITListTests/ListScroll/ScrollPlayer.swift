@@ -164,11 +164,10 @@ enum LiveScroll {
 
     /// The moments at which the main thread had caught up with the list, for as long as the scroll took.
     static func run(_ scroll: NSScrollView, from: CGFloat, to: CGFloat, step: CGFloat, laps: Int = 1, each: @escaping () -> Void = {}) -> [Beat] {
-        let defaults = UserDefaults.standard
         let settings: [String: Any] = ["NSScrollViewLiveScrollMinValue": Double(from), "NSScrollViewLiveScrollMaxValue": Double(to),
                                        "NSScrollViewLiveScrollStepSize": Double(step), "NSScrollViewLiveScrollLaps": laps]
-        for (name, value) in settings { defaults.set(value, forKey: name) }
-        defer { for name in settings.keys { defaults.removeObject(forKey: name) } }
+        for (name, value) in settings { UserDefaults.pretend(value, for: name) }
+        defer { for name in settings.keys { UserDefaults.pretend(nil, for: name) } }
         var beats: [Beat] = [], hasEnded = false, last = ScrollPlayer.worked
         let clip = scroll.contentView
         clip.postsBoundsChangedNotifications = true

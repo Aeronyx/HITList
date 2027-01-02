@@ -92,6 +92,8 @@ One reviewer for 248. The supervisor's own: the merge, the suites, GitHub's macO
 - **What the full depth found the first time**, after an everyday run without a failure: a row of the Mac's list with an empty line in it, where a title's word with a soft hyphen meets the end of a line (in 1.0.4 too; SwiftUI is asked for such
   titles now, and 36,000 rows by chance agree with the screen to the pixel); a test that read its clock a moment too soon; and a new one that walked through the whole app for nine minutes, and takes a minute and a half now. The first two had passed
   "on a second try": that line is worth reading every time.
+- **A third pass failed** with nine tests, and none of it was the app's: while George uses the Mac, SwiftUI answers no made-up mouse anywhere (a watcher beside the tests showed it); their own text replacements came into a typing test; and one
+  process's pretend error stood in another's "Add task" card, as all ten have the app's settings in common. All three are kept out now (`MadeUpMouse.swift`), so the release can run while George works on the Mac.
 - **The iPhone's suite** (iOS 27.2 simulator): 3,842 tests, 0 failures, 12 skipped.
 - **Screen tests** on an iPhone 16: 273 of 75 classes. Seven failed at first: three because the simulator had once seen a hardware keyboard, one that waited for a menu for a minute and one for the calendar (both pass alone), and two whose own steps were wrong
   (Browse opens where it was left; a tip's popover takes the first press). No fault of the app among them. An iPhone SE, the folded and the open Duo and an iPad for what differs there (`build.noindex/r46/249/` on George's Mac).

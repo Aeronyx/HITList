@@ -56,7 +56,11 @@ How George works with you:
   `TEST_RUNNER_HITLIST_STORE_SUFFIX=<a name>`; five tests want the plain name and fail then (`AppGroupTests` three, `SeedingTests`
   one, `SyncRecoveryTests` one): run those classes without it.
 - **No Mac test sees the mouse of whoever runs it** (`HITListTests/MadeUpMouse.swift`, since 1.0.1): SwiftUI reports a mouse at rest over what appears
-  under it, and George's lay in the corner where the tests open their windows. A test that needs a mouse uses `MadeUpMouse.move(over:to:)`.
+  under it, and George's lay in the corner where the tests open their windows. A test that needs a mouse begins
+  with `try MadeUpMouse.needed()` and uses `MadeUpMouse.move(over:to:)`. Needed, because while somebody uses this Mac SwiftUI answers no made-up mouse in any app: such a test waits for its end, is
+  skipped, or is excused if it lost the mouse halfway. George's text replacements, quotes and dashes are kept out in the same file (round 46).
+- **The ten processes of the Mac's tests have the app's settings in common.** What a test writes into `UserDefaults.standard` is in all of them at once: it writes there with `UserDefaults.pretend(_:for:)`, which
+  is for its own process alone. And a test "passed on a second try" has said something: read it (`build.noindex/logs/second-tries.log`) before calling a run green.
 - **A failed app test gets a second try, alone** (`scripts/test.sh`, since 1.0.1): up to three, never after a crash or a failed build. The summary and
   `build.noindex/logs/second-tries.log` name them. Look at each one: 1.0.1's was the app's own fault.
 - **A race that only GitHub shows** (round 45): start the test here with `-test-iterations 300 -run-tests-until-failure` and slow its host down, `taskpolicy -b -p <pid>`. What

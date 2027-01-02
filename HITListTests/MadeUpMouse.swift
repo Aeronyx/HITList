@@ -2,8 +2,20 @@ import Foundation
 #if os(macOS)
 import AppKit
 import SwiftUI
+import XCTest
 @testable import HITList
 #endif
+
+extension UserDefaults {
+    /// A setting for this process alone, before all others; nil takes it back. The Mac's tests run in ten processes that have the app's settings in
+    /// common: what one of them writes into `standard` is in all of them at once (before 1.0.5's release the error that `QuickAddHeightTests` gives
+    /// its card stood for a second in another's, and "Add task" opened a line taller). So a test writes there with this.
+    static func pretend(_ value: Any?, for key: String) {
+        var own = standard.volatileDomain(forName: argumentDomain)
+        own[key] = value
+        standard.setVolatileDomain(own, forName: argumentDomain)
+    }
+}
 
 /// Made once, as the test bundle loads (its principal class, `project.yml`).
 @objc(HITListTestsStart) final class HITListTestsStart: NSObject {
@@ -44,9 +56,9 @@ private enum PromptWaits {
 /// macOS puts the person's own text replacements, and its corrections, quotes and dashes, into any text view while one types, a test's too. Before
 /// 1.0.5's release "://" became the shrug of whoever sat there, in the middle of `NotesAnythingTests`. For this process alone they are off.
 private func keepThePersonsWordsOut() {
-    var own = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-    for what in ["SpellingCorrection", "QuoteSubstitution", "DashSubstitution", "PeriodSubstitution", "Capitalization"] { own["NSAutomatic\(what)Enabled"] = false }
-    UserDefaults.standard.setVolatileDomain(own, forName: UserDefaults.argumentDomain)
+    for what in ["SpellingCorrection", "QuoteSubstitution", "DashSubstitution", "PeriodSubstitution", "Capitalization"] {
+        UserDefaults.pretend(false, for: "NSAutomatic\(what)Enabled")
+    }
     // No setting says this one: a text view asks the checker as it is made.
     if let method = class_getClassMethod(NSSpellChecker.self, #selector(getter: NSSpellChecker.isAutomaticTextReplacementEnabled)) {
         let no: @convention(block) (AnyObject) -> Bool = { _ in false }
@@ -144,13 +156,35 @@ private func keepThePersonsWordsOut() {
         (left + entered + moved).forEach { $0() }
     }
 
-    /// Whether SwiftUI's hover answers it: a test that needs it skips where it does not. Asked before each of them, and with some patience: on
-    /// 2027-01-02 no test app on the Mac felt it for half a minute, for a reason nobody found, and nine tests failed in the last look before 1.0.5's
-    /// release. Where it is not felt within that time it is not asked again: that is a macOS that gives no hover for a made-up event.
-    static var isFelt: Bool {
+    /// The first thing in a test that cannot do without it.
+    ///
+    /// While somebody uses this Mac, SwiftUI's hover answers no made-up mouse, in no window of any app, for as long as they go on (a watcher beside
+    /// the tests, 2027-01-02: eight tests of `TaskRowToolsTests` at once in the last look before 1.0.5's release). Such a moment is waited out, for
+    /// a while. The test is skipped if it does not end, and what fails in the middle of it, as the mouse is lost, is excused.
+    static func needed() throws {
+        try XCTSkipUnless(isFelt, "no made-up mouse is felt: somebody uses this Mac, or its macOS gives no hover for a made-up event")
+        wasLost = false
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        options.issueMatcher = { _ in MainActor.assumeIsolated { isLostNow() } }
+        XCTExpectFailure("the made-up mouse was lost while this test ran", options: options)
+    }
+
+    /// Whether what just went wrong did so without a mouse; from then on all of the test did.
+    static func isLostNow() -> Bool {
+        if !wasLost { wasLost = !answers() }
+        return wasLost
+    }
+
+    private static var wasLost = false
+    /// For a test of this alone: as if somebody began to type.
+    static var isLostForATest = false
+
+    private static var isFelt: Bool {
         guard !isNeverFelt else { return false }
         let end = ProcessInfo.processInfo.systemUptime + 20
         repeat { if answers() { return true } } while ProcessInfo.processInfo.systemUptime < end
+        // Not asked again in this process: it may be a macOS that never does.
         isNeverFelt = true
         return false
     }
@@ -158,6 +192,7 @@ private func keepThePersonsWordsOut() {
     private static var isNeverFelt = false
 
     private static func answers() -> Bool {
+        guard !isLostForATest else { return false }
         final class Heard { var it = false }
         let heard = Heard()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 80), styleMask: [.borderless], backing: .buffered, defer: false)

@@ -18,7 +18,7 @@ final class TaskRowToolsTests: XCTestCase {
     private let today = Calendar.current.startOfDay(for: Date())
 
     override func setUp() async throws {
-        try XCTSkipUnless(MadeUpMouse.isFelt, "this macOS gives SwiftUI no hover for a made-up event")
+        try MadeUpMouse.needed()
         container = ModelContainerFactory.preview()
         popouts = PopoutController(draftDefaults: UserDefaults(suiteName: "TaskRowToolsTests")!, sharedRows: SharedRows(store: { nil }))
     }
@@ -71,6 +71,17 @@ final class TaskRowToolsTests: XCTestCase {
     }
 
     private func isMarked(_ row: Int, at rest: NSBitmapImageRep) -> Bool { change(rest, drawn(row)) != nil }
+
+    // MARK: The mouse itself
+
+    /// What fails while no mouse is felt is no fault of the rows; what fails with one is.
+    func testAMouseThatIsLostIsExcusedAndNothingElse() {
+        XCTAssertFalse(MadeUpMouse.isLostNow())
+        MadeUpMouse.isLostForATest = true
+        XCTFail("this one is excused")
+        MadeUpMouse.isLostForATest = false
+        XCTFail("and so is the rest of the test, whose mouse has gone")
+    }
 
     // MARK: What shows
 

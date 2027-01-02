@@ -247,7 +247,7 @@ final class DateMenuWindowTests: XCTestCase {
 
     /// A row's calendar button: the menu under the row, ending where the row does, and a day moves the task.
     func testARowsMenuHangsUnderTheRow() throws {
-        try XCTSkipUnless(MadeUpMouse.isFelt, "this macOS gives SwiftUI no hover for a made-up event")
+        try MadeUpMouse.needed()
         stage = try MacListStage(tasks: 5, size: NSSize(width: 1000, height: 680))
         let row = try XCTUnwrap((0..<stage.table.numberOfRows).compactMap { stage.rowView($0) }.filter { $0.frame.height > 30 }.dropFirst().first)
         let place = row.convert(row.bounds, to: nil)

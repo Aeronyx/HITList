@@ -98,7 +98,7 @@ final class HoverCoverTests: XCTestCase {
     private static var kept: [ModelContainer] = []
 
     override func setUp() async throws {
-        try XCTSkipUnless(MadeUpMouse.isFelt, "this macOS gives SwiftUI no hover for a made-up event")
+        try MadeUpMouse.needed()
         ClearSheets.isOn = true
     }
 

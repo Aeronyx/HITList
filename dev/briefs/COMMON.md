@@ -90,6 +90,9 @@ session's simulator, never quit George's `/Applications/HITList.app`, and quit a
   `DescriptionEditorUITests` then fail on places. Ask a fresh one before looking for a fault.
 - Xcode 26 gives up on a sum of three `Int(…)` inside a closure: write it out.
 - A session's shell may stand in another checkout than one thinks: a commit of the briefs went to `master` that way. `git -C` or `cd` in every command.
+- **The Mac's tests and whoever sits at the Mac** (found in the release's own preflight): a test that needs a mouse begins with `try MadeUpMouse.needed()`; a setting that a test makes up goes in with `UserDefaults.pretend(_:for:)`, never
+  `UserDefaults.standard.set`, as ten test processes have those in common; a seed has to decide everything that is drawn by chance (`shuffled(using:)`), or a failure can't be had again; and a new test is timed at full depth
+  (`scripts/mac-tests.sh --whole YourTests`): over half a minute, George waits for it in every release.
 
 ## Round 46 (2027-01-02, night, for 1.0.5; briefs 248 to 250; `ROUND-46.md` says why and who owns what)
 

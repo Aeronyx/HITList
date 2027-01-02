@@ -83,7 +83,7 @@ final class MacListScrollTests: XCTestCase {
 
     /// The mouse comes to a row, and the live one with its two tools is there; it goes on, and stops where the list scrolls under it.
     func testTheRowUnderTheMouseIsLiveAndHovered() throws {
-        try XCTSkipUnless(MadeUpMouse.isFelt, "SwiftUI's hover does not answer a made-up mouse on this macOS")
+        try MadeUpMouse.needed()
         try open(.inbox)
         try skipWhereNoRowIsInk()
         MadeUpMouse.leave()
