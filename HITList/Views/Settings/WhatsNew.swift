@@ -26,7 +26,7 @@ enum WhatsNew {
             "iPhone: the Flipboard is at the top left of Inbox, Today and Upcoming. Or hold Today, and its button turns over.",
             "iPhone: “Undo” and “Added” are back beside the +, with nothing in their way.",
             "A task labeled @private has a small gray lock at the end of its title, and quick add shows a lock as soon as @private is complete.",
-            "New sounds, cut from recordings of real guns. The shot is quieter than before. Settings → Extras has another of each.",
+            "New sounds: a ricochet as you complete a task, and a softer loading sound as you add one. Settings → Extras has another of each.",
         ]),
         // 1.0.4 (round 45): George's notes on 1.0.3, and the reviews it went out without.
         Entry(version: "1.0.4", items: [

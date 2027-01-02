@@ -32,8 +32,8 @@ Flipboard, on the iPhone:
 
 Sounds:
 
-- **New sounds, cut from recordings of real guns.** Completing a task fires a shot, quieter than before; adding one loads the gun, the deep clack first and the bright one second. Settings → Extras has another of each, and Classic still brings back
-  Bubble and Drop.
+- **New sounds, a cartoon's this time.** Completing a task is a ricochet that whistles away; adding one is the soft loading sound of before with its two clacks the other way round. Settings → Extras has another of each: a fairground bell
+  (Bullseye) and two small drops. Classic still brings back Bubble and Drop.
 
 ## 1.0.4 — build 42, 2026-12-31
 

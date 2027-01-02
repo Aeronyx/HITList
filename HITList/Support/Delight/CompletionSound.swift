@@ -6,10 +6,10 @@ import OSLog
 /// as its raw value under `delight.soundName` in `AppGroup.defaults`.
 ///
 /// The built-ins live in `HITList/Resources/Sounds/`, 44.1 kHz mono .caf:
-/// `shot`, the default, and `whiz`: two of the four shots `dev/sounds/guns.py` cuts and layers from recordings of real guns
-///   (brief 250, 1.0.5; George wanted "a satisfying gun firing sound" and found 1.0.4's, computed ones, "too loud"). 320 to
-///   420 ms, most of it over after 50. The raw values are what is stored, so they stay; which two of the four they are is in
-///   their names, and the script writes those when it puts others in.
+/// `shot`, the default, and `whiz`: two of the six cartoon shots that `dev/sounds/cartoon.py` draws (1.0.5; George: "more
+///   cartoonish or sound potentially like a bullet ricochet", after eight cut from real guns were "too realistic"). The raw
+///   values are what is stored, so they stay; which two of the six they are is in their names, and the script writes those
+///   when it puts others in.
 /// `bubble` 320 ms: George's own sound (added 2026-10-31), trimmed from a 0.9 s stereo file to its
 ///   audible 80-400 ms with a 30 ms fade and downmixed to mono. The default until 1.0.3.
 /// `swish` 220 ms: noise through a bandpass sweeping 1.5 → 6 kHz, generated with numpy, -14 LUFS.
@@ -30,8 +30,8 @@ enum CompletionSound: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .shot: "Pistol"
-        case .whiz: "Silenced"
+        case .shot: "Ricochet"
+        case .whiz: "Bullseye"
         case .bubble: "Bubble"
         case .swish: "Swish"
         case .custom: "Your Sound"

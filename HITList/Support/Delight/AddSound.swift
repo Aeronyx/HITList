@@ -6,10 +6,9 @@ import Foundation
 /// make none.
 ///
 /// `HITList/Resources/Sounds/`, 44.1 kHz mono .caf:
-/// `load`, the default, and `pump`: two of the four ways of loading a gun that `dev/sounds/guns.py` cuts and layers from
-///   recordings of real ones (brief 250, 1.0.5; George on 1.0.4's, computed ones: "underwater, a bit too quiet, and the clacks
-///   are in the wrong order"). The deep, full clack comes first and the bright one second. 230 to 290 ms, to the ear as loud as
-///   the shot and no louder: adding comes in runs. As with `CompletionSound`, the raw values stay, and the script writes the names.
+/// `load`, the default, and `pump`: two of the five that `dev/sounds/cartoon.py` draws (1.0.5). The default is 1.0.4's own,
+///   which "felt like it fit in a Todolist app" (George), with its two clacks the other way round, as they had asked: the deep
+///   one first, the light one second. As with `CompletionSound`, the raw values stay, and the script writes the names.
 /// `drop` 150 ms, the default of 1.0.3. `tap` 90 ms, drier. Both 7 dB under Bubble.
 enum AddSound: String, CaseIterable, Identifiable {
     case load, pump, drop, tap, none
@@ -21,8 +20,8 @@ enum AddSound: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .load: "Slide"
-        case .pump: "Magazine"
+        case .load: "Load"
+        case .pump: "Double drop"
         case .drop: "Drop"
         case .tap: "Tap"
         case .none: "None"

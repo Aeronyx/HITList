@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """The Flipboard's safety catch, made from nothing but numbers (brief 245): no recording, the same file every time. And the tools
-`guns.py` and `measure.py` beside it work with.
+`cartoon.py` and `measure.py` beside it work with.
 
     python3 dev/sounds/make.py <folder>              the catch as a WAV
     python3 dev/sounds/make.py <folder> --install    and as safety.caf in HITList/Resources/Sounds
 
-Needs numpy. The shot and the load of 1.0.4 were drawn here as well, and sounded like it ("underwater"): since 1.0.5 both come from
-recordings of real guns (`guns.py`).
+Needs numpy. The shot and the load are `cartoon.py`'s.
 """
 import os
 import subprocess

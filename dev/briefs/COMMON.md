@@ -83,7 +83,8 @@ session's simulator, never quit George's `/Applications/HITList.app`, and quit a
 - XCUITest finds no point to press of some buttons now and then and presses nowhere ("Computed hit point {-1, -1}" in the log): press the button's coordinate.
 - `-responseAutopilot YES -autopilotPlan taps` measures a tap's answer; `-seedGrownStore 150,4800,8,5` makes a store of George's shape (few Groups, many tasks in each); `ResponseSampler` takes the main thread's stacks from inside the app.
 - **The sync log's "Waiting to go" is the engine's time, not the main thread's.** The supervisor misread it and told George so.
-- Sounds: `dev/sounds/guns.py <folder> --install <shot> <other shot> <load> <other load>` puts a pick into the app; `measure.py --room` is the loudness to go by.
+- Sounds: `dev/sounds/cartoon.py <folder> --install <shot> <other shot> <load> <other load>` puts a pick into the app; `measure.py --room` is the loudness to go by. Nobody here can hear: give George few that are far apart, on a page where they can
+  play them, and expect to be told by ear. Playful, soft, never realistic.
 - The Flipboard belongs to Today's button (`MobileTab.barButton`); screen tests open it with `XCUIApplication.openFlipboard` (`XCUIApplication+Flipboard.swift`).
 - **A simulator that has once seen a hardware keyboard** (the app's simulator panel gives it one; `HardwareKeyboardLastSeen` in its `com.apple.keyboard.preferences.plist`) puts its own away while a test types: `Review220UITests` and
   `DescriptionEditorUITests` then fail on places. Ask a fresh one before looking for a fault.

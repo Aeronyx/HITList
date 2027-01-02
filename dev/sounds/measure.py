@@ -11,7 +11,7 @@ sone  how loud it gets to the ear (Glasberg and Moore's model, simplified; a sin
       twice the number sounds twice as loud. A wide sound is far louder to the ear than a narrow one of the same LUFS. In brackets
       the same through a phone's small speaker
 room  the same as one really hears it: a sine of 1 is 74 dB, a phone at two thirds or a Mac at half, and the room itself has 35 dB(A).
-      What is spread thin or dull goes under there first, and a crisp sound keeps its loudness: `guns.py` goes by this one
+      What is spread thin or dull goes under there first, and a crisp sound keeps its loudness: `cartoon.py` goes by this one
 sharp how sharp it is, in acum (DIN 45692): a 1 kHz tone has 1, a hiss 2.5
 bands where its energy is, in percent; 3 to 6 kHz is where a small speaker turns harsh
 """

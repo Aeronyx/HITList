@@ -7,8 +7,8 @@ release, is in `CHANGELOG.md`; how each round ran is in `dev/briefs/COMMON.md`; 
 
 ## Now: 1.0.5, George's notes on 1.0.4 (round 46, the night of 2027-01-02)
 
-Four notes (`dev/briefs/ROUND-46.md`, briefs 248 to 250): taps that waited a second for the first fireworks of New Year, the Flipboard's place (top left, and behind Today), a quieter @private, and sounds that deserve the name. On master; it waits for
-George's ear, then for the release.
+Four notes (`dev/briefs/ROUND-46.md`, briefs 248 to 250): taps that waited a second for the first fireworks of New Year, the Flipboard's place (top left, and behind Today), a quieter @private, and playful sounds, which George goes on thinking
+about. On master; the release is theirs.
 
 ## Before: 1.0.4, their notes on 1.0.3 (round 45, the night of 2026-12-30 to 31)
 

@@ -5,11 +5,11 @@ import XCTest
 final class SoundSetUITests: XCTestCase {
     private var app: XCUIApplication!
 
-    // What the two shots and the two loads are called now. `dev/sounds/guns.py --install` writes these four lines.
-    private let shot = "Pistol"
-    private let whiz = "Silenced"
-    private let load = "Slide"
-    private let pump = "Magazine"
+    // What the two shots and the two loads are called now. `dev/sounds/cartoon.py --install` writes these four lines.
+    private let shot = "Ricochet"
+    private let whiz = "Bullseye"
+    private let load = "Load"
+    private let pump = "Double drop"
 
     override func setUpWithError() throws {
         continueAfterFailure = false

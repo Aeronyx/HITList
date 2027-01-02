@@ -45,7 +45,7 @@ Their store: 5,076 tasks in 8 Groups with 5 labels, about 4,800 of them complete
 |---|---|---|
 | 248 | A tap answers at once: completing and adding | `Support/Delight`, `TaskListView`'s completion, `Views/TaskTable`, quick add's save, what runs after a save |
 | 249 | The Flipboard at the top left and behind Today; the quiet lock | `Views/Tabs`, `HiddenFromClaude` and whoever draws it |
-| 250 | The two gun sounds, from real recordings | `dev/sounds`, `Resources/Sounds`, the sounds' names |
+| 250 | The two gun sounds, from real recordings (and then not) | `dev/sounds`, `Resources/Sounds`, the sounds' names |
 
 One reviewer for 248. The supervisor's own: the merge, the suites, GitHub's macOS 26, pictures, the page George listens to.
 
@@ -71,7 +71,9 @@ One reviewer for 248. The supervisor's own: the merge, the suites, GitHub's macO
 - **249 The Flipboard** stands at the top left of Inbox, Today and Upcoming (lit on its own page, where it leads back), and behind Today: held for 0.4 s the button turns over (`TabCard`, `TabHold`). Nothing stands at the bottom left; toasts
   have their place of 1.0.3 again. A tip says it once.
 - **249 The lock.** A hidden task's row ends its title's line with a small gray lock and no longer writes the label out; in quick add the finished "@private" is light gray with the lock. The cyan is gone.
-- **250 Sounds**, cut from nine CC0 recordings (`dev/sounds/guns.py`, `dev/sounds/recordings/`): four shots and four loads, deep clack first and bright one second. George picks by ear; the app has Pistol and Silenced, Slide and Magazine until then.
+- **250 Sounds.** Two tries. Eight cut from recordings of real guns (CC0) were turned down by ear: "They're all very similar and now a bit too realistic. The old loading sound … felt like it fit in a Todolist app … The gunshot is also weird and should be more
+  cartoonish or sound potentially like a bullet ricochet." Then eleven drawn from numbers (`dev/sounds/cartoon.py`), and George's pick of them: Ricochet (2 dB quieter) and Bullseye, 1.0.4's load with its clacks the other way round and two small drops. "I don't
+  love them, but we're headed in the right direction … I'll keep thinking about it over the next few days." The first eight are in git's history up to `a062f0b1` and in the notes folder.
 - **The review of 248** (one reviewer, told to lose a task): no task lost or doubled on any road, in 20 walks through the whole Mac app beside a second device and 60 walks of saves against the engine's hints. One real fault: the second click of
   a double click on the circle in an open task opened it again, under a toast that said Completed. Mended, with the log's line said once, the shade that can't stay without a card, and a refused save's rows let go.
 
@@ -82,12 +84,12 @@ One reviewer for 248. The supervisor's own: the merge, the suites, GitHub's macO
 - **Holding Today** takes 0.4 s; at the accessibility text sizes there is no hold (the system shows the button large there). The lit button at the top left leads back to the page one came from, the bar's "Flipboard" to Today.
 - **The tip** comes to everybody once, after Browse's. On the folded Duo the button stands in the system's column, where Back stands.
 - **The lock**: on a row VoiceOver says "hidden from Claude" instead of the label's name. Upcoming's week blocks and the widgets show no lock.
-- **How loud**: the shot has 72 % of the old one's loudness in a room, the load 113 %; the two are equally loud (`LOUD` in `guns.py`).
+- **How loud** (`LOUD` and `QUIETER` in `cartoon.py`): all equally loud in a quiet room, the shots 2 dB under it, as George set them.
 
 ## Not proven
 
 - Nothing ran on George's iPhone: the answer there, the bump of the hold, and the first fireworks on a real graphics processor. George's full second was not reproduced; the worst seen was half of one.
-- The sounds to an ear. Headphones that wake slowly were only pretended. VoiceOver was read by its elements, not listened to.
+- Headphones that wake slowly were only pretended. VoiceOver was read by its elements, not listened to.
 
 ## Left open
 

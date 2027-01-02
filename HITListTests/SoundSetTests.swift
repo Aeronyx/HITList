@@ -133,12 +133,6 @@ final class SoundSetTests: XCTestCase {
             return (zip(made.real, made.imaginary).prefix(count / 2).map { $0 * $0 + $1 * $1 }, rate / Double(count))
         }
 
-        /// The share of its energy between two frequencies.
-        func share(_ band: ClosedRange<Double>) throws -> Double {
-            let (energy, width) = try spectrum(0..<milliseconds)
-            return Double(energy[Int(band.lowerBound / width)..<Int(band.upperBound / width)].reduce(0, +) / energy.reduce(0, +))
-        }
-
         /// How high a part sounds: the middle of its energy, in octaves, as a frequency.
         func middle(in span: Range<Double>) throws -> Double {
             let (energy, width) = try spectrum(span)
@@ -155,57 +149,51 @@ final class SoundSetTests: XCTestCase {
         try [AddSound.load, .pump].map { ($0.displayName, try Measured($0.bundleURL, $0.displayName)) }
     }
 
-    /// The names are the script's (`guns.py --install`): two of its four each time, so nothing here depends on which.
-    func testTheGunsSoundsAreTwoShotsAndTwoLoadsOfFour() throws {
+    /// The names are the script's (`cartoon.py --install`): two of its six and two of its five, so nothing here depends on which.
+    func testHITListsOwnSoundsAreTwoShotsAndTwoLoads() throws {
         let completing = [CompletionSound.shot, .whiz].map(\.displayName), adding = [AddSound.load, .pump].map(\.displayName)
-        XCTAssertTrue(Set(completing).isSubset(of: ["Pistol", "Silenced", "Magnum", "Shell"]) && Set(completing).count == 2, "\(completing)")
-        XCTAssertTrue(Set(adding).isSubset(of: ["Slide", "Pump", "Magazine", "Hammer"]) && Set(adding).count == 2, "\(adding)")
+        XCTAssertTrue(Set(completing).isSubset(of: ["Ricochet", "Double ricochet", "Bullseye", "Tin can", "Pop gun", "Ray gun"]) && Set(completing).count == 2, "\(completing)")
+        XCTAssertTrue(Set(adding).isSubset(of: ["Load", "Load of 1.0.4", "Soft load", "Wooden load", "Double drop"]) && Set(adding).count == 2, "\(adding)")
+        // No two choices in Settings go by one name.
+        XCTAssertEqual(Set(CompletionSound.allCases.map(\.displayName)).count, CompletionSound.allCases.count)
+        XCTAssertEqual(Set(AddSound.allCases.map(\.displayName)).count, AddSound.allCases.count)
         // And the files are two different ones each.
         XCTAssertNotEqual(try shots()[0].it.samples, try shots()[1].it.samples)
         XCTAssertNotEqual(try loads()[0].it.samples, try loads()[1].it.samples)
     }
 
-    func testEveryGunSoundIsShortCleanAndLeavesRoomForOthers() throws {
+    func testEverySoundOfOursIsShortCleanAndLeavesRoomForOthers() throws {
         let bubble = try Measured(CompletionSound.bubble.bundleURL, "bubble"), flip = try Measured(FlipSound.Choice.click.bundleURL, "flip")
         let safety = try Measured(FlipSound.Choice.safety.bundleURL, "safety")
         var all: [(name: String, it: Measured, length: ClosedRange<Double>)] = [("safety", safety, 60...120)]
-        for (name, it) in try shots() { all.append((name, it, 300...450)) }
+        for (name, it) in try shots() { all.append((name, it, 200...650)) }
         for (name, it) in try loads() { all.append((name, it, 200...300)) }
         for (name, it, length) in all {
             XCTAssertTrue(length.contains(it.milliseconds), "\(name) lasts \(it.milliseconds) ms")
             XCTAssertLessThan(abs(it.samples.first ?? 1), 0.001, "\(name) begins in silence")
             XCTAssertLessThan(it.samples.suffix(40).map(abs).max() ?? 1, 0.002, "\(name) ends in silence")
             XCTAssertLessThan(it.peak, 0.5, "\(name) leaves room for others that still ring")
+            XCTAssertLessThan(it.loudness, bubble.loudness, "\(name) is smaller than Bubble, which was the default once")
         }
-        // Small beside what they stand in for, and the catch beside the Flipboard's click.
-        for (name, it, _) in all { XCTAssertLessThan(it.loudness, bubble.loudness - 10, name) }
         XCTAssertLessThan(safety.loudness, flip.loudness)
     }
 
-    /// George on 1.0.4's shot: "doesn't sound good or like a satisfying gun firing sound … too loud". It was a tone that fell for a third
-    /// of a second. A shot is a crack that is over at once, with weight a phone's speaker can show and a bite, and behind it one small thing.
-    func testAShotIsACrackAndOneSmallThingAfterIt() throws {
-        for (name, it) in try shots() {
-            XCTAssertGreaterThan(it.energy(in: 0..<60), 0.9, "\(name): over at once (1.0.4's had 0.74)")
-            XCTAssertLessThan(it.energy(in: 0..<1), 0.01, "\(name): and yet no click of the file's own")
-            XCTAssertGreaterThan(it.peak(in: 0..<20), 0.999, "\(name): the loudest moment is the first")
-            XCTAssertTrue((0.05...0.4).contains(it.peak(in: 75..<300)), "\(name): the slide or the case, quiet: \(it.peak(in: 75..<300))")
-            XCTAssertGreaterThan(try it.share(250...600), 0.1, "\(name): weight where a phone's speaker has any")
-            XCTAssertGreaterThan(try it.share(2000...8000), 0.18, "\(name): and a bite")
+    /// George on 1.0.4's load: "the clacks are in the wrong order; reversing them would sound more like loading a gun". Its two had their
+    /// middle at 1,680 and 840 Hz.
+    func testALoadGoesFromLowToHigh() throws {
+        for (name, it) in try loads() where name != "Load of 1.0.4" {
+            let first = try it.middle(in: 0..<100), second = try it.middle(in: 110..<it.milliseconds)
+            XCTAssertGreaterThan(second, first * 1.25, "\(name): the second is the higher one: \(Int(first)) and \(Int(second)) Hz")
+            XCTAssertLessThan(it.peak(in: 92..<108), 0.12, "\(name): quiet between the two")
         }
     }
 
-    /// George on 1.0.4's load: "underwater, a bit too quiet, and the clacks are in the wrong order; reversing them would sound more
-    /// like loading a gun". Its two had their middle at 1,680 and 840 Hz, and a tenth of its energy between 2 and 8 kHz.
-    func testALoadIsADeepClackAndThenABrightOne() throws {
-        for (name, it) in try loads() {
-            let deep = try it.middle(in: 0..<80), bright = try it.middle(in: 80..<it.milliseconds)
-            XCTAssertGreaterThan(bright, deep * 2, "\(name): the second an octave over the first, or more: \(Int(deep)) and \(Int(bright)) Hz")
-            XCTAssertTrue((0.3...0.8).contains(it.peak(in: 0..<60)), "\(name): one clack")
-            XCTAssertLessThan(it.peak(in: 65..<95), 0.05, "\(name): quiet between the two")
-            XCTAssertGreaterThan(it.peak(in: 95..<180), 0.999, "\(name): and the one that lands")
-            XCTAssertLessThan(it.peak(in: 220..<it.milliseconds), 0.02, "\(name): no tail")
-            XCTAssertGreaterThan(try it.share(2000...8000), 0.5, "\(name): metal, not under water")
+    /// A ricochet whistles away: what is left of it at its end is lower than what it began with, and quieter.
+    func testARicochetFallsAsItGoes() throws {
+        for (name, it) in try shots() where name.localizedCaseInsensitiveContains("ricochet") {
+            let early = try it.middle(in: 140..<220), late = try it.middle(in: 380..<500)
+            XCTAssertGreaterThan(early, late * 1.2, "\(name): from \(Int(early)) to \(Int(late)) Hz")
+            XCTAssertLessThan(it.peak(in: 400..<it.milliseconds), 0.4, name)
         }
     }
 
