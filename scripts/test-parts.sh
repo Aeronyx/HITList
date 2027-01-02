@@ -101,9 +101,16 @@ errors_in() {
 CRASHED="Restarting after unexpected exit|Early unexpected exit|[Tt]est runner .*(exited|hung)|[Tt]est crashed with signal"
 has_crashed() { LC_ALL=C grep -aqE "$CRASHED" "$1"; }
 
+# XCTest's last count in a log: "Executed 1449 tests, with 39 tests skipped and 1 failure".
+executed() { LC_ALL=C grep -aoE 'Executed [0-9]+ tests?, with ([0-9]+ tests? skipped and )?[0-9]+ failures?' "$1" | tail -1; }
+# `went_through <number> <log>`: whether the process came to the end of so many tests. What its log does not tell of one was lost in the log
+# then, and is no crash: on 1.0.5's push a word of the system's audio stood in the middle of a result, in a process that had a failure too.
+went_through() { [[ "$(executed "$2")" == "Executed $1 test"[s,]* ]]; }
+
 # `judge <folder> <process>…`: reads each process's <n>.log and <n>.exit against what it was given (assigned.tsv), and fills
 #   failures     "Class/test" of each that failed
-#   unreported   of each that nothing was said of although its process ended well (a line torn by another; run again it says so)
+#   unreported   of each that nothing was said of although its process went through all of its tests (a line torn by another; run again it
+#                says so)
 #   wrong        everything that no second try mends: a crash, a process that ended badly for no reason given, a test reported twice
 #   told         the files with what each process's log says of its tests, <folder>/<n>.tsv: everything else is read from them
 # At the end every test asked for must be one that passed, failed or was not reported. The lists before that hold what is wrong, and a list
@@ -117,13 +124,14 @@ judge() {
     reported "$run/$p.log" > "$run/$p.tsv"
     left=(${(f)"$(comm -23 <(awk -F'\t' -v p="$p" '$3 == p { print $1 "/" $2 }' "$run/assigned.tsv" | sort) \
                            <(awk -F'\t' '{ print $1 "/" $2 }' "$run/$p.tsv" | sort -u))"})
+    all=$(awk -F'\t' -v p="$p" '$3 == p' "$run/assigned.tsv" | wc -l | tr -d ' ')
     if [[ "$code" == 0 ]] && ! has_crashed "$run/$p.log"; then
       unreported+=($left)
-    elif (( ${#left} )) || has_crashed "$run/$p.log"; then
+    elif has_crashed "$run/$p.log" || { (( ${#left} )) && ! went_through "$all" "$run/$p.log"; }; then
       # Begun and never ended: what it was doing when it crashed.
       began=(); for one in $left; do LC_ALL=C grep -aqF "${one%%/*} ${one##*/}]' started" "$run/$p.log" && began+=($one); done
       wrong+=("a crash in process $p (exit $code)$( (( ${#began} )) && print -- " during ${(j:, :)began[1,3]}")$( (( ${#left} )) && print -- ", ${#left} not reported"): $run/$p.log")
-    elif ! grep -q "${TAB}failed${TAB}" "$run/$p.tsv"; then
+    elif unreported+=($left); ! grep -q "${TAB}failed${TAB}" "$run/$p.tsv" && { (( ! ${#left} )) || [[ "$(executed "$run/$p.log")" == *" 0 failures" ]]; }; then
       wrong+=("process $p ended with $code and names no failure: $run/$p.log")
     fi
   done

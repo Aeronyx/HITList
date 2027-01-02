@@ -13,32 +13,35 @@ trap 'exit 130' INT TERM HUP
 mkdir -p "$LAB/bin" "$LAB/repo" "$LAB/said"
 
 # ---- the pretend Xcode ----------------------------------------------------------------------------
-# PRETEND_…: FAIL and LEAVE_OUT once (not when run again), ALWAYS_FAIL and NEVER_TOLD each time, TWICE, CRASH, HANGS, each a "Class/test";
+# PRETEND_…: FAIL, LEAVE_OUT and FAIL_TORN once (not when run again), ALWAYS_FAIL and NEVER_TOLD each time, TWICE, CRASH, HANGS, each a "Class/test";
 # ODD_EXIT, NO_BUILD, NO_LIST; IOS: fails, crashes or nothing; ARCHIVE_ios and ARCHIVE_macos: compile, stopped (once), gone (each time), late or hangs; HANG_TILL_SAID: until the script has named the test, else a minute; NO_SIRI, OLD_BUILD, OLD_WIDGET, SANDBOX, SIGNING.
 cat > "$LAB/bin/pretend-tests" <<'P'
 #!/bin/zsh
 # pretend-tests <bundle> <again: 0|1> <Class or Class/test>…: the log of a run of these
-bundle=$1 again=$2; shift 2; bad=0
+bundle=$1 again=$2; shift 2; bad=0 ran=0
 [[ $bundle == HITListTests ]] && all="$LAB/mac.txt" || all="$LAB/core.txt"
 for what in $@; do for t in $(grep -E "^$what(/|\$)" $all); do
   name="'-[$bundle.${t%/*} ${t#*/}]'"
   print -- "$t suffix=${HITLIST_STORE_SUFFIX:-} whole=${HITLIST_WHOLE_TESTS:-} schema=${HITLIST_CLOUDKIT_SCHEMA:+yes}" >> $NOTES/ran
   print "Test Case $name started."
   if [[ $t == EpsilonTests/testOne && -n ${HITLIST_STORE_SUFFIX:-} ]]; then
-    print "/made/up/EpsilonTests.swift:3: -[$bundle.EpsilonTests testOne] : Test skipped - this host runs on a side store"; print "Test Case $name skipped (0.001 seconds)."; continue; fi
+    print "/made/up/EpsilonTests.swift:3: -[$bundle.EpsilonTests testOne] : Test skipped - this host runs on a side store"; print "Test Case $name skipped (0.001 seconds)."; (( ran++ )); continue; fi
   has() { [[ " ${(P)1:-} " == *" $t "* ]]; }
   if has PRETEND_CRASH; then print "Fatal error: Index out of range"; [[ $bundle == HITListTests ]] || exit 133
-    print "\nRestarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.\n"; bad=1; continue; fi
+    print "\nRestarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.\n"; (( bad++, ran++ )); continue; fi
   has PRETEND_NEVER_TOLD && continue
+  (( ran++ ))
   has PRETEND_HANGS && { print $$ > $NOTES/hangs; for i in {1..600}; do [[ -n ${PRETEND_HANG_TILL_SAID:-} ]] && grep -q " s now in $t" $NOTES/out && break; sleep 0.1; done; }
   (( ! again )) && has PRETEND_LEAVE_OUT && { print "Test Case $name pas2026-12-28 18:58:50.1-0500 HITList[1:2] [sync] something\nsed (0.030 seconds)."; continue; }
+  (( ! again )) && has PRETEND_FAIL_TORN && { print "Test Case $name fai2026-12-28 18:58:50.1-0500 HITList[1:2] [AQ] something\nled (0.030 seconds)."; (( bad++ )); continue; }
   if has PRETEND_ALWAYS_FAIL || { (( ! again )) && has PRETEND_FAIL; }; then
-    print "/made/up/${t%/*}.swift:12: error: -[$bundle.${t%/*} ${t#*/}] : XCTAssertEqual failed"; print "Test Case $name failed (0.020 seconds)."; bad=1; continue; fi
+    print "/made/up/${t%/*}.swift:12: error: -[$bundle.${t%/*} ${t#*/}] : XCTAssertEqual failed"; print "Test Case $name failed (0.020 seconds)."; (( bad++ )); continue; fi
   # As a real log has it now and then: the result behind what the app was just writing.
   [[ $t == */testLate ]] && print -n "HITList[1:2] [Common] connection invalidated o"
   print "Test Case $name passed (0.010 seconds)."
   has PRETEND_TWICE && print "Test Case $name passed (0.010 seconds)."
 done; done
+print "\t Executed $ran tests, with $bad failures (0 unexpected) in 1.0 (1.1) seconds"
 (( bad )) && exit 65; exit ${PRETEND_ODD_EXIT:-0}
 P
 cat > "$LAB/bin/xcodebuild" <<'P'
@@ -176,6 +179,10 @@ CASE=(
   (( $(sed "s/.*suffix=//; s/ .*//" $NOTES/ran | sort -u | wc -l) == 3 )) || no "the processes shared a store name"'
 "mac: a test left out" 'export PRETEND_NEVER_TOLD="GammaTests/testTwo"; run scripts/mac-tests.sh; ends 1; says "^✘ macos: 20 tests"; says "GammaTests/testTwo"'
 "mac: a line torn by another" 'export PRETEND_LEAVE_OUT="GammaTests/testTwo"; run scripts/mac-tests.sh; ends 0; says "0 failed, 1 not reported; a second try, alone: GammaTests/testTwo"; says "^✔ macos: .*passed on a second try, alone: GammaTests/testTwo"'
+"mac: a line torn beside a failure" 'export PRETEND_LEAVE_OUT="GammaTests/testTwo" PRETEND_FAIL="AlphaTests/testTwo"; run scripts/mac-tests.sh -n 1; ends 0; says "1 failed, 1 not reported; a second try, alone: AlphaTests/testTwo, GammaTests/testTwo"; never "a crash"'
+"mac: the failure is the torn line" 'export PRETEND_FAIL_TORN="GammaTests/testTwo"; run scripts/mac-tests.sh; ends 0; says "0 failed, 1 not reported; a second try, alone: GammaTests/testTwo"; never "a crash"'
+"mac: a torn line, and an end that is none of its doing" 'export PRETEND_LEAVE_OUT="GammaTests/testTwo" PRETEND_ODD_EXIT=70; run scripts/mac-tests.sh -n 1; ends 1; says "ended with 70 and names no failure"; never "second try"'
+"mac: a process that stops without a word" 'export PRETEND_NEVER_TOLD="GammaTests/testTwo" PRETEND_FAIL="AlphaTests/testTwo"; run scripts/mac-tests.sh -n 1; ends 1; says "a crash in process 1 \(exit 65\) during GammaTests/testTwo, 1 not reported"; never "second try"'
 "mac: four left out" 'export PRETEND_LEAVE_OUT="GammaTests/testTwo BetaTests/testOne BetaTests/testTwo AlphaTests/testOne"; run scripts/mac-tests.sh; ends 1; says "^✘ macos: 17 tests.*not reported: "; never "second try"'
 "mac: one reported twice" 'export PRETEND_TWICE="GammaTests/testTwo"; run scripts/mac-tests.sh; ends 1; says "^✘ macos: .*reported twice: GammaTests/testTwo"; never "second try"'
 "mac: a crash" 'export PRETEND_CRASH="DeltaTests/testOne"; run scripts/mac-tests.sh; ends 1; says "^✘ macos: .*a crash in process [0-9]+ \(exit 65\) during DeltaTests/testOne, 1 not reported"; never "second try"'
