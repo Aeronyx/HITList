@@ -152,6 +152,78 @@ final class Review248MacTests: XCTestCase {
 
     private static var kept: [ModelContainer] = []
 
+    /// And Upcoming, on its board and on its week, found by the color of their circles (nothing else there is of an urgent task's red): a task is
+    /// completed once by two clicks, and a repeating one goes on by one day.
+    func testTwoClicksInUpcoming() throws {
+        let layouts: [(UpcomingLayout, Bool)] = [(.tasks, false), (.tasks, true), (.week, false), (.week, true)]
+        let before = AppGroup.defaults.string(forKey: UpcomingLayout.key)
+        defer { AppGroup.defaults.set(before, forKey: UpcomingLayout.key) }
+        for (layout, repeats) in layouts {
+            AppGroup.defaults.set(layout.rawValue, forKey: UpcomingLayout.key)
+            let name = "\(layout)\(repeats ? ", repeating" : "")"
+            let container = ModelContainerFactory.preview(), context = container.mainContext, suite = "review-248-\(UUID().uuidString)"
+            for task in try context.fetch(FetchDescriptor<TaskItem>()) { context.delete(task) }
+            let today = Calendar.current.startOfDay(for: Date())
+            context.insert(TaskItem(title: "Urgent", priority: 1, dueDate: today, recurrence: repeats ? .daily : nil))
+            context.insert(TaskItem(title: "Another", dueDate: today))
+            try context.save()
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let popouts = PopoutController(draftDefaults: defaults, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))
+            let page = HostedMacPage(NavigationStack { ListScreen(item: .upcoming) }.popoutHost(popouts, style: .panel).environment(popouts).modelContainer(container),
+                                     size: NSSize(width: 1000, height: 640), whole: true)
+            defer { page.close() }
+            page.window.makeKeyAndOrderFront(nil)
+            EventLoop.wait(0.8)
+            let ring = try XCTUnwrap(ring(in: page.root), "the circle of an urgent task, \(name)")
+            page.click(ring)
+            let stored = { try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.title == "Urgent" })).first) }
+            func days() throws -> Int { try Calendar.current.dateComponents([.day], from: today, to: Calendar.current.startOfDay(for: XCTUnwrap(stored().dueDate))).day ?? -1 }
+            if repeats { XCTAssertEqual(try days(), 1, "\(name): the click hit the circle at \(ring)") } else { XCTAssertTrue(try stored().isCompleted, "\(name): the click hit the circle at \(ring)") }
+            page.click(ring)
+            EventLoop.wait(1.5)
+            if repeats { XCTAssertEqual(try days(), 1, name) } else { XCTAssertTrue(try stored().isCompleted, name) }
+            Self.kept.append(container)
+        }
+    }
+
+    /// The middle of the red ring in a view, in its window's coordinates.
+    private func ring(in view: NSView) -> NSPoint? {
+        guard let layer = view.layer else { return nil }
+        let width = Int(view.bounds.width), height = Int(view.bounds.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // Rows from the top, as SwiftUI counts.
+        if layer.isGeometryFlipped || view.isFlipped { context.translateBy(x: 0, y: CGFloat(height)); context.scaleBy(x: 1, y: -1) }
+        layer.render(in: context)
+        func isRed(_ x: Int, _ y: Int) -> Bool {
+            let at = (y * width + x) * 4
+            return pixels[at] > 150 && Int(pixels[at]) - Int(pixels[at + 1]) > 70 && Int(pixels[at]) - Int(pixels[at + 2]) > 70
+        }
+        var seen = Set<Int>(), found: [(box: CGRect, count: Int)] = []
+        for y in 0..<height {
+            for x in 0..<width where isRed(x, y) && !seen.contains(y * width + x) {
+                var open = [(x, y)], left = x, right = x, top = y, bottom = y, count = 0
+                seen.insert(y * width + x)
+                while let (px, py) = open.popLast() {
+                    count += 1
+                    (left, right, top, bottom) = (min(left, px), max(right, px), min(top, py), max(bottom, py))
+                    for dy in -1...1 { for dx in -1...1 {
+                        let (nx, ny) = (px + dx, py + dy)
+                        guard nx >= 0, ny >= 0, nx < width, ny < height, isRed(nx, ny), seen.insert(ny * width + nx).inserted else { continue }
+                        open.append((nx, ny))
+                    } }
+                }
+                found.append((CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1), count))
+            }
+        }
+        // A ring: as wide as it is tall, and hollow.
+        guard let ring = found.first(where: { (9...26).contains($0.box.width) && abs($0.box.width - $0.box.height) <= 2 && CGFloat($0.count) < $0.box.width * $0.box.height * 0.6 })?.box else { return nil }
+        // The bitmap's first row is the top of what was drawn.
+        return NSPoint(x: ring.midX, y: CGFloat(height) - ring.midY)
+    }
+
     /// Six circles one right after the other, and Undo: each is completed, and each is open again.
     func testSixInARowAndUndo() throws {
         let stage = try MacListStage(tasks: 8)
