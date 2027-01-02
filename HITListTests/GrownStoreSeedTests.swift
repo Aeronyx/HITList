@@ -24,6 +24,16 @@ final class GrownStoreSeedTests: XCTestCase {
         XCTAssertNil(TaskActions.GrownStoreSize("0,0"))
         XCTAssertNil(TaskActions.GrownStoreSize("-1,4"))
         XCTAssertNil(TaskActions.GrownStoreSize("40000,40000"))
+        // Round 46: George's store has few Groups and labels, each with hundreds of tasks.
+        XCTAssertEqual(TaskActions.GrownStoreSize("150,4800,8,5"), TaskActions.GrownStoreSize(open: 150, completed: 4800, groups: 8, labels: 5))
+        for wrong in ["150,4800,8", "150,4800,0,5", "150,4800,8,1", "150,4800,8,5,2"] { XCTAssertNil(TaskActions.GrownStoreSize(wrong), wrong) }
+    }
+
+    func testTheStoreHasAsManyGroupsAndLabelsAsAsked() throws {
+        try TaskActions.seedGrownStore(.init(open: 20, completed: 200, groups: 8, labels: 5), in: context)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Project>()), 8)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskLabel>(predicate: #Predicate { $0.name != "flipboard" })), 5)
+        XCTAssertEqual(Set(try tasks(#Predicate { $0.isCompleted }).compactMap(\.project?.id)).count, 8, "some in each Group")
     }
 
     func testTheStoreHasTheShapeAsked() throws {
