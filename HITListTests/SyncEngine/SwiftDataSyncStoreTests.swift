@@ -622,6 +622,26 @@ class SwiftDataSyncStoreTests: XCTestCase {
         XCTAssertEqual(log.all(), [])
     }
 
+    /// A new task that nobody holds on to (quick add keeps only its id), in a Group and with a label that nobody holds either: the hint names
+    /// all three. Until round 46 they were gone from the context before `didSave`, and the brain was told "everything" for every added task.
+    func testTheSaveOfANewTaskNamesItAndNotEverything() throws {
+        main.insert(Project(name: "Home"))
+        main.insert(TaskLabel(name: "calls"))
+        try main.save()
+        let handed = Locked<[Set<SyncKey>?]>([])
+        let observer = SyncSaveHintObserver(container: container, deletions: SyncDeletionLog(ledger: nil)) { keys in handed.mutate { $0.append(keys) } }
+        defer { observer.stop() }
+        let parser = QuickAddParser(knownProjects: ["Home"], knownLabels: ["calls"])
+        let plain = try SeveralTasks.add([QuickAddDraft(context: .today, text: "Plain")], parser: parser, groups: ["Home"], in: main).0
+        XCTAssertEqual(handed.value, [[SyncSchema.key(SyncSchema.taskItem, id: try XCTUnwrap(plain.tasks.first))]])
+        let whole = try SeveralTasks.add([QuickAddDraft(context: .today, text: "Call Ada #Home @calls")], parser: parser, groups: ["Home"], in: main).0
+        let home = try XCTUnwrap(main.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.name == "Home" })).first)
+        let calls = try XCTUnwrap(main.fetch(FetchDescriptor<TaskLabel>(predicate: #Predicate { $0.name == "calls" })).first)
+        XCTAssertEqual(handed.value.count, 2)
+        XCTAssertEqual(handed.value.last, [SyncSchema.key(SyncSchema.taskItem, id: try XCTUnwrap(whole.tasks.first)),
+                                           SyncKey(type: "Project", name: home.id.uuidString), SyncKey(type: "TaskLabel", name: calls.id.uuidString)])
+    }
+
     /// SwiftData takes a task's sub-tasks with it, at any depth: every row that goes is taken down, so each gets its
     /// own marker in iCloud and none is read as merely missing.
     func testATaskDeletedWithItsSubTasksTakesDownEveryRowThatGoes() async throws {

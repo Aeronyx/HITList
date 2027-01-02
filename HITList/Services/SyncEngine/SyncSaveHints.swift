@@ -119,24 +119,28 @@ enum SyncSaveHints {
 /// deleted (`SyncDeletionLog`); after it (`didSave`) it hands the brain the save's hint (nothing for an unrelated
 /// save). Both handlers run on the saving thread, inside the save: they only write the note and pass the hint on (to
 /// the engine's own actor), never wait for the brain.
+///
+/// Between the two it holds on to the rows that are saved. A context keeps none of its own, so a new task that nobody else held (quick
+/// add's, Siri's) and the Group it went into were gone before `didSave` was posted, and the hint, which asks the context for them by name,
+/// said "everything": for every task that was added the brain read and compared the whole store first, half a second at 5,000 tasks, and
+/// only then was the task on its way to the other devices (round 46).
 final class SyncSaveHintObserver {
     private var tokens: [NSObjectProtocol] = []
     private let center: NotificationCenter
-    /// The keys taken down at `willSave`, by the context saving, until its `didSave` names them in the hint. A save
+    /// What was taken down at `willSave`, by the context saving, until its `didSave` names it in the hint. A save
     /// that throws leaves an entry behind; the context's next `willSave` replaces it.
-    private let pending = PendingDeletions()
+    private let pending = PendingSaves()
 
-    private final class PendingDeletions: @unchecked Sendable {
+    private final class PendingSaves: @unchecked Sendable {
+        struct Save {
+            let deleted: Set<SyncKey>
+            let rows: [any PersistentModel]
+        }
+
         private let lock = NSLock()
-        private var byContext: [ObjectIdentifier: Set<SyncKey>] = [:]
-        func set(_ keys: Set<SyncKey>, for context: ObjectIdentifier) {
-            lock.lock(); defer { lock.unlock() }
-            byContext[context] = keys.isEmpty ? nil : keys
-        }
-        func take(_ context: ObjectIdentifier) -> Set<SyncKey>? {
-            lock.lock(); defer { lock.unlock() }
-            return byContext.removeValue(forKey: context)
-        }
+        private var byContext: [ObjectIdentifier: Save] = [:]
+        func set(_ save: Save, for context: ObjectIdentifier) { lock.withLock { byContext[context] = save } }
+        func take(_ context: ObjectIdentifier) -> Save? { lock.withLock { byContext.removeValue(forKey: context) } }
     }
 
     init(container: ModelContainer, deletions: SyncDeletionLog, center: NotificationCenter = .default,
@@ -150,12 +154,14 @@ final class SyncSaveHintObserver {
             guard context.author != SwiftDataSyncStore.author else { return }
             let keys = SyncSaveHints.deletedKeys(in: context)
             deletions.record(keys)
-            pending.set(keys, for: ObjectIdentifier(context))
+            pending.set(.init(deleted: keys, rows: context.insertedModelsArray + context.changedModelsArray), for: ObjectIdentifier(context))
         })
         tokens.append(center.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [weak container] note in
             guard let container else { return }
-            let deleted = (note.object as? ModelContext).flatMap { pending.take(ObjectIdentifier($0)) }
-            let hint = SyncSaveHints.hint(for: note, container: container, deleted: deleted)
+            let save = (note.object as? ModelContext).flatMap { pending.take(ObjectIdentifier($0)) }
+            let hint = withExtendedLifetime(save) {
+                SyncSaveHints.hint(for: note, container: container, deleted: save.flatMap { $0.deleted.isEmpty ? nil : $0.deleted })
+            }
             guard hint.isRelated else { return }
             handler(hint.keys)
         })
